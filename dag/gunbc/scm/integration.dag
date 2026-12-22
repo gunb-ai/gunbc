@@ -1,14 +1,12 @@
 module gunbc.scm.integration
 
-import std.types { Bool, List }
-import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
 
 type CommitIntegration
   = NoSquashIntegration
-  | SquashIntegrated { source: RepositoryCommitRef }
-  | SquashIntegratedSuperseding { source: RepositoryCommitRef, supersedes: RepositoryCommitRef }
+  | SquashIntegrated { source: gunbc.scm.ancestry.RepositoryCommitRef }
+  | SquashIntegratedSuperseding { source: gunbc.scm.ancestry.RepositoryCommitRef, supersedes: gunbc.scm.ancestry.RepositoryCommitRef }
 
-fn integration_consumed_source(integration: CommitIntegration) -> List<RepositoryCommitRef> {
+fn integration_consumed_source(integration: CommitIntegration) -> std.types.List<gunbc.scm.ancestry.RepositoryCommitRef> {
   match integration {
     NoSquashIntegration => []
     SquashIntegrated { source: s } => [s]
@@ -16,8 +14,8 @@ fn integration_consumed_source(integration: CommitIntegration) -> List<Repositor
   }
 }
 
-fn chain_contains(chain: List<RepositoryCommitRef>, target: RepositoryCommitRef) -> Bool {
+fn chain_contains(chain: std.types.List<gunbc.scm.ancestry.RepositoryCommitRef>, target: gunbc.scm.ancestry.RepositoryCommitRef) -> Bool {
   fold(chain, init: false, f: fn(found, c) {
-    if found { true } else { repository_commit_ref_eq(left: c, right: target) }
+    if found { true } else { gunbc.scm.ancestry.repository_commit_ref_eq(left: c, right: target) }
   })
 }

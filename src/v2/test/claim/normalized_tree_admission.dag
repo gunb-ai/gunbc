@@ -1,158 +1,128 @@
 module v2.test.claim.normalized_tree_admission
 
-import v2.compiler.body_lowering_fold {
-  BodyLowered,
-  BodyLoweredTree,
-  body_lower_wrapper_retained_shell,
-  body_lowered_tree_of,
-  body_lowered_tree_over,
-  WrapperRetention,
-  body_lowered_tree_retained,
-  no_wrapper_retentions,
-  wrapper_retentions_concat
-}
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import v2.compiler.normalized_tree { admit_retention_free, admit_unmarked_normalized_roots }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  NonEmptyDiagnostics,
-  Rejected,
-  Some,
-  Unavailable,
-  diagnostics_eq,
-  diagnostics_fatal,
-  diagnostics_singleton,
-  node_locus
-}
-import v2.std.node { Atom, Conj, Node, TypeNode, content_hash, node_synthetic }
 
-fn probe_shell() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+fn probe_shell() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
-fn unrelated_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn unrelated_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^normalized_tree_probe_unrelated_reason,
-    at: node_locus(node: probe_shell()),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: probe_shell()),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn probe_other_shell() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^normalized_tree_probe_other_shell } }, children: [])
+fn probe_other_shell() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^normalized_tree_probe_other_shell } }, children: [])
 }
 
-fn retained_tree(shell: Node) -> BodyLoweredTree {
-  match body_lower_wrapper_retained_shell(shell: shell) {
-    Accepted { value: lowering, diagnostics: _ } => body_lowered_tree_of(lowering: lowering)
-    Rejected { diagnostics: _ } => body_lowered_tree_of(lowering: BodyLowered { node: shell })
+fn retained_tree(shell: v2.std.node.Node) -> v2.compiler.body_lowering_fold.BodyLoweredTree {
+  match v2.compiler.body_lowering_fold.body_lower_wrapper_retained_shell(shell: shell) {
+    v2.std.diagnostic.Accepted { value: lowering, diagnostics: _ } => v2.compiler.body_lowering_fold.body_lowered_tree_of(lowering: lowering)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.body_lowering_fold.body_lowered_tree_of(lowering: v2.compiler.body_lowering_fold.BodyLowered { node: shell })
   }
 }
 
-fn clean_tree() -> BodyLoweredTree {
-  body_lowered_tree_of(lowering: BodyLowered { node: probe_shell() })
+fn clean_tree() -> v2.compiler.body_lowering_fold.BodyLoweredTree {
+  v2.compiler.body_lowering_fold.body_lowered_tree_of(lowering: v2.compiler.body_lowering_fold.BodyLowered { node: probe_shell() })
 }
 
-fn door_diagnostic_at(shell: Node) -> Diagnostic {
-  Diagnostic {
+fn door_diagnostic_at(shell: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^normalized_tree_reason_wrapper_retention_not_normalized,
-    at: node_locus(node: shell),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: shell),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn refusal_of(o: Outcome<Node>) -> Diagnostics {
+fn refusal_of(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> v2.std.diagnostic.Diagnostics {
   match o {
-    Rejected { diagnostics: r } => Some { diagnostics: r }
-    Accepted { value: _, diagnostics: _ } => None
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Some { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.None
   }
 }
 
 test fn a_retained_shell_is_refused_at_its_own_locus() -> Bool {
-  diagnostics_eq(
-    a: refusal_of(o: admit_retention_free(tree: retained_tree(shell: probe_other_shell()), diagnostics: None)),
-    b: Some { diagnostics: NonEmptyDiagnostics { head: door_diagnostic_at(shell: probe_other_shell()), tail: [] } }
+  v2.std.diagnostic.diagnostics_eq(
+    a: refusal_of(o: v2.compiler.normalized_tree.admit_retention_free(tree: retained_tree(shell: probe_other_shell()), diagnostics: v2.std.diagnostic.None)),
+    b: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: door_diagnostic_at(shell: probe_other_shell()), tail: [] } }
   )
 }
 
-fn probe_third_shell() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^normalized_tree_probe_third_shell } }, children: [])
+fn probe_third_shell() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^normalized_tree_probe_third_shell } }, children: [])
 }
 
-fn retentions_of(shells: FreeMonoid<Node>) -> FreeMonoid<WrapperRetention> {
-  fold_list(
+fn retentions_of(shells: std.algebra.FreeMonoid<v2.std.node.Node>) -> std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.WrapperRetention> {
+  std.algebra.fold_list(
     xs: shells,
-    empty: no_wrapper_retentions(),
+    empty: v2.compiler.body_lowering_fold.no_wrapper_retentions(),
     cons: fn(acc, shell) {
-      wrapper_retentions_concat(earlier: acc, later: body_lowered_tree_retained(t: retained_tree(shell: shell)))
+      v2.compiler.body_lowering_fold.wrapper_retentions_concat(earlier: acc, later: v2.compiler.body_lowering_fold.body_lowered_tree_retained(t: retained_tree(shell: shell)))
     }
   )
 }
 
-fn tree_retaining(shells: FreeMonoid<Node>) -> BodyLoweredTree {
-  body_lowered_tree_over(node: probe_shell(), retained: retentions_of(shells: shells))
+fn tree_retaining(shells: std.algebra.FreeMonoid<v2.std.node.Node>) -> v2.compiler.body_lowering_fold.BodyLoweredTree {
+  v2.compiler.body_lowering_fold.body_lowered_tree_over(node: probe_shell(), retained: retentions_of(shells: shells))
 }
 
-fn a_then_b() -> FreeMonoid<Node> {
-  Cons { head: probe_shell(), tail: Cons { head: probe_other_shell(), tail: Empty } }
+fn a_then_b() -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.Cons { head: probe_shell(), tail: std.algebra.Cons { head: probe_other_shell(), tail: std.algebra.Empty } }
 }
 
-fn a_then_b_then_c() -> FreeMonoid<Node> {
-  Cons { head: probe_shell(), tail: Cons { head: probe_other_shell(), tail: Cons { head: probe_third_shell(), tail: Empty } } }
+fn a_then_b_then_c() -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.Cons { head: probe_shell(), tail: std.algebra.Cons { head: probe_other_shell(), tail: std.algebra.Cons { head: probe_third_shell(), tail: std.algebra.Empty } } }
 }
 
-fn fatal_of(o: Outcome<Node>) -> Diagnostics {
+fn fatal_of(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> v2.std.diagnostic.Diagnostics {
   match o {
-    Rejected { diagnostics: r } => Some { diagnostics: diagnostics_singleton(d: diagnostics_fatal(d: r)) }
-    Accepted { value: _, diagnostics: _ } => None
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.diagnostics_fatal(d: r)) }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.None
   }
 }
 
-fn door_fatal_at(shell: Node) -> Diagnostics {
-  Some { diagnostics: diagnostics_singleton(d: door_diagnostic_at(shell: shell)) }
+fn door_fatal_at(shell: v2.std.node.Node) -> v2.std.diagnostic.Diagnostics {
+  v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: door_diagnostic_at(shell: shell)) }
 }
 
 test fn the_typed_population_holds_every_retention_in_order() -> Bool {
   match retentions_of(shells: a_then_b()) {
-    Cons { head: a, tail: Cons { head: b, tail: Empty } } =>
-      (content_hash(n: a.shell) == content_hash(n: probe_shell()))
-        && (content_hash(n: b.shell) == content_hash(n: probe_other_shell()))
+    std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: std.algebra.Empty } } =>
+      (v2.std.node.content_hash(n: a.shell) == v2.std.node.content_hash(n: probe_shell()))
+        && (v2.std.node.content_hash(n: b.shell) == v2.std.node.content_hash(n: probe_other_shell()))
     _ => false
   }
 }
 
 test fn the_fatal_is_the_first_retention() -> Bool {
-  diagnostics_eq(
-    a: refusal_of(o: admit_retention_free(tree: tree_retaining(shells: a_then_b()), diagnostics: None)),
+  v2.std.diagnostic.diagnostics_eq(
+    a: refusal_of(o: v2.compiler.normalized_tree.admit_retention_free(tree: tree_retaining(shells: a_then_b()), diagnostics: v2.std.diagnostic.None)),
     b: door_fatal_at(shell: probe_shell())
   )
 }
 
 test fn a_later_retention_does_not_change_the_fatal() -> Bool {
-  diagnostics_eq(
-    a: fatal_of(o: admit_retention_free(tree: tree_retaining(shells: a_then_b_then_c()), diagnostics: None)),
-    b: fatal_of(o: admit_retention_free(tree: tree_retaining(shells: a_then_b()), diagnostics: None))
-  ) && diagnostics_eq(
-    a: fatal_of(o: admit_retention_free(tree: tree_retaining(shells: a_then_b_then_c()), diagnostics: None)),
+  v2.std.diagnostic.diagnostics_eq(
+    a: fatal_of(o: v2.compiler.normalized_tree.admit_retention_free(tree: tree_retaining(shells: a_then_b_then_c()), diagnostics: v2.std.diagnostic.None)),
+    b: fatal_of(o: v2.compiler.normalized_tree.admit_retention_free(tree: tree_retaining(shells: a_then_b()), diagnostics: v2.std.diagnostic.None))
+  ) && v2.std.diagnostic.diagnostics_eq(
+    a: fatal_of(o: v2.compiler.normalized_tree.admit_retention_free(tree: tree_retaining(shells: a_then_b_then_c()), diagnostics: v2.std.diagnostic.None)),
     b: door_fatal_at(shell: probe_shell())
   )
 }
 
 test fn a_retention_keeps_pending_diagnostics() -> Bool {
-  diagnostics_eq(
+  v2.std.diagnostic.diagnostics_eq(
     a: refusal_of(
-      o: admit_retention_free(
+      o: v2.compiler.normalized_tree.admit_retention_free(
         tree: retained_tree(shell: probe_shell()),
-        diagnostics: Some { diagnostics: NonEmptyDiagnostics { head: unrelated_diagnostic(), tail: [] } }
+        diagnostics: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: unrelated_diagnostic(), tail: [] } }
       )
     ),
-    b: Some {
-      diagnostics: NonEmptyDiagnostics {
+    b: v2.std.diagnostic.Some {
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
         head: unrelated_diagnostic(),
         tail: [door_diagnostic_at(shell: probe_shell())]
       }
@@ -161,48 +131,48 @@ test fn a_retention_keeps_pending_diagnostics() -> Bool {
 }
 
 test fn a_clean_tree_is_admitted_positive_control() -> Bool {
-  match admit_retention_free(tree: clean_tree(), diagnostics: None) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.normalized_tree.admit_retention_free(tree: clean_tree(), diagnostics: v2.std.diagnostic.None) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn the_old_retention_reason_does_not_refuse_RED() -> Bool {
-  match admit_retention_free(
+  match v2.compiler.normalized_tree.admit_retention_free(
     tree: clean_tree(),
-    diagnostics: Some {
-      diagnostics: NonEmptyDiagnostics {
-        head: Diagnostic {
+    diagnostics: (v2.std.diagnostic.Some {
+      diagnostics: (v2.std.diagnostic.NonEmptyDiagnostics {
+        head: (v2.std.diagnostic.Diagnostic {
           reason: ^body_lowering_reason_wrapper_retained_emitted,
-          at: node_locus(node: probe_shell()),
-          correction: Unavailable { reason: ExternalContractUnknown }
-        },
+          at: v2.std.diagnostic.node_locus(node: probe_shell()),
+          correction: (v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown })
+        }),
         tail: []
-      }
-    }
+      })
+    })
   ) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn two_probe_roots() -> FreeMonoid<Node> {
-  Cons { head: probe_shell(), tail: Cons { head: probe_shell(), tail: Empty } }
+fn two_probe_roots() -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.Cons { head: probe_shell(), tail: std.algebra.Cons { head: probe_shell(), tail: std.algebra.Empty } }
 }
 
 test fn plural_admission_does_not_duplicate_shared_diagnostics_RED() -> Bool {
-  match admit_unmarked_normalized_roots(
+  match v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
     roots: two_probe_roots(),
-    diagnostics: Some {
-      diagnostics: NonEmptyDiagnostics { head: unrelated_diagnostic(), tail: [] }
-    }
+    diagnostics: (v2.std.diagnostic.Some {
+      diagnostics: (v2.std.diagnostic.NonEmptyDiagnostics { head: unrelated_diagnostic(), tail: [] })
+    })
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: d } =>
-      diagnostics_eq(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_eq(
         a: d,
-        b: Some {
-          diagnostics: NonEmptyDiagnostics { head: unrelated_diagnostic(), tail: [] }
+        b: v2.std.diagnostic.Some {
+          diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: unrelated_diagnostic(), tail: [] }
         }
       )
   }

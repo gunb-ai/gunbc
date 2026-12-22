@@ -1,19 +1,9 @@
 module gunbc.roadmap.roadmap_standings_document
 
-import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
-import gunbc.roadmap.roadmap_page { issue_detail_node_exists, issue_detail_nodes }
-import gunbc.roadmap.roadmap_event_log {
-  NodeStandingRow, StandingsObserved, roadmap_node_standing_key, standing_for_node, NodeOpen,
-}
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, json_bool }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
-import std.content_hash { Fnv1a64Structural }
 
 type ServedReleaseIdentity {
-  revision: GitObjectId
-  surface: Fnv1a64Structural
+  revision: extdeps.git.object_store.GitObjectId
+  surface: std.content_hash.Fnv1a64Structural
 }
 
 data roadmap_standings_document_schema: String = "roadmap-standings/v3"
@@ -28,14 +18,14 @@ type RoadmapStandingsDocumentRow {
   acceptance_refusal: String?
 }
 
-fn plan_receipt_mismatched(plan: RoadmapAuthorityProjection) -> List<RoadmapNodeId> {
+fn plan_receipt_mismatched(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   match plan {
-    RoadmapAuthorityProjectionRefused { detail: _ } => []
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched } => receipt_mismatched
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => []
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched } => receipt_mismatched
   }
 }
 
-fn plan_acceptance_refusal(mismatched: List<RoadmapNodeId>, node: String) -> String? {
+fn plan_acceptance_refusal(mismatched: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, node: String) -> String? {
   if any(mismatched, id => (id as String) == node) {
     Present { value: join(["live-receipt-does-not-match-declared-node:", node], "") }
   } else {
@@ -50,72 +40,88 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
   }
 }
 
-fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
-  let observed = StandingsObserved { rows: rows }
+fn roadmap_standings_document_rows(declared: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, rows: std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow>, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> std.types.List<RoadmapStandingsDocumentRow> {
+  let issued = gunbc.roadmap.roadmap_page.issue_detail_nodes(proj: plan)
+  let issues_by_id = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: issued, node: n => n.node as String)
+  let issues_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: issued, node: n => n.identity as String)
+  let declared_by_id = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: declared, node: n => n.node as String)
+  let declared_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: declared, node: n => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n) as String)
+  let standings_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: rows, node: r => r.identity as String)
   let mismatched = plan_receipt_mismatched(plan: plan)
   let declared_rows = map(declared, n => {
+    let observed = gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: standings_by_identity, node_id: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n) as String) }
     let refusal = plan_acceptance_refusal(mismatched: mismatched, node: n.node as String)
     RoadmapStandingsDocumentRow {
       node: n.node as String,
-      standing_key: standing_key_under_plan(refusal: refusal, log_key: match standing_for_node(standings: observed, node_id: n.node as String) {
-        Present { value: s } => roadmap_node_standing_key(s: s)
-        Absent => roadmap_node_standing_key(s: NodeOpen)
+      standing_key: standing_key_under_plan(refusal: refusal, log_key: match gunbc.roadmap.roadmap_event_log.standing_for_node(standings: observed, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)) {
+        Present { value: s } => gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: s)
+        Absent => gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: gunbc.roadmap.roadmap_event_log.NodeOpen)
       }),
       declared: true,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: n.node as String),
+      issue_page: count(gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: issues_by_id, node_id: n.node as String)) > 0,
       acceptance_refusal: refusal,
     }
   })
   let undeclared_rows = map(
-    filter(rows, r => !any(declared, n => (n.node as String) == r.node_id)),
-    r => RoadmapStandingsDocumentRow {
-      node: r.node_id,
-      standing_key: roadmap_node_standing_key(s: r.standing),
-      declared: false,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: r.node_id),
-      acceptance_refusal: none,
+    filter(rows, r => count(gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: declared_by_identity, node_id: r.identity as String)) == 0),
+    r => match gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: issues_by_identity, node_id: r.identity as String).first() {
+      Present { value: issued_node } => RoadmapStandingsDocumentRow {
+        node: issued_node.node as String,
+        standing_key: gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: r.standing),
+        declared: false,
+        issue_page: true,
+        acceptance_refusal: none,
+      }
+      Absent => RoadmapStandingsDocumentRow {
+        node: r.identity as String,
+        standing_key: gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: r.standing),
+        declared: false,
+        issue_page: false,
+        acceptance_refusal: none,
+      }
     })
   let plan_only_rows = map(
-    filter(issue_detail_nodes(proj: plan), p =>
-      !any(declared, n => (n.node as String) == (p.node as String)) && !any(rows, r => r.node_id == (p.node as String))),
+    filter(issued, p =>
+      count(gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: declared_by_id, node_id: p.node as String)) == 0
+        && count(gunbc.roadmap.roadmap_observation_index.indexed_node_rows(index: standings_by_identity, node_id: p.identity as String)) == 0),
     p => RoadmapStandingsDocumentRow {
       node: p.node as String,
-      standing_key: roadmap_node_standing_key(s: NodeOpen),
+      standing_key: gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: gunbc.roadmap.roadmap_event_log.NodeOpen),
       declared: false,
-      issue_page: issue_detail_node_exists(proj: plan, node_id: p.node as String),
+      issue_page: true,
       acceptance_refusal: none,
     })
   concat(concat(declared_rows, undeclared_rows), plan_only_rows)
 }
 
-fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection, identity: ServedReleaseIdentity) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: roadmap_standings_document_schema)),
-    json_kv(key: "log_head", value: json_string(s: log_head as String)),
-    json_kv(key: "observed_at", value: json_string(s: observed_at)),
-    json_kv(key: "source_head", value: json_string(s: git_object_id_wire_hex(oid: identity.revision) as String)),
-    json_kv(key: "release_identity", value: json_string(s: identity.surface.digest as String)),
-    json_kv(key: "standings", value: json_array(elements: map(
+fn roadmap_standings_document_json(log_head: std.types.NonEmptyStr, observed_at: String, declared: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, rows: std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow>, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, identity: ServedReleaseIdentity) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_standings_document_schema)),
+    extdeps.languages.json.emit.json_kv(key: "log_head", value: extdeps.languages.json.emit.json_string(s: log_head as String)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: observed_at)),
+    extdeps.languages.json.emit.json_kv(key: "source_head", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: identity.revision) as String)),
+    extdeps.languages.json.emit.json_kv(key: "release_identity", value: extdeps.languages.json.emit.json_string(s: identity.surface.digest as String)),
+    extdeps.languages.json.emit.json_kv(key: "standings", value: extdeps.languages.json.emit.json_array(elements: map(
       roadmap_standings_document_rows(declared: declared, rows: rows, plan: plan),
-      r => json_object(members: concat([
-        json_kv(key: "node", value: json_string(s: r.node)),
-        json_kv(key: "standing_key", value: json_string(s: r.standing_key)),
-        json_kv(key: "declared", value: json_bool(b: r.declared)),
-        json_kv(key: "issue_page", value: json_bool(b: r.issue_page)),
+      r => extdeps.languages.json.emit.json_object(members: concat([
+        extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: r.node)),
+        extdeps.languages.json.emit.json_kv(key: "standing_key", value: extdeps.languages.json.emit.json_string(s: r.standing_key)),
+        extdeps.languages.json.emit.json_kv(key: "declared", value: extdeps.languages.json.emit.json_bool(b: r.declared)),
+        extdeps.languages.json.emit.json_kv(key: "issue_page", value: extdeps.languages.json.emit.json_bool(b: r.issue_page)),
       ], match r.acceptance_refusal {
-        Present { value: detail } => [json_kv(key: "acceptance_refusal", value: json_string(s: detail))]
+        Present { value: detail } => [extdeps.languages.json.emit.json_kv(key: "acceptance_refusal", value: extdeps.languages.json.emit.json_string(s: detail))]
         Absent => []
       }))))),
   ])
 }
 
-fn roadmap_standings_document_refusal_json(observed_at: String, step: String, reason: String) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: roadmap_standings_document_schema)),
-    json_kv(key: "observed_at", value: json_string(s: observed_at)),
-    json_kv(key: "refused", value: json_object(members: [
-      json_kv(key: "step", value: json_string(s: step)),
-      json_kv(key: "reason", value: json_string(s: reason)),
+fn roadmap_standings_document_refusal_json(observed_at: String, step: String, reason: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_standings_document_schema)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: observed_at)),
+    extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: step)),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
     ])),
   ])
 }

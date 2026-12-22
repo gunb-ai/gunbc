@@ -1,10 +1,15 @@
 module gunbc.resolved_program_store_root
 
-import std.types { String, NonEmptyStr, FilePath }
 
-data resolved_program_store_leaf: NonEmptyStr = "resolved-programs"
+data resolved_program_store_leaf: std.types.NonEmptyStr = "resolved-programs"
 
-fn resolved_program_store_root(serve_binary: FilePath) -> FilePath {
+fn resolved_program_store_root(serve_binary: std.types.FilePath) -> std.types.FilePath {
   let parts = split(s: serve_binary as String, delimiter: "/")
-  join(concat(take(parts, count(parts) - 1), [resolved_program_store_leaf as String]), "/") as FilePath
+  join(concat(take(parts, count(parts) - 1), [resolved_program_store_leaf as String]), "/") as std.types.FilePath
+}
+
+data resolved_program_service_leaf: std.types.NonEmptyStr = "service"
+
+fn resolved_program_service_store(serve_binary: std.types.FilePath) -> std.types.FilePath {
+  join([resolved_program_store_root(serve_binary: serve_binary) as String, "/", resolved_program_service_leaf as String], "") as std.types.FilePath
 }

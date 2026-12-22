@@ -1,30 +1,24 @@
 module gunbc.instruments.seed_build_artifacts_regen
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.algebra { fold_list }
-import gunbc.generated_artifact { artifact_path }
-import gunbc.seed_build_artifact_emit { seed_build_productions }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
 
-fn main_wet() -> ProcessExit {
-  fold_list(
-    xs: seed_build_productions(),
-    empty: ExitSuccess,
+fn main_wet() -> std.process.ProcessExit {
+  std.algebra.fold_list(
+    xs: gunbc.seed_build_artifact_emit.seed_build_productions(),
+    empty: std.process.ExitSuccess,
     cons: fn(acc, p) {
       let a = p.artifact
       match acc {
-        ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-        ExitSuccess =>
+        std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+        std.process.ExitSuccess =>
           match p.generate() {
-            ArtifactGenerationRefused { reason } => exit_failure(reason: concat(concat("generation refused for ", artifact_path(a: a)), concat(": ", reason)))
-            ArtifactGenerated { content } => {
-              let w = Filesystem.Write(path: artifact_path(a: a), content: content)
+            gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => std.process.exit_failure(reason: concat(concat("generation refused for ", gunbc.generated_artifact.artifact_path(a: a)), concat(": ", reason)))
+            gunbc.generated_artifact_production.ArtifactGenerated { content } => {
+              let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.generated_artifact.artifact_path(a: a), content: content)
               if w.success {
-                let r = Filesystem.Read(path: artifact_path(a: a))
-                if r.success && r.content == content { ExitSuccess }
-                else { exit_failure(reason: concat("readback differs from the written bytes for ", artifact_path(a: a))) }
-              } else { exit_failure(reason: concat(concat("write failed for ", artifact_path(a: a)), concat(": ", w.error))) }
+                let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: a))
+                if r.success && r.content == content { std.process.ExitSuccess }
+                else { std.process.exit_failure(reason: concat("readback differs from the written bytes for ", gunbc.generated_artifact.artifact_path(a: a))) }
+              } else { std.process.exit_failure(reason: concat(concat("write failed for ", gunbc.generated_artifact.artifact_path(a: a)), concat(": ", w.error))) }
             }
           }
       }

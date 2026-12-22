@@ -1,22 +1,9 @@
 module extdeps.nvidia.system_management_interface
 
-import std.types { NonEmptyStr, Bool, Int, List, Unit, String }
-import std.nat { Nat }
-import std.measure { Mebibyte, mebibyte, Milliwatt, milliwatt, Hertz, hertz, mega_factor, Celsius, celsius, Microsecond, microsecond, micro_per_unit, milli_per_unit, Bandwidth, bandwidth, milliwatt_count, hertz_count, Millisecond, millisecond, Second, second, millisecond_count, second_count }
-import std.optional { Present, Absent }
-import extdeps.numeric.base16 { base16_word_value }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_unix_seconds_at, iso8601_seconds_since_midnight }
-import std.algebra { trim, skip, string_contains }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNatReady, CheckedNatOverflow }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.numeric.base16 { base16_is_digit_code_point }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/deploy/nvidia-smi/index.html"
   }
 }
@@ -57,7 +44,7 @@ service nvidia_smi.Smi {
 
   operation QueryGpuPowerStateOf {
     requires none
-    input { index: NonEmptyStr }
+    input { index: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -72,7 +59,7 @@ service nvidia_smi.Smi {
 
   operation QuerySupportedClocks {
     requires none
-    input { index: NonEmptyStr }
+    input { index: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -87,7 +74,7 @@ service nvidia_smi.Smi {
 
   operation SetPowerLimit {
     requires none
-    input { index: NonEmptyStr, limit: NonEmptyStr }
+    input { index: std.types.NonEmptyStr, limit: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -102,7 +89,7 @@ service nvidia_smi.Smi {
 
   operation SetPersistenceMode {
     requires none
-    input { index: NonEmptyStr, mode: NonEmptyStr }
+    input { index: std.types.NonEmptyStr, mode: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -117,7 +104,7 @@ service nvidia_smi.Smi {
 
   operation LockMemoryClocks {
     requires none
-    input { index: NonEmptyStr, range: NonEmptyStr }
+    input { index: std.types.NonEmptyStr, range: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -132,7 +119,7 @@ service nvidia_smi.Smi {
 
   operation ResetMemoryClocks {
     requires none
-    input { index: NonEmptyStr }
+    input { index: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -147,7 +134,7 @@ service nvidia_smi.Smi {
 
   operation LockGraphicsClocks {
     requires none
-    input { index: NonEmptyStr, range: NonEmptyStr }
+    input { index: std.types.NonEmptyStr, range: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -162,7 +149,7 @@ service nvidia_smi.Smi {
 
   operation ResetGraphicsClocks {
     requires none
-    input { index: NonEmptyStr }
+    input { index: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -177,40 +164,40 @@ service nvidia_smi.Smi {
 }
 
 type ComputeAppUsedMemory
-  = UsedMemoryReported { used: Mebibyte }
-  | UsedMemoryWithheld { marker: NonEmptyStr }
+  = UsedMemoryReported { used: std.measure.Mebibyte }
+  | UsedMemoryWithheld { marker: std.types.NonEmptyStr }
 
 type NvidiaComputeApp {
-  pid: Nat
+  pid: std.nat.Nat
   process_name: String
   used: ComputeAppUsedMemory
 }
 
 type NvidiaComputeAppsRead
-  = ComputeAppsParsed { apps: List<NvidiaComputeApp> }
+  = ComputeAppsParsed { apps: std.types.List<NvidiaComputeApp> }
   | ComputeAppsUnparsed { line: String }
 
-fn parse_nat(raw: String) -> Nat? {
-  match parse_int(s: trim(s: raw)) {
-    Absent => none
-    Present { value: n } =>
+fn parse_nat(raw: String) -> std.nat.Nat? {
+  match parse_int(s: std.algebra.trim(s: raw)) {
+    std.optional.Absent => none
+    std.optional.Present { value: n } =>
       if n < 0 { none } else {
-        match checked_int_magnitude(a: n) {
-          CheckedNatReady { value: m } => Present { value: m }
-          CheckedNatOverflow { cause: _ } => none
+        match std.checked_arithmetic.checked_int_magnitude(a: n) {
+          std.checked_arithmetic.CheckedNatReady { value: m } => std.optional.Present { value: m }
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } => none
         }
       }
   }
 }
 
 fn compute_app_used_memory(raw: String) -> ComputeAppUsedMemory? {
-  let t = trim(s: raw)
+  let t = std.algebra.trim(s: raw)
   if starts_with(s: t, prefix: "[") && length(t) > 1 && substring(s: t, start: length(t) - 1, end: length(t)) == "]" {
-    Present { value: UsedMemoryWithheld { marker: t as NonEmptyStr } }
+    std.optional.Present { value: UsedMemoryWithheld { marker: t as std.types.NonEmptyStr } }
   } else {
     match parse_nat(raw: t) {
-      Absent => none
-      Present { value: n } => Present { value: UsedMemoryReported { used: mebibyte(count: n) } }
+      std.optional.Absent => none
+      std.optional.Present { value: n } => std.optional.Present { value: UsedMemoryReported { used: std.measure.mebibyte(count: n) } }
     }
   }
 }
@@ -219,21 +206,21 @@ fn compute_app_row(line: String) -> NvidiaComputeApp? {
   let cells = split(s: line, delimiter: ",")
   if count(cells) != 3 { none } else {
     match first(cells) {
-      Absent => none
-      Present { value: raw_pid } =>
+      std.optional.Absent => none
+      std.optional.Present { value: raw_pid } =>
         match parse_nat(raw: raw_pid) {
-          Absent => none
-          Present { value: pid } =>
+          std.optional.Absent => none
+          std.optional.Present { value: pid } =>
             {
               match first(cells |> skip(n: 1)) {
-                Absent => none
-                Present { value: name } =>
+                std.optional.Absent => none
+                std.optional.Present { value: name } =>
                   match first(cells |> skip(n: 2)) {
-                    Absent => none
-                    Present { value: raw_used } =>
+                    std.optional.Absent => none
+                    std.optional.Present { value: raw_used } =>
                       match compute_app_used_memory(raw: raw_used) {
-                        Absent => none
-                        Present { value: used } => Present { value: NvidiaComputeApp { pid: pid, process_name: trim(s: name), used: used } }
+                        std.optional.Absent => none
+                        std.optional.Present { value: used } => std.optional.Present { value: NvidiaComputeApp { pid: pid, process_name: std.algebra.trim(s: name), used: used } }
                       }
                   }
               }
@@ -244,21 +231,21 @@ fn compute_app_row(line: String) -> NvidiaComputeApp? {
 }
 
 fn parse_compute_apps(text: String) -> NvidiaComputeAppsRead {
-  let lines = flat_map(split(s: text, delimiter: "\n"), l => if trim(s: l) == "" { [] as List<String> } else { [l] })
+  let lines = flat_map(split(s: text, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { [] as std.types.List<String> } else { [l] })
   let rows = map(lines, l =>
     match compute_app_row(line: l) {
-      Absent => ComputeAppsUnparsed { line: l }
-      Present { value: a } => ComputeAppsParsed { apps: [a] }
+      std.optional.Absent => ComputeAppsUnparsed { line: l }
+      std.optional.Present { value: a } => ComputeAppsParsed { apps: [a] }
     })
   let unparsed = flat_map(rows, r => match r {
     ComputeAppsUnparsed { line: l } => [l]
-    ComputeAppsParsed { apps: _ } => [] as List<String>
+    ComputeAppsParsed { apps: _ } => [] as std.types.List<String>
   })
   match first(unparsed) {
-    Present { value: bad } => ComputeAppsUnparsed { line: bad }
-    Absent => ComputeAppsParsed { apps: flat_map(rows, r => match r {
+    std.optional.Present { value: bad } => ComputeAppsUnparsed { line: bad }
+    std.optional.Absent => ComputeAppsParsed { apps: flat_map(rows, r => match r {
       ComputeAppsParsed { apps: xs } => xs
-      ComputeAppsUnparsed { line: _ } => [] as List<NvidiaComputeApp>
+      ComputeAppsUnparsed { line: _ } => [] as std.types.List<NvidiaComputeApp>
     }) }
   }
 }
@@ -267,74 +254,74 @@ data nvidia_smi_gpu_identity_fields: String = "index,uuid,name,vbios_version,dri
 
 data nvidia_smi_gpu_sample_fields: String = "timestamp,uuid,power.draw,clocks.sm,clocks.mem,temperature.gpu,clocks_event_reasons.active,pcie.link.gen.gpucurrent,pcie.link.width.current"
 
-fn nvidia_smi_gpu_sample_command(fields: String, interval: Millisecond, out_path: String) -> List<String> {
-  ["nvidia-smi", concat("--query-gpu=", fields), "--format=csv,noheader,nounits", "-lms", to_string(millisecond_count(m: interval)), "-f", out_path]
+fn nvidia_smi_gpu_sample_command(fields: String, interval: std.measure.Millisecond, out_path: String) -> std.types.List<String> {
+  ["nvidia-smi", concat("--query-gpu=", fields), "--format=csv,noheader,nounits", "-lms", to_string(std.measure.millisecond_count(m: interval)), "-f", out_path]
 }
 
-fn nvidia_smi_dmon_pcie_command(interval: Second, out_path: String) -> List<String> {
-  ["nvidia-smi", "dmon", "-s", "t", "-o", "DT", "-d", to_string(second_count(s: interval)), "-f", out_path]
+fn nvidia_smi_dmon_pcie_command(interval: std.measure.Second, out_path: String) -> std.types.List<String> {
+  ["nvidia-smi", "dmon", "-s", "t", "-o", "DT", "-d", to_string(std.measure.second_count(s: interval)), "-f", out_path]
 }
 
 type NvidiaSmiGpuIdentity {
-  index: Nat
-  uuid: NonEmptyStr
-  name: NonEmptyStr
-  vbios: NonEmptyStr
-  driver: NonEmptyStr
-  memory_total: Mebibyte
-  power_limit: Milliwatt
-  link_generation_max: Nat
-  link_width_max: Nat
+  index: std.nat.Nat
+  uuid: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  vbios: std.types.NonEmptyStr
+  driver: std.types.NonEmptyStr
+  memory_total: std.measure.Mebibyte
+  power_limit: std.measure.Milliwatt
+  link_generation_max: std.nat.Nat
+  link_width_max: std.nat.Nat
 }
 
 type NvidiaSmiGpuSample {
-  at_unix: Microsecond
-  uuid: NonEmptyStr
-  power_draw: Milliwatt
-  sm_clock: Hertz
-  memory_clock: Hertz
-  temperature: Celsius
-  clocks_event_mask: Nat
-  link_generation: Nat
-  link_width: Nat
+  at_unix: std.measure.Microsecond
+  uuid: std.types.NonEmptyStr
+  power_draw: std.measure.Milliwatt
+  sm_clock: std.measure.Hertz
+  memory_clock: std.measure.Hertz
+  temperature: std.measure.Celsius
+  clocks_event_mask: std.nat.Nat
+  link_generation: std.nat.Nat
+  link_width: std.nat.Nat
 }
 
-fn nvidia_smi_cells(line: String) -> List<String> {
-  map(split(s: line, delimiter: ","), c => trim(s: c))
+fn nvidia_smi_cells(line: String) -> std.types.List<String> {
+  map(split(s: line, delimiter: ","), c => std.algebra.trim(s: c))
 }
 
-fn cell_at(cells: List<String>, i: Nat) -> String? {
+fn cell_at(cells: std.types.List<String>, i: std.nat.Nat) -> String? {
   first(cells |> skip(n: i))
 }
 
-fn nonempty_cell(cells: List<String>, i: Nat) -> NonEmptyStr? {
+fn nonempty_cell(cells: std.types.List<String>, i: std.nat.Nat) -> std.types.NonEmptyStr? {
   match cell_at(cells: cells, i: i) {
-    Absent => none
-    Present { value: c } => if c == "" || starts_with(s: c, prefix: "[") { none } else { Present { value: c as NonEmptyStr } }
+    std.optional.Absent => none
+    std.optional.Present { value: c } => if c == "" || starts_with(s: c, prefix: "[") { none } else { std.optional.Present { value: c as std.types.NonEmptyStr } }
   }
 }
 
-fn nat_cell(cells: List<String>, i: Nat) -> Nat? {
-  match cell_at(cells: cells, i: i) { Absent => none, Present { value: c } => parse_nat(raw: c) }
+fn nat_cell(cells: std.types.List<String>, i: std.nat.Nat) -> std.nat.Nat? {
+  match cell_at(cells: cells, i: i) { std.optional.Absent => none, std.optional.Present { value: c } => parse_nat(raw: c) }
 }
 
-fn milliwatts_of_watts(raw: String) -> Milliwatt? {
+fn milliwatts_of_watts(raw: String) -> std.measure.Milliwatt? {
   let parts = split(s: raw, delimiter: ".")
   match first(parts) {
-    Absent => none
-    Present { value: whole } => match parse_nat(raw: whole) {
-      Absent => none
-      Present { value: w } =>
+    std.optional.Absent => none
+    std.optional.Present { value: whole } => match parse_nat(raw: whole) {
+      std.optional.Absent => none
+      std.optional.Present { value: w } =>
         if count(parts) == 1 {
-          Present { value: milliwatt(count: w * 1000) }
+          std.optional.Present { value: std.measure.milliwatt(count: w * 1000) }
         } else if count(parts) == 2 {
           match first(parts |> skip(n: 1)) {
-            Absent => none
-            Present { value: frac } =>
+            std.optional.Absent => none
+            std.optional.Present { value: frac } =>
               if length(frac) == 0 || length(frac) > 3 { none } else {
                 match parse_nat(raw: frac) {
-                  Absent => none
-                  Present { value: f } => Present { value: milliwatt(count: w * 1000 + f * pow10_nat(n: 3 - length(frac))) }
+                  std.optional.Absent => none
+                  std.optional.Present { value: f } => std.optional.Present { value: std.measure.milliwatt(count: w * 1000 + f * pow10_nat(n: 3 - length(frac))) }
                 }
               }
           }
@@ -343,26 +330,26 @@ fn milliwatts_of_watts(raw: String) -> Milliwatt? {
   }
 }
 
-fn pow10_nat(n: Nat) -> Nat {
+fn pow10_nat(n: std.nat.Nat) -> std.nat.Nat {
   if n == 0 { 1 } else { 10 * pow10_nat(n: n - 1) }
 }
 
-fn milliwatt_cell(cells: List<String>, i: Nat) -> Milliwatt? {
-  match cell_at(cells: cells, i: i) { Absent => none, Present { value: c } => milliwatts_of_watts(raw: c) }
+fn milliwatt_cell(cells: std.types.List<String>, i: std.nat.Nat) -> std.measure.Milliwatt? {
+  match cell_at(cells: cells, i: i) { std.optional.Absent => none, std.optional.Present { value: c } => milliwatts_of_watts(raw: c) }
 }
 
-fn megahertz_cell(cells: List<String>, i: Nat) -> Hertz? {
-  match nat_cell(cells: cells, i: i) { Absent => none, Present { value: n } => Present { value: hertz(count: n * mega_factor()) } }
+fn megahertz_cell(cells: std.types.List<String>, i: std.nat.Nat) -> std.measure.Hertz? {
+  match nat_cell(cells: cells, i: i) { std.optional.Absent => none, std.optional.Present { value: n } => std.optional.Present { value: std.measure.hertz(count: n * std.measure.mega_factor()) } }
 }
 
-fn hex_mask_cell(cells: List<String>, i: Nat) -> Nat? {
+fn hex_mask_cell(cells: std.types.List<String>, i: std.nat.Nat) -> std.nat.Nat? {
   match cell_at(cells: cells, i: i) {
-    Absent => none
-    Present { value: c } =>
+    std.optional.Absent => none
+    std.optional.Present { value: c } =>
       if !starts_with(s: c, prefix: "0x") { none } else {
         let digits = strip_leading_zeros(s: substring(s: c, start: 2, end: length(c)))
-        if digits == "" { Present { value: 0 } } else {
-          match base16_word_value(word: digits, max_digits: 15) { Absent => none, Present { value: v } => Present { value: v } }
+        if digits == "" { std.optional.Present { value: 0 } } else {
+          match extdeps.numeric.base16.base16_word_value(word: digits, max_digits: 15) { std.optional.Absent => none, std.optional.Present { value: v } => std.optional.Present { value: v } }
         }
       }
   }
@@ -375,36 +362,36 @@ fn strip_leading_zeros(s: String) -> String {
 fn nvidia_smi_gpu_identity_row(line: String) -> NvidiaSmiGpuIdentity? {
   let c = nvidia_smi_cells(line: line)
   if count(c) != 9 { none } else {
-    match nat_cell(cells: c, i: 0) { Absent => none, Present { value: index } =>
-    match nonempty_cell(cells: c, i: 1) { Absent => none, Present { value: uuid } =>
-    match nonempty_cell(cells: c, i: 2) { Absent => none, Present { value: name } =>
-    match nonempty_cell(cells: c, i: 3) { Absent => none, Present { value: vbios } =>
-    match nonempty_cell(cells: c, i: 4) { Absent => none, Present { value: driver } =>
-    match nat_cell(cells: c, i: 5) { Absent => none, Present { value: mem } =>
-    match milliwatt_cell(cells: c, i: 6) { Absent => none, Present { value: limit } =>
-    match nat_cell(cells: c, i: 7) { Absent => none, Present { value: gen } =>
-    match nat_cell(cells: c, i: 8) { Absent => none, Present { value: width } =>
-      Present { value: NvidiaSmiGpuIdentity { index: index, uuid: uuid, name: name, vbios: vbios, driver: driver, memory_total: mebibyte(count: mem), power_limit: limit, link_generation_max: gen, link_width_max: width } }
+    match nat_cell(cells: c, i: 0) { std.optional.Absent => none, std.optional.Present { value: index } =>
+    match nonempty_cell(cells: c, i: 1) { std.optional.Absent => none, std.optional.Present { value: uuid } =>
+    match nonempty_cell(cells: c, i: 2) { std.optional.Absent => none, std.optional.Present { value: name } =>
+    match nonempty_cell(cells: c, i: 3) { std.optional.Absent => none, std.optional.Present { value: vbios } =>
+    match nonempty_cell(cells: c, i: 4) { std.optional.Absent => none, std.optional.Present { value: driver } =>
+    match nat_cell(cells: c, i: 5) { std.optional.Absent => none, std.optional.Present { value: mem } =>
+    match milliwatt_cell(cells: c, i: 6) { std.optional.Absent => none, std.optional.Present { value: limit } =>
+    match nat_cell(cells: c, i: 7) { std.optional.Absent => none, std.optional.Present { value: gen } =>
+    match nat_cell(cells: c, i: 8) { std.optional.Absent => none, std.optional.Present { value: width } =>
+      std.optional.Present { value: NvidiaSmiGpuIdentity { index: index, uuid: uuid, name: name, vbios: vbios, driver: driver, memory_total: std.measure.mebibyte(count: mem), power_limit: limit, link_generation_max: gen, link_width_max: width } }
     } } } } } } } } }
   }
 }
 
-fn nvidia_smi_utc_timestamp_micros(raw: String) -> Microsecond? {
+fn nvidia_smi_utc_timestamp_micros(raw: String) -> std.measure.Microsecond? {
   let halves = split(s: raw, delimiter: " ")
-  let date = split(s: match first(halves) { Present { value: d } => d, Absent => "" }, delimiter: "/")
-  let time = split(s: match first(halves |> skip(n: 1)) { Present { value: t } => t, Absent => "" }, delimiter: ":")
-  let secs = split(s: match first(time |> skip(n: 2)) { Present { value: s } => s, Absent => "" }, delimiter: ".")
+  let date = split(s: match first(halves) { std.optional.Present { value: d } => d, std.optional.Absent => "" }, delimiter: "/")
+  let time = split(s: match first(halves |> skip(n: 1)) { std.optional.Present { value: t } => t, std.optional.Absent => "" }, delimiter: ":")
+  let secs = split(s: match first(time |> skip(n: 2)) { std.optional.Present { value: s } => s, std.optional.Absent => "" }, delimiter: ".")
   if count(halves) != 2 || count(date) != 3 || count(time) != 3 || count(secs) != 2 { none } else {
-    match nat_cell(cells: date, i: 0) { Absent => none, Present { value: y } =>
-    match nat_cell(cells: date, i: 1) { Absent => none, Present { value: mo } =>
-    match nat_cell(cells: date, i: 2) { Absent => none, Present { value: d } =>
-    match nat_cell(cells: time, i: 0) { Absent => none, Present { value: h } =>
-    match nat_cell(cells: time, i: 1) { Absent => none, Present { value: mi } =>
-    match nat_cell(cells: secs, i: 0) { Absent => none, Present { value: s } =>
-    match nat_cell(cells: secs, i: 1) { Absent => none, Present { value: ms } =>
+    match nat_cell(cells: date, i: 0) { std.optional.Absent => none, std.optional.Present { value: y } =>
+    match nat_cell(cells: date, i: 1) { std.optional.Absent => none, std.optional.Present { value: mo } =>
+    match nat_cell(cells: date, i: 2) { std.optional.Absent => none, std.optional.Present { value: d } =>
+    match nat_cell(cells: time, i: 0) { std.optional.Absent => none, std.optional.Present { value: h } =>
+    match nat_cell(cells: time, i: 1) { std.optional.Absent => none, std.optional.Present { value: mi } =>
+    match nat_cell(cells: secs, i: 0) { std.optional.Absent => none, std.optional.Present { value: s } =>
+    match nat_cell(cells: secs, i: 1) { std.optional.Absent => none, std.optional.Present { value: ms } =>
       if mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 60 || ms > 999 { none } else {
-        let unix = iso8601_unix_seconds_at(date: Iso8601CivilDate { year: y, month: mo, day: d }, since_midnight: iso8601_seconds_since_midnight(hour: h, minute: mi, second: s))
-        if unix < 0 { none } else { Present { value: microsecond(count: unix * micro_per_unit() + ms * milli_per_unit()) } }
+        let unix = extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: y, month: mo, day: d }, since_midnight: extdeps.units.iso8601_calendar.iso8601_seconds_since_midnight(hour: h, minute: mi, second: s))
+        if unix < 0 { none } else { std.optional.Present { value: std.measure.microsecond(count: unix * std.measure.micro_per_unit() + ms * std.measure.milli_per_unit()) } }
       }
     } } } } } } }
   }
@@ -413,78 +400,78 @@ fn nvidia_smi_utc_timestamp_micros(raw: String) -> Microsecond? {
 fn nvidia_smi_gpu_sample_row(line: String) -> NvidiaSmiGpuSample? {
   let c = nvidia_smi_cells(line: line)
   if count(c) != 9 { none } else {
-    match cell_at(cells: c, i: 0) { Absent => none, Present { value: ts } =>
-    match nvidia_smi_utc_timestamp_micros(raw: ts) { Absent => none, Present { value: at } =>
-    match nonempty_cell(cells: c, i: 1) { Absent => none, Present { value: uuid } =>
-    match milliwatt_cell(cells: c, i: 2) { Absent => none, Present { value: draw } =>
-    match megahertz_cell(cells: c, i: 3) { Absent => none, Present { value: sm } =>
-    match megahertz_cell(cells: c, i: 4) { Absent => none, Present { value: mem } =>
-    match nat_cell(cells: c, i: 5) { Absent => none, Present { value: temp } =>
-    match hex_mask_cell(cells: c, i: 6) { Absent => none, Present { value: mask } =>
-    match nat_cell(cells: c, i: 7) { Absent => none, Present { value: gen } =>
-    match nat_cell(cells: c, i: 8) { Absent => none, Present { value: width } =>
-      Present { value: NvidiaSmiGpuSample { at_unix: at, uuid: uuid, power_draw: draw, sm_clock: sm, memory_clock: mem, temperature: celsius(count: temp), clocks_event_mask: mask, link_generation: gen, link_width: width } }
+    match cell_at(cells: c, i: 0) { std.optional.Absent => none, std.optional.Present { value: ts } =>
+    match nvidia_smi_utc_timestamp_micros(raw: ts) { std.optional.Absent => none, std.optional.Present { value: at } =>
+    match nonempty_cell(cells: c, i: 1) { std.optional.Absent => none, std.optional.Present { value: uuid } =>
+    match milliwatt_cell(cells: c, i: 2) { std.optional.Absent => none, std.optional.Present { value: draw } =>
+    match megahertz_cell(cells: c, i: 3) { std.optional.Absent => none, std.optional.Present { value: sm } =>
+    match megahertz_cell(cells: c, i: 4) { std.optional.Absent => none, std.optional.Present { value: mem } =>
+    match nat_cell(cells: c, i: 5) { std.optional.Absent => none, std.optional.Present { value: temp } =>
+    match hex_mask_cell(cells: c, i: 6) { std.optional.Absent => none, std.optional.Present { value: mask } =>
+    match nat_cell(cells: c, i: 7) { std.optional.Absent => none, std.optional.Present { value: gen } =>
+    match nat_cell(cells: c, i: 8) { std.optional.Absent => none, std.optional.Present { value: width } =>
+      std.optional.Present { value: NvidiaSmiGpuSample { at_unix: at, uuid: uuid, power_draw: draw, sm_clock: sm, memory_clock: mem, temperature: std.measure.celsius(count: temp), clocks_event_mask: mask, link_generation: gen, link_width: width } }
     } } } } } } } } } }
   }
 }
 
 type NvidiaSmiIdentityRead
-  = NvidiaSmiIdentityRowsParsed { rows: List<NvidiaSmiGpuIdentity> }
+  = NvidiaSmiIdentityRowsParsed { rows: std.types.List<NvidiaSmiGpuIdentity> }
   | NvidiaSmiIdentityRowUnparsed { line: String }
 
 type NvidiaSmiSampleRead
-  = NvidiaSmiSampleRowsParsed { rows: List<NvidiaSmiGpuSample> }
+  = NvidiaSmiSampleRowsParsed { rows: std.types.List<NvidiaSmiGpuSample> }
   | NvidiaSmiSampleRowUnparsed { line: String }
 
 type NvidiaSmiPcieRead
-  = NvidiaSmiPcieRowsParsed { rows: List<NvidiaSmiPcieSample> }
+  = NvidiaSmiPcieRowsParsed { rows: std.types.List<NvidiaSmiPcieSample> }
   | NvidiaSmiPcieRowUnparsed { line: String }
 
 type NvidiaSmiMemoryUsedRead
-  = NvidiaSmiMemoryUsedRowsParsed { rows: List<NvidiaSmiGpuMemoryUsed> }
+  = NvidiaSmiMemoryUsedRowsParsed { rows: std.types.List<NvidiaSmiGpuMemoryUsed> }
   | NvidiaSmiMemoryUsedRowUnparsed { line: String }
 
-fn nvidia_smi_data_lines(text: String) -> List<String> {
-  flat_map(split(s: text, delimiter: "\n"), l => if trim(s: l) == "" { [] as List<String> } else { [l] })
+fn nvidia_smi_data_lines(text: String) -> std.types.List<String> {
+  flat_map(split(s: text, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { [] as std.types.List<String> } else { [l] })
 }
 
 fn nvidia_smi_identity_rows(text: String) -> NvidiaSmiIdentityRead {
   let lines = nvidia_smi_data_lines(text: text)
-  match first(lines |> filter(l => match nvidia_smi_gpu_identity_row(line: l) { Absent => true, Present { value: _ } => false })) {
-    Present { value: b } => NvidiaSmiIdentityRowUnparsed { line: b }
-    Absent => NvidiaSmiIdentityRowsParsed { rows: flat_map(lines, l => match nvidia_smi_gpu_identity_row(line: l) { Absent => [] as List<NvidiaSmiGpuIdentity>, Present { value: r } => [r] }) }
+  match first(lines |> filter(l => match nvidia_smi_gpu_identity_row(line: l) { std.optional.Absent => true, std.optional.Present { value: _ } => false })) {
+    std.optional.Present { value: b } => NvidiaSmiIdentityRowUnparsed { line: b }
+    std.optional.Absent => NvidiaSmiIdentityRowsParsed { rows: flat_map(lines, l => match nvidia_smi_gpu_identity_row(line: l) { std.optional.Absent => [] as std.types.List<NvidiaSmiGpuIdentity>, std.optional.Present { value: r } => [r] }) }
   }
 }
 
 fn nvidia_smi_sample_rows(text: String) -> NvidiaSmiSampleRead {
   let lines = nvidia_smi_data_lines(text: text)
-  match first(lines |> filter(l => match nvidia_smi_gpu_sample_row(line: l) { Absent => true, Present { value: _ } => false })) {
-    Present { value: b } => NvidiaSmiSampleRowUnparsed { line: b }
-    Absent => NvidiaSmiSampleRowsParsed { rows: flat_map(lines, l => match nvidia_smi_gpu_sample_row(line: l) { Absent => [] as List<NvidiaSmiGpuSample>, Present { value: r } => [r] }) }
+  match first(lines |> filter(l => match nvidia_smi_gpu_sample_row(line: l) { std.optional.Absent => true, std.optional.Present { value: _ } => false })) {
+    std.optional.Present { value: b } => NvidiaSmiSampleRowUnparsed { line: b }
+    std.optional.Absent => NvidiaSmiSampleRowsParsed { rows: flat_map(lines, l => match nvidia_smi_gpu_sample_row(line: l) { std.optional.Absent => [] as std.types.List<NvidiaSmiGpuSample>, std.optional.Present { value: r } => [r] }) }
   }
 }
 
 type NvidiaSmiPcieSample {
-  at_unix: Microsecond
-  index: Nat
-  rx: Bandwidth
-  tx: Bandwidth
+  at_unix: std.measure.Microsecond
+  index: std.nat.Nat
+  rx: std.measure.Bandwidth
+  tx: std.measure.Bandwidth
 }
 
 fn nvidia_smi_dmon_pcie_row(line: String) -> NvidiaSmiPcieSample? {
-  if starts_with(s: trim(s: line), prefix: "#") { none } else {
-    let c = flat_map(split(s: line, delimiter: " "), w => if w == "" { [] as List<String> } else { [w] })
+  if starts_with(s: std.algebra.trim(s: line), prefix: "#") { none } else {
+    let c = flat_map(split(s: line, delimiter: " "), w => if w == "" { [] as std.types.List<String> } else { [w] })
     if count(c) != 5 { none } else {
-      match cell_at(cells: c, i: 0) { Absent => none, Present { value: ymd } =>
-      match cell_at(cells: c, i: 1) { Absent => none, Present { value: hms } =>
+      match cell_at(cells: c, i: 0) { std.optional.Absent => none, std.optional.Present { value: ymd } =>
+      match cell_at(cells: c, i: 1) { std.optional.Absent => none, std.optional.Present { value: hms } =>
         if length(ymd) != 8 { none } else {
           match nvidia_smi_utc_timestamp_micros(raw: join([substring(s: ymd, start: 0, end: 4), "/", substring(s: ymd, start: 4, end: 6), "/", substring(s: ymd, start: 6, end: 8), " ", hms, ".000"], "")) {
-            Absent => none
-            Present { value: at } =>
-              match nat_cell(cells: c, i: 2) { Absent => none, Present { value: idx } =>
-              match nat_cell(cells: c, i: 3) { Absent => none, Present { value: rx } =>
-              match nat_cell(cells: c, i: 4) { Absent => none, Present { value: tx } =>
-                Present { value: NvidiaSmiPcieSample { at_unix: at, index: idx, rx: bandwidth(count: rx * mega_factor()), tx: bandwidth(count: tx * mega_factor()) } }
+            std.optional.Absent => none
+            std.optional.Present { value: at } =>
+              match nat_cell(cells: c, i: 2) { std.optional.Absent => none, std.optional.Present { value: idx } =>
+              match nat_cell(cells: c, i: 3) { std.optional.Absent => none, std.optional.Present { value: rx } =>
+              match nat_cell(cells: c, i: 4) { std.optional.Absent => none, std.optional.Present { value: tx } =>
+                std.optional.Present { value: NvidiaSmiPcieSample { at_unix: at, index: idx, rx: std.measure.bandwidth(count: rx * std.measure.mega_factor()), tx: std.measure.bandwidth(count: tx * std.measure.mega_factor()) } }
               } } }
           }
         }
@@ -494,71 +481,71 @@ fn nvidia_smi_dmon_pcie_row(line: String) -> NvidiaSmiPcieSample? {
 }
 
 fn nvidia_smi_dmon_pcie_rows(text: String) -> NvidiaSmiPcieRead {
-  let lines = nvidia_smi_data_lines(text: text) |> filter(l => !starts_with(s: trim(s: l), prefix: "#"))
-  match first(lines |> filter(l => match nvidia_smi_dmon_pcie_row(line: l) { Absent => true, Present { value: _ } => false })) {
-    Present { value: b } => NvidiaSmiPcieRowUnparsed { line: b }
-    Absent => NvidiaSmiPcieRowsParsed { rows: flat_map(lines, l => match nvidia_smi_dmon_pcie_row(line: l) { Absent => [] as List<NvidiaSmiPcieSample>, Present { value: r } => [r] }) }
+  let lines = nvidia_smi_data_lines(text: text) |> filter(l => !starts_with(s: std.algebra.trim(s: l), prefix: "#"))
+  match first(lines |> filter(l => match nvidia_smi_dmon_pcie_row(line: l) { std.optional.Absent => true, std.optional.Present { value: _ } => false })) {
+    std.optional.Present { value: b } => NvidiaSmiPcieRowUnparsed { line: b }
+    std.optional.Absent => NvidiaSmiPcieRowsParsed { rows: flat_map(lines, l => match nvidia_smi_dmon_pcie_row(line: l) { std.optional.Absent => [] as std.types.List<NvidiaSmiPcieSample>, std.optional.Present { value: r } => [r] }) }
   }
 }
 
 data nvidia_smi_gpu_memory_used_fields: String = "uuid,memory.used"
 
 type NvidiaSmiGpuMemoryUsed {
-  uuid: NonEmptyStr
-  used: Mebibyte
+  uuid: std.types.NonEmptyStr
+  used: std.measure.Mebibyte
 }
 
 fn nvidia_smi_gpu_memory_used_row(line: String) -> NvidiaSmiGpuMemoryUsed? {
   let c = nvidia_smi_cells(line: line)
   if count(c) != 2 { none } else {
-    match nonempty_cell(cells: c, i: 0) { Absent => none, Present { value: uuid } =>
-    match nat_cell(cells: c, i: 1) { Absent => none, Present { value: m } =>
-      Present { value: NvidiaSmiGpuMemoryUsed { uuid: uuid, used: mebibyte(count: m) } }
+    match nonempty_cell(cells: c, i: 0) { std.optional.Absent => none, std.optional.Present { value: uuid } =>
+    match nat_cell(cells: c, i: 1) { std.optional.Absent => none, std.optional.Present { value: m } =>
+      std.optional.Present { value: NvidiaSmiGpuMemoryUsed { uuid: uuid, used: std.measure.mebibyte(count: m) } }
     } }
   }
 }
 
 fn nvidia_smi_memory_used_rows(text: String) -> NvidiaSmiMemoryUsedRead {
   let lines = nvidia_smi_data_lines(text: text)
-  match first(lines |> filter(l => match nvidia_smi_gpu_memory_used_row(line: l) { Absent => true, Present { value: _ } => false })) {
-    Present { value: b } => NvidiaSmiMemoryUsedRowUnparsed { line: b }
-    Absent => NvidiaSmiMemoryUsedRowsParsed { rows: flat_map(lines, l => match nvidia_smi_gpu_memory_used_row(line: l) { Absent => [] as List<NvidiaSmiGpuMemoryUsed>, Present { value: r } => [r] }) }
+  match first(lines |> filter(l => match nvidia_smi_gpu_memory_used_row(line: l) { std.optional.Absent => true, std.optional.Present { value: _ } => false })) {
+    std.optional.Present { value: b } => NvidiaSmiMemoryUsedRowUnparsed { line: b }
+    std.optional.Absent => NvidiaSmiMemoryUsedRowsParsed { rows: flat_map(lines, l => match nvidia_smi_gpu_memory_used_row(line: l) { std.optional.Absent => [] as std.types.List<NvidiaSmiGpuMemoryUsed>, std.optional.Present { value: r } => [r] }) }
   }
 }
 
 type SmiReading<T>
   = SmiReported { value: T }
-  | SmiWithheld { marker: NonEmptyStr }
+  | SmiWithheld { marker: std.types.NonEmptyStr }
 
-type NvidiaPerformanceState { level: Nat }
+type NvidiaPerformanceState { level: std.nat.Nat }
 
 type NvidiaPersistenceMode = PersistenceEnabled | PersistenceDisabled
 
-type NvidiaClockEventReasons { mask: NonEmptyStr }
+type NvidiaClockEventReasons { mask: std.types.NonEmptyStr }
 
 type NvidiaGpuPowerState {
-  index: Nat
-  pci_bus_id: NonEmptyStr
+  index: std.nat.Nat
+  pci_bus_id: std.types.NonEmptyStr
   pstate: SmiReading<NvidiaPerformanceState>
-  power_draw: SmiReading<Milliwatt>
-  power_limit: SmiReading<Milliwatt>
-  power_min_limit: SmiReading<Milliwatt>
-  power_max_limit: SmiReading<Milliwatt>
-  graphics_clock: SmiReading<Hertz>
-  memory_clock: SmiReading<Hertz>
+  power_draw: SmiReading<std.measure.Milliwatt>
+  power_limit: SmiReading<std.measure.Milliwatt>
+  power_min_limit: SmiReading<std.measure.Milliwatt>
+  power_max_limit: SmiReading<std.measure.Milliwatt>
+  graphics_clock: SmiReading<std.measure.Hertz>
+  memory_clock: SmiReading<std.measure.Hertz>
   persistence: SmiReading<NvidiaPersistenceMode>
-  temperature: SmiReading<Celsius>
+  temperature: SmiReading<std.measure.Celsius>
   clock_event_reasons: SmiReading<NvidiaClockEventReasons>
 }
 
 type NvidiaGpuPowerStateRead
-  = PowerStateParsed { gpus: List<NvidiaGpuPowerState> }
+  = PowerStateParsed { gpus: std.types.List<NvidiaGpuPowerState> }
   | PowerStateUnparsed { line: String }
 
-fn smi_withheld_marker(raw: String) -> NonEmptyStr? {
-  let t = trim(s: raw)
+fn smi_withheld_marker(raw: String) -> std.types.NonEmptyStr? {
+  let t = std.algebra.trim(s: raw)
   if starts_with(s: t, prefix: "[") && length(t) > 1 && substring(s: t, start: length(t) - 1, end: length(t)) == "]" {
-    Present { value: t as NonEmptyStr }
+    std.optional.Present { value: t as std.types.NonEmptyStr }
   } else {
     none
   }
@@ -566,28 +553,28 @@ fn smi_withheld_marker(raw: String) -> NonEmptyStr? {
 
 fn smi_reading<T>(raw: String, parse: fn(String) -> T?) -> SmiReading<T>? {
   match smi_withheld_marker(raw: raw) {
-    Present { value: m } => Present { value: SmiWithheld { marker: m } }
-    Absent => match parse(trim(s: raw)) {
-      Absent => none
-      Present { value: v } => Present { value: SmiReported { value: v } }
+    std.optional.Present { value: m } => std.optional.Present { value: SmiWithheld { marker: m } }
+    std.optional.Absent => match parse(std.algebra.trim(s: raw)) {
+      std.optional.Absent => none
+      std.optional.Present { value: v } => std.optional.Present { value: SmiReported { value: v } }
     }
   }
 }
 
-fn parse_watts_as_milliwatt(raw: String) -> Milliwatt? {
-  let parts: List<String> = split(s: raw, delimiter: ".")
+fn parse_watts_as_milliwatt(raw: String) -> std.measure.Milliwatt? {
+  let parts: std.types.List<String> = split(s: raw, delimiter: ".")
   match parts {
     Cons { head: whole, tail: Empty } => match parse_nat(raw: whole) {
-      Absent => none
-      Present { value: w } => Present { value: milliwatt(count: w * 1000) }
+      std.optional.Absent => none
+      std.optional.Present { value: w } => std.optional.Present { value: std.measure.milliwatt(count: w * 1000) }
     }
     Cons { head: whole, tail: Cons { head: frac, tail: Empty } } =>
       if length(frac) == 0 || length(frac) > 3 { none } else {
         match parse_nat(raw: whole) {
-          Absent => none
-          Present { value: w } => match parse_nat(raw: concat(frac, substring(s: "000", start: 0, end: 3 - length(frac)))) {
-            Absent => none
-            Present { value: f } => Present { value: milliwatt(count: w * 1000 + f) }
+          std.optional.Absent => none
+          std.optional.Present { value: w } => match parse_nat(raw: concat(frac, substring(s: "000", start: 0, end: 3 - length(frac)))) {
+            std.optional.Absent => none
+            std.optional.Present { value: f } => std.optional.Present { value: std.measure.milliwatt(count: w * 1000 + f) }
           }
         }
       }
@@ -595,18 +582,18 @@ fn parse_watts_as_milliwatt(raw: String) -> Milliwatt? {
   }
 }
 
-fn parse_megahertz_as_hertz(raw: String) -> Hertz? {
+fn parse_megahertz_as_hertz(raw: String) -> std.measure.Hertz? {
   match parse_nat(raw: raw) {
-    Absent => none
-    Present { value: m } => Present { value: hertz(count: m * 1000000) }
+    std.optional.Absent => none
+    std.optional.Present { value: m } => std.optional.Present { value: std.measure.hertz(count: m * 1000000) }
   }
 }
 
 fn parse_performance_state(raw: String) -> NvidiaPerformanceState? {
   if starts_with(s: raw, prefix: "P") {
     match parse_nat(raw: substring(s: raw, start: 1, end: length(raw))) {
-      Absent => none
-      Present { value: n } => if n > 15 { none } else { Present { value: NvidiaPerformanceState { level: n } } }
+      std.optional.Absent => none
+      std.optional.Present { value: n } => if n > 15 { none } else { std.optional.Present { value: NvidiaPerformanceState { level: n } } }
     }
   } else {
     none
@@ -615,62 +602,62 @@ fn parse_performance_state(raw: String) -> NvidiaPerformanceState? {
 
 fn parse_persistence_mode(raw: String) -> NvidiaPersistenceMode? {
   match raw {
-    "Enabled" => Present { value: PersistenceEnabled }
-    "Disabled" => Present { value: PersistenceDisabled }
+    "Enabled" => std.optional.Present { value: PersistenceEnabled }
+    "Disabled" => std.optional.Present { value: PersistenceDisabled }
     _ => none
   }
 }
 
-fn parse_celsius(raw: String) -> Celsius? {
+fn parse_celsius(raw: String) -> std.measure.Celsius? {
   match parse_int(s: raw) {
-    Absent => none
-    Present { value: n } => Present { value: celsius(count: n) }
+    std.optional.Absent => none
+    std.optional.Present { value: n } => std.optional.Present { value: std.measure.celsius(count: n) }
   }
 }
 
 fn parse_clock_event_reasons(raw: String) -> NvidiaClockEventReasons? {
   let digits = raw |> chars |> skip(n: 2)
-  if starts_with(s: raw, prefix: "0x") && length(digits) >= 1 && all(digits, cp => base16_is_digit_code_point(cp: cp)) {
-    Present { value: NvidiaClockEventReasons { mask: raw as NonEmptyStr } }
+  if starts_with(s: raw, prefix: "0x") && length(digits) >= 1 && all(digits, cp => extdeps.numeric.base16.base16_is_digit_code_point(cp: cp)) {
+    std.optional.Present { value: NvidiaClockEventReasons { mask: raw as std.types.NonEmptyStr } }
   } else {
     none
   }
 }
 
-fn smi_cell(cells: List<String>, at: Int) -> String? {
+fn smi_cell(cells: std.types.List<String>, at: Int) -> String? {
   first(cells |> skip(n: at))
 }
 
 fn power_state_row(line: String) -> NvidiaGpuPowerState? {
-  let cells: List<String> = map(split(s: line, delimiter: ","), c => trim(s: c))
+  let cells: std.types.List<String> = map(split(s: line, delimiter: ","), c => std.algebra.trim(s: c))
   if count(cells) != 12 { none } else {
-    let index = match smi_cell(cells: cells, at: 0) { Absent => none  Present { value: v } => parse_nat(raw: v) }
-    let bus = match smi_cell(cells: cells, at: 1) { Absent => ""  Present { value: v } => v }
-    let pstate = match smi_cell(cells: cells, at: 2) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_performance_state) }
-    let draw = match smi_cell(cells: cells, at: 3) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
-    let limit = match smi_cell(cells: cells, at: 4) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
-    let min_limit = match smi_cell(cells: cells, at: 5) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
-    let max_limit = match smi_cell(cells: cells, at: 6) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
-    let gr = match smi_cell(cells: cells, at: 7) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_megahertz_as_hertz) }
-    let mem = match smi_cell(cells: cells, at: 8) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_megahertz_as_hertz) }
-    let pm = match smi_cell(cells: cells, at: 9) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_persistence_mode) }
-    let temp = match smi_cell(cells: cells, at: 10) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_celsius) }
-    let reasons = match smi_cell(cells: cells, at: 11) { Absent => none  Present { value: v } => smi_reading(raw: v, parse: parse_clock_event_reasons) }
+    let index = match smi_cell(cells: cells, at: 0) { std.optional.Absent => none  std.optional.Present { value: v } => parse_nat(raw: v) }
+    let bus = match smi_cell(cells: cells, at: 1) { std.optional.Absent => ""  std.optional.Present { value: v } => v }
+    let pstate = match smi_cell(cells: cells, at: 2) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_performance_state) }
+    let draw = match smi_cell(cells: cells, at: 3) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
+    let limit = match smi_cell(cells: cells, at: 4) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
+    let min_limit = match smi_cell(cells: cells, at: 5) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
+    let max_limit = match smi_cell(cells: cells, at: 6) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_watts_as_milliwatt) }
+    let gr = match smi_cell(cells: cells, at: 7) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_megahertz_as_hertz) }
+    let mem = match smi_cell(cells: cells, at: 8) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_megahertz_as_hertz) }
+    let pm = match smi_cell(cells: cells, at: 9) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_persistence_mode) }
+    let temp = match smi_cell(cells: cells, at: 10) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_celsius) }
+    let reasons = match smi_cell(cells: cells, at: 11) { std.optional.Absent => none  std.optional.Present { value: v } => smi_reading(raw: v, parse: parse_clock_event_reasons) }
     match index {
-        Absent => none
-        Present { value: i } => if bus == "" { none } else {
-          match pstate { Absent => none  Present { value: ps } =>
-          match draw { Absent => none  Present { value: d } =>
-          match limit { Absent => none  Present { value: l } =>
-          match min_limit { Absent => none  Present { value: lo } =>
-          match max_limit { Absent => none  Present { value: hi } =>
-          match gr { Absent => none  Present { value: g } =>
-          match mem { Absent => none  Present { value: m } =>
-          match pm { Absent => none  Present { value: pe } =>
-          match temp { Absent => none  Present { value: t } =>
-          match reasons { Absent => none  Present { value: r } =>
-            Present { value: NvidiaGpuPowerState {
-              index: i, pci_bus_id: bus as NonEmptyStr, pstate: ps, power_draw: d, power_limit: l,
+        std.optional.Absent => none
+        std.optional.Present { value: i } => if bus == "" { none } else {
+          match pstate { std.optional.Absent => none  std.optional.Present { value: ps } =>
+          match draw { std.optional.Absent => none  std.optional.Present { value: d } =>
+          match limit { std.optional.Absent => none  std.optional.Present { value: l } =>
+          match min_limit { std.optional.Absent => none  std.optional.Present { value: lo } =>
+          match max_limit { std.optional.Absent => none  std.optional.Present { value: hi } =>
+          match gr { std.optional.Absent => none  std.optional.Present { value: g } =>
+          match mem { std.optional.Absent => none  std.optional.Present { value: m } =>
+          match pm { std.optional.Absent => none  std.optional.Present { value: pe } =>
+          match temp { std.optional.Absent => none  std.optional.Present { value: t } =>
+          match reasons { std.optional.Absent => none  std.optional.Present { value: r } =>
+            std.optional.Present { value: NvidiaGpuPowerState {
+              index: i, pci_bus_id: bus as std.types.NonEmptyStr, pstate: ps, power_draw: d, power_limit: l,
               power_min_limit: lo, power_max_limit: hi, graphics_clock: g, memory_clock: m,
               persistence: pe, temperature: t, clock_event_reasons: r,
             } }
@@ -681,42 +668,42 @@ fn power_state_row(line: String) -> NvidiaGpuPowerState? {
 }
 
 fn parse_gpu_power_state(text: String) -> NvidiaGpuPowerStateRead {
-  let lines = flat_map(split(s: text, delimiter: "\n"), l => if trim(s: l) == "" { [] as List<String> } else { [l] })
+  let lines = flat_map(split(s: text, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { [] as std.types.List<String> } else { [l] })
   let rows = map(lines, l => match power_state_row(line: l) {
-    Absent => PowerStateUnparsed { line: l }
-    Present { value: g } => PowerStateParsed { gpus: [g] }
+    std.optional.Absent => PowerStateUnparsed { line: l }
+    std.optional.Present { value: g } => PowerStateParsed { gpus: [g] }
   })
   let unparsed = flat_map(rows, r => match r {
     PowerStateUnparsed { line: l } => [l]
-    PowerStateParsed { gpus: _ } => [] as List<String>
+    PowerStateParsed { gpus: _ } => [] as std.types.List<String>
   })
   match first(unparsed) {
-    Present { value: bad } => PowerStateUnparsed { line: bad }
-    Absent => PowerStateParsed { gpus: flat_map(rows, r => match r {
+    std.optional.Present { value: bad } => PowerStateUnparsed { line: bad }
+    std.optional.Absent => PowerStateParsed { gpus: flat_map(rows, r => match r {
       PowerStateParsed { gpus: xs } => xs
-      PowerStateUnparsed { line: _ } => [] as List<NvidiaGpuPowerState>
+      PowerStateUnparsed { line: _ } => [] as std.types.List<NvidiaGpuPowerState>
     }) }
   }
 }
 
-type NvidiaSupportedClockPair { memory: Hertz, graphics: Hertz }
+type NvidiaSupportedClockPair { memory: std.measure.Hertz, graphics: std.measure.Hertz }
 
 type NvidiaSupportedClocksRead
-  = SupportedClocksParsed { pairs: List<NvidiaSupportedClockPair> }
+  = SupportedClocksParsed { pairs: std.types.List<NvidiaSupportedClockPair> }
   | SupportedClocksUnparsed { line: String }
 
 fn supported_clock_pair(line: String) -> NvidiaSupportedClockPair? {
-  let cells: List<String> = map(split(s: line, delimiter: ","), c => trim(s: c))
+  let cells: std.types.List<String> = map(split(s: line, delimiter: ","), c => std.algebra.trim(s: c))
   if count(cells) != 2 { none } else {
     match smi_cell(cells: cells, at: 0) {
-      Absent => none
-      Present { value: m } => match smi_cell(cells: cells, at: 1) {
-        Absent => none
-        Present { value: g } => match parse_megahertz_as_hertz(raw: m) {
-          Absent => none
-          Present { value: mh } => match parse_megahertz_as_hertz(raw: g) {
-            Absent => none
-            Present { value: gh } => Present { value: NvidiaSupportedClockPair { memory: mh, graphics: gh } }
+      std.optional.Absent => none
+      std.optional.Present { value: m } => match smi_cell(cells: cells, at: 1) {
+        std.optional.Absent => none
+        std.optional.Present { value: g } => match parse_megahertz_as_hertz(raw: m) {
+          std.optional.Absent => none
+          std.optional.Present { value: mh } => match parse_megahertz_as_hertz(raw: g) {
+            std.optional.Absent => none
+            std.optional.Present { value: gh } => std.optional.Present { value: NvidiaSupportedClockPair { memory: mh, graphics: gh } }
           }
         }
       }
@@ -725,53 +712,53 @@ fn supported_clock_pair(line: String) -> NvidiaSupportedClockPair? {
 }
 
 fn parse_supported_clocks(text: String) -> NvidiaSupportedClocksRead {
-  let lines = flat_map(split(s: text, delimiter: "\n"), l => if trim(s: l) == "" { [] as List<String> } else { [l] })
+  let lines = flat_map(split(s: text, delimiter: "\n"), l => if std.algebra.trim(s: l) == "" { [] as std.types.List<String> } else { [l] })
   let rows = map(lines, l => match supported_clock_pair(line: l) {
-    Absent => SupportedClocksUnparsed { line: l }
-    Present { value: c } => SupportedClocksParsed { pairs: [c] }
+    std.optional.Absent => SupportedClocksUnparsed { line: l }
+    std.optional.Present { value: c } => SupportedClocksParsed { pairs: [c] }
   })
   let unparsed = flat_map(rows, r => match r {
     SupportedClocksUnparsed { line: l } => [l]
-    SupportedClocksParsed { pairs: _ } => [] as List<String>
+    SupportedClocksParsed { pairs: _ } => [] as std.types.List<String>
   })
   match first(unparsed) {
-    Present { value: bad } => SupportedClocksUnparsed { line: bad }
-    Absent => SupportedClocksParsed { pairs: flat_map(rows, r => match r {
+    std.optional.Present { value: bad } => SupportedClocksUnparsed { line: bad }
+    std.optional.Absent => SupportedClocksParsed { pairs: flat_map(rows, r => match r {
       SupportedClocksParsed { pairs: xs } => xs
-      SupportedClocksUnparsed { line: _ } => [] as List<NvidiaSupportedClockPair>
+      SupportedClocksUnparsed { line: _ } => [] as std.types.List<NvidiaSupportedClockPair>
     }) }
   }
 }
 
-fn minimum_memory_clock(pairs: List<NvidiaSupportedClockPair>) -> Hertz? {
-  let unread: Hertz? = none
+fn minimum_memory_clock(pairs: std.types.List<NvidiaSupportedClockPair>) -> std.measure.Hertz? {
+  let unread: std.measure.Hertz? = none
   fold(pairs, init: unread, f: (acc, p) => match acc {
-    Absent => Present { value: p.memory }
-    Present { value: m } => if hertz_count(p.memory) < hertz_count(m) { Present { value: p.memory } } else { acc }
+    std.optional.Absent => std.optional.Present { value: p.memory }
+    std.optional.Present { value: m } => if std.measure.hertz_count(p.memory) < std.measure.hertz_count(m) { std.optional.Present { value: p.memory } } else { acc }
   })
 }
 
 type SmiEffectOutcome
   = SmiEffectApplied
-  | SmiPowerLimitOutOfRange { minimum: Milliwatt, maximum: Milliwatt }
-  | SmiOptionUnrecognized { option: NonEmptyStr }
+  | SmiPowerLimitOutOfRange { minimum: std.measure.Milliwatt, maximum: std.measure.Milliwatt }
+  | SmiOptionUnrecognized { option: std.types.NonEmptyStr }
   | SmiEffectRefused { exit_code: Int, text: String }
 
 fn between_watts(text: String) -> SmiEffectOutcome? {
-  let after: List<String> = split(s: text, delimiter: "between ")
+  let after: std.types.List<String> = split(s: text, delimiter: "between ")
   match first(after |> skip(n: 1)) {
-    Absent => none
-    Present { value: rest } => {
-      let words: List<String> = split(s: rest, delimiter: " ")
+    std.optional.Absent => none
+    std.optional.Present { value: rest } => {
+      let words: std.types.List<String> = split(s: rest, delimiter: " ")
       match smi_cell(cells: words, at: 0) {
-        Absent => none
-        Present { value: lo } => match smi_cell(cells: words, at: 3) {
-          Absent => none
-          Present { value: hi } => match parse_watts_as_milliwatt(raw: lo) {
-            Absent => none
-            Present { value: lom } => match parse_watts_as_milliwatt(raw: hi) {
-              Absent => none
-              Present { value: him } => Present { value: SmiPowerLimitOutOfRange { minimum: lom, maximum: him } }
+        std.optional.Absent => none
+        std.optional.Present { value: lo } => match smi_cell(cells: words, at: 3) {
+          std.optional.Absent => none
+          std.optional.Present { value: hi } => match parse_watts_as_milliwatt(raw: lo) {
+            std.optional.Absent => none
+            std.optional.Present { value: lom } => match parse_watts_as_milliwatt(raw: hi) {
+              std.optional.Absent => none
+              std.optional.Present { value: him } => std.optional.Present { value: SmiPowerLimitOutOfRange { minimum: lom, maximum: him } }
             }
           }
         }
@@ -781,13 +768,13 @@ fn between_watts(text: String) -> SmiEffectOutcome? {
 }
 
 fn unrecognized_option(text: String) -> SmiEffectOutcome? {
-  let after: List<String> = split(s: text, delimiter: "Option ")
+  let after: std.types.List<String> = split(s: text, delimiter: "Option ")
   match first(after |> skip(n: 1)) {
-    Absent => none
-    Present { value: rest } => if string_contains(s: rest, pattern: " is not recognized") {
+    std.optional.Absent => none
+    std.optional.Present { value: rest } => if std.algebra.string_contains(s: rest, pattern: " is not recognized") {
       match first(split(s: rest, delimiter: " ")) {
-        Absent => none
-        Present { value: opt } => if opt == "" { none } else { Present { value: SmiOptionUnrecognized { option: opt as NonEmptyStr } } }
+        std.optional.Absent => none
+        std.optional.Present { value: opt } => if opt == "" { none } else { std.optional.Present { value: SmiOptionUnrecognized { option: opt as std.types.NonEmptyStr } } }
       }
     } else { none }
   }
@@ -796,11 +783,11 @@ fn unrecognized_option(text: String) -> SmiEffectOutcome? {
 fn smi_effect_outcome(exit_code: Int, text: String) -> SmiEffectOutcome {
   if exit_code == 0 { SmiEffectApplied } else {
     match unrecognized_option(text: text) {
-      Present { value: o } => o
-      Absent => if string_contains(s: text, pattern: "is not a valid power limit") {
+      std.optional.Present { value: o } => o
+      std.optional.Absent => if std.algebra.string_contains(s: text, pattern: "is not a valid power limit") {
         match between_watts(text: text) {
-          Present { value: o } => o
-          Absent => SmiEffectRefused { exit_code: exit_code, text: text }
+          std.optional.Present { value: o } => o
+          std.optional.Absent => SmiEffectRefused { exit_code: exit_code, text: text }
         }
       } else {
         SmiEffectRefused { exit_code: exit_code, text: text }
@@ -809,6 +796,6 @@ fn smi_effect_outcome(exit_code: Int, text: String) -> SmiEffectOutcome {
   }
 }
 
-data smi_power_state_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: a host converge leg imports parse_gpu_power_state and the effect operations to apply a selected power cap and clock park per GPU and read them back, refusing through smi_effect_outcome when the device refuses. SUFFICIENT FOR: the power-state model has a production consumer. THE POWER-CAP LEG IS THIS TRIGGER'S FIRST CONSUMER (gunbc.fleet.gpu_power_cap_converge applies the effect operations and reads back through QueryGpuPowerStateOf and parse_gpu_power_state); THE CLOCK PARK AND SUPPORTED-CLOCKS CONSUMERS REMAIN. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness parses captures produced by running exactly these argv on the H11 (driver 595.91.07), but no enrolled claim executes the queries on a real GPU host; the cap converge's run on srv1 at boot is that claim and its receipt is owed." as NonEmptyStr
+data smi_power_state_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: a host converge leg imports parse_gpu_power_state and the effect operations to apply a selected power cap and clock park per GPU and read them back, refusing through smi_effect_outcome when the device refuses. SUFFICIENT FOR: the power-state model has a production consumer. THE POWER-CAP LEG IS THIS TRIGGER'S FIRST CONSUMER (gunbc.fleet.gpu_power_cap_converge applies the effect operations and reads back through QueryGpuPowerStateOf and parse_gpu_power_state); THE CLOCK PARK AND SUPPORTED-CLOCKS CONSUMERS REMAIN. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness parses captures produced by running exactly these argv on the H11 (driver 595.91.07), but no enrolled claim executes the queries on a real GPU host; the cap converge's run on srv1 at boot is that claim and its receipt is owed." as std.types.NonEmptyStr
 )

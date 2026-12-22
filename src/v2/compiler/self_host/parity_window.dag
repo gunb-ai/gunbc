@@ -1,7 +1,5 @@
 module v2.compiler.self_host.parity_window
 
-import std.types { List }
-import v2.std.text { String }
 
 type ParityWindowReceipt {
   family: String
@@ -152,7 +150,7 @@ fn parity_monitor_step(
 
 fn parity_monitor_verdict(
   family: String,
-  observations: List<ParityObservation>
+  observations: std.types.List<ParityObservation>
 ) -> ParityMonitorVerdict {
   let final_state = fold(
     observations,
@@ -167,7 +165,7 @@ fn parity_monitor_verdict(
   final_state.verdict
 }
 
-fn parity_routing_admitted(family: String, observations: List<ParityObservation>) -> Bool {
+fn parity_routing_admitted(family: String, observations: std.types.List<ParityObservation>) -> Bool {
   match parity_monitor_verdict(family: family, observations: observations) {
     ParityHolding { family: _, consecutive_green: _ } => true
     ParityRevertRequired { family: _, red_window_id: _ } => false

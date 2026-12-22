@@ -1,25 +1,9 @@
 module gunbc.roadmap.roadmap_cutover_cli
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { trim, string_contains }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapAcceptanceReceipt, roadmap_acceptance_line_acceptance_receipt, roadmap_node_ids_contain,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapRetiredNodeIds,
-  roadmap_migration_retirement_ids, roadmap_migration_retirement_authority,
-  roadmap_migration_acceptance_identities, roadmap_acceptance_migration_identity,
-  roadmap_cutover_string_lists_agree,
-}
-import gunbc.roadmap.roadmap_authority { roadmap_acceptance_event_history_load, roadmap_retired_node_ids_load }
-import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoad }
-import gunbc.roadmap.roadmap_event_cli { roadmap_acceptance_line_of, RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused, roadmap_acceptance_record_migration_cli, roadmap_event_record_cli }
 
 type RoadmapCutoverPrecheck
-  = PrecheckAdmitted { retired_live: List<String>, acceptances_live: List<String> }
-  | PrecheckRefused { refusals: List<String> }
+  = PrecheckAdmitted { retired_live: std.types.List<String>, acceptances_live: std.types.List<String> }
+  | PrecheckRefused { refusals: std.types.List<String> }
 
 type RoadmapCutoverReportVerdict
   = ReportVerdictAdmitted { token: String }
@@ -43,7 +27,7 @@ fn roadmap_cutover_precheck_report_verdict_parse(report_text: String?) -> Roadma
     Present { value: text } => {
       let lines = split(s: text, delimiter: "\n")
       let head = match lines.first() {
-        Present { value: l } => trim(s: l)
+        Present { value: l } => std.algebra.trim(s: l)
         Absent => "" }
       if head == roadmap_cutover_verdict_token(admitted: true) {
         ReportVerdictAdmitted { token: head }
@@ -58,27 +42,31 @@ fn roadmap_cutover_precheck_report_verdict_parse(report_text: String?) -> Roadma
   }
 }
 
+fn roadmap_cutover_retirement_roster() -> std.types.List<String> {
+  map(gunbc.roadmap.roadmap_event_log.roadmap_migration_retirement_identities(), n => n as String)
+}
+
 fn roadmap_cutover_precheck_decide(
-  retired: RoadmapRetiredNodeIds,
-  history: RoadmapAcceptanceEventHistoryLoad,
-  retire_roster: List<String>,
-  accept_roster: List<String>
+  retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities,
+  history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
+  retire_roster: std.types.List<String>,
+  accept_roster: std.types.List<String>
 ) -> RoadmapCutoverPrecheck {
   match retired {
-    RetiredNodeIdsRefused { detail } => PrecheckRefused { refusals: [
+    RetiredIdentitiesRefused { detail } => PrecheckRefused { refusals: [
       join([
         "the live retired-node read REFUSED: ", detail as String,
         " — a log nobody can read is not a log that holds nothing; the migration would be appending blind"], "")] }
-    RetiredNodeIdsLoaded { ids: live_retired } => match history {
+    RetiredIdentitiesLoaded { identities: live_retired } => match history {
       RoadmapAcceptanceEventHistoryLoadRefused { detail } => PrecheckRefused { refusals: [
         join([
           "the live acceptance-history read REFUSED: ", detail,
           " — an acceptance the migration cannot see is an acceptance it would record twice"], "")] }
       RoadmapAcceptanceEventHistoryLoaded { events: events } => {
-        let live_acceptances = map(events, e => roadmap_acceptance_migration_identity(e: e))
+        let live_acceptances = map(events, e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: e))
         let already_retired = filter(
           retire_roster,
-          n => roadmap_node_ids_contain(ids: live_retired, node: n as NonEmptyStr as RoadmapNodeId))
+          n => any(live_retired, r => (r as String) == n))
         let already_accepted = filter(
           accept_roster,
           i => count(filter(live_acceptances, a => a == i)) > 0)
@@ -93,7 +81,7 @@ fn roadmap_cutover_precheck_decide(
             concat(empty_roster, empty_closed_set),
             map(already_retired, n => join([
               "retirement is ALREADY LIVE for ", n,
-              " (authority: ", match roadmap_migration_retirement_authority(node: n) {
+              " (authority: ", match gunbc.roadmap.roadmap_event_log.roadmap_migration_retirement_authority(identity: n as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity) {
                 Present { value: a } => a as String
                 Absent => "the roster carries no authority for this node" },
               ") — this migration is one-time; re-running it would append the fact twice"], ""))),
@@ -111,8 +99,8 @@ fn roadmap_cutover_precheck_decide(
 }
 
 fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String {
-  let retire_roster = roadmap_migration_retirement_ids()
-  let accept_count = count(roadmap_migration_acceptance_identities())
+  let retire_roster = roadmap_cutover_retirement_roster()
+  let accept_count = count(gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
   let verdict = match decision {
     PrecheckAdmitted { retired_live: _, acceptances_live: _ } => "ADMITTED — none of the migration's own facts is live yet; the appends may run\n"
     PrecheckRefused { refusals: refusals } => join([
@@ -137,16 +125,16 @@ fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String
     "every acceptance line the migration feeds must be one of them, or the modeled law refuses it.\n"], "")
 }
 
-fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> ProcessExit {
-  let retire_roster = roadmap_migration_retirement_ids()
-  let accept_roster = roadmap_migration_acceptance_identities()
+fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> std.process.ProcessExit {
+  let retire_roster = roadmap_cutover_retirement_roster()
+  let accept_roster = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let decision = roadmap_cutover_precheck_decide(
-    retired: roadmap_retired_node_ids_load(),
-    history: roadmap_acceptance_event_history_load(),
+    retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load(),
+    history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(),
     retire_roster: retire_roster,
     accept_roster: accept_roster)
   match decision {
-    PrecheckRefused { refusals: refusals } => ExitFailure {
+    PrecheckRefused { refusals: refusals } => std.process.ExitFailure {
       code: 1,
       reason: join([
         "roadmap_cutover_precheck_cli: the cutover REFUSES to write — ", to_string(value: count(refusals)),
@@ -155,26 +143,26 @@ fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> Pro
         "; nothing was written to ", report_path, " or ", roster_path], "") }
     PrecheckAdmitted { retired_live: _, acceptances_live: _ } => {
       let document = roadmap_cutover_precheck_document(decision: decision)
-      let roster_wrote = Filesystem.Write(
+      let roster_wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: roster_path,
         content: join(map(retire_roster, n => join([n, "\n"], "")), ""))
-      let wrote = Filesystem.Write(path: report_path, content: document)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report_path, content: document)
       if !roster_wrote.success {
-        ExitFailure {
+        std.process.ExitFailure {
           code: 1,
           reason: join([
             "roadmap_cutover_precheck_cli: the retirement roster could not be written to ", roster_path,
             " (write error: ", roster_wrote.error,
             "); the retirement step iterates that file, so without it there is no step to run"], "") }
       } else if !wrote.success {
-        ExitFailure {
+        std.process.ExitFailure {
           code: 1,
           reason: join([
             "roadmap_cutover_precheck_cli: the precheck report could not be written to ", report_path,
             " (write error: ", wrote.error,
             "); a cutover with no quotable pre-write read is a cutover nobody can audit"], "") }
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
     }
   }
@@ -198,16 +186,16 @@ fn roadmap_cutover_report_says_admitted(report_text: String?, fact: String) -> R
   }
 }
 
-fn roadmap_cutover_roster_lines_are_a_roster(lines: List<String>) -> Bool {
+fn roadmap_cutover_roster_lines_are_a_roster(lines: std.types.List<String>) -> Bool {
   count(lines) > 0
-    && count(filter(lines, l => trim(s: l) == "" || string_contains(s: l, pattern: " "))) == 0
+    && count(filter(lines, l => std.algebra.trim(s: l) == "" || std.algebra.string_contains(s: l, pattern: " "))) == 0
 }
 
 fn roadmap_cutover_migration_gate_decide_retirement(
   node: String,
   report_text: String?,
-  roster_lines: List<String>?,
-  model_roster: List<String>
+  roster_lines: std.types.List<String>?,
+  model_roster: std.types.List<String>
 ) -> RoadmapCutoverMigrationGate {
   let fact = join(["the retirement of ", node], "")
   match roadmap_cutover_report_says_admitted(report_text: report_text, fact: fact) {
@@ -221,7 +209,7 @@ fn roadmap_cutover_migration_gate_decide_retirement(
           GateRefused { detail: join([
             fact, " is refused: the roster in hand is not a roster — blank or multi-token lines are not node ids",
             " (line-by-line, one id per line is what step 0 writes)"], "") }
-        } else if !roadmap_cutover_string_lists_agree(left: lines, right: model_roster) {
+        } else if !gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: lines, right: model_roster) {
           GateRefused { detail: join([
             fact, " is refused: the roster in hand is not the roster the model holds — it lists ",
             to_string(value: count(lines)), " node(s) against the model's ",
@@ -241,7 +229,7 @@ fn roadmap_cutover_migration_gate_decide_retirement(
 fn roadmap_cutover_migration_gate_decide_acceptance(
   identity: String,
   report_text: String?,
-  closed_set: List<String>
+  closed_set: std.types.List<String>
 ) -> RoadmapCutoverMigrationGate {
   let fact = join(["the acceptance ", identity], "")
   match roadmap_cutover_report_says_admitted(report_text: report_text, fact: fact) {
@@ -269,23 +257,23 @@ fn roadmap_cutover_retire_cli(
   author: String,
   report_path: String,
   roster_path: String
-) -> ProcessExit {
-  let report = Filesystem.Read(path: report_path)
-  let roster = Filesystem.Read(path: roster_path)
+) -> std.process.ProcessExit {
+  let report = extdeps.filesystem.filesystem_io.Filesystem.Read(path: report_path)
+  let roster = extdeps.filesystem.filesystem_io.Filesystem.Read(path: roster_path)
   let gate = roadmap_cutover_migration_gate_decide_retirement(
     node: node,
     report_text: if report.success { Present { value: report.content } } else { Absent },
     roster_lines: if roster.success {
-      Present { value: filter(split(s: roster.content, delimiter: "\n"), l => trim(s: l) != "") }
+      Present { value: filter(split(s: roster.content, delimiter: "\n"), l => std.algebra.trim(s: l) != "") }
     } else { Absent },
-    model_roster: roadmap_migration_retirement_ids())
+    model_roster: roadmap_cutover_retirement_roster())
   match gate {
-    GateRefused { detail } => ExitFailure {
+    GateRefused { detail } => std.process.ExitFailure {
       code: 1,
       reason: join(["roadmap_cutover_retire_cli: ", detail,
         "; the retirement was NOT handed to the carrier (report ", report_path, ", roster ", roster_path, ")"], "") }
-    GateAdmitted { fact: _ } => roadmap_event_record_cli(
-      repo_root: repo_root, node: node, kind: "retire", text: text, author: author, leaf_stage: "", leaf_piece: "", leaf_member: "")
+    GateAdmitted { fact: _ } => gunbc.roadmap.roadmap_event_cli.roadmap_event_record_identity_cli(
+      repo_root: repo_root, node: node, identity: node as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, kind: "retire", text: text, author: author, leaf_stage: "", leaf_piece: "", leaf_member: "")
   }
 }
 
@@ -296,25 +284,25 @@ fn roadmap_cutover_acceptance_record_cli(
   head_sha: String,
   author: String,
   report_path: String,
-) -> ProcessExit {
-  let report = Filesystem.Read(path: report_path)
-  match roadmap_acceptance_line_of(text: receipt_line) {
-    AcceptanceLineRefused { reason: _ } => roadmap_acceptance_record_migration_cli(
+) -> std.process.ProcessExit {
+  let report = extdeps.filesystem.filesystem_io.Filesystem.Read(path: report_path)
+  match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: receipt_line) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason: _ } => gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_record_migration_cli(
       repo_root: repo_root, receipt_line: receipt_line, pr_url: pr_url, head_sha: head_sha, author: author)
-    AcceptanceLineParsed { line: line } => match roadmap_acceptance_line_acceptance_receipt(line: line) {
-      Absent => roadmap_acceptance_record_migration_cli(
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineParsed { line: line } => match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: line) {
+      Absent => gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_record_migration_cli(
         repo_root: repo_root, receipt_line: receipt_line, pr_url: pr_url, head_sha: head_sha, author: author)
       Present { value: _ } => {
         let gate = roadmap_cutover_migration_gate_decide_acceptance(
-          identity: roadmap_acceptance_migration_identity(e: line),
+          identity: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: line),
           report_text: if report.success { Present { value: report.content } } else { Absent },
-          closed_set: roadmap_migration_acceptance_identities())
+          closed_set: gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities())
         match gate {
-          GateRefused { detail } => ExitFailure {
+          GateRefused { detail } => std.process.ExitFailure {
             code: 1,
             reason: join(["roadmap_cutover_acceptance_record_cli: ", detail,
               "; the acceptance was NOT handed to the carrier (report ", report_path, ")"], "") }
-          GateAdmitted { fact: _ } => roadmap_acceptance_record_migration_cli(
+          GateAdmitted { fact: _ } => gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_record_migration_cli(
             repo_root: repo_root, receipt_line: receipt_line, pr_url: pr_url, head_sha: head_sha, author: author)
         }
       }

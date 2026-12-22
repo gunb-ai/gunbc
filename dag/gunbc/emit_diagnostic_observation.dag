@@ -1,7 +1,5 @@
 module gunbc.emit_diagnostic_observation
 
-import std.types { Bool, Int, String }
-import std.measure { ByteSize, byte_size, byte_size_count }
 
 data emit_error_bracket_prefix: String = "error["
 data emit_advisory_bracket_prefix: String = "advisory["
@@ -9,6 +7,7 @@ data emit_error_bare_prefix: String = "error: "
 data emit_advisory_bare_prefix: String = "advisory: "
 data emit_location_separator: String = "]: "
 data emit_summary_prefix: String = "compiled: "
+data emit_compile_statement_prefix: String = "gunbc compile: "
 data emit_entry_scope_marker: String = "reference-derived closure"
 data emit_severity_blocking_marker: String = " blocking error(s), "
 data emit_severity_error_suffix: String = " error(s)"
@@ -222,12 +221,12 @@ fn emit_entry_scope_confirmed(lines: List<String>) -> Bool {
 
 type CaptureExtent {
   truncated: Bool
-  total: ByteSize
-  retained: ByteSize
+  total: std.measure.ByteSize
+  retained: std.measure.ByteSize
 }
 
 fn capture_overage_bytes(extent: CaptureExtent) -> Int {
-  byte_size_count(extent.total) - byte_size_count(extent.retained)
+  std.measure.byte_size_count(extent.total) - std.measure.byte_size_count(extent.retained)
 }
 
 fn read_emit_diagnostics(stderr: String, capture: CaptureExtent) -> EmitDiagnosticRead {
@@ -349,8 +348,8 @@ fn emit_diagnostic_read_refusal_reason(read: EmitDiagnosticRead) -> String {
     EmitOutputTruncated { extent: e } =>
       concat(
         concat(
-          concat("the compiler's stderr reached this decode TRUNCATED: the host retained ", to_string(byte_size_count(e.retained))),
-          concat(" of ", concat(to_string(byte_size_count(e.total)), " byte(s), discarding "))
+          concat("the compiler's stderr reached this decode TRUNCATED: the host retained ", to_string(std.measure.byte_size_count(e.retained))),
+          concat(" of ", concat(to_string(std.measure.byte_size_count(e.total)), " byte(s), discarding "))
         ),
         concat(
           to_string(capture_overage_bytes(extent: e)),
@@ -365,4 +364,8 @@ fn emit_diagnostic_read_refusal_reason(read: EmitDiagnosticRead) -> String {
         concat(" and the rendered severity summary says ", to_string(s))
       )
   }
+}
+
+fn emit_compile_stated_its_verdict(text: String) -> Bool {
+  any(split(s: text, delimiter: "\n"), l => starts_with(s: l, prefix: emit_compile_statement_prefix) || starts_with(s: l, prefix: emit_summary_prefix))
 }

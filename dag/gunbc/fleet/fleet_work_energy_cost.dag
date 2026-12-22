@@ -1,133 +1,107 @@
 module gunbc.fleet.fleet_work_energy_cost
 
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.measure {
-  Watt, watt_count, Second, second_count, Hertz,
-  MoneyAmountMicro, MoneyPerKilowattHour,
-  money_amount_micro, money_amount_micro_count, money_per_kilowatt_hour_micros,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.currency.currency { Usd }
-import extdeps.eia.electric_power_monthly { pennsylvania_residential_2026_09 }
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
-import gunbc.fleet.fleet_host_power {
-  HostPowerProfile, PowerProvenance, MeasuredOnHost, InferredFromSimilarBuild,
-  host_power_profile, power_is_measured,
-  confounded_host_power_readings, host_figure_is_still_inferred,
-}
-import gunbc.fleet.cpu_freq_cap_boot_state {
-  CpuFreqCapMechanism, CeilingStands, CeilingSuperseded, CeilingStandingUnsaid,
-  cpu_freq_cap_mechanisms_on, cpu_freq_cap_applied_on,
-  cpu_freq_cap_standing_discharge_read, cpu_freq_ceiling_standing_read,
-  ceiling_sits_below_the_parts_nominal_clock,
-}
-import gunbc.fleet.fleet_host_assembly { host_installed_components }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import product.host_identity { HostIdentity }
-import std.list { list_cover }
 
-data watt_seconds_per_kilowatt_hour: Nat = 3600000
+data watt_seconds_per_kilowatt_hour: std.nat.Nat = 3600000
 
-data site_electricity_rate: MoneyPerKilowattHour = pennsylvania_residential_2026_09.price
+data site_electricity_rate: std.measure.MoneyPerKilowattHour = extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.price
 
 type EnergyCostBasis
-  = MarginalEnergyOnly { rate: MoneyPerKilowattHour }
+  = MarginalEnergyOnly { rate: std.measure.MoneyPerKilowattHour }
 
 type WorkEnergyCost {
-  host: NonEmptyStr
-  duration: Second
-  draw: Watt
-  amount: MoneyAmountMicro
-  power_provenance: PowerProvenance
+  host: std.types.NonEmptyStr
+  duration: std.measure.Second
+  draw: std.measure.Watt
+  amount: std.measure.MoneyAmountMicro
+  power_provenance: gunbc.fleet.fleet_host_power.PowerProvenance
   power_state_attribution: DrawPowerStateAttribution
 }
 
 type DrawAttributionGap
   = CpuCeilingNotReadHolding {
-      host: NonEmptyStr
-      unit_path: NonEmptyStr
-      applied_on: NonEmptyStr
-      applied_ceiling: Hertz
-      parts_rated_clock: Hertz
+      host: std.types.NonEmptyStr
+      unit_path: std.types.NonEmptyStr
+      applied_on: std.types.NonEmptyStr
+      applied_ceiling: std.measure.Hertz
+      parts_rated_clock: std.measure.Hertz
       sits_below_the_parts_rated_clock: Bool
-      what_would_make_it_attributable: NonEmptyStr
+      what_would_make_it_attributable: std.types.NonEmptyStr
     }
   | HostFigureStillInferredWhilePowerStateMoved {
-      host: NonEmptyStr
-      basis_host: NonEmptyStr
-      observed_on: NonEmptyStr
-      confound: NonEmptyStr
+      host: std.types.NonEmptyStr
+      basis_host: std.types.NonEmptyStr
+      observed_on: std.types.NonEmptyStr
+      confound: std.types.NonEmptyStr
     }
 
 type DrawPowerStateAttribution
-  = DrawAttributableToHostPowerState { host: NonEmptyStr }
-  | DrawNotAttributableToHostPowerState { host: NonEmptyStr, gaps: List<DrawAttributionGap> }
+  = DrawAttributableToHostPowerState { host: std.types.NonEmptyStr }
+  | DrawNotAttributableToHostPowerState { host: std.types.NonEmptyStr, gaps: std.types.List<DrawAttributionGap> }
 
 type EnergyCostRefusal
-  = NoPowerProfileDeclared { host: NonEmptyStr }
+  = NoPowerProfileDeclared { host: std.types.NonEmptyStr }
   | ReadingAppliesToSupersededAssembly {
-      host: NonEmptyStr
-      provenance: PowerProvenance
-      measure_against: List<PhysicalAssetIdentity>
+      host: std.types.NonEmptyStr
+      provenance: gunbc.fleet.fleet_host_power.PowerProvenance
+      measure_against: std.types.List<product.placement_supply.PhysicalAssetIdentity>
     }
 
 type WorkEnergyCostOutcome
   = EnergyCostDerived { cost: WorkEnergyCost }
   | EnergyCostRefused { cause: EnergyCostRefusal }
 
-fn marginal_energy_micros(draw: Watt, duration: Second) -> Nat {
-  let watt_seconds = watt_count(w: draw) * second_count(s: duration)
-  let rate_micros = money_per_kilowatt_hour_micros(q: site_electricity_rate)
+fn marginal_energy_micros(draw: std.measure.Watt, duration: std.measure.Second) -> std.nat.Nat {
+  let watt_seconds = std.measure.watt_count(w: draw) * std.measure.second_count(s: duration)
+  let rate_micros = std.measure.money_per_kilowatt_hour_micros(q: site_electricity_rate)
   (watt_seconds * rate_micros) / watt_seconds_per_kilowatt_hour
 }
 
-fn cpu_ceiling_gap_for(m: CpuFreqCapMechanism, host: NonEmptyStr) -> DrawAttributionGap {
-  let rated = altra_max_m12830_catalog.nominal_sustained_per_thread_hz
+fn cpu_ceiling_gap_for(m: gunbc.fleet.cpu_freq_cap_boot_state.CpuFreqCapMechanism, host: std.types.NonEmptyStr) -> DrawAttributionGap {
+  let rated = extdeps.cpu.ampere.altra_max_m12830_catalog.nominal_sustained_per_thread_hz
   CpuCeilingNotReadHolding {
     host: host,
     unit_path: m.unit_path,
-    applied_on: cpu_freq_cap_applied_on(m: m),
+    applied_on: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_applied_on(m: m),
     applied_ceiling: m.ceiling,
     parts_rated_clock: rated,
-    sits_below_the_parts_rated_clock: ceiling_sits_below_the_parts_nominal_clock(m: m, nominal: rated),
-    what_would_make_it_attributable: match cpu_freq_cap_standing_discharge_read(m: m) {
+    sits_below_the_parts_rated_clock: gunbc.fleet.cpu_freq_cap_boot_state.ceiling_sits_below_the_parts_nominal_clock(m: m, nominal: rated),
+    what_would_make_it_attributable: match gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_standing_discharge_read(m: m) {
       Present { value: owed } => owed
-      Absent => cpu_freq_ceiling_standing_read,
+      Absent => gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_ceiling_standing_read,
     },
   }
 }
 
-fn cpu_ceiling_gap_on(host: NonEmptyStr) -> DrawAttributionGap? {
-  match cpu_freq_cap_mechanisms_on(host: host as HostIdentity).first() {
+fn cpu_ceiling_gap_on(host: product.host_identity.HostIdentity) -> DrawAttributionGap? {
+  match gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_mechanisms_on(host: host).first() {
     Absent => Absent
     Present { value: m } =>
       match m.standing {
-        CeilingStands { applied_on: _ } => Absent
-        CeilingSuperseded {
+        gunbc.fleet.cpu_freq_cap_boot_state.CeilingStands { applied_on: _ } => Absent
+        gunbc.fleet.cpu_freq_cap_boot_state.CeilingSuperseded {
           applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: _, why: _,
-        } => Present { value: cpu_ceiling_gap_for(m: m, host: host) }
-        CeilingStandingUnsaid {
+        } => Present { value: cpu_ceiling_gap_for(m: m, host: host as std.types.NonEmptyStr) }
+        gunbc.fleet.cpu_freq_cap_boot_state.CeilingStandingUnsaid {
           applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: _,
-        } => Present { value: cpu_ceiling_gap_for(m: m, host: host) }
+        } => Present { value: cpu_ceiling_gap_for(m: m, host: host as std.types.NonEmptyStr) }
       }
   }
 }
 
-fn moved_power_state_gap_on(host: NonEmptyStr, profile: HostPowerProfile) -> DrawAttributionGap? {
-  if host_figure_is_still_inferred(host: host) {
-    match filter(confounded_host_power_readings, r => (r.host as String) == (host as String)).first() {
+fn moved_power_state_gap_on(host: std.types.NonEmptyStr, profile: gunbc.fleet.fleet_host_power.HostPowerProfile) -> DrawAttributionGap? {
+  if gunbc.fleet.fleet_host_power.host_figure_is_still_inferred(host: host) {
+    match filter(gunbc.fleet.fleet_host_power.confounded_host_power_readings, r => (r.host as String) == (host as String)).first() {
       Absent => Absent
       Present { value: r } =>
         match profile.provenance {
-          InferredFromSimilarBuild { basis_host, basis_reason: _ } =>
+          gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host, basis_reason: _ } =>
             Present { value: HostFigureStillInferredWhilePowerStateMoved {
               host: host,
               basis_host: basis_host,
               observed_on: r.observed_on,
               confound: r.confound,
             } }
-          MeasuredOnHost { sample_count: _, sensor: _, observed_on: _ } => Absent
+          gunbc.fleet.fleet_host_power.MeasuredOnHost { sample_count: _, sensor: _, observed_on: _ } => Absent
         }
     }
   } else {
@@ -135,9 +109,10 @@ fn moved_power_state_gap_on(host: NonEmptyStr, profile: HostPowerProfile) -> Dra
   }
 }
 
-fn host_draw_power_state_attribution(host: NonEmptyStr, profile: HostPowerProfile) -> DrawPowerStateAttribution {
+fn host_draw_power_state_attribution(profile: gunbc.fleet.fleet_host_power.HostPowerProfile) -> DrawPowerStateAttribution {
+  let host = profile.host as std.types.NonEmptyStr
   let gaps = concat(
-    match cpu_ceiling_gap_on(host: host) {
+    match cpu_ceiling_gap_on(host: profile.host) {
       Absent => []
       Present { value: g } => [g]
     },
@@ -153,32 +128,32 @@ fn host_draw_power_state_attribution(host: NonEmptyStr, profile: HostPowerProfil
   }
 }
 
-fn work_energy_cost(host: NonEmptyStr, duration: Second) -> WorkEnergyCostOutcome {
-  match host_power_profile(host: host) {
+fn work_energy_cost(host: std.types.NonEmptyStr, duration: std.measure.Second) -> WorkEnergyCostOutcome {
+  match gunbc.fleet.fleet_host_power.host_power_profile(host: host) {
     Absent => EnergyCostRefused { cause: NoPowerProfileDeclared { host: host } }
     Present { value } =>
-      if list_cover(
-        held: host_installed_components(host: host as HostIdentity),
+      if std.list.list_cover(
+        held: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host),
         expected: value.applies_to,
-        eq: physical_asset_identity_eq,
+        eq: product.placement_supply.physical_asset_identity_eq,
       ) {
         EnergyCostDerived {
           cost: WorkEnergyCost {
             host: host,
             duration: duration,
             draw: value.draw,
-            amount: money_amount_micro(count: marginal_energy_micros(draw: value.draw, duration: duration)),
+            amount: std.measure.money_amount_micro(count: marginal_energy_micros(draw: value.draw, duration: duration)),
             power_provenance: value.provenance,
-            power_state_attribution: host_draw_power_state_attribution(host: host, profile: value),
+            power_state_attribution: host_draw_power_state_attribution(profile: value),
           }
         }
       } else {
-        EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: value.provenance, current: host_installed_components(host: host as HostIdentity)) }
+        EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: value.provenance, current: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host)) }
       }
   }
 }
 
-fn superseded_reading_cause(host: NonEmptyStr, provenance: PowerProvenance, current: List<PhysicalAssetIdentity>) -> EnergyCostRefusal {
+fn superseded_reading_cause(host: std.types.NonEmptyStr, provenance: gunbc.fleet.fleet_host_power.PowerProvenance, current: std.types.List<product.placement_supply.PhysicalAssetIdentity>) -> EnergyCostRefusal {
   ReadingAppliesToSupersededAssembly {
     host: host,
     provenance: provenance,
@@ -188,17 +163,17 @@ fn superseded_reading_cause(host: NonEmptyStr, provenance: PowerProvenance, curr
 
 fn cost_rests_on_measured_power(c: WorkEnergyCost) -> Bool {
   match c.power_provenance {
-    MeasuredOnHost { sample_count: _, sensor: _, observed_on: _ } => true
-    InferredFromSimilarBuild { basis_host: _, basis_reason: _ } => false
+    gunbc.fleet.fleet_host_power.MeasuredOnHost { sample_count: _, sensor: _, observed_on: _ } => true
+    gunbc.fleet.fleet_host_power.InferredFromSimilarBuild { basis_host: _, basis_reason: _ } => false
   }
 }
 
-fn cost_micros(c: WorkEnergyCost) -> Nat {
-  money_amount_micro_count(m: c.amount)
+fn cost_micros(c: WorkEnergyCost) -> std.nat.Nat {
+  std.measure.money_amount_micro_count(m: c.amount)
 }
 
-data whole_host_attribution_note: NonEmptyStr = "This charges a job the WHOLE host's draw for its duration, which is correct only when the job has the host to itself. srv1 runs eleven concurrent runner slots today, so eleven concurrent jobs would each be charged the full 94 W and the host would appear to cost eleven times what it draws. Fixing that needs either per-job power attribution (which the hwmon sensors cannot provide -- they meter the board, not the cgroup) or a declared concurrency divisor. Until one exists this figure is an UPPER bound per job and its sum across concurrent jobs is not a fleet total."
+data whole_host_attribution_note: std.types.NonEmptyStr = "This charges a job the WHOLE host's draw for its duration, which is correct only when the job has the host to itself. srv1 runs eleven concurrent runner slots today, so eleven concurrent jobs would each be charged the full 94 W and the host would appear to cost eleven times what it draws. Fixing that needs either per-job power attribution (which the hwmon sensors cannot provide -- they meter the board, not the cgroup) or a declared concurrency divisor. Until one exists this figure is an UPPER bound per job and its sum across concurrent jobs is not a fleet total."
 
-data cost_derivation_dissolution: DissolutionCondition = unbound_dissolution(
+data cost_derivation_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "dissolve-on: an idle-versus-loaded draw pair exists for each host, making the true marginal delta derivable rather than the whole-host draw standing in for it, AND a concurrency divisor or per-cgroup attribution exists so concurrent jobs on one host do not each carry the full board draw. Both are named in whole_host_attribution_note and gunbc.fleet.fleet_host_power per_host_measurement_trigger; neither is discharged by measuring more hosts at one operating point."
 )

@@ -1,18 +1,9 @@
 module extdeps.programmable_logic.ice40.subject
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.lattice_semiconductor { lattice_semiconductor_vendor }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.latticesemi.com/-/media/LatticeSemi/Documents/DataSheets/iCE/FPGA-DS-02029-4-3-iCE40-LP-HX-Family-Data-Sheet.ashx?document_id=49312"
   }
 }
@@ -22,36 +13,36 @@ type Ice40Family
   | Ice40HighPerformance
 
 type Ice40Device {
-  ordering_part_number: NonEmptyStr
+  ordering_part_number: std.types.NonEmptyStr
   family: Ice40Family
-  logic_cells: Nat
-  ram4k_blocks: Nat
-  phase_locked_loops: Nat
+  logic_cells: std.nat.Nat
+  ram4k_blocks: std.nat.Nat
+  phase_locked_loops: std.nat.Nat
 }
 
 type Ice40Package {
-  designator: NonEmptyStr
-  body_width: Micrometer
-  body_height: Micrometer
-  contact_pitch: Micrometer
-  contact_count: Nat
+  designator: std.types.NonEmptyStr
+  body_width: std.measure.Micrometer
+  body_height: std.measure.Micrometer
+  contact_pitch: std.measure.Micrometer
+  contact_count: std.nat.Nat
 }
 
 type Ice40BankPopulation {
-  device: NonEmptyStr
-  package_designator: NonEmptyStr
-  bank_0: Nat
-  bank_1: Nat
-  bank_2: Nat
-  bank_3: Nat
-  configuration: Nat
+  device: std.types.NonEmptyStr
+  package_designator: std.types.NonEmptyStr
+  bank_0: std.nat.Nat
+  bank_1: std.nat.Nat
+  bank_2: std.nat.Nat
+  bank_3: std.nat.Nat
+  configuration: std.nat.Nat
 }
 
-fn bank_population_general_purpose(p: Ice40BankPopulation) -> Nat {
+fn bank_population_general_purpose(p: Ice40BankPopulation) -> std.nat.Nat {
   p.bank_0 + p.bank_1 + p.bank_2 + p.bank_3
 }
 
-fn bank_population_total(p: Ice40BankPopulation) -> Nat {
+fn bank_population_total(p: Ice40BankPopulation) -> std.nat.Nat {
   bank_population_general_purpose(p: p) + p.configuration
 }
 
@@ -60,7 +51,7 @@ type Ice40SingleEndedIoStandard
   | Lvcmos25
   | Lvcmos18
 
-data ice40_supported_single_ended_standards: List<Ice40SingleEndedIoStandard> = [Lvcmos33, Lvcmos25, Lvcmos18]
+data ice40_supported_single_ended_standards: std.types.List<Ice40SingleEndedIoStandard> = [Lvcmos33, Lvcmos25, Lvcmos18]
 
 data ice40_hx1k: Ice40Device = Ice40Device {
   ordering_part_number: "ICE40HX1K-TQ144",
@@ -72,9 +63,9 @@ data ice40_hx1k: Ice40Device = Ice40Device {
 
 data ice40_tq144_package: Ice40Package = Ice40Package {
   designator: "TQ144",
-  body_width: micrometer(count: 20000),
-  body_height: micrometer(count: 20000),
-  contact_pitch: micrometer(count: 500),
+  body_width: std.measure.micrometer(count: 20000),
+  body_height: std.measure.micrometer(count: 20000),
+  contact_pitch: std.measure.micrometer(count: 500),
   contact_count: 144,
 }
 
@@ -89,23 +80,23 @@ data ice40_hx1k_tq144_banks: Ice40BankPopulation = Ice40BankPopulation {
 }
 
 type Ice40PackageContactItemization {
-  device: NonEmptyStr
-  package_designator: NonEmptyStr
-  general_purpose_single_ended: Nat
-  differential_inputs_subset: Nat
-  dedicated_inputs: Nat
-  vccio: Nat
-  vcc: Nat
-  vcc_spi: Nat
-  vpp_2v5: Nat
-  vpp_fast: Nat
-  vccpll: Nat
-  ground: Nat
-  no_connect: Nat
-  declared_bonded_pins: Nat
+  device: std.types.NonEmptyStr
+  package_designator: std.types.NonEmptyStr
+  general_purpose_single_ended: std.nat.Nat
+  differential_inputs_subset: std.nat.Nat
+  dedicated_inputs: std.nat.Nat
+  vccio: std.nat.Nat
+  vcc: std.nat.Nat
+  vcc_spi: std.nat.Nat
+  vpp_2v5: std.nat.Nat
+  vpp_fast: std.nat.Nat
+  vccpll: std.nat.Nat
+  ground: std.nat.Nat
+  no_connect: std.nat.Nat
+  declared_bonded_pins: std.nat.Nat
 }
 
-fn itemized_contact_total(i: Ice40PackageContactItemization) -> Nat {
+fn itemized_contact_total(i: Ice40PackageContactItemization) -> std.nat.Nat {
   i.general_purpose_single_ended +
     i.dedicated_inputs +
     i.vccio +
@@ -152,18 +143,18 @@ data ice40_hx1k_vq100_contacts: Ice40PackageContactItemization = Ice40PackageCon
   declared_bonded_pins: 100,
 }
 
-data ice40_family_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data ice40_family_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.programmable_logic.ice40.subject",
       decl_name: "ice40_hx1k",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ice40_vendor: Vendor<Hardware> = lattice_semiconductor_vendor
+data ice40_vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware> = extdeps.vendor.lattice_semiconductor.lattice_semiconductor_vendor
 
-data extdeps_model_scope: ExternalModelScope = ice40_family_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = ice40_family_model_scope

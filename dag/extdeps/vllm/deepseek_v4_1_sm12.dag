@@ -1,162 +1,154 @@
 module extdeps.vllm.deepseek_v4_1_sm12
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision }
-import extdeps.vllm.source_build { vllm_deepseek_v4_1_sm12_revision }
-import extdeps.vllm.kv_dtype_capability { kv_main_row_admitted_wires, deepseek_v4_sparse_mla_sm12_row, deepseek_v4_sparse_mla_sm10_row }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm/blob/07b75534651a0dd584c6f3be75d8c62fb8426397/vllm/models/deepseek_v4_1/nvidia/flashinfer_sparse.py"
   },
 }
 
-data v41_sm12_attention_class: NonEmptyStr = "DeepseekV4FlashInferSM120Attention" as NonEmptyStr
-data v41_sm12_dispatch_major: NonEmptyStr = "current_platform.get_device_capability().major == 12" as NonEmptyStr
+data v41_sm12_attention_class: std.types.NonEmptyStr = "DeepseekV4FlashInferSM120Attention" as std.types.NonEmptyStr
+data v41_sm12_dispatch_major: std.types.NonEmptyStr = "current_platform.get_device_capability().major == 12" as std.types.NonEmptyStr
 
 type VllmSm12Demand sole_constructor {
-  symbol: NonEmptyStr
-  demanded_by: NonEmptyStr
-  established_against: VllmSourceRevision
+  symbol: std.types.NonEmptyStr
+  demanded_by: std.types.NonEmptyStr
+  established_against: extdeps.vllm.server.VllmSourceRevision
 }
 
-fn v41_sm12_demand(symbol: NonEmptyStr, demanded_by: NonEmptyStr) -> VllmSm12Demand {
+fn v41_sm12_demand(symbol: std.types.NonEmptyStr, demanded_by: std.types.NonEmptyStr) -> VllmSm12Demand {
   VllmSm12Demand {
     symbol: symbol,
     demanded_by: demanded_by,
-    established_against: vllm_deepseek_v4_1_sm12_revision,
+    established_against: extdeps.vllm.source_build.vllm_deepseek_v4_1_sm12_revision,
   }
 }
 
-data v41_sm12_flashinfer_decode_demands: List<VllmSm12Demand> = [
+data v41_sm12_flashinfer_decode_demands: std.types.List<VllmSm12Demand> = [
   v41_sm12_demand(
-    symbol: "flashinfer.decode.trtllm_batch_decode_sparse_mla_dsv4" as NonEmptyStr,
-    demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120" as NonEmptyStr,
+    symbol: "flashinfer.decode.trtllm_batch_decode_sparse_mla_dsv4" as std.types.NonEmptyStr,
+    demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120" as std.types.NonEmptyStr,
   ),
   v41_sm12_demand(
-    symbol: "flashinfer.decode.trtllm_batch_decode_with_kv_cache_mla" as NonEmptyStr,
-    demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120" as NonEmptyStr,
+    symbol: "flashinfer.decode.trtllm_batch_decode_with_kv_cache_mla" as std.types.NonEmptyStr,
+    demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120" as std.types.NonEmptyStr,
   ),
   v41_sm12_demand(
-    symbol: "flashinfer.autotuner.autotune" as NonEmptyStr,
-    demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120" as NonEmptyStr,
+    symbol: "flashinfer.autotuner.autotune" as std.types.NonEmptyStr,
+    demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120" as std.types.NonEmptyStr,
   ),
 ]
 
 data v41_sm12_dispatch_table_demand: VllmSm12Demand = v41_sm12_demand(
-  symbol: "flashinfer.mla._sparse_mla_sm120._DECODE_DSV4_DISPATCH" as NonEmptyStr,
-  demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120_config" as NonEmptyStr,
+  symbol: "flashinfer.mla._sparse_mla_sm120._DECODE_DSV4_DISPATCH" as std.types.NonEmptyStr,
+  demanded_by: "vllm.utils.flashinfer.has_flashinfer_sparse_mla_sm120_config" as std.types.NonEmptyStr,
 )
 
-fn v41_sm12_demands() -> List<VllmSm12Demand> {
+fn v41_sm12_demands() -> std.types.List<VllmSm12Demand> {
   append(v41_sm12_flashinfer_decode_demands, v41_sm12_dispatch_table_demand)
 }
 
-fn v41_sm12_demand_symbols() -> List<NonEmptyStr> {
+fn v41_sm12_demand_symbols() -> std.types.List<std.types.NonEmptyStr> {
   map(v41_sm12_demands(), d => d.symbol)
 }
 
-data v41_sm12_admitted_kv_cache_dtypes: List<NonEmptyStr> = kv_main_row_admitted_wires(row: deepseek_v4_sparse_mla_sm12_row)
+data v41_sm12_admitted_kv_cache_dtypes: std.types.List<std.types.NonEmptyStr> = extdeps.vllm.kv_dtype_capability.kv_main_row_admitted_wires(row: extdeps.vllm.kv_dtype_capability.deepseek_v4_sparse_mla_sm12_row)
 
-fn v41_sm12_kv_cache_dtype_admitted(dtype: NonEmptyStr) -> Bool {
+fn v41_sm12_kv_cache_dtype_admitted(dtype: std.types.NonEmptyStr) -> Bool {
   fold(v41_sm12_admitted_kv_cache_dtypes, init: false, f: (acc, d) =>
     if acc { true } else { d as String == dtype as String })
 }
 
-data v41_sm10_admitted_kv_cache_dtypes: List<NonEmptyStr> = kv_main_row_admitted_wires(row: deepseek_v4_sparse_mla_sm10_row)
+data v41_sm10_admitted_kv_cache_dtypes: std.types.List<std.types.NonEmptyStr> = extdeps.vllm.kv_dtype_capability.kv_main_row_admitted_wires(row: extdeps.vllm.kv_dtype_capability.deepseek_v4_sparse_mla_sm10_row)
 
-data v41_kv_cache_dtype_candidates: List<NonEmptyStr> = [
-  "auto" as NonEmptyStr,
-  "bfloat16" as NonEmptyStr,
-  "fp8" as NonEmptyStr,
-  "fp8_e4m3" as NonEmptyStr,
-  "fp8_ds_mla" as NonEmptyStr,
-  "nvfp4_ds_mla" as NonEmptyStr,
+data v41_kv_cache_dtype_candidates: std.types.List<std.types.NonEmptyStr> = [
+  "auto" as std.types.NonEmptyStr,
+  "bfloat16" as std.types.NonEmptyStr,
+  "fp8" as std.types.NonEmptyStr,
+  "fp8_e4m3" as std.types.NonEmptyStr,
+  "fp8_ds_mla" as std.types.NonEmptyStr,
+  "nvfp4_ds_mla" as std.types.NonEmptyStr,
 ]
 
-data v41_sparse_mla_backend_class: NonEmptyStr = "vllm.models.deepseek_v4_1.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend" as NonEmptyStr
-data v41_device_capability_class: NonEmptyStr = "vllm.platforms.interface.DeviceCapability" as NonEmptyStr
+data v41_sparse_mla_backend_class: std.types.NonEmptyStr = "vllm.models.deepseek_v4_1.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend" as std.types.NonEmptyStr
+data v41_device_capability_class: std.types.NonEmptyStr = "vllm.platforms.interface.DeviceCapability" as std.types.NonEmptyStr
 
 type VllmCompiledSurface sole_constructor {
-  torch_operators: List<NonEmptyStr>
-  python_modules: List<NonEmptyStr>
+  torch_operators: std.types.List<std.types.NonEmptyStr>
+  python_modules: std.types.List<std.types.NonEmptyStr>
 }
 
 data v41_fp4_weight_surface: VllmCompiledSurface = VllmCompiledSurface {
   torch_operators: [
-    "_C.cutlass_scaled_fp4_mm" as NonEmptyStr,
-    "_C.cutlass_scaled_mm_supports_fp4" as NonEmptyStr,
+    "_C.cutlass_scaled_fp4_mm" as std.types.NonEmptyStr,
+    "_C.cutlass_scaled_mm_supports_fp4" as std.types.NonEmptyStr,
   ],
   python_modules: [],
 }
 
 data v41_fp4_kv_cache_surface: VllmCompiledSurface = VllmCompiledSurface {
   torch_operators: [
-    "_C_cache_ops.concat_and_cache_mla" as NonEmptyStr,
-    "_C_cache_ops.indexer_k_quant_and_cache" as NonEmptyStr,
-    "_C_cache_ops.cp_gather_and_upconvert_nvfp4_kv_cache" as NonEmptyStr,
-    "_C_cache_ops.cp_gather_indexer_k_quant_cache" as NonEmptyStr,
+    "_C_cache_ops.concat_and_cache_mla" as std.types.NonEmptyStr,
+    "_C_cache_ops.indexer_k_quant_and_cache" as std.types.NonEmptyStr,
+    "_C_cache_ops.cp_gather_and_upconvert_nvfp4_kv_cache" as std.types.NonEmptyStr,
+    "_C_cache_ops.cp_gather_indexer_k_quant_cache" as std.types.NonEmptyStr,
   ],
   python_modules: [
-    "vllm.models.deepseek_v4_1.common.ops.fused_compress_quant_cache" as NonEmptyStr,
+    "vllm.models.deepseek_v4_1.common.ops.fused_compress_quant_cache" as std.types.NonEmptyStr,
   ],
 }
 
 type VllmArchGatedSourceBlock sole_constructor {
-  block: NonEmptyStr
-  arch_set: NonEmptyStr
-  defines: NonEmptyStr
-  sources: List<NonEmptyStr>
+  block: std.types.NonEmptyStr
+  arch_set: std.types.NonEmptyStr
+  defines: std.types.NonEmptyStr
+  sources: std.types.List<std.types.NonEmptyStr>
 }
 
 data v41_fp4_sm120_block: VllmArchGatedSourceBlock = VllmArchGatedSourceBlock {
-  block: "FP4_SM120_SRCS" as NonEmptyStr,
-  arch_set: "12.0f (CUDA >= 13.0; 12.0a;12.1a below it)" as NonEmptyStr,
-  defines: "ENABLE_NVFP4_SM120=1, ENABLE_CUTLASS_MOE_SM120=1" as NonEmptyStr,
+  block: "FP4_SM120_SRCS" as std.types.NonEmptyStr,
+  arch_set: "12.0f (CUDA >= 13.0; 12.0a;12.1a below it)" as std.types.NonEmptyStr,
+  defines: "ENABLE_NVFP4_SM120=1, ENABLE_CUTLASS_MOE_SM120=1" as std.types.NonEmptyStr,
   sources: [
-    "csrc/libtorch_stable/quantization/fp4/nvfp4_quant_kernels.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/quantization/fp4/activation_nvfp4_quant_fusion_kernels.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/quantization/fp4/nvfp4_experts_quant.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/quantization/fp4/nvfp4_scaled_mm_sm120_kernels.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/quantization/fp4/nvfp4_blockwise_moe_kernel.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/nvfp4_kv_cache_kernels.cu" as NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/nvfp4_quant_kernels.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/activation_nvfp4_quant_fusion_kernels.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/nvfp4_experts_quant.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/nvfp4_scaled_mm_sm120_kernels.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/nvfp4_blockwise_moe_kernel.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/nvfp4_kv_cache_kernels.cu" as std.types.NonEmptyStr,
   ],
 }
 
 data v41_fp4_sm100_block: VllmArchGatedSourceBlock = VllmArchGatedSourceBlock {
-  block: "FP4_SM100_SRCS" as NonEmptyStr,
-  arch_set: "10.0f;10.7f;11.0f (CUDA >= 13.0; 10.0a;10.1a;10.3a below it)" as NonEmptyStr,
-  defines: "ENABLE_NVFP4_SM100=1, ENABLE_CUTLASS_MOE_SM100=1" as NonEmptyStr,
+  block: "FP4_SM100_SRCS" as std.types.NonEmptyStr,
+  arch_set: "10.0f;10.7f;11.0f (CUDA >= 13.0; 10.0a;10.1a;10.3a below it)" as std.types.NonEmptyStr,
+  defines: "ENABLE_NVFP4_SM100=1, ENABLE_CUTLASS_MOE_SM100=1" as std.types.NonEmptyStr,
   sources: [
-    "csrc/libtorch_stable/quantization/fp4/nvfp4_scaled_mm_kernels.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/quantization/fp4/mxfp4_experts_quant.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/quantization/fp4/mxfp4_blockwise_moe_kernel.cu" as NonEmptyStr,
-    "csrc/libtorch_stable/nvfp4_ds_mla_cache_kernels.cu" as NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/nvfp4_scaled_mm_kernels.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/mxfp4_experts_quant.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/quantization/fp4/mxfp4_blockwise_moe_kernel.cu" as std.types.NonEmptyStr,
+    "csrc/libtorch_stable/nvfp4_ds_mla_cache_kernels.cu" as std.types.NonEmptyStr,
   ],
 }
 
-data v41_sm12_kv_layout: NonEmptyStr = "fp8_ds_mla" as NonEmptyStr
+data v41_sm12_kv_layout: std.types.NonEmptyStr = "fp8_ds_mla" as std.types.NonEmptyStr
 
-data v41_sm12_kv_state_content_bytes: ByteSize = byte_size(count: 584)
-data v41_sm12_kv_page_alignment_bytes: ByteSize = byte_size(count: 576)
+data v41_sm12_kv_state_content_bytes: std.measure.ByteSize = std.measure.byte_size(count: 584)
+data v41_sm12_kv_page_alignment_bytes: std.measure.ByteSize = std.measure.byte_size(count: 576)
 
 data v41_csa2_surface: VllmCompiledSurface = VllmCompiledSurface {
   torch_operators: [],
   python_modules: [
-    "vllm.models.deepseek_v4_1.compressor" as NonEmptyStr,
-    "vllm.models.deepseek_v4_1.sparse_mla" as NonEmptyStr,
+    "vllm.models.deepseek_v4_1.compressor" as std.types.NonEmptyStr,
+    "vllm.models.deepseek_v4_1.sparse_mla" as std.types.NonEmptyStr,
   ],
 }
 
 data v41_dspark_surface: VllmCompiledSurface = VllmCompiledSurface {
   torch_operators: [],
   python_modules: [
-    "vllm.models.deepseek_v4_1.nvidia.dspark" as NonEmptyStr,
-    "vllm.v1.worker.gpu.spec_decode.dspark" as NonEmptyStr,
+    "vllm.models.deepseek_v4_1.nvidia.dspark" as std.types.NonEmptyStr,
+    "vllm.v1.worker.gpu.spec_decode.dspark" as std.types.NonEmptyStr,
   ],
 }

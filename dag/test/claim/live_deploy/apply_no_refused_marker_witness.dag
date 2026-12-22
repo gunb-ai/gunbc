@@ -1,69 +1,59 @@
 module test.claim.live_deploy.apply_no_refused_marker_witness
 
-import std.types { Bool, String, List }
-import std.algebra { string_contains }
-import gunbc.shell_command_text { shell_command_text_of_node, shell_command_text_refusal_marker }
-import std.optional { Present, Absent }
-import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_node }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.extdeps.languages.bash_build {
-  bash_build_if_else, bash_build_if_else_from_stmts, bash_build_stmt_list_from_nodes, bash_build_command_from_lits,
-  bash_build_assign, bash_build_word_lit,
-}
 
 test fn a_refused_intent_marker_carries_the_serializers_reason() -> Bool {
-  let colon = bash_build_stmt_list_from_nodes(stmts: [bash_build_command_from_lits(lits: [":"])])
-  let bare_nested = bash_build_if_else(
-    cond: bash_build_command_from_lits(lits: ["true"]),
+  let colon = v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: [":"])])
+  let bare_nested = v2.extdeps.languages.bash_build.bash_build_if_else(
+    cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
     then_body: colon,
-    else_body: bash_build_if_else(cond: bash_build_command_from_lits(lits: ["true"]), then_body: colon, else_body: colon),
+    else_body: v2.extdeps.languages.bash_build.bash_build_if_else(cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]), then_body: colon, else_body: colon),
   )
-  let text = shell_command_text_of_node(stmt: bare_nested)
-  match shell_command_text_refusal_marker() {
-    Absent => false
-    Present { value: refused_marker } =>
-      string_contains(s: text, pattern: refused_marker)
-        && string_contains(s: text, pattern: "bash_fold_serialize_stmt_list_shape_refused")
+  let text = gunbc.shell_command_text.shell_command_text_of_node(stmt: bare_nested)
+  match gunbc.shell_command_text.shell_command_text_refusal_marker() {
+    std.optional.Absent => false
+    std.optional.Present { value: refused_marker } =>
+      std.algebra.string_contains(s: text, pattern: refused_marker)
+        && std.algebra.string_contains(s: text, pattern: "bash_fold_serialize_stmt_list_shape_refused")
   }
 }
 
 test fn the_serializer_refuses_an_over_arity_statement_list_with_its_reason() -> Bool {
-  let colon = bash_build_stmt_list_from_nodes(stmts: [bash_build_command_from_lits(lits: [":"])])
-  let inner = bash_build_if_else(cond: bash_build_command_from_lits(lits: ["true"]), then_body: colon, else_body: colon)
-  let bare_nested = bash_build_if_else(cond: bash_build_command_from_lits(lits: ["true"]), then_body: colon, else_body: inner)
-  match bash_fold_serialize_node(stmt: bare_nested) {
-    Rejected { diagnostics: ds } =>
-      string_contains(s: diagnostics_reason_lexemes(diagnostics: ds), pattern: "bash_fold_serialize_stmt_list_shape_refused")
-    Accepted { value: _, diagnostics: _ } => false
+  let colon = v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: [":"])])
+  let inner = v2.extdeps.languages.bash_build.bash_build_if_else(cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]), then_body: colon, else_body: colon)
+  let bare_nested = v2.extdeps.languages.bash_build.bash_build_if_else(cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]), then_body: colon, else_body: inner)
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: bare_nested) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      std.algebra.string_contains(s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds), pattern: "bash_fold_serialize_stmt_list_shape_refused")
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn a_bare_assign_as_an_if_else_arm_refuses_with_the_shape_reason() -> Bool {
-  let one_arm = bash_build_assign(name: "GUNBC_SEED_TARGET", value: bash_build_word_lit(text: "/target"))
-  let bare_arms = bash_build_if_else(
-    cond: bash_build_command_from_lits(lits: ["test", "-n", "$GUNBC_SEED_TARGET"]),
+  let one_arm = v2.extdeps.languages.bash_build.bash_build_assign(name: "GUNBC_SEED_TARGET", value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/target"))
+  let bare_arms = v2.extdeps.languages.bash_build.bash_build_if_else(
+    cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["test", "-n", "$GUNBC_SEED_TARGET"]),
     then_body: one_arm,
     else_body: one_arm,
   )
-  match bash_fold_serialize_node(stmt: bare_arms) {
-    Rejected { diagnostics: ds } =>
-      string_contains(s: diagnostics_reason_lexemes(diagnostics: ds), pattern: "bash_fold_serialize_stmt_list_shape_refused")
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: bare_arms) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      std.algebra.string_contains(s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds), pattern: "bash_fold_serialize_stmt_list_shape_refused")
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn the_one_if_else_builder_folds_single_statement_arms() -> Bool {
-  let folded = bash_build_if_else_from_stmts(
-    cond: bash_build_command_from_lits(lits: ["test", "-n", "$SOURCE"]),
-    then_stmts: [bash_build_assign(name: "TARGET", value: bash_build_word_lit(text: "keep"))],
-    else_stmts: [bash_build_assign(name: "TARGET", value: bash_build_word_lit(text: "fallback"))],
+  let folded = v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
+    cond: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["test", "-n", "$SOURCE"]),
+    then_stmts: [v2.extdeps.languages.bash_build.bash_build_assign(name: "TARGET", value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "keep"))],
+    else_stmts: [v2.extdeps.languages.bash_build.bash_build_assign(name: "TARGET", value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "fallback"))],
   )
-  let text = shell_command_text_of_node(stmt: folded)
-  match shell_command_text_refusal_marker() {
-    Absent => false
-    Present { value: refused_marker } =>
-      (!string_contains(s: text, pattern: refused_marker))
-        && string_contains(s: text, pattern: "TARGET='keep'")
-        && string_contains(s: text, pattern: "TARGET='fallback'")
+  let text = gunbc.shell_command_text.shell_command_text_of_node(stmt: folded)
+  match gunbc.shell_command_text.shell_command_text_refusal_marker() {
+    std.optional.Absent => false
+    std.optional.Present { value: refused_marker } =>
+      (!std.algebra.string_contains(s: text, pattern: refused_marker))
+        && std.algebra.string_contains(s: text, pattern: "TARGET='keep'")
+        && std.algebra.string_contains(s: text, pattern: "TARGET='fallback'")
   }
 }

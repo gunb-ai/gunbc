@@ -1,85 +1,78 @@
 module test.claim.operation_requires_member_order_witness
 
-import v2.compiler.normalize { normalize_census }
-import v2.compiler.normalized_tree { CensusTree, census_tree_binding_source }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.node { Atom, Authored, Edge, Node, OccurrenceSynthetic, Symbol, TypeNode, core_edge_target_lookup, ArrowResourceRequirementsEdge, Found, node_subtree_nodes }
-import v2.std.node { symbol_lexeme }
 
 data requires_two_members_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nresource F {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation Op {\n    requires N, F\n  }\n}\n"
 
-fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
+fn census_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize_census(parse_tree: tree) })
 }
 
-fn requires_two_members_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 56, end: 64 },
-    Token { class: ^dag_token_ident, lexeme: "F", file: ^member_order_probe, start: 65, end: 66 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 67, end: 68 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 71, end: 75 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 75, end: 76 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 77, end: 87 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 90, end: 94 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 94, end: 95 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 96, end: 100 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 101, end: 102 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 103, end: 110 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 111, end: 112 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 113, end: 114 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 117, end: 126 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^member_order_probe, start: 127, end: 129 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 130, end: 131 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 136, end: 144 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 145, end: 146 },
-    Token { class: ^dag_token_comma, lexeme: ",", file: ^member_order_probe, start: 146, end: 147 },
-    Token { class: ^dag_token_ident, lexeme: "F", file: ^member_order_probe, start: 149, end: 150 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 153, end: 154 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 155, end: 156 }
+fn requires_two_members_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 56, end: 64 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "F", file: ^member_order_probe, start: 65, end: 66 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 67, end: 68 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 71, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 75, end: 76 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 77, end: 87 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 90, end: 94 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 94, end: 95 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 96, end: 100 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 101, end: 102 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 103, end: 110 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 111, end: 112 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 113, end: 114 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 117, end: 126 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^member_order_probe, start: 127, end: 129 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 130, end: 131 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 136, end: 144 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 145, end: 146 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_comma, lexeme: ",", file: ^member_order_probe, start: 146, end: 147 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "F", file: ^member_order_probe, start: 149, end: 150 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 153, end: 154 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 155, end: 156 }
   ])
 }
 
 test fn requires_two_members_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_two_members_source, file: ^member_order_probe, supplied: requires_two_members_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_two_members_source, file: ^member_order_probe, supplied: requires_two_members_stream())
 }
 
 fn member_order_predicate(names: List<String>) -> Bool {
   names == ["N", "F"]
 }
 
-fn requirement_atoms(n: Node) -> List<String> {
+fn requirement_atoms(n: v2.std.node.Node) -> List<String> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => [symbol_lexeme(sym: id)]
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => [v2.std.node.symbol_lexeme(sym: id)]
     _ => fold(n.children, init: [], f: fn(acc, e) { concat(acc, requirement_atoms(n: e.target)) })
   }
 }
 
-fn requirements_target_is_admitted_conj(target: Node) -> Bool {
+fn requirements_target_is_admitted_conj(target: v2.std.node.Node) -> Bool {
   match target.kind {
-    TypeNode { connective: Conj } => count(target.children) > 0
+    v2.std.node.TypeNode { connective: Conj } => count(target.children) > 0
     _ => false
   }
 }
 
 test fn two_requires_members_lower_onto_the_requirements_edge_in_declared_order_holds() -> Bool {
   match census_of_stream(tokens: requires_two_members_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "Op") {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: v2.compiler.normalized_tree.census_tree_binding_source(t: t).root, op_name: "Op") {
         Present { value: target } =>
           requirements_target_is_admitted_conj(target: target)
             && member_order_predicate(names: requirement_atoms(n: target))
@@ -94,75 +87,75 @@ test fn a_reversed_member_projection_refuses_the_order_predicate() -> Bool {
 
 data requires_single_member_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation One {\n    requires N\n  }\n}\n"
 
-fn requires_single_member_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 56, end: 63 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 64, end: 65 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 66, end: 67 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 70, end: 79 },
-    Token { class: ^dag_token_ident, lexeme: "One", file: ^member_order_probe, start: 80, end: 83 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 84, end: 85 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 90, end: 98 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 99, end: 100 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 103, end: 104 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 105, end: 106 }
+fn requires_single_member_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 56, end: 63 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 64, end: 65 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 66, end: 67 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 70, end: 79 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "One", file: ^member_order_probe, start: 80, end: 83 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 84, end: 85 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 90, end: 98 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 99, end: 100 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 103, end: 104 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 105, end: 106 }
   ])
 }
 
 test fn requires_single_member_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_single_member_source, file: ^member_order_probe, supplied: requires_single_member_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_single_member_source, file: ^member_order_probe, supplied: requires_single_member_stream())
 }
 
 data requires_words_source: String = "module m\nservice S {\n  operation Quiet {\n    requires none\n  }\n  operation Exec {\n    requires opaque\n  }\n}\n"
 
-fn requires_words_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Quiet", file: ^member_order_probe, start: 33, end: 38 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 39, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 45, end: 53 },
-    Token { class: ^dag_token_ident, lexeme: "none", file: ^member_order_probe, start: 54, end: 58 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 61, end: 62 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 65, end: 74 },
-    Token { class: ^dag_token_ident, lexeme: "Exec", file: ^member_order_probe, start: 75, end: 79 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 80, end: 81 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 86, end: 94 },
-    Token { class: ^dag_token_ident, lexeme: "opaque", file: ^member_order_probe, start: 95, end: 101 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 104, end: 105 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 106, end: 107 }
+fn requires_words_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Quiet", file: ^member_order_probe, start: 33, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 39, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 45, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "none", file: ^member_order_probe, start: 54, end: 58 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 61, end: 62 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 65, end: 74 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Exec", file: ^member_order_probe, start: 75, end: 79 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 80, end: 81 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 86, end: 94 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "opaque", file: ^member_order_probe, start: 95, end: 101 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 104, end: 105 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 106, end: 107 }
   ])
 }
 
 test fn requires_words_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_words_source, file: ^member_order_probe, supplied: requires_words_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_words_source, file: ^member_order_probe, supplied: requires_words_stream())
 }
 
-fn named_op_requirements_target(root: Node, op_name: String) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
+fn named_op_requirements_target(root: v2.std.node.Node, op_name: String) -> Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
     match acc {
       Present { value: v } => Present { value: v }
       Absent =>
         match named_op_arrow(edges: n.children, op_name: op_name) {
           Present { value: arrow } =>
-            match core_edge_target_lookup(children: arrow.children, marker: ArrowResourceRequirementsEdge) {
-              Found { target: t } => Present { value: t }
+            match v2.std.node.core_edge_target_lookup(children: arrow.children, marker: v2.std.node.ArrowResourceRequirementsEdge) {
+              v2.std.node.Found { target: t } => Present { value: t }
               _ => Absent
             }
           Absent => Absent
@@ -171,30 +164,30 @@ fn named_op_requirements_target(root: Node, op_name: String) -> Optional<Node> {
   })
 }
 
-fn named_op_arrow(edges: List<Edge>, op_name: String) -> Optional<Node> {
+fn named_op_arrow(edges: List<v2.std.node.Edge>, op_name: String) -> Optional<v2.std.node.Node> {
   fold(edges, init: Absent, f: fn(acc, e) {
     match acc {
       Present { value: v } => Present { value: v }
       Absent => match e.label {
-        Authored { name } => if symbol_lexeme(sym: name) == op_name { Present { value: e.target } } else { Absent }
+        v2.std.node.Authored { name } => if v2.std.node.symbol_lexeme(sym: name) == op_name { Present { value: e.target } } else { Absent }
         _ => Absent
       }
     }
   })
 }
 
-fn requirements_target_is_declared_word(target: Node, identity: Symbol) -> Bool {
+fn requirements_target_is_declared_word(target: v2.std.node.Node, identity: v2.std.node.Symbol) -> Bool {
   match target.kind {
-    TypeNode { connective: Atom { identity: id } } => (id == identity) && (count(target.children) == 0)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => (id == identity) && (count(target.children) == 0)
     _ => false
   }
 }
 
 test fn the_single_member_operation_lowers_its_exact_member_holds() -> Bool {
   match census_of_stream(tokens: requires_single_member_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "One") {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: v2.compiler.normalized_tree.census_tree_binding_source(t: t).root, op_name: "One") {
         Present { value: target } =>
           requirements_target_is_admitted_conj(target: target)
             && requirement_atoms(n: target) == ["N"]
@@ -205,9 +198,9 @@ test fn the_single_member_operation_lowers_its_exact_member_holds() -> Bool {
 
 test fn the_none_operation_lowers_declared_none_on_its_own_carrier_holds() -> Bool {
   match census_of_stream(tokens: requires_words_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "Quiet") {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: v2.compiler.normalized_tree.census_tree_binding_source(t: t).root, op_name: "Quiet") {
         Present { value: target } => requirements_target_is_declared_word(target: target, identity: ^requirements_declared_none)
         Absent => false
       }
@@ -216,9 +209,9 @@ test fn the_none_operation_lowers_declared_none_on_its_own_carrier_holds() -> Bo
 
 test fn the_opaque_operation_lowers_declared_opaque_on_its_own_carrier_holds() -> Bool {
   match census_of_stream(tokens: requires_words_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "Exec") {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: v2.compiler.normalized_tree.census_tree_binding_source(t: t).root, op_name: "Exec") {
         Present { value: target } => requirements_target_is_declared_word(target: target, identity: ^requirements_opaque)
         Absent => false
       }
@@ -226,8 +219,8 @@ test fn the_opaque_operation_lowers_declared_opaque_on_its_own_carrier_holds() -
 }
 
 test fn the_declared_word_predicate_refuses_the_sibling_word_both_directions() -> Bool {
-  let none_node = Node { kind: TypeNode { connective: Atom { identity: ^requirements_declared_none } }, children: [], occurrence_id: OccurrenceSynthetic }
-  let opaque_node = Node { kind: TypeNode { connective: Atom { identity: ^requirements_opaque } }, children: [], occurrence_id: OccurrenceSynthetic }
+  let none_node = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^requirements_declared_none } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
+  let opaque_node = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^requirements_opaque } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
   (!requirements_target_is_declared_word(target: none_node, identity: ^requirements_opaque))
     && (!requirements_target_is_declared_word(target: opaque_node, identity: ^requirements_declared_none))
 }

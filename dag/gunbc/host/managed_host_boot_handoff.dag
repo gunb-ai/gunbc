@@ -1,112 +1,68 @@
 module gunbc.host.managed_host_boot_handoff
 
-import std.types { List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.optional { Present, Absent }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow, BmcFirmwareReleaseIdentity }
-import gunbc.host.managed_host { ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, managed_host_memberships }
-import gunbc.host.bmc_control_binding {
-  BmcControlStanding, BmcControlBound, BmcControlAccessUnobserved, BmcControlNotSecured, BmcControlEndpointMismatch,
-  bmc_control_binding, bmc_control_route_account, bmc_control_route_observation,
-}
-import gunbc.host.managed_host_unit_hold { UnitHoldProof, unit_hold_proof_refusal }
-import gunbc.host.managed_host_boot { AdmittedBootSubject, boot_subject_host }
-import gunbc.host.managed_host_boot_phase_timing { BootStart, BootStartUnobserved, boot_start_of }
-import gunbc.machine_intake.oob_boot_handoff {
-  BootControlIssued,
-  BootHandoffNotAdmitted,
-  BootSelectionFlagInvalid,
-  BootSelectionNotApplied,
-  BootSelectionFirmwareMismatch,
-  BootSelectionNotOneShot,
-  BootSelectionRefused,
-  BootSelectionUnverifiable,
-  OobBootHandoffOutcome,
-  OobHandoffAdmitted,
-  OobHandoffBootSourceOverrideUnavailable,
-  OobHandoffRowUncatalogued,
-  OobHandoffRowAmbiguous,
-  oob_boot_handoff_admission_for_row,
-  OobHandoffPowerControlUnavailable,
-  OobHandoffRouteUnobserved,
-  PowerCommandAcceptedNoTransition,
-  PowerCommandRefused,
-  PowerStateReadFailed,
-  oob_boot_handoff,
-  oob_power_action_verb,
-  power_transition_progress_text,
-}
-import gunbc.host.bmc_release_capability_catalog {
-  megarac_release_capability_row_for,
-  MegaRacReleaseCapabilityKnown,
-  MegaRacReleaseCapabilityUncatalogued,
-  MegaRacReleaseCapabilityAmbiguous,
-}
-import extdeps.bmc.ipmi_chassis_control { chassis_observation_text }
 
 type CredentialPathStanding
-  = CredentialPathGiven { path: NonEmptyStr }
+  = CredentialPathGiven { path: std.types.NonEmptyStr }
   | CredentialPathMissing
 
 fn boot_handoff_password_file(raw: String) -> CredentialPathStanding {
   if raw == "" {
     CredentialPathMissing
   } else {
-    CredentialPathGiven { path: raw as NonEmptyStr }
+    CredentialPathGiven { path: raw as std.types.NonEmptyStr }
   }
 }
 
-fn boot_handoff_render_outcome(label: NonEmptyStr, outcome: OobBootHandoffOutcome) -> ProcessExit {
+fn boot_handoff_render_outcome(label: std.types.NonEmptyStr, outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome) -> std.process.ProcessExit {
   match outcome {
-    BootControlIssued { selected: _, power: _ } => ExitSuccess
-    BootSelectionRefused =>
-      exit_failure(reason: concat(label as String, ": controller refused the boot source override"))
-    BootSelectionNotApplied { requested: d, readback: r } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' did not take; boot parameter 5 read back: ", r))
-    BootSelectionFlagInvalid { requested: d, readback: r } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' reported alongside an INVALID boot flag, so it will not be honoured; boot parameter 5 read back: ", r))
-    BootSelectionNotOneShot { requested: d, readback: r } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' is not one-shot next-boot; boot parameter 5 read back: ", r))
-    BootSelectionFirmwareMismatch { requested: d, readback: r } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' does not match the required firmware mode; boot parameter 5 read back: ", r))
-    BootSelectionUnverifiable { requested: d, readback: r } =>
-      exit_failure(reason: concat(label as String, ": boot parameter 5 read did not succeed, so the override for '", d as String, "' is unverified; output: ", r))
-    PowerStateReadFailed { selected: d, observed_state: o } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED but chassis power state read ", chassis_observation_text(observation: o) as String, ", so no power action was selected or written; the controller holds an unconsumed next-boot override"))
-    PowerCommandRefused { selected: d, action: a } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED but chassis power ", oob_power_action_verb(action: a) as String, " was refused; the controller holds an unconsumed next-boot override"))
-    PowerCommandAcceptedNoTransition { selected: d, action: a, progress: pr, last_observed: o } =>
-      exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED and chassis power ", oob_power_action_verb(action: a) as String, " exited 0, but the transition did not complete within the read-back bound: ", power_transition_progress_text(progress: pr) as String, "; last chassis power state ", chassis_observation_text(observation: o) as String))
-    BootHandoffNotAdmitted { admission: _ } =>
-      exit_failure(reason: concat(label as String, ": controller not admitted for out-of-band drive; no write was attempted"))
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: _, power: _ } => std.process.ExitSuccess
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused =>
+      std.process.exit_failure(reason: concat(label as String, ": controller refused the boot source override"))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: d, readback: r } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' did not take; boot parameter 5 read back: ", r))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: d, readback: r } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' reported alongside an INVALID boot flag, so it will not be honoured; boot parameter 5 read back: ", r))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: d, readback: r } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' is not one-shot next-boot; boot parameter 5 read back: ", r))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: d, readback: r } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' does not match the required firmware mode; boot parameter 5 read back: ", r))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: d, readback: r } =>
+      std.process.exit_failure(reason: concat(label as String, ": boot parameter 5 read did not succeed, so the override for '", d as String, "' is unverified; output: ", r))
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: d, observed_state: o } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED but chassis power state read ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: o) as String, ", so no power action was selected or written; the controller holds an unconsumed next-boot override"))
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: d, action: a } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED but chassis power ", gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) as String, " was refused; the controller holds an unconsumed next-boot override"))
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: d, action: a, progress: pr, last_observed: o } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED and chassis power ", gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) as String, " exited 0, but the transition did not complete within the read-back bound: ", gunbc.machine_intake.oob_boot_handoff.power_transition_progress_text(progress: pr) as String, "; last chassis power state ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: o) as String))
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } =>
+      std.process.exit_failure(reason: concat(label as String, ": controller not admitted for out-of-band drive; no write was attempted"))
   }
 }
 
-fn admitted_release_of(outcome: OobBootHandoffOutcome) -> BmcFirmwareReleaseIdentity? {
+fn admitted_release_of(outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome) -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity? {
   match outcome {
-    BootControlIssued { selected: _, power: _, admitted: a } => Present { value: a }
-    BootSelectionRefused => none
-    BootSelectionNotApplied { requested: _, readback: _ } => none
-    BootSelectionUnverifiable { requested: _, readback: _ } => none
-    BootSelectionFlagInvalid { requested: _, readback: _ } => none
-    BootSelectionNotOneShot { requested: _, readback: _ } => none
-    BootSelectionFirmwareMismatch { requested: _, readback: _ } => none
-    PowerStateReadFailed { selected: _, observed_state: _ } => none
-    PowerCommandRefused { selected: _, action: _ } => none
-    PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => none
-    BootHandoffNotAdmitted { admission: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: _, power: _, admitted: a } => std.optional.Present { value: a }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: _, observed_state: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: _, action: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } => none
   }
 }
 
 type BootHandoffPoweredOn sole_constructor {
-  account: NonEmptyStr
+  account: std.types.NonEmptyStr
 }
 
 type BootHandoffResult {
-  outcome: ProcessExit
-  start: BootStart
-  admitted: BmcFirmwareReleaseIdentity?
+  outcome: std.process.ProcessExit
+  start: gunbc.host.managed_host_boot_phase_timing.BootStart
+  admitted: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?
   powered_on: BootHandoffPoweredOn?
   reach: BootHandoffReach
 }
@@ -116,89 +72,89 @@ type BootHandoffReach
   | HandoffDrivenUnconfirmed
   | HandoffDrivenConfirmed
 
-fn boot_handoff_reach_of(outcome: OobBootHandoffOutcome) -> BootHandoffReach {
+fn boot_handoff_reach_of(outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome) -> BootHandoffReach {
   match outcome {
-    BootControlIssued { selected: _, power: _, admitted: _ } => HandoffDrivenConfirmed
-    BootSelectionRefused => HandoffDrivenUnconfirmed
-    BootSelectionNotApplied { requested: _, readback: _ } => HandoffDrivenUnconfirmed
-    BootSelectionUnverifiable { requested: _, readback: _ } => HandoffDrivenUnconfirmed
-    BootSelectionFlagInvalid { requested: _, readback: _ } => HandoffDrivenUnconfirmed
-    BootSelectionNotOneShot { requested: _, readback: _ } => HandoffDrivenUnconfirmed
-    BootSelectionFirmwareMismatch { requested: _, readback: _ } => HandoffDrivenUnconfirmed
-    PowerStateReadFailed { selected: _, observed_state: _ } => HandoffDrivenUnconfirmed
-    PowerCommandRefused { selected: _, action: _ } => HandoffDrivenUnconfirmed
-    PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => HandoffDrivenUnconfirmed
-    BootHandoffNotAdmitted { admission: _ } => HandoffNotDriven
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: _, power: _, admitted: _ } => HandoffDrivenConfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: _, readback: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: _, readback: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: _, readback: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: _, readback: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: _, readback: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: _, observed_state: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: _, action: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => HandoffDrivenUnconfirmed
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } => HandoffNotDriven
   }
 }
 
-fn boot_handoff_not_issued(outcome: ProcessExit) -> BootHandoffResult {
+fn boot_handoff_not_issued(outcome: std.process.ProcessExit) -> BootHandoffResult {
   BootHandoffResult {
     outcome: outcome,
-    start: BootStartUnobserved { reason: "the handoff refused before any controller write" },
+    start: gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff refused before any controller write" },
     admitted: none,
     powered_on: none,
     reach: HandoffNotDriven,
   }
 }
 
-fn boot_handoff_powered_on_of(outcome: OobBootHandoffOutcome, account: NonEmptyStr) -> BootHandoffPoweredOn? {
+fn boot_handoff_powered_on_of(outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome, account: std.types.NonEmptyStr) -> BootHandoffPoweredOn? {
   match outcome {
-    BootControlIssued { selected: _, power: _, admitted: _ } => Present { value: BootHandoffPoweredOn { account: account } }
-    BootSelectionRefused => none
-    BootSelectionNotApplied { requested: _, readback: _ } => none
-    BootSelectionUnverifiable { requested: _, readback: _ } => none
-    BootSelectionFlagInvalid { requested: _, readback: _ } => none
-    BootSelectionNotOneShot { requested: _, readback: _ } => none
-    BootSelectionFirmwareMismatch { requested: _, readback: _ } => none
-    PowerStateReadFailed { selected: _, observed_state: _ } => none
-    PowerCommandRefused { selected: _, action: _ } => none
-    PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => none
-    BootHandoffNotAdmitted { admission: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: _, power: _, admitted: _ } => std.optional.Present { value: BootHandoffPoweredOn { account: account } }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: _, readback: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: _, observed_state: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: _, action: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => none
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } => none
   }
 }
 
-fn boot_handoff_start_of(outcome: OobBootHandoffOutcome) -> BootStart {
+fn boot_handoff_start_of(outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome) -> gunbc.host.managed_host_boot_phase_timing.BootStart {
   match outcome {
-    BootControlIssued { selected: _, power: p, admitted: _ } => boot_start_of(transition: p)
-    BootSelectionRefused => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    BootSelectionNotApplied { requested: _, readback: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    BootSelectionUnverifiable { requested: _, readback: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    BootSelectionFlagInvalid { requested: _, readback: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    BootSelectionNotOneShot { requested: _, readback: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    BootSelectionFirmwareMismatch { requested: _, readback: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    PowerStateReadFailed { selected: _, observed_state: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    PowerCommandRefused { selected: _, action: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
-    BootHandoffNotAdmitted { admission: _ } => BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: _, power: p, admitted: _ } => gunbc.host.managed_host_boot_phase_timing.boot_start_of(transition: p)
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: _, readback: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: _, readback: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: _, readback: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: _, readback: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: _, readback: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: _, observed_state: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: _, action: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: _, action: _, progress: _, last_observed: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } => gunbc.host.managed_host_boot_phase_timing.BootStartUnobserved { reason: "the handoff did not observe a power transition" }
   }
 }
 
 fn boot_drive_handoff(
-  proof: UnitHoldProof,
-  subject: AdmittedBootSubject,
-  label: NonEmptyStr,
+  proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  subject: gunbc.host.managed_host_boot.AdmittedBootSubject,
+  label: std.types.NonEmptyStr,
   password_file_raw: String,
 ) -> BootHandoffResult
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_handoff_when_media_ready"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_handoff_without_media"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_handoff_when_media_ready"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_handoff_without_media"),
   ]
 {
-  match unit_hold_proof_refusal(proof: proof, host: boot_subject_host(subject: subject), label: label as String) {
-    Present { value: why } => return boot_handoff_not_issued(outcome: exit_failure(reason: why))
-    Absent => {}
+  match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: gunbc.host.managed_host_boot.boot_subject_host(subject: subject), label: label as String) {
+    std.optional.Present { value: why } => return boot_handoff_not_issued(outcome: std.process.exit_failure(reason: why))
+    std.optional.Absent => {}
   }
   match boot_handoff_password_file(raw: password_file_raw) {
     CredentialPathMissing =>
-      boot_handoff_not_issued(outcome: exit_failure(reason: concat(label as String, ": no credential path supplied; refusing before any controller write")))
+      boot_handoff_not_issued(outcome: std.process.exit_failure(reason: concat(label as String, ": no credential path supplied; refusing before any controller write")))
     CredentialPathGiven { path: pw } => {
-      match bmc_control_route_account(route: subject.route) {
-        Absent =>
-          boot_handoff_not_issued(outcome: exit_failure(reason: concat(label as String, ": the bound route names no managed account; refusing before any controller write")))
-        Present { value: account } => {
-          let outcome = oob_boot_handoff(
-            observation: bmc_control_route_observation(route: subject.route),
+      match gunbc.host.bmc_control_binding.bmc_control_route_account(route: subject.route) {
+        std.optional.Absent =>
+          boot_handoff_not_issued(outcome: std.process.exit_failure(reason: concat(label as String, ": the bound route names no managed account; refusing before any controller write")))
+        std.optional.Present { value: account } => {
+          let outcome = gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff(
+            observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: subject.route),
             username: account,
             password_file: pw,
             selection: subject.selection,
@@ -217,42 +173,42 @@ fn boot_drive_handoff(
   }
 }
 
-fn boot_handoff_admission_probe_of(host: ManagedHost) -> String? {
-  match bmc_control_binding(observed: host.access, secured: host.secure) {
-    BmcControlAccessUnobserved { endpoint: _ } => Present { value: concat(host.host as String, ": controller access is unobserved, so there is nothing to probe") }
-    BmcControlNotSecured { cause: _ } => Present { value: concat(host.host as String, ": controller is not BmcSecured, so the row is not bound") }
-    BmcControlEndpointMismatch { observed: _, secured: _ } => Present { value: concat(host.host as String, ": observed and secured controllers differ, so the row is not bound") }
-    BmcControlBound { route: route } => {
-      let b = bmc_control_route_observation(route: route)
-      let probed_row = match megarac_release_capability_row_for(firmware: b.identity.firmware) {
-        MegaRacReleaseCapabilityKnown { row: row } => Present { value: row }
-        MegaRacReleaseCapabilityUncatalogued { firmware: _ } => none
-        MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => none
+fn boot_handoff_admission_probe_of(host: gunbc.host.managed_host.ManagedHost) -> String? {
+  match gunbc.host.bmc_control_binding.bmc_control_binding(observed: host.access, secured: host.secure) {
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => std.optional.Present { value: concat(host.host as String, ": controller access is unobserved, so there is nothing to probe") }
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => std.optional.Present { value: concat(host.host as String, ": controller is not BmcSecured, so the row is not bound") }
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => std.optional.Present { value: concat(host.host as String, ": observed and secured controllers differ, so the row is not bound") }
+    gunbc.host.bmc_control_binding.BmcControlBound { route: route } => {
+      let b = gunbc.host.bmc_control_binding.bmc_control_route_observation(route: route)
+      let probed_row = match gunbc.host.bmc_release_capability_catalog.megarac_release_capability_row_for(firmware: b.identity.firmware) {
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } => std.optional.Present { value: row }
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => none
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => none
       }
       let admitted = match match probed_row {
-        Absent => OobHandoffRowUncatalogued { firmware: b.identity.firmware }
-        Present { value: row } => oob_boot_handoff_admission_for_row(observation: b, capability_row: row)
+        std.optional.Absent => (gunbc.machine_intake.oob_boot_handoff.OobHandoffRowUncatalogued { firmware: b.identity.firmware })
+        std.optional.Present { value: row } => gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff_admission_for_row(observation: b, capability_row: row)
       } {
-        OobHandoffAdmitted { route: _, capability_row: _ } => true
-        OobHandoffRouteUnobserved => false
-        OobHandoffBootSourceOverrideUnavailable => false
-        OobHandoffPowerControlUnavailable => false
-        OobHandoffRowUncatalogued { firmware: _ } => false
-        OobHandoffRowAmbiguous { firmware: _, count: _ } => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffAdmitted { route: _, capability_row: _ } => true
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffRouteUnobserved => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffBootSourceOverrideUnavailable => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffPowerControlUnavailable => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffRowUncatalogued { firmware: _ } => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffRowAmbiguous { firmware: _, count: _ } => false
       }
-      let unexercised = BmcFirmwareReleaseCapabilityRow { firmware: b.identity.firmware, capabilities: [] }
-      let refused_without_capability = match oob_boot_handoff_admission_for_row(observation: b, capability_row: unexercised) {
-        OobHandoffAdmitted { route: _, capability_row: _ } => false
-        OobHandoffRouteUnobserved => false
-        OobHandoffBootSourceOverrideUnavailable => true
-        OobHandoffPowerControlUnavailable => false
-        OobHandoffRowUncatalogued { firmware: _ } => false
-        OobHandoffRowAmbiguous { firmware: _, count: _ } => false
+      let unexercised = extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow { firmware: b.identity.firmware, capabilities: [] }
+      let refused_without_capability = match gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff_admission_for_row(observation: b, capability_row: unexercised) {
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffAdmitted { route: _, capability_row: _ } => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffRouteUnobserved => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffBootSourceOverrideUnavailable => true
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffPowerControlUnavailable => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffRowUncatalogued { firmware: _ } => false
+        gunbc.machine_intake.oob_boot_handoff.OobHandoffRowAmbiguous { firmware: _, count: _ } => false
       }
       if admitted == false {
-        Present { value: concat(host.host as String, ": measured rows did NOT admit the controller") }
+        std.optional.Present { value: concat(host.host as String, ": measured rows did NOT admit the controller") }
       } else if refused_without_capability == false {
-        Present { value: concat(host.host as String, ": empty capability row did NOT refuse -- the fold does not discriminate") }
+        std.optional.Present { value: concat(host.host as String, ": empty capability row did NOT refuse -- the fold does not discriminate") }
       } else {
         none
       }
@@ -260,21 +216,21 @@ fn boot_handoff_admission_probe_of(host: ManagedHost) -> String? {
   }
 }
 
-fn boot_handoff_admission_probe() -> ProcessExit {
+fn boot_handoff_admission_probe() -> std.process.ProcessExit {
   let hosts = fold(
-    managed_host_memberships(),
+    gunbc.host.managed_host.managed_host_memberships(),
     init: [],
     f: (acc, m) => match m {
-      OrdinaryMember { host: h } => concat(acc, [h])
-      MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } => concat(acc, [h])
+      gunbc.host.managed_host.OrdinaryMember { host: h } => concat(acc, [h])
+      gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } => concat(acc, [h])
     },
   )
-  let refusals = flat_map(hosts, h => match boot_handoff_admission_probe_of(host: h) { Present { value: why } => [why]  Absent => [] })
+  let refusals = flat_map(hosts, h => match boot_handoff_admission_probe_of(host: h) { std.optional.Present { value: why } => [why]  std.optional.Absent => [] })
   if count(hosts) == 0 {
-    exit_failure(reason: "boot handoff admission probe: no managed host to probe")
+    std.process.exit_failure(reason: "boot handoff admission probe: no managed host to probe")
   } else if count(refusals) == 0 {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("boot handoff admission probe: ", join(refusals, "; ")))
+    std.process.exit_failure(reason: concat("boot handoff admission probe: ", join(refusals, "; ")))
   }
 }

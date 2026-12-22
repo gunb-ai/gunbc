@@ -1,37 +1,31 @@
 module v2.test.claim.floor.bash_command_serialization_cost_model
 
-import std.types { Bool, String, List }
-import v2.std.node { Node }
-import v2.std.diagnostic { Accepted, Rejected, None, Some }
-import v2.extdeps.languages.bash_build { bash_build_command_with_words, bash_build_word_lit }
-import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_stmts_semi }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn cost_model_word(k: Int) -> String {
   concat("gunbc-cost-model-command-", to_string(k))
 }
 
-fn cost_model_command(k: Int) -> Node {
-  bash_build_command_with_words(words: [
-    bash_build_word_lit(text: "echo"),
-    bash_build_word_lit(text: cost_model_word(k: k)),
+fn cost_model_command(k: Int) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: cost_model_word(k: k)),
   ])
 }
 
-fn cost_model_commands(k: Int) -> List<Node> {
+fn cost_model_commands(k: Int) -> std.types.List<v2.std.node.Node> {
   if k <= 0 { [] } else { concat(cost_model_commands(k: k - 1), [cost_model_command(k: k)]) }
 }
 
 fn cost_model_serialized(k: Int) -> String {
-  match bash_fold_serialize_stmts_semi(stmts: cost_model_commands(k: k)) {
-    Accepted { value: text, diagnostics: d } =>
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_stmts_semi(stmts: cost_model_commands(k: k)) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: d } =>
       match d {
-        None => text
-        Some { diagnostics: _ } => ""
+        v2.std.diagnostic.None => text
+        v2.std.diagnostic.Some { diagnostics: _ } => ""
       }
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 

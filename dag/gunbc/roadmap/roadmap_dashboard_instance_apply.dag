@@ -1,216 +1,29 @@
 module gunbc.roadmap.roadmap_dashboard_instance_apply
 
-import std.algebra { trim, is_empty, length }
 
-import std.types { String, NonEmptyStr, Bool, List, FilePath, GitRef, CommitSha, Int, commit_sha_text_holds }
-import gunbc.http_ingress { http_ingress_release_argument_prefix }
-import gunbc.live_deploy.unit_standing { exec_start_argv_of_show_value, ExecStartArgv, ExecStartUnparseable, service_unit_expectation_of, ServiceExpectationDerived, ServiceExpectationUnderivable }
-import gunbc.live_deploy.desired { DesiredDeployment, desired_deployment_for_instance_id, DesiredDeploymentFound, DesiredDeploymentUnknownInstanceId, DesiredDeploymentRosterRefused, selected_deployment_spec, instance_id_text }
-import gunbc.live_deploy.emit { live_deploy_serve_unit_file_over }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.shell
-import extdeps.gunbc
-import gunbc.output_policy { OutcomeIsData }
-import extdeps.filesystem.filesystem_io
-import std.optional { Present, Absent }
-import extdeps.git {
-  shape_git_bundle_create_argv,
-  shape_git_bundle_verify_argv,
-  shape_git_is_shallow_repository_argv,
-  shape_git_remote_get_url_argv,
-  shape_git_fetch_unshallow_argv,
-  shape_git_init_bare_argv,
-  shape_git_bare_fetch_argv,
-  shape_git_bare_update_ref_argv,
-  shape_git_clone_branch_argv,
-  shape_git_status_porcelain_argv,
-  shape_git_fetch_remote_argv,
-  shape_git_reset_hard_argv,
-  shape_git_rev_parse_verify_quiet_argv,
-  shape_git_rev_parse_argv,
-  git_local_config_get_command, git_shared_repository_posture_readbacks,
-}
-import extdeps.tools.chmod { chmod_binary_path }
-import gunbc.live_deploy.serve_binary_build {
-  ServeBinaryRefusedHeadDriftBefore, serve_binary_previous_path, serve_binary_digest_check, serve_binary_digest_refusal, ServeBinaryDigestsAgree, ServeBinaryDigestFaulted,
-  ServeBinaryBuild, BuildFromGitCheckout, ServeBinaryBuildVerdict, ServeBinaryReadyToInstall, ServeBinaryBuilt,
-  serve_binary_build_target_dir_under, serve_binary_head_argv, serve_binary_build_argv, serve_binary_stage_argv,
-  serve_binary_keep_previous_argv, serve_binary_rename_argv, serve_binary_staged_path, serve_binary_built_path,
-  serve_binary_pre_install_verdict, serve_binary_post_install_verdict, serve_binary_refusal_detail,
-}
-import extdeps.tools.findutils { find_subtree_mode_readback_command }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.systemd { LoadState, ActiveState, FragmentPathProperty, ExecStartProperty, parse_systemd_unit_load_state, parse_systemd_unit_active_state }
-import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value }
-import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, executor_privileged_operation_elevated }
-import extdeps.access.posix { file_mode_of_octal_text, PosixUser }
-import extdeps.ssh.session { shape_scp_copy_to_argv }
-import extdeps.llm.cli {
-  shape_codex_login_status_env_args_for_program,
-  shape_codex_version_env_args_for_program,
-}
-import gunbc.package_delivery {
-  codex_runtime_version_identity_marker,
-  codex_runtime_version_identity_satisfied,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  serialize_json,
-  json_string,
-  json_bool,
-  json_array,
-  json_object,
-  json_kv,
-}
-import gunbc.typed_argv_exec { 
-  TypedArgvExecOutcome,
-  TypedArgvExecConverged,
-  TypedArgvExecRefused,
-  typed_argv_exec_over_ssh, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.roadmap.roadmap_dashboard_instance_observe {
-  DashboardExecResult,
-  dashboard_exec_ok,
-  dashboard_exec_refused,
-  dashboard_local_exec,
-  dashboard_target_probe,
-  dashboard_target_run,
-  dashboard_exec_result_of_ran,
-  TargetExec,
-  DashboardTargetRan,
-  TargetRan,
-  TargetNotRun,
-  DashboardPathObservation,
-  PathObservedPresent,
-  PathObservedAbsent,
-  PathObservationRefused,
-  dashboard_exec_refusal_reason,
-  dashboard_target_path_observe,
-  dashboard_path_observation_refusal,
-  dashboard_observation_present_bit,
-  dashboard_target_directory_present,
-  dashboard_target_file_present,
-}
-import extdeps.uri { Uri, Http, uri_wire }
-import extdeps.languages.json.parse { json_text_parseable }
-import gunbc.roadmap.roadmap_attempt_state_layout_move { LegacyWriterRuns, LegacyWriterRunsDeclaredSuccessor, LegacyWriterRunsOther, LegacyWriterUnitRead, LegacyWriterUnitUnreadable, legacy_writer_reading_summary, MoveRow, move_plan, LegacyWriterUnits, LegacyWriterUndeclared, LegacyWriterFenceConflict, legacy_writer_exclusion_all, LegacyWriterExcluded, LegacyWriterNotExcluded, legacy_writer_exclusion, LegacyWriterUnit, LegacyWriterUnitReading, LegacyWriterRetirement, LegacyWriterAlreadyExcluded, LegacyWriterRetireEtcFragment, LegacyWriterRetirementRefused, legacy_writer_retirement, legacy_writer_retirement_operations, legacy_writer_restore_operations, legacy_writer_retained_path, MoveNoop, MoveApply, MoveRefused, HoldPayload, CarryBytes, move_expected_content, move_readback_refusal }
-import gunbc.roadmap.roadmap_dashboard_target_write { dashboard_target_write_create_new, CreateNewWritten, CreateNewRefused, CreateNewNotDispatched, CreateNewStagingResidue }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_converged_ref,
-  DashboardServeBinaryOrigin,
-  DeclaredBuiltBinary,
-  CargoReleaseOfInstanceCheckout,
-  BuildInPlaceFromAdmittedRevision,
-  dashboard_provision_transport,
-  prod_role_realization,
-  dashboard_instance_health_identity_prefix,
-  DashboardProvisionTransport,
-  DashboardLocalProvision,
-  DashboardSshProvision,
-  DashboardSourceSeed,
-  DashboardSeededByConvergence,
-  DashboardExistingRepo,
-  DashboardGitBundle,
-  HostDashboardInstance,
-  DashboardInstanceProvisionOp,
-  DashboardHydrateControllerHistory,
-  DashboardPrepareGitBundle,
-  DashboardStageGitBundle,
-  DashboardEnsureServeBinary,
-  DashboardEnsureOwnershipMarker,
-  DashboardEnsureLocalOrigin,
-  DashboardEnsureSourceRepo,
-  DashboardResetConvergedSourceRepo,
-  DashboardVerifyProviderRuntime,
-  DashboardVerifyProviderAuth,
-  DashboardInstanceObserved,
-  DashboardInstanceReconcile,
-  DashboardInstanceConverged,
-  DashboardInstanceApply,
-  DashboardInstanceRefused,
-  srv1_live_dashboard_instance,
-  srv1_lab_dashboard_instance,
-  srv2_lab_dashboard_instance,
-  dashboard_instance_provider_state_root,
-  dashboard_instance_provider_executable,
-  dashboard_instance_provider_executable_refusal_detail,
-  dashboard_instance_dispatch_platform_executables,
-  dashboard_environment_binding_executable,
-  dashboard_instance_ownership_marker_path,
-  dashboard_instance_checkout_branch,
-  dashboard_instance_apply_workdir,
-  dashboard_instance_serve_binary_origin,
-  dashboard_instance_paths_are_owned,
-  dashboard_instances_have_disjoint_owned_paths,
-  dashboard_instance_provision_plan,
-  macbook_local_dashboard_instance,
-  srv2_deploy_dashboard_instance,
-  dashboard_instance_for_id,
-  DashboardInstanceForId,
-  DashboardInstanceIdUnknown,
-  dashboard_instance_provision_op_row,
-  dashboard_instance_reconcile,
-  dashboard_instance_dispatch_worktree_root,
-  dashboard_instance_dispatch_attempt_state_root,
-  DashboardActuationPosture,
-  DashboardObserveOnly,
-  DashboardActuating,
-  DashboardEnsureGitSharedRepositoryPosture,
-  DashboardMigrateGitWorkerSubtree,
-  DashboardMoveAttemptStateEntries,
-  DashboardAssertLegacyWriterExcluded,
-  DashboardRetireLegacyWriters,
-  dashboard_ensure_git_shared_repository_posture, dashboard_instance_worker_git_subtree_migration,
-  dashboard_git_worker_subtree_path, dashboard_git_worker_directory_children,
-  dashboard_git_worker_subtree_confined_children, dashboard_git_subtree_readback_is_granted,
-  dashboard_git_worker_subtree_walk_depth,
-  dashboard_git_subtree_readback_is_granted_under,
-  dashboard_git_worker_subtree_granted_directory_mode,
-  dashboard_git_worker_subtree_writes_files_in_place,
-  dashboard_git_worker_subtree_acl_grants,
-}
-import gunbc.roadmap.dashboard_provider_readiness { dashboard_provider_device_login_command }
-import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply, EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible }
-import std.upsert_decision { Noop, Apply, Refuse }
-import gunbc.owned_directory {
-  DirectoryAclGrant, directory_acl_grant_readback_command, directory_acl_grant_holds,
-  OwnedDirectoryTarget,
-  OwnedDirectoryReading,
-  OwnedDirectoryInstallPlan,
-  owned_directory_path,
-  owned_directory_stat_args,
-  owned_directory_observe, ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverExited, ObserverTransportRefused,
-  owned_directory_install_args,
-  owned_directory_decide,
-  owned_directory_ensure,
-  owned_directory_ensure_observed,
-  owned_directory_outcome_converged,
-  owned_directory_outcome_detail,
-}
 
 fn dashboard_target_exec(
-  instance: HostDashboardInstance,
-  program: FilePath,
-  args: List<String>,
-) -> DashboardExecResult {
-  dashboard_exec_result_of_ran(
-    ran: dashboard_target_run(instance: instance, program: program, args: args, mode: TargetExec),
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  program: std.types.FilePath,
+  args: std.types.List<String>,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
+    ran: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(instance: instance, program: program, args: args, mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec),
   )
 }
 
 type DashboardArgv {
-  program: FilePath
-  args: List<String>
+  program: std.types.FilePath
+  args: std.types.List<String>
 }
 
 fn dashboard_run_target_argvs(
-  instance: HostDashboardInstance,
-  commands: List<DashboardArgv>,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  commands: std.types.List<DashboardArgv>,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   fold(
     commands,
-    init: dashboard_exec_ok(stdout: ""),
+    init: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: ""),
     f: (acc, command) =>
       if acc.success {
         dashboard_target_exec(
@@ -224,23 +37,23 @@ fn dashboard_run_target_argvs(
   )
 }
 
-fn dashboard_git_owned_step_argv(command: ArgvCommand) -> List<DashboardArgv> {
-  let words = argv_words(command: command)
+fn dashboard_git_owned_step_argv(command: extdeps.exec.command.ArgvCommand) -> std.types.List<DashboardArgv> {
+  let words = extdeps.exec.command.argv_words(command: command)
   match words.first() {
-    Absent => []
-    Present { value: program } =>
-      [DashboardArgv { program: program as FilePath, args: words.skip(n: 1) }]
+    std.optional.Absent => []
+    std.optional.Present { value: program } =>
+      [DashboardArgv { program: program as std.types.FilePath, args: words.skip(n: 1) }]
   }
 }
 
-fn dashboard_git_owned_steps_are_runnable(commands: List<ArgvCommand>) -> Bool {
-  all(commands, c => any(argv_words(command: c), w => trim(s: w) != ""))
+fn dashboard_git_owned_steps_are_runnable(commands: std.types.List<extdeps.exec.command.ArgvCommand>) -> Bool {
+  all(commands, c => any(extdeps.exec.command.argv_words(command: c), w => std.algebra.trim(s: w) != ""))
 }
 
 fn dashboard_run_git_owned_step(
-  instance: HostDashboardInstance,
-  command: ArgvCommand,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  command: extdeps.exec.command.ArgvCommand,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   dashboard_run_target_argvs(
     instance: instance,
     commands: dashboard_git_owned_step_argv(command: command),
@@ -248,24 +61,24 @@ fn dashboard_run_git_owned_step(
 }
 
 fn dashboard_git_local_config_value_is_postured(
-  instance: HostDashboardInstance,
-  repo: FilePath,
-  key: NonEmptyStr,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  repo: std.types.FilePath,
+  key: std.types.NonEmptyStr,
   expected: String,
 ) -> Bool {
   let read = dashboard_run_git_owned_step(
     instance: instance,
-    command: git_local_config_get_command(repo: repo, key: key),
+    command: extdeps.git.git_local_config_get_command(repo: repo, key: key),
   )
-  read.success && trim(s: read.stdout) == expected
+  read.success && std.algebra.trim(s: read.stdout) == expected
 }
 
 fn dashboard_git_shared_repository_posture_readback_refusal(
-  instance: HostDashboardInstance,
-  repo: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  repo: std.types.FilePath,
 ) -> String {
   let missing = filter(
-    git_shared_repository_posture_readbacks,
+    extdeps.git.git_shared_repository_posture_readbacks,
     expectation =>
       !dashboard_git_local_config_value_is_postured(
         instance: instance,
@@ -274,7 +87,7 @@ fn dashboard_git_shared_repository_posture_readback_refusal(
         expected: expectation.expected,
       ),
   )
-  if is_empty(missing) {
+  if std.algebra.is_empty(missing) {
     ""
   } else {
     join([
@@ -288,39 +101,39 @@ fn dashboard_git_shared_repository_posture_readback_refusal(
 }
 
 fn dashboard_git_worker_subtree_is_granted(
-  instance: HostDashboardInstance,
-  child: NonEmptyStr,
-  group: NonEmptyStr,
-  reader: PosixUser?,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  child: std.types.NonEmptyStr,
+  group: std.types.NonEmptyStr,
+  reader: extdeps.access.posix.PosixUser?,
 ) -> Bool {
   let read = dashboard_run_git_owned_step(
     instance: instance,
-    command: find_subtree_mode_readback_command(
-      target: dashboard_git_worker_subtree_path(instance: instance, child: child),
-      pruned: dashboard_git_worker_subtree_confined_children(child: child),
-      depth: dashboard_git_worker_subtree_walk_depth,
+    command: extdeps.tools.findutils.find_subtree_mode_readback_command(
+      target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: instance, child: child),
+      pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: child),
+      depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth,
     ),
   )
-  read.success && dashboard_git_subtree_readback_is_granted_under(
-    top: dashboard_git_worker_subtree_granted_directory_mode(child: child),
+  read.success && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted_under(
+    top: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_granted_directory_mode(child: child),
     group: group,
-    files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: child),
+    files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: child),
     receipt: read.stdout,
-  ) && all(dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader), g => dashboard_git_worker_subtree_acl_grant_read_back(instance: instance, g: g))
+  ) && all(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader), g => dashboard_git_worker_subtree_acl_grant_read_back(instance: instance, g: g))
 }
 
-fn dashboard_git_worker_subtree_acl_grant_read_back(instance: HostDashboardInstance, g: DirectoryAclGrant) -> Bool {
-  let acl = dashboard_run_git_owned_step(instance: instance, command: directory_acl_grant_readback_command(g: g))
-  acl.success && directory_acl_grant_holds(g: g, receipt: acl.stdout)
+fn dashboard_git_worker_subtree_acl_grant_read_back(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, g: gunbc.owned_directory.DirectoryAclGrant) -> Bool {
+  let acl = dashboard_run_git_owned_step(instance: instance, command: gunbc.owned_directory.directory_acl_grant_readback_command(g: g))
+  acl.success && gunbc.owned_directory.directory_acl_grant_holds(g: g, receipt: acl.stdout)
 }
 
 fn dashboard_git_worker_subtree_migration_readback_refusal(
-  instance: HostDashboardInstance,
-  group: NonEmptyStr,
-  reader: PosixUser?,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  group: std.types.NonEmptyStr,
+  reader: extdeps.access.posix.PosixUser?,
 ) -> String {
   let missing = filter(
-    dashboard_git_worker_directory_children,
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children,
     child => !dashboard_git_worker_subtree_is_granted(
       instance: instance,
       child: child,
@@ -328,7 +141,7 @@ fn dashboard_git_worker_subtree_migration_readback_refusal(
       reader: reader,
     ),
   )
-  if is_empty(missing) {
+  if std.algebra.is_empty(missing) {
     ""
   } else {
     join([
@@ -342,29 +155,29 @@ fn dashboard_git_worker_subtree_migration_readback_refusal(
   }
 }
 
-fn dashboard_next_path(path: FilePath) -> FilePath {
-  concat(path as String, ".next") as FilePath
+fn dashboard_next_path(path: std.types.FilePath) -> std.types.FilePath {
+  concat(path as String, ".next") as std.types.FilePath
 }
 
 fn dashboard_copy_to_target_atomically(
-  instance: HostDashboardInstance,
-  controller_workdir: FilePath,
-  local_path: FilePath,
-  remote_path: FilePath,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  controller_workdir: std.types.FilePath,
+  local_path: std.types.FilePath,
+  remote_path: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let next = dashboard_next_path(path: remote_path)
-  let copied = match dashboard_provision_transport(instance: instance) {
-    DashboardLocalProvision =>
-      dashboard_local_exec(
+  let copied = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_provision_transport(instance: instance) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
         workdir: controller_workdir,
-        program: "/usr/bin/cp" as FilePath,
+        program: "/usr/bin/cp" as std.types.FilePath,
         args: [local_path as String, next as String],
       )
-    DashboardSshProvision { host } =>
-      dashboard_local_exec(
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSshProvision { host } =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
         workdir: controller_workdir,
-        program: "/usr/bin/scp" as FilePath,
-        args: shape_scp_copy_to_argv(
+        program: "/usr/bin/scp" as std.types.FilePath,
+        args: extdeps.ssh.session.shape_scp_copy_to_argv(
           host: host,
           local_path: local_path,
           remote_path: next,
@@ -374,7 +187,7 @@ fn dashboard_copy_to_target_atomically(
   if copied.success {
     dashboard_target_exec(
       instance: instance,
-      program: "/usr/bin/mv" as FilePath,
+      program: "/usr/bin/mv" as std.types.FilePath,
       args: [next as String, remote_path as String],
     )
   } else {
@@ -383,29 +196,29 @@ fn dashboard_copy_to_target_atomically(
 }
 
 fn dashboard_hydrate_controller_history(
-  controller_repo: FilePath,
-  history_remote: NonEmptyStr,
-) -> DashboardExecResult {
-  let shallow = dashboard_local_exec(
+  controller_repo: std.types.FilePath,
+  history_remote: std.types.NonEmptyStr,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let shallow = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
     workdir: controller_repo,
-    program: "/usr/bin/git" as FilePath,
-    args: shape_git_is_shallow_repository_argv(repo: controller_repo),
+    program: "/usr/bin/git" as std.types.FilePath,
+    args: extdeps.git.shape_git_is_shallow_repository_argv(repo: controller_repo),
   )
   if !shallow.success {
     shallow
-  } else if trim(shallow.stdout) == "false" {
-    dashboard_exec_ok(stdout: "controller history already complete")
-  } else if trim(shallow.stdout) == "true" {
-    dashboard_local_exec(
+  } else if std.algebra.trim(shallow.stdout) == "false" {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "controller history already complete")
+  } else if std.algebra.trim(shallow.stdout) == "true" {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
       workdir: controller_repo,
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_fetch_unshallow_argv(
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_fetch_unshallow_argv(
         repo: controller_repo,
         remote: history_remote,
       ),
     )
   } else {
-    dashboard_exec_refused(detail: join([
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
       "git returned an unknown shallow-repository state: ",
       shallow.stdout,
       shallow.stderr,
@@ -414,54 +227,54 @@ fn dashboard_hydrate_controller_history(
 }
 
 fn dashboard_prepare_bundle(
-  controller_repo: FilePath,
-  anchor_ref: NonEmptyStr,
-  temp_bundle: FilePath,
-  temp_verify_repo: FilePath,
-) -> DashboardExecResult {
-  let created = dashboard_local_exec(
+  controller_repo: std.types.FilePath,
+  anchor_ref: std.types.NonEmptyStr,
+  temp_bundle: std.types.FilePath,
+  temp_verify_repo: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let created = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
     workdir: controller_repo,
-    program: "/usr/bin/git" as FilePath,
-    args: shape_git_bundle_create_argv(
+    program: "/usr/bin/git" as std.types.FilePath,
+    args: extdeps.git.shape_git_bundle_create_argv(
       repo: controller_repo,
       bundle: temp_bundle,
-      source_ref: anchor_ref as GitRef,
+      source_ref: anchor_ref as std.types.GitRef,
     ),
   )
   if !created.success {
     created
   } else {
-    let metadata_verified = dashboard_local_exec(
+    let metadata_verified = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
       workdir: controller_repo,
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_bundle_verify_argv(bundle: temp_bundle),
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_bundle_verify_argv(bundle: temp_bundle),
     )
     if !metadata_verified.success {
       metadata_verified
     } else {
-      let verifier_initialized = dashboard_local_exec(
+      let verifier_initialized = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
         workdir: controller_repo,
-        program: "/usr/bin/git" as FilePath,
-        args: shape_git_init_bare_argv(path: temp_verify_repo),
+        program: "/usr/bin/git" as std.types.FilePath,
+        args: extdeps.git.shape_git_init_bare_argv(path: temp_verify_repo),
       )
       if !verifier_initialized.success {
         verifier_initialized
       } else {
-        let imported = dashboard_local_exec(
+        let imported = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
           workdir: controller_repo,
-          program: "/usr/bin/git" as FilePath,
-          args: shape_git_bare_fetch_argv(
+          program: "/usr/bin/git" as std.types.FilePath,
+          args: extdeps.git.shape_git_bare_fetch_argv(
             repo: temp_verify_repo,
             bundle: temp_bundle,
-            source_ref: anchor_ref as GitRef,
+            source_ref: anchor_ref as std.types.GitRef,
           ),
         )
         if imported.success {
-          dashboard_exec_ok(
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(
             stdout: "bundle imported into a new empty bare repository",
           )
         } else {
-          dashboard_exec_refused(detail: join([
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
             "bundle failed empty-repository import closure proof: ",
             imported.stderr,
             imported.stdout,
@@ -473,11 +286,11 @@ fn dashboard_prepare_bundle(
 }
 
 fn dashboard_stage_bundle(
-  instance: HostDashboardInstance,
-  controller_repo: FilePath,
-  staged_bundle: FilePath,
-  temp_bundle: FilePath,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  controller_repo: std.types.FilePath,
+  staged_bundle: std.types.FilePath,
+  temp_bundle: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   dashboard_copy_to_target_atomically(
     instance: instance,
     controller_workdir: controller_repo,
@@ -487,65 +300,95 @@ fn dashboard_stage_bundle(
 }
 
 fn dashboard_ensure_serve_binary(
-  instance: HostDashboardInstance,
-  apply_workdir: FilePath,
-  serve_binary_origin: DashboardServeBinaryOrigin,
-  path: FilePath,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  apply_workdir: std.types.FilePath,
+  serve_binary_origin: gunbc.roadmap.roadmap_dashboard_instance.DashboardServeBinaryOrigin,
+  path: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   match serve_binary_origin {
-    BuildInPlaceFromAdmittedRevision => dashboard_build_serve_binary_in_place(instance: instance, path: path)
-    DeclaredBuiltBinary { path: declared } => dashboard_ensure_declared_serve_binary(instance: instance, apply_workdir: apply_workdir, built_binary_path: declared, path: path)
-    CargoReleaseOfInstanceCheckout { path: declared } => dashboard_ensure_declared_serve_binary(instance: instance, apply_workdir: apply_workdir, built_binary_path: declared, path: path)
+    gunbc.roadmap.roadmap_dashboard_instance.BuildInPlaceFromAdmittedRevision => dashboard_build_serve_binary_in_place(instance: instance, path: path)
+    gunbc.roadmap.roadmap_dashboard_instance.DeclaredBuiltBinary { path: declared } => dashboard_ensure_declared_serve_binary(instance: instance, apply_workdir: apply_workdir, built_binary_path: declared, path: path)
+    gunbc.roadmap.roadmap_dashboard_instance.CargoReleaseOfInstanceCheckout { path: declared } => dashboard_ensure_declared_serve_binary(instance: instance, apply_workdir: apply_workdir, built_binary_path: declared, path: path)
   }
 }
 
-fn dashboard_build_serve_binary_in_place(instance: HostDashboardInstance, path: FilePath) -> DashboardExecResult {
+fn dashboard_build_serve_binary_in_place(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: std.types.FilePath) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let admitted = dashboard_target_exec(
     instance: instance,
-    program: "/usr/bin/git" as FilePath,
-    args: shape_git_rev_parse_argv(repo: instance.repo_root, target: dashboard_instance_converged_ref(instance: instance) as GitRef),
+    program: "/usr/bin/git" as std.types.FilePath,
+    args: extdeps.git.shape_git_rev_parse_argv(repo: instance.repo_root, target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: instance) as std.types.GitRef),
   )
   if !admitted.success {
     admitted
   } else {
-    let build = ServeBinaryBuild {
+    let build = gunbc.live_deploy.serve_binary_build.ServeBinaryBuild {
       repo_root: instance.repo_root as String,
-      revision: trim(admitted.stdout),
-      target_dir: serve_binary_build_target_dir_under(instance_root: instance.instance_root as String),
+      revision: std.algebra.trim(admitted.stdout),
+      target_dir: gunbc.live_deploy.serve_binary_build.serve_binary_build_target_dir_under(instance_root: instance.instance_root as String),
       install_path: path as String,
-      source_identity: BuildFromGitCheckout,
+      source_identity: gunbc.live_deploy.serve_binary_build.BuildFromGitCheckout,
       cargo_path: instance.toolchain.cargo as String,
     }
-    let head = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as FilePath, args: serve_binary_head_argv(build: build))
+    let head = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_head_argv(build: build))
     if !head.success {
       head
-    } else if trim(head.stdout) != build.revision {
-      dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: ServeBinaryRefusedHeadDriftBefore { found: trim(head.stdout) }))
+    } else if std.algebra.trim(head.stdout) != build.revision {
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedHeadDriftBefore { found: std.algebra.trim(head.stdout) }))
     } else {
-      let ran = dashboard_target_exec(instance: instance, program: "/usr/bin/systemd-run" as FilePath, args: serve_binary_build_argv(build: build))
-      let head_after = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as FilePath, args: serve_binary_head_argv(build: build))
-      match serve_binary_pre_install_verdict(build: build, head_before: head.stdout, build_succeeded: ran.success, build_stderr: ran.stderr, head_after: head_after.stdout) {
-        ServeBinaryReadyToInstall => dashboard_install_built_serve_binary(instance: instance, build: build)
-        refused => dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: refused))
+      if !dashboard_fixed_install_paths(instance: instance, binary: path)
+        || gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build) as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "could not establish a fixed installation, a selector or link may own the binary or receipt")
+      } else {
+        let reusable = if path == instance.serve_binary { dashboard_verified_seed_at_fixed_path(instance: instance) } else { std.optional.Absent }
+        match reusable {
+          std.optional.Present { value } => dashboard_reuse_seed(instance: instance, build: build, previous: value)
+          std.optional.Absent => dashboard_compile_seed(instance: instance, build: build, head: head.stdout)
+        }
       }
     }
   }
 }
 
-fn dashboard_install_built_serve_binary(instance: HostDashboardInstance, build: ServeBinaryBuild) -> DashboardExecResult {
-  let dir = dashboard_target_exec(instance: instance, program: "/usr/bin/dirname" as FilePath, args: [build.install_path])
+fn dashboard_compile_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, head: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let ran = dashboard_target_exec(instance: instance, program: "/usr/bin/systemd-run" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_build_argv(build: build))
+  let head_after = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_head_argv(build: build))
+  match gunbc.live_deploy.serve_binary_build.serve_binary_pre_install_verdict(build: build, head_before: head, build_succeeded: ran.success, build_stderr: ran.stderr, head_after: head_after.stdout) {
+    gunbc.live_deploy.serve_binary_build.ServeBinaryReadyToInstall => dashboard_install_built_serve_binary(instance: instance, build: build)
+    refused => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: refused))
+  }
+}
+
+fn dashboard_reuse_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, previous: gunbc.live_deploy.release_locus.InstanceReleaseRecord) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let prepared = dashboard_prepare_binary_programs(instance: instance, binary: build.install_path, build: build)
+  if !prepared.success {
+    prepared
+  } else if dashboard_verified_seed(instance: instance) != ((std.optional.Present { value: previous })) {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the installed seed, compiler inputs or release receipt changed during preparation")
+  } else if (previous.source_revision as String) == build.revision {
+    prepared
+  } else {
+    dashboard_swap_pair_receipt(
+      instance: instance, build: build, built_sum: previous.artifact_digest as String,
+      renamed: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: concat("reused verified compiler for ", build.revision)), had_previous: false,
+    )
+  }
+}
+
+
+fn dashboard_install_built_serve_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let dir = dashboard_target_exec(instance: instance, program: "/usr/bin/dirname" as std.types.FilePath, args: [build.install_path])
   if !dir.success {
     dir
   } else {
-    let made = dashboard_target_exec(instance: instance, program: "/usr/bin/mkdir" as FilePath, args: ["-p", trim(dir.stdout)])
+    let made = dashboard_target_exec(instance: instance, program: "/usr/bin/mkdir" as std.types.FilePath, args: ["-p", std.algebra.trim(dir.stdout)])
     if !made.success {
       made
     } else {
-      let staged = dashboard_target_exec(instance: instance, program: "/usr/bin/cp" as FilePath, args: serve_binary_stage_argv(build: build))
+      let staged = dashboard_target_exec(instance: instance, program: "/usr/bin/cp" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_stage_argv(build: build))
       if !staged.success {
         staged
       } else {
-        let chmodded = dashboard_target_exec(instance: instance, program: chmod_binary_path as String as FilePath, args: ["0755", serve_binary_staged_path(build: build)])
+        let chmodded = dashboard_target_exec(instance: instance, program: extdeps.tools.chmod.chmod_binary_path as String as std.types.FilePath, args: ["0755", gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)])
         if !chmodded.success {
           chmodded
         } else {
@@ -556,67 +399,191 @@ fn dashboard_install_built_serve_binary(instance: HostDashboardInstance, build: 
   }
 }
 
-fn dashboard_keep_previous_and_rename(instance: HostDashboardInstance, build: ServeBinaryBuild) -> DashboardExecResult {
-  let built_sum = dashboard_target_digest(instance: instance, path: serve_binary_built_path(build: build))
-  let staged_sum = dashboard_target_digest(instance: instance, path: serve_binary_staged_path(build: build))
-  let staged_version = dashboard_target_exec(instance: instance, program: serve_binary_staged_path(build: build) as FilePath, args: ["--version"])
-  match serve_binary_post_install_verdict(build: build, built_sha256: built_sum, installed_sha256: staged_sum, version_text: staged_version.stdout) {
-    ServeBinaryBuilt { revision: _ } => dashboard_rename_verified_serve_binary(instance: instance, build: build, built_sum: built_sum)
-    refused => dashboard_exec_refused(detail: serve_binary_refusal_detail(verdict: refused))
+fn dashboard_keep_previous_and_rename(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let built_sum = dashboard_target_digest(instance: instance, path: gunbc.live_deploy.serve_binary_build.serve_binary_built_path(build: build))
+  let staged_sum = dashboard_target_digest(instance: instance, path: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build))
+  let verified = match gunbc.live_deploy.serve_binary_build.serve_binary_digest_check(built_sha256: built_sum, installed_sha256: staged_sum) {
+    gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree => dashboard_compiler_verified(instance: instance, binary: gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build) as std.types.FilePath)
+    gunbc.live_deploy.serve_binary_build.ServeBinaryDigestFaulted { fault: _ } => false
+  }
+  match gunbc.live_deploy.serve_binary_build.serve_binary_post_install_verdict(build: build, built_sha256: built_sum, installed_sha256: staged_sum, compiler_verified: verified) {
+    gunbc.live_deploy.serve_binary_build.ServeBinaryBuilt { revision: _ } => dashboard_prepare_staged_binary(instance: instance, build: build, built_sum: built_sum)
+    refused => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: refused))
   }
 }
 
-fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build: ServeBinaryBuild, built_sum: String) -> DashboardExecResult {
+fn dashboard_require_lab_idle(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  if instance.instance_id != gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+  } else {
+    let listed = dashboard_target_exec(instance: instance, program: extdeps.systemd.systemctl.systemctl_binary_path() as std.types.FilePath, args: gunbc.live_deploy.dashboard_release_programs.dashboard_lab_busy_command().arguments)
+    match gunbc.live_deploy.dashboard_release_programs.dashboard_lab_idle_refusal(placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary, success: listed.success, stdout: listed.stdout) {
+      std.optional.Present { value } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: value as String)
+      std.optional.Absent => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+    }
+  }
+}
+
+fn dashboard_prepare_binary_programs(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, binary: String, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let commands = gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(
+    binary: binary as std.types.NonEmptyStr,
+    source: build.repo_root,
+    placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary,
+  )
+  let prepared = dashboard_run_target_argvs(instance: instance, commands: [
+    DashboardArgv {
+      program: "/usr/bin/systemd-run" as std.types.FilePath,
+      args: concat(gunbc.live_deploy.serve_binary_build.serve_binary_work_scope_argv(programs: 1), extdeps.exec.command.argv_words(command: commands.gate)),
+    },
+    DashboardArgv {
+      program: "/usr/bin/systemd-run" as std.types.FilePath,
+      args: concat(gunbc.live_deploy.serve_binary_build.serve_binary_work_scope_argv(programs: 2), extdeps.exec.command.argv_words(command: commands.prepare)),
+    },
+  ])
+  if !prepared.success {
+    prepared
+  } else {
+    let head = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_head_argv(build: build))
+    let admitted = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_rev_parse_argv(repo: instance.repo_root, target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: instance) as std.types.GitRef))
+    let status = dashboard_target_exec(instance: instance, program: "/usr/bin/git" as std.types.FilePath, args: extdeps.git.shape_git_status_porcelain_argv(repo: instance.repo_root))
+    let source = dashboard_prepared_source_status(revision: build.revision, head: head, admitted: admitted, status: status)
+    if source.success { dashboard_require_lab_idle(instance: instance) } else { source }
+  }
+}
+
+fn dashboard_prepared_source_status(
+  revision: String,
+  head: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+  admitted: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+  status: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  if !status.success || std.algebra.trim(status.stdout) != "" {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the candidate source is dirty or could not be read after dashboard preparation")
+  } else if !head.success || std.algebra.trim(head.stdout) != revision {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedHeadDriftAfter { found: std.algebra.trim(head.stdout) }))
+  } else if !admitted.success || std.algebra.trim(admitted.stdout) != revision {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the admitted revision changed during dashboard preparation")
+  } else {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: revision)
+  }
+}
+
+fn dashboard_prepare_staged_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, built_sum: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let staged = gunbc.live_deploy.serve_binary_build.serve_binary_staged_path(build: build)
+  let prepared = dashboard_prepare_binary_programs(instance: instance, binary: staged, build: build)
+  if !prepared.success {
+    prepared
+  } else {
+    match gunbc.live_deploy.serve_binary_build.serve_binary_digest_check(built_sha256: built_sum, installed_sha256: dashboard_target_digest(instance: instance, path: staged)) {
+      gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree => dashboard_rename_verified_serve_binary(instance: instance, build: build, built_sum: built_sum)
+      gunbc.live_deploy.serve_binary_build.ServeBinaryDigestFaulted { fault } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: gunbc.live_deploy.serve_binary_build.serve_binary_digest_refusal(fault: fault)))
+    }
+  }
+}
+
+fn dashboard_rename_verified_serve_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, built_sum: String) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let had_previous = dashboard_target_exec(instance: instance, program: instance.toolchain.path_test, args: ["-f", build.install_path])
   let kept = if had_previous.success {
-    dashboard_target_exec(instance: instance, program: "/usr/bin/ln" as FilePath, args: serve_binary_keep_previous_argv(build: build))
+    dashboard_target_exec(instance: instance, program: "/usr/bin/ln" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_keep_previous_argv(build: build))
   } else {
     had_previous
   }
   if had_previous.success && !kept.success {
     kept
   } else {
-    let renamed = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: serve_binary_rename_argv(build: build))
+    let renamed = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: gunbc.live_deploy.serve_binary_build.serve_binary_rename_argv(build: build))
     if !renamed.success {
       renamed
     } else {
       let installed_sum = dashboard_target_digest(instance: instance, path: build.install_path)
-      match serve_binary_digest_check(built_sha256: built_sum, installed_sha256: installed_sum) {
-        ServeBinaryDigestsAgree => renamed
-        ServeBinaryDigestFaulted { fault: f } => dashboard_restore_previous_after_refused_install(instance: instance, build: build, had_previous: had_previous.success, refusal: serve_binary_digest_refusal(fault: f))
+      match gunbc.live_deploy.serve_binary_build.serve_binary_digest_check(built_sha256: built_sum, installed_sha256: installed_sum) {
+        gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree => dashboard_swap_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, had_previous: had_previous.success)
+        gunbc.live_deploy.serve_binary_build.ServeBinaryDigestFaulted { fault: f } => dashboard_restore_previous_after_refused_install(instance: instance, build: build, had_previous: had_previous.success, refusal: gunbc.live_deploy.serve_binary_build.serve_binary_digest_refusal(fault: f))
       }
     }
   }
 }
 
-fn dashboard_restore_previous_after_refused_install(instance: HostDashboardInstance, build: ServeBinaryBuild, had_previous: Bool, refusal: ServeBinaryBuildVerdict) -> DashboardExecResult {
+fn dashboard_swap_pair_receipt(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild,
+  built_sum: String,
+  renamed: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+  had_previous: Bool
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
+  let staged = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_staged_path(serve_binary: build.install_path)
+  if destination == "" || !dashboard_fixed_install_paths(instance: instance, binary: build.install_path as std.types.FilePath)
+    || gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: staged as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
+    dashboard_restore_previous_after_refused_install(
+      instance: instance, build: build, had_previous: had_previous,
+      refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the binary and its receipt need fixed paths without selector links" },
+    )
+  } else {
+    match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: build.revision, installed_digest: built_sum, metadata_digest: "") {
+      gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause } =>
+        dashboard_restore_previous_after_refused_install(
+          instance: instance, build: build, had_previous: had_previous,
+          refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: cause as String },
+        )
+      gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => {
+        let staged_write = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
+          instance: instance,
+          program: "/usr/bin/tee" as std.types.FilePath,
+          args: [staged],
+          mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
+        )
+        let staged_res = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: staged_write)
+        if !staged_res.success {
+          dashboard_restore_previous_after_refused_install(
+            instance: instance, build: build, had_previous: had_previous,
+            refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the staged receipt write was refused" },
+          )
+        } else {
+          let swapped = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-fT", staged, destination])
+          if !swapped.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, had_previous: had_previous,
+              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the authorized receipt rename was refused" },
+            )
+          } else {
+            renamed
+          }
+        }
+      }
+    }
+  }
+}
+
+fn dashboard_restore_previous_after_refused_install(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, build: gunbc.live_deploy.serve_binary_build.ServeBinaryBuild, had_previous: Bool, refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryBuildVerdict) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   if had_previous {
-    let restored = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", serve_binary_previous_path(build: build), build.install_path])
-    dashboard_exec_refused(detail: join([
-      serve_binary_refusal_detail(verdict: refusal),
+    let restored = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-f", gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: build), build.install_path])
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
+      gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: refusal),
       match restored.success { true => "; the previous binary was restored" false => "; RESTORING the previous binary FAILED, the refused binary is live" },
     ], ""))
   } else {
-    dashboard_exec_refused(detail: join([
-      serve_binary_refusal_detail(verdict: refusal),
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
+      gunbc.live_deploy.serve_binary_build.serve_binary_refusal_detail(verdict: refusal),
       "; there was no previous binary to restore",
     ], ""))
   }
 }
 
 fn dashboard_ensure_declared_serve_binary(
-  instance: HostDashboardInstance,
-  apply_workdir: FilePath,
-  built_binary_path: FilePath,
-  path: FilePath,
-) -> DashboardExecResult {
-  let present = dashboard_local_exec(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  apply_workdir: std.types.FilePath,
+  built_binary_path: std.types.FilePath,
+  path: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let present = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
     workdir: apply_workdir,
     program: instance.toolchain.path_test,
     args: ["-f", built_binary_path as String],
   )
   if !present.success {
-    dashboard_exec_refused(detail: join([
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
       "declared serve binary artifact absent: ",
       built_binary_path as String,
       " — build it before apply; this step copies, it never builds",
@@ -624,7 +591,7 @@ fn dashboard_ensure_declared_serve_binary(
   } else {
     let parent = dashboard_target_exec(
       instance: instance,
-      program: "/usr/bin/dirname" as FilePath,
+      program: "/usr/bin/dirname" as std.types.FilePath,
       args: [path as String],
     )
     if !parent.success {
@@ -632,8 +599,8 @@ fn dashboard_ensure_declared_serve_binary(
     } else {
       let made = dashboard_target_exec(
         instance: instance,
-        program: "/usr/bin/mkdir" as FilePath,
-        args: ["-p", trim(parent.stdout)],
+        program: "/usr/bin/mkdir" as std.types.FilePath,
+        args: ["-p", std.algebra.trim(parent.stdout)],
       )
       if !made.success {
         made
@@ -649,7 +616,7 @@ fn dashboard_ensure_declared_serve_binary(
         } else {
           dashboard_target_exec(
             instance: instance,
-            program: chmod_binary_path as String as FilePath,
+            program: extdeps.tools.chmod.chmod_binary_path as String as std.types.FilePath,
             args: ["0755", path as String],
           )
         }
@@ -659,73 +626,73 @@ fn dashboard_ensure_declared_serve_binary(
 }
 
 fn dashboard_ensure_local_origin(
-  instance: HostDashboardInstance,
-  bundle: FilePath,
-  origin: FilePath,
-  source_ref: NonEmptyStr,
-  publish_ref: NonEmptyStr,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  bundle: std.types.FilePath,
+  origin: std.types.FilePath,
+  source_ref: std.types.NonEmptyStr,
+  publish_ref: std.types.NonEmptyStr,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   dashboard_run_target_argvs(instance: instance, commands: [
     DashboardArgv {
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_init_bare_argv(path: origin),
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_init_bare_argv(path: origin),
     },
     DashboardArgv {
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_bare_fetch_argv(
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_bare_fetch_argv(
         repo: origin,
         bundle: bundle,
-        source_ref: source_ref as GitRef,
+        source_ref: source_ref as std.types.GitRef,
       ),
     },
     DashboardArgv {
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_bare_update_ref_argv(
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_bare_update_ref_argv(
         repo: origin,
-        publish_ref: publish_ref as GitRef,
+        publish_ref: publish_ref as std.types.GitRef,
       ),
     },
   ])
 }
 
 fn dashboard_reset_converged_source_repo(
-  instance: HostDashboardInstance,
-  repo: FilePath,
-  anchor_ref: NonEmptyStr,
-) -> DashboardExecResult {
-  let git_dir = concat(repo as String, "/.git") as FilePath
-  match dashboard_target_path_observe(instance: instance, flag: "-d", path: git_dir) {
-    PathObservationRefused { reason } => dashboard_exec_refused(detail: reason)
-    PathObservedAbsent => dashboard_exec_refused(detail: join([
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  repo: std.types.FilePath,
+  anchor_ref: std.types.NonEmptyStr,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let git_dir = concat(repo as String, "/.git") as std.types.FilePath
+  match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: git_dir) {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: reason)
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
       "converged source repo absent: ", repo as String, " -- convergence creates it; this op never clones",
     ], ""))
-    PathObservedPresent => {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => {
       let status = dashboard_target_exec(
         instance: instance,
-        program: "/usr/bin/git" as FilePath,
-        args: shape_git_status_porcelain_argv(repo: repo),
+        program: "/usr/bin/git" as std.types.FilePath,
+        args: extdeps.git.shape_git_status_porcelain_argv(repo: repo),
       )
       if !status.success {
         status
-      } else if trim(status.stdout) != "" {
-        dashboard_exec_refused(detail: join(["owned source repo is dirty; refusing reset: ", repo as String, " status=", status.stdout], ""))
+      } else if std.algebra.trim(status.stdout) != "" {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["owned source repo is dirty; refusing reset: ", repo as String, " status=", status.stdout], ""))
       } else {
-        let anchor_verify = dashboard_target_run(
+        let anchor_verify = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
           instance: instance,
-          program: "/usr/bin/git" as FilePath,
-          args: shape_git_rev_parse_verify_quiet_argv(repo: repo, ref_name: anchor_ref as GitRef),
-          mode: TargetExec,
+          program: "/usr/bin/git" as std.types.FilePath,
+          args: extdeps.git.shape_git_rev_parse_verify_quiet_argv(repo: repo, ref_name: anchor_ref as std.types.GitRef),
+          mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec,
         )
         match dashboard_source_repo_reset_admission(
           repo: repo as String,
           anchor_ref: anchor_ref as String,
           verify: dashboard_anchor_verify_of_ran(ran: anchor_verify),
         ) {
-          Present { value: detail } => dashboard_exec_refused(detail: detail)
-          Absent => dashboard_target_exec(
+          std.optional.Present { value: detail } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: detail)
+          std.optional.Absent => dashboard_target_exec(
             instance: instance,
-            program: "/usr/bin/git" as FilePath,
-            args: shape_git_reset_hard_argv(repo: repo, target: anchor_ref as GitRef),
+            program: "/usr/bin/git" as std.types.FilePath,
+            args: extdeps.git.shape_git_reset_hard_argv(repo: repo, target: anchor_ref as std.types.GitRef),
           )
         }
       }
@@ -734,34 +701,34 @@ fn dashboard_reset_converged_source_repo(
 }
 
 fn dashboard_ensure_source_repo(
-  instance: HostDashboardInstance,
-  origin: FilePath,
-  repo: FilePath,
-  anchor_ref: NonEmptyStr,
-) -> DashboardExecResult {
-  let git_dir = concat(repo as String, "/.git") as FilePath
-  match dashboard_target_path_observe(instance: instance, flag: "-d", path: git_dir) {
-    PathObservationRefused { reason } => dashboard_exec_refused(detail: reason)
-    PathObservedAbsent =>
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  origin: std.types.FilePath,
+  repo: std.types.FilePath,
+  anchor_ref: std.types.NonEmptyStr,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let git_dir = concat(repo as String, "/.git") as std.types.FilePath
+  match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: git_dir) {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: reason)
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent =>
     dashboard_target_exec(
       instance: instance,
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_clone_branch_argv(
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_clone_branch_argv(
         origin: origin,
         repo: repo,
-        branch: dashboard_instance_checkout_branch(instance: instance),
+        branch: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_checkout_branch(instance: instance),
       ),
     )
-    PathObservedPresent => {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => {
     let status = dashboard_target_exec(
       instance: instance,
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_status_porcelain_argv(repo: repo),
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_status_porcelain_argv(repo: repo),
     )
     if !status.success {
       status
-    } else if trim(status.stdout) != "" {
-      dashboard_exec_refused(
+    } else if std.algebra.trim(status.stdout) != "" {
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(
         detail: join([
           "owned source repo is dirty; refusing reset: ",
           repo as String,
@@ -770,31 +737,31 @@ fn dashboard_ensure_source_repo(
         ], ""),
       )
     } else {
-      let anchor_verify = dashboard_target_run(
+      let anchor_verify = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
         instance: instance,
-        program: "/usr/bin/git" as FilePath,
-        args: shape_git_rev_parse_verify_quiet_argv(repo: repo, ref_name: anchor_ref as GitRef),
-        mode: TargetExec,
+        program: "/usr/bin/git" as std.types.FilePath,
+        args: extdeps.git.shape_git_rev_parse_verify_quiet_argv(repo: repo, ref_name: anchor_ref as std.types.GitRef),
+        mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExec,
       )
       match dashboard_source_repo_reset_admission(
         repo: repo as String,
         anchor_ref: anchor_ref as String,
         verify: dashboard_anchor_verify_of_ran(ran: anchor_verify),
       ) {
-        Present { value: detail } => dashboard_exec_refused(detail: detail)
-        Absent => dashboard_run_target_argvs(instance: instance, commands: [
+        std.optional.Present { value: detail } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: detail)
+        std.optional.Absent => dashboard_run_target_argvs(instance: instance, commands: [
           DashboardArgv {
-            program: "/usr/bin/git" as FilePath,
-            args: shape_git_fetch_remote_argv(
+            program: "/usr/bin/git" as std.types.FilePath,
+            args: extdeps.git.shape_git_fetch_remote_argv(
               repo: repo,
-              remote: "origin" as NonEmptyStr,
+              remote: "origin" as std.types.NonEmptyStr,
             ),
           },
           DashboardArgv {
-            program: "/usr/bin/git" as FilePath,
-            args: shape_git_reset_hard_argv(
+            program: "/usr/bin/git" as std.types.FilePath,
+            args: extdeps.git.shape_git_reset_hard_argv(
               repo: repo,
-              target: anchor_ref as GitRef,
+              target: anchor_ref as std.types.GitRef,
             ),
           },
         ])
@@ -810,9 +777,9 @@ type DashboardAnchorVerification
   | AnchorUnverifiable { exit_code: Int, detail: String }
   | AnchorVerifyNotSpawned { detail: String }
 
-fn dashboard_anchor_verify_of_ran(ran: DashboardTargetRan) -> DashboardAnchorVerification {
+fn dashboard_anchor_verify_of_ran(ran: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardTargetRan) -> DashboardAnchorVerification {
   match ran {
-    TargetRan { exit_code: exit_code, success: _, stdout: _, stderr: stderr } =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.TargetRan { exit_code: exit_code, success: _, stdout: _, stderr: stderr } =>
       if exit_code == 0 {
         AnchorPresent
       } else if exit_code == 1 {
@@ -820,7 +787,7 @@ fn dashboard_anchor_verify_of_ran(ran: DashboardTargetRan) -> DashboardAnchorVer
       } else {
         AnchorUnverifiable { exit_code: exit_code, detail: stderr }
       }
-    TargetNotRun { reason } => AnchorVerifyNotSpawned { detail: reason }
+    gunbc.roadmap.roadmap_dashboard_instance_observe.TargetNotRun { reason } => AnchorVerifyNotSpawned { detail: reason }
   }
 }
 
@@ -830,8 +797,8 @@ fn dashboard_source_repo_reset_admission(
   verify: DashboardAnchorVerification,
 ) -> Optional<String> {
   match verify {
-    AnchorPresent => Absent
-    AnchorAbsent => Present {
+    AnchorPresent => std.optional.Absent
+    AnchorAbsent => std.optional.Present {
       value: join([
         "admitted anchor ref `", anchor_ref, "` does not exist in the owned repo ", repo,
         "; convergence must populate it before any provision apply runs ensure-source-repo",
@@ -839,7 +806,7 @@ fn dashboard_source_repo_reset_admission(
         " to a shared default",
       ], ""),
     }
-    AnchorUnverifiable { exit_code: exit_code, detail: detail } => Present {
+    AnchorUnverifiable { exit_code: exit_code, detail: detail } => std.optional.Present {
       value: join([
         "could not verify anchor ref `", anchor_ref, "` in the owned repo ", repo,
         ": rev-parse failed with exit ", to_string(value: exit_code),
@@ -847,7 +814,7 @@ fn dashboard_source_repo_reset_admission(
         "; refusing to reset without a witnessed anchor",
       ], ""),
     }
-    AnchorVerifyNotSpawned { detail: detail } => Present {
+    AnchorVerifyNotSpawned { detail: detail } => std.optional.Present {
       value: join([
         "could not verify anchor ref `", anchor_ref, "` in the owned repo ", repo,
         ": the rev-parse verify command never ran on the target, so there is no exit status to read,",
@@ -862,86 +829,86 @@ data dashboard_health_loopback_host: String = "127.0.0.1"
 
 data dashboard_health_path: String = "/instance.json"
 
-fn dashboard_instance_health_uri(instance: HostDashboardInstance) -> Uri {
-  Uri {
-    scheme: Http,
+fn dashboard_instance_health_uri(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> extdeps.uri.Uri {
+  extdeps.uri.Uri {
+    scheme: extdeps.uri.Http,
     locator: join([
       dashboard_health_loopback_host,
       ":",
       to_string(instance.listen_port),
       dashboard_health_path,
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
-fn dashboard_instance_health_url(instance: HostDashboardInstance) -> String {
-  uri_wire(uri: dashboard_instance_health_uri(instance: instance)) as String
+fn dashboard_instance_health_url(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  extdeps.uri.uri_wire(uri: dashboard_instance_health_uri(instance: instance)) as String
 }
 
 fn dashboard_read_instance_health(
-  instance: HostDashboardInstance,
-) -> DashboardExecResult {
-  dashboard_target_probe(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
     instance: instance,
-    program: "/usr/bin/curl" as FilePath,
+    program: "/usr/bin/curl" as std.types.FilePath,
     args: ["-fsS", dashboard_instance_health_url(instance: instance)],
   )
 }
 
 fn dashboard_health_names_instance(
-  instance: HostDashboardInstance,
-  result: DashboardExecResult,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  result: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
 ) -> Bool {
   result.success
-    && json_text_parseable(s: result.stdout)
+    && extdeps.languages.json.parse.json_text_parseable(s: result.stdout)
     && starts_with(
       s: result.stdout,
-      prefix: dashboard_instance_health_identity_prefix(
+      prefix: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_health_identity_prefix(
         instance_id: instance.instance_id as String,
       ),
     )
 }
 
 fn dashboard_apply_provision_op(
-  instance: HostDashboardInstance,
-  op: DashboardInstanceProvisionOp,
-  temp_bundle: FilePath,
-  temp_verify_repo: FilePath,
-) -> DashboardExecResult {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  op: gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp,
+  temp_bundle: std.types.FilePath,
+  temp_verify_repo: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   match op {
-    DashboardHydrateControllerHistory { controller_repo, history_remote } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardHydrateControllerHistory { controller_repo, history_remote } =>
       dashboard_hydrate_controller_history(
         controller_repo: controller_repo,
         history_remote: history_remote,
       )
-    DashboardPrepareGitBundle { controller_repo, anchor_ref } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardPrepareGitBundle { controller_repo, anchor_ref } =>
       dashboard_prepare_bundle(
         controller_repo: controller_repo,
         anchor_ref: anchor_ref,
         temp_bundle: temp_bundle,
         temp_verify_repo: temp_verify_repo,
       )
-    DashboardStageGitBundle { controller_repo, staged_bundle } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardStageGitBundle { controller_repo, staged_bundle } =>
       dashboard_stage_bundle(
         instance: instance,
         controller_repo: controller_repo,
         staged_bundle: staged_bundle,
         temp_bundle: temp_bundle,
       )
-    DashboardEnsureServeBinary { apply_workdir, serve_binary_origin, path } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureServeBinary { apply_workdir, serve_binary_origin, path } =>
       dashboard_ensure_serve_binary(
         instance: instance,
         apply_workdir: apply_workdir,
         serve_binary_origin: serve_binary_origin,
         path: path,
       )
-    DashboardEnsureOwnershipMarker { path, instance_id: _ } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureOwnershipMarker { path, instance_id: _ } =>
       dashboard_target_exec(
         instance: instance,
-        program: "/usr/bin/touch" as FilePath,
+        program: "/usr/bin/touch" as std.types.FilePath,
         args: [path as String],
       )
-    DashboardEnsureLocalOrigin { bundle, origin, source_ref, publish_ref } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureLocalOrigin { bundle, origin, source_ref, publish_ref } =>
       dashboard_ensure_local_origin(
         instance: instance,
         bundle: bundle,
@@ -949,54 +916,60 @@ fn dashboard_apply_provision_op(
         source_ref: source_ref,
         publish_ref: publish_ref,
       )
-    DashboardEnsureSourceRepo { origin, repo, anchor_ref } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureSourceRepo { origin, repo, anchor_ref } =>
       dashboard_ensure_source_repo(
         instance: instance,
         origin: origin,
         repo: repo,
         anchor_ref: anchor_ref,
       )
-    DashboardResetConvergedSourceRepo { repo, anchor_ref } =>
-      dashboard_reset_converged_source_repo(instance: instance, repo: repo, anchor_ref: anchor_ref)
-    DashboardVerifyProviderRuntime { executable, state_root } => {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo, anchor_ref } => {
+      let idle = dashboard_require_lab_idle(instance: instance)
+      if idle.success {
+        dashboard_reset_converged_source_repo(instance: instance, repo: repo, anchor_ref: anchor_ref)
+      } else {
+        idle
+      }
+    }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardVerifyProviderRuntime { executable, state_root } => {
       let result = dashboard_target_exec(
         instance: instance,
-        program: dashboard_environment_binding_executable,
-        args: shape_codex_version_env_args_for_program(
+        program: gunbc.roadmap.roadmap_dashboard_instance.dashboard_environment_binding_executable,
+        args: extdeps.llm.cli.shape_codex_version_env_args_for_program(
           program: executable as String,
           codex_home: state_root as String,
         ),
       )
       if result.success
-          && codex_runtime_version_identity_satisfied(
+          && gunbc.package_delivery.codex_runtime_version_identity_satisfied(
             combined_output: join([result.stdout, "\n", result.stderr], ""),
           ) {
         result
       } else {
-        DashboardExecResult {
+        gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
           success: false,
           stdout: result.stdout,
           stderr: join([
             "provider runtime identity did not realize ",
-            codex_runtime_version_identity_marker(),
+            gunbc.package_delivery.codex_runtime_version_identity_marker(),
             if result.stderr == "" { "" } else { join([": ", result.stderr], "") },
           ], ""),
         }
       }
     }
-    DashboardVerifyProviderAuth { executable, state_root } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardVerifyProviderAuth { executable, state_root } =>
       dashboard_target_exec(
         instance: instance,
-        program: dashboard_environment_binding_executable,
-        args: shape_codex_login_status_env_args_for_program(
+        program: gunbc.roadmap.roadmap_dashboard_instance.dashboard_environment_binding_executable,
+        args: extdeps.llm.cli.shape_codex_login_status_env_args_for_program(
           program: executable as String,
           codex_home: state_root as String,
         ),
       )
-    DashboardEnsureGitSharedRepositoryPosture { repo } => {
-      let posture_steps = dashboard_ensure_git_shared_repository_posture(instance: instance)
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo } => {
+      let posture_steps = gunbc.roadmap.roadmap_dashboard_instance.dashboard_ensure_git_shared_repository_posture(instance: instance)
       if !dashboard_git_owned_steps_are_runnable(commands: posture_steps) {
-        dashboard_exec_refused(detail: "the shared-repository posture has a step with no argv to run")
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the shared-repository posture has a step with no argv to run")
       } else {
       let wrote = dashboard_run_target_argvs(
         instance: instance,
@@ -1013,21 +986,21 @@ fn dashboard_apply_provision_op(
           repo: repo,
         )
         if posture_detail == "" {
-          dashboard_exec_ok(stdout: concat("git shared-repository posture read back in ", repo as String))
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: concat("git shared-repository posture read back in ", repo as String))
         } else {
-          dashboard_exec_refused(detail: posture_detail)
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: posture_detail)
         }
       }
       }
     }
-    DashboardMigrateGitWorkerSubtree { repo: _, group: group, reader: reader } => {
-      let migration_steps = dashboard_instance_worker_git_subtree_migration(
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree { repo: _, group: group, reader: reader } => {
+      let migration_steps = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_subtree_migration(
         instance: instance,
         group: group,
         reader: reader,
       )
       if !dashboard_git_owned_steps_are_runnable(commands: migration_steps) {
-        dashboard_exec_refused(detail: "the git worker subtree migration has a step with no argv to run")
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "the git worker subtree migration has a step with no argv to run")
       } else {
       let migrated = dashboard_run_target_argvs(
         instance: instance,
@@ -1045,59 +1018,59 @@ fn dashboard_apply_provision_op(
           reader: reader,
         )
         if subtree_detail == "" {
-          dashboard_exec_ok(stdout: "git worker subtree re-group read back for objects/, refs/ and logs/")
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "git worker subtree re-group read back for objects/, refs/ and logs/")
         } else {
-          dashboard_exec_refused(detail: subtree_detail)
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: subtree_detail)
         }
       }
       }
     }
-    DashboardRetireLegacyWriters { fence: fence } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardRetireLegacyWriters { fence: fence } =>
       match fence {
-        LegacyWriterUndeclared => dashboard_exec_refused(detail: "no legacy dispatcher unit is declared for this instance (legacy_writer_fences); nothing can be retired")
-        LegacyWriterFenceConflict { instance_id: id, rows: n } =>
-          dashboard_exec_refused(detail: join(["legacy_writer_fences declares ", to_string(value: n), " rows for instance ", id as String, "; one fence per instance"], ""))
-        LegacyWriterUnits { systemctl: ctl, units: units, rollback_store: store } =>
-          fold(units, init: dashboard_exec_ok(stdout: ""), f: (acc, unit) =>
+        gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "no legacy dispatcher unit is declared for this instance (legacy_writer_fences); nothing can be retired")
+        gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceConflict { instance_id: id, rows: n } =>
+          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["legacy_writer_fences declares ", to_string(value: n), " rows for instance ", id as String, "; one fence per instance"], ""))
+        gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: ctl, units: units, rollback_store: store } =>
+          fold(units, init: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: ""), f: (acc, unit) =>
             if acc.success { dashboard_retire_legacy_writer(instance: instance, ctl: ctl, store: store, unit: unit) } else { acc })
       }
-    DashboardAssertLegacyWriterExcluded { fence: fence } => {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardAssertLegacyWriterExcluded { fence: fence } => {
       let drift = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: false)
       if drift != "" {
-        dashboard_exec_refused(detail: join([drift, "; the new dispatcher must not be activated"], ""))
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([drift, "; the new dispatcher must not be activated"], ""))
       } else {
-        dashboard_exec_ok(stdout: join(["no unit runs the legacy flat-entry writer at activation; the successor serve unit is installed and started by the CI dashboard_deploy transaction gunbc.live_deploy.apply live_deploy_apply_prod_role_transaction_wet (gunbc.live_deploy.desired, one emitter)"], ""))
+        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: join(["no unit runs the legacy flat-entry writer at activation; the successor serve unit is installed and started by the CI dashboard_deploy transaction gunbc.live_deploy.apply live_deploy_apply_prod_role_transaction_wet (gunbc.live_deploy.desired, one emitter)"], ""))
       }
     }
-    DashboardMoveAttemptStateEntries { row: row, fence: fence } => {
-      let parent = dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardMoveAttemptStateEntries { row: row, fence: fence } => {
+      let parent = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
       let member = join([parent, "/", row.member as String], "")
-      let before = dashboard_target_exec(instance: instance, program: "/bin/ls" as FilePath, args: ["-1A", parent])
-      let member_before = dashboard_target_exec(instance: instance, program: "/bin/ls" as FilePath, args: ["-1A", member])
+      let before = dashboard_target_exec(instance: instance, program: "/bin/ls" as std.types.FilePath, args: ["-1A", parent])
+      let member_before = dashboard_target_exec(instance: instance, program: "/bin/ls" as std.types.FilePath, args: ["-1A", member])
       if !before.success {
         before
       } else if !member_before.success {
         member_before
       } else {
-        match move_plan(row: row, parent_listing: before.stdout, member_listing: member_before.stdout) {
-          MoveNoop => {
+        match gunbc.roadmap.roadmap_attempt_state_layout_move.move_plan(row: row, parent_listing: before.stdout, member_listing: member_before.stdout) {
+          gunbc.roadmap.roadmap_attempt_state_layout_move.MoveNoop => {
             let drift = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: false)
             if drift != "" {
-              dashboard_exec_refused(detail: join([drift, "; the move holds no entries but the writer exclusion must hold"], ""))
+              gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([drift, "; the move holds no entries but the writer exclusion must hold"], ""))
             } else {
-              dashboard_exec_ok(stdout: join(["no flat ", row.legacy_flat_prefix as String, "* entries remain in ", parent], ""))
+              gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: join(["no flat ", row.legacy_flat_prefix as String, "* entries remain in ", parent], ""))
             }
           }
-          MoveRefused { collision: c } =>
-            dashboard_exec_refused(detail: join(["the member ", member, " already holds entries for ", c, " under another name; nothing was moved"], ""))
-          MoveApply { entries: entries } => {
+          gunbc.roadmap.roadmap_attempt_state_layout_move.MoveRefused { collision: c } =>
+            gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the member ", member, " already holds entries for ", c, " under another name; nothing was moved"], ""))
+          gunbc.roadmap.roadmap_attempt_state_layout_move.MoveApply { entries: entries } => {
             let excluded = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: true)
             let moved = if excluded != "" {
-              dashboard_exec_refused(detail: join([excluded, "; nothing was moved"], ""))
+              gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([excluded, "; nothing was moved"], ""))
             } else {
               fold(
               entries,
-              init: dashboard_exec_ok(stdout: ""),
+              init: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: ""),
               f: (acc, e) => {
                 let legacy = join([parent, "/", e.legacy_name], "")
                 let slot = join([member, "/", e.slot_name], "")
@@ -1105,13 +1078,13 @@ fn dashboard_apply_provision_op(
                   acc
                 } else {
                   let drift_entry = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: true)
-                  let old = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", legacy])
+                  let old = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", legacy])
                   let hex = match row.content {
-                    HoldPayload => dashboard_exec_ok(stdout: "")
-                    CarryBytes => dashboard_target_exec(instance: instance, program: "/usr/bin/od" as FilePath, args: ["-An", "-v", "-tx1", "-w1", "--", legacy])
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.HoldPayload => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.CarryBytes => dashboard_target_exec(instance: instance, program: "/usr/bin/od" as std.types.FilePath, args: ["-An", "-v", "-tx1", "-w1", "--", legacy])
                   }
                   let tail = fold(split(s: hex.stdout, delimiter: "\n"), init: "", f: (acc, tok) => {
-                    let b = trim(s: tok)
+                    let b = std.algebra.trim(s: tok)
                     if b == "0a" {
                       join([acc, "\n"], "")
                     } else if b == "09" || b == "0b" || b == "0c" || b == "0d" || b == "20" {
@@ -1121,59 +1094,59 @@ fn dashboard_apply_provision_op(
                     }
                   })
                   let src_digest = match row.content {
-                    HoldPayload => ""
-                    CarryBytes => dashboard_target_digest(instance: instance, path: legacy)
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.HoldPayload => ""
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.CarryBytes => dashboard_target_digest(instance: instance, path: legacy)
                   }
                   let sized = match row.content {
-                    HoldPayload => dashboard_exec_ok(stdout: "")
-                    CarryBytes =>
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.HoldPayload => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.CarryBytes =>
                       if !hex.success || src_digest == "" {
-                        dashboard_exec_refused(detail: join(["the legacy entry ", legacy, " could not be hashed or dumped on the target; not carried, nothing removed"], ""))
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the legacy entry ", legacy, " could not be hashed or dumped on the target; not carried, nothing removed"], ""))
                       } else if string_contains(s: tail, pattern: "?") {
-                        dashboard_exec_refused(detail: join(["the legacy entry ", legacy, " ends in whitespace other than newlines, which the transport would trim; not carried, nothing removed"], ""))
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the legacy entry ", legacy, " ends in whitespace other than newlines, which the transport would trim; not carried, nothing removed"], ""))
                       } else {
-                        dashboard_exec_ok(stdout: "")
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "")
                       }
                   }
                   let carried = match row.content {
-                    HoldPayload => old.stdout
-                    CarryBytes => join([old.stdout, tail], "")
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.HoldPayload => old.stdout
+                    gunbc.roadmap.roadmap_attempt_state_layout_move.CarryBytes => join([old.stdout, tail], "")
                   }
                   if drift_entry != "" {
-                    dashboard_exec_refused(detail: join([drift_entry, "; the move stopped before ", legacy, "; entries already moved stay, a rerun converges"], ""))
+                    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([drift_entry, "; the move stopped before ", legacy, "; entries already moved stay, a rerun converges"], ""))
                   } else if !old.success {
-                    dashboard_exec_refused(detail: join(["the legacy entry ", legacy, " could not be read: ", old.stderr], ""))
+                    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the legacy entry ", legacy, " could not be read: ", old.stderr], ""))
                   } else if !sized.success {
                     sized
                   } else {
-                    let expected = move_expected_content(row: row, legacy_bytes: carried)
+                    let expected = gunbc.roadmap.roadmap_attempt_state_layout_move.move_expected_content(row: row, legacy_bytes: carried)
                     let placed = if e.slot_present {
-                      let had = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", slot])
+                      let had = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", slot])
                       if !had.success {
-                        dashboard_exec_refused(detail: join(["the slot ", slot, " a previous run left could not be read: ", had.stderr], ""))
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the slot ", slot, " a previous run left could not be read: ", had.stderr], ""))
                       } else if !dashboard_slot_equals(instance: instance, row: row, slot: slot, text: had.stdout, expected: expected, src_digest: src_digest) {
-                        dashboard_exec_refused(detail: join(["the slot ", slot, " exists with bytes that differ from the legacy entry; refused, nothing removed"], ""))
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the slot ", slot, " exists with bytes that differ from the legacy entry; refused, nothing removed"], ""))
                       } else {
-                        dashboard_exec_ok(stdout: "slot already written")
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "slot already written")
                       }
                     } else {
-                      match dashboard_target_write_create_new(instance: instance, path: slot as FilePath, content: expected) {
-                        CreateNewWritten => {
-                          let back = dashboard_target_exec(instance: instance, program: "/bin/cat" as FilePath, args: ["--", slot])
+                      match gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: slot as std.types.FilePath, content: expected) {
+                        gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => {
+                          let back = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", slot])
                           if !back.success {
-                            dashboard_exec_refused(detail: join(["the slot ", slot, " was written but could not be read back: ", back.stderr], ""))
+                            gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the slot ", slot, " was written but could not be read back: ", back.stderr], ""))
                           } else if !dashboard_slot_equals(instance: instance, row: row, slot: slot, text: back.stdout, expected: expected, src_digest: src_digest) {
-                            dashboard_exec_refused(detail: join(["the slot ", slot, " read back different bytes than the legacy entry; the flat entry is kept"], ""))
+                            gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the slot ", slot, " read back different bytes than the legacy entry; the flat entry is kept"], ""))
                           } else {
-                            dashboard_exec_ok(stdout: "slot written")
+                            gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "slot written")
                           }
                         }
-                        CreateNewRefused { exit_code: code, stderr: err } =>
-                          dashboard_exec_refused(detail: join(["the create-only write of ", slot, " was refused (exit ", to_string(value: code), "): ", err], ""))
-                        CreateNewNotDispatched { reason: why } =>
-                          dashboard_exec_refused(detail: join(["the create-only write of ", slot, " was not dispatched: ", why], ""))
-                        CreateNewStagingResidue { stage: stage, landed: _, stderr: err } =>
-                          dashboard_exec_refused(detail: join(["the create-only write of ", slot, " left staging file ", stage, ": ", err], ""))
+                        gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code: code, stderr: err } =>
+                          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the create-only write of ", slot, " was refused (exit ", to_string(value: code), "): ", err], ""))
+                        gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason: why } =>
+                          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the create-only write of ", slot, " was not dispatched: ", why], ""))
+                        gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage: stage, landed: _, stderr: err } =>
+                          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the create-only write of ", slot, " left staging file ", stage, ": ", err], ""))
                       }
                     }
                     if !placed.success {
@@ -1181,13 +1154,13 @@ fn dashboard_apply_provision_op(
                     } else {
                       let drift_rm = dashboard_legacy_writer_drift(instance: instance, fence: fence, undeclared_refuses: true)
                       if drift_rm != "" {
-                        dashboard_exec_refused(detail: join([drift_rm, "; the slot ", slot, " is in place but the flat entry ", legacy, " was kept; a rerun finishes the removal"], ""))
+                        gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([drift_rm, "; the slot ", slot, " is in place but the flat entry ", legacy, " was kept; a rerun finishes the removal"], ""))
                       } else {
-                        let removed = dashboard_target_exec(instance: instance, program: "/bin/rm" as FilePath, args: ["--", legacy])
+                        let removed = dashboard_target_exec(instance: instance, program: "/bin/rm" as std.types.FilePath, args: ["--", legacy])
                         if removed.success {
-                          dashboard_exec_ok(stdout: join([acc.stdout, e.legacy_name, ": ", placed.stdout, ", ", to_string(value: string_length(s: old.stdout)), " legacy bytes read back; "], ""))
+                          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: join([acc.stdout, e.legacy_name, ": ", placed.stdout, ", ", to_string(value: string_length(s: old.stdout)), " legacy bytes read back; "], ""))
                         } else {
-                          dashboard_exec_refused(detail: join(["the slot ", slot, " is in place but the flat entry ", legacy, " was not removed: ", removed.stderr, "; a rerun finishes the removal"], ""))
+                          gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join(["the slot ", slot, " is in place but the flat entry ", legacy, " was not removed: ", removed.stderr, "; a rerun finishes the removal"], ""))
                         }
                       }
                     }
@@ -1200,20 +1173,20 @@ fn dashboard_apply_provision_op(
             if !moved.success {
               moved
             } else if drift_end != "" {
-              dashboard_exec_refused(detail: join([drift_end, "; observed after the last entry was removed"], ""))
+              gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([drift_end, "; observed after the last entry was removed"], ""))
             } else {
-              let after = dashboard_target_exec(instance: instance, program: "/bin/ls" as FilePath, args: ["-1A", parent])
-              let member_after = dashboard_target_exec(instance: instance, program: "/bin/ls" as FilePath, args: ["-1A", member])
+              let after = dashboard_target_exec(instance: instance, program: "/bin/ls" as std.types.FilePath, args: ["-1A", parent])
+              let member_after = dashboard_target_exec(instance: instance, program: "/bin/ls" as std.types.FilePath, args: ["-1A", member])
               if !after.success {
                 after
               } else if !member_after.success {
                 member_after
               } else {
-                let detail = move_readback_refusal(row: row, before_parent: before.stdout, after_parent: after.stdout, after_member: member_after.stdout)
+                let detail = gunbc.roadmap.roadmap_attempt_state_layout_move.move_readback_refusal(row: row, before_parent: before.stdout, after_parent: after.stdout, after_member: member_after.stdout)
                 if detail == "" {
-                  dashboard_exec_ok(stdout: join(["moved ", to_string(value: length(xs: entries)), " entries into ", member, ", read back: ", moved.stdout], ""))
+                  gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: join(["moved ", to_string(value: std.algebra.length(xs: entries)), " entries into ", member, ", read back: ", moved.stdout], ""))
                 } else {
-                  dashboard_exec_refused(detail: detail)
+                  gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: detail)
                 }
               }
             }
@@ -1224,68 +1197,68 @@ fn dashboard_apply_provision_op(
   }
 }
 
-fn dashboard_legacy_writer_drift(instance: HostDashboardInstance, fence: LegacyWriterFence, undeclared_refuses: Bool) -> String {
+fn dashboard_legacy_writer_drift(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, fence: LegacyWriterFence, undeclared_refuses: Bool) -> String {
   match fence {
-    LegacyWriterUndeclared =>
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUndeclared =>
       if undeclared_refuses {
         "no legacy dispatcher unit is declared for this instance (legacy_writer_fences); the old writer cannot be observed excluded"
       } else {
         ""
       }
-    LegacyWriterFenceConflict { instance_id: id, rows: n } =>
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceConflict { instance_id: id, rows: n } =>
       join(["legacy_writer_fences declares ", to_string(value: n), " rows for instance ", id as String, "; one fence per instance, so the old writer cannot be observed excluded"], "")
-    LegacyWriterUnits { systemctl: ctl, units: units, rollback_store: _ } =>
-      match legacy_writer_exclusion_all(exclusions: map(units, unit =>
-        legacy_writer_exclusion(unit: unit.name as String, reading: dashboard_legacy_writer_reading(instance: instance, systemctl: ctl, unit: unit.name))
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits { systemctl: ctl, units: units, rollback_store: _ } =>
+      match gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion_all(exclusions: map(units, unit =>
+        gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: unit.name as String, reading: dashboard_legacy_writer_reading(instance: instance, systemctl: ctl, unit: unit.name))
       )) {
-        LegacyWriterNotExcluded { reason: why } => why
-        LegacyWriterExcluded => ""
+        gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: why } => why
+        gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => ""
       }
   }
 }
 
-fn dashboard_legacy_writer_reading(instance: HostDashboardInstance, systemctl: NonEmptyStr, unit: NonEmptyStr) -> LegacyWriterUnitReading {
-  let cmd = systemctl_show_properties_command(unit: unit, properties: [LoadState, ActiveState, FragmentPathProperty, ExecStartProperty])
-  let r = dashboard_target_exec(instance: instance, program: systemctl as FilePath, args: cmd.arguments)
+fn dashboard_legacy_writer_reading(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, systemctl: std.types.NonEmptyStr, unit: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitReading {
+  let cmd = extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.LoadState, extdeps.systemd.ActiveState, extdeps.systemd.FragmentPathProperty, extdeps.systemd.ExecStartProperty])
+  let r = dashboard_target_exec(instance: instance, program: systemctl as std.types.FilePath, args: cmd.arguments)
   if r.success {
     let load_raw = dashboard_show_word(text: r.stdout, key: "LoadState")
     let active_raw = dashboard_show_word(text: r.stdout, key: "ActiveState")
-    match parse_systemd_unit_load_state(raw: load_raw) {
-      Present { value: l } =>
-        match parse_systemd_unit_active_state(raw: active_raw) {
-          Present { value: a } => LegacyWriterUnitRead { load_state: l, active_state: a, fragment_path: dashboard_show_word(text: r.stdout, key: "FragmentPath"), runs: dashboard_legacy_writer_runs(instance: instance, show: dashboard_show_word(text: r.stdout, key: "ExecStart")) }
-          Absent => LegacyWriterUnitUnreadable { detail: join(["ActiveState '", active_raw, "' is not a state extdeps.systemd declares"], "") }
+    match extdeps.systemd.parse_systemd_unit_load_state(raw: load_raw) {
+      std.optional.Present { value: l } =>
+        match extdeps.systemd.parse_systemd_unit_active_state(raw: active_raw) {
+          std.optional.Present { value: a } => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitRead { load_state: l, active_state: a, fragment_path: dashboard_show_word(text: r.stdout, key: "FragmentPath"), runs: dashboard_legacy_writer_runs(instance: instance, show: dashboard_show_word(text: r.stdout, key: "ExecStart")) }
+          std.optional.Absent => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitUnreadable { detail: join(["ActiveState '", active_raw, "' is not a state extdeps.systemd declares"], "") }
         }
-      Absent => LegacyWriterUnitUnreadable { detail: join(["LoadState '", load_raw, "' is not a state extdeps.systemd declares"], "") }
+      std.optional.Absent => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitUnreadable { detail: join(["LoadState '", load_raw, "' is not a state extdeps.systemd declares"], "") }
     }
   } else {
-    LegacyWriterUnitUnreadable { detail: join(["systemctl show failed: ", r.stderr], "") }
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnitUnreadable { detail: join(["systemctl show failed: ", r.stderr], "") }
   }
 }
 
-fn dashboard_legacy_writer_runs(instance: HostDashboardInstance, show: String) -> LegacyWriterRuns {
-  match desired_deployment_for_instance_id(instance_id: instance_id_text(id: instance.instance_id)) {
-    DesiredDeploymentFound { row: row } => legacy_writer_runs_of_show(row: row, show: show)
-    DesiredDeploymentUnknownInstanceId { instance_id: _ } => LegacyWriterRunsOther
-    DesiredDeploymentRosterRefused { refusal: _ } => LegacyWriterRunsOther
+fn dashboard_legacy_writer_runs(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, show: String) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRuns {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: gunbc.live_deploy.desired.instance_id_text(id: instance.instance_id)) {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } => legacy_writer_runs_of_show(row: row, show: show)
+    gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: _ } => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther
+    gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal: _ } => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther
   }
 }
 
-fn legacy_writer_runs_of_show(row: DesiredDeployment, show: String) -> LegacyWriterRuns {
-  match exec_start_argv_of_show_value(value: show) {
-    ExecStartUnparseable { value: _ } => LegacyWriterRunsOther
-    ExecStartArgv { argv_text: argv } => {
-      let after = split(s: argv, delimiter: http_ingress_release_argument_prefix)
-      if length(xs: after) != 2 {
-        LegacyWriterRunsOther
+fn legacy_writer_runs_of_show(row: gunbc.live_deploy.desired.DesiredDeployment, show: String) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRuns {
+  match gunbc.live_deploy.unit_standing.exec_start_argv_of_show_value(value: show) {
+    gunbc.live_deploy.unit_standing.ExecStartUnparseable { value: _ } => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther
+    gunbc.live_deploy.unit_standing.ExecStartArgv { argv_text: argv } => {
+      let after = split(s: argv, delimiter: gunbc.http_ingress.http_ingress_release_argument_prefix)
+      if std.algebra.length(xs: after) != 2 {
+        gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther
       } else {
         let sha = fold(split(s: fold(after, init: "", f: fn(_, seg) { seg }), delimiter: " "), init: "", f: fn(acc, w) { if acc == "" { w } else { acc } })
-        if !commit_sha_text_holds(head: sha) {
-          LegacyWriterRunsOther
+        if !std.types.commit_sha_text_holds(head: sha) {
+          gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther
         } else {
-          match service_unit_expectation_of(file: live_deploy_serve_unit_file_over(spec: selected_deployment_spec(row: row), revision: RevisionBoundAtEmission { revision: sha }, oidc_env: [])) {
-            ServiceExpectationUnderivable { detail: _ } => LegacyWriterRunsOther
-            ServiceExpectationDerived { expectation: e } => if e.exec_start == argv { LegacyWriterRunsDeclaredSuccessor } else { LegacyWriterRunsOther }
+          match gunbc.live_deploy.unit_standing.service_unit_expectation_of(file: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row), revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: sha }), oidc_env: [])) {
+            gunbc.live_deploy.unit_standing.ServiceExpectationUnderivable { detail: _ } => gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther
+            gunbc.live_deploy.unit_standing.ServiceExpectationDerived { expectation: e } => if e.exec_start == argv { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsDeclaredSuccessor } else { gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRunsOther }
           }
         }
       }
@@ -1294,63 +1267,63 @@ fn legacy_writer_runs_of_show(row: DesiredDeployment, show: String) -> LegacyWri
 }
 
 fn dashboard_show_word(text: String, key: String) -> String {
-  match systemctl_show_property_value(text: text, key: key) {
-    Present { value: v } => trim(s: v)
-    Absent => ""
+  match extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: key) {
+    std.optional.Present { value: v } => std.algebra.trim(s: v)
+    std.optional.Absent => ""
   }
 }
 
-fn dashboard_run_privileged(instance: HostDashboardInstance, op: ExecutorPrivilegedOperation) -> DashboardExecResult {
-  let e = executor_privileged_operation_elevated(op: op)
-  dashboard_target_exec(instance: instance, program: e.bin_path as FilePath, args: e.args)
+fn dashboard_run_privileged(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let e = gunbc.executor_privileged_operation.executor_privileged_operation_elevated(op: op)
+  dashboard_target_exec(instance: instance, program: e.bin_path as std.types.FilePath, args: e.args)
 }
 
-fn dashboard_retire_legacy_writer(instance: HostDashboardInstance, ctl: NonEmptyStr, store: NonEmptyStr, unit: LegacyWriterUnit) -> DashboardExecResult {
+fn dashboard_retire_legacy_writer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ctl: std.types.NonEmptyStr, store: std.types.NonEmptyStr, unit: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnit) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let before = dashboard_legacy_writer_reading(instance: instance, systemctl: ctl, unit: unit.name)
-  let plan = legacy_writer_retirement(unit: unit, reading: before)
+  let plan = gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement(unit: unit, reading: before)
   match plan {
-    LegacyWriterAlreadyExcluded => dashboard_exec_ok(stdout: join([unit.name as String, ": already excluded (", legacy_writer_reading_summary(reading: before), ")"], ""))
-    LegacyWriterRetirementRefused { reason: why } => dashboard_exec_refused(detail: why)
-    LegacyWriterRetireEtcFragment => dashboard_retire_legacy_writer_act(instance: instance, ctl: ctl, store: store, unit: unit, plan: plan)
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterAlreadyExcluded => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: join([unit.name as String, ": already excluded (", gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_reading_summary(reading: before), ")"], ""))
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirementRefused { reason: why } => gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: why)
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetireEtcFragment => dashboard_retire_legacy_writer_act(instance: instance, ctl: ctl, store: store, unit: unit, plan: plan)
   }
 }
 
-fn dashboard_retire_legacy_writer_act(instance: HostDashboardInstance, ctl: NonEmptyStr, store: NonEmptyStr, unit: LegacyWriterUnit, plan: LegacyWriterRetirement) -> DashboardExecResult {
+fn dashboard_retire_legacy_writer_act(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ctl: std.types.NonEmptyStr, store: std.types.NonEmptyStr, unit: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnit, plan: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterRetirement) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
   let digest_before = dashboard_target_digest(instance: instance, path: unit.etc_fragment as String)
-  let ran = fold(legacy_writer_retirement_operations(rollback_store: store, unit: unit, plan: plan), init: dashboard_exec_ok(stdout: ""), f: (acc, op) =>
+  let ran = fold(gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retirement_operations(rollback_store: store, unit: unit, plan: plan), init: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: ""), f: (acc, op) =>
     if acc.success { dashboard_run_privileged(instance: instance, op: op) } else { acc })
   let after = dashboard_legacy_writer_reading(instance: instance, systemctl: ctl, unit: unit.name)
-  let excluded = legacy_writer_exclusion(unit: unit.name as String, reading: after)
+  let excluded = gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_exclusion(unit: unit.name as String, reading: after)
   let why = match excluded {
-    LegacyWriterExcluded => "the unit reads excluded but the act failed"
-    LegacyWriterNotExcluded { reason: w } => w
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => "the unit reads excluded but the act failed"
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: w } => w
   }
   let needs_restore = match excluded {
-    LegacyWriterExcluded => !ran.success
-    LegacyWriterNotExcluded { reason: _ } => true
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterExcluded => !ran.success
+    gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterNotExcluded { reason: _ } => true
   }
   if !needs_restore {
-    dashboard_exec_ok(stdout: join([unit.name as String, ": retired (fragment sha256 ", digest_before, ", retained at ", legacy_writer_retained_path(rollback_store: store, unit: unit) as String, ")"], ""))
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: join([unit.name as String, ": retired (fragment sha256 ", digest_before, ", retained at ", gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_retained_path(rollback_store: store, unit: unit) as String, ")"], ""))
   } else {
-    let restored = fold(legacy_writer_restore_operations(rollback_store: store, unit: unit, plan: plan), init: dashboard_exec_ok(stdout: ""), f: (acc, op) =>
+    let restored = fold(gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_restore_operations(rollback_store: store, unit: unit, plan: plan), init: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: ""), f: (acc, op) =>
       if acc.success { dashboard_run_privileged(instance: instance, op: op) } else { acc })
-    dashboard_exec_refused(detail: join([unit.name as String, ": retirement did not reach exclusion (", why, "; act ", if ran.success { "ran" } else { ran.stderr }, "); rollback ", if restored.success { "restored the retained fragment" } else { restored.stderr }], ""))
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([unit.name as String, ": retirement did not reach exclusion (", why, "; act ", if ran.success { "ran" } else { ran.stderr }, "); rollback ", if restored.success { "restored the retained fragment" } else { restored.stderr }], ""))
   }
 }
 
-fn dashboard_target_digest(instance: HostDashboardInstance, path: String) -> String {
-  let r = dashboard_target_exec(instance: instance, program: "/usr/bin/sha256sum" as FilePath, args: ["--", path])
+fn dashboard_target_digest(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> String {
+  let r = dashboard_target_exec(instance: instance, program: "/usr/bin/sha256sum" as std.types.FilePath, args: ["--", path])
   if r.success {
-    fold(split(s: trim(s: r.stdout), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })
+    fold(split(s: std.algebra.trim(s: r.stdout), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })
   } else {
     ""
   }
 }
 
-fn dashboard_slot_equals(instance: HostDashboardInstance, row: MoveRow, slot: String, text: String, expected: String, src_digest: String) -> Bool {
+fn dashboard_slot_equals(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, row: gunbc.roadmap.roadmap_attempt_state_layout_move.MoveRow, slot: String, text: String, expected: String, src_digest: String) -> Bool {
   match row.content {
-    HoldPayload => text == expected
-    CarryBytes => {
+    gunbc.roadmap.roadmap_attempt_state_layout_move.HoldPayload => text == expected
+    gunbc.roadmap.roadmap_attempt_state_layout_move.CarryBytes => {
       let d = dashboard_target_digest(instance: instance, path: slot)
       d != "" && d == src_digest
     }
@@ -1358,7 +1331,7 @@ fn dashboard_slot_equals(instance: HostDashboardInstance, row: MoveRow, slot: St
 }
 
 type DashboardProvisionStepReceipt {
-  kind: NonEmptyStr
+  kind: std.types.NonEmptyStr
   target: String
   success: Bool
   detail: String
@@ -1366,21 +1339,21 @@ type DashboardProvisionStepReceipt {
 
 type DashboardApplyFold {
   running: Bool
-  receipts: List<DashboardProvisionStepReceipt>
+  receipts: std.types.List<DashboardProvisionStepReceipt>
   refused_step: String
   refused_detail: String
 }
 
-fn dashboard_provision_op_label(op: DashboardInstanceProvisionOp) -> String {
-  let row = dashboard_instance_provision_op_row(op: op)
+fn dashboard_provision_op_label(op: gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp) -> String {
+  let row = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_op_row(op: op)
   join([row.kind as String, "@", row.target as String], "")
 }
 
 fn dashboard_apply_plan(
-  instance: HostDashboardInstance,
-  plan: List<DashboardInstanceProvisionOp>,
-  temp_bundle: FilePath,
-  temp_verify_repo: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  plan: std.types.List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp>,
+  temp_bundle: std.types.FilePath,
+  temp_verify_repo: std.types.FilePath,
 ) -> DashboardApplyFold {
   fold(
     plan,
@@ -1391,7 +1364,7 @@ fn dashboard_apply_plan(
       refused_detail: "",
     },
     f: (acc, op) => {
-      let row = dashboard_instance_provision_op_row(op: op)
+      let row = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_op_row(op: op)
       if !acc.running {
         acc
       } else {
@@ -1402,7 +1375,7 @@ fn dashboard_apply_plan(
           temp_verify_repo: temp_verify_repo,
         )
         let detail = if result.success {
-          trim(join([result.stdout, "\n", result.stderr], ""))
+          std.algebra.trim(join([result.stdout, "\n", result.stderr], ""))
         } else {
           join([result.stderr, result.stdout], "\n")
         }
@@ -1424,77 +1397,77 @@ fn dashboard_apply_plan(
   )
 }
 
-fn dashboard_observer_read(instance: HostDashboardInstance, program: FilePath, args: List<String>) -> ObserverRead {
-  match dashboard_provision_transport(instance: instance) {
-    DashboardLocalProvision => {
-      let r = gunbc.WitnessBin.Run(
-        workdir: dashboard_instance_apply_workdir(instance: instance),
+fn dashboard_observer_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, program: std.types.FilePath, args: std.types.List<String>) -> gunbc.owned_directory.ObserverRead {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_provision_transport(instance: instance) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision => {
+      let r = extdeps.gunbc.gunbc.WitnessBin.Run(
+        workdir: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance),
         bin_path: program,
         args: args,
-        expect: OutcomeIsData,
+        expect: gunbc.output_policy.OutcomeIsData,
       )
-      if r.success { ObserverReadOut { stdout: r.stdout } }
-      else { ObserverReadFailed { origin: ObserverExited { exit_code: r.exit_code, stderr: r.stderr } } }
+      if r.success { gunbc.owned_directory.ObserverReadOut { stdout: r.stdout } }
+      else { gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: r.exit_code, stderr: r.stderr } } }
     }
-    DashboardSshProvision { host } =>
-      match typed_argv_exec_over_ssh(host: host, argv: concat([program as String], args)) {
-        TypedArgvExecRefused { reason } => ObserverReadFailed { origin: ObserverTransportRefused { cause: reason } }
-        TypedArgvExecOverran { deadline: d } => ObserverReadFailed { origin: ObserverTransportRefused { cause: typed_argv_exec_overran_reason(leg_hint: "dashboard observer", deadline: d) } }
-        TypedArgvExecConverged { result } =>
-          if result.exit_code == 0 { ObserverReadOut { stdout: result.stdout } }
-          else { ObserverReadFailed { origin: ObserverExited { exit_code: result.exit_code, stderr: result.stderr } } }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSshProvision { host } =>
+      match gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: host, argv: concat([program as String], args)) {
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverTransportRefused { cause: reason } }
+        gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverTransportRefused { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "dashboard observer", deadline: d) } }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result } =>
+          if result.exit_code == 0 { gunbc.owned_directory.ObserverReadOut { stdout: result.stdout } }
+          else { gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: result.exit_code, stderr: result.stderr } } }
       }
   }
 }
 
 fn dashboard_owned_directory_observe(
-  instance: HostDashboardInstance,
-  path: FilePath,
-) -> EnsureObservation<OwnedDirectoryReading> {
-  owned_directory_observe(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  path: std.types.FilePath,
+) -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> {
+  gunbc.owned_directory.owned_directory_observe(
     path: path,
     list: p => dashboard_observer_read(instance: instance, program: instance.toolchain.path_list, args: ["-1A", "--", p as String]),
-    stat: p => dashboard_observer_read(instance: instance, program: instance.toolchain.path_stat, args: owned_directory_stat_args(path: p)),
+    stat: p => dashboard_observer_read(instance: instance, program: instance.toolchain.path_stat, args: gunbc.owned_directory.owned_directory_stat_args(path: p)),
   )
 }
 
-fn dashboard_owned_directory_install(instance: HostDashboardInstance, plan: OwnedDirectoryInstallPlan) -> Bool {
+fn dashboard_owned_directory_install(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.owned_directory.OwnedDirectoryInstallPlan) -> Bool {
   dashboard_target_exec(
     instance: instance,
     program: instance.toolchain.install,
-    args: owned_directory_install_args(plan: plan),
+    args: gunbc.owned_directory.owned_directory_install_args(plan: plan),
   ).success
 }
 
-fn dashboard_directory_policy(instance: HostDashboardInstance) -> EnsurePolicy {
+fn dashboard_directory_policy(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.ensure.EnsurePolicy {
   match instance.actuation {
-    DashboardObserveOnly => EnsureObserveOnly
-    DashboardActuating => EnsureMayApply
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly => gunbc.ensure.EnsureObserveOnly
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating => gunbc.ensure.EnsureMayApply
   }
 }
 
-fn dashboard_apply_owned_directories(instance: HostDashboardInstance) -> DashboardApplyFold {
+fn dashboard_apply_owned_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> DashboardApplyFold {
   fold(
-    dashboard_instance_directory_demands(realization: prod_role_realization(), instance: instance),
+    gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: instance),
     init: DashboardApplyFold { running: true, receipts: [], refused_step: "", refused_detail: "" },
     f: (acc, target) =>
       if !acc.running {
         acc
       } else {
-        let outcome = owned_directory_ensure_observed(
+        let outcome = gunbc.owned_directory.owned_directory_ensure_observed(
           policy: dashboard_directory_policy(instance: instance),
           target: target,
           observe: p => dashboard_owned_directory_observe(instance: instance, path: p),
           run: plan => dashboard_owned_directory_install(instance: instance, plan: plan),
         )
-        let ok = owned_directory_outcome_converged(o: outcome)
-        let detail = owned_directory_outcome_detail(o: outcome)
+        let ok = gunbc.owned_directory.owned_directory_outcome_converged(o: outcome)
+        let detail = gunbc.owned_directory.owned_directory_outcome_detail(o: outcome)
         DashboardApplyFold {
           running: ok,
           receipts: concat(acc.receipts, [
             DashboardProvisionStepReceipt {
-              kind: "ensure-owned-directory" as NonEmptyStr,
-              target: owned_directory_path(t: target) as String,
+              kind: "ensure-owned-directory" as std.types.NonEmptyStr,
+              target: gunbc.owned_directory.owned_directory_path(t: target) as String,
               success: ok,
               detail: detail,
             },
@@ -1507,10 +1480,10 @@ fn dashboard_apply_owned_directories(instance: HostDashboardInstance) -> Dashboa
 }
 
 fn dashboard_apply_directories_then_plan(
-  instance: HostDashboardInstance,
-  plan: List<DashboardInstanceProvisionOp>,
-  temp_bundle: FilePath,
-  temp_verify_repo: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  plan: std.types.List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp>,
+  temp_bundle: std.types.FilePath,
+  temp_verify_repo: std.types.FilePath,
 ) -> DashboardApplyFold {
   let directories = dashboard_apply_owned_directories(instance: instance)
   if !directories.running {
@@ -1532,26 +1505,26 @@ fn dashboard_apply_directories_then_plan(
 }
 
 type DashboardDirectoriesObserved {
-  observation_refusals: List<String>
-  directory_refusals: List<String>
+  observation_refusals: std.types.List<String>
+  directory_refusals: std.types.List<String>
   converged: Bool
 }
 
-fn dashboard_observe_owned_directories(instance: HostDashboardInstance) -> DashboardDirectoriesObserved {
+fn dashboard_observe_owned_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> DashboardDirectoriesObserved {
   fold(
-    dashboard_instance_directory_demands(realization: prod_role_realization(), instance: instance),
+    gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: instance),
     init: DashboardDirectoriesObserved { observation_refusals: [], directory_refusals: [], converged: true },
     f: (acc, target) => {
-      let observation = dashboard_owned_directory_observe(instance: instance, path: owned_directory_path(t: target))
+      let observation = dashboard_owned_directory_observe(instance: instance, path: gunbc.owned_directory.owned_directory_path(t: target))
       match observation {
-        EnsureInaccessible { reason } =>
+        gunbc.ensure.EnsureInaccessible { reason } =>
           DashboardDirectoriesObserved {
             observation_refusals: concat(acc.observation_refusals, [reason]),
             directory_refusals: acc.directory_refusals,
             converged: false,
           }
-        EnsureObserved { evidence: _ } => dashboard_directory_decision_fold(acc: acc, target: target, observation: observation)
-        EnsureAbsent { reason: _ } => dashboard_directory_decision_fold(acc: acc, target: target, observation: observation)
+        gunbc.ensure.EnsureObserved { evidence: _ } => dashboard_directory_decision_fold(acc: acc, target: target, observation: observation)
+        gunbc.ensure.EnsureAbsent { reason: _ } => dashboard_directory_decision_fold(acc: acc, target: target, observation: observation)
       }
     },
   )
@@ -1559,18 +1532,18 @@ fn dashboard_observe_owned_directories(instance: HostDashboardInstance) -> Dashb
 
 fn dashboard_directory_decision_fold(
   acc: DashboardDirectoriesObserved,
-  target: OwnedDirectoryTarget,
-  observation: EnsureObservation<OwnedDirectoryReading>,
+  target: gunbc.owned_directory.OwnedDirectoryTarget,
+  observation: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>,
 ) -> DashboardDirectoriesObserved {
-  match owned_directory_decide(policy: EnsureMayApply, target: target, observation: observation) {
-    Noop => acc
-    Apply { plan: _ } =>
+  match gunbc.owned_directory.owned_directory_decide(policy: gunbc.ensure.EnsureMayApply, target: target, observation: observation) {
+    std.upsert_decision.Noop => acc
+    std.upsert_decision.Apply { plan: _ } =>
       DashboardDirectoriesObserved {
         observation_refusals: acc.observation_refusals,
         directory_refusals: acc.directory_refusals,
         converged: false,
       }
-    Refuse { reason } =>
+    std.upsert_decision.Refuse { reason } =>
       DashboardDirectoriesObserved {
         observation_refusals: acc.observation_refusals,
         directory_refusals: concat(acc.directory_refusals, [reason as String]),
@@ -1587,19 +1560,19 @@ type DashboardProductionSnapshot {
 }
 
 fn dashboard_production_snapshot(
-  production: HostDashboardInstance,
+  production: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> DashboardProductionSnapshot {
-  let head = dashboard_target_probe(
+  let head = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
     instance: production,
-    program: "/usr/bin/git" as FilePath,
-    args: shape_git_rev_parse_argv(
+    program: "/usr/bin/git" as std.types.FilePath,
+    args: extdeps.git.shape_git_rev_parse_argv(
       repo: production.repo_root,
-      target: "HEAD" as GitRef,
+      target: "HEAD" as std.types.GitRef,
     ),
   )
-  let health = dashboard_target_probe(
+  let health = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
     instance: production,
-    program: "/usr/bin/curl" as FilePath,
+    program: "/usr/bin/curl" as std.types.FilePath,
     args: [
       "-fsS",
       join(["http://127.0.0.1:", to_string(production.listen_port), "/healthz"], ""),
@@ -1607,8 +1580,8 @@ fn dashboard_production_snapshot(
   )
   DashboardProductionSnapshot {
     observed: head.success && health.success,
-    head: trim(head.stdout),
-    health: trim(health.stdout),
+    head: std.algebra.trim(head.stdout),
+    health: std.algebra.trim(health.stdout),
     detail: join([head.stderr, health.stderr], "\n"),
   }
 }
@@ -1624,20 +1597,20 @@ fn dashboard_production_snapshots_equal(
 }
 
 type DashboardProductionPeer
-  = ProductionPeer { instance: HostDashboardInstance }
-  | NoProductionPeer { host: NonEmptyStr }
+  = ProductionPeer { instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance }
+  | NoProductionPeer { host: std.types.NonEmptyStr }
 
 type DashboardProductionReading
   = ProductionRead { snapshot: DashboardProductionSnapshot }
-  | ProductionUnpeered { host: NonEmptyStr }
+  | ProductionUnpeered { host: std.types.NonEmptyStr }
 
 fn dashboard_peer_isolation_ok(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   peer: DashboardProductionPeer,
 ) -> Bool {
   match peer {
     ProductionPeer { instance: production } =>
-      dashboard_instances_have_disjoint_owned_paths(a: instance, b: production)
+      gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_have_disjoint_owned_paths(a: instance, b: production)
         && !(instance.listen_port == production.listen_port)
     NoProductionPeer { host: _ } => true
   }
@@ -1685,59 +1658,59 @@ fn dashboard_production_readings_equal(
 }
 
 fn dashboard_source_anchor_matches(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> Bool {
-  if !dashboard_target_directory_present(
+  if !gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_directory_present(
     instance: instance,
-    path: concat(instance.repo_root as String, "/.git") as FilePath,
+    path: concat(instance.repo_root as String, "/.git") as std.types.FilePath,
   ) {
     false
   } else {
-    let head = dashboard_target_probe(
+    let head = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
       instance: instance,
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_rev_parse_argv(
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_rev_parse_argv(
         repo: instance.repo_root,
-        target: "HEAD" as GitRef,
+        target: "HEAD" as std.types.GitRef,
       ),
     )
-    let base = dashboard_target_probe(
+    let base = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
       instance: instance,
-      program: "/usr/bin/git" as FilePath,
-      args: shape_git_rev_parse_argv(
+      program: "/usr/bin/git" as std.types.FilePath,
+      args: extdeps.git.shape_git_rev_parse_argv(
         repo: instance.repo_root,
-        target: instance.dispatch_base_ref as GitRef,
+        target: instance.dispatch_base_ref as std.types.GitRef,
       ),
     )
-    head.success && base.success && trim(head.stdout) == trim(base.stdout)
+    head.success && base.success && std.algebra.trim(head.stdout) == std.algebra.trim(base.stdout)
   }
 }
 
 fn dashboard_source_revision_readback(
-  instance: HostDashboardInstance,
-  desired_source_revision: CommitSha,
-) -> DashboardExecResult {
-  let head = dashboard_target_probe(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  desired_source_revision: std.types.CommitSha,
+) -> gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
+  let head = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
     instance: instance,
-    program: "/usr/bin/git" as FilePath,
-    args: shape_git_rev_parse_argv(
+    program: "/usr/bin/git" as std.types.FilePath,
+    args: extdeps.git.shape_git_rev_parse_argv(
       repo: instance.repo_root,
-      target: "HEAD" as GitRef,
+      target: "HEAD" as std.types.GitRef,
     ),
   )
-  let observed = trim(head.stdout)
+  let observed = std.algebra.trim(head.stdout)
   if !head.success {
-    dashboard_exec_refused(detail: join([
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: join([
       "git rev-parse HEAD refused: ",
       head.stderr,
       head.stdout,
     ], ""))
   } else if desired_source_revision == "" {
-    dashboard_exec_refused(detail: "controller source revision is empty")
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "controller source revision is empty")
   } else if observed == desired_source_revision {
-    dashboard_exec_ok(stdout: observed)
+    gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: observed)
   } else {
-    DashboardExecResult {
+    gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult {
       success: true,
       stdout: observed,
       stderr: join([
@@ -1751,85 +1724,85 @@ fn dashboard_source_revision_readback(
 }
 
 fn dashboard_instance_observe(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   production_untouched: Bool,
-  desired_source_revision: CommitSha,
-) -> DashboardInstanceObserved {
+  desired_source_revision: std.types.CommitSha,
+) -> gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
   let health = dashboard_read_instance_health(instance: instance)
-  let provider_runtime = match dashboard_instance_provider_executable(instance: instance) {
-    Absent =>
-      dashboard_exec_refused(
-        detail: dashboard_instance_provider_executable_refusal_detail(instance: instance),
+  let provider_runtime = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+    std.optional.Absent =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(
+        detail: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_refusal_detail(instance: instance),
       )
-    Present { value: codex_program } =>
-      dashboard_target_probe(
+    std.optional.Present { value: codex_program } =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
         instance: instance,
-        program: dashboard_environment_binding_executable,
-        args: shape_codex_version_env_args_for_program(
+        program: gunbc.roadmap.roadmap_dashboard_instance.dashboard_environment_binding_executable,
+        args: extdeps.llm.cli.shape_codex_version_env_args_for_program(
           program: codex_program as String,
-          codex_home: dashboard_instance_provider_state_root(instance: instance) as String,
+          codex_home: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance) as String,
         ),
       )
   }
-  let provider = match dashboard_instance_provider_executable(instance: instance) {
-    Absent =>
-      dashboard_exec_refused(
-        detail: dashboard_instance_provider_executable_refusal_detail(instance: instance),
+  let provider = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+    std.optional.Absent =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(
+        detail: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_refusal_detail(instance: instance),
       )
-    Present { value: codex_program } =>
-      dashboard_target_probe(
+    std.optional.Present { value: codex_program } =>
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
         instance: instance,
-        program: dashboard_environment_binding_executable,
-        args: shape_codex_login_status_env_args_for_program(
+        program: gunbc.roadmap.roadmap_dashboard_instance.dashboard_environment_binding_executable,
+        args: extdeps.llm.cli.shape_codex_login_status_env_args_for_program(
           program: codex_program as String,
-          codex_home: dashboard_instance_provider_state_root(instance: instance) as String,
+          codex_home: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance) as String,
         ),
       )
   }
   let probe_refusals = fold(
     [
-      dashboard_exec_refusal_reason(label: "provider runtime", r: provider_runtime),
-      dashboard_exec_refusal_reason(label: "provider auth", r: provider),
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refusal_reason(label: "provider runtime", r: provider_runtime),
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refusal_reason(label: "provider auth", r: provider),
     ],
     init: [],
     f: fn(acc, rs) { concat(acc, rs) },
   )
   let bundle_present = match instance.source_seed {
-    DashboardExistingRepo { anchor_ref: _ } => true
-    DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => true
-    DashboardGitBundle {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle {
       controller_repo: _,
       staged_bundle,
       anchor_ref: _,
       history_remote: _,
     } =>
-      dashboard_target_file_present(instance: instance, path: staged_bundle)
+      gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_file_present(instance: instance, path: staged_bundle)
   }
   let source_revision = dashboard_source_revision_readback(
     instance: instance,
     desired_source_revision: desired_source_revision,
   )
-  let obs_root = dashboard_target_path_observe(instance: instance, flag: "-d", path: instance.instance_root)
-  let obs_marker = dashboard_target_path_observe(instance: instance, flag: "-f", path: dashboard_instance_ownership_marker_path(instance: instance))
-  let obs_origin = dashboard_target_path_observe(instance: instance, flag: "-d", path: instance.local_origin_root)
-  let obs_source = dashboard_target_path_observe(instance: instance, flag: "-d", path: instance.repo_root)
+  let obs_root = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: instance.instance_root)
+  let obs_marker = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-f", path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_ownership_marker_path(instance: instance))
+  let obs_origin = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: instance.local_origin_root)
+  let obs_source = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: instance.repo_root)
   let directories = dashboard_observe_owned_directories(instance: instance)
   let path_refusals = fold(
     [obs_root, obs_marker, obs_origin, obs_source],
     init: [],
-    f: fn(acc, o) { concat(acc, dashboard_path_observation_refusal(obs: o)) },
+    f: fn(acc, o) { concat(acc, gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_path_observation_refusal(obs: o)) },
   )
-  DashboardInstanceObserved {
+  gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
     observation_refusals: concat(concat(path_refusals, directories.observation_refusals), probe_refusals),
-    root_present: dashboard_observation_present_bit(obs: obs_root),
-    ownership_marker_present: dashboard_observation_present_bit(obs: obs_marker),
+    root_present: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_observation_present_bit(obs: obs_root),
+    ownership_marker_present: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_observation_present_bit(obs: obs_marker),
     bundle_present: bundle_present,
-    origin_present: dashboard_observation_present_bit(obs: obs_origin),
-    source_present: dashboard_observation_present_bit(obs: obs_source),
+    origin_present: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_observation_present_bit(obs: obs_origin),
+    source_present: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_observation_present_bit(obs: obs_source),
     source_revision_observed: source_revision.success,
     source_revision_current: source_revision.success
-      && trim(source_revision.stdout) == desired_source_revision,
-    source_revision_detail: trim(join([
+      && std.algebra.trim(source_revision.stdout) == desired_source_revision,
+    source_revision_detail: std.algebra.trim(join([
       source_revision.stdout,
       "\n",
       source_revision.stderr,
@@ -1837,16 +1810,16 @@ fn dashboard_instance_observe(
     directories_converged: directories.converged,
     directory_refusals: directories.directory_refusals,
     provider_runtime_ready: provider_runtime.success
-      && codex_runtime_version_identity_satisfied(
+      && gunbc.package_delivery.codex_runtime_version_identity_satisfied(
         combined_output: join([provider_runtime.stdout, "\n", provider_runtime.stderr], ""),
       ),
-    provider_runtime_detail: trim(join([
+    provider_runtime_detail: std.algebra.trim(join([
       provider_runtime.stdout,
       "\n",
       provider_runtime.stderr,
     ], "")),
     provider_authenticated: provider.success,
-    provider_auth_detail: trim(join([
+    provider_auth_detail: std.algebra.trim(join([
       provider.stdout,
       "\n",
       provider.stderr,
@@ -1858,69 +1831,109 @@ fn dashboard_instance_observe(
   }
 }
 
-fn dashboard_serve_binary_current(instance: HostDashboardInstance, desired_source_revision: CommitSha) -> Bool {
-  match dashboard_instance_serve_binary_origin(instance: instance) {
-    BuildInPlaceFromAdmittedRevision => {
-      let version = dashboard_target_exec(instance: instance, program: instance.serve_binary, args: ["--version"])
-      version.success
-        && string_contains(s: version.stdout, pattern: desired_source_revision as String)
-        && !string_contains(s: version.stdout, pattern: join([desired_source_revision as String, "-dirty"], ""))
-    }
-    DeclaredBuiltBinary { path: declared } => dashboard_declared_serve_binary_current(instance: instance, declared: declared)
-    CargoReleaseOfInstanceCheckout { path: declared } => dashboard_declared_serve_binary_current(instance: instance, declared: declared)
+fn dashboard_installed_receipt_matches(body: String, desired: std.types.CommitSha, installed: String) -> Bool {
+  gunbc.live_deploy.release_locus.instance_release_current(record: gunbc.live_deploy.release_locus.instance_release_record(body: body, observed_digest: installed), desired: desired)
+}
+
+fn dashboard_compiler_verified(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, binary: std.types.FilePath) -> Bool {
+  let check = dashboard_target_exec(
+    instance: instance, program: binary,
+    args: gunbc.live_deploy.serve_binary_build.serve_binary_compiler_argv(repo_root: instance.repo_root as String, rustc: instance.toolchain.rustc as String),
+  )
+  gunbc.live_deploy.serve_binary_build.serve_binary_compiler_verified(success: check.success, stdout: check.stdout)
+}
+
+fn dashboard_fixed_install_paths(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, binary: std.types.FilePath) -> Bool {
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: binary as String)
+  receipt != "" && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: binary) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent
+    && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: receipt as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent
+}
+
+fn dashboard_verified_seed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_locus.InstanceReleaseRecord? {
+  if dashboard_fixed_install_paths(instance: instance, binary: instance.serve_binary) {
+    dashboard_verified_seed_at_fixed_path(instance: instance)
+  } else {
+    std.optional.Absent
   }
 }
 
-fn dashboard_declared_serve_binary_current(instance: HostDashboardInstance, declared: FilePath) -> Bool {
-  let local = dashboard_local_exec(
-    workdir: dashboard_instance_apply_workdir(instance: instance),
-    program: "/usr/bin/sha256sum" as FilePath,
+fn dashboard_verified_seed_at_fixed_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_locus.InstanceReleaseRecord? {
+  let path = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
+  let receipt = dashboard_target_exec(instance: instance, program: "/bin/cat" as std.types.FilePath, args: ["--", path])
+  if !receipt.success {
+    std.optional.Absent
+  } else {
+    let installed = dashboard_target_digest(instance: instance, path: instance.serve_binary as String)
+    match gunbc.live_deploy.release_locus.instance_release_record(body: receipt.stdout, observed_digest: installed) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value } =>
+        if dashboard_compiler_verified(instance: instance, binary: instance.serve_binary) {
+          std.optional.Present { value: value }
+        } else {
+          std.optional.Absent
+        }
+    }
+  }
+}
+
+fn dashboard_serve_binary_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, desired_source_revision: std.types.CommitSha) -> Bool {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_serve_binary_origin(instance: instance) {
+    gunbc.roadmap.roadmap_dashboard_instance.BuildInPlaceFromAdmittedRevision => gunbc.live_deploy.release_locus.instance_release_current(record: dashboard_verified_seed(instance: instance), desired: desired_source_revision)
+    gunbc.roadmap.roadmap_dashboard_instance.DeclaredBuiltBinary { path: declared } => dashboard_declared_serve_binary_current(instance: instance, declared: declared)
+    gunbc.roadmap.roadmap_dashboard_instance.CargoReleaseOfInstanceCheckout { path: declared } => dashboard_declared_serve_binary_current(instance: instance, declared: declared)
+  }
+}
+
+fn dashboard_declared_serve_binary_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, declared: std.types.FilePath) -> Bool {
+  let local = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
+    workdir: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance),
+    program: "/usr/bin/sha256sum" as std.types.FilePath,
     args: ["--", declared as String],
   )
   let local_sum = if local.success {
-    fold(split(s: trim(s: local.stdout), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })
+    fold(split(s: std.algebra.trim(s: local.stdout), delimiter: " "), init: "", f: (acc, w) => if acc == "" { w } else { acc })
   } else {
     ""
   }
   let served_sum = dashboard_target_digest(instance: instance, path: instance.serve_binary as String)
-  serve_binary_digest_check(built_sha256: local_sum, installed_sha256: served_sum) == ServeBinaryDigestsAgree
+  gunbc.live_deploy.serve_binary_build.serve_binary_digest_check(built_sha256: local_sum, installed_sha256: served_sum) == gunbc.live_deploy.serve_binary_build.ServeBinaryDigestsAgree
 }
 
 type DashboardApplyPreflightResult
   = DashboardApplyPreflightReady {
-      instance_id: NonEmptyStr,
-      source_revision: CommitSha,
+      instance_id: std.types.NonEmptyStr,
+      source_revision: std.types.CommitSha,
     }
   | DashboardApplyPreflightBootstrapPending {
-      instance_id: NonEmptyStr,
-      source_revision: CommitSha,
-      state_root: FilePath,
+      instance_id: std.types.NonEmptyStr,
+      source_revision: std.types.CommitSha,
+      state_root: std.types.FilePath,
       remediation: String,
     }
   | DashboardApplyPreflightRefused {
-      instance_id: NonEmptyStr,
-      step: NonEmptyStr,
+      instance_id: std.types.NonEmptyStr,
+      step: std.types.NonEmptyStr,
       detail: String,
     }
 
 fn dashboard_apply_preflight_refused(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   step: String,
   detail: String,
 ) -> DashboardApplyPreflightResult {
   DashboardApplyPreflightRefused {
     instance_id: instance.instance_id,
-    step: step as NonEmptyStr,
+    step: step as std.types.NonEmptyStr,
     detail: detail,
   }
 }
 
 fn dashboard_source_preflight_decision(
-  instance: HostDashboardInstance,
-  ref_read: DashboardExecResult,
-  status_read: DashboardExecResult,
-  shallow_read: DashboardExecResult,
-  history_remote_read: DashboardExecResult,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  ref_read: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+  status_read: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+  shallow_read: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
+  history_remote_read: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
 ) -> DashboardApplyPreflightResult {
   if !ref_read.success {
     dashboard_apply_preflight_refused(
@@ -1942,13 +1955,13 @@ fn dashboard_source_preflight_decision(
         status_read.stdout,
       ], ""),
     )
-  } else if trim(ref_read.stdout) == "" {
+  } else if std.algebra.trim(ref_read.stdout) == "" {
     dashboard_apply_preflight_refused(
       instance: instance,
       step: "controller-source-ref",
       detail: "source ref resolved successfully but returned an empty revision",
     )
-  } else if trim(status_read.stdout) != "" {
+  } else if std.algebra.trim(status_read.stdout) != "" {
     dashboard_apply_preflight_refused(
       instance: instance,
       step: "controller-source-dirty",
@@ -1967,8 +1980,8 @@ fn dashboard_source_preflight_decision(
         shallow_read.stdout,
       ], ""),
     )
-  } else if trim(shallow_read.stdout) != "true"
-      && trim(shallow_read.stdout) != "false" {
+  } else if std.algebra.trim(shallow_read.stdout) != "true"
+      && std.algebra.trim(shallow_read.stdout) != "false" {
     dashboard_apply_preflight_refused(
       instance: instance,
       step: "controller-history-state",
@@ -1977,7 +1990,7 @@ fn dashboard_source_preflight_decision(
         shallow_read.stdout,
       ], ""),
     )
-  } else if trim(shallow_read.stdout) == "true"
+  } else if std.algebra.trim(shallow_read.stdout) == "true"
       && !history_remote_read.success {
     dashboard_apply_preflight_refused(
       instance: instance,
@@ -1990,34 +2003,34 @@ fn dashboard_source_preflight_decision(
   } else {
     DashboardApplyPreflightReady {
       instance_id: instance.instance_id,
-      source_revision: trim(ref_read.stdout) as CommitSha,
+      source_revision: std.algebra.trim(ref_read.stdout) as std.types.CommitSha,
     }
   }
 }
 
 fn dashboard_required_target_executables(
-  instance: HostDashboardInstance,
-) -> List<FilePath> {
-  let provider_paths = match dashboard_instance_provider_executable(instance: instance) {
-    Present { value: executable } => [executable]
-    Absent => []
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+) -> std.types.List<std.types.FilePath> {
+  let provider_paths = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+    std.optional.Present { value: executable } => [executable]
+    std.optional.Absent => []
   }
   fold(
     concat(
       concat(
         [
-          "/usr/bin/git" as FilePath,
-          "/usr/bin/curl" as FilePath,
-          "/usr/bin/mkdir" as FilePath,
-          "/usr/bin/touch" as FilePath,
-          "/usr/bin/mv" as FilePath,
-          "/usr/bin/nc" as FilePath,
-          "/usr/bin/dirname" as FilePath,
-          chmod_binary_path as String as FilePath,
+          "/usr/bin/git" as std.types.FilePath,
+          "/usr/bin/curl" as std.types.FilePath,
+          "/usr/bin/mkdir" as std.types.FilePath,
+          "/usr/bin/touch" as std.types.FilePath,
+          "/usr/bin/mv" as std.types.FilePath,
+          "/usr/bin/nc" as std.types.FilePath,
+          "/usr/bin/dirname" as std.types.FilePath,
+          extdeps.tools.chmod.chmod_binary_path as String as std.types.FilePath,
         ],
         provider_paths,
       ),
-      dashboard_instance_dispatch_platform_executables(instance: instance),
+      gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_platform_executables(instance: instance),
     ),
     init: [],
     f: fn(acc, path) {
@@ -2031,19 +2044,19 @@ fn dashboard_required_target_executables(
 }
 
 type DashboardExecutableSurvey
-  = ExecutablesSurveyed { missing: List<FilePath> }
-  | ExecutableSurveyRefused { path: FilePath, reason: String }
+  = ExecutablesSurveyed { missing: std.types.List<std.types.FilePath> }
+  | ExecutableSurveyRefused { path: std.types.FilePath, reason: String }
 
 fn dashboard_survey_target_executables(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> DashboardExecutableSurvey {
-  match dashboard_instance_provider_executable(instance: instance) {
-    Absent =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+    std.optional.Absent =>
       ExecutableSurveyRefused {
-        path: dashboard_environment_binding_executable,
-        reason: dashboard_instance_provider_executable_refusal_detail(instance: instance),
+        path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_environment_binding_executable,
+        reason: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_refusal_detail(instance: instance),
       }
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       fold(
         dashboard_required_target_executables(instance: instance),
         ExecutablesSurveyed { missing: [] },
@@ -2051,10 +2064,10 @@ fn dashboard_survey_target_executables(
           match acc {
             ExecutableSurveyRefused { path: _, reason: _ } => acc
             ExecutablesSurveyed { missing } =>
-              match dashboard_target_path_observe(instance: instance, flag: "-x", path: path) {
-                PathObservedPresent => acc
-                PathObservedAbsent => ExecutablesSurveyed { missing: append(missing, [path]) }
-                PathObservationRefused { reason } =>
+              match gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-x", path: path) {
+                gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => acc
+                gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => ExecutablesSurveyed { missing: append(missing, [path]) }
+                gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } =>
                   ExecutableSurveyRefused { path: path, reason: reason }
               }
           }
@@ -2064,32 +2077,32 @@ fn dashboard_survey_target_executables(
 }
 
 type DashboardBootstrapPreflight
-  = DashboardBootstrapReady { bootstrap_root: FilePath }
+  = DashboardBootstrapReady { bootstrap_root: std.types.FilePath }
   | DashboardBootstrapRefused {
-      bootstrap_root: FilePath,
-      reason: NonEmptyStr,
+      bootstrap_root: std.types.FilePath,
+      reason: std.types.NonEmptyStr,
     }
   | DashboardBootstrapUnobserved {
-      path: FilePath,
+      path: std.types.FilePath,
       reason: String,
     }
 
 fn dashboard_bootstrap_preflight_decision(
-  instance: HostDashboardInstance,
-  root: DashboardPathObservation,
-  bootstrap_present: DashboardPathObservation,
-  bootstrap_writable: DashboardPathObservation,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  root: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardPathObservation,
+  bootstrap_present: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardPathObservation,
+  bootstrap_writable: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardPathObservation,
 ) -> DashboardBootstrapPreflight {
   match root {
-    PathObservationRefused { reason } =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } =>
       DashboardBootstrapUnobserved { path: instance.instance_root, reason: reason }
-    PathObservedPresent =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent =>
       dashboard_bootstrap_parent_decision(
         bootstrap_root: instance.instance_root,
         bootstrap_present: bootstrap_present,
         bootstrap_writable: bootstrap_writable,
       )
-    PathObservedAbsent =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent =>
       dashboard_bootstrap_parent_decision(
         bootstrap_root: instance.provision_parent_root,
         bootstrap_present: bootstrap_present,
@@ -2099,37 +2112,37 @@ fn dashboard_bootstrap_preflight_decision(
 }
 
 fn dashboard_bootstrap_parent_decision(
-  bootstrap_root: FilePath,
-  bootstrap_present: DashboardPathObservation,
-  bootstrap_writable: DashboardPathObservation,
+  bootstrap_root: std.types.FilePath,
+  bootstrap_present: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardPathObservation,
+  bootstrap_writable: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardPathObservation,
 ) -> DashboardBootstrapPreflight {
   match bootstrap_present {
-    PathObservationRefused { reason } =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } =>
       DashboardBootstrapUnobserved { path: bootstrap_root, reason: reason }
-    PathObservedAbsent =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent =>
       DashboardBootstrapRefused {
         bootstrap_root: bootstrap_root,
-        reason: "nearest modeled bootstrap parent is absent" as NonEmptyStr,
+        reason: "nearest modeled bootstrap parent is absent" as std.types.NonEmptyStr,
       }
-    PathObservedPresent =>
+    gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent =>
       match bootstrap_writable {
-        PathObservationRefused { reason } =>
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason } =>
           DashboardBootstrapUnobserved { path: bootstrap_root, reason: reason }
-        PathObservedAbsent =>
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent =>
           DashboardBootstrapRefused {
             bootstrap_root: bootstrap_root,
-            reason: "nearest modeled bootstrap parent is not writable" as NonEmptyStr,
+            reason: "nearest modeled bootstrap parent is not writable" as std.types.NonEmptyStr,
           }
-        PathObservedPresent => DashboardBootstrapReady { bootstrap_root: bootstrap_root }
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => DashboardBootstrapReady { bootstrap_root: bootstrap_root }
       }
   }
 }
 
 fn dashboard_instance_apply_preflight(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   production: DashboardProductionPeer,
 ) -> DashboardApplyPreflightResult {
-  if !dashboard_instance_paths_are_owned(instance: instance)
+  if !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_paths_are_owned(instance: instance)
       || !dashboard_peer_isolation_ok(instance: instance, peer: production) {
     dashboard_apply_preflight_refused(
       instance: instance,
@@ -2148,25 +2161,25 @@ fn dashboard_instance_apply_preflight(
         ], ""),
       )
     } else {
-      let root_obs = dashboard_target_path_observe(
+      let root_obs = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(
         instance: instance,
         flag: "-d",
         path: instance.instance_root,
       )
       let bootstrap_root = match root_obs {
-        PathObservedPresent => instance.instance_root
-        PathObservedAbsent => instance.provision_parent_root
-        PathObservationRefused { reason: _ } => instance.instance_root
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => instance.instance_root
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent => instance.provision_parent_root
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: _ } => instance.instance_root
       }
       let bootstrap = dashboard_bootstrap_preflight_decision(
         instance: instance,
         root: root_obs,
-        bootstrap_present: dashboard_target_path_observe(
+        bootstrap_present: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(
           instance: instance,
           flag: "-d",
           path: bootstrap_root,
         ),
-        bootstrap_writable: dashboard_target_path_observe(
+        bootstrap_writable: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(
           instance: instance,
           flag: "-w",
           path: bootstrap_root,
@@ -2196,27 +2209,27 @@ fn dashboard_instance_apply_preflight(
           )
         DashboardBootstrapReady { bootstrap_root: _ } =>
       match instance.source_seed {
-        DashboardExistingRepo { anchor_ref: _ } =>
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: _ } =>
           dashboard_apply_preflight_refused(
             instance: instance,
             step: "source-seed",
             detail: "isolated instance apply requires a modeled Git-bundle seed",
           )
-        DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => {
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => {
           let source = dashboard_convergence_source_preflight_decision(
             instance: instance,
             ref_read: dashboard_target_exec(
               instance: instance,
-              program: "/usr/bin/git" as FilePath,
-              args: shape_git_rev_parse_argv(
+              program: "/usr/bin/git" as std.types.FilePath,
+              args: extdeps.git.shape_git_rev_parse_argv(
                 repo: instance.repo_root,
-                target: dashboard_instance_converged_ref(instance: instance) as GitRef,
+                target: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: instance) as std.types.GitRef,
               ),
             ),
           )
           dashboard_apply_preflight_with_source(instance: instance, source: source)
         }
-        DashboardGitBundle {
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle {
           controller_repo,
           staged_bundle: _,
           anchor_ref,
@@ -2224,28 +2237,28 @@ fn dashboard_instance_apply_preflight(
         } => {
           let source = dashboard_source_preflight_decision(
             instance: instance,
-            ref_read: dashboard_local_exec(
+            ref_read: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
               workdir: controller_repo,
-              program: "/usr/bin/git" as FilePath,
-              args: shape_git_rev_parse_argv(
+              program: "/usr/bin/git" as std.types.FilePath,
+              args: extdeps.git.shape_git_rev_parse_argv(
                 repo: controller_repo,
-                target: anchor_ref as GitRef,
+                target: anchor_ref as std.types.GitRef,
               ),
             ),
-            status_read: dashboard_local_exec(
+            status_read: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
               workdir: controller_repo,
-              program: "/usr/bin/git" as FilePath,
-              args: shape_git_status_porcelain_argv(repo: controller_repo),
+              program: "/usr/bin/git" as std.types.FilePath,
+              args: extdeps.git.shape_git_status_porcelain_argv(repo: controller_repo),
             ),
-            shallow_read: dashboard_local_exec(
+            shallow_read: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
               workdir: controller_repo,
-              program: "/usr/bin/git" as FilePath,
-              args: shape_git_is_shallow_repository_argv(repo: controller_repo),
+              program: "/usr/bin/git" as std.types.FilePath,
+              args: extdeps.git.shape_git_is_shallow_repository_argv(repo: controller_repo),
             ),
-            history_remote_read: dashboard_local_exec(
+            history_remote_read: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_local_exec(
               workdir: controller_repo,
-              program: "/usr/bin/git" as FilePath,
-              args: shape_git_remote_get_url_argv(
+              program: "/usr/bin/git" as std.types.FilePath,
+              args: extdeps.git.shape_git_remote_get_url_argv(
                 repo: controller_repo,
                 remote: history_remote,
               ),
@@ -2260,7 +2273,7 @@ fn dashboard_instance_apply_preflight(
 }
 
 fn dashboard_apply_preflight_with_source(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   source: DashboardApplyPreflightResult,
 ) -> DashboardApplyPreflightResult {
 match source {
@@ -2305,15 +2318,15 @@ match source {
           production_untouched: true,
           desired_source_revision: source_revision,
         )
-        match dashboard_instance_reconcile(instance: instance, observed: observed) {
-          DashboardInstanceRefused { reason } =>
+        match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: instance, observed: observed) {
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
             dashboard_apply_preflight_refused(
               instance: instance,
               step: "initial-reconcile",
               detail: reason as String,
             )
-          DashboardInstanceConverged => dashboard_apply_preflight_after_reconcile(instance: instance, observed: observed, source_revision: source_revision)
-          DashboardInstanceApply { plan: _ } => dashboard_apply_preflight_after_reconcile(instance: instance, observed: observed, source_revision: source_revision)
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => dashboard_apply_preflight_after_reconcile(instance: instance, observed: observed, source_revision: source_revision)
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan: _ } => dashboard_apply_preflight_after_reconcile(instance: instance, observed: observed, source_revision: source_revision)
         }
       }
       }
@@ -2322,8 +2335,8 @@ match source {
 }
 
 fn dashboard_convergence_source_preflight_decision(
-  instance: HostDashboardInstance,
-  ref_read: DashboardExecResult,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  ref_read: gunbc.roadmap.roadmap_dashboard_instance_observe.DashboardExecResult,
 ) -> DashboardApplyPreflightResult {
   if !ref_read.success {
     dashboard_apply_preflight_refused(
@@ -2337,7 +2350,7 @@ fn dashboard_convergence_source_preflight_decision(
         ref_read.stdout,
       ], ""),
     )
-  } else if trim(ref_read.stdout) == "" {
+  } else if std.algebra.trim(ref_read.stdout) == "" {
     dashboard_apply_preflight_refused(
       instance: instance,
       step: "admitted-source-ref",
@@ -2346,19 +2359,19 @@ fn dashboard_convergence_source_preflight_decision(
   } else {
     DashboardApplyPreflightReady {
       instance_id: instance.instance_id,
-      source_revision: trim(ref_read.stdout) as CommitSha,
+      source_revision: std.algebra.trim(ref_read.stdout) as std.types.CommitSha,
     }
   }
 }
 
 fn dashboard_apply_preflight_after_reconcile(
-  instance: HostDashboardInstance,
-  observed: DashboardInstanceObserved,
-  source_revision: CommitSha,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  observed: gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved,
+  source_revision: std.types.CommitSha,
 ) -> DashboardApplyPreflightResult {
-  let listener = dashboard_target_probe(
+  let listener = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_probe(
     instance: instance,
-    program: "/usr/bin/nc" as FilePath,
+    program: "/usr/bin/nc" as std.types.FilePath,
     args: [
       "-z",
       "127.0.0.1",
@@ -2381,9 +2394,9 @@ fn dashboard_apply_preflight_after_reconcile(
       step: "provider-runtime-unrealized",
       detail: join([
         "codex --version did not realize ",
-        codex_runtime_version_identity_marker(),
+        gunbc.package_delivery.codex_runtime_version_identity_marker(),
         " through ",
-        dashboard_environment_binding_executable as String,
+        gunbc.roadmap.roadmap_dashboard_instance.dashboard_environment_binding_executable as String,
         if observed.provider_runtime_detail == "" {
           ""
         } else {
@@ -2392,21 +2405,21 @@ fn dashboard_apply_preflight_after_reconcile(
       ], ""),
     )
   } else if !observed.provider_authenticated {
-    match dashboard_instance_provider_executable(instance: instance) {
-      Absent =>
+    match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+      std.optional.Absent =>
         dashboard_apply_preflight_refused(
           instance: instance,
           step: "provider-executable-placement",
-          detail: dashboard_instance_provider_executable_refusal_detail(
+          detail: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_refusal_detail(
             instance: instance,
           ),
         )
-      Present { value: codex_program } =>
+      std.optional.Present { value: codex_program } =>
         DashboardApplyPreflightBootstrapPending {
           instance_id: instance.instance_id,
           source_revision: source_revision,
-          state_root: dashboard_instance_provider_state_root(instance: instance),
-          remediation: dashboard_provider_device_login_command(
+          state_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance),
+          remediation: gunbc.roadmap.dashboard_provider_readiness.dashboard_provider_device_login_command(
             instance: instance,
             codex_program: codex_program,
           ),
@@ -2422,14 +2435,14 @@ fn dashboard_apply_preflight_after_reconcile(
 
 fn dashboard_apply_preflight_json_value(
   result: DashboardApplyPreflightResult,
-) -> JsonValue {
+) -> extdeps.languages.json.emit.JsonValue {
   match result {
     DashboardApplyPreflightReady { instance_id, source_revision } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "dashboard-instance-preflight/v1")),
-        json_kv(key: "instance_id", value: json_string(s: instance_id as String)),
-        json_kv(key: "status", value: json_string(s: "ready")),
-        json_kv(key: "source_revision", value: json_string(s: source_revision)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "dashboard-instance-preflight/v1")),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "ready")),
+        extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: source_revision)),
       ])
     DashboardApplyPreflightBootstrapPending {
       instance_id,
@@ -2437,62 +2450,62 @@ fn dashboard_apply_preflight_json_value(
       state_root,
       remediation,
     } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "dashboard-instance-preflight/v1")),
-        json_kv(key: "instance_id", value: json_string(s: instance_id as String)),
-        json_kv(key: "status", value: json_string(s: "bootstrap-pending")),
-        json_kv(key: "source_revision", value: json_string(s: source_revision)),
-        json_kv(key: "state_root", value: json_string(s: state_root as String)),
-        json_kv(key: "remediation", value: json_string(s: remediation)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "dashboard-instance-preflight/v1")),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "bootstrap-pending")),
+        extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: source_revision)),
+        extdeps.languages.json.emit.json_kv(key: "state_root", value: extdeps.languages.json.emit.json_string(s: state_root as String)),
+        extdeps.languages.json.emit.json_kv(key: "remediation", value: extdeps.languages.json.emit.json_string(s: remediation)),
       ])
     DashboardApplyPreflightRefused { instance_id, step, detail } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "dashboard-instance-preflight/v1")),
-        json_kv(key: "instance_id", value: json_string(s: instance_id as String)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "step", value: json_string(s: step as String)),
-        json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "dashboard-instance-preflight/v1")),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: step as String)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
   }
 }
 
 type DashboardInstanceApplyResult
   = DashboardApplyConverged {
-      instance_id: NonEmptyStr,
-      receipts: List<DashboardProvisionStepReceipt>,
-      observed: DashboardInstanceObserved,
+      instance_id: std.types.NonEmptyStr,
+      receipts: std.types.List<DashboardProvisionStepReceipt>,
+      observed: gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved,
     }
   | DashboardApplyRefused {
-      instance_id: NonEmptyStr,
-      step: NonEmptyStr,
+      instance_id: std.types.NonEmptyStr,
+      step: std.types.NonEmptyStr,
       detail: String,
-      receipts: List<DashboardProvisionStepReceipt>,
+      receipts: std.types.List<DashboardProvisionStepReceipt>,
     }
 
 fn dashboard_apply_result_json_value(
   result: DashboardInstanceApplyResult,
-) -> JsonValue {
+) -> extdeps.languages.json.emit.JsonValue {
   match result {
     DashboardApplyConverged { instance_id, receipts, observed } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "dashboard-instance-apply/v1")),
-        json_kv(key: "instance_id", value: json_string(s: instance_id as String)),
-        json_kv(key: "status", value: json_string(s: "converged")),
-        json_kv(key: "health_current", value: json_bool(b: observed.health_current)),
-        json_kv(key: "production_untouched", value: json_bool(b: observed.production_untouched)),
-        json_kv(key: "source_revision_current", value: json_bool(b: observed.source_revision_current)),
-        json_kv(key: "source_revision_detail", value: json_string(s: observed.source_revision_detail)),
-        json_kv(key: "steps", value: json_array(elements: receipts |> map(r =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "dashboard-instance-apply/v1")),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "converged")),
+        extdeps.languages.json.emit.json_kv(key: "health_current", value: extdeps.languages.json.emit.json_bool(b: observed.health_current)),
+        extdeps.languages.json.emit.json_kv(key: "production_untouched", value: extdeps.languages.json.emit.json_bool(b: observed.production_untouched)),
+        extdeps.languages.json.emit.json_kv(key: "source_revision_current", value: extdeps.languages.json.emit.json_bool(b: observed.source_revision_current)),
+        extdeps.languages.json.emit.json_kv(key: "source_revision_detail", value: extdeps.languages.json.emit.json_string(s: observed.source_revision_detail)),
+        extdeps.languages.json.emit.json_kv(key: "steps", value: extdeps.languages.json.emit.json_array(elements: receipts |> map(r =>
           dashboard_step_receipt_json_value(receipt: r)))),
       ])
     DashboardApplyRefused { instance_id, step, detail, receipts } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "dashboard-instance-apply/v1")),
-        json_kv(key: "instance_id", value: json_string(s: instance_id as String)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "step", value: json_string(s: step as String)),
-        json_kv(key: "detail", value: json_string(s: detail)),
-        json_kv(key: "steps", value: json_array(elements: receipts |> map(r =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "dashboard-instance-apply/v1")),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id as String)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: step as String)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
+        extdeps.languages.json.emit.json_kv(key: "steps", value: extdeps.languages.json.emit.json_array(elements: receipts |> map(r =>
           dashboard_step_receipt_json_value(receipt: r)))),
       ])
   }
@@ -2500,35 +2513,35 @@ fn dashboard_apply_result_json_value(
 
 fn dashboard_step_receipt_json_value(
   receipt: DashboardProvisionStepReceipt,
-) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "kind", value: json_string(s: receipt.kind as String)),
-    json_kv(key: "target", value: json_string(s: receipt.target)),
-    json_kv(key: "success", value: json_bool(b: receipt.success)),
-    json_kv(key: "detail", value: json_string(s: receipt.detail)),
+) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: receipt.kind as String)),
+    extdeps.languages.json.emit.json_kv(key: "target", value: extdeps.languages.json.emit.json_string(s: receipt.target)),
+    extdeps.languages.json.emit.json_kv(key: "success", value: extdeps.languages.json.emit.json_bool(b: receipt.success)),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: receipt.detail)),
   ])
 }
 
 fn dashboard_apply_refused(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   step: String,
   detail: String,
-  receipts: List<DashboardProvisionStepReceipt>,
+  receipts: std.types.List<DashboardProvisionStepReceipt>,
 ) -> DashboardInstanceApplyResult {
   DashboardApplyRefused {
     instance_id: instance.instance_id,
-    step: step as NonEmptyStr,
+    step: step as std.types.NonEmptyStr,
     detail: detail,
     receipts: receipts,
   }
 }
 
 fn dashboard_instance_apply_after_preflight(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   production: DashboardProductionPeer,
-  desired_source_revision: CommitSha,
+  desired_source_revision: std.types.CommitSha,
 ) -> DashboardInstanceApplyResult {
-  if !dashboard_instance_paths_are_owned(instance: instance)
+  if !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_paths_are_owned(instance: instance)
       || !dashboard_peer_isolation_ok(instance: instance, peer: production) {
     dashboard_apply_refused(
       instance: instance,
@@ -2554,22 +2567,22 @@ fn dashboard_instance_apply_after_preflight(
         production_untouched: true,
         desired_source_revision: desired_source_revision,
       )
-      match dashboard_instance_reconcile(instance: instance, observed: before) {
-        DashboardInstanceConverged =>
+      match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: instance, observed: before) {
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged =>
           DashboardApplyConverged {
             instance_id: instance.instance_id,
             receipts: [],
             observed: before,
           }
-        DashboardInstanceRefused { reason } =>
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
           dashboard_apply_refused(
             instance: instance,
             step: "initial-reconcile",
             detail: reason as String,
             receipts: [],
           )
-        DashboardInstanceApply { plan } => {
-          let temp = shell.Mktemp.Dir()
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan } => {
+          let temp = extdeps.shell.shell.Mktemp.Dir()
           if !temp.success {
             dashboard_apply_refused(
               instance: instance,
@@ -2578,15 +2591,15 @@ fn dashboard_instance_apply_after_preflight(
               receipts: [],
             )
           } else {
-            let temp_bundle = join([temp.path as String, "/source.bundle"], "") as FilePath
-            let temp_verify_repo = join([temp.path as String, "/verify.git"], "") as FilePath
+            let temp_bundle = join([temp.path as String, "/source.bundle"], "") as std.types.FilePath
+            let temp_verify_repo = join([temp.path as String, "/verify.git"], "") as std.types.FilePath
             let applied = dashboard_apply_directories_then_plan(
               instance: instance,
               plan: plan,
               temp_bundle: temp_bundle,
               temp_verify_repo: temp_verify_repo,
             )
-            let cleaned = shell.Remove.RecursiveForce(path: temp.path)
+            let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: temp.path)
             if !applied.running {
               dashboard_apply_refused(
                 instance: instance,
@@ -2612,21 +2625,21 @@ fn dashboard_instance_apply_after_preflight(
                 production_untouched: untouched,
                 desired_source_revision: desired_source_revision,
               )
-              match dashboard_instance_reconcile(instance: instance, observed: after) {
-                DashboardInstanceConverged =>
+              match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: instance, observed: after) {
+                gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged =>
                   DashboardApplyConverged {
                     instance_id: instance.instance_id,
                     receipts: applied.receipts,
                     observed: after,
                   }
-                DashboardInstanceRefused { reason } =>
+                gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
                   dashboard_apply_refused(
                     instance: instance,
                     step: "readback-reconcile",
                     detail: reason as String,
                     receipts: applied.receipts,
                   )
-                DashboardInstanceApply { plan: remaining } =>
+                gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan: remaining } =>
                   dashboard_apply_refused(
                     instance: instance,
                     step: "readback-incomplete",
@@ -2647,34 +2660,34 @@ fn dashboard_instance_apply_after_preflight(
   }
 }
 
-data dashboard_bootstrap_unused_temp_path: FilePath = "/nonexistent/gunbc-bootstrap-has-no-temp-dir" as FilePath
+data dashboard_bootstrap_unused_temp_path: std.types.FilePath = "/nonexistent/gunbc-bootstrap-has-no-temp-dir" as std.types.FilePath
 
 fn dashboard_bootstrap_only_ops(
-  instance: HostDashboardInstance,
-) -> List<DashboardInstanceProvisionOp> {
-  dashboard_instance_provision_plan(instance: instance)
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+) -> std.types.List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp> {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: instance)
     |> filter(op => match op {
-      DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path: _ } => true
-      DashboardHydrateControllerHistory { controller_repo: _, history_remote: _ } => false
-      DashboardPrepareGitBundle { controller_repo: _, anchor_ref: _ } => false
-      DashboardStageGitBundle { controller_repo: _, staged_bundle: _ } => false
-      DashboardEnsureOwnershipMarker { path: _, instance_id: _ } => false
-      DashboardEnsureLocalOrigin { bundle: _, origin: _, source_ref: _, publish_ref: _ } => false
-      DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref: _ } => false
-      DashboardResetConvergedSourceRepo { repo: _, anchor_ref: _ } => false
-      DashboardVerifyProviderRuntime { executable: _, state_root: _ } => false
-      DashboardVerifyProviderAuth { executable: _, state_root: _ } => false
-      DashboardEnsureGitSharedRepositoryPosture { repo: _ } => false
-      DashboardMigrateGitWorkerSubtree { repo: _ } => false
-      DashboardMoveAttemptStateEntries { row: _, fence: _ } => false
-      DashboardAssertLegacyWriterExcluded { fence: _ } => false
-      DashboardRetireLegacyWriters { fence: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path: _ } => true
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardHydrateControllerHistory { controller_repo: _, history_remote: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardPrepareGitBundle { controller_repo: _, anchor_ref: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardStageGitBundle { controller_repo: _, staged_bundle: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureOwnershipMarker { path: _, instance_id: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureLocalOrigin { bundle: _, origin: _, source_ref: _, publish_ref: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo: _, anchor_ref: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardVerifyProviderRuntime { executable: _, state_root: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardVerifyProviderAuth { executable: _, state_root: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree { repo: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardMoveAttemptStateEntries { row: _, fence: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardAssertLegacyWriterExcluded { fence: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardRetireLegacyWriters { fence: _ } => false
     })
 }
 
 fn dashboard_apply_bootstrap_then_escalate(
-  instance: HostDashboardInstance,
-  state_root: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  state_root: std.types.FilePath,
   remediation: String,
 ) -> DashboardInstanceApplyResult {
   let applied = dashboard_apply_directories_then_plan(
@@ -2697,7 +2710,7 @@ fn dashboard_apply_bootstrap_then_escalate(
 }
 
 fn dashboard_instance_apply(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   production: DashboardProductionPeer,
 ) -> DashboardInstanceApplyResult {
   match dashboard_instance_apply_preflight(
@@ -2735,100 +2748,102 @@ fn dashboard_instance_apply(
 }
 
 fn dashboard_instance_ensure_dispatch_roots(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> DashboardApplyFold {
   dashboard_apply_owned_directories(instance: instance)
 }
 
 fn dashboard_instance_ensure_roots_fold_for_id(instance_id: String) -> DashboardApplyFold? {
-  match dashboard_instance_for_id(instance_id: instance_id) {
-    DashboardInstanceForId { instance } =>
-      Present { value: dashboard_instance_ensure_dispatch_roots(instance: instance) }
-    DashboardInstanceIdUnknown { instance_id: _ } => none
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: instance_id) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } =>
+      std.optional.Present { value: dashboard_instance_ensure_dispatch_roots(instance: instance) }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => none
   }
 }
 
-fn dashboard_instance_ensure_roots_cli(instance_id: String) -> ProcessExit {
+fn dashboard_instance_ensure_roots_cli(instance_id: String) -> std.process.ProcessExit {
   match dashboard_instance_ensure_roots_fold_for_id(instance_id: instance_id) {
-    Present { value: fold } =>
+    std.optional.Present { value: fold } =>
       if fold.running {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        ExitFailure {
+        std.process.ExitFailure {
           code: 1,
           reason: join([
             "ensure-roots refused at step ", fold.refused_step, ": ", fold.refused_detail,
           ], ""),
         }
       }
-    Absent =>
-      exit_failure(reason: join([
+    std.optional.Absent =>
+      std.process.exit_failure(reason: join([
         "ensure-roots refused: no declared dashboard instance ", instance_id,
       ], ""))
   }
 }
 
-fn macbook_local_ensure_roots_cli() -> ProcessExit {
+fn macbook_local_ensure_roots_cli() -> std.process.ProcessExit {
   dashboard_instance_ensure_roots_cli(
-    instance_id: macbook_local_dashboard_instance().instance_id as String,
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance().instance_id as String,
   )
 }
 
-fn srv2_deploy_ensure_roots_cli() -> ProcessExit {
+fn srv2_deploy_ensure_roots_cli() -> std.process.ProcessExit {
   dashboard_instance_ensure_roots_cli(
-    instance_id: srv2_deploy_dashboard_instance().instance_id as String,
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance().instance_id as String,
   )
 }
 
-fn dashboard_instance_preflight_wet(instance: HostDashboardInstance, production: DashboardProductionPeer) -> ProcessExit {
+fn dashboard_instance_preflight_wet(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, production: DashboardProductionPeer) -> std.process.ProcessExit {
   let result = dashboard_instance_apply_preflight(instance: instance, production: production)
   match result {
     DashboardApplyPreflightReady {
       instance_id: _,
       source_revision: _,
-    } => ExitSuccess
+    } => std.process.ExitSuccess
     DashboardApplyPreflightBootstrapPending {
       instance_id: _,
       source_revision: _,
       state_root: _,
       remediation: _,
     } =>
-      exit_failure(reason: serialize_json(v: dashboard_apply_preflight_json_value(
+      std.process.exit_failure(reason: extdeps.languages.json.emit.serialize_json(v: dashboard_apply_preflight_json_value(
         result: result,
       )))
     DashboardApplyPreflightRefused { instance_id: _, step: _, detail: _ } =>
-      exit_failure(reason: serialize_json(v: dashboard_apply_preflight_json_value(
+      std.process.exit_failure(reason: extdeps.languages.json.emit.serialize_json(v: dashboard_apply_preflight_json_value(
         result: result,
       )))
   }
 }
 
-fn dashboard_instance_apply_wet(instance: HostDashboardInstance, production: DashboardProductionPeer) -> ProcessExit {
+fn dashboard_instance_apply_wet(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, production: DashboardProductionPeer) -> std.process.ProcessExit {
   let result = dashboard_instance_apply(instance: instance, production: production)
   match result {
-    DashboardApplyConverged { instance_id: _, receipts: _, observed: _ } => ExitSuccess
+    DashboardApplyConverged { instance_id: _, receipts: _, observed: _ } => std.process.ExitSuccess
     DashboardApplyRefused { instance_id: _, step: _, detail: _, receipts: _ } =>
-      exit_failure(reason: serialize_json(v: dashboard_apply_result_json_value(result: result)))
+      std.process.exit_failure(reason: extdeps.languages.json.emit.serialize_json(v: dashboard_apply_result_json_value(result: result)))
   }
 }
 
-fn srv1_lab_dashboard_preflight_wet() -> ProcessExit {
+fn srv1_lab_dashboard_preflight_wet() -> std.process.ProcessExit {
   dashboard_instance_preflight_wet(
-    instance: srv1_lab_dashboard_instance(),
-    production: ProductionPeer { instance: srv1_live_dashboard_instance() },
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    production: ProductionPeer { instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance() },
   )
 }
 
-fn srv2_lab_dashboard_preflight_wet() -> ProcessExit {
+fn srv2_lab_dashboard_preflight_wet() -> std.process.ProcessExit {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
   dashboard_instance_preflight_wet(
-    instance: srv2_lab_dashboard_instance(),
-    production: NoProductionPeer { host: "srv2" as NonEmptyStr },
+    instance: instance,
+    production: NoProductionPeer { host: instance.host_identity },
   )
 }
 
-fn srv2_lab_dashboard_apply_wet() -> ProcessExit {
+fn srv2_lab_dashboard_apply_wet() -> std.process.ProcessExit {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
   dashboard_instance_apply_wet(
-    instance: srv2_lab_dashboard_instance(),
-    production: NoProductionPeer { host: "srv2" as NonEmptyStr },
+    instance: instance,
+    production: NoProductionPeer { host: instance.host_identity },
   )
 }

@@ -1,148 +1,96 @@
 module gunbc.roadmap.roadmap_spawner
 
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, Pointer, RoadmapNodeId,
-  Acceptance, PrsMerged, ManualAcceptance,
-  WorkItemDispatch, NotDispatchable, Dispatchable,
-  node_sizing_derivation,
-  SectionElement, Prose, Group, SectionGroup,
-  RoadmapParent, TopLevel, UnderParent, roadmap_primary_parent, roadmap_parent_ids,
-  section_group, roadmap_nodes_by_id, roadmap_nodes_with_id, roadmap_parent_index, roadmap_parent_ids_in,
-  roadmap_node_ids_contain,
-}
-import std.types { Map, Set }
-import std.algebra { empty_map, map_insert, map_lookup }
-import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_walk_in }
-import gunbc.roadmap.roadmap_sizing {
-  NodeSizingDerivation, SizingDerived, SizingNotDerivable,
-  intricacy_label, volume_label,
-}
-import gunbc.roadmap.roadmap_status { RoadmapItem, DerivableLine, AuthoredLine, PlainLine, node_title }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_authority {
-  roadmap_authority, authored_merged_prs,
- 
-  RoadmapAuthorityProjection,
-  RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-  declared_roadmap_nodes,
-  closing_contract_task_pairs_projection,
-  ClosingContractTaskPair,
-  ClosingContractTaskPairsProjection,
-  ClosingContractTaskPairsProjected,
-  ClosingContractTaskPairsProjectionRefused,
-  roadmap_node,
-  ticket,
-  dispatchable,
-  carrier,
-  fields,
-  roadmap_node_id_set,
-}
-import extdeps.languages.json.emit {
-  JsonValue, JsonKeyValue,
-  serialize_json,
-  quote_json_string,
-  json_null,
-  json_string,
-  json_int,
-  json_bool,
-  json_array,
-  json_object,
-  json_kv,
-  json_str_list,
-}
-import gunbc.roadmap.roadmap_readiness { node_readiness, readiness_with_acceptance_standing }
 
-fn element_nodes(e: SectionElement) -> List<RoadmapNode> {
+fn element_nodes(e: gunbc.roadmap.roadmap_model.SectionElement) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   match e {
-    Prose { prose: _ } => []
-    Group { group } => group.nodes
+    gunbc.roadmap.roadmap_model.Prose { prose: _ } => []
+    gunbc.roadmap.roadmap_model.Group { group } => group.nodes
   }
 }
 
-fn element_edges(e: SectionElement) -> List<RoadmapEdge> {
+fn element_edges(e: gunbc.roadmap.roadmap_model.SectionElement) -> List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
   match e {
-    Prose { prose: _ } => []
-    Group { group } => group.edges
+    gunbc.roadmap.roadmap_model.Prose { prose: _ } => []
+    gunbc.roadmap.roadmap_model.Group { group } => group.edges
   }
 }
 
-fn section_nodes(s: RoadmapSection) -> List<RoadmapNode> {
+fn section_nodes(s: gunbc.roadmap.roadmap_document.RoadmapSection) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   fold(s.elements, init: [], f: (acc, e) => concat(acc, element_nodes(e: e)))
 }
 
-fn section_edges(s: RoadmapSection) -> List<RoadmapEdge> {
+fn section_edges(s: gunbc.roadmap.roadmap_document.RoadmapSection) -> List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
   fold(s.elements, init: [], f: (acc, e) => concat(acc, element_edges(e: e)))
 }
 
-fn doc_all_nodes(doc: RoadmapDocument) -> List<RoadmapNode> {
+fn doc_all_nodes(doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   let lane_nodes = fold(doc.lead_lanes, init: [], f: (acc, s) => concat(acc, section_nodes(s: s)))
   fold(doc.sections, init: lane_nodes, f: (acc, s) => concat(acc, section_nodes(s: s)))
 }
 
-fn doc_all_edges(doc: RoadmapDocument) -> List<RoadmapEdge> {
+fn doc_all_edges(doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
   let lane_edges = fold(doc.lead_lanes, init: [], f: (acc, s) => concat(acc, section_edges(s: s)))
   fold(doc.sections, init: lane_edges, f: (acc, s) => concat(acc, section_edges(s: s)))
 }
 
-fn roadmap_rendered_ghost_count_over(pairs: List<ClosingContractTaskPair>, doc: RoadmapDocument) -> Int {
-  let sanctioned = roadmap_nodes_by_id(nodes: concat(declared_roadmap_nodes(), pairs |> map(p => p.task)))
+fn roadmap_rendered_ghost_count_over(pairs: List<gunbc.roadmap.roadmap_authority.ClosingContractTaskPair>, doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
+  let sanctioned = gunbc.roadmap.roadmap_model.roadmap_nodes_by_id(nodes: concat(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), pairs |> map(p => p.task)))
   doc_all_nodes(doc: doc)
-    |> filter(n => !any(roadmap_nodes_with_id(index: sanctioned, id: n.node), s => s == n))
+    |> filter(n => !any(gunbc.roadmap.roadmap_model.roadmap_nodes_with_id(index: sanctioned, id: n.node), s => s == n))
     |> count
 }
 
-fn roadmap_rendered_ghost_count_with(pairs: ClosingContractTaskPairsProjection, doc: RoadmapDocument) -> Int {
+fn roadmap_rendered_ghost_count_with(pairs: gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjection, doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
   match pairs {
-    ClosingContractTaskPairsProjectionRefused { detail: _ } =>
+    gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjectionRefused { detail: _ } =>
       count(doc_all_nodes(doc: doc))
-    ClosingContractTaskPairsProjected { pairs: ps } =>
+    gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjected { pairs: ps } =>
       roadmap_rendered_ghost_count_over(pairs: ps, doc: doc)
   }
 }
 
-fn roadmap_rendered_ghost_count(doc: RoadmapDocument) -> Int {
-  roadmap_rendered_ghost_count_with(pairs: closing_contract_task_pairs_projection(), doc: doc)
+fn roadmap_rendered_ghost_count(doc: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
+  roadmap_rendered_ghost_count_with(pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(), doc: doc)
 }
 
-fn ghost_probe_document_over(base: RoadmapDocument, ghost: RoadmapNode) -> RoadmapDocument {
-  RoadmapDocument {
+fn ghost_probe_document_over(base: gunbc.roadmap.roadmap_document.RoadmapDocument, ghost: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  gunbc.roadmap.roadmap_document.RoadmapDocument {
     preamble: base.preamble,
     lead_lanes: base.lead_lanes,
-    sections: concat(base.sections, [RoadmapSection {
+    sections: concat(base.sections, [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "SYNTHETIC ghost section (test probe only)",
-      elements: [section_group(label: "", nodes: [ghost], edges: [])],
+      elements: [gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [ghost], edges: [])],
     }]),
   }
 }
 
-fn ghost_probe_document(ghost: RoadmapNode) -> RoadmapDocument {
-  ghost_probe_document_over(base: roadmap_authority(), ghost: ghost)
+fn ghost_probe_document(ghost: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  ghost_probe_document_over(base: gunbc.roadmap.roadmap_authority.roadmap_authority(), ghost: ghost)
 }
 
-fn roadmap_ghost_probe_node() -> RoadmapNode {
-  roadmap_node(
+fn roadmap_ghost_probe_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(
     identity: "rn_GHOSTPROBEAAAAAAAAAAAAAAAA", id: "synthetic-ghost-probe",
     owner: "compiler-guarantee",
-    carriers: carrier(path: "docs/plans/compiler-guarantee-recovery-gap-analysis.md"),
-    line: ticket(t: fields(headline: "SYNTHETIC: a rendered node that no declared authority carries")),
-    dispatch: dispatchable(),
+    carriers: gunbc.roadmap.roadmap_authority.carrier(path: "docs/plans/compiler-guarantee-recovery-gap-analysis.md"),
+    line: gunbc.roadmap.roadmap_authority.ticket(t: gunbc.roadmap.roadmap_authority.fields(headline: "SYNTHETIC: a rendered node that no declared authority carries")),
+    dispatch: gunbc.roadmap.roadmap_authority.dispatchable(),
   )
 }
 
-fn roadmap_ghost_node_red_probe_count_with(pairs: ClosingContractTaskPairsProjection, base: RoadmapDocument) -> Int {
+fn roadmap_ghost_node_red_probe_count_with(pairs: gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjection, base: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
   roadmap_rendered_ghost_count_with(pairs: pairs, doc: ghost_probe_document_over(base: base, ghost: roadmap_ghost_probe_node()))
 }
 
 fn roadmap_ghost_node_red_probe_count() -> Int {
   roadmap_ghost_node_red_probe_count_with(
-    pairs: closing_contract_task_pairs_projection(), base: roadmap_authority())
+    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(), base: gunbc.roadmap.roadmap_authority.roadmap_authority())
 }
 
-fn roadmap_altered_copy_probe_node() -> RoadmapNode? {
-  match declared_roadmap_nodes() |> first {
+fn roadmap_altered_copy_probe_node() -> gunbc.roadmap.roadmap_model.RoadmapNode? {
+  match gunbc.roadmap.roadmap_authority.declared_roadmap_nodes() |> first {
     Absent => Absent
-    Present { value: n } => Present { value: RoadmapNode {
+    Present { value: n } => Present { value: gunbc.roadmap.roadmap_model.RoadmapNode {
       identity: n.identity,
       node: n.node,
       line: n.line,
@@ -155,7 +103,7 @@ fn roadmap_altered_copy_probe_node() -> RoadmapNode? {
   }
 }
 
-fn roadmap_altered_copy_red_probe_count_with(pairs: ClosingContractTaskPairsProjection, base: RoadmapDocument) -> Int {
+fn roadmap_altered_copy_red_probe_count_with(pairs: gunbc.roadmap.roadmap_authority.ClosingContractTaskPairsProjection, base: gunbc.roadmap.roadmap_document.RoadmapDocument) -> Int {
   match roadmap_altered_copy_probe_node() {
     Absent => 0
     Present { value: ghost } => {
@@ -166,60 +114,60 @@ fn roadmap_altered_copy_red_probe_count_with(pairs: ClosingContractTaskPairsProj
 
 fn roadmap_altered_copy_red_probe_count() -> Int {
   roadmap_altered_copy_red_probe_count_with(
-    pairs: closing_contract_task_pairs_projection(), base: roadmap_authority())
+    pairs: gunbc.roadmap.roadmap_authority.closing_contract_task_pairs_projection(), base: gunbc.roadmap.roadmap_authority.roadmap_authority())
 }
 
 fn plan_edges(
-  edges: List<RoadmapEdge>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-) -> List<RoadmapEdge> {
-  edges |> filter(e => !roadmap_node_ids_contain(ids: accepted, node: e.parent)
-    && !roadmap_node_ids_contain(ids: withheld, node: e.parent))
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+) -> List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
+  edges |> filter(e => !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: accepted, node: e.parent)
+    && !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: withheld, node: e.parent))
 }
 
 fn node_dep_done(
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  id: RoadmapNodeId,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
 ) -> Bool {
-  count(roadmap_parent_ids(
+  count(gunbc.roadmap.roadmap_model.roadmap_parent_ids(
     edges: plan_edges(edges: edges, accepted: accepted, withheld: withheld),
     node: id,
   )) == 0
 }
 
-fn node_closes_dependency(retired: List<RoadmapNodeId>, n: RoadmapNode) -> Bool {
-  roadmap_node_ids_contain(ids: retired, node: n.node)
+fn node_closes_dependency(retired: List<gunbc.planning.piece.MintedIdentity>, n: gunbc.roadmap.roadmap_model.RoadmapNode) -> Bool {
+  gunbc.roadmap.roadmap_model.minted_identities_contain(identities: retired, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n))
 }
 
 fn node_is_spawnable(
-  n: RoadmapNode,
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
+  n: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> Bool {
-  !roadmap_node_ids_contain(ids: accepted, node: n.node)
-    && !roadmap_node_ids_contain(ids: withheld, node: n.node)
-    && !roadmap_node_ids_contain(ids: receipt_mismatched, node: n.node)
+  !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: accepted, node: n.node)
+    && !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: withheld, node: n.node)
+    && !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: receipt_mismatched, node: n.node)
     && match n.dispatch {
-      NotDispatchable => false
-      Dispatchable { repo: _, acceptance: _ } =>
+      gunbc.roadmap.roadmap_model.NotDispatchable => false
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: _, acceptance: _ } =>
         node_dep_done(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, id: n.node)
     }
 }
 
 fn next_spawnable(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
-) -> List<RoadmapNode> {
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
   nodes |> filter(n => node_is_spawnable(
@@ -227,40 +175,40 @@ fn next_spawnable(
   ))
 }
 
-fn node_is_dispatchable(n: RoadmapNode) -> Bool {
+fn node_is_dispatchable(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> Bool {
   match n.dispatch {
-    NotDispatchable => false
-    Dispatchable { repo: _, acceptance: _ } => true
+    gunbc.roadmap.roadmap_model.NotDispatchable => false
+    gunbc.roadmap.roadmap_model.Dispatchable { repo: _, acceptance: _ } => true
   }
 }
 
 fn node_is_upcoming(
-  n: RoadmapNode,
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
+  n: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> Bool {
-  !roadmap_node_ids_contain(ids: accepted, node: n.node)
-    && !roadmap_node_ids_contain(ids: withheld, node: n.node)
+  !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: accepted, node: n.node)
+    && !gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: withheld, node: n.node)
     && match n.dispatch {
-      NotDispatchable => false
-      Dispatchable { repo: _, acceptance: _ } =>
+      gunbc.roadmap.roadmap_model.NotDispatchable => false
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: _, acceptance: _ } =>
         !node_dep_done(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, id: n.node)
     }
 }
 
 type SpawnFrontier {
-  ready: List<RoadmapNode>
-  upcoming: List<RoadmapNode>
+  ready: List<gunbc.roadmap.roadmap_model.RoadmapNode>
+  upcoming: List<gunbc.roadmap.roadmap_model.RoadmapNode>
 }
 
 fn spawn_frontier(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> SpawnFrontier {
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
@@ -273,89 +221,89 @@ fn spawn_frontier(
 }
 
 fn json_str(s: String) -> String {
-  quote_json_string(s: s)
+  extdeps.languages.json.emit.quote_json_string(s: s)
 }
 
-fn acceptance_json_value(a: Acceptance, line: RoadmapItem) -> JsonValue {
+fn acceptance_json_value(a: gunbc.roadmap.roadmap_model.Acceptance, line: gunbc.roadmap.roadmap_status.RoadmapItem) -> extdeps.languages.json.emit.JsonValue {
   match a {
-    PrsMerged => match line {
-      DerivableLine { prs, title: _, description: _ } =>
-        json_object(members: [
-          json_kv(key: "kind", value: json_string(s: "prs_merged")),
-          json_kv(key: "prs", value: json_array(elements: prs |> map(n => json_int(n: n)))),
+    gunbc.roadmap.roadmap_model.PrsMerged => match line {
+      gunbc.roadmap.roadmap_status.DerivableLine { prs, title: _, description: _ } =>
+        extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "prs_merged")),
+          extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: prs |> map(n => extdeps.languages.json.emit.json_int(n: n)))),
         ])
-      AuthoredLine { content: _ } =>
-        json_object(members: [
-          json_kv(key: "kind", value: json_string(s: "prs_merged_model_error")),
-          json_kv(key: "prs", value: json_array(elements: [])),
+      gunbc.roadmap.roadmap_status.AuthoredLine { content: _ } =>
+        extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "prs_merged_model_error")),
+          extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: [])),
         ])
-      PlainLine { content: _ } =>
-        json_object(members: [
-          json_kv(key: "kind", value: json_string(s: "prs_merged_model_error")),
-          json_kv(key: "prs", value: json_array(elements: [])),
+      gunbc.roadmap.roadmap_status.PlainLine { content: _ } =>
+        extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "prs_merged_model_error")),
+          extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: [])),
         ])
       TicketLine { ticket: _ } =>
-        json_object(members: [
-          json_kv(key: "kind", value: json_string(s: "prs_merged_model_error")),
-          json_kv(key: "prs", value: json_array(elements: [])),
+        extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "prs_merged_model_error")),
+          extdeps.languages.json.emit.json_kv(key: "prs", value: extdeps.languages.json.emit.json_array(elements: [])),
         ])
     }
-    ManualAcceptance =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "manual")),
+    gunbc.roadmap.roadmap_model.ManualAcceptance =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "manual")),
       ])
   }
 }
 
-fn node_plan_doc_json(carriers: List<Pointer>) -> JsonValue {
+fn node_plan_doc_json(carriers: List<gunbc.roadmap.roadmap_model.Pointer>) -> extdeps.languages.json.emit.JsonValue {
   match (carriers |> filter(p => p.label == "plan")).first() {
-    Present { value: p } => json_string(s: p.path)
-    Absent => json_null()
+    Present { value: p } => extdeps.languages.json.emit.json_string(s: p.path)
+    Absent => extdeps.languages.json.emit.json_null()
   }
 }
 
-fn sizing_json_members(derivation: NodeSizingDerivation) -> List<JsonKeyValue> {
+fn sizing_json_members(derivation: gunbc.roadmap.roadmap_sizing.NodeSizingDerivation) -> List<extdeps.languages.json.emit.JsonKeyValue> {
   match derivation {
-    SizingDerived { subject: _, sizing } => [
-      json_kv(key: "intricacy", value: json_string(s: intricacy_label(i: sizing.intricacy))),
-      json_kv(key: "volume", value: json_string(s: volume_label(v: sizing.volume))),
+    gunbc.roadmap.roadmap_sizing.SizingDerived { subject: _, sizing } => [
+      extdeps.languages.json.emit.json_kv(key: "intricacy", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_sizing.intricacy_label(i: sizing.intricacy))),
+      extdeps.languages.json.emit.json_kv(key: "volume", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_sizing.volume_label(v: sizing.volume))),
     ]
-    SizingNotDerivable { subject: _, detail: _ } => []
+    gunbc.roadmap.roadmap_sizing.SizingNotDerivable { subject: _, detail: _ } => []
   }
 }
 
-fn node_json_value(n: RoadmapNode, repo: String, acceptance: Acceptance, edges: List<RoadmapEdge>) -> JsonValue {
-  let parent_id_value = match roadmap_primary_parent(edges: edges, node: n.node) {
-    TopLevel => json_null()
-    UnderParent { parent: pid } => json_string(s: pid)
+fn node_json_value(n: gunbc.roadmap.roadmap_model.RoadmapNode, repo: String, acceptance: gunbc.roadmap.roadmap_model.Acceptance, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> extdeps.languages.json.emit.JsonValue {
+  let parent_id_value = match gunbc.roadmap.roadmap_model.roadmap_primary_parent(edges: edges, node: n.node) {
+    gunbc.roadmap.roadmap_model.TopLevel => extdeps.languages.json.emit.json_null()
+    gunbc.roadmap.roadmap_model.UnderParent { parent: pid } => extdeps.languages.json.emit.json_string(s: pid)
   }
-  let owner_value = if n.owner == "" { json_null() } else { json_string(s: n.owner) }
-  let title = node_title(item: n.line)
-  json_object(members: concat([
-    json_kv(key: "node_id", value: json_string(s: n.node)),
-    json_kv(key: "title", value: json_string(s: title)),
-    json_kv(key: "repo", value: json_string(s: repo)),
-  ], concat(sizing_json_members(derivation: node_sizing_derivation(rn: n)), [
-    json_kv(key: "parent_node_id", value: parent_id_value),
-    json_kv(key: "parent_node_ids", value: json_array(elements: roadmap_parent_ids(edges: edges, node: n.node) |> map(id => json_string(s: id)))),
-    json_kv(key: "owner", value: owner_value),
-    json_kv(key: "plan_doc", value: node_plan_doc_json(carriers: n.carriers)),
-    json_kv(key: "acceptance", value: acceptance_json_value(a: acceptance, line: n.line)),
+  let owner_value = if n.owner == "" { extdeps.languages.json.emit.json_null() } else { extdeps.languages.json.emit.json_string(s: n.owner) }
+  let title = gunbc.roadmap.roadmap_status.node_title(item: n.line)
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: n.node)),
+    extdeps.languages.json.emit.json_kv(key: "title", value: extdeps.languages.json.emit.json_string(s: title)),
+    extdeps.languages.json.emit.json_kv(key: "repo", value: extdeps.languages.json.emit.json_string(s: repo)),
+  ], concat(sizing_json_members(derivation: gunbc.roadmap.roadmap_model.node_sizing_derivation(rn: n)), [
+    extdeps.languages.json.emit.json_kv(key: "parent_node_id", value: parent_id_value),
+    extdeps.languages.json.emit.json_kv(key: "parent_node_ids", value: extdeps.languages.json.emit.json_array(elements: gunbc.roadmap.roadmap_model.roadmap_parent_ids(edges: edges, node: n.node) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
+    extdeps.languages.json.emit.json_kv(key: "owner", value: owner_value),
+    extdeps.languages.json.emit.json_kv(key: "plan_doc", value: node_plan_doc_json(carriers: n.carriers)),
+    extdeps.languages.json.emit.json_kv(key: "acceptance", value: acceptance_json_value(a: acceptance, line: n.line)),
   ])))
 }
 
-fn node_json(n: RoadmapNode, repo: String, acceptance: Acceptance, edges: List<RoadmapEdge>) -> String {
-  serialize_json(v: node_json_value(n: n, repo: repo, acceptance: acceptance, edges: edges))
+fn node_json(n: gunbc.roadmap.roadmap_model.RoadmapNode, repo: String, acceptance: gunbc.roadmap.roadmap_model.Acceptance, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: node_json_value(n: n, repo: repo, acceptance: acceptance, edges: edges))
 }
 
 fn node_unmet_parent_ids(
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
-  id: RoadmapNodeId,
-) -> List<RoadmapNodeId> {
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   node_unmet_parent_ids_in(
     graph: readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     id: id,
@@ -363,36 +311,36 @@ fn node_unmet_parent_ids(
 }
 
 type ReadinessGraph {
-  lineage: Map<String, RoadmapNode>
+  lineage: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>
   fuel: Int
-  parents: Map<String, List<RoadmapNodeId>>
-  receipt_mismatched: Set<RoadmapNodeId>
+  parents: std.types.Map<String, List<gunbc.roadmap.roadmap_model.RoadmapNodeId>>
+  receipt_mismatched: std.types.Set<gunbc.roadmap.roadmap_model.RoadmapNodeId>
 }
 
 fn readiness_graph(
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> ReadinessGraph {
   ReadinessGraph {
-    lineage: lineage_index(nodes: nodes),
+    lineage: gunbc.roadmap.roadmap_lineage.lineage_index(nodes: nodes),
     fuel: count(nodes) + 1,
-    parents: roadmap_parent_index(edges: plan_edges(edges: edges, accepted: accepted, withheld: withheld)),
-    receipt_mismatched: roadmap_node_id_set(ids: receipt_mismatched),
+    parents: gunbc.roadmap.roadmap_model.roadmap_parent_index(edges: plan_edges(edges: edges, accepted: accepted, withheld: withheld)),
+    receipt_mismatched: gunbc.roadmap.roadmap_authority.roadmap_node_id_set(ids: receipt_mismatched),
   }
 }
 
-fn node_unmet_parent_ids_in(graph: ReadinessGraph, id: RoadmapNodeId) -> List<RoadmapNodeId> {
-  roadmap_parent_ids_in(parents: graph.parents, node: id)
+fn node_unmet_parent_ids_in(graph: ReadinessGraph, id: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
+  gunbc.roadmap.roadmap_model.roadmap_parent_ids_in(parents: graph.parents, node: id)
 }
 
-fn node_readiness_in_graph(node: RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
-  readiness_with_acceptance_standing(
-    r: node_readiness(
+fn node_readiness_in_graph(node: gunbc.roadmap.roadmap_model.RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
+  gunbc.roadmap.roadmap_readiness.readiness_with_acceptance_standing(
+    r: gunbc.roadmap.roadmap_readiness.node_readiness(
       node: node,
-      lineage: lineage_walk_in(node_id: node.node as String, index: graph.lineage, fuel: graph.fuel),
+      lineage: gunbc.roadmap.roadmap_lineage.lineage_walk_in(node_id: node.node as String, index: graph.lineage, fuel: graph.fuel),
       unmet_parents: node_unmet_parent_ids_in(graph: graph, id: node.node) |> map(p => p as String),
       merged: merged,
     ),
@@ -402,21 +350,21 @@ fn node_readiness_in_graph(node: RoadmapNode, graph: ReadinessGraph, merged: Lis
 
 
 fn roadmap_spawn_request_json(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
   anchor_commit: String,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> String {
   let nodes = next_spawnable(doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
   let edges = plan_edges(edges: doc_all_edges(doc: doc), accepted: accepted, withheld: withheld)
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "roadmap-spawn-request/v2")),
-    json_kv(key: "anchor_commit", value: json_string(s: anchor_commit)),
-    json_kv(key: "ready", value: json_array(elements: nodes |> map(n => match n.dispatch {
-      NotDispatchable => json_object(members: [])
-      Dispatchable { repo, acceptance } =>
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-spawn-request/v2")),
+    extdeps.languages.json.emit.json_kv(key: "anchor_commit", value: extdeps.languages.json.emit.json_string(s: anchor_commit)),
+    extdeps.languages.json.emit.json_kv(key: "ready", value: extdeps.languages.json.emit.json_array(elements: nodes |> map(n => match n.dispatch {
+      gunbc.roadmap.roadmap_model.NotDispatchable => extdeps.languages.json.emit.json_object(members: [])
+      gunbc.roadmap.roadmap_model.Dispatchable { repo, acceptance } =>
         node_json_value(n: n, repo: repo, acceptance: acceptance, edges: edges)
     }))),
   ]))
@@ -424,79 +372,79 @@ fn roadmap_spawn_request_json(
 
 
 
-fn done_ids_json(frontier_done: List<RoadmapNode>) -> String {
-  json_str_list(items: frontier_done |> map(n => n.node))
+fn done_ids_json(frontier_done: List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> String {
+  extdeps.languages.json.emit.json_str_list(items: frontier_done |> map(n => n.node))
 }
 
 data dispatch_brief_template: String = "Node: <node_id>\nName: <name>\nProduces: <produces>\nNeeds: <needs>\nChecks: <checks>\nFiles likely touched: <paths>\nCommands to run: <commands>\nExpected artifact: <artifact>"
 
 fn roadmap_dispatch_json_value(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
-) -> JsonValue {
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+) -> extdeps.languages.json.emit.JsonValue {
   let nodes = doc_all_nodes(doc: doc)
   let edges = plan_edges(edges: doc_all_edges(doc: doc), accepted: accepted, withheld: withheld)
   let frontier = spawn_frontier(doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "roadmap-dispatch/v3")),
-    json_kv(key: "ready", value: json_array(elements: frontier.ready |> map(n => match n.dispatch {
-      NotDispatchable => json_object(members: [])
-      Dispatchable { repo, acceptance } =>
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-dispatch/v3")),
+    extdeps.languages.json.emit.json_kv(key: "ready", value: extdeps.languages.json.emit.json_array(elements: frontier.ready |> map(n => match n.dispatch {
+      gunbc.roadmap.roadmap_model.NotDispatchable => extdeps.languages.json.emit.json_object(members: [])
+      gunbc.roadmap.roadmap_model.Dispatchable { repo, acceptance } =>
         node_json_value(n: n, repo: repo, acceptance: acceptance, edges: edges)
     }))),
-    json_kv(key: "upcoming", value: json_array(elements: frontier.upcoming |> map(n =>
-      json_object(members: [
-        json_kv(key: "node_id", value: json_string(s: n.node)),
-        json_kv(key: "title", value: json_string(s: node_title(item: n.line))),
-        json_kv(key: "unmet_parents", value: json_array(elements: node_unmet_parent_ids(
+    extdeps.languages.json.emit.json_kv(key: "upcoming", value: extdeps.languages.json.emit.json_array(elements: frontier.upcoming |> map(n =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: n.node)),
+        extdeps.languages.json.emit.json_kv(key: "title", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_status.node_title(item: n.line))),
+        extdeps.languages.json.emit.json_kv(key: "unmet_parents", value: extdeps.languages.json.emit.json_array(elements: node_unmet_parent_ids(
           nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched, id: n.node,
-        ) |> map(id => json_string(s: id)))),
+        ) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
       ])
     ))),
-    json_kv(key: "acceptance_receipt_mismatched", value: json_array(elements: nodes
-      |> filter(n => roadmap_node_ids_contain(ids: receipt_mismatched, node: n.node))
-      |> map(n => json_object(members: [
-        json_kv(key: "node_id", value: json_string(s: n.node)),
-        json_kv(key: "title", value: json_string(s: node_title(item: n.line))),
-        json_kv(key: "detail", value: json_string(s: join(["live-receipt-does-not-match-declared-node:", n.node as String], ""))),
+    extdeps.languages.json.emit.json_kv(key: "acceptance_receipt_mismatched", value: extdeps.languages.json.emit.json_array(elements: nodes
+      |> filter(n => gunbc.roadmap.roadmap_model.roadmap_node_ids_contain(ids: receipt_mismatched, node: n.node))
+      |> map(n => extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: n.node)),
+        extdeps.languages.json.emit.json_kv(key: "title", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_status.node_title(item: n.line))),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: join(["live-receipt-does-not-match-declared-node:", n.node as String], ""))),
       ])))),
   ])
 }
 
 fn roadmap_dispatch_json(
-  doc: RoadmapDocument,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
   merged: List<Int>,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
+  accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> String {
-  serialize_json(v: roadmap_dispatch_json_value(
+  extdeps.languages.json.emit.serialize_json(v: roadmap_dispatch_json_value(
     doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
   ))
 }
 
-fn roadmap_dispatch_file_content_for_projection(proj: RoadmapAuthorityProjection) -> String {
+fn roadmap_dispatch_file_content_for_projection(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> String {
   match proj {
-    RoadmapAuthorityProjectionRefused { detail: detail } =>
-      serialize_json(v: json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-dispatch-file/v1")),
-        json_kv(key: "refused", value: json_bool(b: true)),
-        json_kv(key: "detail", value: json_string(s: detail)),
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail } =>
+      extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-dispatch-file/v1")),
+        extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_bool(b: true)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ]))
-    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
-      serialize_json(v: json_object(members: [
-        json_kv(key: "schema", value: json_string(s: "roadmap-dispatch-file/v1")),
-        json_kv(key: "brief_template", value: json_string(s: dispatch_brief_template)),
-        json_kv(key: "dispatch", value: roadmap_dispatch_json_value(
-          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
+      extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-dispatch-file/v1")),
+        extdeps.languages.json.emit.json_kv(key: "brief_template", value: extdeps.languages.json.emit.json_string(s: dispatch_brief_template)),
+        extdeps.languages.json.emit.json_kv(key: "dispatch", value: roadmap_dispatch_json_value(
+          doc: doc, merged: gunbc.roadmap.roadmap_authority.authored_merged_prs(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
         )),
       ]))
   }
 }
 
 fn roadmap_dispatch_file_content() -> String {
-  roadmap_dispatch_file_content_for_projection(proj: roadmap_plan_projection())
+  roadmap_dispatch_file_content_for_projection(proj: gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection())
 }

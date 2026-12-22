@@ -1,77 +1,67 @@
 module extdeps.systemd.systemctl
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import extdeps.transports.shell { ShellOutcome }
-import std.types { NonEmptyStr, List, Bool, Int, Unit, String }
-import std.algebra { trim }
-import std.optional { Absent, Present }
-import extdeps.systemd { SystemdUnitProperty, systemd_unit_property_wire, systemd_binary_path }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command, argv_words }
-import extdeps.sudo.elevation { sudo_program, sudo_non_interactive_flag }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemctl.html"
   }
 }
 
-data systemctl_authority: ExternalAuthority = extdeps_external_authority_anchor
+data systemctl_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data systemctl_binary_name: NonEmptyStr = "systemctl" as NonEmptyStr
+data systemctl_binary_name: std.types.NonEmptyStr = "systemctl" as std.types.NonEmptyStr
 
-fn systemctl_binary_path() -> NonEmptyStr {
-  systemd_binary_path(name: systemctl_binary_name)
+fn systemctl_binary_path() -> std.types.NonEmptyStr {
+  extdeps.systemd.systemd_binary_path(name: systemctl_binary_name)
 }
 
-fn systemctl_absolute_program() -> ProgramIdentity = uncataloged_program(invocation: systemctl_binary_path())
+fn systemctl_absolute_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: systemctl_binary_path())
 
-fn systemctl_path_resolved_program() -> ProgramIdentity = uncataloged_program(invocation: systemctl_binary_name)
+fn systemctl_path_resolved_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: systemctl_binary_name)
 
-data systemctl_reboot_verb: NonEmptyStr = "reboot" as NonEmptyStr
+data systemctl_reboot_verb: std.types.NonEmptyStr = "reboot" as std.types.NonEmptyStr
 
-fn systemctl_reboot_argv() -> List<String> {
+fn systemctl_reboot_argv() -> std.types.List<String> {
   [systemctl_binary_name as String, systemctl_reboot_verb as String]
 }
 
-fn systemctl_reboot_command() -> NonEmptyStr {
-  join([systemctl_binary_path() as String, " ", systemctl_reboot_verb as String], "") as NonEmptyStr
+fn systemctl_reboot_command() -> std.types.NonEmptyStr {
+  join([systemctl_binary_path() as String, " ", systemctl_reboot_verb as String], "") as std.types.NonEmptyStr
 }
 
-fn systemctl_version_command() -> ArgvCommand {
-  argv_command(program: systemctl_absolute_program(), arguments: ["--version"])
+fn systemctl_version_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: systemctl_absolute_program(), arguments: ["--version"])
 }
 
-fn systemctl_show_properties_command(unit: NonEmptyStr, properties: List<SystemdUnitProperty>) -> ArgvCommand {
-  argv_command(program: systemctl_absolute_program(), arguments: [
+fn systemctl_show_properties_command(unit: std.types.NonEmptyStr, properties: std.types.List<extdeps.systemd.SystemdUnitProperty>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: systemctl_absolute_program(), arguments: [
     "show",
-    concat("--property=", join(map(properties, p => systemd_unit_property_wire(property: p) as String), ",")),
+    concat("--property=", join(map(properties, p => extdeps.systemd.systemd_unit_property_wire(property: p) as String), ",")),
     unit as String,
   ])
 }
 
 fn systemctl_show_property_value(text: String, key: String) -> String? {
   match first(filter(split(s: text, delimiter: "\n"), l => starts_with(s: l, prefix: key + "="))) {
-    Present { value: l } => Present { value: substring(s: l, start: string_length(s: key) + 1, end: string_length(s: l)) }
-    Absent => none
+    std.optional.Present { value: l } => std.optional.Present { value: substring(s: l, start: string_length(s: key) + 1, end: string_length(s: l)) }
+    std.optional.Absent => none
   }
 }
 
-fn systemctl_show_environment_command() -> ArgvCommand {
-  argv_command(program: systemctl_absolute_program(), arguments: ["show-environment"])
+fn systemctl_show_environment_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: systemctl_absolute_program(), arguments: ["show-environment"])
 }
 
 data systemd_memory_peak_minimum_version: Int = 254
 
 fn systemd_major_version(version_line: String) -> Int? {
-  match split(trim(s: version_line), " ") {
+  match split(std.algebra.trim(s: version_line), " ") {
     Cons { head: _, tail: rest } =>
       match rest {
-        Cons { head: major, tail: _ } => parse_int(s: trim(s: major))
+        Cons { head: major, tail: _ } => parse_int(s: std.algebra.trim(s: major))
         Empty {} => none
       }
     Empty {} => none
@@ -85,94 +75,98 @@ type SystemdMemoryPeakSupport
 
 fn systemd_memory_peak_support(version_line: String) -> SystemdMemoryPeakSupport {
   match systemd_major_version(version_line: version_line) {
-    Present { value: v } =>
+    std.optional.Present { value: v } =>
       if v >= systemd_memory_peak_minimum_version {
         SystemdReportsMemoryPeak { version: v }
       } else {
         SystemdTooOldForMemoryPeak { version: v }
       }
-    Absent => SystemdVersionUnreadable
+    std.optional.Absent => SystemdVersionUnreadable
   }
 }
 
-fn systemctl_daemon_reload_argv() -> List<String> {
+fn systemctl_daemon_reload_argv() -> std.types.List<String> {
   ["systemctl", "daemon-reload"]
 }
 
-fn systemctl_reload_unit_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_reload_unit_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "reload", unit as String]
 }
 
-fn systemctl_reload_or_restart_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_reload_or_restart_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "reload-or-restart", unit as String]
 }
 
-fn systemctl_user_daemon_reload_argv(uid: Int) -> List<String> {
+fn systemctl_user_daemon_reload_argv(uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "daemon-reload"]
 }
 
-data systemctl_enable_verb: NonEmptyStr = "enable" as NonEmptyStr
+data systemctl_enable_verb: std.types.NonEmptyStr = "enable" as std.types.NonEmptyStr
 
-data systemctl_start_verb: NonEmptyStr = "start" as NonEmptyStr
-data systemctl_stop_verb: NonEmptyStr = "stop" as NonEmptyStr
+data systemctl_start_verb: std.types.NonEmptyStr = "start" as std.types.NonEmptyStr
+data systemctl_stop_verb: std.types.NonEmptyStr = "stop" as std.types.NonEmptyStr
 
-data systemctl_is_active_verb: NonEmptyStr = "is-active" as NonEmptyStr
+data systemctl_is_active_verb: std.types.NonEmptyStr = "is-active" as std.types.NonEmptyStr
 
-data systemctl_is_enabled_verb: NonEmptyStr = "is-enabled" as NonEmptyStr
+data systemctl_is_enabled_verb: std.types.NonEmptyStr = "is-enabled" as std.types.NonEmptyStr
 
-data systemctl_reload_verb: NonEmptyStr = "reload" as NonEmptyStr
+data systemctl_reload_verb: std.types.NonEmptyStr = "reload" as std.types.NonEmptyStr
 
-data systemctl_restart_verb: NonEmptyStr = "restart" as NonEmptyStr
+data systemctl_restart_verb: std.types.NonEmptyStr = "restart" as std.types.NonEmptyStr
 
-fn systemctl_enable_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_enable_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_enable_verb as String, unit as String]
 }
 
-fn systemctl_start_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_start_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_start_verb as String, unit as String]
 }
 
-fn systemctl_is_active_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_is_enabled_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["systemctl", systemctl_is_enabled_verb as String, unit as String]
+}
+
+fn systemctl_is_active_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_is_active_verb as String, unit as String]
 }
 
-fn systemctl_reset_failed_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_reset_failed_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "reset-failed", unit as String]
 }
 
-fn systemctl_restart_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_restart_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_restart_verb as String, unit as String]
 }
 
-fn systemctl_disable_now_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_disable_now_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "disable", "--now", unit as String]
 }
 
-fn systemctl_stop_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_stop_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "stop", unit as String]
 }
 
-data systemctl_mask_verb: NonEmptyStr = "mask" as NonEmptyStr
+data systemctl_mask_verb: std.types.NonEmptyStr = "mask" as std.types.NonEmptyStr
 
-data systemctl_unmask_verb: NonEmptyStr = "unmask" as NonEmptyStr
+data systemctl_unmask_verb: std.types.NonEmptyStr = "unmask" as std.types.NonEmptyStr
 
-data systemctl_now_flag: NonEmptyStr = "--now" as NonEmptyStr
+data systemctl_now_flag: std.types.NonEmptyStr = "--now" as std.types.NonEmptyStr
 
-fn systemctl_mask_now_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_mask_now_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_mask_verb as String, systemctl_now_flag as String, unit as String]
 }
 
-fn systemctl_mask_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_mask_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_mask_verb as String, unit as String]
 }
 
-fn systemctl_unmask_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_unmask_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", systemctl_unmask_verb as String, unit as String]
 }
 
-data systemctl_set_property_verb: NonEmptyStr = "set-property" as NonEmptyStr
+data systemctl_set_property_verb: std.types.NonEmptyStr = "set-property" as std.types.NonEmptyStr
 
-fn systemctl_set_property_argv(unit: NonEmptyStr, property: NonEmptyStr, value: NonEmptyStr) -> List<String> {
+fn systemctl_set_property_argv(unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr, value: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     "systemctl",
     systemctl_set_property_verb as String,
@@ -181,84 +175,94 @@ fn systemctl_set_property_argv(unit: NonEmptyStr, property: NonEmptyStr, value: 
   ]
 }
 
-fn systemctl_show_user_property_argv(unit: NonEmptyStr, property: SystemdUnitProperty) -> List<String> {
+fn systemctl_show_user_property_argv(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> std.types.List<String> {
   [
     "systemctl",
     "--user",
     "show",
     unit as String,
-    concat("--property=", systemd_unit_property_wire(property: property) as String),
+    concat("--property=", extdeps.systemd.systemd_unit_property_wire(property: property) as String),
     "--value",
   ]
 }
 
-fn systemctl_list_user_units_argv(patterns: List<String>) -> List<String> {
+fn systemctl_list_user_units_argv(patterns: std.types.List<String>) -> std.types.List<String> {
   concat(
     ["systemctl", "--user", "list-units", "--type=service", "--state=active", "--state=activating", "--plain", "--no-legend", "--no-pager"],
     patterns,
   )
 }
 
-fn systemctl_show_property_argv(unit: NonEmptyStr, property: SystemdUnitProperty) -> List<String> {
+fn systemctl_show_property_argv(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> std.types.List<String> {
   [
     "systemctl",
     "show",
     unit as String,
-    concat("--property=", systemd_unit_property_wire(property: property) as String),
+    concat("--property=", extdeps.systemd.systemd_unit_property_wire(property: property) as String),
     "--value",
   ]
 }
 
-fn systemctl_show_properties_argv(units: List<NonEmptyStr>, properties: List<SystemdUnitProperty>) -> List<String> {
-  argv_words(command: systemctl_show_units_properties_command(units: units, properties: properties))
+fn systemctl_show_properties_argv(units: std.types.List<std.types.NonEmptyStr>, properties: std.types.List<extdeps.systemd.SystemdUnitProperty>) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: systemctl_show_units_properties_command(units: units, properties: properties))
 }
 
-fn systemctl_show_units_properties_command(units: List<NonEmptyStr>, properties: List<SystemdUnitProperty>) -> ArgvCommand {
-  argv_command(
+fn systemctl_show_units_properties_command(units: std.types.List<std.types.NonEmptyStr>, properties: std.types.List<extdeps.systemd.SystemdUnitProperty>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: systemctl_path_resolved_program(),
     arguments: concat(
-      ["show", concat("--property=", join(map(properties, p => systemd_unit_property_wire(property: p) as String), ","))],
+      ["show", concat("--property=", join(map(properties, p => extdeps.systemd.systemd_unit_property_wire(property: p) as String), ","))],
       map(units, u => u as String),
     ),
   )
 }
 
-fn systemctl_list_all_service_units_command() -> ArgvCommand {
-  argv_command(
+fn systemctl_list_all_service_units_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: systemctl_path_resolved_program(),
     arguments: ["list-units", "--type=service", "--all", "--no-legend", "--plain"],
   )
 }
 
-fn systemctl_list_all_service_units_argv() -> List<String> {
-  argv_words(command: systemctl_list_all_service_units_command())
+fn systemctl_list_busy_service_units_command(patterns: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: systemctl_absolute_program(),
+    arguments: concat([
+      "list-units", "--type=service", "--state=active,activating,reloading,deactivating",
+      "--plain", "--no-legend", "--no-pager", "--full",
+    ], patterns),
+  )
 }
 
-fn systemctl_stop_user_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_list_all_service_units_argv() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: systemctl_list_all_service_units_command())
+}
+
+fn systemctl_stop_user_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["--user", "stop", unit as String]
 }
 
-fn systemctl_reset_failed_user_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_reset_failed_user_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["--user", "reset-failed", unit as String]
 }
 
-fn systemctl_list_all_user_service_units_argv() -> List<String> {
+fn systemctl_list_all_user_service_units_argv() -> std.types.List<String> {
   ["--user", "list-units", "--type=service", "--all", "--no-legend", "--plain"]
 }
 
-fn systemctl_user_is_enabled_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_user_is_enabled_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_is_enabled_verb as String, unit as String]
 }
 
-fn systemctl_user_enable_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_user_enable_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_enable_verb as String, unit as String]
 }
 
-fn systemctl_user_start_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_user_start_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_start_verb as String, unit as String]
 }
 
-fn systemctl_user_restart_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_user_restart_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_restart_verb as String, unit as String]
 }
 
@@ -266,55 +270,55 @@ fn systemctl_user_machine_connector(uid: Int) -> String {
   concat("--machine=", concat(to_string(uid), "@"))
 }
 
-fn systemd_user_manager_unit(uid: Int) -> NonEmptyStr {
-  join(["user@", to_string(uid), ".service"], "") as NonEmptyStr
+fn systemd_user_manager_unit(uid: Int) -> std.types.NonEmptyStr {
+  join(["user@", to_string(uid), ".service"], "") as std.types.NonEmptyStr
 }
 
-fn systemctl_user_daemon_reload_for_uid_argv(uid: Int) -> List<String> {
+fn systemctl_user_daemon_reload_for_uid_argv(uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "daemon-reload"]
 }
 
-fn systemctl_user_enable_for_uid_argv(unit: NonEmptyStr, uid: Int) -> List<String> {
+fn systemctl_user_enable_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), systemctl_enable_verb as String, unit as String]
 }
 
-fn systemctl_user_start_for_uid_argv(unit: NonEmptyStr, uid: Int) -> List<String> {
+fn systemctl_user_start_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), systemctl_start_verb as String, unit as String]
 }
 
-fn systemctl_user_restart_for_uid_argv(unit: NonEmptyStr, uid: Int) -> List<String> {
+fn systemctl_user_restart_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), systemctl_restart_verb as String, unit as String]
 }
 
-fn systemctl_user_status_for_uid_argv(unit: NonEmptyStr, uid: Int) -> List<String> {
+fn systemctl_user_status_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "status", "--no-pager", "--full", unit as String]
 }
 
-fn systemctl_user_show_properties_for_uid_argv(unit: NonEmptyStr, uid: Int, properties: List<SystemdUnitProperty>) -> List<String> {
-  ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "show", concat("--property=", join(map(properties, p => systemd_unit_property_wire(property: p) as String), ",")), unit as String]
+fn systemctl_user_show_properties_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int, properties: std.types.List<extdeps.systemd.SystemdUnitProperty>) -> std.types.List<String> {
+  ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "show", concat("--property=", join(map(properties, p => extdeps.systemd.systemd_unit_property_wire(property: p) as String), ",")), unit as String]
 }
 
-fn systemctl_user_is_active_for_uid_argv(unit: NonEmptyStr, uid: Int) -> List<String> {
+fn systemctl_user_is_active_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), systemctl_is_active_verb as String, unit as String]
 }
 
-fn systemctl_user_is_enabled_for_uid_argv(unit: NonEmptyStr, uid: Int) -> List<String> {
+fn systemctl_user_is_enabled_for_uid_argv(unit: std.types.NonEmptyStr, uid: Int) -> std.types.List<String> {
   ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), systemctl_is_enabled_verb as String, unit as String]
 }
 
-fn systemctl_user_stop_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_user_stop_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", "stop", unit as String]
 }
 
-fn systemctl_user_disable_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_user_disable_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "--user", "disable", unit as String]
 }
 
-fn systemctl_show_load_state_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_show_load_state_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "show", unit as String, "--property=LoadState", "--value"]
 }
 
-fn systemctl_status_argv(unit: NonEmptyStr) -> List<String> {
+fn systemctl_status_argv(unit: std.types.NonEmptyStr) -> std.types.List<String> {
   ["systemctl", "status", "--no-pager", "--full", unit as String]
 }
 
@@ -331,23 +335,23 @@ type UnitFileState
   | UnitBad
 
 fn parse_unit_file_state(raw: String) -> UnitFileState? {
-  if raw == "enabled" { Present { value: UnitEnabled } }
-  else { if raw == "enabled-runtime" { Present { value: UnitEnabledRuntime } }
-  else { if raw == "linked" { Present { value: UnitLinked } }
-  else { if raw == "masked" { Present { value: UnitMasked } }
-  else { if raw == "static" { Present { value: UnitStatic } }
-  else { if raw == "disabled" { Present { value: UnitDisabled } }
-  else { if raw == "indirect" { Present { value: UnitIndirect } }
-  else { if raw == "generated" { Present { value: UnitGenerated } }
-  else { if raw == "transient" { Present { value: UnitTransient } }
-  else { if raw == "bad" { Present { value: UnitBad } }
+  if raw == "enabled" { std.optional.Present { value: UnitEnabled } }
+  else { if raw == "enabled-runtime" { std.optional.Present { value: UnitEnabledRuntime } }
+  else { if raw == "linked" { std.optional.Present { value: UnitLinked } }
+  else { if raw == "masked" { std.optional.Present { value: UnitMasked } }
+  else { if raw == "static" { std.optional.Present { value: UnitStatic } }
+  else { if raw == "disabled" { std.optional.Present { value: UnitDisabled } }
+  else { if raw == "indirect" { std.optional.Present { value: UnitIndirect } }
+  else { if raw == "generated" { std.optional.Present { value: UnitGenerated } }
+  else { if raw == "transient" { std.optional.Present { value: UnitTransient } }
+  else { if raw == "bad" { std.optional.Present { value: UnitBad } }
   else { none } } } } } } } } } }
 }
 
 service systemd.Systemctl {
   operation Enable {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -362,7 +366,7 @@ service systemd.Systemctl {
 
   operation Restart {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -377,7 +381,7 @@ service systemd.Systemctl {
 
   operation DisableNow {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -392,7 +396,7 @@ service systemd.Systemctl {
 
   operation Start {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -407,7 +411,7 @@ service systemd.Systemctl {
 
   operation Stop {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -425,9 +429,9 @@ service systemd.Systemctl {
 
   operation StopUserUnit {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
@@ -443,9 +447,9 @@ service systemd.Systemctl {
 
   operation ResetFailedUserUnit {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
@@ -461,7 +465,7 @@ service systemd.Systemctl {
 
   operation ResetFailedUnit {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -478,7 +482,7 @@ service systemd.Systemctl {
 
   operation KillUnitTerm {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -495,7 +499,7 @@ service systemd.Systemctl {
 
   operation MaskNow {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -512,7 +516,7 @@ service systemd.Systemctl {
   }
 
   operation MaskRuntime {
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output { success: Bool from "exit_success", stdout: String from "stdout", stderr: String from "stderr" }
     transport shell { argv: ["systemctl", "mask", "--runtime", "{unit}"] }
     exit { 0 => Unit nonzero => String "runtime mask refused" }
@@ -528,7 +532,7 @@ service systemd.Systemctl {
 
   operation SetProperty {
     requires Network
-    input { unit: NonEmptyStr, property: NonEmptyStr, value: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr, value: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -559,7 +563,7 @@ service systemd.Systemctl {
 
   operation IsActive {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       state: String from "stdout"
       active: Bool from "exit_success"
@@ -578,7 +582,7 @@ service systemd.Systemctl {
 
   operation ShowProperty {
     requires Network
-    input { unit: NonEmptyStr, property: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -596,9 +600,9 @@ service systemd.Systemctl {
 
   operation ShowUserProperty {
     requires Network
-    input { unit: NonEmptyStr, property: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr }
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       value: String from "stdout"
       success: Bool from "exit_success"
     }
@@ -615,7 +619,7 @@ service systemd.Systemctl {
 
   operation ShowLoadState {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -634,7 +638,7 @@ service systemd.Systemctl {
   operation ListUnits {
     requires Network
     input {
-      pattern: NonEmptyStr,
+      pattern: std.types.NonEmptyStr,
       unit_type: String = "service",
       state: String = "active",
     }
@@ -669,7 +673,7 @@ service systemd.Systemctl {
   operation ListUnitsAllLoaded {
     requires Network
     input {
-      pattern: NonEmptyStr,
+      pattern: std.types.NonEmptyStr,
       unit_type: String = "service",
     }
     output {
@@ -702,7 +706,7 @@ service systemd.Systemctl {
 
   operation ListUnitsUserAllLoaded {
     input {
-      pattern: NonEmptyStr,
+      pattern: std.types.NonEmptyStr,
       unit_type: String = "service",
     }
     output {
@@ -736,7 +740,7 @@ service systemd.Systemctl {
 
   operation Status {
     requires Network
-    input { unit: NonEmptyStr }
+    input { unit: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       success: Bool from "exit_success"
@@ -760,37 +764,37 @@ service systemd.Systemctl {
   }
 }
 
-fn systemctl_user_manager_probe_command() -> ArgvCommand {
-  argv_command(program: systemctl_path_resolved_program(), arguments: ["--user", "show-environment"])
+fn systemctl_user_manager_probe_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: systemctl_path_resolved_program(), arguments: ["--user", "show-environment"])
 }
 
-fn systemctl_enable_now_command(units: List<String>) -> ArgvCommand {
-  argv_command(
-    program: sudo_program(),
+fn systemctl_enable_now_command(units: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.sudo.elevation.sudo_program(),
     arguments: append(
-      [sudo_non_interactive_flag as String, systemctl_path_resolved_program().invocation as String, "enable", "--now"],
+      [extdeps.sudo.elevation.sudo_non_interactive_flag as String, systemctl_path_resolved_program().invocation as String, "enable", "--now"],
       items: units,
     ),
   )
 }
 
-fn systemctl_daemon_reload_command() -> ArgvCommand {
-  argv_command(
-    program: sudo_program(),
+fn systemctl_daemon_reload_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.sudo.elevation.sudo_program(),
     arguments: [
-      sudo_non_interactive_flag as String,
+      extdeps.sudo.elevation.sudo_non_interactive_flag as String,
       systemctl_path_resolved_program().invocation as String,
       "daemon-reload",
     ],
   )
 }
 
-fn systemctl_start_command(unit: NonEmptyStr) -> ArgvCommand {
-  argv_command(
-    program: sudo_program(),
+fn systemctl_start_command(unit: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.sudo.elevation.sudo_program(),
     arguments: append(
       [
-        sudo_non_interactive_flag as String,
+        extdeps.sudo.elevation.sudo_non_interactive_flag as String,
         systemctl_path_resolved_program().invocation as String,
         systemctl_start_verb as String,
       ],
@@ -805,27 +809,27 @@ type SystemctlManagerEffect
   | ManagerNotReloaded
 
 type SystemctlStep {
-  argv: List<String>
+  argv: std.types.List<String>
   effect: SystemctlManagerEffect
 }
 
-fn systemctl_mask_step(unit: NonEmptyStr) -> SystemctlStep {
+fn systemctl_mask_step(unit: std.types.NonEmptyStr) -> SystemctlStep {
   SystemctlStep { argv: systemctl_mask_argv(unit: unit), effect: ManagerReloadedImplicitly }
 }
 
-fn systemctl_unmask_step(unit: NonEmptyStr) -> SystemctlStep {
+fn systemctl_unmask_step(unit: std.types.NonEmptyStr) -> SystemctlStep {
   SystemctlStep { argv: systemctl_unmask_argv(unit: unit), effect: ManagerReloadedImplicitly }
 }
 
-fn systemctl_enable_step(unit: NonEmptyStr) -> SystemctlStep {
+fn systemctl_enable_step(unit: std.types.NonEmptyStr) -> SystemctlStep {
   SystemctlStep { argv: systemctl_enable_argv(unit: unit), effect: ManagerReloadedImplicitly }
 }
 
-fn systemctl_start_step(unit: NonEmptyStr) -> SystemctlStep {
+fn systemctl_start_step(unit: std.types.NonEmptyStr) -> SystemctlStep {
   SystemctlStep { argv: systemctl_start_argv(unit: unit), effect: ManagerNotReloaded }
 }
 
-fn systemctl_stop_step(unit: NonEmptyStr) -> SystemctlStep {
+fn systemctl_stop_step(unit: std.types.NonEmptyStr) -> SystemctlStep {
   SystemctlStep { argv: systemctl_stop_argv(unit: unit), effect: ManagerNotReloaded }
 }
 

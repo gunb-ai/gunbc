@@ -1,129 +1,84 @@
 module gunbc.host.managed_host
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import product.host_identity { HostIdentity }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding, BmcAccessObserved, BmcAccessUnobserved }
-import gunbc.machine_intake.bmc_secure { BmcSecureRefused, BmcSecureStanding, BmcSecured }
-import gunbc.machine_intake.subject {
-  IntakeAttemptId,
-  MachineIntakeSubject,
-  SubjectCurrent,
-  SubjectStale,
-  compare_qualification_subject,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_registry }
-import gunbc.rung_drop { RungDrop, Standing, Retired }
-import gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash {
-  mtcollins1_bmc_secure_standing_predates_reflash,
-}
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_current_access_standing }
-import gunbc.machine_intake.mtcollins1_bmc_secure_observation {
-  mtcollins1_bmc_secure_standing, mtcollins1_intake_subject,
-}
-import gunbc.fleet.fleet_machine_unit_binding { machine_unit_standing }
-import gunbc.host.physical_machine_binding {
-  PhysicalMachineAdmitted, physical_machine_admission,
-}
-import gunbc.machine_intake.mtcollins1_managed_host_admission { mtcollins1_current_intake_subject }
-import gunbc.machine_intake.ampere_smpro_observation {
-  smpro_pass_subject, SmproSiteAdmitted,
-}
-import gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }
-import gunbc.host.smpro_platform_capability {
-  SmproPlatformStanding, SmproPlatformCarried, SmproPlatformNotCarried,
-  SmproPlatformUnestablished, smpro_platform_standing, smpro_platform_join_obligation,
-  SmproPlatformJoinObligation, SmproJoinOwesEndpoint, SmproJoinNoEndpointOwed, SmproJoinRefused,
-  SmproSubjectOutcome, SmproSubjectMinted, SmproSubjectNotCarried,
-  SmproPlatformSiteRefused,
-  SmproSubjectUnestablished, SmproSubjectSiteRefused, SmproSubjectEndpointMismatch,
-  SmproUnestablishedCause, AccessUnobserved, ControlRouteNotSecured, ControlEndpointMismatch,
-}
-import gunbc.host.bmc_control_binding {
-  BmcControlStanding, bmc_control_binding,
-  bmc_control_route_account, bmc_control_route_endpoint,
-}
 
 type ManagedHost sole_constructor {
-  host: HostIdentity
-  access: BmcAccessObservationStanding
-  secure: BmcSecureStanding
-  smpro: SmproPlatformStanding
+  host: product.host_identity.HostIdentity
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding
+  smpro: gunbc.host.smpro_platform_capability.SmproPlatformStanding
 }
 
 type ManagedHostAdmissionReceipt sole_constructor {
-  host: HostIdentity
-  access_host: NonEmptyStr
-  secure_attempt: IntakeAttemptId
+  host: product.host_identity.HostIdentity
+  access_host: std.types.NonEmptyStr
+  secure_attempt: gunbc.machine_intake.subject.IntakeAttemptId
 }
 
-fn managed_host_admission_receipt(host: HostIdentity, access_host: NonEmptyStr, secure_attempt: IntakeAttemptId) -> ManagedHostAdmissionReceipt
+fn managed_host_admission_receipt(host: product.host_identity.HostIdentity, access_host: std.types.NonEmptyStr, secure_attempt: gunbc.machine_intake.subject.IntakeAttemptId) -> ManagedHostAdmissionReceipt
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host", decl_name: "mtcollins1_managed_host_admission"),
-    decl_ref(module_path: "gunbc.host.managed_host", decl_name: "managed_host_admission"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_record_whose_subject_is_current_is_an_ordinary_member"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_superseded_subject_with_no_declared_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host", decl_name: "mtcollins1_managed_host_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host", decl_name: "managed_host_admission"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_record_whose_subject_is_current_is_an_ordinary_member"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_superseded_subject_with_no_declared_drop_is_absent"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_the_membership_carries_the_record_value_identity_and_ignores_prose"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_a_superseded_covering_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_a_retired_covering_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_an_admissibly_dissolved_covering_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_a_matching_drop_whose_population_does_not_name_the_host_still_admits_mtcollins1"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_missing_host_allocation_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_receipt_for_another_host_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_without_the_drop_mtcollins1_is_absent_and_reset_roster_empties"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_missing_host_allocation_is_absent"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_receipt_for_another_host_is_absent"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_without_the_drop_mtcollins1_is_absent_and_reset_roster_empties"),
   ]
 {
   ManagedHostAdmissionReceipt { host: host, access_host: access_host, secure_attempt: secure_attempt }
 }
 
 type ManagedHostAdmission sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   binding: gunbc.host.physical_machine_binding.PhysicalMachineBinding
-  access: BmcAccessObservationStanding
-  secure: BmcSecureStanding
-  smpro: SmproPlatformStanding
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding
+  smpro: gunbc.host.smpro_platform_capability.SmproPlatformStanding
   receipt: ManagedHostAdmissionReceipt
-  current_subject: MachineIntakeSubject?
-  covering_drop: RungDrop?
+  current_subject: gunbc.machine_intake.subject.MachineIntakeSubject?
+  covering_drop: gunbc.rung_drop.RungDrop?
 }
 
 fn managed_host_admission(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   binding: gunbc.host.physical_machine_binding.PhysicalMachineBinding,
-  access: BmcAccessObservationStanding,
-  secure: BmcSecureStanding,
-  smpro: SmproPlatformStanding,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  smpro: gunbc.host.smpro_platform_capability.SmproPlatformStanding,
   receipt: ManagedHostAdmissionReceipt,
-  current_subject: MachineIntakeSubject?,
-  covering_drop: RungDrop?,
+  current_subject: gunbc.machine_intake.subject.MachineIntakeSubject?,
+  covering_drop: gunbc.rung_drop.RungDrop?,
 ) -> ManagedHostAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host", decl_name: "mtcollins1_managed_host_admission"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_record_whose_subject_is_current_is_an_ordinary_member"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_superseded_subject_with_no_declared_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host", decl_name: "mtcollins1_managed_host_admission"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_record_whose_subject_is_current_is_an_ordinary_member"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_superseded_subject_with_no_declared_drop_is_absent"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_the_membership_carries_the_record_value_identity_and_ignores_prose"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_a_superseded_covering_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_a_retired_covering_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_an_admissibly_dissolved_covering_drop_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_a_matching_drop_whose_population_does_not_name_the_host_still_admits_mtcollins1"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_missing_host_allocation_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_receipt_for_another_host_is_absent"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_without_the_drop_mtcollins1_is_absent_and_reset_roster_empties"),
-    decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_missing_host_allocation_is_absent"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_a_receipt_for_another_host_is_absent"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness", decl_name: "w_without_the_drop_mtcollins1_is_absent_and_reset_roster_empties"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_admission_witness",
       decl_name: "w_admission_permits_a_platform_that_does_not_carry_smpro"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness",
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness",
       decl_name: "w_admission_admits_a_platform_that_carries_no_smpro_interface"),
   ]
 {
@@ -142,43 +97,43 @@ fn managed_host_admission(
 type ManagedHostMembership sole_constructor
   = OrdinaryMember { host: ManagedHost }
   | MemberUnderDeclaredDrop {
-      drop: RungDrop
-      standing_subject: MachineIntakeSubject
-      current_subject: MachineIntakeSubject
+      drop: gunbc.rung_drop.RungDrop
+      standing_subject: gunbc.machine_intake.subject.MachineIntakeSubject
+      current_subject: gunbc.machine_intake.subject.MachineIntakeSubject
       host: ManagedHost
     }
 
-fn covering_drop_is_standing(drop: RungDrop) -> Bool {
+fn covering_drop_is_standing(drop: gunbc.rung_drop.RungDrop) -> Bool {
   match drop.standing {
-    Retired { trigger_fired: _, declaration: _ } => false
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => false
     Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
     Dissolved { removal: _, declaration: _ } => false
-    Standing { declaration: _ } => true
+    gunbc.rung_drop.Standing { declaration: _ } => true
   }
 }
 
-fn host_is_allocated(allocations: List<HostnameAllocation>, host: HostIdentity) -> Bool {
+fn host_is_allocated(allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>, host: product.host_identity.HostIdentity) -> Bool {
   any(allocations, a => (a.fleet_slot as String) == (host as String))
 }
 
-fn access_controller_host(access: BmcAccessObservationStanding) -> NonEmptyStr? {
+fn access_controller_host(access: extdeps.bmc.access_profile.BmcAccessObservationStanding) -> std.types.NonEmptyStr? {
   match access {
-    BmcAccessUnobserved { endpoint: _ } => none
-    BmcAccessObserved { observation: o } => Present { value: o.endpoint.host }
+    extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => none
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => Present { value: o.endpoint.host }
   }
 }
 
-fn secure_controller_host(secure: BmcSecureStanding) -> NonEmptyStr? {
+fn secure_controller_host(secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding) -> std.types.NonEmptyStr? {
   match secure.outcome {
-    BmcSecureRefused { cause: _ } => none
-    BmcSecured { endpoint: e, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
+    gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: _ } => none
+    gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: e, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
       Present { value: e.host }
   }
 }
 
 fn receipt_matches_record(record: ManagedHostAdmission) -> Bool {
   (record.receipt.host as String) == (record.host as String)
-    && (record.receipt.secure_attempt as NonEmptyStr) == (record.binding.subject.attempt_id as NonEmptyStr)
+    && (record.receipt.secure_attempt as std.types.NonEmptyStr) == (record.binding.subject.attempt_id as std.types.NonEmptyStr)
     && match access_controller_host(access: record.access) {
       Absent => false
       Present { value: h } => (record.receipt.access_host as String) == (h as String)
@@ -193,10 +148,10 @@ fn standings_bound_to_record_subject(record: ManagedHostAdmission) -> Bool {
           Absent => false
           Present { value: secure_host } =>
             (access_host as String) == (secure_host as String)
-              && match smpro_platform_join_obligation(standing: record.smpro) {
-                SmproJoinOwesEndpoint { host: smpro_host } => (secure_host as String) == (smpro_host as String)
-                SmproJoinNoEndpointOwed => true
-                SmproJoinRefused { cause: _ } => false
+              && match gunbc.host.smpro_platform_capability.smpro_platform_join_obligation(standing: record.smpro) {
+                gunbc.host.smpro_platform_capability.SmproJoinOwesEndpoint { host: smpro_host } => (secure_host as String) == (smpro_host as String)
+                gunbc.host.smpro_platform_capability.SmproJoinNoEndpointOwed => true
+                gunbc.host.smpro_platform_capability.SmproJoinRefused { cause: _ } => false
               }
         }
     }
@@ -213,20 +168,20 @@ fn row_from_admission(record: ManagedHostAdmission) -> ManagedHost {
 
 fn ordinary_member(host: ManagedHost) -> ManagedHostMembership
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host", decl_name: "project_managed_host_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host", decl_name: "project_managed_host_admission"),
   ]
 {
   OrdinaryMember { host: host }
 }
 
 fn member_under_declared_drop(
-  drop: RungDrop,
-  standing_subject: MachineIntakeSubject,
-  current_subject: MachineIntakeSubject,
+  drop: gunbc.rung_drop.RungDrop,
+  standing_subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  current_subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   host: ManagedHost,
 ) -> ManagedHostMembership
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host", decl_name: "project_managed_host_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host", decl_name: "project_managed_host_admission"),
   ]
 {
   MemberUnderDeclaredDrop {
@@ -239,8 +194,8 @@ fn member_under_declared_drop(
 
 fn project_managed_host_admission(
   record: ManagedHostAdmission,
-  current_subject: MachineIntakeSubject?,
-  allocations: List<HostnameAllocation>,
+  current_subject: gunbc.machine_intake.subject.MachineIntakeSubject?,
+  allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>,
 ) -> ManagedHostMembership? {
   if host_is_allocated(allocations: allocations, host: record.host) == false {
     none
@@ -253,9 +208,9 @@ fn project_managed_host_admission(
       Absent => none
       Present { value: current } => {
         let row = row_from_admission(record: record)
-        match compare_qualification_subject(admitted: record.binding.subject.subject, observed: current.subject) {
-          SubjectCurrent => Present { value: ordinary_member(host: row) }
-          SubjectStale { axes: _ } =>
+        match gunbc.machine_intake.subject.compare_qualification_subject(admitted: record.binding.subject.subject, observed: current.subject) {
+          gunbc.machine_intake.subject.SubjectCurrent => Present { value: ordinary_member(host: row) }
+          gunbc.machine_intake.subject.SubjectStale { axes: _ } =>
             match record.covering_drop {
               Absent => none
               Present { value: drop } =>
@@ -285,48 +240,41 @@ fn membership_host(membership: ManagedHostMembership) -> ManagedHost {
   }
 }
 
-fn membership_is_host(membership: ManagedHostMembership, host: HostIdentity) -> Bool {
-  match membership {
-    OrdinaryMember { host: h } => (h.host as String) == (host as String)
-    MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } => (h.host as String) == (host as String)
-  }
-}
-
 fn mtcollins1_managed_host_admission() -> ManagedHostAdmission? {
-  match mtcollins1_bmc_secure_standing() {
+  match gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_bmc_secure_standing() {
     Absent => none
     Present { value: secure } =>
-      match mtcollins1_intake_subject() {
+      match gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_intake_subject() {
         Absent => none
         Present { value: subject } =>
-          match access_controller_host(access: mtcollins1_current_access_standing) {
+          match access_controller_host(access: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_access_standing) {
             Absent => none
             Present { value: access_host } =>
-              match machine_unit_standing(machine: operator_host_mtcollins1) {
+              match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
                 Absent => none
                 Present { value: unit_standing } =>
-              match physical_machine_admission(
-                host: operator_host_mtcollins1,
+              match gunbc.host.physical_machine_binding.physical_machine_admission(
+                host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
                 unit_standing: unit_standing,
                 current_subject: Present { value: subject },
                 fleet: Absent,
-                control: Present { value: bmc_control_binding(observed: mtcollins1_current_access_standing, secured: secure) },
+                control: Present { value: gunbc.host.bmc_control_binding.bmc_control_binding(observed: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_access_standing, secured: secure) },
               ) {
-                PhysicalMachineAdmitted { binding } =>
+                gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
                   Present {
                     value: managed_host_admission(
-                      host: operator_host_mtcollins1,
+                      host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
                       binding: binding,
-                      access: mtcollins1_current_access_standing,
+                      access: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_access_standing,
                       secure: secure,
-                      smpro: smpro_platform_standing(access: mtcollins1_current_access_standing, site: mtcollins1_smpro_site()),
+                      smpro: gunbc.host.smpro_platform_capability.smpro_platform_standing(access: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_access_standing, site: gunbc.machine_intake.mtcollins1_smpro_observation.mtcollins1_smpro_site()),
                       receipt: managed_host_admission_receipt(
-                        host: operator_host_mtcollins1,
+                        host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
                         access_host: access_host,
                         secure_attempt: subject.attempt_id,
                       ),
-                      current_subject: mtcollins1_current_intake_subject(),
-                      covering_drop: Present { value: mtcollins1_bmc_secure_standing_predates_reflash },
+                      current_subject: gunbc.machine_intake.mtcollins1_managed_host_admission.mtcollins1_current_intake_subject(),
+                      covering_drop: Present { value: gunbc.rung_drop.mtcollins1_bmc_secure_standing_predates_reflash.mtcollins1_bmc_secure_standing_predates_reflash },
                     ),
                   }
                 gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => none
@@ -338,21 +286,21 @@ fn mtcollins1_managed_host_admission() -> ManagedHostAdmission? {
   }
 }
 
-fn authored_managed_host_admissions() -> List<ManagedHostAdmission> {
+fn authored_managed_host_admissions() -> std.types.List<ManagedHostAdmission> {
   match mtcollins1_managed_host_admission() {
     Absent => []
     Present { value: r } => [r]
   }
 }
 
-fn current_subject_for_admission(record: ManagedHostAdmission) -> MachineIntakeSubject? {
+fn current_subject_for_admission(record: ManagedHostAdmission) -> gunbc.machine_intake.subject.MachineIntakeSubject? {
   record.current_subject
 }
 
 fn managed_host_memberships_projected(
-  records: List<ManagedHostAdmission>,
-  allocations: List<HostnameAllocation>,
-) -> List<ManagedHostMembership> {
+  records: std.types.List<ManagedHostAdmission>,
+  allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>,
+) -> std.types.List<ManagedHostMembership> {
   fold(records, init: [], f: (acc, record) =>
     match project_managed_host_admission(
       record: record,
@@ -365,9 +313,9 @@ fn managed_host_memberships_projected(
 }
 
 fn managed_hosts_projected(
-  records: List<ManagedHostAdmission>,
-  allocations: List<HostnameAllocation>,
-) -> List<ManagedHost> {
+  records: std.types.List<ManagedHostAdmission>,
+  allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>,
+) -> std.types.List<ManagedHost> {
   fold(
     managed_host_memberships_projected(records: records, allocations: allocations),
     init: [],
@@ -375,53 +323,51 @@ fn managed_hosts_projected(
   )
 }
 
-fn managed_host_memberships() -> List<ManagedHostMembership> {
+fn managed_host_memberships() -> std.types.List<ManagedHostMembership> {
   managed_host_memberships_projected(
     records: authored_managed_host_admissions(),
-    allocations: fleet_machine_registry,
+    allocations: gunbc.hostname_allocation.fleet_machine_registry,
   )
 }
 
-fn managed_membership_for(host: HostIdentity) -> ManagedHostMembership? {
-  fold(
-    managed_host_memberships(),
-    init: none,
-    f: (acc, m) => match acc {
-      Present { value: _ } => acc
-      Absent => if membership_is_host(membership: m, host: host) { Present { value: m } } else { acc }
-    },
-  )
+fn managed_membership_for(host: product.host_identity.HostIdentity) -> ManagedHostMembership? {
+  managed_membership_for_handle(raw: host as String)
 }
 
-fn managed_hosts() -> List<ManagedHost> {
+fn managed_membership_for_handle(raw: String) -> ManagedHostMembership? {
+  let matches = filter(managed_host_memberships(), m => (membership_host(membership: m).host as String) == raw)
+  if count(matches) == 1 { matches.first() } else { none }
+}
+
+fn managed_hosts() -> std.types.List<ManagedHost> {
   fold(managed_host_memberships(), init: [], f: (acc, m) => concat(acc, [membership_host(membership: m)]))
 }
 
 type ManagedHostLookup
-  = ManagedHostFound { host: ManagedHost, control: BmcControlStanding }
+  = ManagedHostFound { host: ManagedHost, control: gunbc.host.bmc_control_binding.BmcControlStanding }
   | ManagedHostFoundUnderDeclaredDrop {
       host: ManagedHost
-      control: BmcControlStanding
-      drop: RungDrop
-      standing_subject: MachineIntakeSubject
-      current_subject: MachineIntakeSubject
+      control: gunbc.host.bmc_control_binding.BmcControlStanding
+      drop: gunbc.rung_drop.RungDrop
+      standing_subject: gunbc.machine_intake.subject.MachineIntakeSubject
+      current_subject: gunbc.machine_intake.subject.MachineIntakeSubject
     }
-  | ManagedHostNotManaged { host: NonEmptyStr }
+  | ManagedHostNotManaged { host: std.types.NonEmptyStr }
 
-fn managed_host_binding_for(host: NonEmptyStr) -> ManagedHostLookup {
-  match managed_membership_for(host: host as HostIdentity) {
+fn managed_host_binding_for(host: std.types.NonEmptyStr) -> ManagedHostLookup {
+  match managed_membership_for_handle(raw: host as String) {
     Absent => ManagedHostNotManaged { host: host }
     Present { value: m } =>
       match m {
         OrdinaryMember { host: h } =>
           ManagedHostFound {
             host: h,
-            control: bmc_control_binding(observed: h.access, secured: h.secure),
+            control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure),
           }
         MemberUnderDeclaredDrop { drop: d, standing_subject: standing, current_subject: current, host: h } =>
           ManagedHostFoundUnderDeclaredDrop {
             host: h,
-            control: bmc_control_binding(observed: h.access, secured: h.secure),
+            control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: h.access, secured: h.secure),
             drop: d,
             standing_subject: standing,
             current_subject: current,
@@ -430,12 +376,12 @@ fn managed_host_binding_for(host: NonEmptyStr) -> ManagedHostLookup {
   }
 }
 
-fn account_driving_standing(standing: BmcControlStanding, endpoint: BmcControllerEndpoint) -> NonEmptyStr? {
+fn account_driving_standing(standing: gunbc.host.bmc_control_binding.BmcControlStanding, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.types.NonEmptyStr? {
   match standing {
     BmcControlBound { route: r } =>
-      match bmc_control_route_account(route: r) {
+      match gunbc.host.bmc_control_binding.bmc_control_route_account(route: r) {
         Present { value: a } =>
-          if (bmc_control_route_endpoint(route: r).host as String) == (endpoint.host as String) {
+          if (gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r).host as String) == (endpoint.host as String) {
             Present { value: a }
           } else {
             none
@@ -448,7 +394,7 @@ fn account_driving_standing(standing: BmcControlStanding, endpoint: BmcControlle
   }
 }
 
-fn managed_host_account_driving(lookup: ManagedHostLookup, endpoint: BmcControllerEndpoint) -> NonEmptyStr? {
+fn managed_host_account_driving(lookup: ManagedHostLookup, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint) -> std.types.NonEmptyStr? {
   match lookup {
     ManagedHostNotManaged { host: _ } => none
     ManagedHostFound { host: _, control: c } => account_driving_standing(standing: c, endpoint: endpoint)
@@ -458,71 +404,71 @@ fn managed_host_account_driving(lookup: ManagedHostLookup, endpoint: BmcControll
 }
 
 fn managed_host_fixture(
-  host: HostIdentity,
-  access: BmcAccessObservationStanding,
-  secure: BmcSecureStanding,
-  smpro: SmproPlatformStanding,
+  host: product.host_identity.HostIdentity,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  smpro: gunbc.host.smpro_platform_capability.SmproPlatformStanding,
 ) -> ManagedHost
   admit_callers: [
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_secured_account_beside_another_controllers_access_is_not_bound_or_rostered"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_capable_host_with_no_reset_selection_is_absent_from_the_roster"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_unit_hold_is_refused_and_has_no_store"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_held_host_with_no_reason_variable_is_refused_for_maintenance"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_hold_decision_is_undecided_and_refused"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_bound_selectable_host_with_no_hold_decision_is_not_a_reset_subject"),
-    decl_ref(module_path: "test.claim.auth.managed_host_boot_federation_witness", decl_name: "w_a_bound_host_with_no_boot_policy_is_unprovisioned"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_row_whose_smpro_site_names_another_controller_mints_no_subject"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_refused_smpro_site_on_a_bound_route_reports_a_refused_site_not_a_missing_controller"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_platform_that_does_not_carry_smpro_binds_no_pass_subject"),
-    decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_the_supplied_x86_specimen_is_managed_and_carries_no_smpro_site"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_boot_of_an_unbound_host_is_refused"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_bound_host_with_no_boot_selection_is_refused"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_handoff_admission_discriminates_on_every_managed_hosts_rows"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_second_machine_with_the_same_profile_gets_the_same_selection"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_reflash_resolves_the_new_builds_row_or_refuses_with_no_per_unit_edit"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_observed_reflash_resolves_the_machine_read_builds_row_and_still_admits"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_0_45_row_is_machine_read_and_the_page_label_is_never_its_key"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_controller_observed_as_openbmc_is_refused_for_every_megarac_operation"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_controller_whose_family_is_unobserved_is_refused_for_every_megarac_operation"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_megarac_build_no_operation_was_executed_on_is_refused_for_every_operation"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_secured_account_beside_another_controllers_access_is_admitted_for_no_operation"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_another_baseboard_at_the_same_megarac_build_is_refused_for_every_operation"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_an_account_is_released_only_with_the_controller_it_was_bound_to"),
-    decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_an_observation_stale_against_the_committed_evidence_is_refused_as_not_current"),
-    decl_ref(module_path: "test.claim.machine_intake.dimm_physical_orientation_witness", decl_name: "w_the_same_anchors_on_another_reported_board_are_refused_unmodeled"),
-    decl_ref(module_path: "test.claim.machine_intake.dimm_physical_orientation_witness", decl_name: "w_an_unobserved_controller_is_refused_at_the_binding_not_as_an_unmodeled_board"),
-    decl_ref(module_path: "test.claim.machine_intake.fan_observe_witness", decl_name: "an_openbmc_bound_row_is_read_against_the_phosphor_policy"),
-    decl_ref(module_path: "test.claim.machine_intake.fan_observe_witness", decl_name: "a_row_whose_family_is_unobserved_refuses_naming_the_missing_observation"),
-    decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "variant_subject"),
-    decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "w_a_second_managed_host_gets_a_boot_once_from_its_rows"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_secured_account_beside_another_controllers_access_is_not_bound_or_rostered"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_capable_host_with_no_reset_selection_is_absent_from_the_roster"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_unit_hold_is_refused_and_has_no_store"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_held_host_with_no_reason_variable_is_refused_for_maintenance"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_hold_decision_is_undecided_and_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_bound_selectable_host_with_no_hold_decision_is_not_a_reset_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.auth.managed_host_boot_federation_witness", decl_name: "w_a_bound_host_with_no_boot_policy_is_unprovisioned"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_row_whose_smpro_site_names_another_controller_mints_no_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_refused_smpro_site_on_a_bound_route_reports_a_refused_site_not_a_missing_controller"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_a_platform_that_does_not_carry_smpro_binds_no_pass_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_witness", decl_name: "w_the_supplied_x86_specimen_is_managed_and_carries_no_smpro_site"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_boot_of_an_unbound_host_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_bound_host_with_no_boot_selection_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_handoff_admission_discriminates_on_every_managed_hosts_rows"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_second_machine_with_the_same_profile_gets_the_same_selection"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_a_reflash_resolves_the_new_builds_row_or_refuses_with_no_per_unit_edit"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_observed_reflash_resolves_the_machine_read_builds_row_and_still_admits"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_witness", decl_name: "w_the_0_45_row_is_machine_read_and_the_page_label_is_never_its_key"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_controller_observed_as_openbmc_is_refused_for_every_megarac_operation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_controller_whose_family_is_unobserved_is_refused_for_every_megarac_operation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_megarac_build_no_operation_was_executed_on_is_refused_for_every_operation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_a_secured_account_beside_another_controllers_access_is_admitted_for_no_operation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_another_baseboard_at_the_same_megarac_build_is_refused_for_every_operation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_an_account_is_released_only_with_the_controller_it_was_bound_to"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.megarac_managed_host_witness", decl_name: "w_an_observation_stale_against_the_committed_evidence_is_refused_as_not_current"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.dimm_physical_orientation_witness", decl_name: "w_the_same_anchors_on_another_reported_board_are_refused_unmodeled"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.dimm_physical_orientation_witness", decl_name: "w_an_unobserved_controller_is_refused_at_the_binding_not_as_an_unmodeled_board"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.fan_observe_witness", decl_name: "an_openbmc_bound_row_is_read_against_the_phosphor_policy"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.fan_observe_witness", decl_name: "a_row_whose_family_is_unobserved_refuses_naming_the_missing_observation"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "variant_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_boot_once_witness", decl_name: "w_a_second_managed_host_gets_a_boot_once_from_its_rows"),
   ]
 {
   ManagedHost { host: host, access: access, secure: secure, smpro: smpro }
 }
 
-fn managed_host_smpro_subject(host: ManagedHost, control: BmcControlStanding) -> SmproSubjectOutcome {
+fn managed_host_smpro_subject(host: ManagedHost, control: gunbc.host.bmc_control_binding.BmcControlStanding) -> gunbc.host.smpro_platform_capability.SmproSubjectOutcome {
   match control {
     BmcControlBound { route: r } =>
       match host.smpro {
-        SmproPlatformCarried { family: _, site: site } =>
-          match smpro_pass_subject(
+        gunbc.host.smpro_platform_capability.SmproPlatformCarried { family: _, site: site } =>
+          match gunbc.machine_intake.ampere_smpro_observation.smpro_pass_subject(
             host: host.host,
-            endpoint: bmc_control_route_endpoint(route: r),
-            site: SmproSiteAdmitted { site: site },
+            endpoint: gunbc.host.bmc_control_binding.bmc_control_route_endpoint(route: r),
+            site: (gunbc.machine_intake.ampere_smpro_observation.SmproSiteAdmitted { site: site }),
           ) {
-            SmproPassSubjectBound { subject: s } => SmproSubjectMinted { subject: s }
-            SmproPassSiteRefused { cause: c } => SmproSubjectSiteRefused { cause: c }
-            SmproPassEndpointMismatch { bound: b, site: st } => SmproSubjectEndpointMismatch { bound: b, site: st }
+            SmproPassSubjectBound { subject: s } => gunbc.host.smpro_platform_capability.SmproSubjectMinted { subject: s }
+            SmproPassSiteRefused { cause: c } => gunbc.host.smpro_platform_capability.SmproSubjectSiteRefused { cause: c }
+            SmproPassEndpointMismatch { bound: b, site: st } => gunbc.host.smpro_platform_capability.SmproSubjectEndpointMismatch { bound: b, site: st }
           }
-        SmproPlatformSiteRefused { family: _, cause: cause } => SmproSubjectSiteRefused { cause: cause }
-        SmproPlatformNotCarried { family: family } => SmproSubjectNotCarried { family: family }
-        SmproPlatformUnestablished { cause: cause } => SmproSubjectUnestablished { cause: cause }
+        gunbc.host.smpro_platform_capability.SmproPlatformSiteRefused { family: _, cause: cause } => gunbc.host.smpro_platform_capability.SmproSubjectSiteRefused { cause: cause }
+        gunbc.host.smpro_platform_capability.SmproPlatformNotCarried { family: family } => gunbc.host.smpro_platform_capability.SmproSubjectNotCarried { family: family }
+        gunbc.host.smpro_platform_capability.SmproPlatformUnestablished { cause: cause } => gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: cause }
       }
     BmcControlAccessUnobserved { endpoint: e } =>
-      SmproSubjectUnestablished { cause: AccessUnobserved { endpoint: e } }
+      gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: gunbc.host.smpro_platform_capability.AccessUnobserved { endpoint: e } }
     BmcControlNotSecured { cause: c } =>
-      SmproSubjectUnestablished { cause: ControlRouteNotSecured { cause: c } }
+      gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: gunbc.host.smpro_platform_capability.ControlRouteNotSecured { cause: c } }
     BmcControlEndpointMismatch { observed: o, secured: sec } =>
-      SmproSubjectUnestablished { cause: ControlEndpointMismatch { observed: o, secured: sec } }
+      gunbc.host.smpro_platform_capability.SmproSubjectUnestablished { cause: gunbc.host.smpro_platform_capability.ControlEndpointMismatch { observed: o, secured: sec } }
   }
 }

@@ -1,15 +1,8 @@
 module test.claim.operation_argv_corpus_witness
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { String, List, Bool, Int }
-import gunbc.rung_drop { rung_drop_population, Enumerated, DerivedBy, NotYetCounted }
-import std.algebra { fold_list, length, list_head, list_map, non_empty_to_list }
-import gunbc.rung_drop.operation_argv_closed_unevaluated_executable_unjudged { operation_argv_closed_unevaluated_executable_unjudged }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.operation_argv { ArgvMaterialization, ArgvMaterialized, ArgvMaterializationRefused, ArgvRowClassification, ArgvRowMaterialized, ArgvRowExpressionResidue, ArgvRowExecutablePositionRefused, ArgvRowExecutableClosedUnevaluated, ArgvRowOtherRefusal, operation_argv_row_classify, operation_argv_ref_label, ShellTransportOperationRow, operation_argv_bind_text, operation_argv_classify, operation_argv_refusal_label, operation_argv_row_bindings, shell_materialize_operation_argv }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type ArgvClassifiedOperation {
   operation: String
@@ -25,7 +18,7 @@ data operation_argv_reason_caller_program: String = "argv[0] is the caller-suppl
 data operation_argv_reason_interp_path: String = "argv[0] interpolates the declared executable input path; the wall fires correctly"
 data operation_argv_reason_fixture: String = "the negative-control fixture whose argv[0] interpolates input `bin`; the wall must fire here"
 
-data operation_argv_expression_residue_operations: List<ArgvClassifiedOperation> = [
+data operation_argv_expression_residue_operations: std.types.List<ArgvClassifiedOperation> = [
   ArgvClassifiedOperation { operation: "dag/extdeps/git/plumbing.dag git.Plumbing.HashObjectWrite", reason: operation_argv_reason_residue_call },
   ArgvClassifiedOperation { operation: "dag/extdeps/git/plumbing.dag git.Plumbing.HashObjectWriteStdin", reason: operation_argv_reason_residue_call },
   ArgvClassifiedOperation { operation: "dag/extdeps/git/plumbing.dag git.Plumbing.CatFileBlob", reason: operation_argv_reason_residue_call },
@@ -51,7 +44,7 @@ data operation_argv_expression_residue_operations: List<ArgvClassifiedOperation>
   ArgvClassifiedOperation { operation: "dag/gunbc/cli_services.dag claim_executor.Executor.VerifyBuildArtifacts", reason: operation_argv_reason_residue_call }
 ]
 
-data operation_argv_input_reading_executable_operations: List<ArgvClassifiedOperation> = [
+data operation_argv_input_reading_executable_operations: std.types.List<ArgvClassifiedOperation> = [
   ArgvClassifiedOperation { operation: "dag/extdeps/git/plumbing.dag git.Plumbing.ReadTreeIntoIndex", reason: operation_argv_reason_env_assignment },
   ArgvClassifiedOperation { operation: "dag/extdeps/git/plumbing.dag git.Plumbing.ReadTreeIntoIndexPrefixed", reason: operation_argv_reason_env_assignment },
   ArgvClassifiedOperation { operation: "dag/extdeps/git/plumbing.dag git.Plumbing.AddAllIntoIndex", reason: operation_argv_reason_env_assignment },
@@ -67,24 +60,24 @@ data operation_argv_input_reading_executable_operations: List<ArgvClassifiedOper
   ArgvClassifiedOperation { operation: "dag/test/fixture/argv_executable_position_probe.dag ArgvExecutablePositionProbe.SmuggleExecutable", reason: operation_argv_reason_fixture }
 ]
 
-fn operation_argv_closed_unevaluated_executable_operations() -> List<ArgvClassifiedOperation> {
-  list_map(
-    xs: match rung_drop_population(d: operation_argv_closed_unevaluated_executable_unjudged) {
-      Present { value: Enumerated { members: m } } => non_empty_to_list(xs: m)
-      Present { value: DerivedBy { label: _ } } => []
-      Present { value: NotYetCounted { cause: _ } } => []
-      Absent => []
+fn operation_argv_closed_unevaluated_executable_operations() -> std.types.List<ArgvClassifiedOperation> {
+  std.algebra.list_map(
+    xs: match gunbc.rung_drop.rung_drop_population(d: gunbc.rung_drop.operation_argv_closed_unevaluated_executable_unjudged.operation_argv_closed_unevaluated_executable_unjudged) {
+      std.optional.Present { value: gunbc.rung_drop.Enumerated { members: m } } => std.algebra.non_empty_to_list(xs: m)
+      std.optional.Present { value: gunbc.rung_drop.DerivedBy { label: _ } } => []
+      std.optional.Present { value: gunbc.rung_drop.NotYetCounted { cause: _ } } => []
+      std.optional.Absent => []
     },
     f: fn(label) { ArgvClassifiedOperation { operation: label, reason: operation_argv_reason_catalog } }
   )
 }
 
-data operation_argv_unbound_data_reference_operations: List<ArgvClassifiedOperation> = [
+data operation_argv_unbound_data_reference_operations: std.types.List<ArgvClassifiedOperation> = [
   ArgvClassifiedOperation { operation: "dag/gunbc/machine_intake/sol_hold.dag gunbc.machine_intake.sol_hold.ActivateHeld", reason: operation_argv_reason_data_ref },
   ArgvClassifiedOperation { operation: "dag/gunbc/machine_intake/sol_hold.dag gunbc.machine_intake.sol_hold.ReleaseHeld", reason: operation_argv_reason_data_ref },
 ]
 
-data operation_argv_legacy_vocabulary: List<String> = ["package", "bin", "args", "unit", "property"]
+data operation_argv_legacy_vocabulary: std.types.List<String> = ["package", "bin", "args", "unit", "property"]
 
 data operation_argv_fixture_path: String = "dag/test/fixture/argv_executable_position_probe.dag"
 
@@ -122,43 +115,43 @@ fn operation_argv_name_is_legacy_vocabulary(name: String) -> Bool {
   any(xs: operation_argv_legacy_vocabulary, predicate: fn(v) { v == name })
 }
 
-fn operation_argv_row_is_outside_legacy_vocabulary(row: ShellTransportOperationRow) -> Bool {
+fn operation_argv_row_is_outside_legacy_vocabulary(row: std.operation_argv.ShellTransportOperationRow) -> Bool {
   any(
     xs: row.argv_input_refs,
     predicate: fn(n) { !operation_argv_name_is_legacy_vocabulary(name: n as String) }
   )
 }
 
-fn operation_argv_row_materialization(row: ShellTransportOperationRow) -> ArgvMaterialization {
-  shell_materialize_operation_argv(
+fn operation_argv_row_materialization(row: std.operation_argv.ShellTransportOperationRow) -> std.operation_argv.ArgvMaterialization {
+  std.operation_argv.shell_materialize_operation_argv(
     row.at.path,
     row.at.service,
     row.at.operation,
-    operation_argv_row_bindings(row: row)
+    std.operation_argv.operation_argv_row_bindings(row: row)
   )
 }
 
-fn operation_argv_is_listed(list: List<ArgvClassifiedOperation>, label: String) -> Bool {
+fn operation_argv_is_listed(list: std.types.List<ArgvClassifiedOperation>, label: String) -> Bool {
   any(xs: list, predicate: fn(entry) { entry.operation == label })
 }
 
-fn operation_argv_tally_row(acc: ArgvCorpusTally, row: ShellTransportOperationRow) -> ArgvCorpusTally {
+fn operation_argv_tally_row(acc: ArgvCorpusTally, row: std.operation_argv.ShellTransportOperationRow) -> ArgvCorpusTally {
   let m = operation_argv_row_materialization(row: row)
-  let classification = operation_argv_row_classify(row: row, m: m)
-  let label = operation_argv_ref_label(at: row.at)
-  let materialized = match classification { ArgvRowMaterialized => true, ArgvRowExpressionResidue => false, ArgvRowExecutablePositionRefused => false, ArgvRowExecutableClosedUnevaluated => false, ArgvRowOtherRefusal => false }
-  let residue = match classification { ArgvRowMaterialized => false, ArgvRowExpressionResidue => true, ArgvRowExecutablePositionRefused => false, ArgvRowExecutableClosedUnevaluated => false, ArgvRowOtherRefusal => false }
-  let input_exec = match classification { ArgvRowMaterialized => false, ArgvRowExpressionResidue => false, ArgvRowExecutablePositionRefused => true, ArgvRowExecutableClosedUnevaluated => false, ArgvRowOtherRefusal => false }
-  let catalog = match classification { ArgvRowMaterialized => false, ArgvRowExpressionResidue => false, ArgvRowExecutablePositionRefused => false, ArgvRowExecutableClosedUnevaluated => true, ArgvRowOtherRefusal => false }
-  let other = match classification { ArgvRowMaterialized => false, ArgvRowExpressionResidue => false, ArgvRowExecutablePositionRefused => false, ArgvRowExecutableClosedUnevaluated => false, ArgvRowOtherRefusal => true }
+  let classification = std.operation_argv.operation_argv_row_classify(row: row, m: m)
+  let label = std.operation_argv.operation_argv_ref_label(at: row.at)
+  let materialized = match classification { std.operation_argv.ArgvRowMaterialized => true, std.operation_argv.ArgvRowExpressionResidue => false, std.operation_argv.ArgvRowExecutablePositionRefused => false, std.operation_argv.ArgvRowExecutableClosedUnevaluated => false, std.operation_argv.ArgvRowOtherRefusal => false }
+  let residue = match classification { std.operation_argv.ArgvRowMaterialized => false, std.operation_argv.ArgvRowExpressionResidue => true, std.operation_argv.ArgvRowExecutablePositionRefused => false, std.operation_argv.ArgvRowExecutableClosedUnevaluated => false, std.operation_argv.ArgvRowOtherRefusal => false }
+  let input_exec = match classification { std.operation_argv.ArgvRowMaterialized => false, std.operation_argv.ArgvRowExpressionResidue => false, std.operation_argv.ArgvRowExecutablePositionRefused => true, std.operation_argv.ArgvRowExecutableClosedUnevaluated => false, std.operation_argv.ArgvRowOtherRefusal => false }
+  let catalog = match classification { std.operation_argv.ArgvRowMaterialized => false, std.operation_argv.ArgvRowExpressionResidue => false, std.operation_argv.ArgvRowExecutablePositionRefused => false, std.operation_argv.ArgvRowExecutableClosedUnevaluated => true, std.operation_argv.ArgvRowOtherRefusal => false }
+  let other = match classification { std.operation_argv.ArgvRowMaterialized => false, std.operation_argv.ArgvRowExpressionResidue => false, std.operation_argv.ArgvRowExecutablePositionRefused => false, std.operation_argv.ArgvRowExecutableClosedUnevaluated => false, std.operation_argv.ArgvRowOtherRefusal => true }
   let listed = match classification {
-    ArgvRowMaterialized => true
-    ArgvRowExpressionResidue => operation_argv_is_listed(list: operation_argv_expression_residue_operations, label: label)
-    ArgvRowExecutablePositionRefused => operation_argv_is_listed(list: operation_argv_input_reading_executable_operations, label: label)
-    ArgvRowExecutableClosedUnevaluated => operation_argv_is_listed(list: operation_argv_closed_unevaluated_executable_operations(), label: label)
-    ArgvRowOtherRefusal => operation_argv_is_listed(list: operation_argv_unbound_data_reference_operations, label: label)
+    std.operation_argv.ArgvRowMaterialized => true
+    std.operation_argv.ArgvRowExpressionResidue => operation_argv_is_listed(list: operation_argv_expression_residue_operations, label: label)
+    std.operation_argv.ArgvRowExecutablePositionRefused => operation_argv_is_listed(list: operation_argv_input_reading_executable_operations, label: label)
+    std.operation_argv.ArgvRowExecutableClosedUnevaluated => operation_argv_is_listed(list: operation_argv_closed_unevaluated_executable_operations(), label: label)
+    std.operation_argv.ArgvRowOtherRefusal => operation_argv_is_listed(list: operation_argv_unbound_data_reference_operations, label: label)
   }
-  let other_unbound = other && string_contains(operation_argv_refusal_label(m: m), "=> DeclaredInputUnbound:")
+  let other_unbound = other && string_contains(std.operation_argv.operation_argv_refusal_label(m: m), "=> DeclaredInputUnbound:")
   let outside = operation_argv_row_is_outside_legacy_vocabulary(row: row)
   ArgvCorpusTally {
     rows: acc.rows + 1,
@@ -175,8 +168,8 @@ fn operation_argv_tally_row(acc: ArgvCorpusTally, row: ShellTransportOperationRo
 }
 
 fn operation_argv_corpus_tally() -> ArgvCorpusTally {
-  fold_list(
-    xs: shell_transport_operation_rows(),
+  std.algebra.fold_list(
+    xs: gunbc.compile_diagnostic_census.shell_transport_operation_rows(),
     empty: operation_argv_empty_tally,
     cons: fn(acc, row) { operation_argv_tally_row(acc: acc, row: row) }
   )
@@ -199,16 +192,16 @@ test fn operation_argv_corpus_tally_is_total() -> Bool {
 test fn operation_argv_corpus_classified_set_equals_the_named_lists() -> Bool {
   let t = operation_argv_corpus_tally()
   t.unlisted == 0
-    && t.expression_residue == length(xs: operation_argv_expression_residue_operations)
-    && t.input_reading_executable == length(xs: operation_argv_input_reading_executable_operations)
-    && t.closed_unevaluated_executable == length(xs: operation_argv_closed_unevaluated_executable_operations())
-    && t.unbound_data_reference == length(xs: operation_argv_unbound_data_reference_operations)
+    && t.expression_residue == std.algebra.length(xs: operation_argv_expression_residue_operations)
+    && t.input_reading_executable == std.algebra.length(xs: operation_argv_input_reading_executable_operations)
+    && t.closed_unevaluated_executable == std.algebra.length(xs: operation_argv_closed_unevaluated_executable_operations())
+    && t.unbound_data_reference == std.algebra.length(xs: operation_argv_unbound_data_reference_operations)
 }
 
 test fn operation_argv_corpus_executable_position_wall_fires_on_the_fixture_and_the_named_input_readers() -> Bool {
   let t = operation_argv_corpus_tally()
   t.unlisted == 0
-    && t.input_reading_executable == length(xs: operation_argv_input_reading_executable_operations)
+    && t.input_reading_executable == std.algebra.length(xs: operation_argv_input_reading_executable_operations)
     && operation_argv_is_listed(
       list: operation_argv_input_reading_executable_operations,
       label: "dag/test/fixture/argv_executable_position_probe.dag ArgvExecutablePositionProbe.SmuggleExecutable"
@@ -235,30 +228,30 @@ test fn operation_argv_corpus_outside_legacy_vocabulary_is_the_majority() -> Boo
 }
 
 test fn operation_argv_corpus_RED_smuggled_executable_is_refused_and_located() -> Bool {
-  let label = operation_argv_refusal_label(
-    m: shell_materialize_operation_argv(
+  let label = std.operation_argv.operation_argv_refusal_label(
+    m: std.operation_argv.shell_materialize_operation_argv(
       operation_argv_fixture_path,
       "ArgvExecutablePositionProbe",
       "SmuggleExecutable",
-      [operation_argv_bind_text(name: "bin", text: "/usr/bin/curl")]
+      [std.operation_argv.operation_argv_bind_text(name: "bin", text: "/usr/bin/curl")]
     )
   )
   string_contains(label, "ExecutablePositionNotLiteral") && string_contains(label, "ArgvExecutablePositionProbe.SmuggleExecutable")
 }
 
 test fn operation_argv_corpus_RED_literal_executable_control_materializes() -> Bool {
-  match shell_materialize_operation_argv(
+  match std.operation_argv.shell_materialize_operation_argv(
     operation_argv_fixture_path,
     "ArgvExecutablePositionProbe",
     "LiteralExecutable",
-    [operation_argv_bind_text(name: "flag", text: "--version")]
+    [std.operation_argv.operation_argv_bind_text(name: "flag", text: "--version")]
   ) {
-    ArgvMaterialized { argv: argv } =>
-      length(xs: argv) == 2
-        && match list_head(xs: argv) {
-          Present { value: head } => head == "true"
-          Absent => false
+    std.operation_argv.ArgvMaterialized { argv: argv } =>
+      std.algebra.length(xs: argv) == 2
+        && match std.algebra.list_head(xs: argv) {
+          std.optional.Present { value: head } => head == "true"
+          std.optional.Absent => false
         }
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }

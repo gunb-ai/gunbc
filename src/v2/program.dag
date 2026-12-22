@@ -1,191 +1,102 @@
 module v2.program
 
 
-import std.types { Int, List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.ingested_fixture_arrows { ingested_pick_if_arrow_with_body }
-import v2.compiler.eval {
-  EvalContext,
-  effect_io_roundtrip_transform,
-  eval_context_with_effect_io,
-  eval_diagnostic,
-  eval_with_context,
-  inputs_root_only
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.extdeps.languages.dag {
-  dag_pick_if_body_from_arms,
-  dag_type_atom_node
-}
-import v2.extdeps.runtimes.v2_effect_io_pure {
-  FileResourceBackend,
-  effect_io_pure_empty_fixture_store,
-  effect_io_pure_unit_type_node
-}
-import v2.std.cardinality { LexicographicDescent, RankingComponent }
 
-import std.optional {
-  Optional,
-  Absent,
-  Present,
-  optional_present,
-  optional_absent
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus
-}
-import std.algebra { Empty, length, list_at_optional }
-import v2.std.machine { Byte }
-import v2.std.node { node_same_occurrence,
-  Atom,
-  BranchElseSlot,
-  BranchSlot,
-  BranchThenSlot,
-  branch_slot_target,
-  branch_positional_shape_admitted,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  Value,
-  NotADeclaration
-}
-import v2.std.runtime {
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeUnit,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter,
-  runtime_value_equality
-}
-import v2.std.verification { BoolWitness, BoolWitnessClaim, UnifiedTestClaim }
-import v2.std.witness { Holds, Violates, Witness }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import v2.workflow.runtime_run {
-  RuntimeRunCompleted,
-  RuntimeRunLog,
-  RuntimeRunNotDerived,
-  RuntimeRunRole,
-  RuntimeRunRoot,
-  RuntimeRunSelectedBy,
-  RuntimeRunSelectorOf,
-  runtime_run
-}
 
-fn program_atom(s: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: s } },
+fn program_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn program_byte() -> Byte {
-  Byte { bits: [true] }
+fn program_byte() -> std.bit.Byte {
+  std.bit.Byte { bits: [true] }
 }
 
-fn program_bool_type() -> Node {
+fn program_bool_type() -> v2.std.node.Node {
   program_atom(s: ^program_bool_type_sym)
 }
 
-fn program_i64_type() -> Node {
+fn program_i64_type() -> v2.std.node.Node {
   program_atom(s: ^program_i64_sym)
 }
 
-fn program_unit_type() -> Node {
-  effect_io_pure_unit_type_node()
+fn program_unit_type() -> v2.std.node.Node {
+  v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node()
 }
 
-fn program_bool_value(is_true: Bool) -> RuntimeValue {
+fn program_bool_value(is_true: Bool) -> v2.std.runtime.RuntimeValue {
   if is_true {
-    RuntimePrimitive {
-      value: RuntimePrimitiveValue {
+    v2.std.runtime.RuntimePrimitive {
+      value: v2.std.runtime.RuntimePrimitiveValue {
         primitive_type: program_bool_type(),
         bytes: [program_byte()]
       }
     }
   } else {
-    RuntimePrimitive {
-      value: RuntimePrimitiveValue {
+    v2.std.runtime.RuntimePrimitive {
+      value: v2.std.runtime.RuntimePrimitiveValue {
         primitive_type: program_bool_type(),
-        bytes: Empty
+        bytes: std.algebra.Empty
       }
     }
   }
 }
 
-fn program_int_one_value() -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
+fn program_int_one_value() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
       primitive_type: program_i64_type(),
       bytes: [program_byte()]
     }
   }
 }
 
-fn program_locator_value() -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
+fn program_locator_value() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
       primitive_type: program_i64_type(),
       bytes: [program_byte()]
     }
   }
 }
 
-fn program_literal_one() -> Node {
-  dag_type_atom_node(identity: ^dag_pick_lit_one)
+fn program_literal_one() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_pick_lit_one)
 }
 
-fn program_literal_two() -> Node {
-  dag_type_atom_node(identity: ^dag_pick_lit_two)
+fn program_literal_two() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_pick_lit_two)
 }
 
-fn program_kw_true() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_true)
+fn program_kw_true() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true)
 }
 
-fn program_kw_false() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_false)
+fn program_kw_false() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_false)
 }
 
-data program_locator_literal: Node = Node {
-  kind: ComputationNode { behavior: Value },
+data program_locator_literal: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data program_payload_literal: Node = Node {
-  kind: ComputationNode { behavior: Value },
+data program_payload_literal: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data program_effect_io_roundtrip: Node = effect_io_roundtrip_transform(
+data program_effect_io_roundtrip: v2.std.node.Node = v2.compiler.eval.effect_io_roundtrip_transform(
   locator: program_locator_literal,
   payload: program_payload_literal
 )
 
-data program_pick_if_branch_with_effect_io: Node = dag_pick_if_body_from_arms(
+data program_pick_if_branch_with_effect_io: v2.std.node.Node = v2.extdeps.languages.dag.dag_pick_if_body_from_arms(
   condition: program_kw_true(),
   then_arm: program_effect_io_roundtrip,
   else_arm: program_literal_two()
@@ -198,146 +109,146 @@ fn program_termination_proof() -> v2.std.cardinality.LexicographicDescent {
   }
 }
 
-fn program_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
-  if node_same_occurrence(a: node, b: program_literal_one()) {
-    Accepted { value: program_int_one_value(), diagnostics: None }
-  } else if node_same_occurrence(a: node, b: program_literal_two()) {
-    Accepted {
-      value: RuntimePrimitive {
-        value: RuntimePrimitiveValue {
+fn program_allocate_literal(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  if v2.std.node.node_same_occurrence(a: node, b: program_literal_one()) {
+    v2.std.diagnostic.Accepted { value: program_int_one_value(), diagnostics: v2.std.diagnostic.None }
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_literal_two()) {
+    v2.std.diagnostic.Accepted {
+      value: v2.std.runtime.RuntimePrimitive {
+        value: v2.std.runtime.RuntimePrimitiveValue {
           primitive_type: program_i64_type(),
           bytes: [program_byte(), program_byte()]
         }
       },
-      diagnostics: None
+      diagnostics: v2.std.diagnostic.None
     }
-  } else if node_same_occurrence(a: node, b: program_kw_true()) {
-    Accepted { value: program_bool_value(is_true: true), diagnostics: None }
-  } else if node_same_occurrence(a: node, b: program_kw_false()) {
-    Accepted { value: program_bool_value(is_true: false), diagnostics: None }
-  } else if node_same_occurrence(a: node, b: program_locator_literal) {
-    Accepted { value: program_locator_value(), diagnostics: None }
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_kw_true()) {
+    v2.std.diagnostic.Accepted { value: program_bool_value(is_true: true), diagnostics: v2.std.diagnostic.None }
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_kw_false()) {
+    v2.std.diagnostic.Accepted { value: program_bool_value(is_true: false), diagnostics: v2.std.diagnostic.None }
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_locator_literal) {
+    v2.std.diagnostic.Accepted { value: program_locator_value(), diagnostics: v2.std.diagnostic.None }
   } else {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: eval_diagnostic(reason: ^program_allocate_rejected, node: node)
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.compiler.eval.eval_diagnostic(reason: ^program_allocate_rejected, node: node)
       )
     }
   }
 }
 
-fn program_branch_arm(node: Node, slot: BranchSlot) -> Outcome<Node> {
-  match branch_slot_target(n: node, slot: slot) {
-    Present { value: arm } =>
-      Accepted { value: arm, diagnostics: None }
-    Absent =>
-      Rejected {
-        diagnostics: diagnostics_singleton(
-          d: eval_diagnostic(reason: ^program_branch_shape_rejected, node: node)
+fn program_branch_arm(node: v2.std.node.Node, slot: v2.std.node.BranchSlot) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.node.branch_slot_target(n: node, slot: slot) {
+    std.optional.Present { value: arm } =>
+      v2.std.diagnostic.Accepted { value: arm, diagnostics: v2.std.diagnostic.None }
+    std.optional.Absent =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.diagnostics_singleton(
+          d: v2.compiler.eval.eval_diagnostic(reason: ^program_branch_shape_rejected, node: node)
         )
       }
   }
 }
 
-fn program_branch_else_selection(node: Node) -> Outcome<Optional<Node>> {
-  match branch_slot_target(n: node, slot: BranchElseSlot) {
-    Present { value: arm } => Accepted { value: optional_present(value: arm), diagnostics: None }
-    Absent => Accepted { value: optional_absent(), diagnostics: None }
+fn program_branch_else_selection(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  match v2.std.node.branch_slot_target(n: node, slot: v2.std.node.BranchElseSlot) {
+    std.optional.Present { value: arm } => v2.std.diagnostic.Accepted { value: std.optional.optional_present(value: arm), diagnostics: v2.std.diagnostic.None }
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: std.optional.optional_absent(), diagnostics: v2.std.diagnostic.None }
   }
 }
 
 fn program_choose_branch(
-  node: Node,
-  condition: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Optional<Node>> {
-  if branch_positional_shape_admitted(n: node) {
+  node: v2.std.node.Node,
+  condition: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  if v2.std.node.branch_positional_shape_admitted(n: node) {
     if program_runtime_bool_true(value: condition) {
-      match program_branch_arm(node: node, slot: BranchThenSlot) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: arm, diagnostics: d } => Accepted { value: optional_present(value: arm), diagnostics: d }
+      match program_branch_arm(node: node, slot: v2.std.node.BranchThenSlot) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: arm, diagnostics: d } => v2.std.diagnostic.Accepted { value: std.optional.optional_present(value: arm), diagnostics: d }
       }
     } else if program_runtime_bool_false(value: condition) {
       program_branch_else_selection(node: node)
     } else {
-      Rejected {
-        diagnostics: diagnostics_singleton(
-          d: eval_diagnostic(reason: ^program_branch_condition_rejected, node: node)
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.diagnostics_singleton(
+          d: v2.compiler.eval.eval_diagnostic(reason: ^program_branch_condition_rejected, node: node)
         )
       }
     }
   } else {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: eval_diagnostic(reason: ^program_branch_shape_rejected, node: node)
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.compiler.eval.eval_diagnostic(reason: ^program_branch_shape_rejected, node: node)
       )
     }
   }
 }
 
-fn program_runtime_bool_true(value: RuntimeValue) -> Bool {
+fn program_runtime_bool_true(value: v2.std.runtime.RuntimeValue) -> Bool {
   match value {
-    RuntimePrimitive { value: p } =>
-      (node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (count(p.bytes) == 1)
-    RuntimeAggregate { value: _ } => false
-    RuntimeReference { value: _ } => false
-    RuntimeClosure { value: _ } => false
-    RuntimeUnit { value: _ } => false
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      (v2.std.node.node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (std.algebra.length(xs: p.bytes) == 1)
+    v2.std.runtime.RuntimeAggregate { value: _ } => false
+    v2.std.runtime.RuntimeReference { value: _ } => false
+    v2.std.runtime.RuntimeClosure { value: _ } => false
+    v2.std.runtime.RuntimeUnit { value: _ } => false
   }
 }
 
-fn program_runtime_bool_false(value: RuntimeValue) -> Bool {
+fn program_runtime_bool_false(value: v2.std.runtime.RuntimeValue) -> Bool {
   match value {
-    RuntimePrimitive { value: p } =>
-      (node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (count(p.bytes) == 0)
-    RuntimeAggregate { value: _ } => false
-    RuntimeReference { value: _ } => false
-    RuntimeClosure { value: _ } => false
-    RuntimeUnit { value: _ } => false
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      (v2.std.node.node_same_occurrence(a: p.primitive_type, b: program_bool_type())) && (std.algebra.length(xs: p.bytes) == 0)
+    v2.std.runtime.RuntimeAggregate { value: _ } => false
+    v2.std.runtime.RuntimeReference { value: _ } => false
+    v2.std.runtime.RuntimeClosure { value: _ } => false
+    v2.std.runtime.RuntimeUnit { value: _ } => false
   }
 }
 
 fn program_reject_primitive(
-  node: Node,
-  _args: List<RuntimeValue>,
-  _env: EvaluationEnvironment
-) -> Outcome<RuntimeValue> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
-      d: eval_diagnostic(reason: ^program_primitive_rejected, node: node)
+  node: v2.std.node.Node,
+  _args: std.types.List<v2.std.runtime.RuntimeValue>,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.compiler.eval.eval_diagnostic(reason: ^program_primitive_rejected, node: node)
     )
   }
 }
 
-fn program_step_loop(node: Node, _env: EvaluationEnvironment) -> Outcome<ControlTransfer> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
-      d: eval_diagnostic(reason: ^program_primitive_rejected, node: node)
+fn program_step_loop(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.compiler.eval.eval_diagnostic(reason: ^program_primitive_rejected, node: node)
     )
   }
 }
 
 fn program_bind_value(
-  _key: EnvironmentBindingKey,
-  _value: RuntimeValue,
-  env: EvaluationEnvironment
-) -> Outcome<EvaluationEnvironment> {
-  Accepted { value: env, diagnostics: None }
+  _key: v2.std.runtime.EnvironmentBindingKey,
+  _value: v2.std.runtime.RuntimeValue,
+  env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationEnvironment> {
+  v2.std.diagnostic.Accepted { value: env, diagnostics: v2.std.diagnostic.None }
 }
 
-fn program_interpretation() -> InterpretationAlgebra {
-  InterpretationAlgebra {
-    value: ValueInterpreter { allocate_literal: program_allocate_literal, identity: ^program_allocate_literal },
-    transform: TransformInterpreter { call_primitive: program_reject_primitive, identity: ^program_reject_primitive },
-    branch: BranchInterpreter { choose_branch: program_choose_branch, identity: ^program_choose_branch },
-    loop: LoopInterpreter { step_loop: program_step_loop, identity: ^program_step_loop },
-    bind: BindInterpreter { bind_value: program_bind_value, identity: ^program_bind_value },
+fn program_interpretation() -> v2.std.runtime.InterpretationAlgebra {
+  v2.std.runtime.InterpretationAlgebra {
+    value: v2.std.runtime.ValueInterpreter { allocate_literal: program_allocate_literal, identity: ^program_allocate_literal },
+    transform: v2.std.runtime.TransformInterpreter { call_primitive: program_reject_primitive, identity: ^program_reject_primitive },
+    branch: v2.std.runtime.BranchInterpreter { choose_branch: program_choose_branch, identity: ^program_choose_branch },
+    loop: v2.std.runtime.LoopInterpreter { step_loop: program_step_loop, identity: ^program_step_loop },
+    bind: v2.std.runtime.BindInterpreter { bind_value: program_bind_value, identity: ^program_bind_value },
     match: MatchInterpreter { choose_arm: runtime_reject_match_arm, identity: ^runtime_reject_match_arm }
   }
 }
 
-fn program_structure_witness() -> InterpretationStructureWitness {
-  InterpretationStructureWitness {
+fn program_structure_witness() -> v2.std.runtime.InterpretationStructureWitness {
+  v2.std.runtime.InterpretationStructureWitness {
     allocate_literal: ^program_allocate_literal,
     call_primitive: ^program_reject_primitive,
     choose_branch: ^program_choose_branch,
@@ -347,198 +258,198 @@ fn program_structure_witness() -> InterpretationStructureWitness {
   }
 }
 
-fn program_context_with_effect_io() -> EvalContext {
-  eval_context_with_effect_io(
+fn program_context_with_effect_io() -> v2.compiler.eval.EvalContext {
+  v2.compiler.eval.eval_context_with_effect_io(
     runtime_identity: ^program_runtime_id,
     interpretation: program_interpretation(),
     structure_witness: program_structure_witness(),
-    backend: FileResourceBackend,
-    store: effect_io_pure_empty_fixture_store(backend: FileResourceBackend)
+    backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend,
+    store: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_empty_fixture_store(backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend)
   )
 }
 
-fn program_facts_for(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn program_facts_for(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
     algebra: program_unit_type(),
-    descent: Holds { value: program_termination_proof() }
+    descent: v2.std.witness.Holds { value: program_termination_proof() }
   )
 }
 
-fn program_facts_typed(node: Node, algebra: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn program_facts_typed(node: v2.std.node.Node, algebra: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
     algebra: algebra,
-    descent: Holds { value: program_termination_proof() }
+    descent: v2.std.witness.Holds { value: program_termination_proof() }
   )
 }
 
-fn program_facts_lookup(node: Node) -> Optional<InferredFacts> {
-  if node_same_occurrence(a: node, b: program_pick_if_branch_with_effect_io) {
-    optional_present(value: program_facts_typed(node: program_pick_if_branch_with_effect_io, algebra: program_i64_type()))
-  } else if node_same_occurrence(a: node, b: program_effect_io_roundtrip) {
-    optional_present(value: program_facts_typed(node: program_effect_io_roundtrip, algebra: program_i64_type()))
-  } else if node_same_occurrence(a: node, b: program_locator_literal) {
-    optional_present(value: program_facts_typed(node: program_locator_literal, algebra: program_i64_type()))
-  } else if node_same_occurrence(a: node, b: program_kw_true()) {
-    optional_present(value: program_facts_for(node: program_kw_true()))
-  } else if node_same_occurrence(a: node, b: program_literal_two()) {
-    optional_present(value: program_facts_for(node: program_literal_two()))
+fn program_facts_lookup(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if v2.std.node.node_same_occurrence(a: node, b: program_pick_if_branch_with_effect_io) {
+    std.optional.optional_present(value: program_facts_typed(node: program_pick_if_branch_with_effect_io, algebra: program_i64_type()))
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_effect_io_roundtrip) {
+    std.optional.optional_present(value: program_facts_typed(node: program_effect_io_roundtrip, algebra: program_i64_type()))
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_locator_literal) {
+    std.optional.optional_present(value: program_facts_typed(node: program_locator_literal, algebra: program_i64_type()))
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_kw_true()) {
+    std.optional.optional_present(value: program_facts_for(node: program_kw_true()))
+  } else if v2.std.node.node_same_occurrence(a: node, b: program_literal_two()) {
+    std.optional.optional_present(value: program_facts_for(node: program_literal_two()))
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn program_tree(root: Node) -> InferredTree {
-  InferredTree {
+fn program_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: root,
     facts: PartialFunction { lookup: program_facts_lookup }
   }
 }
 
-fn program_eval_root(root: Node) -> Outcome<RuntimeValue> {
-  eval_with_context(
+fn program_eval_root(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval_with_context(
     tree: program_tree(root: root),
     context: program_context_with_effect_io(),
-    inputs: inputs_root_only(root: root)
+    inputs: v2.compiler.eval.inputs_root_only(root: root)
   )
 }
 
-fn program_equality_undecided_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn program_equality_undecided_diagnostic(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: invariant_port_locus(
+    at: v2.std.diagnostic.invariant_port_locus(
       port: ^program_runtime_value_equality,
       invariant: ^runtime_value_equality_decides
     ),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn program_branch_effect_io_holds() -> Witness<Bool> {
+fn program_branch_effect_io_holds() -> v2.std.witness.Witness<Bool> {
   match program_eval_root(root: program_pick_if_branch_with_effect_io) {
-    Accepted { value: v, diagnostics: None } =>
-      match runtime_value_equality(a: v, b: program_locator_value()) {
-        RuntimeValuesEqual => Holds { value: true }
-        RuntimeValuesDiffer => Holds { value: false }
+    v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } =>
+      match v2.std.runtime.runtime_value_equality(a: v, b: program_locator_value()) {
+        RuntimeValuesEqual => v2.std.witness.Holds { value: true }
+        RuntimeValuesDiffer => v2.std.witness.Holds { value: false }
         RuntimeValueEqualityUnavailable { reason: r } =>
-          Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
+          v2.std.witness.Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
       }
-    Accepted { value: _, diagnostics: _ } => Holds { value: false }
-    Rejected { diagnostics: _ } => Holds { value: false }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.witness.Holds { value: false }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.witness.Holds { value: false }
   }
 }
 
-fn program_pick_if_call(callee: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: [Edge { label: Positional, target: callee, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn program_pick_if_call(callee: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn program_pick_if_arrow_facts_lookup(node: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
+fn program_pick_if_arrow_facts_lookup(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
       resolved: node,
       algebra: program_i64_type(),
-      descent: Holds { value: program_termination_proof() }
+      descent: v2.std.witness.Holds { value: program_termination_proof() }
     ))
 }
 
-fn program_pick_if_arrow_tree(callee: Node) -> InferredTree {
-  InferredTree {
+fn program_pick_if_arrow_tree(callee: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: callee,
     facts: PartialFunction { lookup: program_pick_if_arrow_facts_lookup }
   }
 }
 
-fn program_pick_if_arrow_holds() -> Witness<Bool> {
-  match ingested_pick_if_arrow_with_body() {
-    Accepted { value: arrow, diagnostics: _ } => {
+fn program_pick_if_arrow_holds() -> v2.std.witness.Witness<Bool> {
+  match v2.compiler.ingested_fixture_arrows.ingested_pick_if_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } => {
       let call = program_pick_if_call(callee: arrow)
-      match eval_with_context(
+      match v2.compiler.eval.eval_with_context(
         tree: program_pick_if_arrow_tree(callee: arrow),
         context: program_context_with_effect_io(),
-        inputs: inputs_root_only(root: call)
+        inputs: v2.compiler.eval.inputs_root_only(root: call)
       ) {
-        Accepted { value: v, diagnostics: None } =>
-          match runtime_value_equality(a: v, b: program_int_one_value()) {
-            RuntimeValuesEqual => Holds { value: true }
-            RuntimeValuesDiffer => Holds { value: false }
+        v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } =>
+          match v2.std.runtime.runtime_value_equality(a: v, b: program_int_one_value()) {
+            RuntimeValuesEqual => v2.std.witness.Holds { value: true }
+            RuntimeValuesDiffer => v2.std.witness.Holds { value: false }
             RuntimeValueEqualityUnavailable { reason: r } =>
-              Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
+              v2.std.witness.Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
           }
-        Accepted { value: _, diagnostics: _ } => Holds { value: false }
-        Rejected { diagnostics: _ } => Holds { value: false }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.witness.Holds { value: false }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.witness.Holds { value: false }
       }
     }
-    Rejected { diagnostics: _ } => Holds { value: false }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.witness.Holds { value: false }
   }
 }
 
-fn program_runtime_run_holds() -> Witness<Bool> {
-  match runtime_run(
+fn program_runtime_run_holds() -> v2.std.witness.Witness<Bool> {
+  match v2.workflow.runtime_run.runtime_run(
     tree: program_tree(root: program_pick_if_branch_with_effect_io),
     root: program_pick_if_branch_with_effect_io,
     context: program_context_with_effect_io()
   ) {
-    RuntimeRunCompleted { root: outcome, log: log } =>
+    v2.workflow.runtime_run.RuntimeRunCompleted { root: outcome, log: log } =>
       match outcome {
-        Accepted { value: v, diagnostics: None } =>
-          match runtime_value_equality(a: v, b: program_locator_value()) {
-            RuntimeValuesEqual => Holds { value: program_run_ran_condition_then_chosen_arm(log: log) }
-            RuntimeValuesDiffer => Holds { value: false }
+        v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } =>
+          match v2.std.runtime.runtime_value_equality(a: v, b: program_locator_value()) {
+            RuntimeValuesEqual => v2.std.witness.Holds { value: program_run_ran_condition_then_chosen_arm(log: log) }
+            RuntimeValuesDiffer => v2.std.witness.Holds { value: false }
             RuntimeValueEqualityUnavailable { reason: r } =>
-              Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
+              v2.std.witness.Violates { diagnostic: program_equality_undecided_diagnostic(reason: r) }
           }
-        Accepted { value: _, diagnostics: _ } => Holds { value: false }
-        Rejected { diagnostics: _ } => Holds { value: false }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.witness.Holds { value: false }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.witness.Holds { value: false }
       }
-    RuntimeRunNotDerived { not_derived: _ } => Holds { value: false }
+    v2.workflow.runtime_run.RuntimeRunNotDerived { not_derived: _ } => v2.std.witness.Holds { value: false }
   }
 }
 
-fn program_run_ran_condition_then_chosen_arm(log: RuntimeRunLog) -> Bool {
-  length(xs: log.entries) == 3
+fn program_run_ran_condition_then_chosen_arm(log: v2.workflow.runtime_run.RuntimeRunLog) -> Bool {
+  std.algebra.length(xs: log.entries) == 3
     && program_run_receipt_is(log: log, index: 0, node: program_kw_true(), role_is: fn(role) {
       match role {
-        RuntimeRunSelectorOf { site: site } => node_same_occurrence(a: site, b: program_pick_if_branch_with_effect_io)
+        v2.workflow.runtime_run.RuntimeRunSelectorOf { site: site } => v2.std.node.node_same_occurrence(a: site, b: program_pick_if_branch_with_effect_io)
         _ => false
       }
     })
     && program_run_receipt_is(log: log, index: 1, node: program_effect_io_roundtrip, role_is: fn(role) {
       match role {
-        RuntimeRunSelectedBy { site: site, selections: _ } => node_same_occurrence(a: site, b: program_pick_if_branch_with_effect_io)
+        v2.workflow.runtime_run.RuntimeRunSelectedBy { site: site, selections: _ } => v2.std.node.node_same_occurrence(a: site, b: program_pick_if_branch_with_effect_io)
         _ => false
       }
     })
     && program_run_receipt_is(log: log, index: 2, node: program_pick_if_branch_with_effect_io, role_is: fn(role) {
       match role {
-        RuntimeRunRoot => true
+        v2.workflow.runtime_run.RuntimeRunRoot => true
         _ => false
       }
     })
 }
 
-fn program_run_receipt_is(log: RuntimeRunLog, index: Int, node: Node, role_is: fn(RuntimeRunRole) -> Bool) -> Bool {
-  match list_at_optional(xs: log.entries, index: index) {
-    Present { value: receipt } => node_same_occurrence(a: receipt.node, b: node) && role_is(receipt.role)
-    Absent => false
+fn program_run_receipt_is(log: v2.workflow.runtime_run.RuntimeRunLog, index: Int, node: v2.std.node.Node, role_is: fn(v2.workflow.runtime_run.RuntimeRunRole) -> Bool) -> Bool {
+  match std.algebra.list_at_optional(xs: log.entries, index: index) {
+    std.optional.Present { value: receipt } => v2.std.node.node_same_occurrence(a: receipt.node, b: node) && role_is(receipt.role)
+    std.optional.Absent => false
   }
 }
 
-fn witness_conjunction(left: Witness<Bool>, right: Witness<Bool>) -> Witness<Bool> {
+fn witness_conjunction(left: v2.std.witness.Witness<Bool>, right: v2.std.witness.Witness<Bool>) -> v2.std.witness.Witness<Bool> {
   match left {
-    Violates { diagnostic: d } => Violates { diagnostic: d }
-    Holds { value: l } =>
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
+    v2.std.witness.Holds { value: l } =>
       match right {
-        Violates { diagnostic: d } => Violates { diagnostic: d }
-        Holds { value: r } => Holds { value: l && r }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
+        v2.std.witness.Holds { value: r } => v2.std.witness.Holds { value: l && r }
       }
   }
 }
 
-fn program_runs_witness() -> Witness<Bool> {
+fn program_runs_witness() -> v2.std.witness.Witness<Bool> {
   witness_conjunction(
     left: witness_conjunction(
       left: program_branch_effect_io_holds(),
@@ -550,13 +461,13 @@ fn program_runs_witness() -> Witness<Bool> {
 
 fn program_runs_holds() -> Bool {
   match program_runs_witness() {
-    Holds { value: b } => b
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: b } => b
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-data unified_claim_program_runs: UnifiedTestClaim = BoolWitnessClaim {
-  witness: BoolWitness {
+data unified_claim_program_runs: v2.std.verification.UnifiedTestClaim = v2.std.verification.BoolWitnessClaim {
+  witness: v2.std.verification.BoolWitness {
     entry: "src/v2/program.dag",
     function: program_runs_holds
   }

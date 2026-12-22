@@ -1,150 +1,132 @@
 module gunbc.live_deploy.deploy_artifact_read_sets
 
-import std.types { List, String }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_map, list_append, list_push }
-import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, DeployReadRow, ReadRow, Declared, NoReadOfRecord, InstalledArtifact, EndpointDependency, NotYetModeled, DeclaredRead, ReadKind, FileContent, DirectoryExists, TreeContent, declared_path, declared_paths }
-import gunbc.live_deploy.spec {
-  DeploymentArtifactStep, ComposeOwned, UpsertOwned,
-  SystemdUnit, FleetConvergeTimerUnit, FabricStorageServeUnit, FabricStorageServeMapping,
-  TailnetDoorServeUnit, AgentDoorServeUnit, OidcConfigArtifact,
-  ServeBinary, GunbcSourceTree, BeltEventPathUnit, TailscaleServeMapping,
-  DeployedTreeRemoteUnit, PublicationHelperPathUnit, AttemptUnitDrainPathUnit, ApprovalBrokerFrontDoor,
-  deployment_oidc_config_steps, deployment_declared_serve_mapping_endpoint, deployment_fabric_storage_door_socket
-}
-import extdeps.tailscale.serve {
-  tailscale_serve_backend_target,
-  ServeBackendProxyTarget, ServeBackendFilesystemTarget, ServeBackendUnclassifiable,
-}
-import gunbc.roadmap.attempt_system_unit_launch { attempt_unit_drain_read_paths }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.auth.tracker_web_oauth_client { tracker_web_oidc_serve_placement, TrackerWebOidcServeReady }
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding }
-import gunbc.live_deploy.spec { DeploymentSpec }
-import gunbc.live_deploy.unit_standing { service_directive_required_reads_of_unit_file, RequiredDirectiveRead, CommandRead, WorkingDirectoryRead, RequiredFileRead, BindSourceRead, UnparsableCommand }
-import gunbc.live_deploy.emit {
-  live_deploy_serve_unit_file_over, live_deploy_approval_broker_unit_file_for_closure,
-  live_deploy_tailnet_door_unit_file_for_closure, live_deploy_agent_door_unit_file_for_closure,
-  live_deploy_tree_remote_unit_file_for_closure, live_deploy_fabric_storage_unit_file,
-  live_deploy_belt_event_path_read_paths, live_deploy_publication_path_read_paths,
-}
-import extdeps.systemd.unit_file { SystemdUnitFile }
 
-fn unit_file_read_set(file: SystemdUnitFile?, repo_root: String) -> ArtifactReadSet {
+fn unit_file_read_set(file: extdeps.systemd.unit_file.SystemdUnitFile?, repo_root: String) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
   match file {
-    Absent => NotYetModeled { reason: "this spec does not enable the unit (its unit file is not emitted); no read of record to own" }
-    Present { value: f } =>
-      let required = service_directive_required_reads_of_unit_file(f)
+    std.optional.Absent => gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "this spec does not enable the unit (its unit file is not emitted); no read of record to own" }
+    std.optional.Present { value: f } =>
+      let required = gunbc.live_deploy.unit_standing.service_directive_required_reads_of_unit_file(f)
       if has_unparsable_read(xs: required) {
-        NotYetModeled { reason: "an Exec command's argv[0] could not be extracted; the unit's reads are not modeled (DISSOLUTION: model the command's binary)" }
+        gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "an Exec command's argv[0] could not be extracted; the unit's reads are not modeled (DISSOLUTION: model the command's binary)" }
       } else if has_command_read(xs: required) {
-        Declared { reads: map_required_reads_to_declared(xs: required, repo_root: repo_root) }
+        gunbc.live_deploy.deploy_artifact_closure.Declared { reads: map_required_reads_to_declared(xs: required, repo_root: repo_root) }
       } else {
-        NotYetModeled { reason: "the emitted unit file carries no service ExecStart; its read is not modeled here (DISSOLUTION: model the unit's argv)" }
+        gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "the emitted unit file carries no service ExecStart; its read is not modeled here (DISSOLUTION: model the unit's argv)" }
       }
   }
 }
 
-fn map_required_reads_to_declared(xs: List<RequiredDirectiveRead>, repo_root: String) -> List<DeclaredRead> {
+fn map_required_reads_to_declared(xs: std.types.List<gunbc.live_deploy.unit_standing.RequiredDirectiveRead>, repo_root: String) -> std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead> {
   fold(xs, init: [], f: (acc, r) => match r {
-    CommandRead { path: p } => list_push(xs: acc, item: DeclaredRead { path: p, kind: FileContent })
-    RequiredFileRead { path: p } => list_push(xs: acc, item: DeclaredRead { path: p, kind: FileContent })
-    WorkingDirectoryRead { path: p } => list_push(xs: acc, item: working_directory_read(path: p, repo_root: repo_root))
-    BindSourceRead { path: p } => list_push(xs: acc, item: working_directory_read(path: p, repo_root: repo_root))
-    UnparsableCommand { command: _ } => acc
+    gunbc.live_deploy.unit_standing.CommandRead { path: p } => std.algebra.list_push(xs: acc, item: gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: p, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent })
+    gunbc.live_deploy.unit_standing.RequiredFileRead { path: p } => std.algebra.list_push(xs: acc, item: gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: p, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent })
+    gunbc.live_deploy.unit_standing.WorkingDirectoryRead { path: p } => std.algebra.list_push(xs: acc, item: working_directory_read(path: p, repo_root: repo_root))
+    gunbc.live_deploy.unit_standing.BindSourceRead { path: p } => std.algebra.list_push(xs: acc, item: working_directory_read(path: p, repo_root: repo_root))
+    gunbc.live_deploy.unit_standing.UnparsableCommand { command: _ } => acc
   })
 }
 
-fn has_unparsable_read(xs: List<RequiredDirectiveRead>) -> Bool {
+fn has_unparsable_read(xs: std.types.List<gunbc.live_deploy.unit_standing.RequiredDirectiveRead>) -> Bool {
   fold(xs, init: false, f: (b, r) => match r {
-    CommandRead { path: _ } => b
-    WorkingDirectoryRead { path: _ } => b
-    RequiredFileRead { path: _ } => b
-    BindSourceRead { path: _ } => b
-    UnparsableCommand { command: _ } => true
+    gunbc.live_deploy.unit_standing.CommandRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.WorkingDirectoryRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.RequiredFileRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.BindSourceRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.UnparsableCommand { command: _ } => true
   })
 }
 
-fn has_command_read(xs: List<RequiredDirectiveRead>) -> Bool {
+fn has_command_read(xs: std.types.List<gunbc.live_deploy.unit_standing.RequiredDirectiveRead>) -> Bool {
   fold(xs, init: false, f: (b, r) => match r {
-    CommandRead { path: _ } => true
-    WorkingDirectoryRead { path: _ } => b
-    RequiredFileRead { path: _ } => b
-    BindSourceRead { path: _ } => b
-    UnparsableCommand { command: _ } => b
+    gunbc.live_deploy.unit_standing.CommandRead { path: _ } => true
+    gunbc.live_deploy.unit_standing.WorkingDirectoryRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.RequiredFileRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.BindSourceRead { path: _ } => b
+    gunbc.live_deploy.unit_standing.UnparsableCommand { command: _ } => b
   })
 }
 
-fn working_directory_read(path: String, repo_root: String) -> DeclaredRead {
-  if path == repo_root { DeclaredRead { path: path, kind: TreeContent } } else { DeclaredRead { path: path, kind: DirectoryExists } }
+fn working_directory_read(path: String, repo_root: String) -> gunbc.live_deploy.deploy_artifact_closure.DeclaredRead {
+  if path == repo_root { gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: path, kind: gunbc.live_deploy.deploy_artifact_closure.TreeContent } } else { gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: path, kind: gunbc.live_deploy.deploy_artifact_closure.DirectoryExists } }
 }
 
-fn directory_exists_reads(paths: List<String>) -> List<DeclaredRead> {
-  list_map(xs: paths, f: fn(p) { DeclaredRead { path: p, kind: DirectoryExists } })
+fn directory_exists_reads(paths: std.types.List<String>) -> std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead> {
+  std.algebra.list_map(xs: paths, f: fn(p) { gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: p, kind: gunbc.live_deploy.deploy_artifact_closure.DirectoryExists } })
 }
 
-fn oidc_reader_required_reads(instance: HostDashboardInstance) -> List<DeclaredRead> {
-  let config_reads = list_map(xs: deployment_oidc_config_steps(instance: instance), f: fn(s) { DeclaredRead { path: s.path as String, kind: FileContent } })
-  match tracker_web_oidc_serve_placement(instance_id: instance.instance_id) {
-    TrackerWebOidcServeReady { config: cfg } => list_append(left: config_reads, right: [DeclaredRead { path: cfg.secret_file as String, kind: FileContent }])
+fn oidc_reader_required_reads(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead> {
+  let config_reads = std.algebra.list_map(xs: gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: instance), f: fn(s) { gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: s.path as String, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent } })
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: instance.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: cfg } => std.algebra.list_append(left: config_reads, right: [gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: cfg.secret_file as String, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent }])
     _ => config_reads
   }
 }
 
-fn door_reads(base: ArtifactReadSet, instance: HostDashboardInstance) -> ArtifactReadSet {
+fn door_reads(base: gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
   let oidc_reads = oidc_reader_required_reads(instance: instance)
   match base {
-    Declared { reads: rs } => Declared { reads: list_append(left: rs, right: oidc_reads) }
+    gunbc.live_deploy.deploy_artifact_closure.Declared { reads: rs } => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: std.algebra.list_append(left: rs, right: oidc_reads) }
     other => other
   }
 }
 
-fn serve_unit_read_set(spec: DeploymentSpec, revision: ReleaseRevisionBinding, instance: HostDashboardInstance) -> ArtifactReadSet {
-  let base = unit_file_read_set(Present { value: live_deploy_serve_unit_file_over(spec: spec, revision: revision, oidc_env: []) }, repo_root: instance.repo_root as String)
-  let oidc_reads = oidc_reader_required_reads(instance: instance)
-  match base {
-    Declared { reads: rs } => Declared { reads: list_append(left: rs, right: oidc_reads) }
-    other => other
-  }
-}
-
-fn deployment_artifact_read_set(step: DeploymentArtifactStep, spec: DeploymentSpec, instance: HostDashboardInstance, revision: ReleaseRevisionBinding) -> ArtifactReadSet {
-  match step.kind {
-    ComposeOwned { kind: ck } => match ck {
-      SystemdUnit => serve_unit_read_set(spec: spec, revision: revision, instance: instance)
-      FleetConvergeTimerUnit => NotYetModeled { reason: "a fleet-converge timer is enabled by the fleet actuation path, not the deploy enable authority; it is not in the deploy roster. DISSOLUTION: the fleet-path node (separate) declares its unit read-set; nothing here should own it" }
-      FabricStorageServeUnit =>
-        match deployment_fabric_storage_door_socket(spec: spec) {
-          Absent => NotYetModeled { reason: "the deployment holds no prod role, so it composes no fabric-storage unit and has no door socket to bind it to; there is no unit file on the host belonging to this member to read (gunbc.live_deploy.spec deployment_fabric_storage_door_socket). DISSOLUTION: none needed -- a roleless deployment has no such member" }
-          Present { value: door } =>
-            unit_file_read_set(Present { value: live_deploy_fabric_storage_unit_file(spec: spec, revision: revision, door_socket: door) }, repo_root: instance.repo_root as String)
-        }
-      FabricStorageServeMapping => EndpointDependency { endpoint: step.path as String }
-      TailnetDoorServeUnit => door_reads(base: unit_file_read_set(live_deploy_tailnet_door_unit_file_for_closure(spec: spec, revision: revision), repo_root: instance.repo_root as String), instance: instance)
-      AgentDoorServeUnit => door_reads(base: unit_file_read_set(live_deploy_agent_door_unit_file_for_closure(spec: spec, revision: revision), repo_root: instance.repo_root as String), instance: instance)
-      OidcConfigArtifact => InstalledArtifact
+fn dashboard_launcher_read_set(file: extdeps.systemd.unit_file.SystemdUnitFile?, spec: gunbc.live_deploy.spec.DeploymentSpec, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
+  let base = door_reads(base: unit_file_read_set(file: file, repo_root: instance.repo_root as String), instance: instance)
+  match gunbc.live_deploy.spec.deployment_pair_root(mode: spec.service.pair_delivery) {
+    std.optional.Absent => base
+    std.optional.Present { value: _ } => match base {
+      gunbc.live_deploy.deploy_artifact_closure.Declared { reads } => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: std.algebra.list_push(xs: reads, item: gunbc.live_deploy.deploy_artifact_closure.DeclaredRead {
+        path: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary), kind: gunbc.live_deploy.deploy_artifact_closure.FileContent,
+      }) }
+      other => other
     }
-    UpsertOwned { kind: uk } => match uk {
-      ServeBinary => Declared { reads: [DeclaredRead { path: step.path as String, kind: FileContent }, DeclaredRead { path: instance.repo_root as String, kind: TreeContent }] }
-      GunbcSourceTree => InstalledArtifact
-      BeltEventPathUnit => Declared { reads: directory_exists_reads(live_deploy_belt_event_path_read_paths(spec)) }
-      TailscaleServeMapping =>
-        match deployment_declared_serve_mapping_endpoint(names: spec.names, step: step) {
-          Absent => NotYetModeled { reason: "the mapping step's route key belongs to no serve endpoint this spec declares, so no backend authority can decide what it reads" }
-          Present { value: endpoint } => match tailscale_serve_backend_target(endpoint: endpoint) {
-            ServeBackendProxyTarget => NoReadOfRecord
-            ServeBackendFilesystemTarget { path: p } => Declared { reads: [DeclaredRead { path: p as String, kind: FileContent }] }
-            ServeBackendUnclassifiable => NotYetModeled { reason: "the declared endpoint's backend word is neither a proxy target tailscale dials nor an absolute filesystem path it serves; its reads are unclassifiable" }
+  }
+}
+
+fn serve_unit_read_set(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
+  dashboard_launcher_read_set(
+    file: std.optional.Present { value: gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: spec, revision: revision, oidc_env: []) },
+    spec: spec, instance: instance,
+  )
+}
+
+fn deployment_artifact_read_set(step: gunbc.live_deploy.spec.DeploymentArtifactStep, spec: gunbc.live_deploy.spec.DeploymentSpec, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
+  match step.kind {
+    gunbc.live_deploy.spec.ComposeOwned { kind: ck } => match ck {
+      gunbc.live_deploy.spec.SystemdUnit => serve_unit_read_set(spec: spec, revision: revision, instance: instance)
+      gunbc.live_deploy.spec.FleetConvergeTimerUnit => gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "a fleet-converge timer is enabled by the fleet actuation path, not the deploy enable authority; it is not in the deploy roster. DISSOLUTION: the fleet-path node (separate) declares its unit read-set; nothing here should own it" }
+      gunbc.live_deploy.spec.FabricStorageServeUnit =>
+        match gunbc.live_deploy.spec.deployment_fabric_storage_door_socket(spec: spec) {
+          std.optional.Absent => gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "the deployment holds no prod role, so it composes no fabric-storage unit and has no door socket to bind it to; there is no unit file on the host belonging to this member to read (gunbc.live_deploy.spec deployment_fabric_storage_door_socket). DISSOLUTION: none needed -- a roleless deployment has no such member" }
+          std.optional.Present { value: door } =>
+            unit_file_read_set(std.optional.Present { value: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: revision, door_socket: door) }, repo_root: instance.repo_root as String)
+        }
+      gunbc.live_deploy.spec.FabricStorageServeMapping => gunbc.live_deploy.deploy_artifact_closure.EndpointDependency { endpoint: step.path as String }
+      gunbc.live_deploy.spec.TailnetDoorServeUnit => door_reads(base: unit_file_read_set(gunbc.live_deploy.emit.live_deploy_tailnet_door_unit_file_for_closure(spec: spec, revision: revision), repo_root: instance.repo_root as String), instance: instance)
+      gunbc.live_deploy.spec.AgentDoorServeUnit => dashboard_launcher_read_set(file: gunbc.live_deploy.emit.live_deploy_agent_door_unit_file_for_closure(spec: spec, revision: revision), spec: spec, instance: instance)
+      gunbc.live_deploy.spec.OidcConfigArtifact => gunbc.live_deploy.deploy_artifact_closure.InstalledArtifact
+    }
+    gunbc.live_deploy.spec.UpsertOwned { kind: uk } => match uk {
+      gunbc.live_deploy.spec.ServeBinary => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: [gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: step.path as String, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent }, gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: instance.repo_root as String, kind: gunbc.live_deploy.deploy_artifact_closure.TreeContent }] }
+      gunbc.live_deploy.spec.GunbcSourceTree => gunbc.live_deploy.deploy_artifact_closure.InstalledArtifact
+      gunbc.live_deploy.spec.BeltEventPathUnit => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: directory_exists_reads(gunbc.live_deploy.emit.live_deploy_belt_event_path_read_paths(spec)) }
+      gunbc.live_deploy.spec.TailscaleServeMapping =>
+        match gunbc.live_deploy.spec.deployment_declared_serve_mapping_endpoint(names: spec.names, step: step) {
+          std.optional.Absent => gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "the mapping step's route key belongs to no serve endpoint this spec declares, so no backend authority can decide what it reads" }
+          std.optional.Present { value: endpoint } => match extdeps.tailscale.serve.tailscale_serve_backend_target(endpoint: endpoint) {
+            extdeps.tailscale.serve.ServeBackendProxyTarget => gunbc.live_deploy.deploy_artifact_closure.NoReadOfRecord
+            extdeps.tailscale.serve.ServeBackendFilesystemTarget { path: p } => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: [gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: p as String, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent }] }
+            extdeps.tailscale.serve.ServeBackendUnclassifiable => gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: "the declared endpoint's backend word is neither a proxy target tailscale dials nor an absolute filesystem path it serves; its reads are unclassifiable" }
           }
         }
-      DeployedTreeRemoteUnit => unit_file_read_set(live_deploy_tree_remote_unit_file_for_closure(spec: spec), repo_root: instance.repo_root as String)
-      PublicationHelperPathUnit => Declared { reads: directory_exists_reads(live_deploy_publication_path_read_paths(spec)) }
-      AttemptUnitDrainPathUnit => Declared { reads: directory_exists_reads(attempt_unit_drain_read_paths(instance: instance, revision: revision)) }
-      ApprovalBrokerFrontDoor => unit_file_read_set(Present { value: live_deploy_approval_broker_unit_file_for_closure(spec: spec, revision: revision) }, repo_root: instance.repo_root as String)
+      gunbc.live_deploy.spec.DeployedTreeRemoteUnit => unit_file_read_set(gunbc.live_deploy.emit.live_deploy_tree_remote_unit_file_for_closure(spec: spec), repo_root: instance.repo_root as String)
+      gunbc.live_deploy.spec.PublicationHelperPathUnit => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: directory_exists_reads(gunbc.live_deploy.emit.live_deploy_publication_path_read_paths(spec)) }
+      gunbc.live_deploy.spec.AttemptUnitDrainPathUnit => gunbc.live_deploy.deploy_artifact_closure.Declared { reads: directory_exists_reads(gunbc.roadmap.attempt_system_unit_launch.attempt_unit_drain_read_paths(instance: instance, revision: revision)) }
+      gunbc.live_deploy.spec.ApprovalBrokerFrontDoor => unit_file_read_set(std.optional.Present { value: gunbc.live_deploy.emit.live_deploy_approval_broker_unit_file_for_closure(spec: spec, revision: revision) }, repo_root: instance.repo_root as String)
     }
   }
 }
 
-fn deployment_artifact_read_rows(steps: List<DeploymentArtifactStep>, spec: DeploymentSpec, instance: HostDashboardInstance, revision: ReleaseRevisionBinding) -> List<DeployReadRow> {
-  list_map(xs: steps, f: fn(step) { ReadRow { located: step.path as String, reads: deployment_artifact_read_set(step: step, spec: spec, instance: instance, revision: revision) } })
+fn deployment_artifact_read_rows(steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep>, spec: gunbc.live_deploy.spec.DeploymentSpec, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeployReadRow> {
+  std.algebra.list_map(xs: steps, f: fn(step) { gunbc.live_deploy.deploy_artifact_closure.ReadRow { located: step.path as String, reads: deployment_artifact_read_set(step: step, spec: spec, instance: instance, revision: revision) } })
 }

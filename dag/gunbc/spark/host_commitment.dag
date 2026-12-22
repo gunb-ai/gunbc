@@ -1,131 +1,85 @@
 module gunbc.spark.host_commitment
 
-import std.types { Bool, List, String, NonEmptyStr, EpochSecs }
-import std.algebra { FreeMonoid, Empty, Cons, FreeSemigroup }
-import std.optional { Present, Absent }
-import std.decl_ref { declaration_ref_display_key }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.spark.cell_role {
-  SparkCellRole,
-  SparkServingCell,
-  SparkTrainingCell,
-  SparkCellRoleAssignment,
-  SparkCellRoleAbsent,
-  SparkCellRoleUnique,
-  SparkCellRoleAmbiguous,
-  spark_cell_role_in,
-  spark_cell_role_assignments,
-}
-import gunbc.spark.fabric_switch_observed { FabricGroup, FabricGroupB, fabric_group_hosts, fabric_group_wire, fabric_group_of_host }
-import gunbc.spark.pair_serving_authority { PairServingGroupAuthority, spark_pair_serving_authorities, pair_serving_commits_hosts, pair_serving_authority_group, pair_serving_committed_hosts, pair_serving_authority_for }
-import gunbc.spark.pair_serving_authority_log {
-  CurrentAuthority, CurrentAuthorityRead, CurrentAuthorityUnread, current_pair_serving_authorities, current_pair_serving_authority,
-  HostEffectClaim, HostEffectClaimed, HostEffectClaimRefused, HostEffectRelease, HostEffectReleasedAt, HostEffectReleaseRefused,
-  HostEffectRecord, host_effect_admit, host_effect_release,
-  PlacementRead, PlacementReadAt, PlacementUnread, placement_read,
-  LiveClaimLookup, LiveClaimFound, LiveClaimAbsent, LiveClaimUnread, live_claim_on,
-  GroupPartitionRead, GroupPartitionAt, GroupPartitionUnread, read_group_partition, AuthorityFold, AuthorityFolded, AuthorityUnestablished, AuthorityFoldRefused, fold_refusal_text, current_authority_over, GroupSnapshot, placement_read_over, placement_fold_read,
-}
-import gunbc.spark.host_effect_quiescence {
-  HostEffectResidueSpec, HostQuiescenceEvidence, HostQuiescence, HostQuiet, HostResidue, HostQuiescenceUnread, ArgvRun, ArgvRan, ArgvLegDidNotRun, observe_host_effect_quiescence,
-  ReleaseProvenance, ClaimantTerminal, RecoveryAuthorized, ClaimantStanding, parse_claimant_standing,
-}
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused, fleet_locus_ssh_target }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetSshExecutionContext, SshTargetResolved, SshTargetRefused, ssh_target_refusal_text }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_event_log_host { HostStoreResolved, HostStoreRefused, event_log_store_for_host }
-import product.capacity.event_chain { EventId, PartitionId }
-import std.measure { Second, second_count }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import gunbc.spark.fabric_reach { ExecutorReachKnown, ExecutorReachUnknown, observe_executor_reach }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import gunbc.spark.serving_arm_placement { ServingArmHostClaim, spark_serving_arm_host_claims }
-import gunbc.spark.dgx_procurement { dgx_spark_reserved_identities }
-import gunbc.spark.serving_subject {
-  ServingSubject, PairServingUnitOn, PlacedServingArm, serving_subject_eq, serving_subject_wire,
-  ServingRulingCitation, SparkServingReservation, spark_serving_reservations,
-}
 
 type SparkHostAuthorityCommitment
-  = CommittedToCellRole { role: SparkCellRole }
-  | MemberOfClaimedServingGroup { group: FabricGroup }
-  | OccupiedByServingArm { claim: ServingArmHostClaim }
-  | OccupiedByHostEffect { purpose: NonEmptyStr, executor: NonEmptyStr }
-  | CellRoleUndecidable { assignments: List<SparkCellRoleAssignment> }
+  = CommittedToCellRole { role: gunbc.spark.cell_role.SparkCellRole }
+  | MemberOfClaimedServingGroup { group: gunbc.spark.fabric_switch_observed.FabricGroup }
+  | OccupiedByServingArm { claim: gunbc.spark.serving_arm_placement.ServingArmHostClaim }
+  | OccupiedByHostEffect { purpose: std.types.NonEmptyStr, executor: std.types.NonEmptyStr }
+  | CellRoleUndecidable { assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment> }
 
 type SparkHostRulingCommitment
-  = ReservedForServingSubject { subject: ServingSubject, basis: ServingRulingCitation }
+  = ReservedForServingSubject { subject: gunbc.spark.serving_subject.ServingSubject, basis: gunbc.spark.serving_subject.ServingRulingCitation }
 
 type SparkHostCommitment
   = AuthorityHeldCommitment { cause: SparkHostAuthorityCommitment }
   | RulingDerivedCommitment { cause: SparkHostRulingCommitment }
 
 type ClaimedServingGroupMember {
-  group: FabricGroup
-  host: HostIdentity
+  group: gunbc.spark.fabric_switch_observed.FabricGroup
+  host: product.host_identity.HostIdentity
 }
 
 type SparkHostStanding
-  = SparkHostUncommitted { host: HostIdentity }
-  | SparkHostCommitted { host: HostIdentity, commitments: FreeSemigroup<SparkHostCommitment> }
+  = SparkHostUncommitted { host: product.host_identity.HostIdentity }
+  | SparkHostCommitted { host: product.host_identity.HostIdentity, commitments: std.algebra.FreeSemigroup<SparkHostCommitment> }
 
-fn spark_commitment_causes(c: FreeSemigroup<SparkHostCommitment>) -> List<SparkHostCommitment> {
+fn spark_commitment_causes(c: std.algebra.FreeSemigroup<SparkHostCommitment>) -> std.types.List<SparkHostCommitment> {
   concat([c.head], c.tail)
 }
 
 fn spark_host_commitments_in(
-  assignments: List<SparkCellRoleAssignment>,
-  claimed_group_members: List<ClaimedServingGroupMember>,
-  arm_claims: List<ServingArmHostClaim>,
-  serving_reservations: List<SparkServingReservation>,
-  host_effects: List<HostEffectRecord>,
-  host: HostIdentity,
-) -> FreeMonoid<SparkHostCommitment> {
+  assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment>,
+  claimed_group_members: std.types.List<ClaimedServingGroupMember>,
+  arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>,
+  serving_reservations: std.types.List<gunbc.spark.serving_subject.SparkServingReservation>,
+  host_effects: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
+  host: product.host_identity.HostIdentity,
+) -> std.algebra.FreeMonoid<SparkHostCommitment> {
   let ruled =
     fold(
-      filter(serving_reservations, r => any(r.hosts, h => host_identity_eq(a: h, b: host))),
-      init: Empty {},
+      filter(serving_reservations, r => any(r.hosts, h => product.host_identity.host_identity_eq(a: h, b: host))),
+      init: std.algebra.Empty {},
       f: fn(acc, r) {
-        Cons { head: RulingDerivedCommitment { cause: ReservedForServingSubject { subject: r.subject, basis: r.basis } }, tail: acc }
+        std.algebra.Cons { head: RulingDerivedCommitment { cause: ReservedForServingSubject { subject: r.subject, basis: r.basis } }, tail: acc }
       },
     )
   let effected =
     fold(
-      filter(host_effects, r => !r.released && host_identity_eq(a: r.host, b: host)),
+      filter(host_effects, r => !r.released && product.host_identity.host_identity_eq(a: r.host, b: host)),
       init: ruled,
-      f: fn(acc, r) { Cons { head: AuthorityHeldCommitment { cause: OccupiedByHostEffect { purpose: r.purpose, executor: r.executor } }, tail: acc } },
+      f: fn(acc, r) { std.algebra.Cons { head: AuthorityHeldCommitment { cause: OccupiedByHostEffect { purpose: r.purpose, executor: r.executor } }, tail: acc } },
     )
   let armed =
     fold(
-      filter(arm_claims, c => host_identity_eq(a: c.host, b: host)),
+      filter(arm_claims, c => product.host_identity.host_identity_eq(a: c.host, b: host)),
       init: effected,
-      f: fn(acc, c) { Cons { head: AuthorityHeldCommitment { cause: OccupiedByServingArm { claim: c } }, tail: acc } },
+      f: fn(acc, c) { std.algebra.Cons { head: AuthorityHeldCommitment { cause: OccupiedByServingArm { claim: c } }, tail: acc } },
     )
   let serving =
     fold(
-      filter(claimed_group_members, m => host_identity_eq(a: m.host, b: host)),
+      filter(claimed_group_members, m => product.host_identity.host_identity_eq(a: m.host, b: host)),
       init: armed,
-      f: fn(acc, m) { Cons { head: AuthorityHeldCommitment { cause: MemberOfClaimedServingGroup { group: m.group } }, tail: acc } },
+      f: fn(acc, m) { std.algebra.Cons { head: AuthorityHeldCommitment { cause: MemberOfClaimedServingGroup { group: m.group } }, tail: acc } },
     )
-  match spark_cell_role_in(assignments: assignments, host: host) {
-    SparkCellRoleAbsent => serving
-    SparkCellRoleUnique { role: r } =>
-      Cons { head: AuthorityHeldCommitment { cause: CommittedToCellRole { role: r } }, tail: serving }
-    SparkCellRoleAmbiguous { assignments: rows } =>
-      Cons { head: AuthorityHeldCommitment { cause: CellRoleUndecidable { assignments: rows } }, tail: serving }
+  match gunbc.spark.cell_role.spark_cell_role_in(assignments: assignments, host: host) {
+    gunbc.spark.cell_role.SparkCellRoleAbsent => serving
+    gunbc.spark.cell_role.SparkCellRoleUnique { role: r } =>
+      std.algebra.Cons { head: AuthorityHeldCommitment { cause: CommittedToCellRole { role: r } }, tail: serving }
+    gunbc.spark.cell_role.SparkCellRoleAmbiguous { assignments: rows } =>
+      std.algebra.Cons { head: AuthorityHeldCommitment { cause: CellRoleUndecidable { assignments: rows } }, tail: serving }
   }
 }
 
 fn spark_host_standings_in(
-  units: List<HostIdentity>,
-  assignments: List<SparkCellRoleAssignment>,
-  claimed_group_members: List<ClaimedServingGroupMember>,
-  arm_claims: List<ServingArmHostClaim>,
-  serving_reservations: List<SparkServingReservation>,
-  host_effects: List<HostEffectRecord>,
-) -> List<SparkHostStanding> {
+  units: std.types.List<product.host_identity.HostIdentity>,
+  assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment>,
+  claimed_group_members: std.types.List<ClaimedServingGroupMember>,
+  arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>,
+  serving_reservations: std.types.List<gunbc.spark.serving_subject.SparkServingReservation>,
+  host_effects: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
+) -> std.types.List<SparkHostStanding> {
   map(units, h => match spark_host_commitments_in(
     assignments: assignments,
     claimed_group_members: claimed_group_members,
@@ -134,20 +88,20 @@ fn spark_host_standings_in(
     host_effects: host_effects,
     host: h,
   ) {
-    Empty => SparkHostUncommitted { host: h }
-    Cons { head: first, tail: rest } =>
-      SparkHostCommitted { host: h, commitments: FreeSemigroup { head: first, tail: rest } }
+    std.algebra.Empty => SparkHostUncommitted { host: h }
+    std.algebra.Cons { head: first, tail: rest } =>
+      SparkHostCommitted { host: h, commitments: std.algebra.FreeSemigroup { head: first, tail: rest } }
   })
 }
 
 fn spark_host_standing_in(
-  units: List<HostIdentity>,
-  assignments: List<SparkCellRoleAssignment>,
-  claimed_group_members: List<ClaimedServingGroupMember>,
-  arm_claims: List<ServingArmHostClaim>,
-  serving_reservations: List<SparkServingReservation>,
-  host_effects: List<HostEffectRecord>,
-  host: HostIdentity,
+  units: std.types.List<product.host_identity.HostIdentity>,
+  assignments: std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment>,
+  claimed_group_members: std.types.List<ClaimedServingGroupMember>,
+  arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>,
+  serving_reservations: std.types.List<gunbc.spark.serving_subject.SparkServingReservation>,
+  host_effects: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>,
+  host: product.host_identity.HostIdentity,
 ) -> SparkHostStanding? {
   spark_standing_of(
     standings: spark_host_standings_in(
@@ -162,21 +116,21 @@ fn spark_host_standing_in(
   )
 }
 
-fn spark_authority_held_causes_of(c: FreeSemigroup<SparkHostCommitment>) -> List<SparkHostAuthorityCommitment> {
+fn spark_authority_held_causes_of(c: std.algebra.FreeSemigroup<SparkHostCommitment>) -> std.types.List<SparkHostAuthorityCommitment> {
   flat_map(spark_commitment_causes(c: c), x => match x {
     AuthorityHeldCommitment { cause: o } => [o]
     RulingDerivedCommitment { cause: _ } => []
   })
 }
 
-fn spark_ruling_derived_causes_of(c: FreeSemigroup<SparkHostCommitment>) -> List<SparkHostRulingCommitment> {
+fn spark_ruling_derived_causes_of(c: std.algebra.FreeSemigroup<SparkHostCommitment>) -> std.types.List<SparkHostRulingCommitment> {
   flat_map(spark_commitment_causes(c: c), x => match x {
     AuthorityHeldCommitment { cause: _ } => []
     RulingDerivedCommitment { cause: d } => [d]
   })
 }
 
-fn spark_unplaced_hosts_of(standings: List<SparkHostStanding>) -> List<HostIdentity> {
+fn spark_unplaced_hosts_of(standings: std.types.List<SparkHostStanding>) -> std.types.List<product.host_identity.HostIdentity> {
   flat_map(standings, s => match s {
     SparkHostUncommitted { host: h } => [h]
     SparkHostCommitted { host: h, commitments: c } =>
@@ -184,270 +138,270 @@ fn spark_unplaced_hosts_of(standings: List<SparkHostStanding>) -> List<HostIdent
   })
 }
 
-fn spark_committed_standings_of(standings: List<SparkHostStanding>) -> List<SparkHostStanding> {
+fn spark_committed_standings_of(standings: std.types.List<SparkHostStanding>) -> std.types.List<SparkHostStanding> {
   filter(standings, s => match s {
     SparkHostUncommitted { host: _ } => false
     SparkHostCommitted { host: _, commitments: _ } => true
   })
 }
 
-fn spark_standing_of(standings: List<SparkHostStanding>, host: HostIdentity) -> SparkHostStanding? {
+fn spark_standing_of(standings: std.types.List<SparkHostStanding>, host: product.host_identity.HostIdentity) -> SparkHostStanding? {
   fold(
     filter(standings, s => match s {
-      SparkHostUncommitted { host: h } => host_identity_eq(a: h, b: host)
-      SparkHostCommitted { host: h, commitments: _ } => host_identity_eq(a: h, b: host)
+      SparkHostUncommitted { host: h } => product.host_identity.host_identity_eq(a: h, b: host)
+      SparkHostCommitted { host: h, commitments: _ } => product.host_identity.host_identity_eq(a: h, b: host)
     }),
     init: none,
-    f: fn(acc, s) { Present { value: s } },
+    f: fn(acc, s) { std.optional.Present { value: s } },
   )
 }
 
-fn serving_subject_claims_host(subject: ServingSubject, siblings: FreeSemigroup<SparkHostCommitment>) -> Bool {
+fn serving_subject_claims_host(subject: gunbc.spark.serving_subject.ServingSubject, siblings: std.algebra.FreeSemigroup<SparkHostCommitment>) -> Bool {
   any(spark_commitment_causes(c: siblings), c => match c {
     AuthorityHeldCommitment { cause: o } =>
       match o {
-        MemberOfClaimedServingGroup { group: g } => serving_subject_eq(a: subject, b: PairServingUnitOn { group: g })
-        OccupiedByServingArm { claim: cl } => serving_subject_eq(a: subject, b: PlacedServingArm { arm: cl.arm })
+        MemberOfClaimedServingGroup { group: g } => gunbc.spark.serving_subject.serving_subject_eq(a: subject, b: gunbc.spark.serving_subject.PairServingUnitOn { group: g })
+        OccupiedByServingArm { claim: cl } => gunbc.spark.serving_subject.serving_subject_eq(a: subject, b: gunbc.spark.serving_subject.PlacedServingArm { arm: cl.arm })
         CommittedToCellRole { role: _ } => false
         OccupiedByHostEffect { purpose: _, executor: _ } => false
         CellRoleUndecidable { assignments: _ } => false
       }
     RulingDerivedCommitment { cause: d } =>
       match d {
-        ReservedForServingSubject { subject: s, basis: _ } => serving_subject_eq(a: subject, b: s)
+        ReservedForServingSubject { subject: s, basis: _ } => gunbc.spark.serving_subject.serving_subject_eq(a: subject, b: s)
       }
   })
 }
 
-fn spark_commitment_held_by(c: SparkHostCommitment, siblings: FreeSemigroup<SparkHostCommitment>, subject: ServingSubject) -> Bool {
+fn spark_commitment_held_by(c: SparkHostCommitment, siblings: std.algebra.FreeSemigroup<SparkHostCommitment>, subject: gunbc.spark.serving_subject.ServingSubject) -> Bool {
   match c {
     AuthorityHeldCommitment { cause: o } =>
       match o {
         CommittedToCellRole { role: r } =>
           match r {
-            SparkServingCell => serving_subject_claims_host(subject: subject, siblings: siblings)
-            SparkTrainingCell => false
+            gunbc.spark.cell_role.SparkServingCell => serving_subject_claims_host(subject: subject, siblings: siblings)
+            gunbc.spark.cell_role.SparkTrainingCell => false
           }
-        MemberOfClaimedServingGroup { group: g } => serving_subject_eq(a: subject, b: PairServingUnitOn { group: g })
-        OccupiedByServingArm { claim: cl } => serving_subject_eq(a: subject, b: PlacedServingArm { arm: cl.arm })
+        MemberOfClaimedServingGroup { group: g } => gunbc.spark.serving_subject.serving_subject_eq(a: subject, b: gunbc.spark.serving_subject.PairServingUnitOn { group: g })
+        OccupiedByServingArm { claim: cl } => gunbc.spark.serving_subject.serving_subject_eq(a: subject, b: gunbc.spark.serving_subject.PlacedServingArm { arm: cl.arm })
         OccupiedByHostEffect { purpose: _, executor: _ } => false
         CellRoleUndecidable { assignments: _ } => false
       }
     RulingDerivedCommitment { cause: d } =>
       match d {
-        ReservedForServingSubject { subject: s, basis: _ } => serving_subject_eq(a: subject, b: s)
+        ReservedForServingSubject { subject: s, basis: _ } => gunbc.spark.serving_subject.serving_subject_eq(a: subject, b: s)
       }
   }
 }
 
 type SparkHostAdmissibility
-  = SparkHostAdmissibleTo { host: HostIdentity, subject: ServingSubject }
-  | SparkHostHeldAgainst { host: HostIdentity, subject: ServingSubject, unheld: FreeSemigroup<SparkHostCommitment> }
+  = SparkHostAdmissibleTo { host: product.host_identity.HostIdentity, subject: gunbc.spark.serving_subject.ServingSubject }
+  | SparkHostHeldAgainst { host: product.host_identity.HostIdentity, subject: gunbc.spark.serving_subject.ServingSubject, unheld: std.algebra.FreeSemigroup<SparkHostCommitment> }
 
-fn spark_host_admissibility_to(standing: SparkHostStanding, subject: ServingSubject) -> SparkHostAdmissibility {
+fn spark_host_admissibility_to(standing: SparkHostStanding, subject: gunbc.spark.serving_subject.ServingSubject) -> SparkHostAdmissibility {
   match standing {
     SparkHostUncommitted { host: h } => SparkHostAdmissibleTo { host: h, subject: subject }
     SparkHostCommitted { host: h, commitments: c } =>
       match fold(
         spark_commitment_causes(c: c),
-        init: Empty {},
+        init: (std.algebra.Empty {}),
         f: fn(acc, cause) {
-          if spark_commitment_held_by(c: cause, siblings: c, subject: subject) { acc } else { Cons { head: cause, tail: acc } }
+          if spark_commitment_held_by(c: cause, siblings: c, subject: subject) { acc } else { (std.algebra.Cons { head: cause, tail: acc }) }
         },
       ) {
-        Empty => SparkHostAdmissibleTo { host: h, subject: subject }
-        Cons { head: first, tail: rest } =>
-          SparkHostHeldAgainst { host: h, subject: subject, unheld: FreeSemigroup { head: first, tail: rest } }
+        std.algebra.Empty => SparkHostAdmissibleTo { host: h, subject: subject }
+        std.algebra.Cons { head: first, tail: rest } =>
+          SparkHostHeldAgainst { host: h, subject: subject, unheld: std.algebra.FreeSemigroup { head: first, tail: rest } }
       }
   }
 }
 
-fn spark_admissibility_to(standings: List<SparkHostStanding>, subject: ServingSubject) -> List<SparkHostAdmissibility> {
+fn spark_admissibility_to(standings: std.types.List<SparkHostStanding>, subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<SparkHostAdmissibility> {
   map(standings, s => spark_host_admissibility_to(standing: s, subject: subject))
 }
 
-fn spark_admissible_hosts_of(admissibility: List<SparkHostAdmissibility>) -> List<HostIdentity> {
+fn spark_admissible_hosts_of(admissibility: std.types.List<SparkHostAdmissibility>) -> std.types.List<product.host_identity.HostIdentity> {
   flat_map(admissibility, a => match a {
-    SparkHostAdmissibleTo { host: h, subject: _ } => [h]
+    SparkHostAdmissibleTo { host: h, subject: _ } => if gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h) { [] } else { [h] }
     SparkHostHeldAgainst { host: _, subject: _, unheld: _ } => []
   })
 }
 
-fn spark_admissible_hosts_to(standings: List<SparkHostStanding>, subject: ServingSubject) -> List<HostIdentity> {
+fn spark_admissible_hosts_to(standings: std.types.List<SparkHostStanding>, subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<product.host_identity.HostIdentity> {
   spark_admissible_hosts_of(admissibility: spark_admissibility_to(standings: standings, subject: subject))
 }
 
-fn spark_claimed_members_under(authorities: List<PairServingGroupAuthority>) -> List<ClaimedServingGroupMember> {
+fn spark_claimed_members_under(authorities: std.types.List<gunbc.spark.pair_serving_authority.PairServingGroupAuthority>) -> std.types.List<ClaimedServingGroupMember> {
   flat_map(
-    filter(authorities, a => pair_serving_commits_hosts(a: a)),
+    filter(authorities, a => gunbc.spark.pair_serving_authority.pair_serving_commits_hosts(a: a)),
     a => {
-      let g = pair_serving_authority_group(a: a)
-      map(pair_serving_committed_hosts(a: a), h => ClaimedServingGroupMember { group: g, host: h })
+      let g = gunbc.spark.pair_serving_authority.pair_serving_authority_group(a: a)
+      map(gunbc.spark.pair_serving_authority.pair_serving_committed_hosts(a: a), h => ClaimedServingGroupMember { group: g, host: h })
     })
 }
 
-fn spark_claimed_serving_group_members() -> List<ClaimedServingGroupMember> {
-  spark_claimed_members_under(authorities: spark_pair_serving_authorities)
+fn spark_claimed_serving_group_members() -> std.types.List<ClaimedServingGroupMember> {
+  spark_claimed_members_under(authorities: gunbc.spark.pair_serving_authority.spark_pair_serving_authorities)
 }
 
-fn spark_host_standings_under(authorities: List<PairServingGroupAuthority>, host_effects: List<HostEffectRecord>) -> List<SparkHostStanding> {
-  spark_host_standings_under_roster(units: dgx_spark_reserved_identities(), arm_claims: spark_serving_arm_host_claims, authorities: authorities, host_effects: host_effects)
+fn spark_host_standings_under(authorities: std.types.List<gunbc.spark.pair_serving_authority.PairServingGroupAuthority>, host_effects: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>) -> std.types.List<SparkHostStanding> {
+  spark_host_standings_under_roster(units: gunbc.spark.dgx_procurement.dgx_spark_reserved_identities(), arm_claims: gunbc.spark.serving_arm_placement.spark_serving_arm_host_claims, authorities: authorities, host_effects: host_effects)
 }
 
-fn spark_host_standings_under_roster(units: List<HostIdentity>, arm_claims: List<ServingArmHostClaim>, authorities: List<PairServingGroupAuthority>, host_effects: List<HostEffectRecord>) -> List<SparkHostStanding> {
+fn spark_host_standings_under_roster(units: std.types.List<product.host_identity.HostIdentity>, arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>, authorities: std.types.List<gunbc.spark.pair_serving_authority.PairServingGroupAuthority>, host_effects: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>) -> std.types.List<SparkHostStanding> {
   spark_host_standings_in(
     units: units,
-    assignments: spark_cell_role_assignments,
+    assignments: gunbc.spark.cell_role.spark_cell_role_assignments,
     claimed_group_members: spark_claimed_members_under(authorities: authorities),
     arm_claims: arm_claims,
-    serving_reservations: spark_serving_reservations,
+    serving_reservations: gunbc.spark.serving_subject.spark_serving_reservations,
     host_effects: host_effects,
   )
 }
 
-data spark_host_standings: List<SparkHostStanding> = spark_host_standings_under(authorities: spark_pair_serving_authorities, host_effects: [] as List<HostEffectRecord>)
+data spark_host_standings: std.types.List<SparkHostStanding> = spark_host_standings_under(authorities: gunbc.spark.pair_serving_authority.spark_pair_serving_authorities, host_effects: [] as std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>)
 
-data spark_unplaced_hosts: List<HostIdentity> = spark_unplaced_hosts_of(standings: spark_host_standings)
+data spark_unplaced_hosts: std.types.List<product.host_identity.HostIdentity> = spark_unplaced_hosts_of(standings: spark_host_standings)
 
 type CurrentStandings
-  = CurrentStandingsRead { standings: List<SparkHostStanding> }
-  | CurrentStandingsUnread { cause: NonEmptyStr }
+  = CurrentStandingsRead { standings: std.types.List<SparkHostStanding> }
+  | CurrentStandingsUnread { cause: std.types.NonEmptyStr }
 
-fn spark_host_standings_current(current: List<CurrentAuthority>, host_claims: List<HostEffectRecord>) -> CurrentStandings {
-  spark_host_standings_current_roster(units: dgx_spark_reserved_identities(), arm_claims: spark_serving_arm_host_claims, current: current, host_claims: host_claims)
+fn spark_host_standings_current(current: std.types.List<gunbc.spark.pair_serving_authority_log.CurrentAuthority>, host_claims: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>) -> CurrentStandings {
+  spark_host_standings_current_roster(units: gunbc.spark.dgx_procurement.dgx_spark_reserved_identities(), arm_claims: gunbc.spark.serving_arm_placement.spark_serving_arm_host_claims, current: current, host_claims: host_claims)
 }
 
-fn spark_host_standings_current_roster(units: List<HostIdentity>, arm_claims: List<ServingArmHostClaim>, current: List<CurrentAuthority>, host_claims: List<HostEffectRecord>) -> CurrentStandings {
+fn spark_host_standings_current_roster(units: std.types.List<product.host_identity.HostIdentity>, arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>, current: std.types.List<gunbc.spark.pair_serving_authority_log.CurrentAuthority>, host_claims: std.types.List<gunbc.spark.pair_serving_authority_log.HostEffectRecord>) -> CurrentStandings {
   let unread = flat_map(current, c => match c {
-    CurrentAuthorityUnread { group: g, step: st, reason: why } => [join([fabric_group_wire(g: g) as String, " at ", st, ": ", why], "")]
-    CurrentAuthorityRead { authority: _ } => [] as List<String>
+    gunbc.spark.pair_serving_authority_log.CurrentAuthorityUnread { group: g, step: st, reason: why } => [join([gunbc.spark.fabric_switch_observed.fabric_group_wire(g: g) as String, " at ", st, ": ", why], "")]
+    gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: _ } => [] as std.types.List<String>
   })
   if length(unread) != 0 {
-    CurrentStandingsUnread { cause: join(["the current pair-serving authority could not be read for every claimed group, so host commitment cannot be derived: ", join(unread, "; ")], "") as NonEmptyStr }
+    CurrentStandingsUnread { cause: join(["the current pair-serving authority could not be read for every claimed group, so host commitment cannot be derived: ", join(unread, "; ")], "") as std.types.NonEmptyStr }
   } else {
-    CurrentStandingsRead { standings: spark_host_standings_under_roster(units: units, arm_claims: arm_claims, authorities: flat_map(current, c => match c { CurrentAuthorityRead { authority: a } => [a]  CurrentAuthorityUnread { group: _, step: _, reason: _ } => [] as List<PairServingGroupAuthority> }), host_effects: host_claims) }
+    CurrentStandingsRead { standings: spark_host_standings_under_roster(units: units, arm_claims: arm_claims, authorities: flat_map(current, c => match c { gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: a } => [a]  gunbc.spark.pair_serving_authority_log.CurrentAuthorityUnread { group: _, step: _, reason: _ } => [] as std.types.List<gunbc.spark.pair_serving_authority.PairServingGroupAuthority> }), host_effects: host_claims) }
   }
 }
 
 type GroupStanding
-  = GroupStandingEstablished { current: CurrentAuthority }
+  = GroupStandingEstablished { current: gunbc.spark.pair_serving_authority_log.CurrentAuthority }
   | GroupStandingUnclaimed
   | GroupStandingUnread { cause: String }
 
-fn group_standing_over(group: FabricGroup, partition: GroupPartitionRead, placement: PlacementRead, at: EpochSecs) -> GroupStanding {
+fn group_standing_over(group: gunbc.spark.fabric_switch_observed.FabricGroup, partition: gunbc.spark.pair_serving_authority_log.GroupPartitionRead, placement: gunbc.spark.pair_serving_authority_log.PlacementRead, at: std.types.EpochSecs) -> GroupStanding {
   match partition {
-    GroupPartitionUnread { step: st, reason: why } => GroupStandingUnread { cause: join([fabric_group_wire(g: group) as String, " at ", st, ": ", why], "") }
-    GroupPartitionAt { head: _, fold: f } =>
+    gunbc.spark.pair_serving_authority_log.GroupPartitionUnread { step: st, reason: why } => GroupStandingUnread { cause: join([gunbc.spark.fabric_switch_observed.fabric_group_wire(g: group) as String, " at ", st, ": ", why], "") }
+    gunbc.spark.pair_serving_authority_log.GroupPartitionAt { head: _, fold: f } =>
       match f {
-        AuthorityFoldRefused { at_event: e, reason: why } => GroupStandingUnread { cause: join([fabric_group_wire(g: group) as String, ": ", fold_refusal_text(at_event: e, reason: why)], "") }
-        AuthorityUnestablished { cancelled: _ } =>
-          match pair_serving_authority_for(group: group) {
-            Absent => GroupStandingUnclaimed
-            Present { value: _ } => GroupStandingUnread { cause: join([fabric_group_wire(g: group) as String, ": the source roster declares an authority that has not been established on the log (pair_serving_authority_establish_wet)"], "") }
+        gunbc.spark.pair_serving_authority_log.AuthorityFoldRefused { at_event: e, reason: why } => GroupStandingUnread { cause: join([gunbc.spark.fabric_switch_observed.fabric_group_wire(g: group) as String, ": ", gunbc.spark.pair_serving_authority_log.fold_refusal_text(at_event: e, reason: why)], "") }
+        gunbc.spark.pair_serving_authority_log.AuthorityUnestablished { cancelled: _ } =>
+          match gunbc.spark.pair_serving_authority.pair_serving_authority_for(group: group) {
+            std.optional.Absent => GroupStandingUnclaimed
+            std.optional.Present { value: _ } => GroupStandingUnread { cause: join([gunbc.spark.fabric_switch_observed.fabric_group_wire(g: group) as String, ": the source roster declares an authority that has not been established on the log (pair_serving_authority_establish_wet)"], "") }
           }
-        AuthorityFolded { current: _ } => GroupStandingEstablished { current: current_authority_over(group: group, partition: partition, placement: placement, at: at) }
+        gunbc.spark.pair_serving_authority_log.AuthorityFolded { current: _ } => GroupStandingEstablished { current: gunbc.spark.pair_serving_authority_log.current_authority_over(group: group, partition: partition, placement: placement, at: at) }
       }
   }
 }
 
-fn spark_host_standings_over(store: FabricStorageBinding, at: EpochSecs) -> CurrentStandings {
-  spark_host_standings_over_roster(store: store, at: at, units: dgx_spark_reserved_identities(), arm_claims: spark_serving_arm_host_claims)
+fn spark_host_standings_over(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, at: std.types.EpochSecs) -> CurrentStandings {
+  spark_host_standings_over_roster(store: store, at: at, units: gunbc.spark.dgx_procurement.dgx_spark_reserved_identities(), arm_claims: gunbc.spark.serving_arm_placement.spark_serving_arm_host_claims)
 }
 
-fn spark_host_standings_over_roster(store: FabricStorageBinding, at: EpochSecs, units: List<HostIdentity>, arm_claims: List<ServingArmHostClaim>) -> CurrentStandings {
-  let placement = placement_fold_read(store: store)
-  let groups = map([FabricGroupB {}], g => GroupSnapshot { group: g, partition: read_group_partition(store: store, group: g) })
+fn spark_host_standings_over_roster(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, at: std.types.EpochSecs, units: std.types.List<product.host_identity.HostIdentity>, arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>) -> CurrentStandings {
+  let placement = gunbc.spark.pair_serving_authority_log.placement_fold_read(store: store)
+  let groups = map([gunbc.spark.fabric_switch_observed.FabricGroupB {}], g => gunbc.spark.pair_serving_authority_log.GroupSnapshot { group: g, partition: gunbc.spark.pair_serving_authority_log.read_group_partition(store: store, group: g) })
   let standings = map(groups, gs => group_standing_over(group: gs.group, partition: gs.partition, placement: placement, at: at))
-  let unread = flat_map(standings, st => match st { GroupStandingUnread { cause: c } => [c]  GroupStandingEstablished { current: _ } => [] as List<String>  GroupStandingUnclaimed => [] as List<String> })
+  let unread = flat_map(standings, st => match st { GroupStandingUnread { cause: c } => [c]  GroupStandingEstablished { current: _ } => [] as std.types.List<String>  GroupStandingUnclaimed => [] as std.types.List<String> })
   if length(unread) != 0 {
-    CurrentStandingsUnread { cause: join(["a group partition could not be read, so host commitment cannot be derived: ", join(unread, "; ")], "") as NonEmptyStr }
+    CurrentStandingsUnread { cause: join(["a group partition could not be read, so host commitment cannot be derived: ", join(unread, "; ")], "") as std.types.NonEmptyStr }
   } else {
-    let current = flat_map(standings, st => match st { GroupStandingEstablished { current: c } => [c]  GroupStandingUnclaimed => [] as List<CurrentAuthority>  GroupStandingUnread { cause: _ } => [] as List<CurrentAuthority> })
-    match placement_read_over(placement: placement, groups: groups) {
-      PlacementUnread { step: st, reason: why } => CurrentStandingsUnread { cause: join(["the host-placement partition could not be read at ", st, ", so host commitment cannot be derived: ", why], "") as NonEmptyStr }
-      PlacementReadAt { head: _, effects: effs, preparations: _ } => spark_host_standings_current_roster(units: units, arm_claims: arm_claims, current: current, host_claims: effs)
+    let current = flat_map(standings, st => match st { GroupStandingEstablished { current: c } => [c]  GroupStandingUnclaimed => [] as std.types.List<gunbc.spark.pair_serving_authority_log.CurrentAuthority>  GroupStandingUnread { cause: _ } => [] as std.types.List<gunbc.spark.pair_serving_authority_log.CurrentAuthority> })
+    match gunbc.spark.pair_serving_authority_log.placement_read_over(placement: placement, groups: groups) {
+      gunbc.spark.pair_serving_authority_log.PlacementUnread { step: st, reason: why } => CurrentStandingsUnread { cause: join(["the host-placement partition could not be read at ", st, ", so host commitment cannot be derived: ", why], "") as std.types.NonEmptyStr }
+      gunbc.spark.pair_serving_authority_log.PlacementReadAt { head: _, effects: effs, preparations: _ } => spark_host_standings_current_roster(units: units, arm_claims: arm_claims, current: current, host_claims: effs)
     }
   }
 }
 
 fn spark_host_standings_live() -> CurrentStandings {
-  match observe_executor_reach() {
-    ExecutorReachUnknown { cause: c } => CurrentStandingsUnread { cause: join(["the executor could not be identified, so the current authority cannot be read: ", c], "") as NonEmptyStr }
-    ExecutorReachKnown { short_hostname: executor, path: _ } =>
-      match now_epoch_seconds() {
-        Absent => CurrentStandingsUnread { cause: "the clock could not be read as epoch seconds, so the lease standing of the current authority cannot be derived" as NonEmptyStr }
-        Present { value: at } =>
-          match event_log_store_for_host(short_hostname: executor) {
-            HostStoreRefused { detail: d } => CurrentStandingsUnread { cause: d as NonEmptyStr }
-            HostStoreResolved { store: store, executor: _ } => spark_host_standings_over(store: store, at: at)
+  match gunbc.spark.fabric_reach.observe_executor_reach() {
+    gunbc.spark.fabric_reach.ExecutorReachUnknown { cause: c } => CurrentStandingsUnread { cause: join(["the executor could not be identified, so the current authority cannot be read: ", c], "") as std.types.NonEmptyStr }
+    gunbc.spark.fabric_reach.ExecutorReachKnown { short_hostname: executor, path: _ } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => CurrentStandingsUnread { cause: "the clock could not be read as epoch seconds, so the lease standing of the current authority cannot be derived" as std.types.NonEmptyStr }
+        std.optional.Present { value: at } =>
+          match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: executor) {
+            gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => CurrentStandingsUnread { cause: d as std.types.NonEmptyStr }
+            gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } => spark_host_standings_over(store: store, at: at)
           }
       }
   }
 }
 
-fn spark_host_is_unplaced(host: HostIdentity) -> Bool {
-  any(spark_unplaced_hosts, h => host_identity_eq(a: h, b: host))
+fn spark_host_is_unplaced(host: product.host_identity.HostIdentity) -> Bool {
+  any(spark_unplaced_hosts, h => product.host_identity.host_identity_eq(a: h, b: host))
 }
 
-fn spark_host_standing(host: HostIdentity) -> SparkHostStanding? {
+fn spark_host_standing(host: product.host_identity.HostIdentity) -> SparkHostStanding? {
   spark_standing_of(standings: spark_host_standings, host: host)
 }
 
-fn spark_serving_admissibility(subject: ServingSubject) -> List<SparkHostAdmissibility> {
+fn spark_serving_admissibility(subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<SparkHostAdmissibility> {
   spark_admissibility_to(standings: spark_host_standings, subject: subject)
 }
 
-fn spark_serving_admissible_hosts(subject: ServingSubject) -> List<HostIdentity> {
+fn spark_serving_admissible_hosts(subject: gunbc.spark.serving_subject.ServingSubject) -> std.types.List<product.host_identity.HostIdentity> {
   spark_admissible_hosts_to(standings: spark_host_standings, subject: subject)
 }
 
-fn admit_host_held_by_subject_among(raw: HostIdentity, subject: ServingSubject, held: List<HostIdentity>) -> String? {
-  if any(held, h => host_identity_eq(a: h, b: raw)) { none } else {
-    Present { value: join([raw as String, " is not held by ", serving_subject_wire(s: subject) as String, "; this effect runs only on hosts that subject holds, which are: ", join(map(held, h => h as String), ", ")], "") }
+fn admit_host_held_by_subject_among(raw: product.host_identity.HostIdentity, subject: gunbc.spark.serving_subject.ServingSubject, held: std.types.List<product.host_identity.HostIdentity>) -> String? {
+  if !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: raw) && any(held, h => product.host_identity.host_identity_eq(a: h, b: raw)) { none } else {
+    std.optional.Present { value: join([raw as String, " is not held by ", gunbc.spark.serving_subject.serving_subject_wire(s: subject) as String, "; this effect runs only on hosts that subject holds, which are: ", join(map(held, h => h as String), ", ")], "") }
   }
 }
 
-fn admit_host_held_by_subject(raw: HostIdentity, subject: ServingSubject) -> String? {
+fn admit_host_held_by_subject(raw: product.host_identity.HostIdentity, subject: gunbc.spark.serving_subject.ServingSubject) -> String? {
   admit_host_held_by_subject_among(raw: raw, subject: subject, held: spark_serving_admissible_hosts(subject: subject))
 }
 
-fn spark_commitment_causes_text(c: FreeSemigroup<SparkHostCommitment>) -> String {
-  let every_cause = Cons { head: c.head, tail: c.tail }
+fn spark_commitment_causes_text(c: std.algebra.FreeSemigroup<SparkHostCommitment>) -> String {
+  let every_cause = std.algebra.Cons { head: c.head, tail: c.tail }
   every_cause.map(x => spark_host_commitment_wire(c: x) as String).join("; ")
 }
 
-fn spark_host_commitment_causes_wire(host: HostIdentity) -> NonEmptyStr {
+fn spark_host_commitment_causes_wire(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   match spark_host_standing(host: host) {
-    Absent => "that host is not a DGX Spark unit in gunbc.spark.dgx_procurement, so this fleet has no standing for it" as NonEmptyStr
-    Present { value: standing } =>
+    std.optional.Absent => "that host is not a DGX Spark unit in gunbc.spark.dgx_procurement, so this fleet has no standing for it" as std.types.NonEmptyStr
+    std.optional.Present { value: standing } =>
       match standing {
-        SparkHostUncommitted { host: _ } => "nothing has claimed that host" as NonEmptyStr
-        SparkHostCommitted { host: _, commitments: c } => spark_commitment_causes_text(c: c) as NonEmptyStr
+        SparkHostUncommitted { host: _ } => "nothing has claimed that host" as std.types.NonEmptyStr
+        SparkHostCommitted { host: _, commitments: c } => spark_commitment_causes_text(c: c) as std.types.NonEmptyStr
       }
   }
 }
 
-fn spark_authority_commitment_wire(c: SparkHostAuthorityCommitment) -> NonEmptyStr {
+fn spark_authority_commitment_wire(c: SparkHostAuthorityCommitment) -> std.types.NonEmptyStr {
   match c {
-    CommittedToCellRole { role: _ } => "committed to a Spark cell role" as NonEmptyStr
-    MemberOfClaimedServingGroup { group: g } => join(["a member of a serving group this repository claims (", fabric_group_wire(g: g) as String, ")"], "") as NonEmptyStr
-    OccupiedByServingArm { claim: c2 } => join(["a serving arm is placed on it (", declaration_ref_display_key(ref: c2.arm), ")"], "") as NonEmptyStr
-    OccupiedByHostEffect { purpose: p, executor: x } => join(["held by a live host effect (", p as String, " by ", x as String, ") until it is released"], "") as NonEmptyStr
-    CellRoleUndecidable { assignments: _ } => "carrying more than one cell role row, so its commitment cannot be decided" as NonEmptyStr
+    CommittedToCellRole { role: _ } => "committed to a Spark cell role" as std.types.NonEmptyStr
+    MemberOfClaimedServingGroup { group: g } => join(["a member of a serving group this repository claims (", gunbc.spark.fabric_switch_observed.fabric_group_wire(g: g) as String, ")"], "") as std.types.NonEmptyStr
+    OccupiedByServingArm { claim: c2 } => join(["a serving arm is placed on it (", std.decl_ref.declaration_ref_display_key(ref: c2.arm), ")"], "") as std.types.NonEmptyStr
+    OccupiedByHostEffect { purpose: p, executor: x } => join(["held by a live host effect (", p as String, " by ", x as String, ") until it is released"], "") as std.types.NonEmptyStr
+    CellRoleUndecidable { assignments: _ } => "carrying more than one cell role row, so its commitment cannot be decided" as std.types.NonEmptyStr
   }
 }
 
-fn spark_ruling_commitment_wire(c: SparkHostRulingCommitment) -> NonEmptyStr {
+fn spark_ruling_commitment_wire(c: SparkHostRulingCommitment) -> std.types.NonEmptyStr {
   match c {
     ReservedForServingSubject { subject: s, basis: b } =>
       join([
-        "reserved by ruling for ", serving_subject_wire(s: s) as String,
+        "reserved by ruling for ", gunbc.spark.serving_subject.serving_subject_wire(s: s) as String,
         " (", b.decider as String, ", ", b.ruled_on as String, ": ", b.ruled as String, ")",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
-fn spark_host_commitment_wire(c: SparkHostCommitment) -> NonEmptyStr {
+fn spark_host_commitment_wire(c: SparkHostCommitment) -> std.types.NonEmptyStr {
   match c {
     AuthorityHeldCommitment { cause: o } => spark_authority_commitment_wire(c: o)
     RulingDerivedCommitment { cause: d } => spark_ruling_commitment_wire(c: d)
@@ -455,71 +409,83 @@ fn spark_host_commitment_wire(c: SparkHostCommitment) -> NonEmptyStr {
 }
 
 type HostEffectHandle {
-  host: HostIdentity
-  residue: HostEffectResidueSpec
-  claim: EventId
+  host: product.host_identity.HostIdentity
+  residue: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec
+  claim: product.capacity.event_chain.EventId
 }
 
 type SparkHostAdmission
-  = SparkHostAdmitted { host: HostIdentity, claim: HostEffectHandle? }
-  | SparkHostRefused { cause: NonEmptyStr }
+  = SparkHostAdmitted { host: product.host_identity.HostIdentity, claim: HostEffectHandle? }
+  | SparkHostRefused { cause: std.types.NonEmptyStr }
 
-fn spark_authority_held_causes_wire(host: HostIdentity) -> NonEmptyStr {
+fn spark_authority_held_causes_wire(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   spark_authority_held_causes_in(standings: spark_host_standings, host: host)
 }
 
-fn spark_authority_held_causes_in(standings: List<SparkHostStanding>, host: HostIdentity) -> NonEmptyStr {
+fn spark_authority_held_causes_in(standings: std.types.List<SparkHostStanding>, host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   match spark_standing_of(standings: standings, host: host) {
-    Absent => "that host is not a DGX Spark unit in gunbc.spark.dgx_procurement, so this fleet has no standing for it" as NonEmptyStr
-    Present { value: standing } =>
+    std.optional.Absent => "that host is not a DGX Spark unit in gunbc.spark.dgx_procurement, so this fleet has no standing for it" as std.types.NonEmptyStr
+    std.optional.Present { value: standing } =>
       match standing {
-        SparkHostUncommitted { host: _ } => "nothing has claimed that host" as NonEmptyStr
+        SparkHostUncommitted { host: _ } => "nothing has claimed that host" as std.types.NonEmptyStr
         SparkHostCommitted { host: _, commitments: c } =>
-          join(map(spark_authority_held_causes_of(c: c), o => spark_authority_commitment_wire(c: o) as String), "; ") as NonEmptyStr
+          join(map(spark_authority_held_causes_of(c: c), o => spark_authority_commitment_wire(c: o) as String), "; ") as std.types.NonEmptyStr
       }
   }
 }
 
-fn admit_unplaced_host_among(raw: String, purpose: NonEmptyStr, unplaced: List<HostIdentity>, held_causes: fn(HostIdentity) -> String) -> SparkHostAdmission {
-  let host = raw as HostIdentity
+fn admit_unplaced_host_among(raw: String, purpose: std.types.NonEmptyStr, unplaced: std.types.List<product.host_identity.HostIdentity>, held_causes: fn(String) -> String) -> SparkHostAdmission {
+  let eligible = filter(unplaced, h => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: h))
+  let matches = filter(eligible, h => (h as String) == raw)
   if raw == "" {
-    SparkHostRefused { cause: join(["no host was named for ", purpose as String, "; this entry takes one and does not pick"], "") as NonEmptyStr }
-  } else if !any(unplaced, h => host_identity_eq(a: h, b: host)) {
-    SparkHostRefused {
-      cause: join([
-        raw, " is not admissible for ", purpose as String, ", because ",
-        held_causes(host),
-        ". Unplaced as of this read: ",
-        join(map(unplaced, h => h as String), ", "),
-        ". This is an eligibility read and not a held claim",
-      ], "") as NonEmptyStr,
-    }
+    SparkHostRefused { cause: join(["no host was named for ", purpose as String, "; this entry takes one and does not pick"], "") as std.types.NonEmptyStr }
+  } else if count(matches) > 1 {
+    SparkHostRefused { cause: "ambiguous unplaced host" as std.types.NonEmptyStr }
   } else {
-    SparkHostAdmitted { host: host, claim: none }
+    match matches.first() {
+      std.optional.Present { value: host } => SparkHostAdmitted { host: host, claim: none }
+      std.optional.Absent => SparkHostRefused {
+        cause: join([
+          raw, " is not admissible for ", purpose as String, ", because ",
+          held_causes(raw),
+          ". Unplaced as of this read: ",
+          join(map(eligible, h => h as String), ", "),
+          ". This is an eligibility read and not a held claim",
+        ], "") as std.types.NonEmptyStr,
+      }
+    }
   }
 }
 
-fn admit_unplaced_host_in(raw: String, purpose: NonEmptyStr, standings: List<SparkHostStanding>) -> SparkHostAdmission {
-  admit_unplaced_host_among(raw: raw, purpose: purpose, unplaced: spark_unplaced_hosts_of(standings: standings), held_causes: fn(h) { spark_authority_held_causes_in(standings: standings, host: h) as String })
+fn admit_unplaced_host_in(raw: String, purpose: std.types.NonEmptyStr, standings: std.types.List<SparkHostStanding>) -> SparkHostAdmission {
+  admit_unplaced_host_among(
+    raw: raw, purpose: purpose, unplaced: spark_unplaced_hosts_of(standings: standings),
+    held_causes: name => match filter(standings, s => match s {
+      SparkHostUncommitted { host: h } => (h as String) == name
+      SparkHostCommitted { host: h, commitments: _ } => (h as String) == name
+    }).first() {
+      std.optional.Absent => "that host is not a DGX Spark unit in gunbc.spark.dgx_procurement, so this fleet has no standing for it"
+      std.optional.Present { value: SparkHostUncommitted { host: _ } } => "the unit is excluded from the active roster"
+      std.optional.Present { value: SparkHostCommitted { host: h, commitments: _ } } => spark_authority_held_causes_in(standings: standings, host: h) as String
+    },
+  )
 }
 
-
-
-fn admit_unplaced_host_over(raw: String, purpose: NonEmptyStr, term: Second, residue: HostEffectResidueSpec, store: FabricStorageBinding, executor: NonEmptyStr, at: EpochSecs) -> SparkHostAdmission {
-  admit_unplaced_host_over_roster(raw: raw, purpose: purpose, term: term, residue: residue, store: store, executor: executor, at: at, units: dgx_spark_reserved_identities(), arm_claims: spark_serving_arm_host_claims)
+fn admit_unplaced_host_over(raw: String, purpose: std.types.NonEmptyStr, term: std.measure.Second, residue: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, executor: std.types.NonEmptyStr, at: std.types.EpochSecs) -> SparkHostAdmission {
+  admit_unplaced_host_over_roster(raw: raw, purpose: purpose, term: term, residue: residue, store: store, executor: executor, at: at, units: gunbc.spark.dgx_procurement.dgx_spark_reserved_identities(), arm_claims: gunbc.spark.serving_arm_placement.spark_serving_arm_host_claims)
 }
 
-fn admit_unplaced_host_over_roster(raw: String, purpose: NonEmptyStr, term: Second, residue: HostEffectResidueSpec, store: FabricStorageBinding, executor: NonEmptyStr, at: EpochSecs, units: List<HostIdentity>, arm_claims: List<ServingArmHostClaim>) -> SparkHostAdmission {
+fn admit_unplaced_host_over_roster(raw: String, purpose: std.types.NonEmptyStr, term: std.measure.Second, residue: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, executor: std.types.NonEmptyStr, at: std.types.EpochSecs, units: std.types.List<product.host_identity.HostIdentity>, arm_claims: std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>) -> SparkHostAdmission {
   match spark_host_standings_over_roster(store: store, at: at, units: units, arm_claims: arm_claims) {
-    CurrentStandingsUnread { cause: c } => SparkHostRefused { cause: join([raw, " is not admissible for ", purpose as String, ": ", c as String], "") as NonEmptyStr }
+    CurrentStandingsUnread { cause: c } => SparkHostRefused { cause: join([raw, " is not admissible for ", purpose as String, ": ", c as String], "") as std.types.NonEmptyStr }
     CurrentStandingsRead { standings: st } =>
       match admit_unplaced_host_in(raw: raw, purpose: purpose, standings: st) {
         SparkHostRefused { cause: c } => SparkHostRefused { cause: c }
         SparkHostAdmitted { host: host, claim: _ } => {
-          match host_effect_admit(store: store, host: host, purpose: purpose, executor: executor, term: term, residue: residue, at: at) {
-            HostEffectClaimed { id: id } =>
-              SparkHostAdmitted { host: host, claim: Present { value: HostEffectHandle { host: host, residue: residue, claim: id } } }
-            HostEffectClaimRefused { partition: pt, step: st2, reason: why } => SparkHostRefused { cause: join([raw, " is not admissible for ", purpose as String, ": the host-effect claim did not land on ", pt as String, " at ", st2, ": ", why], "") as NonEmptyStr }
+          match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: purpose, executor: executor, term: term, residue: residue, at: at) {
+            gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: id } =>
+              SparkHostAdmitted { host: host, claim: std.optional.Present { value: HostEffectHandle { host: host, residue: residue, claim: id } } }
+            gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: pt, step: st2, reason: why } => SparkHostRefused { cause: join([raw, " is not admissible for ", purpose as String, ": the host-effect claim did not land on ", pt as String, " at ", st2, ": ", why], "") as std.types.NonEmptyStr }
           }
         }
       }
@@ -527,27 +493,27 @@ fn admit_unplaced_host_over_roster(raw: String, purpose: NonEmptyStr, term: Seco
 }
 
 type HostEffectLanding
-  = HostEffectLandingResolved { store: FabricStorageBinding, executor: NonEmptyStr, at: EpochSecs }
+  = HostEffectLandingResolved { store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, executor: std.types.NonEmptyStr, at: std.types.EpochSecs }
   | HostEffectLandingUnavailable { cause: String }
 
 fn host_effect_landing_live() -> HostEffectLanding {
-  match observe_executor_reach() {
-    ExecutorReachUnknown { cause: c } => HostEffectLandingUnavailable { cause: join(["the executor could not be identified: ", c], "") }
-    ExecutorReachKnown { short_hostname: executor, path: _ } =>
-      match event_log_store_for_host(short_hostname: executor) {
-        HostStoreRefused { detail: d } => HostEffectLandingUnavailable { cause: d }
-        HostStoreResolved { store: store, executor: _ } =>
-          match now_epoch_seconds() {
-            Absent => HostEffectLandingUnavailable { cause: "the clock could not be read as epoch seconds" }
-            Present { value: at } => HostEffectLandingResolved { store: store, executor: executor as NonEmptyStr, at: at }
+  match gunbc.spark.fabric_reach.observe_executor_reach() {
+    gunbc.spark.fabric_reach.ExecutorReachUnknown { cause: c } => HostEffectLandingUnavailable { cause: join(["the executor could not be identified: ", c], "") }
+    gunbc.spark.fabric_reach.ExecutorReachKnown { short_hostname: executor, path: _ } =>
+      match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: executor) {
+        gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => HostEffectLandingUnavailable { cause: d }
+        gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+          match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+            std.optional.Absent => HostEffectLandingUnavailable { cause: "the clock could not be read as epoch seconds" }
+            std.optional.Present { value: at } => HostEffectLandingResolved { store: store, executor: executor as std.types.NonEmptyStr, at: at }
           }
       }
   }
 }
 
-fn admit_unplaced_host_live(raw: String, purpose: NonEmptyStr, term: Second, residue: HostEffectResidueSpec) -> SparkHostAdmission {
+fn admit_unplaced_host_live(raw: String, purpose: std.types.NonEmptyStr, term: std.measure.Second, residue: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec) -> SparkHostAdmission {
   match host_effect_landing_live() {
-    HostEffectLandingUnavailable { cause: c } => SparkHostRefused { cause: join([raw, " is not admissible for ", purpose as String, ": ", c], "") as NonEmptyStr }
+    HostEffectLandingUnavailable { cause: c } => SparkHostRefused { cause: join([raw, " is not admissible for ", purpose as String, ": ", c], "") as std.types.NonEmptyStr }
     HostEffectLandingResolved { store: store, executor: executor, at: at } =>
       admit_unplaced_host_over(raw: raw, purpose: purpose, term: term, residue: residue, store: store, executor: executor, at: at)
   }
@@ -555,38 +521,38 @@ fn admit_unplaced_host_live(raw: String, purpose: NonEmptyStr, term: Second, res
 
 type HostEffectClaimOutcome
   = HostEffectClaimLanded { handle: HostEffectHandle }
-  | HostEffectClaimNotLanded { cause: NonEmptyStr }
+  | HostEffectClaimNotLanded { cause: std.types.NonEmptyStr }
 
-fn claim_host_effect_live(host: HostIdentity, purpose: NonEmptyStr, term: Second, residue: HostEffectResidueSpec) -> HostEffectClaimOutcome {
+fn claim_host_effect_live(host: product.host_identity.HostIdentity, purpose: std.types.NonEmptyStr, term: std.measure.Second, residue: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec) -> HostEffectClaimOutcome {
   match host_effect_landing_live() {
-    HostEffectLandingUnavailable { cause: c } => HostEffectClaimNotLanded { cause: join([host as String, " cannot be claimed for ", purpose as String, ": ", c], "") as NonEmptyStr }
+    HostEffectLandingUnavailable { cause: c } => HostEffectClaimNotLanded { cause: join([host as String, " cannot be claimed for ", purpose as String, ": ", c], "") as std.types.NonEmptyStr }
     HostEffectLandingResolved { store: store, executor: executor, at: at } =>
-      match host_effect_admit(store: store, host: host, purpose: purpose, executor: executor, term: term, residue: residue, at: at) {
-        HostEffectClaimed { id: id } =>
+      match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: purpose, executor: executor, term: term, residue: residue, at: at) {
+        gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: id } =>
           HostEffectClaimLanded { handle: HostEffectHandle { host: host, residue: residue, claim: id } }
-        HostEffectClaimRefused { partition: pt, step: st, reason: why } =>
-          HostEffectClaimNotLanded { cause: join([host as String, " cannot be claimed for ", purpose as String, ": the host-effect claim did not land on ", pt as String, " at ", st, ": ", why], "") as NonEmptyStr }
+        gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: pt, step: st, reason: why } =>
+          HostEffectClaimNotLanded { cause: join([host as String, " cannot be claimed for ", purpose as String, ": the host-effect claim did not land on ", pt as String, " at ", st, ": ", why], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn release_host_effect_over(handle: HostEffectHandle, evidence: HostQuiescenceEvidence, provenance: ReleaseProvenance, store: FabricStorageBinding, executor: NonEmptyStr, at: EpochSecs) -> String? {
-  match host_effect_release(store: store, claim: handle.claim, evidence: evidence, provenance: provenance, executor: executor, at: at) {
-    HostEffectReleasedAt { id: _ } => none
-    HostEffectReleaseRefused { partition: pt, step: st, reason: why } => Present { value: join(["the host-effect claim ", handle.claim as String, " was not released on ", pt as String, " at ", st, ": ", why, "; the host stays held until a release with quiescence evidence lands"], "") }
+fn release_host_effect_over(handle: HostEffectHandle, evidence: gunbc.spark.host_effect_quiescence.HostQuiescenceEvidence, provenance: gunbc.spark.host_effect_quiescence.ReleaseProvenance, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, executor: std.types.NonEmptyStr, at: std.types.EpochSecs) -> String? {
+  match gunbc.spark.pair_serving_authority_log.host_effect_release(store: store, claim: handle.claim, evidence: evidence, provenance: provenance, executor: executor, at: at) {
+    gunbc.spark.pair_serving_authority_log.HostEffectReleasedAt { id: _ } => none
+    gunbc.spark.pair_serving_authority_log.HostEffectReleaseRefused { partition: pt, step: st, reason: why } => std.optional.Present { value: join(["the host-effect claim ", handle.claim as String, " was not released on ", pt as String, " at ", st, ": ", why, "; the host stays held until a release with quiescence evidence lands"], "") }
   }
 }
 
 data host_effect_release_attempt_raw: String = "host-effect-release"
 
-fn fleet_argv_run(context: FleetSshExecutionContext, host: HostIdentity, argv: List<String>) -> ArgvRun {
-  match fleet_locus_ssh_target(host: host) {
-    SshTargetRefused { endpoint: e, refusal: why } => ArgvLegDidNotRun { cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
-    SshTargetResolved { target: target } =>
-      match typed_argv_exec_over_fleet_ssh(kind: ActuationLeg,target: target, context: context, argv: argv) {
-      TypedArgvExecOverran { deadline: d } => ArgvLegDidNotRun { cause: typed_argv_exec_overran_reason(leg_hint: "spark host commitment", deadline: d) }
-        TypedArgvExecRefused { reason: why } => ArgvLegDidNotRun { cause: why }
-        TypedArgvExecConverged { result: r } => ArgvRan { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
+fn fleet_argv_run(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: product.host_identity.HostIdentity, argv: std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
+  match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: host) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg,target: target, context: context, argv: argv) {
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark host commitment", deadline: d) }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: why }
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
       }
   }
 }
@@ -595,107 +561,107 @@ type HostEffectSettlement
   = HostEffectSettled
   | HostEffectStillHeld { cause: String }
 
-fn settle_host_effect_over(handle: HostEffectHandle, provenance: ReleaseProvenance, run: fn(List<String>) -> ArgvRun, store: FabricStorageBinding, executor: NonEmptyStr, at: EpochSecs) -> HostEffectSettlement {
-  match observe_host_effect_quiescence(run: run, claim: handle.claim, host: handle.host, spec: handle.residue, observer: executor, at: at) {
-    HostQuiescenceUnread { host: h, cause: c } => HostEffectStillHeld { cause: join([h as String, " could not be read for quiescence, so the host-effect claim ", handle.claim as String, " stays live: ", c], "") }
-    HostResidue { host: h, detail: d } => HostEffectStillHeld { cause: join([h as String, " still carries the effect, so the host-effect claim ", handle.claim as String, " stays live: ", d], "") }
-    HostQuiet { evidence: ev } =>
+fn settle_host_effect_over(handle: HostEffectHandle, provenance: gunbc.spark.host_effect_quiescence.ReleaseProvenance, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, executor: std.types.NonEmptyStr, at: std.types.EpochSecs) -> HostEffectSettlement {
+  match gunbc.spark.host_effect_quiescence.observe_host_effect_quiescence(run: run, claim: handle.claim, host: handle.host, spec: handle.residue, observer: executor, at: at) {
+    gunbc.spark.host_effect_quiescence.HostQuiescenceUnread { host: h, cause: c } => HostEffectStillHeld { cause: join([h as String, " could not be read for quiescence, so the host-effect claim ", handle.claim as String, " stays live: ", c], "") }
+    gunbc.spark.host_effect_quiescence.HostResidue { host: h, detail: d } => HostEffectStillHeld { cause: join([h as String, " still carries the effect, so the host-effect claim ", handle.claim as String, " stays live: ", d], "") }
+    gunbc.spark.host_effect_quiescence.HostQuiet { evidence: ev } =>
       match release_host_effect_over(handle: handle, evidence: ev, provenance: provenance, store: store, executor: executor, at: at) {
-        Absent => HostEffectSettled
-        Present { value: why } => HostEffectStillHeld { cause: why }
+        std.optional.Absent => HostEffectSettled
+        std.optional.Present { value: why } => HostEffectStillHeld { cause: why }
       }
   }
 }
 
 fn settle_host_effect_live(handle: HostEffectHandle) -> HostEffectSettlement {
-  match prepare_fleet_ssh_agent_context(attempt_raw: host_effect_release_attempt_raw) {
-    FleetSshContextRefused { cause: c } => HostEffectStillHeld { cause: join(["the host could not be reached to observe quiescence, so the host-effect claim ", handle.claim as String, " stays live: ", c], "") }
-    FleetSshContextReady { context: context, receipt: _ } =>
+  match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: host_effect_release_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => HostEffectStillHeld { cause: join(["the host could not be reached to observe quiescence, so the host-effect claim ", handle.claim as String, " stays live: ", c], "") }
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
       settle_host_effect_live_over(handle: handle, run: fn(argv) { fleet_argv_run(context: context, host: handle.host, argv: argv) })
   }
 }
 
-fn settle_host_effect_live_over(handle: HostEffectHandle, run: fn(List<String>) -> ArgvRun) -> HostEffectSettlement {
-  match observe_executor_reach() {
-    ExecutorReachUnknown { cause: c } => HostEffectStillHeld { cause: join(["the executor could not be identified for the release: ", c], "") }
-    ExecutorReachKnown { short_hostname: executor, path: _ } =>
-      match event_log_store_for_host(short_hostname: executor) {
-        HostStoreRefused { detail: d } => HostEffectStillHeld { cause: d }
-        HostStoreResolved { store: store, executor: _ } =>
-          match now_epoch_seconds() {
-            Absent => HostEffectStillHeld { cause: "the clock could not be read as epoch seconds for the release" }
-            Present { value: at } =>
-              settle_host_effect_over(handle: handle, provenance: ClaimantTerminal { claim: handle.claim, claimant_executor: executor as NonEmptyStr }, run: run, store: store, executor: executor as NonEmptyStr, at: at)
+fn settle_host_effect_live_over(handle: HostEffectHandle, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> HostEffectSettlement {
+  match gunbc.spark.fabric_reach.observe_executor_reach() {
+    gunbc.spark.fabric_reach.ExecutorReachUnknown { cause: c } => HostEffectStillHeld { cause: join(["the executor could not be identified for the release: ", c], "") }
+    gunbc.spark.fabric_reach.ExecutorReachKnown { short_hostname: executor, path: _ } =>
+      match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: executor) {
+        gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => HostEffectStillHeld { cause: d }
+        gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+          match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+            std.optional.Absent => HostEffectStillHeld { cause: "the clock could not be read as epoch seconds for the release" }
+            std.optional.Present { value: at } =>
+              settle_host_effect_over(handle: handle, provenance: gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: executor as std.types.NonEmptyStr }, run: run, store: store, executor: executor as std.types.NonEmptyStr, at: at)
           }
       }
   }
 }
 
-fn release_host_effect_settled(settlement: HostEffectSettlement, exit: ProcessExit) -> ProcessExit {
+fn release_host_effect_settled(settlement: HostEffectSettlement, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   match settlement {
     HostEffectSettled => exit
     HostEffectStillHeld { cause: why } =>
       match exit {
-        ExitSuccess => exit_failure(reason: why)
-        ExitFailure { code: _, reason: r } => exit_failure(reason: join([r, "\n", why], ""))
+        std.process.ExitSuccess => std.process.exit_failure(reason: why)
+        std.process.ExitFailure { code: _, reason: r } => std.process.exit_failure(reason: join([r, "\n", why], ""))
       }
   }
 }
 
-fn release_host_effect_live_over(handle: HostEffectHandle?, run: fn(List<String>) -> ArgvRun, exit: ProcessExit) -> ProcessExit {
+fn release_host_effect_live_over(handle: HostEffectHandle?, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   match handle {
-    Absent => exit
-    Present { value: h } => release_host_effect_settled(settlement: settle_host_effect_live_over(handle: h, run: run), exit: exit)
+    std.optional.Absent => exit
+    std.optional.Present { value: h } => release_host_effect_settled(settlement: settle_host_effect_live_over(handle: h, run: run), exit: exit)
   }
 }
 
-fn release_host_effect_live(handle: HostEffectHandle?, exit: ProcessExit) -> ProcessExit {
+fn release_host_effect_live(handle: HostEffectHandle?, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   match handle {
-    Absent => exit
-    Present { value: h } => release_host_effect_settled(settlement: settle_host_effect_live(handle: h), exit: exit)
+    std.optional.Absent => exit
+    std.optional.Present { value: h } => release_host_effect_settled(settlement: settle_host_effect_live(handle: h), exit: exit)
   }
 }
 
-fn host_effect_recover_wet(host: String, claim: String, claimant: String, receipt: String) -> ProcessExit
+fn host_effect_recover_wet(host: String, claim: String, claimant: String, receipt: String) -> std.process.ProcessExit
 {
   if host == "" || claim == "" {
-    exit_failure(reason: "a host and the exact claim (event id) are required; this entry does not pick a claim by host")
+    std.process.exit_failure(reason: "a host and the exact claim (event id) are required; this entry does not pick a claim by host")
   } else if receipt == "" {
-    exit_failure(reason: "a receipt establishing the claimant's standing is required (what showed the lane terminated or abandoned)")
+    std.process.exit_failure(reason: "a receipt establishing the claimant's standing is required (what showed the lane terminated or abandoned)")
   } else {
-    match parse_claimant_standing(wire: claimant) {
-      Absent => exit_failure(reason: join(["`", claimant, "` is not a claimant standing; say terminated or abandoned"], ""))
-      Present { value: standing } => {
-        let h = host as HostIdentity
-        match prepare_fleet_ssh_agent_context(attempt_raw: host_effect_release_attempt_raw) {
-          FleetSshContextRefused { cause: cause } => exit_failure(reason: cause)
-          FleetSshContextReady { context: context, receipt: _ } =>
-            host_effect_recover_over(host: h, claim: (claim as NonEmptyStr) as EventId, standing: standing, receipt: receipt as NonEmptyStr, run: fn(argv) { fleet_argv_run(context: context, host: h, argv: argv) })
+    match gunbc.spark.host_effect_quiescence.parse_claimant_standing(wire: claimant) {
+      std.optional.Absent => std.process.exit_failure(reason: join(["`", claimant, "` is not a claimant standing; say terminated or abandoned"], ""))
+      std.optional.Present { value: standing } => {
+        let h = host as product.host_identity.HostIdentity
+        match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: host_effect_release_attempt_raw) {
+          gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause } => std.process.exit_failure(reason: cause)
+          gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+            host_effect_recover_over(host: h, claim: (claim as std.types.NonEmptyStr) as product.capacity.event_chain.EventId, standing: standing, receipt: receipt as std.types.NonEmptyStr, run: fn(argv) { fleet_argv_run(context: context, host: h, argv: argv) })
         }
       }
     }
   }
 }
 
-fn host_effect_recover_over(host: HostIdentity, claim: EventId, standing: ClaimantStanding, receipt: NonEmptyStr, run: fn(List<String>) -> ArgvRun) -> ProcessExit {
-  match observe_executor_reach() {
-    ExecutorReachUnknown { cause: cause } => exit_failure(reason: join(["the executor could not be identified: ", cause], ""))
-    ExecutorReachKnown { short_hostname: executor, path: _ } =>
-      match event_log_store_for_host(short_hostname: executor) {
-        HostStoreRefused { detail: d } => exit_failure(reason: d)
-        HostStoreResolved { store: store, executor: _ } =>
-          match now_epoch_seconds() {
-            Absent => exit_failure(reason: "the clock could not be read as epoch seconds")
-            Present { value: at } => {
-              let provenance = RecoveryAuthorized { claim: claim, claimant: standing, authorized_by: executor as NonEmptyStr, receipt: receipt }
-              match live_claim_on(store: store, host: host, claim: claim) {
-                LiveClaimUnread { step: st, reason: why } => exit_failure(reason: join(["the host-placement partition could not be read at ", st, ": ", why], ""))
-                LiveClaimAbsent => exit_failure(reason: join(["no live host-effect claim ", claim as String, " on ", host as String, "; nothing to recover"], ""))
-                LiveClaimFound { record: r } => {
+fn host_effect_recover_over(host: product.host_identity.HostIdentity, claim: product.capacity.event_chain.EventId, standing: gunbc.spark.host_effect_quiescence.ClaimantStanding, receipt: std.types.NonEmptyStr, run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun) -> std.process.ProcessExit {
+  match gunbc.spark.fabric_reach.observe_executor_reach() {
+    gunbc.spark.fabric_reach.ExecutorReachUnknown { cause: cause } => std.process.exit_failure(reason: join(["the executor could not be identified: ", cause], ""))
+    gunbc.spark.fabric_reach.ExecutorReachKnown { short_hostname: executor, path: _ } =>
+      match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: executor) {
+        gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => std.process.exit_failure(reason: d)
+        gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+          match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+            std.optional.Absent => std.process.exit_failure(reason: "the clock could not be read as epoch seconds")
+            std.optional.Present { value: at } => {
+              let provenance = gunbc.spark.host_effect_quiescence.RecoveryAuthorized { claim: claim, claimant: standing, authorized_by: executor as std.types.NonEmptyStr, receipt: receipt }
+              match gunbc.spark.pair_serving_authority_log.live_claim_on(store: store, host: host, claim: claim) {
+                gunbc.spark.pair_serving_authority_log.LiveClaimUnread { step: st, reason: why } => std.process.exit_failure(reason: join(["the host-placement partition could not be read at ", st, ": ", why], ""))
+                gunbc.spark.pair_serving_authority_log.LiveClaimAbsent => std.process.exit_failure(reason: join(["no live host-effect claim ", claim as String, " on ", host as String, "; nothing to recover"], ""))
+                gunbc.spark.pair_serving_authority_log.LiveClaimFound { record: r } => {
                   let handle = HostEffectHandle { host: host, residue: r.residue, claim: r.id }
-                  match settle_host_effect_over(handle: handle, provenance: provenance, run: run, store: store, executor: executor as NonEmptyStr, at: at) {
-                    HostEffectSettled => ExitSuccess
-                    HostEffectStillHeld { cause: why } => exit_failure(reason: why)
+                  match settle_host_effect_over(handle: handle, provenance: provenance, run: run, store: store, executor: executor as std.types.NonEmptyStr, at: at) {
+                    HostEffectSettled => std.process.ExitSuccess
+                    HostEffectStillHeld { cause: why } => std.process.exit_failure(reason: why)
                   }
                 }
               }
@@ -705,11 +671,6 @@ fn host_effect_recover_over(host: HostIdentity, claim: EventId, standing: Claima
   }
 }
 
-fn admit_unplaced_host(raw: String, purpose: NonEmptyStr) -> SparkHostAdmission {
-  admit_unplaced_host_among(
-    raw: raw,
-    purpose: purpose,
-    unplaced: spark_unplaced_hosts,
-    held_causes: h => spark_authority_held_causes_wire(host: h) as String,
-  )
+fn admit_unplaced_host(raw: String, purpose: std.types.NonEmptyStr) -> SparkHostAdmission {
+  admit_unplaced_host_in(raw: raw, purpose: purpose, standings: spark_host_standings)
 }

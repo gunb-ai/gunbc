@@ -1,67 +1,97 @@
 module test.claim.runner.runner_machine_name_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity }
-import extdeps.dns.domain_name { DnsLabel }
-import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, hostname_allocation_admission }
-import gunbc.runner.runner_machine_name {
-  runner_host_label, runner_host_label_in, runner_dispatch_selector_in, pre_cutover_runner_keys,
-}
-import gunbc.runner.runner_host_deploy {
-  runner_host_deploy_admitted_at_width, RunnerHostDeployWidthRefused, runner_install_spec, legacy_root_listener_principal,
-}
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name, runner_slot_instance_name_prefix, runner_slot_storage_key }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import test.fixture.runner_slot_names { fixture_srv1_registration, fixture_srv1_unit }
-import test.fixture.runner_slot_storage { fixture_srv1_storage }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fixture_runner_host: HostIdentity = "fixture-handle"
+data fixture_runner_host: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)
 
-data fixture_runner_row: HostnameAllocation = HostnameAllocation {
+data fixture_runner_row: gunbc.hostname_allocation.HostnameAllocation = gunbc.hostname_allocation.HostnameAllocation {
   fleet_slot: fixture_runner_host,
-  name: LegacyHostname { label: "fixture-label" as DnsLabel },
-  next_name: Absent,
+  name: gunbc.hostname_allocation.LegacyHostname { label: "fixture-label" as extdeps.dns.domain_name.DnsLabel },
+  next_name: std.optional.Absent,
+}
+
+data fixture_binding: gunbc.runner.runner_registration_bindings.RetainedRunnerBinding = gunbc.runner.runner_registration_bindings.RetainedRunnerBinding {
+  host: fixture_runner_host, label: "fixture-wire" as extdeps.dns.domain_name.DnsLabel,
 }
 
 test fn ordinary_registration_and_dispatch_translate_the_same_handle() -> Bool {
-  let names = hostname_allocation_admission(allocations: [fixture_runner_row])
-  runner_host_label_in(names: names, retained: [], host: fixture_runner_host) == Present { value: "fixture-label" }
-    && runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [])
-      == "input == 'fixture-handle' && 'fixture-label' || input"
-    && runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [fixture_runner_host]) == "input"
+  let names = gunbc.hostname_allocation.hostname_allocation_admission(allocations: [fixture_runner_row])
+  gunbc.runner.runner_machine_name.runner_host_label_in(names: names, retained: [], host: fixture_runner_host) == std.optional.Present { value: "fixture-label" }
+    && gunbc.runner.runner_machine_name.runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [])
+      == "input == 'fixture-host-a' && 'fixture-label' || input"
+    && gunbc.runner.runner_machine_name.runner_dispatch_selector_in(hosts: [fixture_runner_host], input: "input", names: names, retained: [fixture_binding])
+      == "input == 'fixture-host-a' && 'fixture-wire' || input"
 }
 
 test fn a_missing_or_ambiguous_allocation_cannot_deploy_even_with_a_retained_key() -> Bool {
-  let spec = runner_install_spec(
-    host: fixture_runner_host, endpoint: "fixture.example", login: "fixture-login", principal: legacy_root_listener_principal,
+  let spec = gunbc.runner.runner_host_deploy.runner_install_spec(
+    host: fixture_runner_host, endpoint: "fixture.example", login: "fixture-login", principal: gunbc.runner.runner_host_deploy.legacy_root_listener_principal,
   )
-  runner_host_label(host: fixture_runner_host) == Absent
-    && runner_host_label_in(
-      names: hostname_allocation_admission(allocations: [fixture_runner_row, fixture_runner_row]),
-      retained: [fixture_runner_host], host: fixture_runner_host,
-    ) == Absent
-    && match runner_host_deploy_admitted_at_width(spec: spec, width: 1) {
-      RunnerHostDeployWidthRefused { spec: _, host: host, cause: _ } => host == fixture_runner_host
+  gunbc.runner.runner_machine_name.runner_host_label(host: fixture_runner_host) == std.optional.Absent
+    && gunbc.runner.runner_machine_name.runner_host_label_in(
+      names: gunbc.hostname_allocation.hostname_allocation_admission(allocations: [fixture_runner_row, fixture_runner_row]),
+      retained: [fixture_binding], host: fixture_runner_host,
+    ) == std.optional.Absent
+    && match gunbc.runner.runner_host_deploy.runner_host_deploy_admitted_at_width(spec: spec, width: 1) {
+      gunbc.runner.runner_host_deploy.RunnerHostDeployWidthRefused { spec: _, host: host, cause: _ } => host == fixture_runner_host
       _ => false
     }
 }
 
 test fn retained_runner_addresses_match_their_units_until_cutover() -> Bool {
-  all(pre_cutover_runner_keys, host =>
-    runner_host_label(host: host) == Present { value: host as String }
-      && runner_slot_instance_name_prefix(host: host) == concat(host as String, "-"))
+  count(gunbc.runner.runner_registration_bindings.retained_runner_bindings) == 3 && all(gunbc.runner.runner_registration_bindings.retained_runner_bindings, row =>
+    gunbc.runner.runner_machine_name.runner_host_label(host: row.host) == std.optional.Present { value: row.label as String }
+      && gunbc.build_cache.build_cache_instance.runner_slot_instance_name_prefix(host: row.host) == concat(row.label as String, "-"))
+}
+
+test fn retained_bindings_resolve_the_existing_registration_after_the_display_name_changes() -> Bool {
+  all(gunbc.runner.runner_registration_bindings.retained_runner_bindings, binding =>
+    gunbc.runner.runner_registration_host.host_from_runner_in(
+      runner: concat(binding.label as String, "-01") as std.types.NonEmptyStr,
+      machines: [gunbc.hostname_allocation.HostnameAllocation { fleet_slot: binding.host, name: fixture_runner_row.name, next_name: std.optional.Absent }],
+    ) == std.optional.Present { value: binding.host })
+}
+
+test fn missing_or_duplicate_retained_labels_refuse_registration_and_dispatch() -> Bool {
+  all(gunbc.runner.runner_registration_bindings.pre_cutover_runner_keys, host =>
+    gunbc.runner.runner_machine_name.runner_host_label_in(names: gunbc.hostname_allocation.fleet_name_admission, retained: [], host: host) == std.optional.Absent
+      && gunbc.runner.runner_machine_name.runner_dispatch_selector_in(hosts: [host], input: "input", names: gunbc.hostname_allocation.fleet_name_admission, retained: []) == "")
+    && all(gunbc.runner.runner_registration_bindings.retained_runner_bindings, row =>
+      gunbc.runner.runner_machine_name.runner_host_label_in(names: gunbc.hostname_allocation.fleet_name_admission, host: row.host, retained: [row, row]) == std.optional.Absent
+        && gunbc.runner.runner_machine_name.runner_host_label_in(names: gunbc.hostname_allocation.fleet_name_admission, host: row.host, retained: [
+          row, gunbc.runner.runner_registration_bindings.RetainedRunnerBinding { host: fixture_runner_host, label: row.label },
+        ]) == std.optional.Absent)
+}
+
+test fn a_retained_label_cannot_claim_another_registered_hostname() -> Bool {
+  let sibling = gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB),
+    name: gunbc.hostname_allocation.LegacyHostname { label: fixture_binding.label },
+    next_name: std.optional.Absent,
+  }
+  let names = gunbc.hostname_allocation.hostname_allocation_admission(allocations: [fixture_runner_row, sibling])
+  gunbc.runner.runner_machine_name.runner_host_label_in(names: names, retained: [fixture_binding], host: fixture_runner_host) == std.optional.Absent
+    && gunbc.runner.runner_machine_name.runner_host_label_in(names: names, retained: [fixture_binding], host: sibling.fleet_slot) == std.optional.Absent
+}
+
+test fn every_retained_address_survives_a_handle_change() -> Bool {
+  let replacement = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureUnregisteredMachine)
+  let row = gunbc.hostname_allocation.HostnameAllocation { fleet_slot: replacement, name: fixture_runner_row.name, next_name: std.optional.Absent }
+  let names = gunbc.hostname_allocation.hostname_allocation_admission(allocations: [row])
+  all(gunbc.runner.runner_registration_bindings.retained_runner_bindings, binding =>
+    gunbc.runner.runner_machine_name.runner_host_label_in(
+      names: names,
+      retained: gunbc.runner.runner_machine_name.rekey_runner_bindings(bindings: gunbc.runner.runner_registration_bindings.retained_runner_bindings, before: binding.host, after: replacement),
+      host: replacement,
+    ) == std.optional.Present { value: binding.label as String })
 }
 
 test fn slot_observations_follow_the_address_for_each_consumer() -> Bool {
-  let first = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
-  let later = RunnerSlotIdentity { host: operator_host_srv1, slot_index: 14 }
+  let first = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }
+  let later = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 14 }
   all([first, later], slot =>
-    fixture_srv1_unit(index: slot.slot_index) == runner_slot_unit_name(slot: slot)
-      && (fixture_srv1_registration(index: slot.slot_index) as String) == runner_slot_instance_name(slot: slot)
-      && (fixture_srv1_storage(index: slot.slot_index) as String) == runner_slot_storage_key(slot: slot))
+    test.fixture.runner_slot_names.fixture_srv1_unit(index: slot.slot_index) == gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot)
+      && (test.fixture.runner_slot_names.fixture_srv1_registration(index: slot.slot_index) as String) == gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot)
+      && (test.fixture.runner_slot_storage.fixture_srv1_storage(index: slot.slot_index) as String) == gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot))
 }

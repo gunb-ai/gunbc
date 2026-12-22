@@ -1,36 +1,31 @@
 module gunbc.site.session_client
 
-import extdeps.languages.typescript.program {
-  TsStmt, ts_ident, ts_lit_str, ts_member, ts_call,
-  ts_arrow, ts_block, ts_const, ts_return, ts_if,
-  ts_new, ts_prefix, ts_object, ts_field,
-}
 
-fn session_read_bind_statements() -> List<TsStmt> {
+fn session_read_bind_statements() -> List<extdeps.languages.typescript.program.TsStmt> {
   [
-    ts_const(name: "gunbcSessionRead", value: ts_call(
-      callee: ts_member(
-        object: ts_call(
-          callee: ts_ident(name: "fetch"),
+    extdeps.languages.typescript.program.ts_const(name: "gunbcSessionRead", value: extdeps.languages.typescript.program.ts_call(
+      callee: extdeps.languages.typescript.program.ts_member(
+        object: extdeps.languages.typescript.program.ts_call(
+          callee: extdeps.languages.typescript.program.ts_ident(name: "fetch"),
           args: [
-            ts_lit_str(value: "/auth/session"),
-            ts_object(fields: [
-              ts_field(key: "credentials", value: ts_lit_str(value: "same-origin")),
-              ts_field(key: "cache", value: ts_lit_str(value: "no-store")),
+            extdeps.languages.typescript.program.ts_lit_str(value: "/auth/session"),
+            extdeps.languages.typescript.program.ts_object(fields: [
+              extdeps.languages.typescript.program.ts_field(key: "credentials", value: extdeps.languages.typescript.program.ts_lit_str(value: "same-origin")),
+              extdeps.languages.typescript.program.ts_field(key: "cache", value: extdeps.languages.typescript.program.ts_lit_str(value: "no-store")),
             ]),
           ]),
         property: "then"),
-      args: [ts_arrow(params: ["response"], body: ts_block(stmts: [
-        ts_if(
-          cond: ts_prefix(op: "!", expr: ts_member(object: ts_ident(name: "response"), property: "ok")),
-          then_stmt: ts_block(stmts: [
-            ts_return(expr: Present { value: ts_call(
-              callee: ts_member(object: ts_ident(name: "Promise"), property: "reject"),
-              args: [ts_new(callee: ts_ident(name: "Error"), args: [ts_lit_str(value: "Session read failed")])]) }),
+      args: [extdeps.languages.typescript.program.ts_arrow(params: ["response"], body: extdeps.languages.typescript.program.ts_block(stmts: [
+        extdeps.languages.typescript.program.ts_if(
+          cond: extdeps.languages.typescript.program.ts_prefix(op: "!", expr: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "response"), property: "ok")),
+          then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [
+            extdeps.languages.typescript.program.ts_return(expr: Present { value: extdeps.languages.typescript.program.ts_call(
+              callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "Promise"), property: "reject"),
+              args: [extdeps.languages.typescript.program.ts_new(callee: extdeps.languages.typescript.program.ts_ident(name: "Error"), args: [extdeps.languages.typescript.program.ts_lit_str(value: "Session read failed")])]) }),
           ]),
           else_stmt: none),
-        ts_return(expr: Present { value: ts_call(
-          callee: ts_member(object: ts_ident(name: "response"), property: "json"),
+        extdeps.languages.typescript.program.ts_return(expr: Present { value: extdeps.languages.typescript.program.ts_call(
+          callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "response"), property: "json"),
           args: []) }),
       ]))])),
   ]

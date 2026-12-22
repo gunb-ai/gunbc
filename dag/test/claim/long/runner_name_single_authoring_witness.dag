@@ -1,25 +1,20 @@
 module test.claim.long.runner_name_single_authoring_witness
 
-import std.types { Bool, List, String }
-import v2.compiler.module_file_read { home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.diagnostic { Accepted, Rejected }
-import gunbc.fleet.machine_name_source { machine_name_inventory, MachineNameSites, MachineNameSourceUnread }
 
-fn runner_home_has_no_name_copies(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Bool {
-  match machine_name_inventory(read: home_module_read(home: home, prepared: prepared, lex: lex)) {
-    MachineNameSourceUnread { cause: _ } => false
-    MachineNameSites { sites: sites } => count(sites) == 0
-  }
+fn runner_home_has_no_name_copies(home: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> Bool {
+  let file = join(["dag/", home.replace(from: ".", to: "/"), ".dag"], "")
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: file)
+  read.success && (match gunbc.fleet.machine_name_source.machine_name_inventory(home: home, file: file, text: read.content, prepared: prepared, lex: lex) {
+    gunbc.fleet.machine_name_source.MachineNameSourceUnread { cause: _ } => false
+    gunbc.fleet.machine_name_source.MachineNameSites { sites: sites } => count(sites) == 0
+  })
 }
 
 test fn migrated_runner_modules_do_not_reintroduce_machine_name_strings() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       all([
         "gunbc.runner.runner_host_deploy",
         "gunbc.runner.runner_registration_labels",
@@ -27,10 +22,22 @@ test fn migrated_runner_modules_do_not_reintroduce_machine_name_strings() -> Boo
         "gunbc.runner.runner_unit",
         "gunbc.runner.runner_registration_host",
         "gunbc.runner.runner_machine_name",
+        "gunbc.runner.runner_registration_bindings",
         "gunbc.fleet.machine_name_projection",
         "gunbc.serving.strata_names",
         "gunbc.harness.harness_operator_credential",
         "test.claim.runner.runner_naming_witness",
       ], home => runner_home_has_no_name_copies(home: home, prepared: prepared, lex: lex))
   }
+}
+
+test fn a_retained_label_is_reviewed_once_at_its_binding_site_only() -> Bool {
+  let home = "gunbc.runner.runner_registration_bindings"
+  let site = "retained_runner_bindings"
+  let labels = map(gunbc.runner.runner_registration_bindings.retained_runner_bindings, binding => binding.label as String)
+  count(labels) == 3 && all(labels, label =>
+    gunbc.fleet.machine_name_source.retained_runner_label_definition(home: home, declaration: site, texts: labels, text: label)
+      && !gunbc.fleet.machine_name_source.retained_runner_label_definition(home: home, declaration: site, texts: [label, label], text: label)
+      && !gunbc.fleet.machine_name_source.retained_runner_label_definition(home: home, declaration: "another_declaration", texts: labels, text: label)
+      && !gunbc.fleet.machine_name_source.retained_runner_label_definition(home: "another.module", declaration: site, texts: labels, text: label))
 }

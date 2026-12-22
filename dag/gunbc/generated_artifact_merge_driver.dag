@@ -1,17 +1,11 @@
 module gunbc.generated_artifact_merge_driver
 
-import gunbc.shell_bash_runner { bash_escape_double_quote_specials_except_expansion }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.optional { Optional, Present, Absent }
-import gunbc.heal_check_command { heal_check_author_check_command, heal_check_author_repair_command }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { GeneratedArtifactMergeDriverArtifact, artifact_path }
 
 data generated_artifact_author_regen_command: String = "gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet"
 
 data generated_artifact_merge_driver_shell_program: String = "bash"
 
-data generated_artifact_merge_driver_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: expected_generated_artifact_merge_driver_sh — concat-built foreign-executor (git merge driver) diagnostic script whose recipe lines are shell text with an escaping pass applied at emit time; DISSOLVES WHEN the bash medium is read forward from GrammarRelationRow rows (gunbc.design_argument::closed_grounded_substrate, one grammar in both directions) such that a diagnostic line's variable references and shell-active characters are declared rather than spelled, and this module emits through that path with no concat-built shell literal and no emit-time escaping arm")
+data generated_artifact_merge_driver_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: expected_generated_artifact_merge_driver_sh — concat-built foreign-executor (git merge driver) diagnostic script whose recipe lines are shell text with an escaping pass applied at emit time; DISSOLVES WHEN the bash medium is read forward from GrammarRelationRow rows (gunbc.design_argument::closed_grounded_substrate, one grammar in both directions) such that a diagnostic line's variable references and shell-active characters are declared rather than spelled, and this module emits through that path with no concat-built shell literal and no emit-time escaping arm")
 
 fn generated_artifact_merge_driver_config_value_at(script_path: String) -> String {
   concat(
@@ -21,21 +15,23 @@ fn generated_artifact_merge_driver_config_value_at(script_path: String) -> Strin
 }
 
 fn generated_artifact_merge_driver_config_value() -> String {
-  generated_artifact_merge_driver_config_value_at(script_path: artifact_path(a: GeneratedArtifactMergeDriverArtifact))
+  generated_artifact_merge_driver_config_value_at(script_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.GeneratedArtifactMergeDriverArtifact))
 }
 
 fn generated_artifact_merge_driver_repair_steps(regen_command: String) -> List<String> {
   [
-    concat("1. regenerate the derived projections: ", regen_command),
-    concat("2. rebuild gunbc and install the converged mirrors: cargo build --release --bin gunbc && ", heal_recipe_command(command: heal_check_author_repair_command())),
-    concat("   To check without writing, run ", heal_recipe_command(command: heal_check_author_check_command())),
+    "1. carry main's committed projection bytes as the provisional side. Do NOT regenerate yet: a regen round with the pre-merge binary re-emits pre-merge v1 projections (gunbc.recurring_failure_mode::a_required_regen_round_repairs_the_tree_back_to_its_own_stale_emitter).",
+    "2. build the MERGED binary INTO this checkout's own target directory: cargo build --release --bin gunbc --target-dir target (the flag, not the environment: a granted turn exports CARGO_TARGET_DIR and would land the build elsewhere, and a binary that does not arrive at target/release/gunbc is not the one step 3 can invoke)",
+    concat("3. regenerate the derived projections with THAT binary, never the gunbc on PATH: target/release/", regen_command),
+    concat("   then install the converged mirrors with the same binary: ", heal_recipe_command(command: gunbc.heal_check_command.heal_check_author_repair_command())),
+    concat("   To check without writing, run ", heal_recipe_command(command: gunbc.heal_check_command.heal_check_author_check_command())),
   ]
 }
 
-fn heal_recipe_command(command: Optional<String>) -> String {
+fn heal_recipe_command(command: std.optional.Optional<String>) -> String {
   match command {
-    Present { value: c } => c
-    Absent => "(refused: gunbc.heal_check has no storage path in gunbc.source_layout)"
+    std.optional.Present { value: c } => c
+    std.optional.Absent => "(refused: gunbc.heal_check has no storage path in gunbc.source_layout)"
   }
 }
 
@@ -56,7 +52,7 @@ fn generated_artifact_merge_driver_common_diagnostic_lines() -> List<String> {
 }
 
 fn emit_driver_stderr_echo(line: String) -> String {
-  concat(concat("echo \"", bash_escape_double_quote_specials_except_expansion(s: line)), "\" >&2\n")
+  concat(concat("echo \"", gunbc.shell_bash_runner.bash_escape_double_quote_specials_except_expansion(s: line)), "\" >&2\n")
 }
 
 fn emit_driver_lines(lines: List<String>, indent: String) -> String {
@@ -94,15 +90,15 @@ fn expected_generated_artifact_merge_driver_sh(regen_command: String) -> String 
   )
 }
 
-fn generated_artifact_merge_driver_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_generated_artifact_merge_driver_sh(
+fn generated_artifact_merge_driver_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_generated_artifact_merge_driver_sh(
       regen_command: generated_artifact_author_regen_command
     ) }
 }
 
-data generated_artifact_merge_driver_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: GeneratedArtifactMergeDriverArtifact,
+data generated_artifact_merge_driver_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.GeneratedArtifactMergeDriverArtifact,
   generate: generated_artifact_merge_driver_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

@@ -1,112 +1,79 @@
 module gunbc.machine_intake.arrival_unit_captures
 
-import std.types { List, NonEmptyStr, String }
-import std.list { first_where }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_srv15 }
-import gunbc.fleet.convergence_fold { StepSubjectKey }
-import gunbc.machine_intake.prior_life_boundary { asrock_altrad8ud_platform_ref, mt_jade_platform_ref }
-import gunbc.machine_intake.mtjade1_factory_network {
-  ObservedBmcNetwork,
-  mtjade1_bmc_observed_network,
-  mtjade1_bmc_reconfigured_network,
-  srv15_bmc_observed_network,
-}
-import gunbc.machine_intake.mtjade1_access_observation {
-  CurrentManagerRead,
-  ManagerCaptureBinding,
-  BoundToObservedWireLink,
-  altrad8ud_manager_capture_binding,
-  current_manager_read_of,
-  manager_capture_read_unread,
-  observed_bmc_link,
-  mtjade1_current_manager_capture_path,
-  mtjade1_current_manager_capture_sha256,
-  mtjade1_redfish_manager_resource,
-}
-import extdeps.boards.asrock_rack { asrock_altrad8ud_redfish_manager_id }
-import extdeps.boards.types { ServerBaseboard }
-import gunbc.fleet.fleet_intent { srv15_baseboard }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadRefused, FilesystemReadSucceeded, filesystem_read_outcome }
 
 type ArrivalUnitIdentityArm
   = CommittedBmcFruAndHostSmbiosCaptures
   | CommittedInbandHostIdentityCapture
 
 type ArrivalUnitCaptureRow {
-  unit: HostIdentity
-  subject_key: StepSubjectKey
-  manager_capture_path: NonEmptyStr
-  manager_capture_sha256: NonEmptyStr
-  manager_resource: NonEmptyStr
-  controller_network: ObservedBmcNetwork
-  capture_binding: ManagerCaptureBinding
-  platform: DeclarationRef
+  unit: product.host_identity.HostIdentity
+  manager_capture_path: std.types.NonEmptyStr
+  manager_capture_sha256: std.types.NonEmptyStr
+  manager_resource: std.types.NonEmptyStr
+  controller_network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork
+  capture_binding: gunbc.machine_intake.mtjade1_access_observation.ManagerCaptureBinding
+  platform: std.decl_ref.DeclarationRef
   identity_arm: ArrivalUnitIdentityArm
-  bmc_binding: ServerBaseboard?
-  managed_account: NonEmptyStr
+  bmc_binding: extdeps.boards.types.ServerBaseboard?
+  managed_account: std.types.NonEmptyStr
 }
 
 data mtjade1_arrival_capture_row: ArrivalUnitCaptureRow = ArrivalUnitCaptureRow {
-  unit: operator_host_mtjade1,
-  subject_key: "mtjade1" as StepSubjectKey,
-  manager_capture_path: mtjade1_current_manager_capture_path,
-  manager_capture_sha256: mtjade1_current_manager_capture_sha256,
-  manager_resource: mtjade1_redfish_manager_resource,
-  controller_network: mtjade1_bmc_reconfigured_network,
-  capture_binding: BoundToObservedWireLink { link: observed_bmc_link(network: mtjade1_bmc_observed_network) },
-  platform: mt_jade_platform_ref,
+  unit: gunbc.fleet.fleet_host_identity.operator_host_mtjade1,
+  manager_capture_path: gunbc.machine_intake.mtjade1_access_observation.mtjade1_current_manager_capture_path,
+  manager_capture_sha256: gunbc.machine_intake.mtjade1_access_observation.mtjade1_current_manager_capture_sha256,
+  manager_resource: gunbc.machine_intake.mtjade1_access_observation.mtjade1_redfish_manager_resource,
+  controller_network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_reconfigured_network,
+  capture_binding: gunbc.machine_intake.mtjade1_access_observation.BoundToObservedWireLink { link: gunbc.machine_intake.mtjade1_access_observation.observed_bmc_link(network: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network) },
+  platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref,
   identity_arm: CommittedBmcFruAndHostSmbiosCaptures,
   bmc_binding: none,
   managed_account: "gunbc",
 }
 
-data srv15_arrival_capture_row: ArrivalUnitCaptureRow = ArrivalUnitCaptureRow {
-  unit: operator_host_srv15,
-  subject_key: "srv15" as StepSubjectKey,
+data host_021171_arrival_capture_row: ArrivalUnitCaptureRow = ArrivalUnitCaptureRow {
+  unit: gunbc.fleet.fleet_host_identity.operator_host_021171,
   manager_capture_path: "artifacts/bmc/srv15-inband-recovery-2026-10-29/redfish_v1_Managers_bmc.json",
   manager_capture_sha256: "50a206b0d14f7c49d405f2a75161c23f2aab022c41b9ff252a40cc96987e283e",
-  manager_resource: join(["/redfish/v1/Managers/", asrock_altrad8ud_redfish_manager_id], "") as NonEmptyStr,
-  controller_network: srv15_bmc_observed_network,
-  capture_binding: altrad8ud_manager_capture_binding,
-  platform: asrock_altrad8ud_platform_ref,
+  manager_resource: join(["/redfish/v1/Managers/", extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_manager_id], "") as std.types.NonEmptyStr,
+  controller_network: gunbc.machine_intake.mtjade1_factory_network.srv15_bmc_observed_network,
+  capture_binding: gunbc.machine_intake.mtjade1_access_observation.altrad8ud_manager_capture_binding,
+  platform: gunbc.machine_intake.prior_life_boundary.asrock_altrad8ud_platform_ref,
   identity_arm: CommittedInbandHostIdentityCapture,
-  bmc_binding: srv15_baseboard,
+  bmc_binding: gunbc.fleet.fleet_intent.host_021171_baseboard,
   managed_account: "root",
 }
 
-data arrival_unit_capture_rows: List<ArrivalUnitCaptureRow> = [
+data arrival_unit_capture_rows: std.types.List<ArrivalUnitCaptureRow> = [
   mtjade1_arrival_capture_row,
-  srv15_arrival_capture_row,
+  host_021171_arrival_capture_row,
 ]
 
-fn arrival_row_subject_names_its_unit(row: ArrivalUnitCaptureRow) -> Bool {
-  (row.subject_key as NonEmptyStr) == (row.unit as NonEmptyStr)
+fn arrival_step_subject(row: ArrivalUnitCaptureRow) -> gunbc.fleet.convergence_fold.StepSubjectKey {
+  (row.unit as std.types.NonEmptyStr) as gunbc.fleet.convergence_fold.StepSubjectKey
 }
 
-fn arrival_unit_capture_row(unit: HostIdentity) -> ArrivalUnitCaptureRow? {
-  first_where(arrival_unit_capture_rows, e => host_identity_eq(a: e.unit, b: unit))
+fn arrival_unit_capture_row(unit: product.host_identity.HostIdentity) -> ArrivalUnitCaptureRow? {
+  std.list.first_where(arrival_unit_capture_rows, e => product.host_identity.host_identity_eq(a: e.unit, b: unit))
 }
 
-fn read_unit_manager_capture(row: ArrivalUnitCaptureRow) -> CurrentManagerRead uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: row.manager_capture_path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
-      manager_capture_read_unread(
-        subject: row.unit as NonEmptyStr,
+fn read_unit_manager_capture(row: ArrivalUnitCaptureRow) -> gunbc.machine_intake.mtjade1_access_observation.CurrentManagerRead uses fs: std.resources.Filesystem {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: row.manager_capture_path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
+      gunbc.machine_intake.mtjade1_access_observation.manager_capture_read_unread(
+        subject: row.unit as std.types.NonEmptyStr,
         endpoint: row.controller_network,
         resource: row.manager_resource,
         capture_path: row.manager_capture_path,
         capture_sha256: row.manager_capture_sha256,
         error: e,
       )
-    FilesystemReadSucceeded { content: text } =>
-      current_manager_read_of(
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
+      gunbc.machine_intake.mtjade1_access_observation.current_manager_read_of(
         content: text,
         expected_sha256: row.manager_capture_sha256,
-        subject: row.unit as NonEmptyStr,
+        subject: row.unit as std.types.NonEmptyStr,
         resource: row.manager_resource,
         endpoint: row.controller_network,
         binding: row.capture_binding,

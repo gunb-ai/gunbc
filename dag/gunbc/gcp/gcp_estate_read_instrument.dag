@@ -1,31 +1,12 @@
 module gunbc.gcp.gcp_estate_read_instrument
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionIdentity,
-  FleetOnce,
-  NoDischargeSiteModeled,
-}
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.gcp.gcp_estate_observation {
-  operator_audit_observed_at,
-  github_pool_id,
-  github_actions_pool_id,
-  gunbai_ci_secrets_sa_email,
-  gunbai_ci_iap_sa_email,
-  gunbai_ci_workspace_admin_sa_email,
-  gunbai_auto_project_id,
-  gunb_ci_project_id,
-  gunb_test_project_id,
-}
 
 type EstateObservationStanding
   = HandObserved {
-      observed_at: NonEmptyStr
-      observed_by: NonEmptyStr
+      observed_at: std.types.NonEmptyStr
+      observed_by: std.types.NonEmptyStr
     }
-  | MachineObserved { producer_identity: NonEmptyStr }
+  | MachineObserved { producer_identity: std.types.NonEmptyStr }
 
 type GcloudReadVerb
   = GcloudProjectsList
@@ -38,21 +19,21 @@ type GcloudReadVerb
   | GcloudProjectsGetIamPolicy { project_id: String }
 
 type EstateReadInstrument {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   verb: GcloudReadVerb
-  refreshes: NonEmptyStr
+  refreshes: std.types.NonEmptyStr
 }
 
-data estate_observation_observed_by: NonEmptyStr = "operator-run"
+data estate_observation_observed_by: std.types.NonEmptyStr = "operator-run"
 
 fn estate_rows_are_hand_observed() -> EstateObservationStanding {
   HandObserved {
-    observed_at: operator_audit_observed_at,
+    observed_at: gunbc.gcp.gcp_estate_observation.operator_audit_observed_at,
     observed_by: estate_observation_observed_by,
   }
 }
 
-fn gcloud_read_argv(verb: GcloudReadVerb) -> List<String> {
+fn gcloud_read_argv(verb: GcloudReadVerb) -> std.types.List<String> {
   match verb {
     GcloudProjectsList => ["gcloud", "projects", "list", "--format=json"]
     GcloudServicesListEnabled { project_id: p } =>
@@ -104,75 +85,75 @@ fn gcloud_read_argv(verb: GcloudReadVerb) -> List<String> {
 
 fn gcloud_projects_list_instrument() -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: "gcloud-projects-list" as NonEmptyStr,
+    identity: "gcloud-projects-list" as std.types.NonEmptyStr,
     verb: GcloudProjectsList,
-    refreshes: "GcpProject roster (id, number, name) for every project the credential can see" as NonEmptyStr,
+    refreshes: "GcpProject roster (id, number, name) for every project the credential can see" as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_services_list_instrument(project_id: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-services-list-", project_id) as NonEmptyStr,
+    identity: concat("gcloud-services-list-", project_id) as std.types.NonEmptyStr,
     verb: GcloudServicesListEnabled { project_id: project_id },
-    refreshes: concat("enabled service ids for ", project_id) as NonEmptyStr,
+    refreshes: concat("enabled service ids for ", project_id) as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_service_accounts_list_instrument(project_id: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-iam-service-accounts-list-", project_id) as NonEmptyStr,
+    identity: concat("gcloud-iam-service-accounts-list-", project_id) as std.types.NonEmptyStr,
     verb: GcloudServiceAccountsList { project_id: project_id },
-    refreshes: concat("named service accounts for ", project_id) as NonEmptyStr,
+    refreshes: concat("named service accounts for ", project_id) as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_wif_pools_list_instrument(project_id: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-wif-pools-list-", project_id) as NonEmptyStr,
+    identity: concat("gcloud-wif-pools-list-", project_id) as std.types.NonEmptyStr,
     verb: GcloudWifPoolsList { project_id: project_id },
-    refreshes: concat("WIF pool ids keyed by project for ", project_id) as NonEmptyStr,
+    refreshes: concat("WIF pool ids keyed by project for ", project_id) as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_wif_providers_list_instrument(project_id: String, pool_id: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-wif-providers-list-", concat(project_id, concat("-", pool_id))) as NonEmptyStr,
+    identity: concat("gcloud-wif-providers-list-", concat(project_id, concat("-", pool_id))) as std.types.NonEmptyStr,
     verb: GcloudWifProvidersList { project_id: project_id, pool_id: pool_id },
-    refreshes: concat("WIF provider issuer and attribute condition for ", concat(project_id, concat("/", pool_id))) as NonEmptyStr,
+    refreshes: concat("WIF provider issuer and attribute condition for ", concat(project_id, concat("/", pool_id))) as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_sa_keys_list_user_managed_instrument(email: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-sa-keys-list-user-", email) as NonEmptyStr,
+    identity: concat("gcloud-sa-keys-list-user-", email) as std.types.NonEmptyStr,
     verb: GcloudSaKeysListUserManaged { email: email },
-    refreshes: concat("user-managed key material presence for ", email) as NonEmptyStr,
+    refreshes: concat("user-managed key material presence for ", email) as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_sa_get_iam_policy_instrument(email: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-sa-get-iam-policy-", email) as NonEmptyStr,
+    identity: concat("gcloud-sa-get-iam-policy-", email) as std.types.NonEmptyStr,
     verb: GcloudSaGetIamPolicy { email: email },
-    refreshes: concat("principalSet bindings on ", email) as NonEmptyStr,
+    refreshes: concat("principalSet bindings on ", email) as std.types.NonEmptyStr,
   }
 }
 
 fn gcloud_projects_get_iam_policy_instrument(project_id: String) -> EstateReadInstrument {
   EstateReadInstrument {
-    identity: concat("gcloud-projects-get-iam-policy-", project_id) as NonEmptyStr,
+    identity: concat("gcloud-projects-get-iam-policy-", project_id) as std.types.NonEmptyStr,
     verb: GcloudProjectsGetIamPolicy { project_id: project_id },
-    refreshes: concat("project IAM member roles for ", project_id) as NonEmptyStr,
+    refreshes: concat("project IAM member roles for ", project_id) as std.types.NonEmptyStr,
   }
 }
 
-fn estate_readonly_credential_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: "gcp-estate-readonly-runner-credential" as HumanInterventionIdentity,
-    frequency: FleetOnce,
-    subject: "readonly credential that can execute the estate read instruments" as NonEmptyStr,
-    instruction: "Establish one FleetOnce readonly runner credential (ADC or WIF) that can execute gcloud-projects-list, services-list, service-accounts-list, wif pool/provider list, and get-iam-policy. Until that lands, every census row stays HandObserved and the operator is the producer. Discharging this intervention is what makes the same rows MachineObserved without rewriting their types." as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+fn estate_readonly_credential_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: "gcp-estate-readonly-runner-credential" as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
+    subject: "readonly credential that can execute the estate read instruments" as std.types.NonEmptyStr,
+    instruction: "Establish one FleetOnce readonly runner credential (ADC or WIF) that can execute gcloud-projects-list, services-list, service-accounts-list, wif pool/provider list, and get-iam-policy. Until that lands, every census row stays HandObserved and the operator is the producer. Discharging this intervention is what makes the same rows MachineObserved without rewriting their types." as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
@@ -193,7 +174,7 @@ fn hand_observed_becomes_machine_observed_by_executing_the_named_instrument() ->
   }
 }
 
-fn estate_read_instrument_roster() -> List<EstateReadInstrument> {
+fn estate_read_instrument_roster() -> std.types.List<EstateReadInstrument> {
   append_instruments(
     left: secrets_project_read_instruments(),
     right: sandbox_project_read_instruments(),
@@ -208,13 +189,13 @@ fn roster_includes_instrument(instrument: EstateReadInstrument) -> Bool {
   )
 }
 
-fn argv_contains_word(argv: List<String>, wanted: String) -> Bool {
+fn argv_contains_word(argv: std.types.List<String>, wanted: String) -> Bool {
   fold(argv, init: false, f: fn(acc, w) { acc || w == wanted })
 }
 
 fn enrolled_roster_includes_projects_list_and_workspace_admin_keys() -> Bool {
   let keys = gcloud_sa_keys_list_user_managed_instrument(
-    email: gunbai_ci_workspace_admin_sa_email as String,
+    email: gunbc.gcp.gcp_estate_observation.gunbai_ci_workspace_admin_sa_email as String,
   )
   roster_includes_instrument(instrument: gcloud_projects_list_instrument())
     && roster_includes_instrument(instrument: keys)
@@ -222,57 +203,57 @@ fn enrolled_roster_includes_projects_list_and_workspace_admin_keys() -> Bool {
     && argv_contains_word(argv: gcloud_read_argv(verb: keys.verb), wanted: "--managed-by=user")
 }
 
-fn secrets_project_read_instruments() -> List<EstateReadInstrument> {
+fn secrets_project_read_instruments() -> std.types.List<EstateReadInstrument> {
   [
     gcloud_projects_list_instrument(),
-    gcloud_services_list_instrument(project_id: fleet_secrets_gcp_project as String),
-    gcloud_service_accounts_list_instrument(project_id: fleet_secrets_gcp_project as String),
-    gcloud_wif_pools_list_instrument(project_id: fleet_secrets_gcp_project as String),
+    gcloud_services_list_instrument(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String),
+    gcloud_service_accounts_list_instrument(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String),
+    gcloud_wif_pools_list_instrument(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String),
     gcloud_wif_providers_list_instrument(
-      project_id: fleet_secrets_gcp_project as String,
-      pool_id: github_pool_id as String,
+      project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String,
+      pool_id: gunbc.gcp.gcp_estate_observation.github_pool_id as String,
     ),
     gcloud_wif_providers_list_instrument(
-      project_id: fleet_secrets_gcp_project as String,
-      pool_id: github_actions_pool_id as String,
+      project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String,
+      pool_id: gunbc.gcp.gcp_estate_observation.github_actions_pool_id as String,
     ),
-    gcloud_sa_get_iam_policy_instrument(email: gunbai_ci_secrets_sa_email as String),
-    gcloud_sa_get_iam_policy_instrument(email: gunbai_ci_iap_sa_email as String),
+    gcloud_sa_get_iam_policy_instrument(email: gunbc.gcp.gcp_estate_observation.gunbai_ci_secrets_sa_email as String),
+    gcloud_sa_get_iam_policy_instrument(email: gunbc.gcp.gcp_estate_observation.gunbai_ci_iap_sa_email as String),
   ]
 }
 
-fn sandbox_project_read_instruments() -> List<EstateReadInstrument> {
+fn sandbox_project_read_instruments() -> std.types.List<EstateReadInstrument> {
   [
-    gcloud_services_list_instrument(project_id: gunbai_auto_project_id as String),
-    gcloud_service_accounts_list_instrument(project_id: gunbai_auto_project_id as String),
-    gcloud_wif_pools_list_instrument(project_id: gunbai_auto_project_id as String),
+    gcloud_services_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunbai_auto_project_id as String),
+    gcloud_service_accounts_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunbai_auto_project_id as String),
+    gcloud_wif_pools_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunbai_auto_project_id as String),
     gcloud_wif_providers_list_instrument(
-      project_id: gunbai_auto_project_id as String,
-      pool_id: github_pool_id as String,
+      project_id: gunbc.gcp.gcp_estate_observation.gunbai_auto_project_id as String,
+      pool_id: gunbc.gcp.gcp_estate_observation.github_pool_id as String,
     ),
-    gcloud_services_list_instrument(project_id: gunb_ci_project_id as String),
-    gcloud_service_accounts_list_instrument(project_id: gunb_ci_project_id as String),
-    gcloud_wif_pools_list_instrument(project_id: gunb_ci_project_id as String),
+    gcloud_services_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_ci_project_id as String),
+    gcloud_service_accounts_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_ci_project_id as String),
+    gcloud_wif_pools_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_ci_project_id as String),
     gcloud_wif_providers_list_instrument(
-      project_id: gunb_ci_project_id as String,
-      pool_id: github_pool_id as String,
+      project_id: gunbc.gcp.gcp_estate_observation.gunb_ci_project_id as String,
+      pool_id: gunbc.gcp.gcp_estate_observation.github_pool_id as String,
     ),
-    gcloud_services_list_instrument(project_id: gunb_test_project_id as String),
-    gcloud_service_accounts_list_instrument(project_id: gunb_test_project_id as String),
-    gcloud_wif_pools_list_instrument(project_id: gunb_test_project_id as String),
+    gcloud_services_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_test_project_id as String),
+    gcloud_service_accounts_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_test_project_id as String),
+    gcloud_wif_pools_list_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_test_project_id as String),
     gcloud_wif_providers_list_instrument(
-      project_id: gunb_test_project_id as String,
-      pool_id: github_pool_id as String,
+      project_id: gunbc.gcp.gcp_estate_observation.gunb_test_project_id as String,
+      pool_id: gunbc.gcp.gcp_estate_observation.github_pool_id as String,
     ),
-    gcloud_sa_get_iam_policy_instrument(email: gunbai_ci_workspace_admin_sa_email as String),
-    gcloud_sa_keys_list_user_managed_instrument(email: gunbai_ci_workspace_admin_sa_email as String),
-    gcloud_projects_get_iam_policy_instrument(project_id: gunb_ci_project_id as String),
+    gcloud_sa_get_iam_policy_instrument(email: gunbc.gcp.gcp_estate_observation.gunbai_ci_workspace_admin_sa_email as String),
+    gcloud_sa_keys_list_user_managed_instrument(email: gunbc.gcp.gcp_estate_observation.gunbai_ci_workspace_admin_sa_email as String),
+    gcloud_projects_get_iam_policy_instrument(project_id: gunbc.gcp.gcp_estate_observation.gunb_ci_project_id as String),
   ]
 }
 
 fn append_instruments(
-  left: List<EstateReadInstrument>,
-  right: List<EstateReadInstrument>,
-) -> List<EstateReadInstrument> {
+  left: std.types.List<EstateReadInstrument>,
+  right: std.types.List<EstateReadInstrument>,
+) -> std.types.List<EstateReadInstrument> {
   fold(right, init: left, f: fn(acc, i) { acc |> list_push(i) })
 }

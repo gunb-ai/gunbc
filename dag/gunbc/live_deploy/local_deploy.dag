@@ -1,50 +1,28 @@
 module gunbc.live_deploy.local_deploy
 
-import std.types { String, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.command_runner { run_shell_commands }
-import gunbc.deployment_risk { TestRisk, ProdRisk, prod_role_selection, deployment_risk_class }
-import gunbc.auth.authorization_pattern_selection { witness_required, minted_reach_text }
-import gunbc.live_deploy.apply_legs { deploy_apply_privileged_effect, DeployApplyLeg }
-import gunbc.live_deploy.desired { DesiredDeployment, instance_id_text }
-import gunbc.live_deploy.candidate { CandidateObserved, CandidateUnobservable, observe_candidate_release, candidate_unobservable_detail }
-import gunbc.live_deploy.pre_swap_admission { live_deploy_pre_swap_for_deployment, PreSwapAdmitted, PreSwapRefused }
-import gunbc.live_deploy.plan_serve_entry_verdict { record_plan_serve_entry_verdict_into, PlanCoveredRosterRows }
-import gunbc.live_deploy.apply_receipt { OperatorLocalApply, live_deploy_apply_receipt_dir_for }
-import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
-import gunbc.live_deploy.apply {
-  live_deploy_desired_apply_selection, DesiredApplySelected, DesiredApplyRefused,
-  live_deploy_receipted_with_candidate, live_deploy_refused_with_receipt,
-}
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_operator_local_access, DeployAccess }
-import gunbc.fleet.fleet_posix_accounts { grounded_posix_principal_name }
 
 data live_deploy_local_plan_name: String = "live_deploy_local_plan"
 
-fn live_deploy_local_access() -> DeployAccess {
-  ci_deploy_srv1_operator_local_access
+fn live_deploy_local_access() -> gunbc.ci.ci_deploy_access.DeployAccess {
+  gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_local_access
 }
 
-fn live_deploy_local_verdict_dir(deployment: DesiredDeployment) -> String {
-  live_deploy_apply_receipt_dir_for(instance_id: instance_id_text(id: deployment.instance.instance_id))
+fn live_deploy_local_verdict_dir(deployment: gunbc.live_deploy.desired.DesiredDeployment) -> String {
+  gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id))
 }
 
 type LocalRouteAdmission
-  = LocalRouteAdmitted { deployment: DesiredDeployment }
+  = LocalRouteAdmitted { deployment: gunbc.live_deploy.desired.DesiredDeployment }
   | LocalRouteRefused { reason: String }
 
-fn live_deploy_local_route_gate(route: String, deployment: DesiredDeployment) -> LocalRouteAdmission {
-  let risk = deployment_risk_class(selection: prod_role_selection, deployment: deployment.instance.deployment)
-  let effect = deploy_apply_privileged_effect(instance_id: deployment.instance.instance_id, legs: [] as List<DeployApplyLeg>, risk: risk)
-  if witness_required(e: effect) {
+fn live_deploy_local_route_gate(route: String, deployment: gunbc.live_deploy.desired.DesiredDeployment) -> LocalRouteAdmission {
+  let risk = gunbc.deployment_risk.deployment_risk_class(selection: gunbc.deployment_risk.prod_role_selection, deployment: deployment.instance.deployment)
+  let effect = gunbc.live_deploy.apply_legs.deploy_apply_privileged_effect(instance_id: deployment.instance.instance_id, legs: [] as std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, risk: risk)
+  if gunbc.auth.authorization_pattern_selection.witness_required(e: effect) {
     LocalRouteRefused {
       reason: join([
-        "live_deploy local: LocalRouteOwesAWitness — ", route, " refuses instance ", instance_id_text(id: deployment.instance.instance_id),
-        ": its apply effect (", minted_reach_text(m: effect.minted_reach), ") derives a witness, and this route holds no approval. ",
+        "live_deploy local: LocalRouteOwesAWitness — ", route, " refuses instance ", gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id),
+        ": its apply effect (", gunbc.auth.authorization_pattern_selection.minted_reach_text(m: effect.minted_reach), ") derives a witness, and this route holds no approval. ",
         "A ProdRisk deployment deploys through its approved transaction. Nothing was observed or mutated.",
       ], ""),
     }
@@ -54,28 +32,28 @@ fn live_deploy_local_route_gate(route: String, deployment: DesiredDeployment) ->
 }
 
 fn live_deploy_local_route_admission(route: String, instance_id: String) -> LocalRouteAdmission {
-  match live_deploy_desired_apply_selection(instance_id: instance_id, access: live_deploy_local_access()) {
-    DesiredApplyRefused { reason } => LocalRouteRefused { reason: reason }
-    DesiredApplySelected { deployment } => live_deploy_local_route_gate(route: route, deployment: deployment)
+  match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: instance_id, access: live_deploy_local_access()) {
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason } => LocalRouteRefused { reason: reason }
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment } => live_deploy_local_route_gate(route: route, deployment: deployment)
   }
 }
 
-fn live_deploy_local_plan_report(dir: String, block: String) -> Optional<String> {
-  let wrote = Filesystem.Write(path: join([dir, "/serve_entry_compile_report.txt"], ""), content: block)
-  if wrote.success { Absent } else { Present { value: wrote.error } }
+fn live_deploy_local_plan_report(dir: String, block: String) -> std.optional.Optional<String> {
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/serve_entry_compile_report.txt"], ""), content: block)
+  if wrote.success { std.optional.Absent } else { std.optional.Present { value: wrote.error } }
 }
 
-fn live_deploy_local_plan(instance_id: String) -> ProcessExit {
+fn live_deploy_local_plan(instance_id: String) -> std.process.ProcessExit {
   match live_deploy_local_route_admission(route: live_deploy_local_plan_name, instance_id: instance_id) {
-    LocalRouteRefused { reason } => exit_failure(reason: reason)
+    LocalRouteRefused { reason } => std.process.exit_failure(reason: reason)
     LocalRouteAdmitted { deployment } => {
       let dir = live_deploy_local_verdict_dir(deployment: deployment)
-      match run_shell_commands(commands: [mkdir_parents_command(path: dir)], transport: LocalExec) {
-        ExitFailure { code: _, reason: why } => exit_failure(reason: join(["live_deploy local plan: the verdict directory ", dir, " could not be made: ", why], ""))
-        ExitSuccess =>
-          record_plan_serve_entry_verdict_into(
+      match gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: dir)], transport: extdeps.exec.command.LocalExec) {
+        std.process.ExitFailure { code: _, reason: why } => std.process.exit_failure(reason: join(["live_deploy local plan: the verdict directory ", dir, " could not be made: ", why], ""))
+        std.process.ExitSuccess =>
+          gunbc.live_deploy.plan_serve_entry_verdict.record_plan_serve_entry_verdict_into(
             verdict_dir: dir,
-            covered: PlanCoveredRosterRows { rows: [deployment], refusals: [] as List<String> },
+            covered: gunbc.live_deploy.plan_serve_entry_verdict.PlanCoveredRosterRows { rows: [deployment], refusals: [] as std.types.List<String> },
             summary: fn(block) { live_deploy_local_plan_report(dir: dir, block: block) },
           )
       }
@@ -83,8 +61,8 @@ fn live_deploy_local_plan(instance_id: String) -> ProcessExit {
   }
 }
 
-fn live_deploy_local_apply(instance_id: String) -> ProcessExit {
-  exit_failure(
+fn live_deploy_local_apply(instance_id: String) -> std.process.ProcessExit {
+  std.process.exit_failure(
     reason: concat(
       "live_deploy local apply: OperatorLocalDeployDissolved — the operator-local apply route is retired (operator decision 2026-12-10, escalation msg_1d9d597d); the CI dashboard_deploy transaction is the one deploy path; nothing was observed or mutated (instance ",
       concat(instance_id, ")"),

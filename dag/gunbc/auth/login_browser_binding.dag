@@ -1,39 +1,32 @@
 module gunbc.auth.login_browser_binding
 
-import std.types { String, Bool, NonEmptyStr }
-import std.nat { Nat }
-import extdeps.http.server { SetCookie, CookieSameSiteLax }
-import extdeps.auth.oidc { OidcLoginTransaction }
-import extdeps.crypto.sha2 { sha256_hex }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import gunbc.auth.session { session_cookie_id_of_header, SessionCookieIdParsed, SessionCookieIdNotPresent, SessionCookieIdMalformed }
 
-data login_browser_cookie_name: NonEmptyStr = "__Host-gunbc-login" as NonEmptyStr
+data login_browser_cookie_name: std.types.NonEmptyStr = "__Host-gunbc-login" as std.types.NonEmptyStr
 
-fn auth_login_browser_cookie(transaction: OidcLoginTransaction, max_age_seconds: Nat) -> SetCookie {
-  SetCookie {
+fn auth_login_browser_cookie(transaction: extdeps.auth.oidc.OidcLoginTransaction, max_age_seconds: std.nat.Nat) -> extdeps.http.server.SetCookie {
+  extdeps.http.server.SetCookie {
     name: login_browser_cookie_name,
     value: auth_login_browser_binding(transaction: transaction),
-    path: "/" as NonEmptyStr,
+    path: "/" as std.types.NonEmptyStr,
     secure: true,
     http_only: true,
-    same_site: Present { value: CookieSameSiteLax },
+    same_site: Present { value: extdeps.http.server.CookieSameSiteLax },
     max_age_seconds: max_age_seconds,
   }
 }
 
-fn auth_login_browser_binding(transaction: OidcLoginTransaction) -> String {
-  sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: join(["gunbc/login-browser/v1", transaction.state as String, transaction.verifier.verifier as String], ":"))))
+fn auth_login_browser_binding(transaction: extdeps.auth.oidc.OidcLoginTransaction) -> String {
+  extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: join(["gunbc/login-browser/v1", transaction.state as String, transaction.verifier.verifier as String], ":"))))
 }
 
-fn auth_login_browser_admitted(transaction: OidcLoginTransaction, cookie_header: String) -> Bool {
+fn auth_login_browser_admitted(transaction: extdeps.auth.oidc.OidcLoginTransaction, cookie_header: String) -> Bool {
   auth_login_browser_presents(binding: auth_login_browser_binding(transaction: transaction), cookie_header: cookie_header)
 }
 
 fn auth_login_browser_presents(binding: String, cookie_header: String) -> Bool {
-  match session_cookie_id_of_header(cookie_header: cookie_header, cookie_name: login_browser_cookie_name) {
-    SessionCookieIdParsed { session_id: presented } => (presented as String) == binding
-    SessionCookieIdNotPresent => false
-    SessionCookieIdMalformed { detail: _ } => false
+  match gunbc.auth.session.session_cookie_id_of_header(cookie_header: cookie_header, cookie_name: login_browser_cookie_name) {
+    gunbc.auth.session.SessionCookieIdParsed { session_id: presented } => (presented as String) == binding
+    gunbc.auth.session.SessionCookieIdNotPresent => false
+    gunbc.auth.session.SessionCookieIdMalformed { detail: _ } => false
   }
 }

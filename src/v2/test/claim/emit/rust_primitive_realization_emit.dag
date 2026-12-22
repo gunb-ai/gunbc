@@ -1,92 +1,60 @@
 module v2.test.claim.emit.rust_primitive_realization_emit
 
-import v2.compiler.target_serialize { serialize_concrete_syntax_tokens_to_source_string }
-import v2.extdeps.languages.rust {
-  rust_production_lex,
-  rust_primitive_realization_rows,
-  rust_operator_realizations_catalog_node,
-  rust_value_expression_projection,
-  rust_primitive_by_shared_reference_row,
-  rust_primitive_method_row,
-  rust_primitive_unlabeled_argument
-}
-import v2.extdeps.languages.rust_fixtures { rust_target_model_with_operators_and_lex }
-import v2.std.compilers.target_model { PrimitivePassByValue, PrimitivePassBySharedReference, TargetPrimitiveRealization, TargetRealizationCatalog, PrimitiveRealizationsUnwired, PrimitiveRealizationsWired, TargetPrimitiveRealizations,
-  TargetModel,
-  TargetValueExpression,
-  canonical_operation_op_add,
-  InfixToken,
-  render_target_text,
-  target_operator_realization_node,
-  target_operator_realizations_catalog_node,
-  target_value_expression_binding_ref,
-  target_value_expression_callable_apply,
-  target_value_expression_resolved_primitive_call,
-  target_value_expression_to_concrete_tokens
-}
-import v2.std.diagnostic { Accepted, Rejected, None, Outcome, bind_outcome }
-import v2.std.node { Node, Symbol, Edge, Authored, Positional, StructuralLabel, NotADeclaration }
-import v2.std.node_query { child_lookup_step, NamedChildFound, NamedChildMissing, NamedChildAmbiguous }
-import std.algebra { list_append }
-import std.decl_ref { DeclarationRef, NamedField }
-import std.types { List, NonEmptyStr }
-import v2.std.primitive_contract_ref { primitive_contract_declaration_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rust_primitive_string_length_call() -> TargetValueExpression {
-  target_value_expression_resolved_primitive_call(
+fn rust_primitive_string_length_call() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_resolved_primitive_call(
     callee: ^string_length,
-    args: [target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
+    args: [v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
   )
 }
 
-fn rust_user_string_length_call() -> TargetValueExpression {
-  target_value_expression_callable_apply(
+fn rust_user_string_length_call() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_callable_apply(
     callee: ^string_length,
-    args: [target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
+    args: [v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
   )
 }
 
-fn rust_primitive_unknown_call() -> TargetValueExpression {
-  target_value_expression_callable_apply(
+fn rust_primitive_unknown_call() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_callable_apply(
     callee: ^string_to_upper,
-    args: [target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
+    args: [v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
   )
 }
 
-fn rust_primitive_operators_only_catalog() -> Node {
-  target_operator_realizations_catalog_node(rows: [
-    target_operator_realization_node(
-      operation: canonical_operation_op_add(),
-      shape: InfixToken { token: ^rust_token_plus }
+fn rust_primitive_operators_only_catalog() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [
+    v2.std.compilers.target_model.target_operator_realization_node(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      shape: v2.std.compilers.target_model.InfixToken { token: ^rust_token_plus }
     )
   ])
 }
 
-fn rust_primitive_rows_wired() -> TargetPrimitiveRealizations {
-  PrimitiveRealizationsWired { rows: rust_primitive_realization_rows() }
+fn rust_primitive_rows_wired() -> v2.std.compilers.target_model.TargetPrimitiveRealizations {
+  v2.std.compilers.target_model.PrimitiveRealizationsWired { rows: v2.extdeps.languages.rust.rust_primitive_realization_rows() }
 }
 
 fn rust_primitive_emit(
-  expr: TargetValueExpression,
-  catalog: Node,
-  primitives: TargetPrimitiveRealizations
-) -> Outcome<String> {
-  bind_outcome(
-    o: target_value_expression_to_concrete_tokens(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  catalog: v2.std.node.Node,
+  primitives: v2.std.compilers.target_model.TargetPrimitiveRealizations
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
       expr: expr,
-      projection: rust_value_expression_projection(),
-      catalog: TargetRealizationCatalog { operators: catalog, primitives: primitives }
+      projection: v2.extdeps.languages.rust.rust_value_expression_projection(),
+      catalog: v2.std.compilers.target_model.TargetRealizationCatalog { operators: catalog, primitives: primitives }
     ),
     f: fn(tokens) {
-      bind_outcome(
-        o: serialize_concrete_syntax_tokens_to_source_string(
-          target: rust_target_model_with_operators_and_lex(operator_catalog: catalog, lex: rust_production_lex()),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+          target: v2.extdeps.languages.rust_fixtures.rust_target_model_with_operators_and_lex(operator_catalog: catalog, lex: v2.extdeps.languages.rust.rust_production_lex()),
           tokens: tokens
         ),
-        f: fn(carrier) { Accepted { value: render_target_text(t: carrier), diagnostics: None } }
+        f: fn(carrier) { v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.render_target_text(t: carrier), diagnostics: v2.std.diagnostic.None } }
       )
     }
   )
@@ -95,11 +63,11 @@ fn rust_primitive_emit(
 test fn rust_primitive_string_length_row_realizes_shared_reference_call() -> Bool {
   match rust_primitive_emit(
     expr: rust_primitive_string_length_call(),
-    catalog: rust_operator_realizations_catalog_node(),
+    catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     primitives: rust_primitive_rows_wired()
   ) {
-    Accepted { value: s, diagnostics: d } => (s == "string_length(&x)") && (d == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: s, diagnostics: d } => (s == "string_length(&x)") && (d == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -107,17 +75,17 @@ test fn rust_primitive_without_row_refuses() -> Bool {
   match rust_primitive_emit(
     expr: rust_primitive_string_length_call(),
     catalog: rust_primitive_operators_only_catalog(),
-    primitives: PrimitiveRealizationsUnwired
+    primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn rust_primitive_refusal_names(outcome: Outcome<String>, reason: Symbol) -> Bool {
+fn rust_primitive_refusal_names(outcome: v2.std.diagnostic.Outcome<String>, reason: v2.std.node.Symbol) -> Bool {
   match outcome {
-    Rejected { diagnostics: ds } => ds.head.reason == reason
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } => ds.head.reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
@@ -125,8 +93,8 @@ test fn rust_primitive_on_an_unwired_target_refuses_as_unwired() -> Bool {
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
       expr: rust_primitive_string_length_call(),
-      catalog: rust_operator_realizations_catalog_node(),
-      primitives: PrimitiveRealizationsUnwired
+      catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+      primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
     ),
     reason: ^target_primitive_realizations_unwired
   )
@@ -136,8 +104,8 @@ test fn rust_primitive_absent_from_wired_rows_refuses_as_missing() -> Bool {
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
       expr: rust_primitive_string_length_call(),
-      catalog: rust_operator_realizations_catalog_node(),
-      primitives: PrimitiveRealizationsWired { rows: [] }
+      catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+      primitives: v2.std.compilers.target_model.PrimitiveRealizationsWired { rows: [] }
     ),
     reason: ^target_primitive_realization_missing
   )
@@ -147,21 +115,21 @@ test fn rust_non_primitive_call_is_not_row_gated() -> Bool {
   match rust_primitive_emit(
     expr: rust_primitive_unknown_call(),
     catalog: rust_primitive_operators_only_catalog(),
-    primitives: PrimitiveRealizationsUnwired
+    primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
   ) {
-    Accepted { value: s, diagnostics: _ } => s == "string_to_upper(x)"
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == "string_to_upper(x)"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn rust_user_fn_spelled_like_a_primitive_is_not_the_primitive() -> Bool {
   match rust_primitive_emit(
     expr: rust_user_string_length_call(),
-    catalog: rust_operator_realizations_catalog_node(),
+    catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     primitives: rust_primitive_rows_wired()
   ) {
-    Accepted { value: s, diagnostics: _ } => s == "string_length(x)"
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == "string_length(x)"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -169,48 +137,48 @@ test fn rust_user_fn_spelled_like_a_primitive_needs_no_row() -> Bool {
   match rust_primitive_emit(
     expr: rust_user_string_length_call(),
     catalog: rust_primitive_operators_only_catalog(),
-    primitives: PrimitiveRealizationsUnwired
+    primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
   ) {
-    Accepted { value: s, diagnostics: _ } => s == "string_length(x)"
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == "string_length(x)"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn rust_primitive_row_text() -> String {
-  match rust_primitive_emit(expr: rust_primitive_string_length_call(), catalog: rust_operator_realizations_catalog_node(), primitives: rust_primitive_rows_wired()) {
-    Accepted { value: s, diagnostics: _ } => s
-    Rejected { diagnostics: _ } => "REFUSED"
+  match rust_primitive_emit(expr: rust_primitive_string_length_call(), catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(), primitives: rust_primitive_rows_wired()) {
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSED"
   }
 }
 
 fn rust_primitive_bare_text() -> String {
-  match rust_primitive_emit(expr: rust_user_string_length_call(), catalog: rust_operator_realizations_catalog_node(), primitives: rust_primitive_rows_wired()) {
-    Accepted { value: s, diagnostics: _ } => s
-    Rejected { diagnostics: _ } => "REFUSED"
+  match rust_primitive_emit(expr: rust_user_string_length_call(), catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(), primitives: rust_primitive_rows_wired()) {
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSED"
   }
 }
 
-fn rust_primitive_marker_edges(wire: Node) -> List<Edge> {
-  match fold(wire.children, init: NamedChildMissing, f: fn(acc, e) {
+fn rust_primitive_marker_edges(wire: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
+  match fold(wire.children, init: v2.std.node_query.NamedChildMissing, f: fn(acc, e) {
     match e.label {
-      Positional => acc
-      StructuralLabel { label: _ } => acc
-      Authored { name: n } => child_lookup_step(acc: acc, hit: n == ^target_value_expr_field_resolved_primitive, target: e.target)
+      v2.std.node.Positional => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Authored { name: n } => v2.std.node_query.child_lookup_step(acc: acc, hit: n == ^target_value_expr_field_resolved_primitive, target: e.target)
     }
   }) {
-    NamedChildFound { target: t } => [Edge { label: Authored { name: ^target_value_expr_field_resolved_primitive }, target: t, declaration: NotADeclaration }]
-    NamedChildMissing => []
-    NamedChildAmbiguous => []
+    v2.std.node_query.NamedChildFound { target: t } => [v2.std.node.Edge { label: v2.std.node.Authored { name: ^target_value_expr_field_resolved_primitive }, target: t, declaration: v2.std.node.NotADeclaration }]
+    v2.std.node_query.NamedChildMissing => []
+    v2.std.node_query.NamedChildAmbiguous => []
   }
 }
 
-fn rust_primitive_duplicated_marker_call() -> TargetValueExpression {
+fn rust_primitive_duplicated_marker_call() -> v2.std.compilers.target_model.TargetValueExpression {
   let one = rust_primitive_string_length_call()
-  TargetValueExpression {
+  v2.std.compilers.target_model.TargetValueExpression {
     kind: one.kind,
-    node: Node {
+    node: v2.std.node.Node {
       kind: one.node.kind,
-      children: list_append(left: one.node.children, right: rust_primitive_marker_edges(wire: one.node)),
+      children: std.algebra.list_append(left: one.node.children, right: rust_primitive_marker_edges(wire: one.node)),
       occurrence_id: one.node.occurrence_id
     }
   }
@@ -220,44 +188,44 @@ test fn rust_primitive_duplicated_marker_edge_refuses_as_ambiguous() -> Bool {
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
       expr: rust_primitive_duplicated_marker_call(),
-      catalog: rust_operator_realizations_catalog_node(),
+      catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
       primitives: rust_primitive_rows_wired()
     ),
     reason: ^target_value_expr_resolved_primitive_marker_ambiguous
   )
 }
 
-fn rust_primitive_two_argument_rows() -> TargetPrimitiveRealizations {
-  PrimitiveRealizationsWired {
+fn rust_primitive_two_argument_rows() -> v2.std.compilers.target_model.TargetPrimitiveRealizations {
+  v2.std.compilers.target_model.PrimitiveRealizationsWired {
     rows: [
-      TargetPrimitiveRealization {
-        primitive: rust_primitive_by_shared_reference_row(head: ^pair_probe).primitive,
-        form: rust_primitive_by_shared_reference_row(head: ^pair_probe).form,
+      v2.std.compilers.target_model.TargetPrimitiveRealization {
+        primitive: v2.extdeps.languages.rust.rust_primitive_by_shared_reference_row(head: ^pair_probe).primitive,
+        form: v2.extdeps.languages.rust.rust_primitive_by_shared_reference_row(head: ^pair_probe).form,
         arguments: [
-          rust_primitive_unlabeled_argument(passing: PrimitivePassByValue),
-          rust_primitive_unlabeled_argument(passing: PrimitivePassBySharedReference { prefix_token: ^rust_token_amp })
+          v2.extdeps.languages.rust.rust_primitive_unlabeled_argument(passing: v2.std.compilers.target_model.PrimitivePassByValue),
+          v2.extdeps.languages.rust.rust_primitive_unlabeled_argument(passing: v2.std.compilers.target_model.PrimitivePassBySharedReference { prefix_token: ^rust_token_amp })
         ],
-        result: rust_primitive_by_shared_reference_row(head: ^pair_probe).result
+        result: v2.extdeps.languages.rust.rust_primitive_by_shared_reference_row(head: ^pair_probe).result
       },
-      rust_primitive_method_row(
+      v2.extdeps.languages.rust.rust_primitive_method_row(
         head: ^method_probe,
         arguments: [
-          rust_primitive_unlabeled_argument(passing: PrimitivePassByValue),
-          rust_primitive_unlabeled_argument(passing: PrimitivePassBySharedReference { prefix_token: ^rust_token_amp })
+          v2.extdeps.languages.rust.rust_primitive_unlabeled_argument(passing: v2.std.compilers.target_model.PrimitivePassByValue),
+          v2.extdeps.languages.rust.rust_primitive_unlabeled_argument(passing: v2.std.compilers.target_model.PrimitivePassBySharedReference { prefix_token: ^rust_token_amp })
         ]
       )
     ]
   }
 }
 
-fn rust_two_argument_text(callee: Symbol, args: List<TargetValueExpression>) -> String {
+fn rust_two_argument_text(callee: v2.std.node.Symbol, args: std.types.List<v2.std.compilers.target_model.TargetValueExpression>) -> String {
   match rust_primitive_emit(
-    expr: target_value_expression_resolved_primitive_call(callee: callee, args: args),
-    catalog: rust_operator_realizations_catalog_node(),
+    expr: v2.std.compilers.target_model.target_value_expression_resolved_primitive_call(callee: callee, args: args),
+    catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     primitives: rust_primitive_two_argument_rows()
   ) {
-    Accepted { value: s, diagnostics: _ } => s
-    Rejected { diagnostics: _ } => "REFUSED"
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSED"
   }
 }
 
@@ -265,8 +233,8 @@ test fn rust_primitive_free_call_emits_both_arguments_in_order() -> Bool {
   rust_two_argument_text(
     callee: ^pair_probe,
     args: [
-      target_value_expression_binding_ref(binding: ^rust_binding_param_x),
-      target_value_expression_binding_ref(binding: ^rust_binding_param_y)
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x),
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_y)
     ]
   ) == "pair_probe(x, &y)"
 }
@@ -275,25 +243,25 @@ test fn rust_primitive_method_call_emits_both_arguments_in_order() -> Bool {
   rust_two_argument_text(
     callee: ^method_probe,
     args: [
-      target_value_expression_binding_ref(binding: ^rust_binding_param_x),
-      target_value_expression_binding_ref(binding: ^rust_binding_param_y),
-      target_value_expression_binding_ref(binding: ^rust_binding_param_x)
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x),
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_y),
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x)
     ]
   ) == "(x).method_probe(y, &x)"
 }
 
-fn rust_primitive_named_field_rows() -> TargetPrimitiveRealizations {
-  PrimitiveRealizationsWired {
+fn rust_primitive_named_field_rows() -> v2.std.compilers.target_model.TargetPrimitiveRealizations {
+  v2.std.compilers.target_model.PrimitiveRealizationsWired {
     rows: [
-      TargetPrimitiveRealization {
-        primitive: DeclarationRef {
-          module_path: primitive_contract_declaration_ref(head: ^string_length).module_path,
-          decl_name: primitive_contract_declaration_ref(head: ^string_length).decl_name,
-          field: NamedField { field_name: "x" as NonEmptyStr }
+      v2.std.compilers.target_model.TargetPrimitiveRealization {
+        primitive: std.decl_ref.DeclarationRef {
+          module_path: v2.std.primitive_contract_ref.primitive_contract_declaration_ref(head: ^string_length).module_path,
+          decl_name: v2.std.primitive_contract_ref.primitive_contract_declaration_ref(head: ^string_length).decl_name,
+          field: std.decl_ref.NamedField { field_name: "x" as std.types.NonEmptyStr }
         },
-        form: rust_primitive_by_shared_reference_row(head: ^string_length).form,
-        arguments: rust_primitive_by_shared_reference_row(head: ^string_length).arguments,
-        result: rust_primitive_by_shared_reference_row(head: ^string_length).result
+        form: v2.extdeps.languages.rust.rust_primitive_by_shared_reference_row(head: ^string_length).form,
+        arguments: v2.extdeps.languages.rust.rust_primitive_by_shared_reference_row(head: ^string_length).arguments,
+        result: v2.extdeps.languages.rust.rust_primitive_by_shared_reference_row(head: ^string_length).result
       }
     ]
   }
@@ -303,28 +271,28 @@ test fn rust_named_field_row_does_not_realize_a_whole_declaration_callee() -> Bo
   rust_primitive_refusal_names(
     outcome: rust_primitive_emit(
       expr: rust_primitive_string_length_call(),
-      catalog: rust_operator_realizations_catalog_node(),
+      catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
       primitives: rust_primitive_named_field_rows()
     ),
     reason: ^target_primitive_realization_missing
   )
 }
 
-fn rust_primitive_real_rows_text(callee: Symbol, args: List<TargetValueExpression>) -> String {
+fn rust_primitive_real_rows_text(callee: v2.std.node.Symbol, args: std.types.List<v2.std.compilers.target_model.TargetValueExpression>) -> String {
   match rust_primitive_emit(
-    expr: target_value_expression_resolved_primitive_call(callee: callee, args: args),
-    catalog: rust_operator_realizations_catalog_node(),
+    expr: v2.std.compilers.target_model.target_value_expression_resolved_primitive_call(callee: callee, args: args),
+    catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
     primitives: rust_primitive_rows_wired()
   ) {
-    Accepted { value: s, diagnostics: _ } => s
-    Rejected { diagnostics: _ } => "REFUSED"
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSED"
   }
 }
 
 test fn rust_to_string_row_emits_a_method_call_on_the_receiver() -> Bool {
   rust_primitive_real_rows_text(
     callee: ^to_string,
-    args: [target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
+    args: [v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
   ) == "(x).to_string()"
 }
 
@@ -332,8 +300,8 @@ test fn rust_map_has_no_row_because_its_receiver_is_polymorphic() -> Bool {
   rust_primitive_real_rows_text(
     callee: ^map,
     args: [
-      target_value_expression_binding_ref(binding: ^rust_binding_param_x),
-      target_value_expression_binding_ref(binding: ^rust_binding_param_y)
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x),
+      v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_y)
     ]
   ) == "REFUSED"
 }

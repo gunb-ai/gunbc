@@ -1,17 +1,26 @@
 module gunbc.planning.piece.run_and_test_evaluate_through_one_entry
 
-import gunbc.planning.piece { Piece, pid, minted, SelfHostOwner, creates, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.run_and_test_load_through_one_route { run_and_test_load_through_one_route }
 
-data run_and_test_one_entry_witness_module: NewModule = new_module(path: "test.claim.run_and_test_one_entry_witness")
+data run_and_test_one_entry_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.run_and_test_one_entry_witness")
 
-data run_and_test_evaluate_through_one_entry: Piece = Piece {
-  id: pid(s: "run-and-test-evaluate-through-one-entry"),
-  identity: minted(s: "rn_1SZVKNY9VFREEIW3CVUFJ8C6TG"),
-  owner: SelfHostOwner,
+data run_and_test_one_entry_fixture_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.run_and_test_one_entry_fixture")
+
+data run_and_test_one_entry_wet_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.run_and_test_one_entry_wet_witness")
+
+data run_and_test_evaluate_through_one_entry: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "run-and-test-evaluate-through-one-entry"),
+  identity: gunbc.planning.piece.minted(s: "rn_1SZVKNY9VFREEIW3CVUFJ8C6TG"),
+  owner: gunbc.planning.piece.SelfHostOwner,
   name: "gunbc run and gunbc test evaluate a named function the same way",
-  produces: [creates(module_path: run_and_test_one_entry_witness_module)],
+  produces: [
+    gunbc.planning.piece.creates(module_path: run_and_test_one_entry_witness_module),
+    gunbc.planning.piece.creates(module_path: run_and_test_one_entry_fixture_module),
+    gunbc.planning.piece.creates(module_path: run_and_test_one_entry_wet_witness_module),
+  ],
   delivers: [],
-  needs: [run_and_test_load_through_one_route.id],
-  checks: [owed_tests(module_path: run_and_test_one_entry_witness_module)],
+  needs: [gunbc.planning.piece.run_and_test_load_through_one_route.run_and_test_load_through_one_route.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: run_and_test_one_entry_witness_module),
+    gunbc.planning.piece.owed_tests(module_path: run_and_test_one_entry_wet_witness_module),
+  ],
 }

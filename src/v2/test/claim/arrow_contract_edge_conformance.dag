@@ -1,80 +1,53 @@
 module v2.test.claim.arrow_contract_edge_conformance
 
-import std.types { List }
-import std.effects { ReadonlyClaim, IdempotentClaim }
-import std.execution_mode { Hermetic }
-import v2.std.arrow_contract { effect_claim_label, execution_mode_claims_label }
-import v2.std.type_binder { type_binder_node_conforms }
-import v2.std.arrow_signature { DeclaredSignatureEdges, declared_signature }
-import v2.std.node_query { binder_edge }
-import v2.std.node {
-  Arrow,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  ArrowEffectClaimsEdge,
-  ArrowExecutionModeClaimEdge,
-  ArrowResourceRequirementsEdge,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  arrow_signature_edges_conform,
-  content_hash,
-  core_edge,
-  node_synthetic,
-  symbol_intern_lexeme,
-  NotADeclaration
+
+fn ace_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn ace_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn ace_conj(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children)
 }
 
-fn ace_conj(children: List<Edge>) -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: children)
+fn ace_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn ace_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn ace_payload() -> v2.std.node.Node {
+  ace_conj(children: [v2.std.node_query.binder_edge(name: ^page, type_node: ace_atom(identity: ^Int))])
 }
 
-fn ace_payload() -> Node {
-  ace_conj(children: [binder_edge(name: ^page, type_node: ace_atom(identity: ^Int))])
-}
-
-fn ace_arrow(extra: List<Edge>) -> Node {
-  let signature = declared_signature(params: [binder_edge(name: ^operation_input, type_node: ace_payload())], source: ace_payload())
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
-    children: concat([signature.domain, Edge { label: Positional, target: ace_conj(children: []), declaration: NotADeclaration }, signature.order], extra)
+fn ace_arrow(extra: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(params: [v2.std.node_query.binder_edge(name: ^operation_input, type_node: ace_payload())], source: ace_payload())
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: concat([signature.domain, v2.std.node.Edge { label: v2.std.node.Positional, target: ace_conj(children: []), declaration: v2.std.node.NotADeclaration }, signature.order], extra)
   )
 }
 
-fn ace_claims(names: List<Symbol>) -> Edge {
-  core_edge(marker: ArrowEffectClaimsEdge, target: ace_conj(children: names |> map(n => ace_named(name: n, target: ace_atom(identity: n)))))
+fn ace_claims(names: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Edge {
+  v2.std.node.core_edge(marker: v2.std.node.ArrowEffectClaimsEdge, target: ace_conj(children: names |> map(n => ace_named(name: n, target: ace_atom(identity: n)))))
 }
 
-fn ace_mode(mode: Symbol) -> Edge {
-  core_edge(marker: ArrowExecutionModeClaimEdge, target: ace_atom(identity: mode))
+fn ace_mode(mode: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.core_edge(marker: v2.std.node.ArrowExecutionModeClaimEdge, target: ace_atom(identity: mode))
 }
 
-fn ace_readonly() -> Symbol {
-  effect_claim_label(claim: ReadonlyClaim)
+fn ace_readonly() -> v2.std.node.Symbol {
+  v2.std.arrow_contract.effect_claim_label(claim: std.effects.ReadonlyClaim)
 }
 
-fn ace_idempotent() -> Symbol {
-  effect_claim_label(claim: IdempotentClaim)
+fn ace_idempotent() -> v2.std.node.Symbol {
+  v2.std.arrow_contract.effect_claim_label(claim: std.effects.IdempotentClaim)
 }
 
-fn ace_hermetic() -> Symbol {
-  symbol_intern_lexeme(lexeme: "hermetic")
+fn ace_hermetic() -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: "hermetic")
 }
 
-fn ace_conforms(extra: List<Edge>) -> Bool {
+fn ace_conforms(extra: std.types.List<v2.std.node.Edge>) -> Bool {
   let a = ace_arrow(extra: extra)
-  arrow_signature_edges_conform(children: a.children) && type_binder_node_conforms(n: a)
+  v2.std.node.arrow_signature_edges_conform(children: a.children) && v2.std.type_binder.type_binder_node_conforms(n: a)
 }
 
 test fn a_claim_free_operation_arrow_conforms() -> Bool {
@@ -82,7 +55,7 @@ test fn a_claim_free_operation_arrow_conforms() -> Bool {
 }
 
 test fn admitted_contract_edges_conform_and_are_not_counted_as_a_binder() -> Bool {
-  execution_mode_claims_label(mode: Hermetic, label: ace_hermetic())
+  v2.std.arrow_contract.execution_mode_claims_label(mode: std.execution_mode.Hermetic, label: ace_hermetic())
     && ace_conforms(extra: [ace_claims(names: [ace_readonly(), ace_idempotent()])])
     && ace_conforms(extra: [ace_mode(mode: ace_hermetic())])
     && ace_conforms(extra: [ace_claims(names: [ace_idempotent()]), ace_mode(mode: ace_hermetic())])
@@ -94,29 +67,29 @@ test fn a_malformed_effect_claim_refuses() -> Bool {
     && !ace_conforms(extra: [ace_claims(names: [ace_readonly()]), ace_claims(names: [ace_idempotent()])])
     && !ace_conforms(extra: [ace_claims(names: [^pure])])
     && !ace_conforms(extra: [ace_claims(names: [ace_hermetic()])])
-    && !ace_conforms(extra: [core_edge(marker: ArrowEffectClaimsEdge, target: ace_conj(children: [ace_named(name: ace_readonly(), target: ace_atom(identity: ace_idempotent()))]))])
+    && !ace_conforms(extra: [v2.std.node.core_edge(marker: v2.std.node.ArrowEffectClaimsEdge, target: ace_conj(children: [ace_named(name: ace_readonly(), target: ace_atom(identity: ace_idempotent()))]))])
 }
 
 test fn a_malformed_execution_mode_claim_refuses() -> Bool {
-  !ace_conforms(extra: [core_edge(marker: ArrowExecutionModeClaimEdge, target: ace_conj(children: []))])
+  !ace_conforms(extra: [v2.std.node.core_edge(marker: v2.std.node.ArrowExecutionModeClaimEdge, target: ace_conj(children: []))])
     && !ace_conforms(extra: [ace_mode(mode: ^wet)])
     && !ace_conforms(extra: [ace_mode(mode: ace_readonly())])
     && !ace_conforms(extra: [ace_mode(mode: ace_hermetic()), ace_mode(mode: ace_hermetic())])
-    && !ace_conforms(extra: [core_edge(marker: ArrowExecutionModeClaimEdge, target: ace_conj(children: [ace_named(name: ace_hermetic(), target: ace_atom(identity: ace_hermetic()))]))])
+    && !ace_conforms(extra: [v2.std.node.core_edge(marker: v2.std.node.ArrowExecutionModeClaimEdge, target: ace_conj(children: [ace_named(name: ace_hermetic(), target: ace_atom(identity: ace_hermetic()))]))])
 }
 
 test fn contract_edge_identity_is_order_independent() -> Bool {
-  (content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_readonly(), ace_idempotent()])])) == content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_idempotent(), ace_readonly()])])))
-    && (content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_readonly()]), ace_mode(mode: ace_hermetic())])) == content_hash(n: ace_arrow(extra: [ace_mode(mode: ace_hermetic()), ace_claims(names: [ace_readonly()])])))
-    && (content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_readonly()])])) != content_hash(n: ace_arrow(extra: [])))
+  (v2.std.node.content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_readonly(), ace_idempotent()])])) == v2.std.node.content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_idempotent(), ace_readonly()])])))
+    && (v2.std.node.content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_readonly()]), ace_mode(mode: ace_hermetic())])) == v2.std.node.content_hash(n: ace_arrow(extra: [ace_mode(mode: ace_hermetic()), ace_claims(names: [ace_readonly()])])))
+    && (v2.std.node.content_hash(n: ace_arrow(extra: [ace_claims(names: [ace_readonly()])])) != v2.std.node.content_hash(n: ace_arrow(extra: [])))
 }
 
-fn ace_requirements(children: List<Edge>) -> Edge {
-  core_edge(marker: ArrowResourceRequirementsEdge, target: ace_conj(children: children))
+fn ace_requirements(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Edge {
+  v2.std.node.core_edge(marker: v2.std.node.ArrowResourceRequirementsEdge, target: ace_conj(children: children))
 }
 
-fn ace_vocabulary_wall(extra: List<Edge>) -> Bool {
-  type_binder_node_conforms(n: ace_arrow(extra: extra))
+fn ace_vocabulary_wall(extra: std.types.List<v2.std.node.Edge>) -> Bool {
+  v2.std.type_binder.type_binder_node_conforms(n: ace_arrow(extra: extra))
 }
 
 test fn an_ambiguous_contract_edge_does_not_read_at_the_vocabulary_wall() -> Bool {

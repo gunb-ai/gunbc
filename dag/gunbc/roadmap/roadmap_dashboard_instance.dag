@@ -1,141 +1,5 @@
 module gunbc.roadmap.roadmap_dashboard_instance
 
-import extdeps.tools.env { env_absolute_program }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, TimerUnitFile,
-  SystemdInstallSection, NotInstallable, Installable,
-  SystemdUnitDirective, Description,
-  SystemdServiceDirective, ServiceType, OneshotMode, ExecStart, WorkingDirectory, ServiceUser, ServiceGroup,
-  SystemdTimerDirective, OnCalendar, Persistent,
-  SystemdInstallDirective, WantedBy,
-  serialize_systemd_unit_file,
-}
-import extdeps.tools.findutils {
-  find_subtree_regroup_command, find_subtree_group_writable_command,
-  find_subtree_mode_readback_command,
-  find_printf_type_directory_letter, find_printf_type_regular_file_letter,
-}
-import extdeps.git {
-  git_repack_quiet_command, git_pack_refs_all_command,
-  git_core_shared_repository_config_key, git_gc_auto_config_key, git_maintenance_auto_config_key,
-  git_shared_repository_group_config_command, git_gc_auto_disabled_config_command,
-  git_maintenance_auto_disabled_config_command,
-}
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, Port, GitRef }
-import std.nat { Nat }
-import gunbc.roadmap.roadmap_attempt_state_layout_move { MoveRow, LegacyWriterFence, LegacyWriterFenceRow, LegacyWriterUnits, LegacyWriterUnit, legacy_writer_fence_for }
-import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_deployment_stage {
-  DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, InheritStageStore, DeclaredStore,
-  WorkerIdentity, WorkerIsServiceUser, WorkerDedicatedAccount,
-  DashboardWorkerAccountSelection, InheritStageWorker, DeclaredWorkerAccount,
-  DashboardAdmittedRevisionSource, DashboardAcceptanceSourceSelection,
-  InheritStageAcceptanceSource, DeclaredAcceptanceSource, fleet_admitted_revision_source,
-  deployment_stage_spawn_mode, deployment_stage_dispatch_admitted, deployment_stage_dispatch_start_requires_operator_session,
-  deployment_stage_materialization_store_root, deployment_stage_worker_account,
-  deployment_stage_acceptance_source,
-}
-import std.algebra { trim }
-import extdeps.access.posix {
-  FileMode, PermissionBits, PosixUser, file_mode_octal, file_mode_of_octal_text,
-}
-import std.measure { ByteSize, byte_size, gibibyte, gibibyte_to_byte_size }
-import std.materialization_store_grant {
-  MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace,
-  materialization_store_frame_root,
-}
-import gunbc.persistent_instance_roots {
-  materialization_store_persistent_macbook_scope, materialization_store_persistent_srv2_scope,
-  materialization_store_persistent_srv1_lab_scope,
-  MacbookLocal, Srv1Lab, Srv2Deploy,
-}
-import extdeps.tmux { TmuxServerScope, DefaultTmuxServer, NamedTmuxServer }
-import gunbc.ensure { EnsureObserveOnly }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly, DirectoryOwnerAllGroupTraverse, DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerGroupWritableSetgid, DirectoryOwnerGroupWritableSetgidSticky, declared_directory_mode, srv1_dashboard_service_principal }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_worker_shared_group_name, fleet_posix_publication_user_on, fleet_posix_publication_principal_label }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_account }
-import product.host_identity { HostIdentity }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget,
-  OwnedDirectoryDeclared,
-  OwnedDirectoryGroupAdoption,
-  ForeignOwnershipRefuses,
-  SameUserRegroupToDeclaredGroup,
-  owned_directory_path,
-  owned_directory_member,
-  DirectoryAclGrant, directory_acl_grant_for, directory_acl_grant_set_command,
-}
-import gunbc.deployment_risk {
-  DeploymentId,
-  DeploymentRiskClass,
-  ProdRoleSelection,
-  NoProdRole,
-  ProdRoleHeldBy,
-  deployment_risk_class,
-  prod_role_selection,
-  srv1_daily_workspace_deployment,
-  srv1_lab_codex_feedback_deployment,
-  srv2_preview_codex_feedback_deployment,
-  srv2_deploy_deployment,
-  srv2_lab_v1_deletion_deployment,
-  macbook_local_deployment,
-  fleet_compute_hermetic_deployment,
-}
-import gunbc.provider_account {
-  AdmittedAccountBinding,
-  CodexAccountSelection,
-  CodexDefaultAccount,
-  CodexLabelledAccount,
-  ProviderAccountLabel,
-  EvidencedSharingDiscipline,
-  codex_account_state_root,
-  codex_roadmap_account_evidence,
-  codex_roadmap_account_selection,
-  admitted_single_session_binding,
-}
-import extdeps.languages.json.emit {
-  json_kv,
-  json_string,
-  serialize_json_object_prefix,
-}
-import gunbc.roadmap.roadmap_execution_contract {
-  GitWorkspaceCapability,
-  TmuxSessionCapability,
-  TmuxPipeShellCapability,
-  TeeEventCaptureCapability,
-  ProviderEventProjectionCapability,
-  EnvironmentBindingCapability,
-  AttemptStateDirectoryCapability,
-  AttemptCurrentPointerCapability,
-  GunbcClaimRunnerCapability,
-  CargoCapability,
-  RustcCapability,
-  RustfmtCapability,
-  ExecutionCapability,
-  CapabilityRealization,
-  DispatchHostEnvironment,
-  dispatch_host_realization,
-  dispatch_platform_required_capabilities,
-}
-import gunbc.host.srv1_software_inhabitance_receipt { srv1_software_inhabitance_receipt, srv1_cargo_path_reading }
-import gunbc.host.host_layout {
-  srv1_gunbc_repo_root,
-  srv1_gunbc_serve_binary,
-  srv1_dispatch_worktree_root,
-  srv1_dispatch_attempt_state_root,
-  srv1_roadmap_codex_home,
-  srv1_codex_bundled_executable,
-  GunbcHostLayout,
-  srv1_host_layout,
-  srv2_host_layout,
-}
-import extdeps.rust.cargo { cargo_default_release_dir, cargo_default_release_dir_rel }
 
 type DashboardActuationPosture
   = DashboardObserveOnly
@@ -143,203 +7,203 @@ type DashboardActuationPosture
 
 type DashboardProvisionTransport
   = DashboardLocalProvision
-  | DashboardSshProvision { host: NonEmptyStr }
+  | DashboardSshProvision { host: std.types.NonEmptyStr }
 
 type DashboardServeBinaryOrigin
-  = DeclaredBuiltBinary { path: FilePath }
-  | CargoReleaseOfInstanceCheckout { path: FilePath }
+  = DeclaredBuiltBinary { path: std.types.FilePath }
+  | CargoReleaseOfInstanceCheckout { path: std.types.FilePath }
   | BuildInPlaceFromAdmittedRevision
 
 type DashboardSourceSeed
-  = DashboardExistingRepo { anchor_ref: NonEmptyStr }
+  = DashboardExistingRepo { anchor_ref: std.types.NonEmptyStr }
   | DashboardSeededByConvergence {
       serve_binary_origin: DashboardServeBinaryOrigin,
-      apply_workdir: FilePath,
+      apply_workdir: std.types.FilePath,
     }
   | DashboardGitBundle {
-      controller_repo: FilePath,
-      staged_bundle: FilePath,
-      anchor_ref: NonEmptyStr,
-      history_remote: NonEmptyStr,
+      controller_repo: std.types.FilePath,
+      staged_bundle: std.types.FilePath,
+      anchor_ref: std.types.NonEmptyStr,
+      history_remote: std.types.NonEmptyStr,
     }
 
-fn dashboard_instance_converged_ref(instance: HostDashboardInstance) -> NonEmptyStr {
-  dashboard_instance_acceptance_source(instance: instance).ref_name as NonEmptyStr
+fn dashboard_instance_converged_ref(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
+  dashboard_instance_acceptance_source(instance: instance).ref_name as std.types.NonEmptyStr
 }
 
 type DashboardProviderStateBinding
   = DashboardExistingProviderState {
-      root: FilePath,
-      executable: FilePath?,
-      binding: AdmittedAccountBinding,
+      root: std.types.FilePath,
+      executable: std.types.FilePath?,
+      binding: gunbc.provider_account.AdmittedAccountBinding,
     }
 
 type DispatchStateScope
   = DispatchStateInstanceOwned {
-      worktree_child: NonEmptyStr,
-      attempt_state_child: NonEmptyStr,
+      worktree_child: std.types.NonEmptyStr,
+      attempt_state_child: std.types.NonEmptyStr,
     }
   | DispatchStateHostShared {
-      worktree_root: FilePath,
-      attempt_state_root: FilePath,
+      worktree_root: std.types.FilePath,
+      attempt_state_root: std.types.FilePath,
     }
 
 type HostDashboardInstance {
-  deployment: DeploymentId
-  instance_id: NonEmptyStr
-  stage: DeploymentStage
-  host_identity: NonEmptyStr
-  provision_parent_root: FilePath
-  instance_root: FilePath
-  local_origin_root: FilePath
-  local_origin_publish_ref: NonEmptyStr
-  repo_root: FilePath
-  dispatch_base_ref: NonEmptyStr
-  publication_base_branch: NonEmptyStr
+  deployment: gunbc.deployment_risk.DeploymentId
+  instance_id: std.types.NonEmptyStr
+  stage: gunbc.roadmap.roadmap_deployment_stage.DeploymentStage
+  host_identity: std.types.NonEmptyStr
+  provision_parent_root: std.types.FilePath
+  instance_root: std.types.FilePath
+  local_origin_root: std.types.FilePath
+  local_origin_publish_ref: std.types.NonEmptyStr
+  repo_root: std.types.FilePath
+  dispatch_base_ref: std.types.NonEmptyStr
+  publication_base_branch: std.types.NonEmptyStr
   dispatch_state_scope: DispatchStateScope
-  execution_environment: DispatchHostEnvironment
+  execution_environment: gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment
   provider_state: DashboardProviderStateBinding
-  serve_binary: FilePath
-  serve_function: NonEmptyStr
-  listen_host: NonEmptyStr
-  listen_port: Port
-  tmux_server: TmuxServerScope
+  serve_binary: std.types.FilePath
+  serve_function: std.types.NonEmptyStr
+  listen_host: std.types.NonEmptyStr
+  listen_port: std.types.Port
+  tmux_server: extdeps.tmux.TmuxServerScope
   actuation: DashboardActuationPosture
-  actuator_host: NonEmptyStr
+  actuator_host: std.types.NonEmptyStr
   source_seed: DashboardSourceSeed
-  admitted_revision: DashboardAcceptanceSourceSelection
+  admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DashboardAcceptanceSourceSelection
   toolchain: DashboardToolchain
-  dispatch_worker_memory_max: ByteSize
-  compute_build_memory_ceiling: ByteSize
-  belt_obligation_memory_max: ByteSize
-  belt_reviewer_memory_max: ByteSize
-  belt_max_concurrent: Nat
-  belt_spawn_mode_override: SpawnMode?
-  directory_owner: PosixOwnerNames
-  worker: DashboardWorkerAccountSelection
-  materialization_store_root: DashboardStoreSelection
+  dispatch_worker_memory_max: std.measure.ByteSize
+  compute_build_memory_ceiling: std.measure.ByteSize
+  belt_obligation_memory_max: std.measure.ByteSize
+  belt_reviewer_memory_max: std.measure.ByteSize
+  belt_max_concurrent: std.nat.Nat
+  belt_spawn_mode_override: gunbc.roadmap.roadmap_spawn_mode.SpawnMode?
+  directory_owner: extdeps.posix.identity.PosixOwnerNames
+  worker: gunbc.roadmap.roadmap_deployment_stage.DashboardWorkerAccountSelection
+  materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DashboardStoreSelection
 }
 
 
-fn dashboard_instance_risk_class(instance: HostDashboardInstance) -> DeploymentRiskClass {
-  deployment_risk_class(selection: prod_role_selection, deployment: instance.deployment)
+fn dashboard_instance_risk_class(instance: HostDashboardInstance) -> gunbc.deployment_risk.DeploymentRiskClass {
+  gunbc.deployment_risk.deployment_risk_class(selection: gunbc.deployment_risk.prod_role_selection, deployment: instance.deployment)
 }
 
-fn dashboard_instance_spawn_mode(instance: HostDashboardInstance) -> SpawnMode {
+fn dashboard_instance_spawn_mode(instance: HostDashboardInstance) -> gunbc.roadmap.roadmap_spawn_mode.SpawnMode {
   match instance.belt_spawn_mode_override {
-    Present { value: mode } => mode
-    Absent => deployment_stage_spawn_mode(instance.stage)
+    std.optional.Present { value: mode } => mode
+    std.optional.Absent => gunbc.roadmap.roadmap_deployment_stage.deployment_stage_spawn_mode(instance.stage)
   }
 }
 
 fn dashboard_instance_dispatch_admitted(instance: HostDashboardInstance) -> Bool {
-  deployment_stage_dispatch_admitted(instance.stage)
+  gunbc.roadmap.roadmap_deployment_stage.deployment_stage_dispatch_admitted(instance.stage)
 }
 
 fn dashboard_instance_dispatch_start_requires_operator_session(instance: HostDashboardInstance) -> Bool {
-  deployment_stage_dispatch_start_requires_operator_session(instance.stage)
+  gunbc.roadmap.roadmap_deployment_stage.deployment_stage_dispatch_start_requires_operator_session(instance.stage)
 }
 
-fn dashboard_instance_store_root(instance: HostDashboardInstance) -> MaterializationStoreRoot? {
+fn dashboard_instance_store_root(instance: HostDashboardInstance) -> std.materialization_store_grant.MaterializationStoreRoot? {
   match instance.materialization_store_root {
-    InheritStageStore => deployment_stage_materialization_store_root(instance.stage)
-    DeclaredStore { root } => root
+    gunbc.roadmap.roadmap_deployment_stage.InheritStageStore => gunbc.roadmap.roadmap_deployment_stage.deployment_stage_materialization_store_root(instance.stage)
+    gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root } => root
   }
 }
 
-fn dashboard_instance_worker_identity(instance: HostDashboardInstance) -> WorkerIdentity {
+fn dashboard_instance_worker_identity(instance: HostDashboardInstance) -> gunbc.roadmap.roadmap_deployment_stage.WorkerIdentity {
   match instance.worker {
-    InheritStageWorker => deployment_stage_worker_account(instance.stage)
-    DeclaredWorkerAccount { identity } => identity
+    gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker => gunbc.roadmap.roadmap_deployment_stage.deployment_stage_worker_account(instance.stage)
+    gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity } => identity
   }
 }
 
-fn dashboard_instance_acceptance_source(instance: HostDashboardInstance) -> DashboardAdmittedRevisionSource {
+fn dashboard_instance_acceptance_source(instance: HostDashboardInstance) -> gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource {
   match instance.admitted_revision {
-    InheritStageAcceptanceSource => deployment_stage_acceptance_source(instance.stage)
-    DeclaredAcceptanceSource { source } => source
+    gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource => gunbc.roadmap.roadmap_deployment_stage.deployment_stage_acceptance_source(instance.stage)
+    gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source } => source
   }
 }
 
 
-data srv1_dashboard_live_id: NonEmptyStr = "srv1-live" as NonEmptyStr
-data srv1_dashboard_lab_id: NonEmptyStr = "srv1-lab-codex-feedback-v0" as NonEmptyStr
-data srv2_dashboard_preview_id: NonEmptyStr = "srv2-preview-codex-feedback-v0" as NonEmptyStr
+data srv1_dashboard_live_id: std.types.NonEmptyStr = "srv1-live" as std.types.NonEmptyStr
+data srv1_dashboard_lab_id: std.types.NonEmptyStr = "srv1-lab-codex-feedback-v0" as std.types.NonEmptyStr
+data srv2_dashboard_preview_id: std.types.NonEmptyStr = "srv2-preview-codex-feedback-v0" as std.types.NonEmptyStr
 
-data srv1_dashboard_lab_provision_parent: FilePath = "/opt/gunbc-lab" as FilePath
-data srv1_dashboard_lab_root: FilePath = "/opt/gunbc-lab/codex-provider-feedback-v0" as FilePath
-data dashboard_home_provision_parent_root: FilePath = "/home/briansrls/.local/share" as FilePath
-data srv2_dashboard_preview_root: FilePath = "/home/briansrls/.local/share/gunbc-dashboard-instances/codex-provider-feedback-preview-v0" as FilePath
-data dashboard_environment_binding_executable: FilePath = env_absolute_program().invocation as String as FilePath
+data srv1_dashboard_lab_provision_parent: std.types.FilePath = "/opt/gunbc-lab" as std.types.FilePath
+data srv1_dashboard_lab_root: std.types.FilePath = "/opt/gunbc-lab/codex-provider-feedback-v0" as std.types.FilePath
+data dashboard_home_provision_parent_root: std.types.FilePath = "/home/briansrls/.local/share" as std.types.FilePath
+data srv2_dashboard_preview_root: std.types.FilePath = "/home/briansrls/.local/share/gunbc-dashboard-instances/codex-provider-feedback-preview-v0" as std.types.FilePath
+data dashboard_environment_binding_executable: std.types.FilePath = extdeps.tools.env.env_absolute_program().invocation as String as std.types.FilePath
 
-fn dashboard_instance_child(root: FilePath, child: String) -> FilePath {
-  join([root as String, "/", child], "") as FilePath
+fn dashboard_instance_child(root: std.types.FilePath, child: String) -> std.types.FilePath {
+  join([root as String, "/", child], "") as std.types.FilePath
 }
 
 fn dashboard_instance_root_spelling_refusal(instance: HostDashboardInstance) -> String? {
   let root = instance.instance_root as String
   let segments = split(s: root, delimiter: "/")
   if !starts_with(s: root, prefix: "/") {
-    Present { value: "it is not absolute" }
+    std.optional.Present { value: "it is not absolute" }
   } else if root == "/" {
-    Present { value: "it is the filesystem root" }
+    std.optional.Present { value: "it is the filesystem root" }
   } else if any(segments.skip(n: 1), s => s == "" || s == "." || s == "..") {
-    Present { value: "it has an empty, `.` or `..` segment (a doubled or trailing separator, or a relative step)" }
+    std.optional.Present { value: "it has an empty, `.` or `..` segment (a doubled or trailing separator, or a relative step)" }
   } else {
     none
   }
 }
-fn dashboard_instance_tailnet_door_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  dashboard_instance_shared_directory(instance: instance, member: "tailnet-door" as NonEmptyStr, child: "tailnet-door")
+fn dashboard_instance_tailnet_door_directory(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  dashboard_instance_shared_directory(instance: instance, member: "tailnet-door" as std.types.NonEmptyStr, child: "tailnet-door")
 }
 
-fn dashboard_instance_tailnet_door_socket(instance: HostDashboardInstance) -> NonEmptyStr {
-  join([owned_directory_path(t: dashboard_instance_tailnet_door_directory(instance: instance)) as String, "/door.sock"], "") as NonEmptyStr
+fn dashboard_instance_tailnet_door_socket(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
+  join([gunbc.owned_directory.owned_directory_path(t: dashboard_instance_tailnet_door_directory(instance: instance)) as String, "/door.sock"], "") as std.types.NonEmptyStr
 }
 
-fn dashboard_instance_agent_door_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "agent-door" as NonEmptyStr,
+fn dashboard_instance_agent_door_directory(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "agent-door" as std.types.NonEmptyStr,
     path: lab_agent_door_host_prepared_directory,
     owner: instance.directory_owner,
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-data lab_agent_door_host_prepared_directory: FilePath = "/var/lib/gunbc-lab-agent-door" as FilePath
+data lab_agent_door_host_prepared_directory: std.types.FilePath = "/var/lib/gunbc-lab-agent-door" as std.types.FilePath
 
-fn dashboard_instance_agent_door_socket(instance: HostDashboardInstance) -> NonEmptyStr {
+fn dashboard_instance_agent_door_socket(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
   agent_door_socket_in(directory: dashboard_instance_agent_door_directory(instance: instance))
 }
 
-fn agent_door_socket_in(directory: OwnedDirectoryTarget) -> NonEmptyStr {
-  join([owned_directory_path(t: directory) as String, "/agent.sock"], "") as NonEmptyStr
+fn agent_door_socket_in(directory: gunbc.owned_directory.OwnedDirectoryTarget) -> std.types.NonEmptyStr {
+  join([gunbc.owned_directory.owned_directory_path(t: directory) as String, "/agent.sock"], "") as std.types.NonEmptyStr
 }
 
-fn owned_directory_is_agent_door(t: OwnedDirectoryTarget) -> Bool {
-  owned_directory_path(t: t) == lab_agent_door_host_prepared_directory
+fn owned_directory_is_agent_door(t: gunbc.owned_directory.OwnedDirectoryTarget) -> Bool {
+  gunbc.owned_directory.owned_directory_path(t: t) == lab_agent_door_host_prepared_directory
 }
 
-fn dashboard_instance_provider_state_root(instance: HostDashboardInstance) -> FilePath {
+fn dashboard_instance_provider_state_root(instance: HostDashboardInstance) -> std.types.FilePath {
   match instance.provider_state {
     DashboardExistingProviderState { root, executable: _, binding: _ } => root
   }
 }
 
-fn dashboard_instance_provider_executable(instance: HostDashboardInstance) -> FilePath? {
+fn dashboard_instance_provider_executable(instance: HostDashboardInstance) -> std.types.FilePath? {
   match instance.provider_state {
     DashboardExistingProviderState { root: _, executable, binding: _ } => executable
   }
 }
 
 fn dashboard_instance_provider_executable_matches(
-  executable: FilePath,
+  executable: std.types.FilePath,
   instance: HostDashboardInstance,
 ) -> Bool {
   match dashboard_instance_provider_executable(instance: instance) {
-    Present { value: expected } => executable == expected
-    Absent => false
+    std.optional.Present { value: expected } => executable == expected
+    std.optional.Absent => false
   }
 }
 
@@ -353,52 +217,52 @@ fn dashboard_instance_provider_executable_refusal_detail(instance: HostDashboard
 
 fn dashboard_instance_capability_executable(
   instance: HostDashboardInstance,
-  cap: ExecutionCapability,
-) -> FilePath? {
-  match dispatch_host_realization(
+  cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
+) -> std.types.FilePath? {
+  match gunbc.roadmap.roadmap_execution_contract.dispatch_host_realization(
     environment: instance.execution_environment,
     capability: cap,
   ) {
-    Present { value: realization } =>
-      Present { value: realization.executable }
-    Absent => none
+    std.optional.Present { value: realization } =>
+      std.optional.Present { value: realization.executable }
+    std.optional.Absent => none
   }
 }
 
 fn dashboard_instance_dispatch_platform_executables(
   instance: HostDashboardInstance,
-) -> List<FilePath> {
-  dispatch_platform_required_capabilities()
+) -> std.types.List<std.types.FilePath> {
+  gunbc.roadmap.roadmap_execution_contract.dispatch_platform_required_capabilities()
     |> flat_map(cap =>
       match dashboard_instance_capability_executable(
         instance: instance,
         cap: cap,
       ) {
-        Present { value: executable } => [executable]
-        Absent => []
+        std.optional.Present { value: executable } => [executable]
+        std.optional.Absent => []
       })
 }
 
-fn dashboard_instance_ownership_marker_path(instance: HostDashboardInstance) -> FilePath {
+fn dashboard_instance_ownership_marker_path(instance: HostDashboardInstance) -> std.types.FilePath {
   dashboard_ownership_marker_in(root: instance.instance_root, instance_id: instance.instance_id)
 }
 
-fn dashboard_ownership_marker_in(root: FilePath, instance_id: NonEmptyStr) -> FilePath {
+fn dashboard_ownership_marker_in(root: std.types.FilePath, instance_id: std.types.NonEmptyStr) -> std.types.FilePath {
   dashboard_instance_child(
     root: root,
     child: join([".gunbc-dashboard-instance-", instance_id as String], ""),
   )
 }
 
-fn dashboard_instance_checkout_branch(instance: HostDashboardInstance) -> NonEmptyStr {
+fn dashboard_instance_checkout_branch(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
   replace(
     s: instance.local_origin_publish_ref as String,
     from: "refs/heads/",
     to: "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn dashboard_instance_apply_workdir(instance: HostDashboardInstance) -> FilePath {
+fn dashboard_instance_apply_workdir(instance: HostDashboardInstance) -> std.types.FilePath {
   match instance.source_seed {
     DashboardExistingRepo { anchor_ref: _ } => instance.repo_root
     DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir } => apply_workdir
@@ -419,14 +283,14 @@ fn dashboard_instance_serve_binary_origin(instance: HostDashboardInstance) -> Da
       CargoReleaseOfInstanceCheckout {
         path: dashboard_instance_child(
           root: dashboard_instance_apply_workdir(instance: instance),
-          child: join([cargo_default_release_dir_rel, "/gunbc"], ""),
+          child: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/gunbc"], ""),
         ),
       }
     DashboardGitBundle { controller_repo, staged_bundle: _, anchor_ref: _, history_remote: _ } =>
       CargoReleaseOfInstanceCheckout {
         path: dashboard_instance_child(
           root: controller_repo,
-          child: join([cargo_default_release_dir_rel, "/gunbc"], ""),
+          child: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/gunbc"], ""),
         ),
       }
   }
@@ -456,187 +320,187 @@ fn dashboard_provision_transport_label(transport: DashboardProvisionTransport) -
 data dashboard_instance_health_schema: String = "roadmap-dashboard-instance/v1"
 
 fn dashboard_instance_health_identity_prefix(instance_id: String) -> String {
-  serialize_json_object_prefix(members: [
-    json_kv(key: "schema", value: json_string(s: dashboard_instance_health_schema)),
-    json_kv(key: "instance_id", value: json_string(s: instance_id)),
+  extdeps.languages.json.emit.serialize_json_object_prefix(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dashboard_instance_health_schema)),
+    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id)),
   ])
 }
 
-fn dashboard_named_tmux_server(instance_id: NonEmptyStr) -> TmuxServerScope {
-  NamedTmuxServer { socket_name: instance_id }
+fn dashboard_named_tmux_server(instance_id: std.types.NonEmptyStr) -> extdeps.tmux.TmuxServerScope {
+  extdeps.tmux.NamedTmuxServer { socket_name: instance_id }
 }
 
 type DashboardToolchain {
-  directory_create: FilePath
-  path_test: FilePath
-  path_stat: FilePath
-  path_list: FilePath
-  git: FilePath
-  tmux: FilePath
-  pipe_shell: FilePath
-  tee: FilePath
-  jq: FilePath
-  environment_binding: FilePath
-  install: FilePath
-  link: FilePath
-  timeout: FilePath
-  systemd_run: FilePath?
-  cargo: FilePath
-  rustc: FilePath
-  rustfmt: FilePath
+  directory_create: std.types.FilePath
+  path_test: std.types.FilePath
+  path_stat: std.types.FilePath
+  path_list: std.types.FilePath
+  git: std.types.FilePath
+  tmux: std.types.FilePath
+  pipe_shell: std.types.FilePath
+  tee: std.types.FilePath
+  jq: std.types.FilePath
+  environment_binding: std.types.FilePath
+  install: std.types.FilePath
+  link: std.types.FilePath
+  timeout: std.types.FilePath
+  systemd_run: std.types.FilePath?
+  cargo: std.types.FilePath
+  rustc: std.types.FilePath
+  rustfmt: std.types.FilePath
 }
 
-data dispatch_worker_memory_ceiling: ByteSize = byte_size(23622320128)
+data dispatch_worker_memory_ceiling: std.measure.ByteSize = std.measure.byte_size(23622320128)
 
-data compute_build_memory_ceiling_default: ByteSize = byte_size(23622320128)
+data compute_build_memory_ceiling_default: std.measure.ByteSize = std.measure.byte_size(23622320128)
 
-data belt_obligation_memory_max_default: ByteSize = byte_size(23622320128)
+data belt_obligation_memory_max_default: std.measure.ByteSize = std.measure.byte_size(23622320128)
 
-data belt_reviewer_memory_max_default: ByteSize = byte_size(12884901888)
+data belt_reviewer_memory_max_default: std.measure.ByteSize = std.measure.byte_size(12884901888)
 
-data srv1_lab_dispatch_worker_memory_max: ByteSize = gibibyte_to_byte_size(gibibyte(count: 8))
+data srv1_lab_dispatch_worker_memory_max: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(std.measure.gibibyte(count: 8))
 
-data belt_max_concurrent_default: Nat = 3
+data belt_max_concurrent_default: std.nat.Nat = 3
 
-data srv1_lab_belt_max_concurrent: Nat = 6
+data srv1_lab_belt_max_concurrent: std.nat.Nat = 6
 
 data srv1_linux_toolchain: DashboardToolchain = DashboardToolchain {
-  directory_create: "/usr/bin/mkdir" as FilePath,
-  path_test: "/usr/bin/test" as FilePath,
-  path_stat: "/usr/bin/stat" as FilePath,
-  path_list: "/usr/bin/ls" as FilePath,
-  git: srv1_software_inhabitance_receipt.git_path,
-  tmux: "/usr/bin/tmux" as FilePath,
-  pipe_shell: "/usr/bin/sh" as FilePath,
-  tee: "/usr/bin/tee" as FilePath,
-  jq: srv1_software_inhabitance_receipt.jq_path,
+  directory_create: "/usr/bin/mkdir" as std.types.FilePath,
+  path_test: "/usr/bin/test" as std.types.FilePath,
+  path_stat: "/usr/bin/stat" as std.types.FilePath,
+  path_list: "/usr/bin/ls" as std.types.FilePath,
+  git: gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt.git_path,
+  tmux: "/usr/bin/tmux" as std.types.FilePath,
+  pipe_shell: "/usr/bin/sh" as std.types.FilePath,
+  tee: "/usr/bin/tee" as std.types.FilePath,
+  jq: gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt.jq_path,
   environment_binding: dashboard_environment_binding_executable,
-  install: "/usr/bin/install" as FilePath,
-  link: "/usr/bin/ln" as FilePath,
-  timeout: srv1_software_inhabitance_receipt.timeout_path,
-  systemd_run: Present { value: srv1_software_inhabitance_receipt.systemd_run_path },
-  cargo: srv1_cargo_path_reading.path,
-  rustc: "/home/briansrls/.cargo/bin/rustc" as FilePath,
-  rustfmt: "/home/briansrls/.cargo/bin/rustfmt" as FilePath,
+  install: "/usr/bin/install" as std.types.FilePath,
+  link: "/usr/bin/ln" as std.types.FilePath,
+  timeout: gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt.timeout_path,
+  systemd_run: std.optional.Present { value: gunbc.host.srv1_software_inhabitance_receipt.srv1_software_inhabitance_receipt.systemd_run_path },
+  cargo: gunbc.host.srv1_software_inhabitance_receipt.srv1_cargo_path_reading.path,
+  rustc: "/home/briansrls/.cargo/bin/rustc" as std.types.FilePath,
+  rustfmt: "/home/briansrls/.cargo/bin/rustfmt" as std.types.FilePath,
 }
 
 data macbook_local_toolchain: DashboardToolchain = DashboardToolchain {
-  directory_create: "/bin/mkdir" as FilePath,
-  path_test: "/bin/test" as FilePath,
-  path_stat: "/opt/homebrew/bin/gstat" as FilePath,
-  path_list: "/opt/homebrew/bin/gls" as FilePath,
-  git: "/usr/bin/git" as FilePath,
-  tmux: "/opt/homebrew/bin/tmux" as FilePath,
-  pipe_shell: "/bin/sh" as FilePath,
-  tee: "/opt/homebrew/bin/gtee" as FilePath,
-  jq: "/usr/bin/jq" as FilePath,
-  environment_binding: "/opt/homebrew/bin/genv" as FilePath,
-  install: "/opt/homebrew/bin/ginstall" as FilePath,
-  link: "/opt/homebrew/bin/gln" as FilePath,
-  timeout: "/opt/homebrew/bin/gtimeout" as FilePath,
+  directory_create: "/bin/mkdir" as std.types.FilePath,
+  path_test: "/bin/test" as std.types.FilePath,
+  path_stat: "/opt/homebrew/bin/gstat" as std.types.FilePath,
+  path_list: "/opt/homebrew/bin/gls" as std.types.FilePath,
+  git: "/usr/bin/git" as std.types.FilePath,
+  tmux: "/opt/homebrew/bin/tmux" as std.types.FilePath,
+  pipe_shell: "/bin/sh" as std.types.FilePath,
+  tee: "/opt/homebrew/bin/gtee" as std.types.FilePath,
+  jq: "/usr/bin/jq" as std.types.FilePath,
+  environment_binding: "/opt/homebrew/bin/genv" as std.types.FilePath,
+  install: "/opt/homebrew/bin/ginstall" as std.types.FilePath,
+  link: "/opt/homebrew/bin/gln" as std.types.FilePath,
+  timeout: "/opt/homebrew/bin/gtimeout" as std.types.FilePath,
   systemd_run: none,
-  cargo: "/opt/homebrew/bin/cargo" as FilePath,
-  rustc: "/opt/homebrew/bin/rustc" as FilePath,
-  rustfmt: "/opt/homebrew/bin/rustfmt" as FilePath,
+  cargo: "/opt/homebrew/bin/cargo" as std.types.FilePath,
+  rustc: "/opt/homebrew/bin/rustc" as std.types.FilePath,
+  rustfmt: "/opt/homebrew/bin/rustfmt" as std.types.FilePath,
 }
 
 fn dashboard_execution_environment_for_toolchain(
   toolchain: DashboardToolchain,
-  serve_binary: FilePath,
-) -> DispatchHostEnvironment {
-  DispatchHostEnvironment {
+  serve_binary: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
+  gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
     realizations: [
-      CapabilityRealization {
-        capability: GitWorkspaceCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability,
         executable: toolchain.git,
         identity_args: ["--version"],
-        identity_contains: "git version" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "git version" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: TmuxSessionCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.TmuxSessionCapability,
         executable: toolchain.tmux,
         identity_args: ["-V"],
-        identity_contains: "tmux" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "tmux" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: TmuxPipeShellCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.TmuxPipeShellCapability,
         executable: toolchain.pipe_shell,
         identity_args: ["-c", "printf gunbc-tmux-pipe-shell"],
-        identity_contains: "gunbc-tmux-pipe-shell" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "gunbc-tmux-pipe-shell" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: TeeEventCaptureCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.TeeEventCaptureCapability,
         executable: toolchain.tee,
         identity_args: ["--version"],
-        identity_contains: "coreutils" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "coreutils" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: ProviderEventProjectionCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.ProviderEventProjectionCapability,
         executable: toolchain.jq,
         identity_args: ["--version"],
-        identity_contains: "jq-" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "jq-" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: EnvironmentBindingCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.EnvironmentBindingCapability,
         executable: toolchain.environment_binding,
         identity_args: ["--version"],
-        identity_contains: "coreutils" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "coreutils" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: AttemptStateDirectoryCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability,
         executable: toolchain.install,
         identity_args: ["--version"],
-        identity_contains: "coreutils" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "coreutils" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: AttemptCurrentPointerCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.AttemptCurrentPointerCapability,
         executable: toolchain.link,
         identity_args: ["--version"],
-        identity_contains: "coreutils" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "coreutils" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: GunbcClaimRunnerCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.GunbcClaimRunnerCapability,
         executable: serve_binary,
         identity_args: ["--help"],
-        identity_contains: "A causal compiler" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "A causal compiler" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: CargoCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.CargoCapability,
         executable: toolchain.cargo,
         identity_args: ["--version"],
-        identity_contains: "cargo" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "cargo" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: RustcCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.RustcCapability,
         executable: toolchain.rustc,
         identity_args: ["--version"],
-        identity_contains: "rustc" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "rustc" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: RustfmtCapability,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.RustfmtCapability,
         executable: toolchain.rustfmt,
         identity_args: ["--version"],
-        identity_contains: "rustfmt" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "rustfmt" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
     ],
   }
 }
 
 fn dashboard_execution_environment(
-  serve_binary: FilePath,
-) -> DispatchHostEnvironment {
+  serve_binary: std.types.FilePath,
+) -> gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
   dashboard_execution_environment_for_toolchain(
     toolchain: srv1_linux_toolchain,
     serve_binary: serve_binary,
@@ -679,8 +543,8 @@ fn dashboard_instance_for_host(host: String) -> DashboardInstanceByHost {
     )
     |> first
   {
-    Present { value: instance } => DashboardInstanceForHost { instance: instance }
-    Absent => DashboardInstanceHostUnknown { host: host }
+    std.optional.Present { value: instance } => DashboardInstanceForHost { instance: instance }
+    std.optional.Absent => DashboardInstanceHostUnknown { host: host }
   }
 }
 
@@ -689,8 +553,8 @@ fn dashboard_instance_for_repo_root(repo_root: String) -> DashboardInstanceLooku
     |> filter(i => i.repo_root as String == repo_root)
     |> first
   {
-    Present { value: instance } => DashboardInstanceResolved { instance: instance }
-    Absent => DashboardInstanceRootUnknown { repo_root: repo_root }
+    std.optional.Present { value: instance } => DashboardInstanceResolved { instance: instance }
+    std.optional.Absent => DashboardInstanceRootUnknown { repo_root: repo_root }
   }
 }
 
@@ -699,8 +563,8 @@ fn dashboard_instance_for_id(instance_id: String) -> DashboardInstanceById {
     |> filter(i => i.instance_id as String == instance_id)
     |> first
   {
-    Present { value: instance } => DashboardInstanceForId { instance: instance }
-    Absent => DashboardInstanceIdUnknown { instance_id: instance_id }
+    std.optional.Present { value: instance } => DashboardInstanceForId { instance: instance }
+    std.optional.Absent => DashboardInstanceIdUnknown { instance_id: instance_id }
   }
 }
 
@@ -709,16 +573,16 @@ fn dashboard_instance_for_instance_root(instance_root: String) -> DashboardInsta
     |> filter(i => i.instance_root as String == instance_root)
     |> first
   {
-    Present { value: instance } => DashboardInstanceForInstanceRoot { instance: instance }
-    Absent => DashboardInstanceInstanceRootUnknown { instance_root: instance_root }
+    std.optional.Present { value: instance } => DashboardInstanceForInstanceRoot { instance: instance }
+    std.optional.Absent => DashboardInstanceInstanceRootUnknown { instance_root: instance_root }
   }
 }
 
 type ProdRoleRealizationRefusal
   = ProdRoleUnheld
-  | ProdRoleHolderUnrealized { deployment: DeploymentId }
-  | ProdRoleHolderAmbiguous { deployment: DeploymentId, count: Int }
-  | ProdRoleHolderUnactuatable { deployment: DeploymentId }
+  | ProdRoleHolderUnrealized { deployment: gunbc.deployment_risk.DeploymentId }
+  | ProdRoleHolderAmbiguous { deployment: gunbc.deployment_risk.DeploymentId, count: Int }
+  | ProdRoleHolderUnactuatable { deployment: gunbc.deployment_risk.DeploymentId }
 
 type ProdRoleHolder sole_constructor {
   instance: HostDashboardInstance
@@ -729,16 +593,16 @@ type ProdRoleRealization
   | ProdRoleRealizationRefused { cause: ProdRoleRealizationRefusal }
 
 fn prod_role_realization_in(
-  selection: ProdRoleSelection,
-  instances: List<HostDashboardInstance>,
+  selection: gunbc.deployment_risk.ProdRoleSelection,
+  instances: std.types.List<HostDashboardInstance>,
 ) -> ProdRoleRealization {
   match selection {
-    NoProdRole => ProdRoleRealizationRefused { cause: ProdRoleUnheld }
-    ProdRoleHeldBy { deployment: holder } => {
+    gunbc.deployment_risk.NoProdRole => ProdRoleRealizationRefused { cause: ProdRoleUnheld }
+    gunbc.deployment_risk.ProdRoleHeldBy { deployment: holder } => {
       let realizing = instances |> filter(i => i.deployment == holder)
       match realizing |> first {
-        Absent => ProdRoleRealizationRefused { cause: ProdRoleHolderUnrealized { deployment: holder } }
-        Present { value: only } =>
+        std.optional.Absent => ProdRoleRealizationRefused { cause: ProdRoleHolderUnrealized { deployment: holder } }
+        std.optional.Present { value: only } =>
           if count(realizing) == 1 {
             ProdRoleRealizedBy { holder: ProdRoleHolder { instance: only } }
           } else {
@@ -750,7 +614,7 @@ fn prod_role_realization_in(
 }
 
 fn prod_role_realization() -> ProdRoleRealization {
-  prod_role_realization_in(selection: prod_role_selection, instances: public_builtin_dashboard_instances())
+  prod_role_realization_in(selection: gunbc.deployment_risk.prod_role_selection, instances: public_builtin_dashboard_instances())
 }
 
 fn prod_role_realization_refusal_detail(cause: ProdRoleRealizationRefusal) -> String {
@@ -765,37 +629,37 @@ fn prod_role_realization_refusal_detail(cause: ProdRoleRealizationRefusal) -> St
   }
 }
 
-data macbook_local_dashboard_id: NonEmptyStr = "macbook-local" as NonEmptyStr
+data macbook_local_dashboard_id: std.types.NonEmptyStr = "macbook-local" as std.types.NonEmptyStr
 
-data macbook_operator_home_root: FilePath = "/Users/briansrls" as FilePath
+data macbook_operator_home_root: std.types.FilePath = "/Users/briansrls" as std.types.FilePath
 
-data macbook_local_repo_root: FilePath = "/Users/briansrls/gunbc" as FilePath
+data macbook_local_repo_root: std.types.FilePath = "/Users/briansrls/gunbc" as std.types.FilePath
 
-data macbook_local_instance_root: FilePath = materialization_store_persistent_macbook_scope as FilePath
+data macbook_local_instance_root: std.types.FilePath = gunbc.persistent_instance_roots.materialization_store_persistent_macbook_scope as std.types.FilePath
 
-data macbook_local_codex_account: CodexAccountSelection = CodexDefaultAccount
+data macbook_local_codex_account: gunbc.provider_account.CodexAccountSelection = gunbc.provider_account.CodexDefaultAccount
 
-data macbook_local_codex_home: FilePath = codex_account_state_root(
+data macbook_local_codex_home: std.types.FilePath = gunbc.provider_account.codex_account_state_root(
   home: macbook_operator_home_root,
   selection: macbook_local_codex_account,
-) as String as FilePath
+) as String as std.types.FilePath
 
 fn macbook_local_dashboard_instance() -> HostDashboardInstance {
   HostDashboardInstance {
-    deployment: macbook_local_deployment,
+    deployment: gunbc.deployment_risk.macbook_local_deployment,
     instance_id: macbook_local_dashboard_id,
-    stage: Dev,
-    host_identity: "macbook" as NonEmptyStr,
-    provision_parent_root: "/Users/briansrls/.local/share" as FilePath,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    host_identity: "macbook" as std.types.NonEmptyStr,
+    provision_parent_root: "/Users/briansrls/.local/share" as std.types.FilePath,
     instance_root: macbook_local_instance_root,
     local_origin_root: macbook_local_repo_root,
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
     repo_root: macbook_local_repo_root,
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
     dispatch_state_scope: DispatchStateInstanceOwned {
-      worktree_child: "attempts" as NonEmptyStr,
-      attempt_state_child: "attempt-state" as NonEmptyStr,
+      worktree_child: "attempts" as std.types.NonEmptyStr,
+      attempt_state_child: "attempt-state" as std.types.NonEmptyStr,
     },
     execution_environment: dashboard_execution_environment_for_toolchain(
       toolchain: macbook_local_toolchain,
@@ -803,21 +667,21 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     ),
     provider_state: DashboardExistingProviderState {
       root: macbook_local_codex_home,
-      executable: Present { value: macbook_local_codex_executable },
-      binding: admitted_single_session_binding(
+      executable: std.optional.Present { value: macbook_local_codex_executable },
+      binding: gunbc.provider_account.admitted_single_session_binding(
         selection: macbook_local_codex_account,
-        evidence: codex_roadmap_account_evidence,
+        evidence: gunbc.provider_account.codex_roadmap_account_evidence,
       ),
     },
     serve_binary: macbook_local_serve_binary,
-    serve_function: "roadmap_serve_handle" as NonEmptyStr,
-    listen_host: "127.0.0.1" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle" as std.types.NonEmptyStr,
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     listen_port: 8081,
     tmux_server: dashboard_named_tmux_server(instance_id: macbook_local_dashboard_id),
     actuation: DashboardActuating,
-    actuator_host: "macbook" as NonEmptyStr,
-    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: DeclaredAcceptanceSource { source: macbook_local_admitted_revision_source },
+    actuator_host: "macbook" as std.types.NonEmptyStr,
+    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: macbook_local_admitted_revision_source },
     toolchain: macbook_local_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -826,69 +690,69 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: macbook_local_directory_owner,
-    worker: InheritStageWorker,
-    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: MacbookLocal } } },
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.MacbookLocal } } },
   }
 }
 
-data macbook_local_directory_owner: PosixOwnerNames = PosixOwnerNames {
-  user: "briansrls" as NonEmptyStr,
-  group: "staff" as NonEmptyStr,
+data macbook_local_directory_owner: extdeps.posix.identity.PosixOwnerNames = extdeps.posix.identity.PosixOwnerNames {
+  user: "briansrls" as std.types.NonEmptyStr,
+  group: "staff" as std.types.NonEmptyStr,
 }
 
-fn linux_service_directory_owner() -> PosixOwnerNames {
-  PosixOwnerNames {
-    user: srv1_dashboard_service_principal().name,
-    group: srv1_dashboard_service_principal().name,
+fn linux_service_directory_owner() -> extdeps.posix.identity.PosixOwnerNames {
+  extdeps.posix.identity.PosixOwnerNames {
+    user: gunbc.managed_directory.srv1_dashboard_service_principal().name,
+    group: gunbc.managed_directory.srv1_dashboard_service_principal().name,
   }
 }
 
-data macbook_local_serve_binary: FilePath = join([cargo_default_release_dir(build_root: "/Users/briansrls/gunbc"), "/gunbc"], "") as FilePath
+data macbook_local_serve_binary: std.types.FilePath = join([extdeps.rust.cargo.cargo_default_release_dir(build_root: "/Users/briansrls/gunbc"), "/gunbc"], "") as std.types.FilePath
 
-data macbook_local_codex_executable: FilePath = "/opt/homebrew/bin/codex" as FilePath
+data macbook_local_codex_executable: std.types.FilePath = "/opt/homebrew/bin/codex" as std.types.FilePath
 
-data macbook_local_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
+data macbook_local_admitted_revision_source: gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource = gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource {
   remote: ".",
-  ref_name: "refs/gunbc/local-admitted" as GitRef,
+  ref_name: "refs/gunbc/local-admitted" as std.types.GitRef,
 }
 
 fn srv1_live_dashboard_instance() -> HostDashboardInstance {
   HostDashboardInstance {
-    deployment: srv1_daily_workspace_deployment,
+    deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment,
     instance_id: srv1_dashboard_live_id,
-    stage: Prod,
-    host_identity: "srv1" as NonEmptyStr,
-    provision_parent_root: "/opt/gunbc" as FilePath,
-    instance_root: "/opt/gunbc" as FilePath,
-    local_origin_root: srv1_gunbc_repo_root,
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
-    repo_root: srv1_gunbc_repo_root,
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Prod,
+    host_identity: gunbc.host.host_layout.srv1_host_layout().host_identity,
+    provision_parent_root: "/opt/gunbc" as std.types.FilePath,
+    instance_root: "/opt/gunbc" as std.types.FilePath,
+    local_origin_root: gunbc.host.host_layout.srv1_gunbc_repo_root,
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    repo_root: gunbc.host.host_layout.srv1_gunbc_repo_root,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
     dispatch_state_scope: DispatchStateHostShared {
-      worktree_root: srv1_dispatch_worktree_root,
-      attempt_state_root: srv1_dispatch_attempt_state_root,
+      worktree_root: gunbc.host.host_layout.srv1_dispatch_worktree_root,
+      attempt_state_root: gunbc.host.host_layout.srv1_dispatch_attempt_state_root,
     },
     execution_environment: dashboard_execution_environment(
-      serve_binary: srv1_gunbc_serve_binary,
+      serve_binary: gunbc.host.host_layout.srv1_gunbc_serve_binary,
     ),
     provider_state: DashboardExistingProviderState {
-      root: srv1_roadmap_codex_home,
-      executable: srv1_codex_bundled_executable(),
-      binding: admitted_single_session_binding(
-        selection: codex_roadmap_account_selection(),
-        evidence: codex_roadmap_account_evidence,
+      root: gunbc.host.host_layout.srv1_roadmap_codex_home,
+      executable: gunbc.host.host_layout.srv1_codex_bundled_executable(),
+      binding: gunbc.provider_account.admitted_single_session_binding(
+        selection: gunbc.provider_account.codex_roadmap_account_selection(),
+        evidence: gunbc.provider_account.codex_roadmap_account_evidence,
       ),
     },
-    serve_binary: srv1_gunbc_serve_binary,
-    serve_function: "roadmap_serve_handle" as NonEmptyStr,
-    listen_host: "127.0.0.1" as NonEmptyStr,
+    serve_binary: gunbc.host.host_layout.srv1_gunbc_serve_binary,
+    serve_function: "roadmap_serve_handle" as std.types.NonEmptyStr,
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     listen_port: 8080,
-    tmux_server: DefaultTmuxServer,
+    tmux_server: extdeps.tmux.DefaultTmuxServer,
     actuation: DashboardActuating,
-    actuator_host: "macbook" as NonEmptyStr,
-    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: InheritStageAcceptanceSource,
+    actuator_host: "macbook" as std.types.NonEmptyStr,
+    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -897,19 +761,19 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
-    worker: InheritStageWorker,
-    materialization_store_root: InheritStageStore,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.InheritStageStore,
   }
 }
 
-data host_capacity_home_root: FilePath = "/opt/gunbc"
+data host_capacity_home_root: std.types.FilePath = "/opt/gunbc"
 
 type HostCapacityHome sole_constructor {
-  host_identity: NonEmptyStr
-  directory_owner: PosixOwnerNames
-  instance_root: FilePath
-  compute_build_memory_ceiling: ByteSize
-  dispatch_worker_memory_max: ByteSize
+  host_identity: std.types.NonEmptyStr
+  directory_owner: extdeps.posix.identity.PosixOwnerNames
+  instance_root: std.types.FilePath
+  compute_build_memory_ceiling: std.measure.ByteSize
+  dispatch_worker_memory_max: std.measure.ByteSize
 }
 
 type CapacityLedgerEntryOwnerRead
@@ -918,23 +782,23 @@ type CapacityLedgerEntryOwnerRead
 
 type CapacityLedgerReOwnRuling
   = ReOwnRulingNotYetMade
-  | ReOwnRulingMade { ruling: DeclarationRef }
+  | ReOwnRulingMade { ruling: std.decl_ref.DeclarationRef }
 
 type CapacityLedgerFrontierDischarge {
   entry_owner_read: CapacityLedgerEntryOwnerRead
-  read_instrument: DeclarationRef
+  read_instrument: std.decl_ref.DeclarationRef
   re_own_ruling: CapacityLedgerReOwnRuling
 }
 
-data capacity_ledger_entry_owner_read_instrument: DeclarationRef =
-  decl_ref(module_path: "extdeps.tools.stat", decl_name: "stat_owner_user_name_command")
+data capacity_ledger_entry_owner_read_instrument: std.decl_ref.DeclarationRef =
+  std.decl_ref.decl_ref(module_path: "extdeps.tools.stat", decl_name: "stat_owner_user_name_command")
 
 fn capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedgerFrontierDischarge) -> Bool {
   let read_clear = match discharge.entry_owner_read {
     ReadNotYetPerformed => false
     ReadProvedClear => true
   }
-  let by_right_instrument = declaration_ref_eq(a: discharge.read_instrument, b: capacity_ledger_entry_owner_read_instrument)
+  let by_right_instrument = std.decl_ref.declaration_ref_eq(a: discharge.read_instrument, b: capacity_ledger_entry_owner_read_instrument)
   let ruling_made = match discharge.re_own_ruling {
     ReOwnRulingNotYetMade => false
     ReOwnRulingMade { ruling: _ } => true
@@ -943,12 +807,12 @@ fn capacity_ledger_frontier_confers_operator_ownership(discharge: CapacityLedger
 }
 
 type CapacityLedgerLegacyOwnerFrontier {
-  members: List<HostIdentity>
+  members: std.types.List<product.host_identity.HostIdentity>
   discharge: CapacityLedgerFrontierDischarge
 }
 
 data capacity_ledger_legacy_owner_frontier: CapacityLedgerLegacyOwnerFrontier = CapacityLedgerLegacyOwnerFrontier {
-  members: [operator_host_srv3, operator_host_srv4],
+  members: [gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
   discharge: CapacityLedgerFrontierDischarge {
     entry_owner_read: ReadNotYetPerformed,
     read_instrument: capacity_ledger_entry_owner_read_instrument,
@@ -956,19 +820,19 @@ data capacity_ledger_legacy_owner_frontier: CapacityLedgerLegacyOwnerFrontier = 
   },
 }
 
-fn capacity_ledger_owner_for_membership(host: NonEmptyStr, members: List<HostIdentity>, discharge: CapacityLedgerFrontierDischarge, serving: PosixUser) -> PosixOwnerNames {
+fn capacity_ledger_owner_for_membership(host: std.types.NonEmptyStr, members: std.types.List<product.host_identity.HostIdentity>, discharge: CapacityLedgerFrontierDischarge, serving: extdeps.access.posix.PosixUser) -> extdeps.posix.identity.PosixOwnerNames {
   if any(members, h => (h as String) == (host as String))
     && capacity_ledger_frontier_confers_operator_ownership(discharge: discharge) {
     linux_service_directory_owner()
   } else {
-    PosixOwnerNames {
+    extdeps.posix.identity.PosixOwnerNames {
       user: serving.name,
       group: serving.name,
     }
   }
 }
 
-fn capacity_ledger_directory_owner(host: NonEmptyStr) -> PosixOwnerNames {
+fn capacity_ledger_directory_owner(host: std.types.NonEmptyStr) -> extdeps.posix.identity.PosixOwnerNames {
   match dashboard_instance_for_host(host: host as String) {
     DashboardInstanceForHost { instance } => instance.directory_owner
     DashboardInstanceHostUnknown { host: _ } =>
@@ -976,12 +840,12 @@ fn capacity_ledger_directory_owner(host: NonEmptyStr) -> PosixOwnerNames {
         host: host,
         members: capacity_ledger_legacy_owner_frontier.members,
         discharge: capacity_ledger_legacy_owner_frontier.discharge,
-        serving: remote_build_serving_account(host: host as String as HostIdentity).user,
+        serving: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host as String as product.host_identity.HostIdentity).user,
       )
   }
 }
 
-fn host_capacity_ledger_home(host: NonEmptyStr, build_seat: ByteSize) -> HostCapacityHome {
+fn host_capacity_ledger_home(host: std.types.NonEmptyStr, build_seat: std.measure.ByteSize) -> HostCapacityHome {
   HostCapacityHome {
     host_identity: host,
     directory_owner: capacity_ledger_directory_owner(host: host),
@@ -1002,16 +866,16 @@ fn host_capacity_carrier_of(instance: HostDashboardInstance) -> HostCapacityHome
 }
 
 fn isolated_dashboard_instance(
-  deployment: DeploymentId,
-  instance_id: NonEmptyStr,
-  stage: DeploymentStage,
-  layout: GunbcHostLayout,
-  root: FilePath,
-  serve_function: NonEmptyStr,
-  listen_port: Port,
-  source_anchor_ref: NonEmptyStr,
+  deployment: gunbc.deployment_risk.DeploymentId,
+  instance_id: std.types.NonEmptyStr,
+  stage: gunbc.roadmap.roadmap_deployment_stage.DeploymentStage,
+  layout: gunbc.host.host_layout.GunbcHostLayout,
+  root: std.types.FilePath,
+  serve_function: std.types.NonEmptyStr,
+  listen_port: std.types.Port,
+  source_anchor_ref: std.types.NonEmptyStr,
   actuation: DashboardActuationPosture,
-  actuator_host: NonEmptyStr,
+  actuator_host: std.types.NonEmptyStr,
 ) -> HostDashboardInstance {
   isolated_dashboard_instance_admitting(
     deployment: deployment, instance_id: instance_id, stage: stage, layout: layout, root: root,
@@ -1020,41 +884,41 @@ fn isolated_dashboard_instance(
       controller_repo: layout.controller_repo,
       staged_bundle: dashboard_instance_child(root: dashboard_inbox_under(root: root), child: "source.bundle"),
       anchor_ref: source_anchor_ref,
-      history_remote: "origin" as NonEmptyStr,
+      history_remote: "origin" as std.types.NonEmptyStr,
     },
     actuation: actuation, actuator_host: actuator_host,
-    admitted_revision: InheritStageAcceptanceSource,
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
-    worker: InheritStageWorker,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
-    materialization_store_root: InheritStageStore,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.InheritStageStore,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }
 
 fn isolated_dashboard_instance_admitting(
-  deployment: DeploymentId,
-  instance_id: NonEmptyStr,
-  stage: DeploymentStage,
-  layout: GunbcHostLayout,
-  root: FilePath,
-  serve_function: NonEmptyStr,
-  listen_port: Port,
+  deployment: gunbc.deployment_risk.DeploymentId,
+  instance_id: std.types.NonEmptyStr,
+  stage: gunbc.roadmap.roadmap_deployment_stage.DeploymentStage,
+  layout: gunbc.host.host_layout.GunbcHostLayout,
+  root: std.types.FilePath,
+  serve_function: std.types.NonEmptyStr,
+  listen_port: std.types.Port,
   source_seed: DashboardSourceSeed,
   actuation: DashboardActuationPosture,
-  actuator_host: NonEmptyStr,
-  admitted_revision: DashboardAcceptanceSourceSelection,
-  dispatch_base_ref: NonEmptyStr,
-  publication_base_branch: NonEmptyStr,
-  worker: DashboardWorkerAccountSelection,
-  provision_parent_root: FilePath,
-  belt_max_concurrent: Nat,
-  belt_spawn_mode_override: SpawnMode?,
-  materialization_store_root: DashboardStoreSelection,
-  dispatch_worker_memory_max: ByteSize,
+  actuator_host: std.types.NonEmptyStr,
+  admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DashboardAcceptanceSourceSelection,
+  dispatch_base_ref: std.types.NonEmptyStr,
+  publication_base_branch: std.types.NonEmptyStr,
+  worker: gunbc.roadmap.roadmap_deployment_stage.DashboardWorkerAccountSelection,
+  provision_parent_root: std.types.FilePath,
+  belt_max_concurrent: std.nat.Nat,
+  belt_spawn_mode_override: gunbc.roadmap.roadmap_spawn_mode.SpawnMode?,
+  materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DashboardStoreSelection,
+  dispatch_worker_memory_max: std.measure.ByteSize,
 ) -> HostDashboardInstance {
   HostDashboardInstance {
     deployment: deployment,
@@ -1064,13 +928,13 @@ fn isolated_dashboard_instance_admitting(
     provision_parent_root: provision_parent_root,
     instance_root: root,
     local_origin_root: dashboard_instance_child(root: root, child: "origin.git"),
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
     repo_root: dashboard_instance_child(root: root, child: "source"),
     dispatch_base_ref: dispatch_base_ref,
     publication_base_branch: publication_base_branch,
     dispatch_state_scope: DispatchStateInstanceOwned {
-      worktree_child: "attempts" as NonEmptyStr,
-      attempt_state_child: "attempt-state" as NonEmptyStr,
+      worktree_child: "attempts" as std.types.NonEmptyStr,
+      attempt_state_child: "attempt-state" as std.types.NonEmptyStr,
     },
     execution_environment: dashboard_execution_environment(
       serve_binary: dashboard_instance_child(root: root, child: "bin/gunbc"),
@@ -1078,14 +942,14 @@ fn isolated_dashboard_instance_admitting(
     provider_state: DashboardExistingProviderState {
       root: layout.roadmap_codex_home,
       executable: layout.codex_bundled_executable,
-      binding: admitted_single_session_binding(
-        selection: codex_roadmap_account_selection(),
-        evidence: codex_roadmap_account_evidence,
+      binding: gunbc.provider_account.admitted_single_session_binding(
+        selection: gunbc.provider_account.codex_roadmap_account_selection(),
+        evidence: gunbc.provider_account.codex_roadmap_account_evidence,
       ),
     },
     serve_binary: dashboard_instance_child(root: root, child: "bin/gunbc"),
     serve_function: serve_function,
-    listen_host: "0.0.0.0" as NonEmptyStr,
+    listen_host: "0.0.0.0" as std.types.NonEmptyStr,
     listen_port: listen_port,
     tmux_server: dashboard_named_tmux_server(instance_id: instance_id),
     actuation: actuation,
@@ -1105,116 +969,116 @@ fn isolated_dashboard_instance_admitting(
   }
 }
 
-data srv1_lab_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
+data srv1_lab_admitted_revision_source: gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource = gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource {
   remote: ".",
-  ref_name: "refs/gunbc/srv1-lab-admitted" as GitRef,
+  ref_name: "refs/gunbc/srv1-lab-admitted" as std.types.GitRef,
 }
 
-data dashboard_apply_neutral_workdir: FilePath = "/" as FilePath
+data dashboard_apply_neutral_workdir: std.types.FilePath = "/" as std.types.FilePath
 
 fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
   isolated_dashboard_instance_admitting(
-    deployment: srv1_lab_codex_feedback_deployment,
+    deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment,
     instance_id: srv1_dashboard_lab_id,
-    stage: Test,
-    layout: srv1_host_layout(),
+    stage: gunbc.roadmap.roadmap_deployment_stage.Test,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
     root: srv1_dashboard_lab_root,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18081,
     source_seed: DashboardSeededByConvergence {
       serve_binary_origin: BuildInPlaceFromAdmittedRevision,
       apply_workdir: dashboard_apply_neutral_workdir,
     },
     actuation: DashboardActuating,
-    actuator_host: "srv1" as NonEmptyStr,
-    admitted_revision: DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
-    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as NonEmptyStr,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: srv1_lab_admitted_revision_source },
+    dispatch_base_ref: srv1_lab_admitted_revision_source.ref_name as std.types.NonEmptyStr,
     publication_base_branch: srv1_lab_publication_base_branch,
-    worker: InheritStageWorker,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
     provision_parent_root: srv1_dashboard_lab_provision_parent,
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
-    belt_spawn_mode_override: Present { value: ManualReady },
-    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv1Lab } } },
+    belt_spawn_mode_override: std.optional.Present { value: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv1Lab } } },
     dispatch_worker_memory_max: srv1_lab_dispatch_worker_memory_max,
   )
 }
 
 fn srv2_preview_dashboard_instance() -> HostDashboardInstance {
   isolated_dashboard_instance(
-    deployment: srv2_preview_codex_feedback_deployment,
+    deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment,
     instance_id: srv2_dashboard_preview_id,
-    stage: Dev,
-    layout: srv2_host_layout(),
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv2_host_layout(),
     root: srv2_dashboard_preview_root,
-    serve_function: "roadmap_serve_handle_srv2_preview" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle_srv2_preview" as std.types.NonEmptyStr,
     listen_port: 18080,
-    source_anchor_ref: "refs/heads/session/codex-provider-feedback-v0" as NonEmptyStr,
+    source_anchor_ref: "refs/heads/session/codex-provider-feedback-v0" as std.types.NonEmptyStr,
     actuation: DashboardObserveOnly,
-    actuator_host: srv2_host_layout().host_identity,
+    actuator_host: gunbc.host.host_layout.srv2_host_layout().host_identity,
   )
 }
 
-data srv2_dashboard_lab_id: NonEmptyStr = "srv2-lab-v1-deletion" as NonEmptyStr
+data srv2_dashboard_lab_id: std.types.NonEmptyStr = "srv2-lab-v1-deletion" as std.types.NonEmptyStr
 
-data srv2_dashboard_lab_root: FilePath = "/home/briansrls/.local/share/gunbc-dashboard-instances/srv2-lab-v1-deletion" as FilePath
+data srv2_dashboard_lab_root: std.types.FilePath = "/home/briansrls/.local/share/gunbc-dashboard-instances/srv2-lab-v1-deletion" as std.types.FilePath
 
-data srv2_deploy_dashboard_id: NonEmptyStr = "srv2-deploy" as NonEmptyStr
+data srv2_deploy_dashboard_id: std.types.NonEmptyStr = "srv2-deploy" as std.types.NonEmptyStr
 
-data srv2_deploy_repo_root: FilePath = "/home/briansrls/gunbc-srv2-deploy" as FilePath
+data srv2_deploy_repo_root: std.types.FilePath = "/home/briansrls/gunbc-srv2-deploy" as std.types.FilePath
 
-data srv2_deploy_instance_root: FilePath = materialization_store_persistent_srv2_scope as FilePath
+data srv2_deploy_instance_root: std.types.FilePath = gunbc.persistent_instance_roots.materialization_store_persistent_srv2_scope as std.types.FilePath
 
-data srv2_deploy_serve_binary: FilePath = join([cargo_default_release_dir(build_root: srv2_deploy_repo_root as String), "/gunbc"], "") as FilePath
+data srv2_deploy_serve_binary: std.types.FilePath = join([extdeps.rust.cargo.cargo_default_release_dir(build_root: srv2_deploy_repo_root as String), "/gunbc"], "") as std.types.FilePath
 
-fn dispatch_base_branch(instance: HostDashboardInstance) -> NonEmptyStr {
+fn dispatch_base_branch(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
   instance.publication_base_branch
 }
 
-data srv1_lab_publication_base_branch: NonEmptyStr = "main" as NonEmptyStr
+data srv1_lab_publication_base_branch: std.types.NonEmptyStr = "main" as std.types.NonEmptyStr
 
-data srv2_deploy_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
+data srv2_deploy_admitted_revision_source: gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource = gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource {
   remote: ".",
-  ref_name: "refs/gunbc/srv2-admitted" as GitRef,
+  ref_name: "refs/gunbc/srv2-admitted" as std.types.GitRef,
 }
 
 fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
   HostDashboardInstance {
-    deployment: srv2_deploy_deployment,
+    deployment: gunbc.deployment_risk.srv2_deploy_deployment,
     instance_id: srv2_deploy_dashboard_id,
-    stage: Prod,
-    host_identity: srv2_host_layout().host_identity,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Prod,
+    host_identity: gunbc.host.host_layout.srv2_host_layout().host_identity,
     provision_parent_root: dashboard_home_provision_parent_root,
     instance_root: srv2_deploy_instance_root,
     local_origin_root: srv2_deploy_repo_root,
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
     repo_root: srv2_deploy_repo_root,
-    dispatch_base_ref: "test/main-plus-roadmap-daily" as NonEmptyStr,
-    publication_base_branch: "test/main-plus-roadmap-daily" as NonEmptyStr,
+    dispatch_base_ref: "test/main-plus-roadmap-daily" as std.types.NonEmptyStr,
+    publication_base_branch: "test/main-plus-roadmap-daily" as std.types.NonEmptyStr,
     dispatch_state_scope: DispatchStateInstanceOwned {
-      worktree_child: "attempts" as NonEmptyStr,
-      attempt_state_child: "attempt-state" as NonEmptyStr,
+      worktree_child: "attempts" as std.types.NonEmptyStr,
+      attempt_state_child: "attempt-state" as std.types.NonEmptyStr,
     },
     execution_environment: dashboard_execution_environment_for_toolchain(
       toolchain: srv1_linux_toolchain,
       serve_binary: srv2_deploy_serve_binary,
     ),
     provider_state: DashboardExistingProviderState {
-      root: srv2_host_layout().roadmap_codex_home,
-      executable: srv2_host_layout().codex_bundled_executable,
-      binding: admitted_single_session_binding(
-        selection: codex_roadmap_account_selection(),
-        evidence: codex_roadmap_account_evidence,
+      root: gunbc.host.host_layout.srv2_host_layout().roadmap_codex_home,
+      executable: gunbc.host.host_layout.srv2_host_layout().codex_bundled_executable,
+      binding: gunbc.provider_account.admitted_single_session_binding(
+        selection: gunbc.provider_account.codex_roadmap_account_selection(),
+        evidence: gunbc.provider_account.codex_roadmap_account_evidence,
       ),
     },
     serve_binary: srv2_deploy_serve_binary,
-    serve_function: "roadmap_serve_handle_srv2_deploy" as NonEmptyStr,
-    listen_host: "0.0.0.0" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle_srv2_deploy" as std.types.NonEmptyStr,
+    listen_host: "0.0.0.0" as std.types.NonEmptyStr,
     listen_port: 18082,
     tmux_server: dashboard_named_tmux_server(instance_id: srv2_deploy_dashboard_id),
     actuation: DashboardActuating,
-    actuator_host: srv2_host_layout().host_identity,
-    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: DeclaredAcceptanceSource { source: srv2_deploy_admitted_revision_source },
+    actuator_host: gunbc.host.host_layout.srv2_host_layout().host_identity,
+    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: srv2_deploy_admitted_revision_source },
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1223,81 +1087,81 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: linux_service_directory_owner(),
-    worker: InheritStageWorker,
-    materialization_store_root: DeclaredStore { root: Present { value: PersistentInstanceWorkspace { scope: Srv2Deploy } } },
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv2Deploy } } },
   }
 }
 
 fn srv2_lab_dashboard_instance() -> HostDashboardInstance {
   isolated_dashboard_instance(
-    deployment: srv2_lab_v1_deletion_deployment,
+    deployment: gunbc.deployment_risk.srv2_lab_v1_deletion_deployment,
     instance_id: srv2_dashboard_lab_id,
-    stage: Dev,
-    layout: srv2_host_layout(),
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv2_host_layout(),
     root: srv2_dashboard_lab_root,
-    serve_function: "roadmap_serve_handle_srv2_lab" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle_srv2_lab" as std.types.NonEmptyStr,
     listen_port: 18083,
-    source_anchor_ref: fleet_admitted_revision_source.ref_name as NonEmptyStr,
+    source_anchor_ref: gunbc.roadmap.roadmap_deployment_stage.fleet_admitted_revision_source.ref_name as std.types.NonEmptyStr,
     actuation: DashboardActuating,
-    actuator_host: srv2_host_layout().host_identity,
+    actuator_host: gunbc.host.host_layout.srv2_host_layout().host_identity,
   )
 }
 
-data fleet_compute_hermetic_dashboard_id: NonEmptyStr = "fleet-compute-hermetic" as NonEmptyStr
-data fleet_compute_hermetic_directory_owner: PosixOwnerNames = PosixOwnerNames {
-  user: "ghrunner" as NonEmptyStr,
-  group: "ghrunner" as NonEmptyStr,
+data fleet_compute_hermetic_dashboard_id: std.types.NonEmptyStr = "fleet-compute-hermetic" as std.types.NonEmptyStr
+data fleet_compute_hermetic_directory_owner: extdeps.posix.identity.PosixOwnerNames = extdeps.posix.identity.PosixOwnerNames {
+  user: "ghrunner" as std.types.NonEmptyStr,
+  group: "ghrunner" as std.types.NonEmptyStr,
 }
 
 type IsolatedJobToolchainHomes {
-  cargo_home: FilePath
-  rustup_home: FilePath
+  cargo_home: std.types.FilePath
+  rustup_home: std.types.FilePath
 }
 
-fn fleet_compute_hermetic_rust_shim(cargo_home: FilePath, bin: String) -> FilePath {
+fn fleet_compute_hermetic_rust_shim(cargo_home: std.types.FilePath, bin: String) -> std.types.FilePath {
   dashboard_instance_child(root: cargo_home, child: join(["bin/", bin], ""))
 }
 
 fn fleet_compute_hermetic_toolchain(homes: IsolatedJobToolchainHomes) -> DashboardToolchain {
   DashboardToolchain {
-    directory_create: "/usr/bin/mkdir" as FilePath,
-    path_test: "/usr/bin/test" as FilePath,
-    path_stat: "/usr/bin/stat" as FilePath,
-    path_list: "/usr/bin/ls" as FilePath,
-    git: "/usr/bin/git" as FilePath,
-    tmux: "/usr/bin/tmux" as FilePath,
-    pipe_shell: "/usr/bin/sh" as FilePath,
-    tee: "/usr/bin/tee" as FilePath,
-    jq: "/usr/bin/jq" as FilePath,
+    directory_create: "/usr/bin/mkdir" as std.types.FilePath,
+    path_test: "/usr/bin/test" as std.types.FilePath,
+    path_stat: "/usr/bin/stat" as std.types.FilePath,
+    path_list: "/usr/bin/ls" as std.types.FilePath,
+    git: "/usr/bin/git" as std.types.FilePath,
+    tmux: "/usr/bin/tmux" as std.types.FilePath,
+    pipe_shell: "/usr/bin/sh" as std.types.FilePath,
+    tee: "/usr/bin/tee" as std.types.FilePath,
+    jq: "/usr/bin/jq" as std.types.FilePath,
     environment_binding: dashboard_environment_binding_executable,
-    install: "/usr/bin/install" as FilePath,
-    link: "/usr/bin/ln" as FilePath,
-    timeout: "/usr/bin/timeout" as FilePath,
-    systemd_run: Present { value: "/usr/bin/systemd-run" as FilePath },
+    install: "/usr/bin/install" as std.types.FilePath,
+    link: "/usr/bin/ln" as std.types.FilePath,
+    timeout: "/usr/bin/timeout" as std.types.FilePath,
+    systemd_run: std.optional.Present { value: "/usr/bin/systemd-run" as std.types.FilePath },
     cargo: fleet_compute_hermetic_rust_shim(cargo_home: homes.cargo_home, bin: "cargo"),
     rustc: fleet_compute_hermetic_rust_shim(cargo_home: homes.cargo_home, bin: "rustc"),
     rustfmt: fleet_compute_hermetic_rust_shim(cargo_home: homes.cargo_home, bin: "rustfmt"),
   }
 }
 
-fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int, toolchain_homes: IsolatedJobToolchainHomes) -> HostDashboardInstance {
-  let instance_root = materialization_store_frame_root(frame: frame) as FilePath
+fn fleet_compute_hermetic_dashboard_instance_at(workspace: std.types.FilePath, frame: Int, toolchain_homes: IsolatedJobToolchainHomes) -> HostDashboardInstance {
+  let instance_root = std.materialization_store_grant.materialization_store_frame_root(frame: frame) as std.types.FilePath
   let toolchain = fleet_compute_hermetic_toolchain(homes: toolchain_homes)
   HostDashboardInstance {
-    deployment: fleet_compute_hermetic_deployment,
+    deployment: gunbc.deployment_risk.fleet_compute_hermetic_deployment,
     instance_id: fleet_compute_hermetic_dashboard_id,
-    stage: Dev,
-    host_identity: "ghrunner-hermetic" as NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    host_identity: "ghrunner-hermetic" as std.types.NonEmptyStr,
     provision_parent_root: instance_root,
     instance_root: instance_root,
     local_origin_root: workspace,
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
     repo_root: workspace,
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
     dispatch_state_scope: DispatchStateInstanceOwned {
-      worktree_child: "attempts" as NonEmptyStr,
-      attempt_state_child: "attempt-state" as NonEmptyStr,
+      worktree_child: "attempts" as std.types.NonEmptyStr,
+      attempt_state_child: "attempt-state" as std.types.NonEmptyStr,
     },
     execution_environment: dashboard_execution_environment_for_toolchain(
       toolchain: toolchain,
@@ -1306,20 +1170,20 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     provider_state: DashboardExistingProviderState {
       root: dashboard_instance_child(root: instance_root, child: "codex"),
       executable: none,
-      binding: admitted_single_session_binding(
-        selection: CodexDefaultAccount,
-        evidence: codex_roadmap_account_evidence,
+      binding: gunbc.provider_account.admitted_single_session_binding(
+        selection: gunbc.provider_account.CodexDefaultAccount,
+        evidence: gunbc.provider_account.codex_roadmap_account_evidence,
       ),
     },
     serve_binary: dashboard_instance_child(root: instance_root, child: "bin/gunbc"),
-    serve_function: "roadmap_serve_handle" as NonEmptyStr,
-    listen_host: "127.0.0.1" as NonEmptyStr,
+    serve_function: "roadmap_serve_handle" as std.types.NonEmptyStr,
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     listen_port: 18084,
     tmux_server: dashboard_named_tmux_server(instance_id: fleet_compute_hermetic_dashboard_id),
     actuation: DashboardObserveOnly,
-    actuator_host: "ghrunner-hermetic" as NonEmptyStr,
-    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: InheritStageAcceptanceSource,
+    actuator_host: "ghrunner-hermetic" as std.types.NonEmptyStr,
+    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
     toolchain: toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1328,12 +1192,12 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     belt_max_concurrent: belt_max_concurrent_default,
     belt_spawn_mode_override: none,
     directory_owner: fleet_compute_hermetic_directory_owner,
-    worker: InheritStageWorker,
-    materialization_store_root: DeclaredStore { root: Present { value: FrameJobWorkspace { frame: frame } } },
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.FrameJobWorkspace { frame: frame } } },
   }
 }
 
-fn public_builtin_dashboard_instances() -> List<HostDashboardInstance> {
+fn public_builtin_dashboard_instances() -> std.types.List<HostDashboardInstance> {
   [
     srv1_live_dashboard_instance(),
     srv1_lab_dashboard_instance(),
@@ -1359,10 +1223,10 @@ fn dashboard_declared_instance_roots_are_unique() -> Bool {
   all(xs, a => count(xs |> filter(b => b.instance_root == a.instance_root)) == 1)
 }
 
-fn dashboard_instance_roots_are_one_spelling(instances: List<HostDashboardInstance>) -> Bool {
+fn dashboard_instance_roots_are_one_spelling(instances: std.types.List<HostDashboardInstance>) -> Bool {
   all(instances, i => match dashboard_instance_root_spelling_refusal(instance: i) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
 }
 
@@ -1380,7 +1244,7 @@ fn dashboard_host_lookup_subjects_are_unique() -> Bool {
 
 fn dashboard_instance_is_disjoint_from_each(
   candidate: HostDashboardInstance,
-  others: List<HostDashboardInstance>,
+  others: std.types.List<HostDashboardInstance>,
 ) -> Bool {
   all(
     others,
@@ -1410,7 +1274,7 @@ fn dashboard_declared_instances_owned_paths_are_pairwise_consistent() -> Bool {
 }
 
 fn dashboard_instances_listen_endpoints_are_unique(
-  instances: List<HostDashboardInstance>,
+  instances: std.types.List<HostDashboardInstance>,
 ) -> Bool {
   all(
     instances,
@@ -1426,11 +1290,11 @@ fn dashboard_declared_instances_listen_endpoints_are_unique() -> Bool {
   )
 }
 
-fn dashboard_path_is_under(path: FilePath, root: FilePath) -> Bool {
+fn dashboard_path_is_under(path: std.types.FilePath, root: std.types.FilePath) -> Bool {
   starts_with(s: path as String, prefix: concat(root as String, "/"))
 }
 
-fn dashboard_instance_footprint_paths(instance: HostDashboardInstance) -> List<FilePath> {
+fn dashboard_instance_footprint_paths(instance: HostDashboardInstance) -> std.types.List<std.types.FilePath> {
   [
     instance.local_origin_root,
     instance.repo_root,
@@ -1438,45 +1302,45 @@ fn dashboard_instance_footprint_paths(instance: HostDashboardInstance) -> List<F
   ]
 }
 
-data dashboard_dispatch_worktree_member: NonEmptyStr = "dispatch-worktree-root" as NonEmptyStr
+data dashboard_dispatch_worktree_member: std.types.NonEmptyStr = "dispatch-worktree-root" as std.types.NonEmptyStr
 
-fn dashboard_instance_worker_user(instance: HostDashboardInstance) -> NonEmptyStr {
+fn dashboard_instance_worker_user(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => instance.directory_owner.user
-    WorkerDedicatedAccount => fleet_posix_worker_user.name
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => instance.directory_owner.user
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.name
   }
 }
 
-fn dashboard_instance_worker_writable_owner(instance: HostDashboardInstance) -> PosixOwnerNames {
+fn dashboard_instance_worker_writable_owner(instance: HostDashboardInstance) -> extdeps.posix.identity.PosixOwnerNames {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => instance.directory_owner
-    WorkerDedicatedAccount => PosixOwnerNames { user: instance.directory_owner.user, group: fleet_posix_worker_shared_group_name }
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => instance.directory_owner
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => extdeps.posix.identity.PosixOwnerNames { user: instance.directory_owner.user, group: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name }
   }
 }
 
-fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, staged: DeclaredDirectoryMode) -> DeclaredDirectoryMode {
+fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, staged: gunbc.managed_directory.DeclaredDirectoryMode) -> gunbc.managed_directory.DeclaredDirectoryMode {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => staged
-    WorkerDedicatedAccount => DirectoryOwnerGroupWritableSetgid
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => staged
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid
   }
 }
 
-fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> OwnedDirectoryGroupAdoption {
+fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryGroupAdoption {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => match instance.stage {
-      Test => SameUserRegroupFromPriorGroup { prior_group: fleet_posix_worker_shared_group_name }
-      Prod => ForeignOwnershipRefuses
-      Stage => ForeignOwnershipRefuses
-      Dev => ForeignOwnershipRefuses
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => match instance.stage {
+      gunbc.roadmap.roadmap_deployment_stage.Test => SameUserRegroupFromPriorGroup { prior_group: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name }
+      gunbc.roadmap.roadmap_deployment_stage.Prod => gunbc.owned_directory.ForeignOwnershipRefuses
+      gunbc.roadmap.roadmap_deployment_stage.Stage => gunbc.owned_directory.ForeignOwnershipRefuses
+      gunbc.roadmap.roadmap_deployment_stage.Dev => gunbc.owned_directory.ForeignOwnershipRefuses
     }
-    WorkerDedicatedAccount => SameUserRegroupToDeclaredGroup
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => gunbc.owned_directory.SameUserRegroupToDeclaredGroup
   }
 }
 
-data dashboard_attempt_state_member: NonEmptyStr = "attempt-state-root" as NonEmptyStr
+data dashboard_attempt_state_member: std.types.NonEmptyStr = "attempt-state-root" as std.types.NonEmptyStr
 
-fn dashboard_instance_dispatch_worktree_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn dashboard_instance_dispatch_worktree_directory(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: dashboard_dispatch_worktree_member,
     path: match instance.dispatch_state_scope {
       DispatchStateInstanceOwned { worktree_child, attempt_state_child: _ } =>
@@ -1484,37 +1348,37 @@ fn dashboard_instance_dispatch_worktree_directory(instance: HostDashboardInstanc
       DispatchStateHostShared { worktree_root, attempt_state_root: _ } => worktree_root
     },
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: DirectoryOwnerAllEveryoneTraverse),
+    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
 
-fn dashboard_instance_dispatch_worktree_root(instance: HostDashboardInstance) -> FilePath {
-  owned_directory_path(t: dashboard_instance_dispatch_worktree_directory(instance: instance))
+fn dashboard_instance_dispatch_worktree_root(instance: HostDashboardInstance) -> std.types.FilePath {
+  gunbc.owned_directory.owned_directory_path(t: dashboard_instance_dispatch_worktree_directory(instance: instance))
 }
 
-fn dashboard_instance_private_directory(instance: HostDashboardInstance, member: NonEmptyStr, child: String) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn dashboard_instance_private_directory(instance: HostDashboardInstance, member: std.types.NonEmptyStr, child: String) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: member,
     path: dashboard_instance_child(root: instance.instance_root, child: child),
     owner: instance.directory_owner,
-    mode: DirectoryOwnerOnly,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerOnly,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn dashboard_instance_shared_directory(instance: HostDashboardInstance, member: NonEmptyStr, child: String) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn dashboard_instance_shared_directory(instance: HostDashboardInstance, member: std.types.NonEmptyStr, child: String) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: member,
     path: dashboard_instance_child(root: instance.instance_root, child: child),
     owner: instance.directory_owner,
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn dashboard_instance_dispatch_attempt_state_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn dashboard_instance_dispatch_attempt_state_directory(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: dashboard_attempt_state_member,
     path: match instance.dispatch_state_scope {
       DispatchStateInstanceOwned { worktree_child: _, attempt_state_child } =>
@@ -1522,50 +1386,50 @@ fn dashboard_instance_dispatch_attempt_state_directory(instance: HostDashboardIn
       DispatchStateHostShared { worktree_root: _, attempt_state_root } => attempt_state_root
     },
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: DirectoryOwnerOnly),
+    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerOnly),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
 
-fn dashboard_instance_dispatch_attempt_state_root(instance: HostDashboardInstance) -> FilePath {
-  owned_directory_path(t: dashboard_instance_dispatch_attempt_state_directory(instance: instance))
+fn dashboard_instance_dispatch_attempt_state_root(instance: HostDashboardInstance) -> std.types.FilePath {
+  gunbc.owned_directory.owned_directory_path(t: dashboard_instance_dispatch_attempt_state_directory(instance: instance))
 }
 
-fn dashboard_instance_provider_state_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "provider-state-root" as NonEmptyStr,
+fn dashboard_instance_provider_state_directory(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "provider-state-root" as std.types.NonEmptyStr,
     path: dashboard_instance_provider_state_root(instance: instance),
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: DirectoryOwnerAllEveryoneTraverse),
+    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
 
-data dashboard_git_worker_objects_child: NonEmptyStr = ".git/objects"
-data dashboard_git_worker_refs_child: NonEmptyStr = ".git/refs"
-data dashboard_git_worker_logs_child: NonEmptyStr = ".git/logs"
+data dashboard_git_worker_objects_child: std.types.NonEmptyStr = ".git/objects"
+data dashboard_git_worker_refs_child: std.types.NonEmptyStr = ".git/refs"
+data dashboard_git_worker_logs_child: std.types.NonEmptyStr = ".git/logs"
 
-data dashboard_git_worker_directory_children: List<NonEmptyStr> = [
+data dashboard_git_worker_directory_children: std.types.List<std.types.NonEmptyStr> = [
   dashboard_git_worker_objects_child, dashboard_git_worker_refs_child, dashboard_git_worker_logs_child,
-] as List<NonEmptyStr>
+] as std.types.List<std.types.NonEmptyStr>
 
-fn dashboard_git_worker_directory_member(child: NonEmptyStr) -> NonEmptyStr {
-  join(["git-worker-", child as String], "") as NonEmptyStr
+fn dashboard_git_worker_directory_member(child: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["git-worker-", child as String], "") as std.types.NonEmptyStr
 }
 
-fn is_dashboard_git_worker_directory_demand(t: OwnedDirectoryTarget) -> Bool {
+fn is_dashboard_git_worker_directory_demand(t: gunbc.owned_directory.OwnedDirectoryTarget) -> Bool {
   any(
     xs: dashboard_git_worker_directory_children,
-    predicate: child => owned_directory_member(t: t) == dashboard_git_worker_directory_member(child: child),
+    predicate: child => gunbc.owned_directory.owned_directory_member(t: t) == dashboard_git_worker_directory_member(child: child),
   )
 }
 
-data dashboard_git_worktrees_child: NonEmptyStr = ".git/worktrees"
+data dashboard_git_worktrees_child: std.types.NonEmptyStr = ".git/worktrees"
 
-fn dashboard_instance_worker_git_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn dashboard_instance_worker_git_directories(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => map(dashboard_git_worker_directory_children, child => OwnedDirectoryDeclared {
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => map(dashboard_git_worker_directory_children, child => gunbc.owned_directory.OwnedDirectoryDeclared {
       member: dashboard_git_worker_directory_member(child: child),
       path: dashboard_instance_child(root: instance.repo_root, child: child as String),
       owner: dashboard_instance_worker_writable_owner(instance: instance),
@@ -1575,30 +1439,30 @@ fn dashboard_instance_worker_git_directories(instance: HostDashboardInstance) ->
   }
 }
 
-data dashboard_git_worker_commit_write_set: List<NonEmptyStr> = [
+data dashboard_git_worker_commit_write_set: std.types.List<std.types.NonEmptyStr> = [
   ".git/objects/<fan-out>/<object>", ".git/refs/heads/<branch>", ".git/logs/refs/heads/<branch>",
-] as List<NonEmptyStr>
+] as std.types.List<std.types.NonEmptyStr>
 
-data dashboard_git_worker_local_config_keys: List<NonEmptyStr> = [
+data dashboard_git_worker_local_config_keys: std.types.List<std.types.NonEmptyStr> = [
   "core.sharedRepository", "gc.auto", "maintenance.auto",
-] as List<NonEmptyStr>
+] as std.types.List<std.types.NonEmptyStr>
 
-data dashboard_git_worker_unwritable_children: List<NonEmptyStr> = [
+data dashboard_git_worker_unwritable_children: std.types.List<std.types.NonEmptyStr> = [
   ".git", ".git/config", ".git/HEAD", ".git/description", ".git/index", ".git/COMMIT_EDITMSG",
   ".git/packed-refs", ".git/hooks", ".git/info", ".git/branches", ".git/objects/pack", ".git/objects/info",
-] as List<NonEmptyStr>
+] as std.types.List<std.types.NonEmptyStr>
 
-fn dashboard_instance_worker_git_unwritable_paths(instance: HostDashboardInstance) -> List<FilePath> {
+fn dashboard_instance_worker_git_unwritable_paths(instance: HostDashboardInstance) -> std.types.List<std.types.FilePath> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => map(
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => map(
       dashboard_git_worker_unwritable_children,
       child => dashboard_instance_child(root: instance.repo_root, child: child as String),
     )
   }
 }
 
-fn dashboard_git_worker_subtree_confined_children(child: NonEmptyStr) -> List<String> {
+fn dashboard_git_worker_subtree_confined_children(child: std.types.NonEmptyStr) -> std.types.List<String> {
   if (child as String) == (dashboard_git_worker_objects_child as String) {
     ["pack", "info"]
   } else {
@@ -1606,10 +1470,10 @@ fn dashboard_git_worker_subtree_confined_children(child: NonEmptyStr) -> List<St
   }
 }
 
-data dashboard_git_worker_subtree_walk_depth: Nat = 32
+data dashboard_git_worker_subtree_walk_depth: std.nat.Nat = 32
 
-fn dashboard_git_worker_subtree_chgrp_command(target: String, group: NonEmptyStr, owner: String, pruned: List<String>) -> ArgvCommand {
-  find_subtree_regroup_command(
+fn dashboard_git_worker_subtree_chgrp_command(target: String, group: std.types.NonEmptyStr, owner: String, pruned: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.findutils.find_subtree_regroup_command(
     target: target,
     group: group as String,
     owner: owner,
@@ -1618,23 +1482,23 @@ fn dashboard_git_worker_subtree_chgrp_command(target: String, group: NonEmptyStr
   )
 }
 
-data dashboard_git_worker_sticky_children: List<NonEmptyStr> = [dashboard_git_worker_objects_child] as List<NonEmptyStr>
+data dashboard_git_worker_sticky_children: std.types.List<std.types.NonEmptyStr> = [dashboard_git_worker_objects_child] as std.types.List<std.types.NonEmptyStr>
 
-fn dashboard_git_worker_subtree_needs_sticky(child: NonEmptyStr) -> Bool {
+fn dashboard_git_worker_subtree_needs_sticky(child: std.types.NonEmptyStr) -> Bool {
   any(xs: dashboard_git_worker_sticky_children, predicate: c => (c as String) == (child as String))
 }
 
-fn dashboard_git_worker_subtree_declared_directory_mode(child: NonEmptyStr) -> DeclaredDirectoryMode {
+fn dashboard_git_worker_subtree_declared_directory_mode(child: std.types.NonEmptyStr) -> gunbc.managed_directory.DeclaredDirectoryMode {
   if dashboard_git_worker_subtree_needs_sticky(child: child) {
-    DirectoryOwnerGroupWritableSetgidSticky
+    gunbc.managed_directory.DirectoryOwnerGroupWritableSetgidSticky
   } else {
-    DirectoryOwnerGroupWritableSetgid
+    gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid
   }
 }
 
-data dashboard_git_worker_appended_file_children: List<NonEmptyStr> = [dashboard_git_worker_logs_child] as List<NonEmptyStr>
+data dashboard_git_worker_appended_file_children: std.types.List<std.types.NonEmptyStr> = [dashboard_git_worker_logs_child] as std.types.List<std.types.NonEmptyStr>
 
-fn dashboard_git_worker_subtree_writes_files_in_place(child: NonEmptyStr) -> Bool {
+fn dashboard_git_worker_subtree_writes_files_in_place(child: std.types.NonEmptyStr) -> Bool {
   any(xs: dashboard_git_worker_appended_file_children, predicate: c => (c as String) == (child as String))
 }
 
@@ -1644,12 +1508,12 @@ fn dashboard_git_worker_entry_writes_files_in_place() -> Bool {
 
 fn dashboard_git_worker_subtree_chmod_command(
   target: String,
-  pruned: List<String>,
+  pruned: std.types.List<String>,
   sticky: Bool,
   files_group_writable: Bool,
   owner: String,
-) -> ArgvCommand {
-  find_subtree_group_writable_command(
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.findutils.find_subtree_group_writable_command(
     target: target,
     pruned: pruned,
     sticky: sticky,
@@ -1659,28 +1523,28 @@ fn dashboard_git_worker_subtree_chmod_command(
   )
 }
 
-fn dashboard_git_worker_subtree_path(instance: HostDashboardInstance, child: NonEmptyStr) -> String {
+fn dashboard_git_worker_subtree_path(instance: HostDashboardInstance, child: std.types.NonEmptyStr) -> String {
   dashboard_instance_child(root: instance.repo_root, child: child as String) as String
 }
 
-data dashboard_git_worker_publication_read_children: List<NonEmptyStr> = [
+data dashboard_git_worker_publication_read_children: std.types.List<std.types.NonEmptyStr> = [
   dashboard_git_worker_objects_child, dashboard_git_worker_refs_child,
-] as List<NonEmptyStr>
+] as std.types.List<std.types.NonEmptyStr>
 
-data dashboard_git_worker_publication_read_perms: PermissionBits = PermissionBits { read: true, write: false, execute: true }
+data dashboard_git_worker_publication_read_perms: extdeps.access.posix.PermissionBits = extdeps.access.posix.PermissionBits { read: true, write: false, execute: true }
 
-fn dashboard_git_worker_publication_reader(instance: HostDashboardInstance) -> PosixUser? {
-  fleet_posix_publication_user_on(host: instance.host_identity)
+fn dashboard_git_worker_publication_reader(instance: HostDashboardInstance) -> extdeps.access.posix.PosixUser? {
+  gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_user_on(host: instance.host_identity)
 }
 
-fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, child: NonEmptyStr, reader: PosixUser?) -> List<DirectoryAclGrant> {
+fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, child: std.types.NonEmptyStr, reader: extdeps.access.posix.PosixUser?) -> std.types.List<gunbc.owned_directory.DirectoryAclGrant> {
   if any(xs: dashboard_git_worker_publication_read_children, predicate: c => (c as String) == (child as String)) {
     [
-      directory_acl_grant_for(
-        path: dashboard_git_worker_subtree_path(instance: instance, child: child) as NonEmptyStr,
+      gunbc.owned_directory.directory_acl_grant_for(
+        path: dashboard_git_worker_subtree_path(instance: instance, child: child) as std.types.NonEmptyStr,
         user: reader,
         perms: dashboard_git_worker_publication_read_perms,
-        principal: fleet_posix_publication_principal_label,
+        principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_principal_label,
         host: instance.host_identity,
       ),
     ]
@@ -1689,18 +1553,18 @@ fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, chil
   }
 }
 
-fn dashboard_instance_worker_git_subtree_acl_grants(instance: HostDashboardInstance, reader: PosixUser?) -> List<DirectoryAclGrant> {
+fn dashboard_instance_worker_git_subtree_acl_grants(instance: HostDashboardInstance, reader: extdeps.access.posix.PosixUser?) -> std.types.List<gunbc.owned_directory.DirectoryAclGrant> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => flat_map(dashboard_git_worker_directory_children, child => dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader))
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => flat_map(dashboard_git_worker_directory_children, child => dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader))
   }
 }
 
 fn dashboard_git_worker_subtree_child_migration(
   instance: HostDashboardInstance,
-  child: NonEmptyStr,
-  group: NonEmptyStr,
-) -> List<ArgvCommand> {
+  child: std.types.NonEmptyStr,
+  group: std.types.NonEmptyStr,
+) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
     dashboard_git_worker_subtree_chgrp_command(
       target: dashboard_git_worker_subtree_path(instance: instance, child: child),
@@ -1720,12 +1584,12 @@ fn dashboard_git_worker_subtree_child_migration(
 
 fn dashboard_instance_worker_git_subtree_migration(
   instance: HostDashboardInstance,
-  group: NonEmptyStr,
-  reader: PosixUser?,
-) -> List<ArgvCommand> {
+  group: std.types.NonEmptyStr,
+  reader: extdeps.access.posix.PosixUser?,
+) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => concat(concat(
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => concat(concat(
       map(
         dashboard_git_worker_directory_children,
         child => dashboard_git_worker_subtree_chgrp_command(
@@ -1745,18 +1609,18 @@ fn dashboard_instance_worker_git_subtree_migration(
           owner: instance.directory_owner.user as String,
         ),
       ),
-    ), flat_map(dashboard_instance_worker_git_subtree_acl_grants(instance: instance, reader: reader), g => match directory_acl_grant_set_command(g: g) {
-      Present { value: c } => [c]
-      Absent => [] as List<ArgvCommand>
+    ), flat_map(dashboard_instance_worker_git_subtree_acl_grants(instance: instance, reader: reader), g => match gunbc.owned_directory.directory_acl_grant_set_command(g: g) {
+      std.optional.Present { value: c } => [c]
+      std.optional.Absent => [] as std.types.List<extdeps.exec.command.ArgvCommand>
     }))
   }
 }
 
-data dashboard_git_maintenance_unit_stem: NonEmptyStr = "git-maintenance"
+data dashboard_git_maintenance_unit_stem: std.types.NonEmptyStr = "git-maintenance"
 data dashboard_git_maintenance_service_suffix: String = ".service"
 data dashboard_git_maintenance_timer_suffix: String = ".timer"
 data dashboard_git_maintenance_timer_on_calendar: String = "*-*-* 03:30:00"
-fn dashboard_git_maintenance_principal(instance: HostDashboardInstance) -> NonEmptyStr {
+fn dashboard_git_maintenance_principal(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
   instance.directory_owner.user
 }
 
@@ -1780,64 +1644,64 @@ fn dashboard_git_maintenance_timer_unit_name(instance: HostDashboardInstance) ->
   )
 }
 
-fn dashboard_git_maintenance_exec_commands(instance: HostDashboardInstance) -> List<ArgvCommand> {
+fn dashboard_git_maintenance_exec_commands(instance: HostDashboardInstance) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
-      git_repack_quiet_command(repo: instance.repo_root),
-      git_pack_refs_all_command(repo: instance.repo_root),
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [
+      extdeps.git.git_repack_quiet_command(repo: instance.repo_root),
+      extdeps.git.git_pack_refs_all_command(repo: instance.repo_root),
     ]
   }
 }
 
-data dashboard_git_maintenance_owned_config_keys: List<NonEmptyStr> = [
+data dashboard_git_maintenance_owned_config_keys: std.types.List<std.types.NonEmptyStr> = [
   "gc.auto", "maintenance.auto",
-] as List<NonEmptyStr>
+] as std.types.List<std.types.NonEmptyStr>
 
-fn dashboard_git_maintenance_service_unit_file(instance: HostDashboardInstance) -> SystemdUnitFile {
-  ServiceUnitFile {
+fn dashboard_git_maintenance_service_unit_file(instance: HostDashboardInstance) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc dashboard instance git repository maintenance (owner repack)" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc dashboard instance git repository maintenance (owner repack)" as std.types.NonEmptyStr },
     ],
     service: concat([
-      ServiceType { mode: OneshotMode },
-      ServiceUser { name: dashboard_git_maintenance_principal(instance: instance) },
-      ServiceGroup { name: dashboard_git_maintenance_principal(instance: instance) },
-      WorkingDirectory { path: instance.repo_root },
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.ServiceUser { name: dashboard_git_maintenance_principal(instance: instance) },
+      extdeps.systemd.unit_file.ServiceGroup { name: dashboard_git_maintenance_principal(instance: instance) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: instance.repo_root },
     ], map(dashboard_git_maintenance_exec_commands(instance: instance),
-      c => ExecStart { command: join(argv_words(command: c), " ") as NonEmptyStr })),
-    install: NotInstallable,
+      c => extdeps.systemd.unit_file.ExecStart { command: join(extdeps.exec.command.argv_words(command: c), " ") as std.types.NonEmptyStr })),
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn dashboard_git_maintenance_timer_unit_file(instance: HostDashboardInstance) -> SystemdUnitFile {
-  TimerUnitFile {
+fn dashboard_git_maintenance_timer_unit_file(instance: HostDashboardInstance) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.TimerUnitFile {
     unit: [
-      Description { text: "Daily gunbc dashboard instance git repository maintenance" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "Daily gunbc dashboard instance git repository maintenance" as std.types.NonEmptyStr },
     ],
     timer: [
-      OnCalendar { expression: dashboard_git_maintenance_timer_on_calendar as NonEmptyStr },
-      Persistent { enabled: false },
+      extdeps.systemd.unit_file.OnCalendar { expression: dashboard_git_maintenance_timer_on_calendar as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Persistent { enabled: false },
     ],
-    install: Installable { directives: [WantedBy { target: "timers.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn dashboard_git_maintenance_service_unit_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  join(["/etc/systemd/system/", dashboard_git_maintenance_service_unit_name(instance: instance)], "") as NonEmptyStr
+fn dashboard_git_maintenance_service_unit_path(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", dashboard_git_maintenance_service_unit_name(instance: instance)], "") as std.types.NonEmptyStr
 }
 
-fn dashboard_git_maintenance_timer_unit_path(instance: HostDashboardInstance) -> NonEmptyStr {
-  join(["/etc/systemd/system/", dashboard_git_maintenance_timer_unit_name(instance: instance)], "") as NonEmptyStr
+fn dashboard_git_maintenance_timer_unit_path(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", dashboard_git_maintenance_timer_unit_name(instance: instance)], "") as std.types.NonEmptyStr
 }
 
 type DashboardGitConfigPosturePair {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   value: String
 }
 
 fn dashboard_git_shared_repository_posture_document(
-  pairs: List<DashboardGitConfigPosturePair>,
+  pairs: std.types.List<DashboardGitConfigPosturePair>,
   service_unit_document: String,
   timer_unit_document: String,
 ) -> String {
@@ -1849,7 +1713,7 @@ fn dashboard_git_shared_repository_posture_document(
   join(concat(key_section, unit_section), "\n")
 }
 
-fn dashboard_git_shared_repository_posture_declared_pairs() -> List<DashboardGitConfigPosturePair> {
+fn dashboard_git_shared_repository_posture_declared_pairs() -> std.types.List<DashboardGitConfigPosturePair> {
   map(git_shared_repository_posture_readbacks, r =>
     DashboardGitConfigPosturePair { key: r.key, value: r.expected })
 }
@@ -1857,32 +1721,32 @@ fn dashboard_git_shared_repository_posture_declared_pairs() -> List<DashboardGit
 fn dashboard_git_shared_repository_posture_desired_document(instance: HostDashboardInstance) -> String {
   dashboard_git_shared_repository_posture_document(
     pairs: dashboard_git_shared_repository_posture_declared_pairs(),
-    service_unit_document: serialize_systemd_unit_file(file: dashboard_git_maintenance_service_unit_file(instance: instance)),
-    timer_unit_document: serialize_systemd_unit_file(file: dashboard_git_maintenance_timer_unit_file(instance: instance)),
+    service_unit_document: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: dashboard_git_maintenance_service_unit_file(instance: instance)),
+    timer_unit_document: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: dashboard_git_maintenance_timer_unit_file(instance: instance)),
   )
 }
 
-fn dashboard_git_worker_posture_readback_keys() -> List<NonEmptyStr> {
+fn dashboard_git_worker_posture_readback_keys() -> std.types.List<std.types.NonEmptyStr> {
   map(git_shared_repository_posture_readbacks, r => r.key)
 }
 
 
-fn dashboard_git_permission_bits(r: Bool, w: Bool, x: Bool) -> PermissionBits {
-  PermissionBits { read: r, write: w, execute: x }
+fn dashboard_git_permission_bits(r: Bool, w: Bool, x: Bool) -> extdeps.access.posix.PermissionBits {
+  extdeps.access.posix.PermissionBits { read: r, write: w, execute: x }
 }
 
-data dashboard_git_worker_owner_group_full_bits: PermissionBits = dashboard_git_permission_bits(r: true, w: true, x: true)
-data dashboard_git_worker_other_read_execute_bits: PermissionBits = dashboard_git_permission_bits(r: true, w: false, x: true)
-data dashboard_git_worker_owner_group_write_bits: PermissionBits = dashboard_git_permission_bits(r: true, w: true, x: false)
-data dashboard_git_worker_other_read_bits: PermissionBits = dashboard_git_permission_bits(r: true, w: false, x: false)
+data dashboard_git_worker_owner_group_full_bits: extdeps.access.posix.PermissionBits = dashboard_git_permission_bits(r: true, w: true, x: true)
+data dashboard_git_worker_other_read_execute_bits: extdeps.access.posix.PermissionBits = dashboard_git_permission_bits(r: true, w: false, x: true)
+data dashboard_git_worker_owner_group_write_bits: extdeps.access.posix.PermissionBits = dashboard_git_permission_bits(r: true, w: true, x: false)
+data dashboard_git_worker_other_read_bits: extdeps.access.posix.PermissionBits = dashboard_git_permission_bits(r: true, w: false, x: false)
 
-data dashboard_git_worker_granted_directory_mode: FileMode = declared_directory_mode(m: DirectoryOwnerGroupWritableSetgid)
+data dashboard_git_worker_granted_directory_mode: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid)
 
-data dashboard_git_worker_granted_shared_directory_mode: FileMode = declared_directory_mode(m: DirectoryOwnerGroupWritableSetgidSticky)
+data dashboard_git_worker_granted_shared_directory_mode: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgidSticky)
 
 
 
-data dashboard_git_worker_unmigrated_directory_mode: FileMode = FileMode {
+data dashboard_git_worker_unmigrated_directory_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
   owner: dashboard_git_worker_owner_group_full_bits,
   group: dashboard_git_worker_owner_group_full_bits,
   other: dashboard_git_worker_other_read_execute_bits,
@@ -1891,11 +1755,11 @@ data dashboard_git_worker_unmigrated_directory_mode: FileMode = FileMode {
   sticky: false,
 }
 
-fn dashboard_git_worker_file_modes_are_equal(a: FileMode, b: FileMode) -> Bool {
-  file_mode_octal(mode: a) == file_mode_octal(mode: b)
+fn dashboard_git_worker_file_modes_are_equal(a: extdeps.access.posix.FileMode, b: extdeps.access.posix.FileMode) -> Bool {
+  extdeps.access.posix.file_mode_octal(mode: a) == extdeps.access.posix.file_mode_octal(mode: b)
 }
 
-fn dashboard_git_worker_subtree_granted_directory_mode(child: NonEmptyStr) -> FileMode {
+fn dashboard_git_worker_subtree_granted_directory_mode(child: std.types.NonEmptyStr) -> extdeps.access.posix.FileMode {
   if dashboard_git_worker_subtree_needs_sticky(child: child) {
     dashboard_git_worker_granted_shared_directory_mode
   } else {
@@ -1903,104 +1767,104 @@ fn dashboard_git_worker_subtree_granted_directory_mode(child: NonEmptyStr) -> Fi
   }
 }
 
-fn dashboard_git_worker_directory_mode_octal(mode: FileMode) -> String {
-  file_mode_octal(mode: mode)
+fn dashboard_git_worker_directory_mode_octal(mode: extdeps.access.posix.FileMode) -> String {
+  extdeps.access.posix.file_mode_octal(mode: mode)
 }
 
-fn dashboard_git_worker_subtree_granted_directory_mode_octal(child: NonEmptyStr) -> String {
+fn dashboard_git_worker_subtree_granted_directory_mode_octal(child: std.types.NonEmptyStr) -> String {
   dashboard_git_worker_directory_mode_octal(
     mode: dashboard_git_worker_subtree_granted_directory_mode(child: child),
   )
 }
 
-fn dashboard_git_worker_directory_mode_is_granted(mode: FileMode) -> Bool {
+fn dashboard_git_worker_directory_mode_is_granted(mode: extdeps.access.posix.FileMode) -> Bool {
   dashboard_git_worker_file_modes_are_equal(a: mode, b: dashboard_git_worker_granted_directory_mode)
 }
 
-fn dashboard_git_worker_interior_directory_mode_is_accepted(mode: FileMode) -> Bool {
+fn dashboard_git_worker_interior_directory_mode_is_accepted(mode: extdeps.access.posix.FileMode) -> Bool {
   mode.group.write && mode.setgid && !mode.other.write && !mode.setuid
 }
 
-fn dashboard_git_worker_file_mode_is_granted(mode: FileMode) -> Bool {
+fn dashboard_git_worker_file_mode_is_granted(mode: extdeps.access.posix.FileMode) -> Bool {
   mode.group.write && !mode.other.write && !mode.setuid && !mode.setgid && !mode.sticky
 }
 
-fn dashboard_git_worker_readonly_file_mode_is_accepted(mode: FileMode) -> Bool {
+fn dashboard_git_worker_readonly_file_mode_is_accepted(mode: extdeps.access.posix.FileMode) -> Bool {
   !mode.other.write && !mode.setgid && !mode.sticky
 }
 
-fn dashboard_git_worker_directory_mode_is_unmigrated(mode: FileMode) -> Bool {
+fn dashboard_git_worker_directory_mode_is_unmigrated(mode: extdeps.access.posix.FileMode) -> Bool {
   dashboard_git_worker_file_modes_are_equal(a: mode, b: dashboard_git_worker_unmigrated_directory_mode)
 }
 
-fn dashboard_ensure_git_shared_repository_posture(instance: HostDashboardInstance) -> List<ArgvCommand> {
+fn dashboard_ensure_git_shared_repository_posture(instance: HostDashboardInstance) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
-      git_shared_repository_group_config_command(repo: instance.repo_root),
-      git_gc_auto_disabled_config_command(repo: instance.repo_root),
-      git_maintenance_auto_disabled_config_command(repo: instance.repo_root),
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [
+      extdeps.git.git_shared_repository_group_config_command(repo: instance.repo_root),
+      extdeps.git.git_gc_auto_disabled_config_command(repo: instance.repo_root),
+      extdeps.git.git_maintenance_auto_disabled_config_command(repo: instance.repo_root),
     ]
   }
 }
 
 type DashboardGitSubtreeReadbackLine
   = ReadbackSubtreeTop {
-      mode: FileMode,
-      group: NonEmptyStr,
+      mode: extdeps.access.posix.FileMode,
+      group: std.types.NonEmptyStr,
     }
   | ReadbackInteriorDirectory {
-      mode: FileMode,
-      group: NonEmptyStr,
-      path: NonEmptyStr,
+      mode: extdeps.access.posix.FileMode,
+      group: std.types.NonEmptyStr,
+      path: std.types.NonEmptyStr,
     }
   | ReadbackEntryFile {
-      mode: FileMode,
-      group: NonEmptyStr,
-      path: NonEmptyStr,
+      mode: extdeps.access.posix.FileMode,
+      group: std.types.NonEmptyStr,
+      path: std.types.NonEmptyStr,
     }
 
 fn dashboard_git_subtree_readback_line(line: String) -> DashboardGitSubtreeReadbackLine? {
-  let legs: List<String> = line.split(delimiter: " ")
+  let legs: std.types.List<String> = line.split(delimiter: " ")
   match legs.first() {
-    Absent => none
-    Present { value: letter } =>
+    std.optional.Absent => none
+    std.optional.Present { value: letter } =>
       match legs.skip(n: 1).first() {
-        Absent => none
-        Present { value: printed_mode } =>
+        std.optional.Absent => none
+        std.optional.Present { value: printed_mode } =>
           match legs.skip(n: 2).first() {
-            Absent => none
-            Present { value: printed_group } =>
-              if trim(s: printed_group) == "" {
+            std.optional.Absent => none
+            std.optional.Present { value: printed_group } =>
+              if std.algebra.trim(s: printed_group) == "" {
                 none
               } else {
-                match file_mode_of_octal_text(text: trim(s: printed_mode)) {
-                  Absent => none
-                  Present { value: mode } =>
+                match extdeps.access.posix.file_mode_of_octal_text(text: std.algebra.trim(s: printed_mode)) {
+                  std.optional.Absent => none
+                  std.optional.Present { value: mode } =>
                     {
                       let path = join(legs.skip(n: 3), " ")
-                      let group = trim(s: printed_group) as NonEmptyStr
-                      if letter == (find_printf_type_directory_letter as String) {
+                      let group = std.algebra.trim(s: printed_group) as std.types.NonEmptyStr
+                      if letter == (extdeps.tools.findutils.find_printf_type_directory_letter as String) {
                         if path == "" {
-                          Present { value: ReadbackSubtreeTop { mode: mode, group: group } }
+                          std.optional.Present { value: ReadbackSubtreeTop { mode: mode, group: group } }
                         } else {
-                          Present {
+                          std.optional.Present {
                             value: ReadbackInteriorDirectory {
                               mode: mode,
                               group: group,
-                              path: path as NonEmptyStr,
+                              path: path as std.types.NonEmptyStr,
                             },
                           }
                         }
-                      } else if letter == (find_printf_type_regular_file_letter as String) {
+                      } else if letter == (extdeps.tools.findutils.find_printf_type_regular_file_letter as String) {
                         if path == "" {
                           none
                         } else {
-                          Present {
+                          std.optional.Present {
                             value: ReadbackEntryFile {
                               mode: mode,
                               group: group,
-                              path: path as NonEmptyStr,
+                              path: path as std.types.NonEmptyStr,
                             },
                           }
                         }
@@ -2016,8 +1880,8 @@ fn dashboard_git_subtree_readback_line(line: String) -> DashboardGitSubtreeReadb
 }
 
 fn dashboard_git_subtree_readback_is_granted(
-  child: NonEmptyStr,
-  group: NonEmptyStr,
+  child: std.types.NonEmptyStr,
+  group: std.types.NonEmptyStr,
   receipt: String,
 ) -> Bool {
   dashboard_git_subtree_readback_is_granted_under(
@@ -2029,33 +1893,33 @@ fn dashboard_git_subtree_readback_is_granted(
 }
 
 fn dashboard_git_subtree_readback_is_granted_under(
-  top: FileMode,
-  group: NonEmptyStr,
+  top: extdeps.access.posix.FileMode,
+  group: std.types.NonEmptyStr,
   files_group_writable: Bool,
   receipt: String,
 ) -> Bool {
-  let lines = filter(split(s: receipt, delimiter: "\n"), l => trim(s: l) != "")
+  let lines = filter(split(s: receipt, delimiter: "\n"), l => std.algebra.trim(s: l) != "")
   let parsed = map(lines, l => dashboard_git_subtree_readback_line(line: l))
   length(parsed) > 0
     && all(parsed, entry => match entry {
-      Absent => false
-      Present { value: _ } => true
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => true
     })
     && any(parsed, entry => match entry {
-      Absent => false
-      Present { value: line } => match line {
+      std.optional.Absent => false
+      std.optional.Present { value: line } => match line {
         ReadbackSubtreeTop { mode: _, group: _ } => true
         ReadbackInteriorDirectory { mode: _, group: _, path: _ } => false
         ReadbackEntryFile { mode: _, group: _, path: _ } => false
       }
     })
     && all(parsed, entry => match entry {
-      Absent => false
-      Present { value: line } => (line_group_of(line) as String) == (group as String)
+      std.optional.Absent => false
+      std.optional.Present { value: line } => (line_group_of(line) as String) == (group as String)
     })
     && all(parsed, entry => match entry {
-      Absent => false
-      Present { value: line } => match line {
+      std.optional.Absent => false
+      std.optional.Present { value: line } => match line {
         ReadbackSubtreeTop { mode: mode, group: _ } =>
           dashboard_git_worker_file_modes_are_equal(a: mode, b: top)
         ReadbackInteriorDirectory { mode: mode, group: _, path: _ } =>
@@ -2070,7 +1934,7 @@ fn dashboard_git_subtree_readback_is_granted_under(
     })
 }
 
-fn line_group_of(line: DashboardGitSubtreeReadbackLine) -> NonEmptyStr {
+fn line_group_of(line: DashboardGitSubtreeReadbackLine) -> std.types.NonEmptyStr {
   match line {
     ReadbackSubtreeTop { mode: _, group: group } => group
     ReadbackInteriorDirectory { mode: _, group: group, path: _ } => group
@@ -2078,88 +1942,110 @@ fn line_group_of(line: DashboardGitSubtreeReadbackLine) -> NonEmptyStr {
   }
 }
 
-fn dashboard_inbox_under(root: FilePath) -> FilePath {
+fn dashboard_inbox_under(root: std.types.FilePath) -> std.types.FilePath {
   dashboard_instance_child(root: root, child: "inbox")
 }
 
-fn dashboard_instance_inbox_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn dashboard_instance_inbox_directories(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match instance.source_seed {
     DashboardExistingRepo { anchor_ref: _ } => []
     DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => []
     DashboardGitBundle { controller_repo: _, staged_bundle: _, anchor_ref: _, history_remote: _ } => [
-      OwnedDirectoryDeclared {
-        member: "bundle-inbox" as NonEmptyStr,
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "bundle-inbox" as std.types.NonEmptyStr,
         path: dashboard_inbox_under(root: instance.instance_root),
         owner: instance.directory_owner,
-        mode: DirectoryOwnerAllEveryoneTraverse,
-        group_adoption: ForeignOwnershipRefuses,
+        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
       },
     ]
   }
 }
 
-fn dashboard_instance_provision_parent_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn dashboard_instance_provision_parent_directory(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
-      OwnedDirectoryDeclared {
-        member: "instance-provision-parent" as NonEmptyStr,
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "instance-provision-parent" as std.types.NonEmptyStr,
         path: instance.provision_parent_root,
         owner: instance.directory_owner,
-        mode: DirectoryOwnerAllEveryoneTraverse,
-        group_adoption: ForeignOwnershipRefuses,
+        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
       },
     ]
   }
 }
 
-fn dashboard_instance_root_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn dashboard_instance_root_directory(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
-      OwnedDirectoryDeclared {
-        member: "instance-root" as NonEmptyStr,
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "instance-root" as std.types.NonEmptyStr,
         path: instance.instance_root,
-        owner: PosixOwnerNames { user: instance.directory_owner.user, group: fleet_posix_worker_shared_group_name },
-        mode: DirectoryOwnerAllGroupTraverse,
-        group_adoption: ForeignOwnershipRefuses,
+        owner: extdeps.posix.identity.PosixOwnerNames { user: instance.directory_owner.user, group: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name },
+        mode: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
       },
     ]
   }
 }
 
-fn dashboard_instance_serve_binary_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn dashboard_program_store_directories(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  match dashboard_instance_serve_binary_origin(instance: instance) {
+    BuildInPlaceFromAdmittedRevision => [
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "resolved-programs" as std.types.NonEmptyStr,
+        path: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary),
+        owner: instance.directory_owner,
+        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
+      },
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "resolved-programs-service" as std.types.NonEmptyStr,
+        path: gunbc.resolved_program_store_root.resolved_program_service_store(serve_binary: instance.serve_binary),
+        owner: instance.directory_owner,
+        mode: gunbc.managed_directory.DirectoryOwnerOnly,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
+      },
+    ]
+    _ => []
+  }
+}
+
+fn dashboard_instance_serve_binary_directory(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   if dashboard_path_is_under(path: instance.serve_binary, root: instance.instance_root) {
     let parts = split(s: instance.serve_binary as String, delimiter: "/")
-    [
-      OwnedDirectoryDeclared {
-        member: "serve-binary-directory" as NonEmptyStr,
-        path: join(take(parts, count(parts) - 1), "/") as FilePath,
+    concat([
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "serve-binary-directory" as std.types.NonEmptyStr,
+        path: join(take(parts, count(parts) - 1), "/") as std.types.FilePath,
         owner: instance.directory_owner,
-        mode: DirectoryOwnerAllEveryoneTraverse,
-        group_adoption: ForeignOwnershipRefuses,
+        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
       },
-    ]
+    ], dashboard_program_store_directories(instance: instance))
   } else {
     []
   }
 }
 
-fn dashboard_instance_own_directory_demands(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn dashboard_instance_own_directory_demands(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   concat(concat(dashboard_instance_provision_parent_directory(instance: instance), dashboard_instance_root_directory(instance: instance)), concat([
     dashboard_instance_dispatch_worktree_directory(instance: instance),
     dashboard_instance_dispatch_attempt_state_directory(instance: instance),
     dashboard_instance_provider_state_directory(instance: instance),
   ], concat(dashboard_instance_serve_binary_directory(instance: instance), concat(dashboard_instance_worker_git_directories(instance: instance), dashboard_instance_inbox_directories(instance: instance)))))
 }
-fn dashboard_instance_dispatch_state_paths(instance: HostDashboardInstance) -> List<FilePath> {
+fn dashboard_instance_dispatch_state_paths(instance: HostDashboardInstance) -> std.types.List<std.types.FilePath> {
   [
     dashboard_instance_dispatch_worktree_root(instance: instance),
     dashboard_instance_dispatch_attempt_state_root(instance: instance),
   ]
 }
 
-fn dashboard_paths_all_under(paths: List<FilePath>, root: FilePath) -> Bool {
+fn dashboard_paths_all_under(paths: std.types.List<std.types.FilePath>, root: std.types.FilePath) -> Bool {
   all(paths, path => dashboard_path_is_under(path: path, root: root))
 }
 
@@ -2178,7 +2064,7 @@ fn dashboard_instance_paths_are_owned(instance: HostDashboardInstance) -> Bool {
     }
 }
 
-fn dashboard_paths_are_disjoint(a: List<FilePath>, b: List<FilePath>) -> Bool {
+fn dashboard_paths_are_disjoint(a: std.types.List<std.types.FilePath>, b: std.types.List<std.types.FilePath>) -> Bool {
   all(
     a,
     ap => all(
@@ -2231,65 +2117,65 @@ fn dashboard_instances_dispatch_state_is_consistent(
 
 type DashboardInstanceProvisionOp
   = DashboardHydrateControllerHistory {
-      controller_repo: FilePath,
-      history_remote: NonEmptyStr,
+      controller_repo: std.types.FilePath,
+      history_remote: std.types.NonEmptyStr,
     }
   | DashboardPrepareGitBundle {
-      controller_repo: FilePath,
-      anchor_ref: NonEmptyStr,
+      controller_repo: std.types.FilePath,
+      anchor_ref: std.types.NonEmptyStr,
     }
   | DashboardStageGitBundle {
-      controller_repo: FilePath,
-      staged_bundle: FilePath,
+      controller_repo: std.types.FilePath,
+      staged_bundle: std.types.FilePath,
     }
   | DashboardEnsureServeBinary {
-      apply_workdir: FilePath,
+      apply_workdir: std.types.FilePath,
       serve_binary_origin: DashboardServeBinaryOrigin,
-      path: FilePath,
+      path: std.types.FilePath,
     }
   | DashboardEnsureOwnershipMarker {
-      path: FilePath,
-      instance_id: NonEmptyStr,
+      path: std.types.FilePath,
+      instance_id: std.types.NonEmptyStr,
     }
   | DashboardEnsureLocalOrigin {
-      bundle: FilePath,
-      origin: FilePath,
-      source_ref: NonEmptyStr,
-      publish_ref: NonEmptyStr,
+      bundle: std.types.FilePath,
+      origin: std.types.FilePath,
+      source_ref: std.types.NonEmptyStr,
+      publish_ref: std.types.NonEmptyStr,
     }
   | DashboardEnsureSourceRepo {
-      origin: FilePath,
-      repo: FilePath,
-      anchor_ref: NonEmptyStr,
+      origin: std.types.FilePath,
+      repo: std.types.FilePath,
+      anchor_ref: std.types.NonEmptyStr,
     }
   | DashboardResetConvergedSourceRepo {
-      repo: FilePath,
-      anchor_ref: NonEmptyStr,
+      repo: std.types.FilePath,
+      anchor_ref: std.types.NonEmptyStr,
     }
   | DashboardVerifyProviderRuntime {
-      executable: FilePath,
-      state_root: FilePath,
+      executable: std.types.FilePath,
+      state_root: std.types.FilePath,
     }
   | DashboardVerifyProviderAuth {
-      executable: FilePath,
-      state_root: FilePath,
+      executable: std.types.FilePath,
+      state_root: std.types.FilePath,
     }
   | DashboardEnsureGitSharedRepositoryPosture {
-      repo: FilePath,
+      repo: std.types.FilePath,
     }
   | DashboardMigrateGitWorkerSubtree {
-      repo: FilePath,
-      group: NonEmptyStr,
-      reader: PosixUser?,
+      repo: std.types.FilePath,
+      group: std.types.NonEmptyStr,
+      reader: extdeps.access.posix.PosixUser?,
     }
   | DashboardMoveAttemptStateEntries {
-      row: MoveRow,
-      fence: LegacyWriterFence,
+      row: gunbc.roadmap.roadmap_attempt_state_layout_move.MoveRow,
+      fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence,
     }
-  | DashboardRetireLegacyWriters { fence: LegacyWriterFence }
-  | DashboardAssertLegacyWriterExcluded { fence: LegacyWriterFence }
+  | DashboardRetireLegacyWriters { fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence }
+  | DashboardAssertLegacyWriterExcluded { fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence }
 
-fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<DashboardInstanceProvisionOp> {
+fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> std.types.List<DashboardInstanceProvisionOp> {
   let controller_source_ops = match instance.source_seed {
     DashboardExistingRepo { anchor_ref: _ } => []
     DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => []
@@ -2310,12 +2196,12 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<Da
     ]
   }
   let shared_git_posture = match dashboard_instance_worker_identity(instance: instance) {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [
       DashboardEnsureGitSharedRepositoryPosture { repo: instance.repo_root },
       DashboardMigrateGitWorkerSubtree {
         repo: instance.repo_root,
-        group: fleet_posix_worker_shared_group_name,
+        group: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name,
         reader: dashboard_git_worker_publication_reader(instance: instance),
       },
     ]
@@ -2362,21 +2248,25 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<Da
       },
     ]
   }
-  let attempt_state_moves = map(attempt_state_move_rows, row => DashboardMoveAttemptStateEntries { row: row, fence: dashboard_instance_legacy_writer_fence(instance: instance) })
-  concat([DashboardRetireLegacyWriters { fence: dashboard_instance_legacy_writer_fence(instance: instance) }], concat(attempt_state_moves, concat(controller_source_ops, concat(common, concat(source_ops, concat(
+  let source_and_install = match dashboard_instance_serve_binary_origin(instance: instance) {
+    BuildInPlaceFromAdmittedRevision => concat(source_ops, common)
+    _ => concat(common, source_ops)
+  }
+  let attempt_state_moves = map(gunbc.roadmap.roadmap_attempt_state_move_rows.attempt_state_move_rows, row => DashboardMoveAttemptStateEntries { row: row, fence: dashboard_instance_legacy_writer_fence(instance: instance) })
+  concat([DashboardRetireLegacyWriters { fence: dashboard_instance_legacy_writer_fence(instance: instance) }], concat(attempt_state_moves, concat(controller_source_ops, concat(source_and_install, concat(
     shared_git_posture,
     concat(
       dashboard_instance_provider_verification_ops(instance: instance),
       [DashboardAssertLegacyWriterExcluded { fence: dashboard_instance_legacy_writer_fence(instance: instance) }],
     ),
-  ))))))
+  )))))
 }
 
 fn dashboard_instance_provider_verification_ops(
   instance: HostDashboardInstance,
-) -> List<DashboardInstanceProvisionOp> {
+) -> std.types.List<DashboardInstanceProvisionOp> {
   match dashboard_instance_provider_executable(instance: instance) {
-    Present { value: executable } => [
+    std.optional.Present { value: executable } => [
       DashboardVerifyProviderRuntime {
         executable: executable,
         state_root: dashboard_instance_provider_state_root(instance: instance),
@@ -2386,12 +2276,12 @@ fn dashboard_instance_provider_verification_ops(
         state_root: dashboard_instance_provider_state_root(instance: instance),
       },
     ]
-    Absent => []
+    std.optional.Absent => []
   }
 }
 
 type DashboardInstanceProvisionPlanRow {
-  kind: NonEmptyStr
+  kind: std.types.NonEmptyStr
   target: String
   detail: String
 }
@@ -2402,7 +2292,7 @@ fn dashboard_instance_provision_op_row(
   match op {
     DashboardHydrateControllerHistory { controller_repo, history_remote } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "hydrate-controller-history" as NonEmptyStr,
+        kind: "hydrate-controller-history" as std.types.NonEmptyStr,
         target: controller_repo as String,
         detail: join([
           "complete shallow history from named remote ",
@@ -2412,7 +2302,7 @@ fn dashboard_instance_provision_op_row(
       }
     DashboardPrepareGitBundle { controller_repo, anchor_ref } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "prepare-git-bundle" as NonEmptyStr,
+        kind: "prepare-git-bundle" as std.types.NonEmptyStr,
         target: controller_repo as String,
         detail: join([
           anchor_ref as String,
@@ -2421,13 +2311,13 @@ fn dashboard_instance_provision_op_row(
       }
     DashboardStageGitBundle { controller_repo: _, staged_bundle } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "stage-git-bundle" as NonEmptyStr,
+        kind: "stage-git-bundle" as std.types.NonEmptyStr,
         target: staged_bundle as String,
         detail: "copy proven temporary bundle to .next, then atomically rename",
       }
     DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin, path } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "ensure-serve-binary" as NonEmptyStr,
+        kind: "ensure-serve-binary" as std.types.NonEmptyStr,
         target: path as String,
         detail: join([
           match serve_binary_origin {
@@ -2439,13 +2329,13 @@ fn dashboard_instance_provision_op_row(
       }
     DashboardEnsureOwnershipMarker { path, instance_id } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "ensure-ownership-marker" as NonEmptyStr,
+        kind: "ensure-ownership-marker" as std.types.NonEmptyStr,
         target: path as String,
         detail: instance_id as String,
       }
     DashboardEnsureLocalOrigin { bundle, origin, source_ref, publish_ref } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "ensure-local-origin" as NonEmptyStr,
+        kind: "ensure-local-origin" as std.types.NonEmptyStr,
         target: origin as String,
         detail: join([
           bundle as String,
@@ -2457,19 +2347,19 @@ fn dashboard_instance_provision_op_row(
       }
     DashboardEnsureSourceRepo { origin, repo, anchor_ref } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "ensure-source-repo" as NonEmptyStr,
+        kind: "ensure-source-repo" as std.types.NonEmptyStr,
         target: repo as String,
         detail: join([origin as String, " @ ", anchor_ref as String], ""),
       }
     DashboardResetConvergedSourceRepo { repo, anchor_ref } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "reset-converged-source-repo" as NonEmptyStr,
+        kind: "reset-converged-source-repo" as std.types.NonEmptyStr,
         target: repo as String,
         detail: join(["convergence-written ", anchor_ref as String], ""),
       }
     DashboardVerifyProviderRuntime { executable, state_root } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "verify-provider-runtime" as NonEmptyStr,
+        kind: "verify-provider-runtime" as std.types.NonEmptyStr,
         target: executable as String,
         detail: join([
           "run --version through the modeled environment binding with CODEX_HOME=",
@@ -2479,64 +2369,64 @@ fn dashboard_instance_provision_op_row(
       }
     DashboardVerifyProviderAuth { executable, state_root } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "verify-provider-auth" as NonEmptyStr,
+        kind: "verify-provider-auth" as std.types.NonEmptyStr,
         target: state_root as String,
         detail: executable as String,
       }
     DashboardEnsureGitSharedRepositoryPosture { repo } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "ensure-git-shared-repository-posture" as NonEmptyStr,
+        kind: "ensure-git-shared-repository-posture" as std.types.NonEmptyStr,
         target: repo as String,
         detail: "core.sharedRepository=group, gc.auto=0, maintenance.auto=false; run by the instance principal, before any attempt worktree is added",
       }
     DashboardMigrateGitWorkerSubtree { repo: repo, group: group } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "migrate-git-worker-subtree" as NonEmptyStr,
+        kind: "migrate-git-worker-subtree" as std.types.NonEmptyStr,
         target: repo as String,
         detail: "bounded re-group of objects/, refs/ and logs/ to the attempt group with g+w and setgid (objects/ also +t); confined children pruned; read back path by path before the receipt",
       }
     DashboardRetireLegacyWriters { fence: _ } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "retire-legacy-writers" as NonEmptyStr,
+        kind: "retire-legacy-writers" as std.types.NonEmptyStr,
         target: "legacy dispatcher units" as String,
         detail: "read each declared legacy writer unit; an /etc fragment is stopped and renamed into the rollback store (digest recorded) and the manager reloaded, a vendor fragment refuses (no mask is granted); read again and refused unless excluded, retained bytes restored on refusal",
       }
     DashboardAssertLegacyWriterExcluded { fence: _ } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "assert-legacy-writer-excluded" as NonEmptyStr,
+        kind: "assert-legacy-writer-excluded" as std.types.NonEmptyStr,
         target: "legacy dispatcher units" as String,
         detail: "activation gate: every declared legacy writer unit is observed stopped and not loadable (not-found or masked) again before the new dispatcher may start",
       }
     DashboardMoveAttemptStateEntries { row: row, fence: _ } =>
       DashboardInstanceProvisionPlanRow {
-        kind: "move-attempt-state-entries" as NonEmptyStr,
+        kind: "move-attempt-state-entries" as std.types.NonEmptyStr,
         target: row.member as String,
         detail: join(["move the flat ", row.legacy_flat_prefix as String, "* entries of the dispatch attempt-state root into the member ", row.member as String, "; Noop when none remain, refused on a collision, read back before the receipt"], ""),
       }
   }
 }
 
-data legacy_writer_fences: List<LegacyWriterFenceRow> = [
-  LegacyWriterFenceRow {
+data legacy_writer_fences: std.types.List<gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceRow> = [
+  gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFenceRow {
     instance_id: srv1_dashboard_lab_id,
-    fence: LegacyWriterUnits {
-      systemctl: "/usr/bin/systemctl" as NonEmptyStr,
-      units: [LegacyWriterUnit {
-        name: "gunbc-srv1-lab-codex-feedback-v0.service" as NonEmptyStr,
-        etc_fragment: "/etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service" as NonEmptyStr,
+    fence: gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnits {
+      systemctl: "/usr/bin/systemctl" as std.types.NonEmptyStr,
+      units: [gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterUnit {
+        name: "gunbc-srv1-lab-codex-feedback-v0.service" as std.types.NonEmptyStr,
+        etc_fragment: "/etc/systemd/system/gunbc-srv1-lab-codex-feedback-v0.service" as std.types.NonEmptyStr,
       }],
-      rollback_store: "/etc/systemd/system" as NonEmptyStr,
+      rollback_store: "/etc/systemd/system" as std.types.NonEmptyStr,
     },
   },
 ]
 
-fn dashboard_instance_legacy_writer_fence(instance: HostDashboardInstance) -> LegacyWriterFence {
-  legacy_writer_fence_for(rows: legacy_writer_fences, instance_id: instance.instance_id)
+fn dashboard_instance_legacy_writer_fence(instance: HostDashboardInstance) -> gunbc.roadmap.roadmap_attempt_state_layout_move.LegacyWriterFence {
+  gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_fence_for(rows: legacy_writer_fences, instance_id: instance.instance_id)
 }
 
 fn dashboard_instance_provision_plan_rows(
   instance: HostDashboardInstance,
-) -> List<DashboardInstanceProvisionPlanRow> {
+) -> std.types.List<DashboardInstanceProvisionPlanRow> {
   map(
     dashboard_instance_provision_plan(instance: instance),
     op => dashboard_instance_provision_op_row(op: op),
@@ -2544,7 +2434,7 @@ fn dashboard_instance_provision_plan_rows(
 }
 
 type DashboardInstanceObserved {
-  observation_refusals: List<String>
+  observation_refusals: std.types.List<String>
   root_present: Bool
   ownership_marker_present: Bool
   bundle_present: Bool
@@ -2554,7 +2444,7 @@ type DashboardInstanceObserved {
   source_revision_current: Bool
   source_revision_detail: String
   directories_converged: Bool
-  directory_refusals: List<String>
+  directory_refusals: std.types.List<String>
   provider_runtime_ready: Bool
   provider_runtime_detail: String
   provider_authenticated: Bool
@@ -2597,8 +2487,8 @@ fn dashboard_source_seed_has_origin(instance: HostDashboardInstance) -> Bool {
 
 type DashboardInstanceReconcile
   = DashboardInstanceConverged
-  | DashboardInstanceApply { plan: List<DashboardInstanceProvisionOp> }
-  | DashboardInstanceRefused { reason: NonEmptyStr }
+  | DashboardInstanceApply { plan: std.types.List<DashboardInstanceProvisionOp> }
+  | DashboardInstanceRefused { reason: std.types.NonEmptyStr }
 
 fn dashboard_instance_reconcile(
   instance: HostDashboardInstance,
@@ -2609,38 +2499,38 @@ fn dashboard_instance_reconcile(
       reason: join([
         "observation incomplete; no field is evidence: ",
         join(observed.observation_refusals, " | "),
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else if !dashboard_instance_paths_are_owned(instance: instance) {
     DashboardInstanceRefused {
-      reason: "instance-owned paths escape the instance root" as NonEmptyStr,
+      reason: "instance-owned paths escape the instance root" as std.types.NonEmptyStr,
     }
   } else if !observed.production_untouched {
     DashboardInstanceRefused {
-      reason: "production isolation read-back failed" as NonEmptyStr,
+      reason: "production isolation read-back failed" as std.types.NonEmptyStr,
     }
   } else if count(observed.directory_refusals) > 0 {
     DashboardInstanceRefused {
       reason: join([
         "owned directories refused: ",
         join(observed.directory_refusals, " | "),
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else if (observed.origin_present || observed.source_present)
       && !observed.ownership_marker_present {
     DashboardInstanceRefused {
-      reason: "source or origin exists without the matching instance ownership marker" as NonEmptyStr,
+      reason: "source or origin exists without the matching instance ownership marker" as std.types.NonEmptyStr,
     }
   } else if observed.source_present && !observed.source_anchor_matches {
     DashboardInstanceRefused {
-      reason: "source repo exists at a different anchor; replacement is destructive and must be adjudicated" as NonEmptyStr,
+      reason: "source repo exists at a different anchor; replacement is destructive and must be adjudicated" as std.types.NonEmptyStr,
     }
   } else if observed.source_present && !observed.source_revision_observed {
     DashboardInstanceRefused {
       reason: join([
         "source revision read-back refused: ",
         observed.source_revision_detail,
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else if observed.root_present
       && observed.ownership_marker_present
@@ -2660,31 +2550,31 @@ fn dashboard_instance_reconcile(
 }
 
 type DashboardInstanceRetractOp
-  = DashboardRefuseUnlessAttemptsEmpty { path: FilePath }
-  | DashboardRemoveSourceRepo { path: FilePath }
-  | DashboardRemoveLocalOrigin { path: FilePath }
-  | DashboardPreserveSourceBundle { path: FilePath }
+  = DashboardRefuseUnlessAttemptsEmpty { path: std.types.FilePath }
+  | DashboardRemoveSourceRepo { path: std.types.FilePath }
+  | DashboardRemoveLocalOrigin { path: std.types.FilePath }
+  | DashboardPreserveSourceBundle { path: std.types.FilePath }
 
 type DashboardInstanceRetract
-  = DashboardInstanceRetractPlan { plan: List<DashboardInstanceRetractOp> }
-  | DashboardInstanceRetractRefused { reason: NonEmptyStr }
+  = DashboardInstanceRetractPlan { plan: std.types.List<DashboardInstanceRetractOp> }
+  | DashboardInstanceRetractRefused { reason: std.types.NonEmptyStr }
 
 fn dashboard_instance_retract_plan(
   instance: HostDashboardInstance,
 ) -> DashboardInstanceRetract {
   if !dashboard_instance_paths_are_owned(instance: instance) {
     DashboardInstanceRetractRefused {
-      reason: "instance-owned paths escape the instance root" as NonEmptyStr,
+      reason: "instance-owned paths escape the instance root" as std.types.NonEmptyStr,
     }
   } else {
     match instance.source_seed {
       DashboardExistingRepo { anchor_ref: _ } =>
         DashboardInstanceRetractRefused {
-          reason: "existing-repo dashboard instances are not owned by the isolated-instance retractor" as NonEmptyStr,
+          reason: "existing-repo dashboard instances are not owned by the isolated-instance retractor" as std.types.NonEmptyStr,
         }
       DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } =>
         DashboardInstanceRetractRefused {
-          reason: "convergence-seeded dashboard instances own no bundle or local origin; their repository belongs to convergence, not the isolated-instance retractor" as NonEmptyStr,
+          reason: "convergence-seeded dashboard instances own no bundle or local origin; their repository belongs to convergence, not the isolated-instance retractor" as std.types.NonEmptyStr,
         }
       DashboardGitBundle {
         controller_repo: _,

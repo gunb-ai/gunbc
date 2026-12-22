@@ -1,86 +1,67 @@
 module test.claim.live_deploy.agent_door_witness
 
-import std.types { Bool, String, NonEmptyStr, CommitSha, List }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import gunbc.live_deploy.apply_legs { DeployApplyLeg, ApplyLegEnsureDirectory }
-import gunbc.live_deploy.desired { deployment_spec_srv1, selected_deployment_spec, srv1_lab_desired_deployment }
-import gunbc.live_deploy.emit {
-  live_deploy_agent_door_unit_file,
-  LiveDeployTailnetDoorUnitEmitted, LiveDeployTailnetDoorUnitNotDeployed,
-  LiveDeployTailnetDoorUnitOidcReadbackRefused,
-}
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission }
-import gunbc.live_deploy.spec {
-  DeploymentSpec, deployment_agent_door_socket_of, deployment_agent_door_unit_path, deployment_agent_door_steps,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  srv1_lab_dashboard_instance, srv1_live_dashboard_instance, dashboard_instance_agent_door_socket,
-  owned_directory_is_agent_door,
-}
-import gunbc.owned_directory { ForeignOwnershipRefuses, owned_directory_group_adoption }
-import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
-import test.claim.live_deploy.live_deploy_apply_plan_witness { plan_for, legs_of, has_step, payload_at, step_index }
 
-fn agent_door_revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "b2dd729f92954e50e3d8d9bbd65022c2d58f14dd" as CommitSha }
+fn agent_door_revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "b2dd729f92954e50e3d8d9bbd65022c2d58f14dd" as std.types.CommitSha }
 }
 
-fn agent_door_unit_text(spec: DeploymentSpec) -> String {
-  match live_deploy_agent_door_unit_file(spec: spec, revision: agent_door_revision(), now_epoch: claim_oidc_now_for(spec: spec)) {
-    LiveDeployTailnetDoorUnitNotDeployed => ""
-    LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: _ } => ""
-    LiveDeployTailnetDoorUnitEmitted { file } => serialize_systemd_unit_file(file: file)
+fn agent_door_unit_text(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  match gunbc.live_deploy.emit.live_deploy_agent_door_unit_file(spec: spec, revision: agent_door_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec)) {
+    gunbc.live_deploy.emit.LiveDeployTailnetDoorUnitNotDeployed => ""
+    gunbc.live_deploy.emit.LiveDeployTailnetDoorUnitOidcReadbackRefused { cause: _ } => ""
+    gunbc.live_deploy.emit.LiveDeployTailnetDoorUnitEmitted { file } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)
   }
 }
 
-fn agent_door_apply_legs(spec: DeploymentSpec) -> List<DeployApplyLeg> {
-  legs_of(p: plan_for(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
+fn agent_door_apply_legs(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  test.claim.live_deploy.live_deploy_apply_plan_witness.legs_of(p: test.claim.live_deploy.live_deploy_apply_plan_witness.plan_for(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec)))
 }
 
 test fn the_lab_deployment_derives_one_agent_door_unit_on_the_lab_socket() -> Bool {
-  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let socket = dashboard_instance_agent_door_socket(instance: srv1_lab_dashboard_instance())
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  let socket = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_agent_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
   let text = agent_door_unit_text(spec: lab)
-  deployment_agent_door_socket_of(spec: lab) == Present { value: socket }
-    && count(deployment_agent_door_steps(instance: srv1_lab_dashboard_instance(), names: lab.names)) == 1
-    && string_contains(s: text, pattern: join([" --arg listener=unix:", socket as String, " "], ""))
-    && string_contains(s: text, pattern: " --arg handler=roadmap_serve_handle_srv1_lab_agent_door ")
+  gunbc.live_deploy.spec.deployment_agent_door_socket_of(spec: lab) == Present { value: socket }
+    && count(gunbc.live_deploy.spec.deployment_agent_door_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(), names: lab.names)) == 1
+    && string_contains(s: text, pattern: join(["\"--arg\" \"listener=unix:", socket as String, "\""], ""))
+    && string_contains(s: text, pattern: "\"--arg\" \"handler=roadmap_serve_handle_srv1_lab_agent_door\"")
 }
 
-fn door_ensure_index_from(legs: List<DeployApplyLeg>, i: Int) -> Int {
+fn door_ensure_index_from(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, i: Int) -> Int {
   match legs {
     Empty => 0 - 1
     Cons { head: h, tail: rest } =>
       match h {
-        ApplyLegEnsureDirectory { target: t } => if owned_directory_is_agent_door(t: t) { i } else { door_ensure_index_from(legs: rest, i: i + 1) }
+        gunbc.live_deploy.apply_legs.ApplyLegHostProvision {
+          fact: gunbc.live_deploy.provisioned_host_fact.HostOwnedDirectoryHolds { target: expected }, leg: gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: t },
+        } => if expected == t && gunbc.roadmap.roadmap_dashboard_instance.owned_directory_is_agent_door(t: t) { i } else { door_ensure_index_from(legs: rest, i: i + 1) }
         _ => door_ensure_index_from(legs: rest, i: i + 1)
       }
   }
 }
 
-fn door_directory_ensured_before_unit(legs: List<DeployApplyLeg>) -> Bool {
+fn door_directory_ensured_before_unit(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Bool {
   let d = door_ensure_index_from(legs: legs, i: 0)
-  d >= 0 && d < step_index(legs: legs, step: "agent-door-unit")
+  d >= 0 && d < test.claim.live_deploy.live_deploy_apply_plan_witness.step_index(legs: legs, step: "agent-door-unit")
 }
 
 test fn the_lab_apply_plan_installs_the_agent_door_unit_and_ensures_its_directory() -> Bool {
-  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
   let legs = agent_door_apply_legs(spec: lab)
-  let socket = dashboard_instance_agent_door_socket(instance: srv1_lab_dashboard_instance())
-  let payload = payload_at(legs: legs, step: "agent-door-unit")
-  has_step(legs: legs, step: "agent-door-unit")
-    && has_step(legs: legs, step: "agent-door-reload")
-    && has_step(legs: legs, step: "agent-door-enable")
-    && has_step(legs: legs, step: "agent-door-restart")
+  let socket = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_agent_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+  let payload = test.claim.live_deploy.live_deploy_apply_plan_witness.payload_at(legs: legs, step: "agent-door-unit")
+  test.claim.live_deploy.live_deploy_apply_plan_witness.has_step(legs: legs, step: "agent-door-unit")
+    && test.claim.live_deploy.live_deploy_apply_plan_witness.has_step(legs: legs, step: "agent-door-reload")
+    && test.claim.live_deploy.live_deploy_apply_plan_witness.has_step(legs: legs, step: "agent-door-enable")
+    && test.claim.live_deploy.live_deploy_apply_plan_witness.has_step(legs: legs, step: "agent-door-restart")
     && door_directory_ensured_before_unit(legs: legs)
-    && string_contains(s: payload, pattern: join([" --arg listener=unix:", socket as String, " "], ""))
-    && string_contains(s: payload, pattern: " --arg handler=roadmap_serve_handle_srv1_lab_agent_door ")
+    && string_contains(s: payload, pattern: join(["\"--arg\" \"listener=unix:", socket as String, "\""], ""))
+    && string_contains(s: payload, pattern: "\"--arg\" \"handler=roadmap_serve_handle_srv1_lab_agent_door\"")
 }
 
 test fn a_spec_without_the_agent_door_directory_turns_the_apply_row_red() -> Bool {
-  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let dropped = DeploymentSpec {
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  let dropped = gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: lab.role_singletons,
     target: lab.target,
     steps: lab.steps,
@@ -88,22 +69,48 @@ test fn a_spec_without_the_agent_door_directory_turns_the_apply_row_red() -> Boo
     approval_broker: lab.approval_broker,
     names: lab.names,
     instance_id: lab.instance_id,
-    directories: filter(xs: lab.directories, predicate: d => !owned_directory_is_agent_door(t: d)),
+    directories: filter(xs: lab.directories, predicate: d => !gunbc.roadmap.roadmap_dashboard_instance.owned_directory_is_agent_door(t: d)),
   }
   door_directory_ensured_before_unit(legs: agent_door_apply_legs(spec: lab))
     && !door_directory_ensured_before_unit(legs: agent_door_apply_legs(spec: dropped))
 }
 
 test fn the_production_deployment_derives_no_agent_door() -> Bool {
-  let prod = deployment_spec_srv1()
+  let prod = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = agent_door_apply_legs(spec: prod)
-  deployment_agent_door_socket_of(spec: prod) == none
-    && count(deployment_agent_door_steps(instance: srv1_live_dashboard_instance(), names: prod.names)) == 0
+  gunbc.live_deploy.spec.deployment_agent_door_socket_of(spec: prod) == none
+    && count(gunbc.live_deploy.spec.deployment_agent_door_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), names: prod.names)) == 0
     && agent_door_unit_text(spec: prod) == ""
-    && !has_step(legs: legs, step: "agent-door-unit")
+    && !test.claim.live_deploy.live_deploy_apply_plan_witness.has_step(legs: legs, step: "agent-door-unit")
 }
 
 test fn the_agent_door_directory_refuses_foreign_ownership() -> Bool {
-  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  any(lab.directories, d => owned_directory_is_agent_door(t: d) && owned_directory_group_adoption(t: d) == ForeignOwnershipRefuses)
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  any(lab.directories, d => gunbc.roadmap.roadmap_dashboard_instance.owned_directory_is_agent_door(t: d) && gunbc.owned_directory.owned_directory_group_adoption(t: d) == gunbc.owned_directory.ForeignOwnershipRefuses)
+}
+
+test fn the_lab_launch_read_set_includes_the_interpreter_and_the_admission_binary() -> Bool {
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  let file = gunbc.live_deploy.emit.live_deploy_agent_door_unit_file_for_closure(spec: lab, revision: agent_door_revision())
+  match gunbc.live_deploy.deploy_artifact_read_sets.dashboard_launcher_read_set(file: file, spec: lab, instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()) {
+    gunbc.live_deploy.deploy_artifact_closure.Declared { reads } =>
+      all([gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_interpreter_path as String, gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: lab.service.serve_binary)], path =>
+        any(reads, read => read == gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: path, kind: gunbc.live_deploy.deploy_artifact_closure.FileContent }))
+    _ => false
+  }
+}
+
+test fn both_launcher_checks_are_required_before_installation() -> Bool {
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  let legs = agent_door_apply_legs(spec: lab)
+  let plan = test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab)
+  all(["pair-launcher-file", "pair-launcher-executable"], name =>
+    test.claim.live_deploy.live_deploy_apply_plan_witness.has_step(legs: legs, step: name)
+      && test.claim.live_deploy.live_deploy_apply_plan_witness.step_index(legs: legs, step: name) < test.claim.live_deploy.live_deploy_apply_plan_witness.step_index(legs: legs, step: "serve-unit")
+      && match gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(
+        spec: lab, plan: plan, result: (gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: filter(legs, leg => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg) != name) }),
+      ) {
+        gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason } => step == "deploy-artifact-gate" && string_contains(s: reason, pattern: gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_interpreter_path as String)
+        gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+      })
 }

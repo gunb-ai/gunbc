@@ -1,0 +1,15 @@
+module gunbc.planning.piece.ci_parse_results_are_published_on_demand
+
+
+data ci_parse_results_are_published_on_demand_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.ci_parse_results_are_published_on_demand_witness")
+
+data ci_parse_results_are_published_on_demand: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "ci-parse-results-are-published-on-demand"),
+  identity: gunbc.planning.piece.minted(s: "rn_FDIR3TEYWMRRRF3J6A7CFKTZMJ"),
+  owner: gunbc.planning.piece.CiPerformanceOwner,
+  name: "The run that misses parse results saves them; the nightly audit is deleted",
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.parse_verdict_publish", decl_name: "materialization_audit_publish_if"), gunbc.planning.piece.creates(module_path: ci_parse_results_are_published_on_demand_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.ci_shared_store_publishes_only_from_code_on_main.ci_shared_store_publishes_only_from_code_on_main.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: ci_parse_results_are_published_on_demand_witness_module)],
+}

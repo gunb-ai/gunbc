@@ -1,58 +1,41 @@
 module v2.test.claim.materialize.materialize_witness
 
-import std.types { List }
-import v2.std.materialize {
-  materialize_distinct_computation_count,
-  materialize_node_count,
-  distinct_hashes,
-  hashes_contain
-}
-import v2.std.node { Node, Edge, Authored, TypeNode, Atom, Conj, Symbol, node_synthetic, content_hash, NotADeclaration }
-import std.realization_schedule {
-  RealizationPlan,
-  Runnable,
-  RunnableSingleClaim,
-  cost_account_predicted_zero,
-  runnable_resource_profile_negligible
-}
-import std.content_hash { Fnv1a64 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn atom(sym: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: sym } }, children: [])
+fn atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } }, children: [])
 }
 
-fn conj2(a: Node, b: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn conj2(a: v2.std.node.Node, b: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^left }, target: a, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^right }, target: b, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^left }, target: a, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^right }, target: b, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn dup_fixture() -> Node { conj2(a: atom(sym: ^x), b: atom(sym: ^x)) }
+fn dup_fixture() -> v2.std.node.Node { conj2(a: atom(sym: ^x), b: atom(sym: ^x)) }
 
-fn distinct_fixture() -> Node { conj2(a: atom(sym: ^x), b: atom(sym: ^y)) }
+fn distinct_fixture() -> v2.std.node.Node { conj2(a: atom(sym: ^x), b: atom(sym: ^y)) }
 
 test fn dup_fixture_node_and_distinct_counts() -> Bool {
-  (materialize_node_count(root: dup_fixture()) == 3)
-    && (materialize_distinct_computation_count(root: dup_fixture()) == 2)
+  (v2.std.materialize.materialize_node_count(root: dup_fixture()) == 3)
+    && (v2.std.materialize.materialize_distinct_computation_count(root: dup_fixture()) == 2)
 }
 
 test fn distinct_fixture_all_distinct() -> Bool {
-  materialize_distinct_computation_count(root: distinct_fixture()) == 3
+  v2.std.materialize.materialize_distinct_computation_count(root: distinct_fixture()) == 3
 }
 
-fn witness_plan_schedule() -> List<List<Runnable>> {
+fn witness_plan_schedule() -> std.types.List<std.types.List<std.realization_schedule.Runnable>> {
   [
-    [RunnableSingleClaim {
+    [std.realization_schedule.RunnableSingleClaim {
       entry: "src/v2/test/claim/materialize/materialize_witness.dag"
       function: "dup_fixture_node_and_distinct_counts"
-      profile: runnable_resource_profile_negligible()
+      profile: std.realization_schedule.runnable_resource_profile_negligible()
     }]
   ]
 }
@@ -60,11 +43,11 @@ fn witness_plan_schedule() -> List<List<Runnable>> {
 test fn node_content_hash_is_realization_plan_target() -> Bool {
   let root = dup_fixture()
   let other = distinct_fixture()
-  let plan = RealizationPlan {
-    target: Fnv1a64(content_hash(n: root))
+  let plan = std.realization_schedule.RealizationPlan {
+    target: std.content_hash.Fnv1a64(v2.std.node.content_hash(n: root))
     schedule: witness_plan_schedule()
-    total: cost_account_predicted_zero()
+    total: std.realization_schedule.cost_account_predicted_zero()
   }
-  hashes_contain(hs: distinct_hashes(root: root), h: plan.target)
-    && !hashes_contain(hs: distinct_hashes(root: other), h: plan.target)
+  v2.std.materialize.hashes_contain(hs: v2.std.materialize.distinct_hashes(root: root), h: plan.target)
+    && !v2.std.materialize.hashes_contain(hs: v2.std.materialize.distinct_hashes(root: other), h: plan.target)
 }

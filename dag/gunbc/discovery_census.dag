@@ -1,41 +1,20 @@
 module gunbc.discovery_census
 
-import extdeps.bazel.label {
-  Label, PackagePath,
-  LabelParse, LabelParsed, LabelRefused,
-  LabelRefusal,
-  parse_label, render_label, label_eq,
-}
-import gunbc.build_target {
-  BuildTarget,
-  required_aggregate_target,
-}
-import v2.workflow.required_floor {
-  RequiredFloorDisposition,
-  Planned, PlannedAsChangedWitness, PlannedAsReachConsumer, DeclinedLongModule, DeclinedFixtureMember, DeclinedCostDebt,
-  DeclinedOutsideRequiredGate, DeclinedOutsideGateClosure, DeclinedDiscoveryExcluded, DeclinedNoCiWetLane, DeclinedChangedWitnessOutsideDiscovery,
-  required_floor_site_disposition,
-}
-import std.live_tree { LiveTreeDisposition }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import std.types { String, Bool, NonEmptyStr }
-import extdeps.bazel.target_pattern { TargetPattern, SubtreeTargets }
-import std.integer { Int }
 
 type DiscoveredSite {
   module_path: String
   function: String
-  reads_live_tree: LiveTreeDisposition
+  reads_live_tree: std.live_tree.LiveTreeDisposition
 }
 
 type CensusRow {
-  label: Label
-  disposition: RequiredFloorDisposition
+  label: extdeps.bazel.label.Label
+  disposition: v2.workflow.required_floor.RequiredFloorDisposition
 }
 
 type CensusRefusal
   = SiteModulePathEmpty { function: String }
-  | SiteLabelRefused { module_path: String, function: String, cause: LabelRefusal }
+  | SiteLabelRefused { module_path: String, function: String, cause: extdeps.bazel.label.LabelRefusal }
   | DuplicateSiteIdentity { identity: String }
 
 type SiteCensus
@@ -61,16 +40,16 @@ fn site_label_text(site: DiscoveredSite) -> String {
 }
 
 type SiteLabelParse
-  = SiteLabelParsed { label: Label }
+  = SiteLabelParsed { label: extdeps.bazel.label.Label }
   | SiteLabelParseRefused { cause: CensusRefusal }
 
 fn claim_label(module_path: String, function: String) -> SiteLabelParse {
   if module_path.length() == 0 {
     SiteLabelParseRefused { cause: SiteModulePathEmpty { function: function } }
   } else {
-    match parse_label(text: claim_label_text(module_path: module_path, function: function)) {
-      LabelParsed { label: l } => SiteLabelParsed { label: l }
-      LabelRefused { cause: c } =>
+    match extdeps.bazel.label.parse_label(text: claim_label_text(module_path: module_path, function: function)) {
+      extdeps.bazel.label.LabelParsed { label: l } => SiteLabelParsed { label: l }
+      extdeps.bazel.label.LabelRefused { cause: c } =>
         SiteLabelParseRefused {
           cause: SiteLabelRefused {
             module_path: module_path,
@@ -86,28 +65,24 @@ fn site_label(site: DiscoveredSite) -> SiteLabelParse {
   claim_label(module_path: site.module_path, function: site.function)
 }
 
-fn claim_route_universe() -> TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
-}
-
 type CensusFoldState {
   rows_reversed: List<CensusRow>
   seen: Map<String, Bool>
-  refusal: Optional<CensusRefusal>
+  refusal: std.optional.Optional<CensusRefusal>
 }
 
 fn census_fold_zero() -> CensusFoldState {
-  CensusFoldState { rows_reversed: [], seen: {}, refusal: optional_absent() }
+  CensusFoldState { rows_reversed: [], seen: {}, refusal: std.optional.optional_absent() }
 }
 
 fn census_state_refuse(state: CensusFoldState, cause: CensusRefusal) -> CensusFoldState {
   match state.refusal {
-    Present { value: _ } => state
-    Absent =>
+    std.optional.Present { value: _ } => state
+    std.optional.Absent =>
       CensusFoldState {
         rows_reversed: state.rows_reversed,
         seen: state.seen,
-        refusal: optional_present(value: cause)
+        refusal: std.optional.optional_present(value: cause)
       }
   }
 }
@@ -116,7 +91,7 @@ fn census_fold_site(state: CensusFoldState, site: DiscoveredSite) -> CensusFoldS
   match site_label(site: site) {
     SiteLabelParseRefused { cause: c } => census_state_refuse(state: state, cause: c)
     SiteLabelParsed { label: l } => {
-      let identity = render_label(l: l)
+      let identity = extdeps.bazel.label.render_label(l: l)
       let qualified_identity = concat(concat(site.module_path, "."), site.function)
       if map_contains_key(state.seen, identity) {
         census_state_refuse(state: state, cause: DuplicateSiteIdentity { identity: identity })
@@ -125,7 +100,7 @@ fn census_fold_site(state: CensusFoldState, site: DiscoveredSite) -> CensusFoldS
           rows_reversed: concat([
             CensusRow {
               label: l,
-              disposition: required_floor_site_disposition(
+              disposition: v2.workflow.required_floor.required_floor_site_disposition(
                 module_path: site.module_path,
                 identity: qualified_identity
               )
@@ -144,8 +119,8 @@ fn discovery_census(sites: List<DiscoveredSite>) -> SiteCensus {
     census_fold_site(state: acc, site: site)
   })
   match state.refusal {
-    Present { value: c } => CensusRefused { cause: c }
-    Absent => CensusAccepted { rows: reverse(state.rows_reversed) }
+    std.optional.Present { value: c } => CensusRefused { cause: c }
+    std.optional.Absent => CensusAccepted { rows: reverse(state.rows_reversed) }
   }
 }
 
@@ -156,24 +131,24 @@ type CensusPartition {
 
 fn census_partition_step(acc: CensusPartition, row: CensusRow) -> CensusPartition {
   match row.disposition {
-    Planned => CensusPartition { planned: concat([row], acc.planned), declined: acc.declined }
-    PlannedAsChangedWitness => CensusPartition { planned: concat([row], acc.planned), declined: acc.declined }
-    PlannedAsReachConsumer => CensusPartition { planned: concat([row], acc.planned), declined: acc.declined }
-    DeclinedLongModule { matched_prefix: _ } =>
+    v2.workflow.required_floor.Planned => CensusPartition { planned: concat([row], acc.planned), declined: acc.declined }
+    v2.workflow.required_floor.PlannedAsChangedWitness => CensusPartition { planned: concat([row], acc.planned), declined: acc.declined }
+    v2.workflow.required_floor.PlannedAsReachConsumer => CensusPartition { planned: concat([row], acc.planned), declined: acc.declined }
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedFixtureMember { matched_prefix: _ } =>
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedCostDebt =>
+    v2.workflow.required_floor.DeclinedCostDebt =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedOutsideRequiredGate =>
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedOutsideGateClosure =>
+    v2.workflow.required_floor.DeclinedOutsideGateClosure =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedDiscoveryExcluded { matched_substring: _ } =>
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedNoCiWetLane { pattern: _ } =>
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } =>
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } =>
       CensusPartition { planned: acc.planned, declined: concat([row], acc.declined) }
   }
 }
@@ -193,14 +168,14 @@ fn census_declined_rows(rows: List<CensusRow>) -> List<CensusRow> {
   census_partition(rows: rows).declined
 }
 
-fn census_planned_labels(rows: List<CensusRow>) -> List<Label> {
+fn census_planned_labels(rows: List<CensusRow>) -> List<extdeps.bazel.label.Label> {
   reverse(fold(census_planned_rows(rows: rows), init: [], f: fn(acc, row) {
     concat([row.label], acc)
   }))
 }
 
 type RequiredAggregateDerivation
-  = RequiredAggregateDerived { aggregate: BuildTarget }
+  = RequiredAggregateDerived { aggregate: gunbc.build_target.BuildTarget }
   | RequiredAggregateUnderivable { cause: CensusRefusal }
 
 fn required_aggregate_from_census(census: SiteCensus) -> RequiredAggregateDerivation {
@@ -208,7 +183,7 @@ fn required_aggregate_from_census(census: SiteCensus) -> RequiredAggregateDeriva
     CensusRefused { cause: c } => RequiredAggregateUnderivable { cause: c }
     CensusAccepted { rows: rows } =>
       RequiredAggregateDerived {
-        aggregate: required_aggregate_target(dependencies: census_planned_labels(rows: rows))
+        aggregate: gunbc.build_target.required_aggregate_target(dependencies: census_planned_labels(rows: rows))
       }
   }
 }
@@ -241,9 +216,9 @@ fn census_counts_zero() -> CensusCounts {
   }
 }
 
-fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> CensusCounts {
+fn census_counts_add(counts: CensusCounts, d: v2.workflow.required_floor.RequiredFloorDisposition) -> CensusCounts {
   match d {
-    Planned =>
+    v2.workflow.required_floor.Planned =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned + 1,
@@ -256,7 +231,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    PlannedAsChangedWitness =>
+    v2.workflow.required_floor.PlannedAsChangedWitness =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned + 1,
@@ -269,7 +244,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    PlannedAsReachConsumer =>
+    v2.workflow.required_floor.PlannedAsReachConsumer =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned + 1,
@@ -282,7 +257,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedLongModule { matched_prefix: _ } =>
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -295,7 +270,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedFixtureMember { matched_prefix: _ } =>
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -308,7 +283,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedCostDebt =>
+    v2.workflow.required_floor.DeclinedCostDebt =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -321,7 +296,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedOutsideRequiredGate =>
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -334,7 +309,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedOutsideGateClosure =>
+    v2.workflow.required_floor.DeclinedOutsideGateClosure =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -347,7 +322,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedDiscoveryExcluded { matched_substring: _ } =>
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -360,7 +335,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedNoCiWetLane { pattern: _ } =>
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,
@@ -373,7 +348,7 @@ fn census_counts_add(counts: CensusCounts, d: RequiredFloorDisposition) -> Censu
         declined_no_ci_wet_lane: counts.declined_no_ci_wet_lane + 1,
         declined_changed_witness_outside_discovery: counts.declined_changed_witness_outside_discovery
       }
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } =>
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } =>
       CensusCounts {
         offered: counts.offered + 1,
         planned: counts.planned,

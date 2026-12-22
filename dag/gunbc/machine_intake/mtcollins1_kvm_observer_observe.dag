@@ -1,66 +1,48 @@
 module gunbc.machine_intake.mtcollins1_kvm_observer_observe
 
-import std.types { NonEmptyStr, String }
-import std.algebra { trim }
-import std.measure { Second }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.github.actions_environment { github_run_id_variable_name }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent }
-import gunbc.host.megarac_managed_host { MegaRacHostAdmitted, MegaRacHostRefused, megarac_host_admission_for, megarac_host_refusal_text }
-import gunbc.host.megarac_operation_standing { MegaRacKvmCanvasStill }
-import gunbc.machine_intake.mtcollins1_boot_row {
-  mtcollins1_kvm_observer_dir
-}
-import gunbc.machine_intake.mtcollins1_fan_observe { FanCredentialPathReady, FanCredentialPathUnset, FanCredentialPathEmpty, mtcollins1_fan_credential_path, mtcollins1_fan_credential_path_env }
-import gunbc.machine_intake.mtcollins1_boot_admission { mtcollins1_boot_host_admission }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.machine_intake.megarac_kvm_observer_observe {
-  KvmObserverProbePaths, megarac_kvm_observer_observe, megarac_kvm_observer_release,
-  megarac_kvm_observer_probe_artifact_glob, megarac_kvm_observer_probe_bound,
-}
 
-data mtcollins1_kvm_observer_probe_paths: KvmObserverProbePaths = KvmObserverProbePaths { dir_prefix: mtcollins1_kvm_observer_dir(attempt: "") }
+data mtcollins1_kvm_observer_probe_paths: gunbc.machine_intake.megarac_kvm_observer_observe.KvmObserverProbePaths = gunbc.machine_intake.megarac_kvm_observer_observe.KvmObserverProbePaths { dir_prefix: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_kvm_observer_dir(attempt: "") }
 
-data mtcollins1_kvm_observer_probe_artifact_glob: String = megarac_kvm_observer_probe_artifact_glob(paths: mtcollins1_kvm_observer_probe_paths)
+data mtcollins1_kvm_observer_probe_artifact_glob: String = gunbc.machine_intake.megarac_kvm_observer_observe.megarac_kvm_observer_probe_artifact_glob(paths: mtcollins1_kvm_observer_probe_paths)
 
-fn mtcollins1_kvm_observer_probe_bound() -> Second {
-  megarac_kvm_observer_probe_bound()
+fn mtcollins1_kvm_observer_probe_bound() -> std.measure.Second {
+  gunbc.machine_intake.megarac_kvm_observer_observe.megarac_kvm_observer_probe_bound()
 }
 
 fn mtcollins1_kvm_observer_run_id() -> String {
-  match actions_variable_read(name: github_run_id_variable_name) {
-    ActionsVariablePresent { value: v } => trim(s: v)
-    ActionsVariableAbsent { variable: _, detail: _ } => ""
+  match gunbc.actions_run_binding.actions_variable_read(name: extdeps.github.actions_environment.github_run_id_variable_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: v } => std.algebra.trim(s: v)
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => ""
   }
 }
 
-fn mtcollins1_kvm_observer_observe_wet() -> ProcessExit
+fn mtcollins1_kvm_observer_observe_wet() -> std.process.ProcessExit
 {
-  match mtcollins1_boot_host_admission() {
-    ExitSuccess => {}
+  match gunbc.machine_intake.mtcollins1_boot_admission.mtcollins1_boot_host_admission() {
+    std.process.ExitSuccess => {}
     other => return other
   }
   let run_id = mtcollins1_kvm_observer_run_id()
   if run_id == "" {
-    return exit_failure(reason: concat(concat("mtcollins1 kvm observer: ", github_run_id_variable_name as String), " is unset or empty, so the unit hold has no owner to name; contacting NO host"))
+    return std.process.exit_failure(reason: concat(concat("mtcollins1 kvm observer: ", extdeps.github.actions_environment.github_run_id_variable_name as String), " is unset or empty, so the unit hold has no owner to name; contacting NO host"))
   }
-  match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: MegaRacKvmCanvasStill) {
-    MegaRacHostRefused { cause: c } => exit_failure(reason: concat("mtcollins1 kvm observer: ", megarac_host_refusal_text(cause: c) as String))
-    MegaRacHostAdmitted { host: admitted } =>
-      match mtcollins1_fan_credential_path() {
-        FanCredentialPathUnset => exit_failure(reason: join(["mtcollins1 kvm observer: no ", mtcollins1_fan_credential_path_env as String, " in the environment; contacting NO host"], ""))
-        FanCredentialPathEmpty => exit_failure(reason: join(["mtcollins1 kvm observer: ", mtcollins1_fan_credential_path_env as String, " is set but empty; contacting NO host"], ""))
-        FanCredentialPathReady { path: p } =>
-          megarac_kvm_observer_observe(host: admitted, password_file: p, run_id: run_id as NonEmptyStr, paths: mtcollins1_kvm_observer_probe_paths)
+  match gunbc.host.megarac_managed_host.megarac_host_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr, operation: gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill) {
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: c } => std.process.exit_failure(reason: concat("mtcollins1 kvm observer: ", gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: c) as String))
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: admitted } =>
+      match gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path() {
+        gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathUnset => std.process.exit_failure(reason: join(["mtcollins1 kvm observer: no ", gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env as String, " in the environment; contacting NO host"], ""))
+        gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathEmpty => std.process.exit_failure(reason: join(["mtcollins1 kvm observer: ", gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env as String, " is set but empty; contacting NO host"], ""))
+        gunbc.machine_intake.mtcollins1_fan_observe.FanCredentialPathReady { path: p } =>
+          gunbc.machine_intake.megarac_kvm_observer_observe.megarac_kvm_observer_observe(host: admitted, password_file: p, run_id: run_id as std.types.NonEmptyStr, paths: mtcollins1_kvm_observer_probe_paths)
       }
   }
 }
 
-fn mtcollins1_kvm_observer_release_wet() -> ProcessExit
+fn mtcollins1_kvm_observer_release_wet() -> std.process.ProcessExit
 {
   let run_id = mtcollins1_kvm_observer_run_id()
   if run_id == "" {
-    return exit_failure(reason: concat(concat("mtcollins1 kvm observer release: ", github_run_id_variable_name as String), " is unset or empty, so this run cannot name the hold it may release"))
+    return std.process.exit_failure(reason: concat(concat("mtcollins1 kvm observer release: ", extdeps.github.actions_environment.github_run_id_variable_name as String), " is unset or empty, so this run cannot name the hold it may release"))
   }
-  megarac_kvm_observer_release(host: operator_host_mtcollins1, run_id: run_id as NonEmptyStr, paths: mtcollins1_kvm_observer_probe_paths)
+  gunbc.machine_intake.megarac_kvm_observer_observe.megarac_kvm_observer_release(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, run_id: run_id as std.types.NonEmptyStr, paths: mtcollins1_kvm_observer_probe_paths)
 }

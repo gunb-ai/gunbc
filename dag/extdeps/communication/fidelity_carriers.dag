@@ -1,50 +1,44 @@
 module extdeps.communication.fidelity_carriers
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.communication.medium { DecodeFidelity, Medium, Lossless, Lossy }
-import std.types { Bool, List }
-import std.algebra { fold_list }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Means_of_communication"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.communication.fidelity_carriers",
       decl_name: "decode_fidelity_merge",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn decode_fidelity_merge(left: DecodeFidelity, right: DecodeFidelity) -> DecodeFidelity {
+fn decode_fidelity_merge(left: extdeps.communication.medium.DecodeFidelity, right: extdeps.communication.medium.DecodeFidelity) -> extdeps.communication.medium.DecodeFidelity {
   match left {
-    Lossy => Lossy
-    Lossless => right
+    extdeps.communication.medium.Lossy => extdeps.communication.medium.Lossy
+    extdeps.communication.medium.Lossless => right
   }
 }
 
-fn decode_fidelity_from_step_fidelities(steps: List<DecodeFidelity>) -> DecodeFidelity {
-  fold_list(
+fn decode_fidelity_from_step_fidelities(steps: std.types.List<extdeps.communication.medium.DecodeFidelity>) -> extdeps.communication.medium.DecodeFidelity {
+  std.algebra.fold_list(
     xs: steps,
-    empty: Lossless,
+    empty: extdeps.communication.medium.Lossless,
     cons: (acc, step) => decode_fidelity_merge(left: acc, right: step)
   )
 }
 
-fn source_medium_carried<R>(carried: R, fidelity: DecodeFidelity) -> Medium<R> {
-  Medium { carried: carried, fidelity: fidelity }
+fn source_medium_carried<R>(carried: R, fidelity: extdeps.communication.medium.DecodeFidelity) -> extdeps.communication.medium.Medium<R> {
+  extdeps.communication.medium.Medium { carried: carried, fidelity: fidelity }
 }
 
-fn medium_section_equal<R>(left: Medium<R>, right: Medium<R>) -> Bool {
+fn medium_section_equal<R>(left: extdeps.communication.medium.Medium<R>, right: extdeps.communication.medium.Medium<R>) -> Bool {
   left.carried == right.carried
 }

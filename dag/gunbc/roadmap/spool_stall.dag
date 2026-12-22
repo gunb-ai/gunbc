@@ -1,21 +1,8 @@
 module gunbc.roadmap.spool_stall
 
-import std.types { String, Bool, Int, List, FilePath }
-import std.optional { Present, Absent }
-import extdeps.shell
-import gunbc.spool_queue { SpoolRole, SpoolAttemptExit, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, spool_role_label }
-import extdeps.languages.json.emit { JsonValue, JsonArray, serialize_json, json_string, json_array, json_object, json_kv }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound }
-import gunbc.actions_run_binding { json_required_string_member, JsonStringMemberFound, JsonStringMemberRefused }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_create_new, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized,
-  filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized,
-}
 
 type SpoolStallStep
-  = SpoolStallMove { from: SpoolRole, to: SpoolRole }
+  = SpoolStallMove { from: gunbc.spool_queue.SpoolRole, to: gunbc.spool_queue.SpoolRole }
   | SpoolStallListRequests
   | SpoolStallClaim
 
@@ -27,19 +14,19 @@ type SpoolStallEntry {
 
 fn spool_stall_step_text(step: SpoolStallStep) -> String {
   match step {
-    SpoolStallMove { from, to } => join([spool_role_label(kind: SpoolAttemptExit, role: from), " -> ", spool_role_label(kind: SpoolAttemptExit, role: to)], "")
+    SpoolStallMove { from, to } => join([gunbc.spool_queue.spool_role_label(kind: gunbc.spool_queue.SpoolAttemptExit, role: from), " -> ", gunbc.spool_queue.spool_role_label(kind: gunbc.spool_queue.SpoolAttemptExit, role: to)], "")
     SpoolStallListRequests => "list-requests"
     SpoolStallClaim => "claim"
   }
 }
 
-data spool_stall_stages: List<SpoolRole> = [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused]
+data spool_stall_stages: std.types.List<gunbc.spool_queue.SpoolRole> = [gunbc.spool_queue.RolePending, gunbc.spool_queue.RoleHandedOff, gunbc.spool_queue.RoleClaimed, gunbc.spool_queue.RoleDone, gunbc.spool_queue.RoleRefused]
 
 fn spool_stall_step_of_text(text: String) -> SpoolStallStep? {
   if text == "list-requests" {
-    Present { value: SpoolStallListRequests }
+    std.optional.Present { value: SpoolStallListRequests }
   } else if text == "claim" {
-    Present { value: SpoolStallClaim }
+    std.optional.Present { value: SpoolStallClaim }
   } else {
     (spool_stall_stages |> flat_map(f => spool_stall_stages |> map(t => SpoolStallMove { from: f, to: t })) |> filter(m => spool_stall_step_text(step: m) == text)).first()
   }
@@ -49,15 +36,15 @@ data spool_stall_schema: String = "gunbc.spool_stall.v1"
 
 data spool_stall_schema_exit_spool_v1: String = "gunbc.belt_exit_stall.v1"
 
-fn spool_stall_entry_json(u: SpoolStallEntry) -> JsonValue {
-  json_object(members: [json_kv(key: "entry", value: json_string(s: u.entry)), json_kv(key: "step", value: json_string(s: spool_stall_step_text(step: u.step))), json_kv(key: "cause", value: json_string(s: u.cause))])
+fn spool_stall_entry_json(u: SpoolStallEntry) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: u.entry)), extdeps.languages.json.emit.json_kv(key: "step", value: extdeps.languages.json.emit.json_string(s: spool_stall_step_text(step: u.step))), extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: u.cause))])
 }
 
-fn spool_stall_record_text(unmovable: List<SpoolStallEntry>) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: spool_stall_schema)),
-    json_kv(key: "note", value: json_string(s: "entries that arrive while this record exists wait in the spool and are not consumed; release it with the spool's stall release verb once every entry below can leave")),
-    json_kv(key: "unmovable", value: json_array(elements: unmovable |> map(u => spool_stall_entry_json(u: u)))),
+fn spool_stall_record_text(unmovable: std.types.List<SpoolStallEntry>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: spool_stall_schema)),
+    extdeps.languages.json.emit.json_kv(key: "note", value: extdeps.languages.json.emit.json_string(s: "entries that arrive while this record exists wait in the spool and are not consumed; release it with the spool's stall release verb once every entry below can leave")),
+    extdeps.languages.json.emit.json_kv(key: "unmovable", value: extdeps.languages.json.emit.json_array(elements: unmovable |> map(u => spool_stall_entry_json(u: u)))),
   ]))
 }
 
@@ -65,56 +52,56 @@ type SpoolStallRecord
   = SpoolStallRecorded
   | SpoolStallUnrecorded { reason: String }
 
-fn spool_stall_record_at(stalled_dir: String, record_path: String, unmovable: List<SpoolStallEntry>) -> SpoolStallRecord {
-  let made = shell.Mkdir.Parents(path: stalled_dir as FilePath)
+fn spool_stall_record_at(stalled_dir: String, record_path: String, unmovable: std.types.List<SpoolStallEntry>) -> SpoolStallRecord {
+  let made = extdeps.shell.shell.Mkdir.Parents(path: stalled_dir as std.types.FilePath)
   if !made.success {
     SpoolStallUnrecorded { reason: "could not create the stalled directory" }
   } else {
-    let written = Filesystem.WriteCreateNew(path: record_path, content: spool_stall_record_text(unmovable: unmovable))
-    match filesystem_create_new(path: record_path, success: written.success, error: written.error, error_kind: written.error_kind) {
-      FilesystemCreated { path: _ } => SpoolStallRecorded
-      FilesystemCreateTargetOccupied { path: _ } => SpoolStallRecorded
-      FilesystemCreateRefused { path: _, kind: _, error } => SpoolStallUnrecorded { reason: error }
-      FilesystemCreateKindUnrecognized { path: _, observed: _, error } => SpoolStallUnrecorded { reason: error }
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: record_path, content: spool_stall_record_text(unmovable: unmovable))
+    match extdeps.filesystem.filesystem_io.filesystem_create_new(path: record_path, success: written.success, error: written.error, error_kind: written.error_kind) {
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => SpoolStallRecorded
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => SpoolStallRecorded
+      extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error } => SpoolStallUnrecorded { reason: error }
+      extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error } => SpoolStallUnrecorded { reason: error }
     }
   }
 }
 
 type SpoolStallRead
   = SpoolStallNone
-  | SpoolStallHeld { entries: List<SpoolStallEntry> }
+  | SpoolStallHeld { entries: std.types.List<SpoolStallEntry> }
   | SpoolStallUnreadable { reason: String }
 
-fn spool_stall_entry_of_json(doc: JsonValue) -> SpoolStallEntry? {
-  match json_required_string_member(doc: doc, key: "entry") {
-    JsonStringMemberRefused { reason: _ } => none
-    JsonStringMemberFound { value: entry } =>
-      match json_required_string_member(doc: doc, key: "step") {
-        JsonStringMemberRefused { reason: _ } => none
-        JsonStringMemberFound { value: text } =>
-          match json_required_string_member(doc: doc, key: "cause") {
-            JsonStringMemberRefused { reason: _ } => none
-            JsonStringMemberFound { value: cause } =>
+fn spool_stall_entry_of_json(doc: extdeps.languages.json.emit.JsonValue) -> SpoolStallEntry? {
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "entry") {
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason: _ } => none
+    gunbc.actions_run_binding.JsonStringMemberFound { value: entry } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "step") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason: _ } => none
+        gunbc.actions_run_binding.JsonStringMemberFound { value: text } =>
+          match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "cause") {
+            gunbc.actions_run_binding.JsonStringMemberRefused { reason: _ } => none
+            gunbc.actions_run_binding.JsonStringMemberFound { value: cause } =>
               match spool_stall_step_of_text(text: text) {
-                Absent => none
-                Present { value: step } => Present { value: SpoolStallEntry { entry: entry, step: step, cause: cause } }
+                std.optional.Absent => none
+                std.optional.Present { value: step } => std.optional.Present { value: SpoolStallEntry { entry: entry, step: step, cause: cause } }
               }
           }
       }
   }
 }
 
-fn spool_stall_of_json(doc: JsonValue) -> SpoolStallRead {
-  match json_required_string_member(doc: doc, key: "schema") {
-    JsonStringMemberRefused { reason } => SpoolStallUnreadable { reason: reason }
-    JsonStringMemberFound { value: schema } =>
+fn spool_stall_of_json(doc: extdeps.languages.json.emit.JsonValue) -> SpoolStallRead {
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason } => SpoolStallUnreadable { reason: reason }
+    gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
       if schema != spool_stall_schema && schema != spool_stall_schema_exit_spool_v1 {
         SpoolStallUnreadable { reason: join(["the stall record has schema ", schema, ", not ", spool_stall_schema], "") }
       } else {
-        match json_object_unique_member(v: doc, key: "unmovable") {
-          JsonMemberFound { value: JsonArray { elements } } => {
-            let decoded: List<SpoolStallEntry?> = elements |> map(el => spool_stall_entry_of_json(doc: el))
-            let entries: List<SpoolStallEntry> = decoded |> flat_map(d => match d { Present { value: u } => [u] Absent => [] as List<SpoolStallEntry> })
+        match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "unmovable") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } => {
+            let decoded: std.types.List<SpoolStallEntry?> = elements |> map(el => spool_stall_entry_of_json(doc: el))
+            let entries: std.types.List<SpoolStallEntry> = decoded |> flat_map(d => match d { std.optional.Present { value: u } => [u] std.optional.Absent => [] as std.types.List<SpoolStallEntry> })
             if count(entries) == count(decoded) { SpoolStallHeld { entries: entries } } else { SpoolStallUnreadable { reason: "a stall record entry lacks its entry or cause, or its step is not a spelling this reader knows" } }
           }
           _ => SpoolStallUnreadable { reason: "the stall record has no unmovable array" }
@@ -124,15 +111,15 @@ fn spool_stall_of_json(doc: JsonValue) -> SpoolStallRead {
 }
 
 fn spool_stall_read_at(record_path: String) -> SpoolStallRead {
-  let read = Filesystem.Read(path: record_path)
-  match filesystem_exact_read(path: record_path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
-    FilesystemExactPathAbsent { path: _ } => SpoolStallNone
-    FilesystemExactPathUnreadable { path: _, kind: _, error } => SpoolStallUnreadable { reason: error }
-    FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => SpoolStallUnreadable { reason: error }
-    FilesystemExactPathRead { path: _, content } =>
-      match parse_json_document(s: content) {
-        JsonDocumentParsed { value: doc } => spool_stall_of_json(doc: doc)
-        JsonDocumentUnreadable { gap: g } => SpoolStallUnreadable { reason: json_document_gap_text(gap: g) }
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: record_path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: record_path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => SpoolStallNone
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => SpoolStallUnreadable { reason: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => SpoolStallUnreadable { reason: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } =>
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => spool_stall_of_json(doc: doc)
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => SpoolStallUnreadable { reason: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
       }
   }
 }
@@ -142,11 +129,11 @@ type SpoolStallCleared
   | SpoolStallClearRefused { reason: String }
 
 fn spool_stall_clear_at(record_path: String) -> SpoolStallCleared {
-  let removed = Filesystem.Delete(path: record_path)
-  match filesystem_delete(path: record_path, success: removed.success, error: removed.error, error_kind: removed.error_kind) {
-    FilesystemDeleted { path: _ } => SpoolStallCleared
-    FilesystemDeleteTargetAbsent { path: _ } => SpoolStallCleared
-    FilesystemDeleteRefused { path: _, kind: _, error } => SpoolStallClearRefused { reason: error }
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error } => SpoolStallClearRefused { reason: error }
+  let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: record_path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: record_path, success: removed.success, error: removed.error, error_kind: removed.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => SpoolStallCleared
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => SpoolStallCleared
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error } => SpoolStallClearRefused { reason: error }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error } => SpoolStallClearRefused { reason: error }
   }
 }

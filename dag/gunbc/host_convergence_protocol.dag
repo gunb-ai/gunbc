@@ -1,57 +1,12 @@
 module gunbc.host_convergence_protocol
 
-import std.types { Bool, String, List, Int }
-import std.algebra { length }
-import std.goal_assessment {
-  ObservationAttempt,
-  ObservationEstablished,
-  ObservationRefused,
-  GoalAssessment,
-  inspect_goal,
-  GoalInspection,
-}
-import std.upsert_decision { UpsertDecision }
-import std.realization_reconcile {
-  ShowEffectiveRead,
-  Grounding,
-  ReconciledEffect,
-  Application,
-  reconcile_effect,
-  reconcile_effect_without_read,
-}
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.dissolution {
-  DissolutionCondition,
-  BoundDissolution,
-  UnboundDissolution,
-  DissolutionUnbound,
-  DissolutionPending,
-  DissolutionFired,
-  dissolution_status,
-  unbound_dissolution,
-}
-import gunbc.host_convergence_census {
-  ProtocolPhases,
-  HostConvergenceCensus,
-  CensusWellFormed,
-  CensusMalformed,
-  host_convergence_census_standing,
-  std_decision,
-  std_goal_assessment,
-  std_upsert,
-  std_reconcile,
-  fleet_plan,
-  fleet_apply,
-  live_readiness,
-  HostConvergenceCensusRefusal,
-}
 
-data ensure_decide_id: DeclarationRef = decl_ref(
+data ensure_decide_id: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.ensure",
   decl_name: "ensure_decide",
 )
 
-data observe_executable_id: DeclarationRef = decl_ref(
+data observe_executable_id: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.live_deploy.member_observe",
   decl_name: "observe_executable",
 )
@@ -69,25 +24,25 @@ type CanonicalProtocolLayer
 
 type CanonicalLayerBinding {
   layer: CanonicalProtocolLayer
-  authority: DeclarationRef
+  authority: std.decl_ref.DeclarationRef
 }
 
-data canonical_protocol_bindings: List<CanonicalLayerBinding> = [
+data canonical_protocol_bindings: std.types.List<CanonicalLayerBinding> = [
   CanonicalLayerBinding {
     layer: LayerSelect,
-    authority: std_decision(),
+    authority: gunbc.host_convergence_census.std_decision(),
   },
   CanonicalLayerBinding {
     layer: LayerObserveAssess,
-    authority: std_goal_assessment(),
+    authority: gunbc.host_convergence_census.std_goal_assessment(),
   },
   CanonicalLayerBinding {
     layer: LayerRemedy,
-    authority: std_upsert(),
+    authority: gunbc.host_convergence_census.std_upsert(),
   },
   CanonicalLayerBinding {
     layer: LayerReadback,
-    authority: std_reconcile(),
+    authority: gunbc.host_convergence_census.std_reconcile(),
   },
   CanonicalLayerBinding {
     layer: LayerEnsureAdapter,
@@ -95,11 +50,11 @@ data canonical_protocol_bindings: List<CanonicalLayerBinding> = [
   },
   CanonicalLayerBinding {
     layer: LayerFleetPlan,
-    authority: fleet_plan(),
+    authority: gunbc.host_convergence_census.fleet_plan(),
   },
   CanonicalLayerBinding {
     layer: LayerFleetApply,
-    authority: fleet_apply(),
+    authority: gunbc.host_convergence_census.fleet_apply(),
   },
   CanonicalLayerBinding {
     layer: LayerDeployObserve,
@@ -107,11 +62,11 @@ data canonical_protocol_bindings: List<CanonicalLayerBinding> = [
   },
   CanonicalLayerBinding {
     layer: LayerDeployReadiness,
-    authority: live_readiness(),
+    authority: gunbc.host_convergence_census.live_readiness(),
   },
 ]
 
-data required_canonical_layers: List<CanonicalProtocolLayer> = [
+data required_canonical_layers: std.types.List<CanonicalProtocolLayer> = [
   LayerSelect,
   LayerObserveAssess,
   LayerRemedy,
@@ -147,8 +102,8 @@ fn canonical_layer_eq(a: CanonicalProtocolLayer, b: CanonicalProtocolLayer) -> B
 }
 
 fn canonical_layer_join(
-  required: List<CanonicalProtocolLayer>,
-  bindings: List<CanonicalLayerBinding>,
+  required: std.types.List<CanonicalProtocolLayer>,
+  bindings: std.types.List<CanonicalLayerBinding>,
 ) -> CanonicalLayerJoin {
   fold(required, init: CanonicalLayersCovered, f: fn(acc, layer) {
     match acc {
@@ -156,10 +111,10 @@ fn canonical_layer_join(
       CanonicalLayerDuplicated { layer: d } => CanonicalLayerDuplicated { layer: d }
       CanonicalLayersCovered => {
         let hits = filter(xs: bindings, predicate: fn(b) { canonical_layer_eq(a: b.layer, b: layer) })
-        if length(xs: hits) == 0 {
+        if std.algebra.length(xs: hits) == 0 {
           CanonicalLayerMissing { layer: layer }
         } else {
-          if length(xs: hits) > 1 {
+          if std.algebra.length(xs: hits) > 1 {
             CanonicalLayerDuplicated { layer: layer }
           } else {
             CanonicalLayersCovered
@@ -171,11 +126,11 @@ fn canonical_layer_join(
 }
 
 type ProtocolPhaseBinding
-  = PhasesBound { phases: ProtocolPhases }
-  | SelectionLeakedIntoObservation { phases: ProtocolPhases }
-  | SelectionLeakedIntoAssessment { phases: ProtocolPhases }
+  = PhasesBound { phases: gunbc.host_convergence_census.ProtocolPhases }
+  | SelectionLeakedIntoObservation { phases: gunbc.host_convergence_census.ProtocolPhases }
+  | SelectionLeakedIntoAssessment { phases: gunbc.host_convergence_census.ProtocolPhases }
 
-fn admit_protocol_phases(phases: ProtocolPhases) -> ProtocolPhaseBinding {
+fn admit_protocol_phases(phases: gunbc.host_convergence_census.ProtocolPhases) -> ProtocolPhaseBinding {
   if phases.selects && phases.observes {
     SelectionLeakedIntoObservation { phases: phases }
   } else {
@@ -189,13 +144,13 @@ fn admit_protocol_phases(phases: ProtocolPhases) -> ProtocolPhaseBinding {
 
 type CensusPhaseStanding
   = CensusPhasesBound
-  | CensusStandingMalformed { cause: HostConvergenceCensusRefusal }
-  | CensusSelectionLeaked { identity: DeclarationRef, leak: ProtocolPhaseBinding }
+  | CensusStandingMalformed { cause: gunbc.host_convergence_census.HostConvergenceCensusRefusal }
+  | CensusSelectionLeaked { identity: std.decl_ref.DeclarationRef, leak: ProtocolPhaseBinding }
 
-fn bind_census_protocol_phases(census: HostConvergenceCensus) -> CensusPhaseStanding {
+fn bind_census_protocol_phases(census: gunbc.host_convergence_census.HostConvergenceCensus) -> CensusPhaseStanding {
   match census {
-    CensusMalformed { cause: c } => CensusStandingMalformed { cause: c }
-    CensusWellFormed { rows: rows } =>
+    gunbc.host_convergence_census.CensusMalformed { cause: c } => CensusStandingMalformed { cause: c }
+    gunbc.host_convergence_census.CensusWellFormed { rows: rows } =>
       fold(rows, init: CensusPhasesBound, f: fn(acc, row) {
         match acc {
           CensusStandingMalformed { cause: c } => CensusStandingMalformed { cause: c }
@@ -221,17 +176,17 @@ fn bind_census_protocol_phases(census: HostConvergenceCensus) -> CensusPhaseStan
 }
 
 type ProtocolDeclaredFrontier {
-  declaration: DeclarationRef
-  named_consumer: DeclarationRef
-  trigger_capability: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
+  named_consumer: std.decl_ref.DeclarationRef
+  trigger_capability: std.decl_ref.DeclarationRef
 }
 
 type ProtocolFrontierRow
   = FrontierConsumerNamed { frontier: ProtocolDeclaredFrontier }
-  | FrontierConsumerAwaiting { declaration: DeclarationRef, discharge: DissolutionCondition }
+  | FrontierConsumerAwaiting { declaration: std.decl_ref.DeclarationRef, discharge: std.dissolution.DissolutionCondition }
 
 type FrontierPresenceEvidence
-  = FrontierPresenceObserved { present_decls: List<DeclarationRef> }
+  = FrontierPresenceObserved { present_decls: std.types.List<std.decl_ref.DeclarationRef> }
   | FrontierPresenceUnobserved
 
 type FrontierStanding
@@ -239,20 +194,20 @@ type FrontierStanding
   | FrontierConsumerIsDeclaration { frontier: ProtocolDeclaredFrontier }
   | FrontierTriggerIsDeclaration { frontier: ProtocolDeclaredFrontier }
   | FrontierTriggerIsTheConsumer { frontier: ProtocolDeclaredFrontier }
-  | FrontierAwaitingDischarge { declaration: DeclarationRef, discharge: DissolutionCondition }
-  | FrontierDischargeFired { declaration: DeclarationRef, discharge: DissolutionCondition }
-  | FrontierDischargeUnobservable { declaration: DeclarationRef, discharge: DissolutionCondition }
+  | FrontierAwaitingDischarge { declaration: std.decl_ref.DeclarationRef, discharge: std.dissolution.DissolutionCondition }
+  | FrontierDischargeFired { declaration: std.decl_ref.DeclarationRef, discharge: std.dissolution.DissolutionCondition }
+  | FrontierDischargeUnobservable { declaration: std.decl_ref.DeclarationRef, discharge: std.dissolution.DissolutionCondition }
 
 type CanonicalProtocolStanding
-  = CanonicalProtocolBound { frontiers: List<FrontierStanding> }
-  | CanonicalFrontiersUnbound { frontiers: List<FrontierStanding> }
+  = CanonicalProtocolBound { frontiers: std.types.List<FrontierStanding> }
+  | CanonicalFrontiersUnbound { frontiers: std.types.List<FrontierStanding> }
   | CanonicalLayersUnbound { join: CanonicalLayerJoin }
   | CensusProtocolUnbound { standing: CensusPhaseStanding }
 
 type HostEffectDomainProjection<Subject, Goal, Request, Observed, Evidence, Deviation, UnknownFact, ObserveRefusal, AssessRefusal, Plan> {
-  observe: fn(Subject, Request) -> ObservationAttempt<Observed, ObserveRefusal>
-  assess: fn(Goal, Observed) -> GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal>
-  decide: fn(GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal>) -> UpsertDecision<Plan>
+  observe: fn(Subject, Request) -> std.goal_assessment.ObservationAttempt<Observed, ObserveRefusal>
+  assess: fn(Goal, Observed) -> std.goal_assessment.GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal>
+  decide: fn(std.goal_assessment.GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal>) -> std.upsert_decision.UpsertDecision<Plan>
 }
 
 fn inspect_via_host_effect_projection<Subject, Goal, Request, Observed, Evidence, Deviation, UnknownFact, ObserveRefusal, AssessRefusal, Plan>(
@@ -260,8 +215,8 @@ fn inspect_via_host_effect_projection<Subject, Goal, Request, Observed, Evidence
   goal: Goal,
   request: Request,
   projection: HostEffectDomainProjection<Subject, Goal, Request, Observed, Evidence, Deviation, UnknownFact, ObserveRefusal, AssessRefusal, Plan>,
-) -> GoalInspection<Subject, Goal, Request, Observed, Evidence, Deviation, UnknownFact, ObserveRefusal, AssessRefusal> {
-  inspect_goal(
+) -> std.goal_assessment.GoalInspection<Subject, Goal, Request, Observed, Evidence, Deviation, UnknownFact, ObserveRefusal, AssessRefusal> {
+  std.goal_assessment.inspect_goal(
     subject: subject,
     goal: goal,
     request: request,
@@ -270,18 +225,18 @@ fn inspect_via_host_effect_projection<Subject, Goal, Request, Observed, Evidence
   )
 }
 
-data live_deploy_inspect_member_id: DeclarationRef = decl_ref(
+data live_deploy_inspect_member_id: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.live_deploy.fleet_request",
   decl_name: "live_deploy_inspect_member",
 )
 
-data admit_live_deploy_member_basis_id: DeclarationRef = decl_ref(
+data admit_live_deploy_member_basis_id: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.live_deploy.fleet_request",
   decl_name: "admit_live_deploy_member_basis",
 )
 
 data host_effect_observe_frontier: ProtocolDeclaredFrontier = ProtocolDeclaredFrontier {
-  declaration: decl_ref(
+  declaration: std.decl_ref.decl_ref(
     module_path: "gunbc.host_convergence_protocol",
     decl_name: "inspect_via_host_effect_projection",
   ),
@@ -290,58 +245,58 @@ data host_effect_observe_frontier: ProtocolDeclaredFrontier = ProtocolDeclaredFr
 }
 
 data host_effect_decide_plan_frontier: ProtocolDeclaredFrontier = ProtocolDeclaredFrontier {
-  declaration: decl_ref(
+  declaration: std.decl_ref.decl_ref(
     module_path: "gunbc.host_convergence_protocol",
     decl_name: "HostEffectDomainProjection",
   ),
   named_consumer: admit_live_deploy_member_basis_id,
-  trigger_capability: fleet_plan(),
+  trigger_capability: gunbc.host_convergence_census.fleet_plan(),
 }
 
 data host_effect_decide_apply_frontier: ProtocolFrontierRow = FrontierConsumerAwaiting {
-  declaration: decl_ref(
+  declaration: std.decl_ref.decl_ref(
     module_path: "gunbc.host_convergence_protocol",
     decl_name: "HostEffectDomainProjection",
   ),
-  discharge: unbound_dissolution(
+  discharge: std.dissolution.unbound_dissolution(
     description: "C8: a fleet apply entry that routes the apply-side UpsertDecision through HostEffectDomainProjection.decide and then reconciles through gunbc.host.host_effect_realize host_effect_apply with independent readback. gunbc.fleet.fleet_converge_apply converge_apply_for_host calls host_effect_apply directly today and is not this consumer.",
   ),
 }
 
-data host_effect_declared_frontiers: List<ProtocolFrontierRow> = [
+data host_effect_declared_frontiers: std.types.List<ProtocolFrontierRow> = [
   FrontierConsumerNamed { frontier: host_effect_observe_frontier },
   FrontierConsumerNamed { frontier: host_effect_decide_plan_frontier },
   host_effect_decide_apply_frontier,
 ]
 
 fn frontier_names_a_distinct_consumer(f: ProtocolDeclaredFrontier) -> Bool {
-  !declaration_ref_eq(a: f.declaration, b: f.named_consumer)
+  !std.decl_ref.declaration_ref_eq(a: f.declaration, b: f.named_consumer)
 }
 
 fn frontier_trigger_is_not_declaration(f: ProtocolDeclaredFrontier) -> Bool {
-  !declaration_ref_eq(a: f.declaration, b: f.trigger_capability)
+  !std.decl_ref.declaration_ref_eq(a: f.declaration, b: f.trigger_capability)
 }
 
 fn frontier_trigger_is_not_the_consumer(f: ProtocolDeclaredFrontier) -> Bool {
-  !declaration_ref_eq(a: f.trigger_capability, b: f.named_consumer)
+  !std.decl_ref.declaration_ref_eq(a: f.trigger_capability, b: f.named_consumer)
 }
 
 fn reconcile_from_read_attempt<P, R, E>(
-  decision: UpsertDecision<P>,
-  application: Application,
-  after: ObservationAttempt<ShowEffectiveRead<R>, String>,
-  grounding: Grounding<E>,
-) -> ReconciledEffect<P, E> {
+  decision: std.upsert_decision.UpsertDecision<P>,
+  application: std.realization_reconcile.Application,
+  after: std.goal_assessment.ObservationAttempt<std.realization_reconcile.ShowEffectiveRead<R>, String>,
+  grounding: std.realization_reconcile.Grounding<E>,
+) -> std.realization_reconcile.ReconciledEffect<P, E> {
   match after {
-    ObservationEstablished { observed: read } =>
-      reconcile_effect(
+    std.goal_assessment.ObservationEstablished { observed: read } =>
+      std.realization_reconcile.reconcile_effect(
         decision: decision,
         application: application,
         show_read: read,
         grounding: grounding,
       )
-    ObservationRefused { cause: cause } =>
-      reconcile_effect_without_read(
+    std.goal_assessment.ObservationRefused { cause: cause } =>
+      std.realization_reconcile.reconcile_effect_without_read(
         decision: decision,
         application: application,
         reason: cause,
@@ -366,24 +321,24 @@ fn admit_frontier(f: ProtocolDeclaredFrontier) -> FrontierStanding {
 }
 
 fn admit_awaiting_frontier(
-  declaration: DeclarationRef,
-  discharge: DissolutionCondition,
+  declaration: std.decl_ref.DeclarationRef,
+  discharge: std.dissolution.DissolutionCondition,
   evidence: FrontierPresenceEvidence,
 ) -> FrontierStanding {
   match discharge {
-    UnboundDissolution { description: _ } =>
+    std.dissolution.UnboundDissolution { description: _ } =>
       FrontierAwaitingDischarge { declaration: declaration, discharge: discharge }
-    BoundDissolution { trigger: _ } =>
+    std.dissolution.BoundDissolution { trigger: _ } =>
       match evidence {
         FrontierPresenceUnobserved =>
           FrontierDischargeUnobservable { declaration: declaration, discharge: discharge }
         FrontierPresenceObserved { present_decls: present } =>
-          match dissolution_status(condition: discharge, present_decls: present) {
-            DissolutionFired =>
+          match std.dissolution.dissolution_status(condition: discharge, present_decls: present) {
+            std.dissolution.DissolutionFired =>
               FrontierDischargeFired { declaration: declaration, discharge: discharge }
-            DissolutionPending =>
+            std.dissolution.DissolutionPending =>
               FrontierAwaitingDischarge { declaration: declaration, discharge: discharge }
-            DissolutionUnbound =>
+            std.dissolution.DissolutionUnbound =>
               FrontierAwaitingDischarge { declaration: declaration, discharge: discharge }
           }
       }
@@ -423,7 +378,7 @@ fn frontier_standing_admits_binding(s: FrontierStanding) -> Bool {
 }
 
 fn bind_declared_frontiers(
-  frontiers: List<ProtocolFrontierRow>,
+  frontiers: std.types.List<ProtocolFrontierRow>,
   evidence: FrontierPresenceEvidence,
 ) -> CanonicalProtocolStanding {
   let standings = fold(frontiers, init: [], f: fn(acc, row) {
@@ -443,7 +398,7 @@ fn bind_declared_frontiers(
 }
 
 fn bind_canonical_protocol() -> CanonicalProtocolStanding {
-  match bind_census_protocol_phases(census: host_convergence_census_standing) {
+  match bind_census_protocol_phases(census: gunbc.host_convergence_census.host_convergence_census_standing) {
     CensusStandingMalformed { cause: c } =>
       CensusProtocolUnbound { standing: CensusStandingMalformed { cause: c } }
     CensusSelectionLeaked { identity: i, leak: l } =>
@@ -467,7 +422,7 @@ fn bind_canonical_protocol() -> CanonicalProtocolStanding {
 }
 
 type CanonicalProtocolGate
-  = CanonicalProtocolAdmitted { frontiers: List<FrontierStanding> }
+  = CanonicalProtocolAdmitted { frontiers: std.types.List<FrontierStanding> }
   | CanonicalProtocolRefused { standing: CanonicalProtocolStanding }
 
 fn canonical_protocol_gate(standing: CanonicalProtocolStanding) -> CanonicalProtocolGate {

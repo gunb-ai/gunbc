@@ -1,8 +1,5 @@
 module std.human_intervention
 
-import std.types { NonEmptyStr, Int, List, Bool, brand }
-import std.decl_ref { DeclarationRef }
-import std.algebra { Ordering, Less, Equal, Greater, length }
 
 type HumanInterventionFrequency
   = FleetOnce
@@ -11,22 +8,22 @@ type HumanInterventionFrequency
   | EveryOperatorRequest
   | BreakGlassOnly
 
-type HumanInterventionIdentity = NonEmptyStr where brand("HumanInterventionIdentity")
+type HumanInterventionIdentity = std.types.NonEmptyStr where brand("HumanInterventionIdentity")
 
 type InterventionCompletionEvidence
-  = DischargedAt { evidence: DeclarationRef }
+  = DischargedAt { evidence: std.decl_ref.DeclarationRef }
   | NoDischargeSiteModeled
 
 type HumanIntervention {
   identity: HumanInterventionIdentity
   frequency: HumanInterventionFrequency
-  subject: NonEmptyStr
-  instruction: NonEmptyStr
+  subject: std.types.NonEmptyStr
+  instruction: std.types.NonEmptyStr
   completion_evidence: InterventionCompletionEvidence
 }
 
 type ProvisioningHumanBurden {
-  interventions: List<HumanIntervention>
+  interventions: std.types.List<HumanIntervention>
 }
 
 fn human_intervention_frequency_eq(a: HumanInterventionFrequency, b: HumanInterventionFrequency) -> Bool {
@@ -43,33 +40,33 @@ fn human_intervention_count_at(
   burden: ProvisioningHumanBurden,
   frequency: HumanInterventionFrequency
 ) -> Int {
-  length(xs: filter(
+  std.algebra.length(xs: filter(
     xs: burden.interventions,
     f: i => human_intervention_frequency_eq(a: i.frequency, b: frequency)
   ))
 }
 
-fn compare_int_ascending(a: Int, b: Int) -> Ordering {
-  if a < b { Less } else if a > b { Greater } else { Equal }
+fn compare_int_ascending(a: Int, b: Int) -> std.algebra.Ordering {
+  if a < b { std.algebra.Less } else if a > b { std.algebra.Greater } else { std.algebra.Equal }
 }
 
 fn compare_routine_human_burden(
   a: ProvisioningHumanBurden,
   b: ProvisioningHumanBurden
-) -> Ordering {
+) -> std.algebra.Ordering {
   match compare_int_ascending(
     a: human_intervention_count_at(burden: a, frequency: EveryProvision),
     b: human_intervention_count_at(burden: b, frequency: EveryProvision)
   ) {
-    Less => Less
-    Greater => Greater
-    Equal => match compare_int_ascending(
+    std.algebra.Less => std.algebra.Less
+    std.algebra.Greater => std.algebra.Greater
+    std.algebra.Equal => match compare_int_ascending(
       a: human_intervention_count_at(burden: a, frequency: DeviceOnce),
       b: human_intervention_count_at(burden: b, frequency: DeviceOnce)
     ) {
-      Less => Less
-      Greater => Greater
-      Equal => compare_int_ascending(
+      std.algebra.Less => std.algebra.Less
+      std.algebra.Greater => std.algebra.Greater
+      std.algebra.Equal => compare_int_ascending(
         a: human_intervention_count_at(burden: a, frequency: FleetOnce),
         b: human_intervention_count_at(burden: b, frequency: FleetOnce)
       )

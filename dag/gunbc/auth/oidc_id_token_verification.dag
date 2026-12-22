@@ -1,72 +1,26 @@
 module gunbc.auth.oidc_id_token_verification
 
-import std.types { String, NonEmptyStr, Int, List, FilePath, Email }
-import std.error_primitives { pure_dag_seam_unreachable_string }
-import std.encoding { base64_decode, base64_encode, base64_octets, UrlSafe, Standard, utf8_decode_octets }
-import std.coercion { unicode_scalar_fold }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.algebra { trim }
-import extdeps.uri { Uri, Http, Https }
-import extdeps.auth.jwt {
-  NumericDate, NumericDateWholeSeconds, NumericDateFractionalSeconds,
-  JwtStringOrUri, JwtAudience, JwtAudienceSingle, JwtAudienceMultiple,
-  JwtCompactSerialization, jwt_string_or_uri_of_wire,
-  StringOrUriDecoded, StringOrUriRefused,
-}
-import extdeps.auth.oidc {
-  OidcIdTokenClaims, OidcStandardClaims, OidcHostedDomain, OidcAuthMethodReference,
-  OidcIdTokenSignature, OidcIdTokenSignatureVerified, OidcIdTokenSignatureRefused, JsonWebKeyRef,
-  oidc_amr_of_wire, AmrDecoded, AmrRefused,
-}
-import extdeps.auth.jwks {
-  JwkRsaPublicKey, JwksSignatureAlgorithm, JwksAlgRs256,
-  JwksDocumentParse, JwksDocumentParsed, JwksDocumentRefused,
-  JwksKeySelection, JwksKeySelected, JwksKeyNotFound,
-  jwks_document_of_json, jwks_select_key,
-}
-import extdeps.languages.json.emit {
-  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject,
-  serialize_json, json_object, json_kv, json_string,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, json_field, json_field_string, json_field_bool, json_document_gap_text,
-  JsonDocumentParsed, JsonDocumentUnreadable, FieldAbsent, FieldRead, FieldMalformed,
-}
-import extdeps.http.client
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_read_outcome, filesystem_listing_observation, filesystem_file_observation, filesystem_write_outcome,
-  FilesystemFileObservation, FilesystemWriteOutcome, FilesystemWritten, FilesystemWriteRefused,
-  FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-}
-import extdeps.gunbc
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.principal_projection { google_oidc_issuer }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_child }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DirectoryOwnerOnly, DeclaredDirectoryMode }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 
-data google_oidc_jwks_uri: NonEmptyStr = "https://www.googleapis.com/oauth2/v3/certs" as NonEmptyStr
+data google_oidc_jwks_uri: std.types.NonEmptyStr = "https://www.googleapis.com/oauth2/v3/certs" as std.types.NonEmptyStr
 
-data google_oidc_jwks_fetch_max_seconds: NonEmptyStr = "10" as NonEmptyStr
+data google_oidc_jwks_fetch_max_seconds: std.types.NonEmptyStr = "10" as std.types.NonEmptyStr
 
 data google_oidc_jwks_cache_ttl_seconds: Int = 3600
 
 type OidcIdTokenWire
-  = OidcIdTokenWireDecoded { claims: OidcIdTokenClaims, header: OidcIdTokenHeader, signing_input: String }
+  = OidcIdTokenWireDecoded { claims: extdeps.auth.oidc.OidcIdTokenClaims, header: OidcIdTokenHeader, signing_input: String }
   | OidcIdTokenWireRefused { reason: String }
 
 type OidcIdTokenHeader {
-  algorithm: JwksSignatureAlgorithm
-  key_id: NonEmptyStr
+  algorithm: extdeps.auth.jwks.JwksSignatureAlgorithm
+  key_id: std.types.NonEmptyStr
 }
 
 type JwtSegments
   = JwtThreeSegments { header: String, payload: String, signature: String }
   | JwtSegmentsRefused { reason: String }
 
-fn jwt_segments_of_wire(token: JwtCompactSerialization) -> JwtSegments {
+fn jwt_segments_of_wire(token: extdeps.auth.jwt.JwtCompactSerialization) -> JwtSegments {
   let parts = split(s: token as String, delimiter: ".")
   if count(parts) != 3 {
     JwtSegmentsRefused {
@@ -94,42 +48,42 @@ fn jwt_segments_of_wire(token: JwtCompactSerialization) -> JwtSegments {
 }
 
 type JwtSegmentJson
-  = JwtSegmentJsonDecoded { value: JsonValue }
+  = JwtSegmentJsonDecoded { value: extdeps.languages.json.emit.JsonValue }
   | JwtSegmentJsonRefused { reason: String }
 
 fn jwt_segment_json(segment: String) -> JwtSegmentJson {
-  match base64_decode(s: segment, variant: UrlSafe) {
+  match std.encoding.base64_decode(s: segment, variant: std.encoding.UrlSafe) {
     Absent => JwtSegmentJsonRefused { reason: "a segment is not valid base64url" }
     Present { value: octets } =>
-      match utf8_decode_octets(octets: octets) {
+      match std.encoding.utf8_decode_octets(octets: octets) {
         Absent => JwtSegmentJsonRefused { reason: "a segment does not decode as UTF-8" }
         Present { value: cps } =>
-          match parse_json_document(s: unicode_scalar_fold(xs: cps)) {
-            JsonDocumentUnreadable { gap: g } =>
-              JwtSegmentJsonRefused { reason: concat("a segment is not one JSON document: ", json_document_gap_text(gap: g)) }
-            JsonDocumentParsed { value: v } => JwtSegmentJsonDecoded { value: v }
+          match extdeps.languages.json.parse.parse_json_document(s: std.coercion.unicode_scalar_fold(xs: cps)) {
+            extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+              JwtSegmentJsonRefused { reason: concat("a segment is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
+            extdeps.languages.json.parse.JsonDocumentParsed { value: v } => JwtSegmentJsonDecoded { value: v }
           }
       }
   }
 }
 
-fn oidc_id_token_header_of_json(value: JsonValue) -> OidcIdTokenHeaderParse {
-  match json_field_string(obj: value, key: "alg") {
-    FieldAbsent => OidcIdTokenHeaderRefused { reason: "the token header has no alg member" }
-    FieldMalformed { cause: c } => OidcIdTokenHeaderRefused { reason: concat("the token header's alg member refused: ", c) }
-    FieldRead { value: alg } =>
+fn oidc_id_token_header_of_json(value: extdeps.languages.json.emit.JsonValue) -> OidcIdTokenHeaderParse {
+  match extdeps.languages.json.parse.json_field_string(obj: value, key: "alg") {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenHeaderRefused { reason: "the token header has no alg member" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenHeaderRefused { reason: concat("the token header's alg member refused: ", c) }
+    extdeps.languages.json.parse.FieldRead { value: alg } =>
       if alg == "RS256" {
-        match json_field_string(obj: value, key: "kid") {
-          FieldAbsent => OidcIdTokenHeaderRefused { reason: "the token header has no kid member" }
-          FieldMalformed { cause: c } => OidcIdTokenHeaderRefused { reason: concat("the token header's kid member refused: ", c) }
-          FieldRead { value: kid } =>
+        match extdeps.languages.json.parse.json_field_string(obj: value, key: "kid") {
+          extdeps.languages.json.parse.FieldAbsent => OidcIdTokenHeaderRefused { reason: "the token header has no kid member" }
+          extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenHeaderRefused { reason: concat("the token header's kid member refused: ", c) }
+          extdeps.languages.json.parse.FieldRead { value: kid } =>
             if kid == "" {
               OidcIdTokenHeaderRefused { reason: "the token header's kid member is empty" }
             } else {
               OidcIdTokenHeaderDecoded {
                 header: OidcIdTokenHeader {
-                  algorithm: JwksAlgRs256,
-                  key_id: kid as NonEmptyStr,
+                  algorithm: extdeps.auth.jwks.JwksAlgRs256,
+                  key_id: kid as std.types.NonEmptyStr,
                 }
               }
             }
@@ -144,7 +98,7 @@ type OidcIdTokenHeaderParse
   = OidcIdTokenHeaderDecoded { header: OidcIdTokenHeader }
   | OidcIdTokenHeaderRefused { reason: String }
 
-fn oidc_id_token_wire_decode(token: JwtCompactSerialization) -> OidcIdTokenWire {
+fn oidc_id_token_wire_decode(token: extdeps.auth.jwt.JwtCompactSerialization) -> OidcIdTokenWire {
   match jwt_segments_of_wire(token: token) {
     JwtSegmentsRefused { reason: r } => OidcIdTokenWireRefused { reason: r }
     JwtThreeSegments { header: h, payload: p, signature: _ } =>
@@ -173,10 +127,10 @@ fn oidc_id_token_wire_decode(token: JwtCompactSerialization) -> OidcIdTokenWire 
 }
 
 type OidcIdTokenClaimsParse
-  = OidcIdTokenClaimsDecoded { claims: OidcIdTokenClaims }
+  = OidcIdTokenClaimsDecoded { claims: extdeps.auth.oidc.OidcIdTokenClaims }
   | OidcIdTokenClaimsRefused { reason: String }
 
-fn oidc_id_token_claims_of_json(doc: JsonValue) -> OidcIdTokenClaimsParse {
+fn oidc_id_token_claims_of_json(doc: extdeps.languages.json.emit.JsonValue) -> OidcIdTokenClaimsParse {
   match oidc_required_string_or_uri(doc: doc, key: "iss") {
     OidcIdTokenMemberStringRefused { reason: r } => OidcIdTokenClaimsRefused { reason: r }
     OidcIdTokenMemberStringRead { value: iss } =>
@@ -208,42 +162,42 @@ fn oidc_id_token_claims_of_json(doc: JsonValue) -> OidcIdTokenClaimsParse {
 }
 
 type OidcIdTokenMemberString
-  = OidcIdTokenMemberStringRead { value: JwtStringOrUri }
+  = OidcIdTokenMemberStringRead { value: extdeps.auth.jwt.JwtStringOrUri }
   | OidcIdTokenMemberStringRefused { reason: String }
 
-fn oidc_required_string_or_uri(doc: JsonValue, key: String) -> OidcIdTokenMemberString {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => OidcIdTokenMemberStringRefused { reason: join(["the token's ", key, " claim is absent, and OIDC Core requires it"], "") }
-    FieldMalformed { cause: c } => OidcIdTokenMemberStringRefused { reason: join(["the token's ", key, " claim refused: ", c], "") }
-    FieldRead { value: raw } =>
+fn oidc_required_string_or_uri(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcIdTokenMemberString {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenMemberStringRefused { reason: join(["the token's ", key, " claim is absent, and OIDC Core requires it"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenMemberStringRefused { reason: join(["the token's ", key, " claim refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if raw == "" {
         OidcIdTokenMemberStringRefused { reason: join(["the token's ", key, " claim is empty"], "") }
       } else {
-        match jwt_string_or_uri_of_wire(raw: raw as NonEmptyStr) {
-          StringOrUriRefused { raw: bad, reason: why } =>
+        match extdeps.auth.jwt.jwt_string_or_uri_of_wire(raw: raw as std.types.NonEmptyStr) {
+          extdeps.auth.jwt.StringOrUriRefused { raw: bad, reason: why } =>
             OidcIdTokenMemberStringRefused { reason: join(["the token's ", key, " claim ", bad as String, " refused as StringOrURI: ", why], "") }
-          StringOrUriDecoded { value } => OidcIdTokenMemberStringRead { value: value }
+          extdeps.auth.jwt.StringOrUriDecoded { value } => OidcIdTokenMemberStringRead { value: value }
         }
       }
   }
 }
 
 type OidcIdTokenMemberAudience
-  = OidcIdTokenMemberAudienceRead { value: JwtAudience }
+  = OidcIdTokenMemberAudienceRead { value: extdeps.auth.jwt.JwtAudience }
   | OidcIdTokenMemberAudienceRefused { reason: String }
 
-fn oidc_required_audience(doc: JsonValue) -> OidcIdTokenMemberAudience {
-  match json_field(obj: doc, key: "aud") {
-    FieldAbsent => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is absent, and OIDC Core requires it" }
-    FieldMalformed { cause: c } => OidcIdTokenMemberAudienceRefused { reason: join(["the token's aud claim refused: ", c], "") }
-    FieldRead { value: aud_value } =>
+fn oidc_required_audience(doc: extdeps.languages.json.emit.JsonValue) -> OidcIdTokenMemberAudience {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "aud") {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is absent, and OIDC Core requires it" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenMemberAudienceRefused { reason: join(["the token's aud claim refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: aud_value } =>
       match aud_value {
-        JsonString { value: single } => oidc_single_audience(raw: single)
-        JsonArray { elements: elements } => oidc_audience_elements(elements: elements, values: [])
-        JsonNull => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is null" }
-        JsonBool { value: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is a bool, not a string or array" }
-        JsonNumber { lexeme: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is a number, not a string or array" }
-        JsonObject { members: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is an object, not a string or array" }
+        extdeps.languages.json.emit.JsonString { value: single } => oidc_single_audience(raw: single)
+        extdeps.languages.json.emit.JsonArray { elements: elements } => oidc_audience_elements(elements: elements, values: [])
+        extdeps.languages.json.emit.JsonNull => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is null" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is a bool, not a string or array" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is a number, not a string or array" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is an object, not a string or array" }
       }
   }
 }
@@ -252,50 +206,50 @@ fn oidc_single_audience(raw: String) -> OidcIdTokenMemberAudience {
   if raw == "" {
     OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim is empty" }
   } else {
-    match jwt_string_or_uri_of_wire(raw: raw as NonEmptyStr) {
-      StringOrUriRefused { raw: bad, reason: why } =>
+    match extdeps.auth.jwt.jwt_string_or_uri_of_wire(raw: raw as std.types.NonEmptyStr) {
+      extdeps.auth.jwt.StringOrUriRefused { raw: bad, reason: why } =>
         OidcIdTokenMemberAudienceRefused { reason: join(["the token's aud claim ", bad as String, " refused as StringOrURI: ", why], "") }
-      StringOrUriDecoded { value } => OidcIdTokenMemberAudienceRead { value: JwtAudienceSingle { value: value } }
+      extdeps.auth.jwt.StringOrUriDecoded { value } => OidcIdTokenMemberAudienceRead { value: extdeps.auth.jwt.JwtAudienceSingle { value: value } }
     }
   }
 }
 
-fn oidc_audience_elements(elements: List<JsonValue>, values: List<JwtStringOrUri>) -> OidcIdTokenMemberAudience {
+fn oidc_audience_elements(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, values: std.types.List<extdeps.auth.jwt.JwtStringOrUri>) -> OidcIdTokenMemberAudience {
   match elements.first() {
-    Absent => OidcIdTokenMemberAudienceRead { value: JwtAudienceMultiple { values: values } }
+    Absent => OidcIdTokenMemberAudienceRead { value: extdeps.auth.jwt.JwtAudienceMultiple { values: values } }
     Present { value: element } =>
       match element {
-        JsonString { value: raw } =>
+        extdeps.languages.json.emit.JsonString { value: raw } =>
           if raw == "" {
             OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries an empty entry" }
           } else {
-            match jwt_string_or_uri_of_wire(raw: raw as NonEmptyStr) {
-              StringOrUriRefused { raw: bad, reason: why } =>
+            match extdeps.auth.jwt.jwt_string_or_uri_of_wire(raw: raw as std.types.NonEmptyStr) {
+              extdeps.auth.jwt.StringOrUriRefused { raw: bad, reason: why } =>
                 OidcIdTokenMemberAudienceRefused { reason: join(["the token's aud claim ", bad as String, " refused as StringOrURI: ", why], "") }
-              StringOrUriDecoded { value } =>
+              extdeps.auth.jwt.StringOrUriDecoded { value } =>
                 oidc_audience_elements(elements: elements.skip(n: 1), values: list_push(values, value))
             }
           }
-        JsonNull => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a null entry" }
-        JsonBool { value: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a non-string entry" }
-        JsonNumber { lexeme: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a non-string entry" }
-        JsonArray { elements: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a nested array entry" }
-        JsonObject { members: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries an object entry" }
+        extdeps.languages.json.emit.JsonNull => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a null entry" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a non-string entry" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a non-string entry" }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries a nested array entry" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcIdTokenMemberAudienceRefused { reason: "the token's aud claim carries an object entry" }
       }
   }
 }
 
 type OidcIdTokenMemberNumericDate
-  = OidcIdTokenMemberNumericDateRead { value: NumericDate }
+  = OidcIdTokenMemberNumericDateRead { value: extdeps.auth.jwt.NumericDate }
   | OidcIdTokenMemberNumericDateRefused { reason: String }
 
-fn oidc_numeric_date_of_lexeme(lexeme: String) -> NumericDate? {
+fn oidc_numeric_date_of_lexeme(lexeme: String) -> extdeps.auth.jwt.NumericDate? {
   let parts = split(s: lexeme, delimiter: ".")
   if count(parts) == 1 {
     match parts.first() {
       Present { value: whole } =>
         match parse_int(s: whole) {
-          Present { value: n } => Present { value: NumericDateWholeSeconds { seconds: n } }
+          Present { value: n } => Present { value: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: n } }
           Absent => none
         }
       Absent => none
@@ -311,9 +265,9 @@ fn oidc_numeric_date_of_lexeme(lexeme: String) -> NumericDate? {
               match parse_int(s: whole) {
                 Present { value: n } =>
                   Present {
-                    value: NumericDateFractionalSeconds {
+                    value: extdeps.auth.jwt.NumericDateFractionalSeconds {
                       whole_seconds: n,
-                      fractional_digits: fraction as NonEmptyStr,
+                      fractional_digits: fraction as std.types.NonEmptyStr,
                     }
                   }
                 Absent => none
@@ -337,7 +291,7 @@ fn oidc_all_digits(s: String, i: Int, len: Int) -> Bool {
   }
 }
 
-fn oidc_required_numeric_date(doc: JsonValue, key: String) -> OidcIdTokenMemberNumericDate {
+fn oidc_required_numeric_date(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcIdTokenMemberNumericDate {
   match oidc_optional_numeric_date(doc: doc, key: key) {
     OidcIdTokenNumericDateAbsent =>
       OidcIdTokenMemberNumericDateRefused { reason: join(["the token's ", key, " claim is absent, and OIDC Core requires it"], "") }
@@ -348,37 +302,37 @@ fn oidc_required_numeric_date(doc: JsonValue, key: String) -> OidcIdTokenMemberN
 }
 
 type OidcIdTokenNumericDateRead
-  = OidcIdTokenNumericDateRead { value: NumericDate }
+  = OidcIdTokenNumericDateRead { value: extdeps.auth.jwt.NumericDate }
   | OidcIdTokenNumericDateAbsent
   | OidcIdTokenNumericDateMalformed { cause: String }
 
-fn oidc_optional_numeric_date(doc: JsonValue, key: String) -> OidcIdTokenNumericDateRead {
-  match json_field(obj: doc, key: key) {
-    FieldAbsent => OidcIdTokenNumericDateAbsent
-    FieldMalformed { cause: c } => OidcIdTokenNumericDateMalformed { cause: c }
-    FieldRead { value: v } =>
+fn oidc_optional_numeric_date(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcIdTokenNumericDateRead {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenNumericDateAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenNumericDateMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonNumber { lexeme: lexeme } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: lexeme } =>
           match oidc_numeric_date_of_lexeme(lexeme: lexeme) {
             Absent => OidcIdTokenNumericDateMalformed { cause: join(["the numeric date lexeme \"", lexeme, "\" is not a whole-seconds or dotted-fraction spelling"], "") }
             Present { value: n } => OidcIdTokenNumericDateRead { value: n }
           }
-        JsonNull => OidcIdTokenNumericDateAbsent
-        JsonBool { value: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is a bool where a numeric date was expected"], "") }
-        JsonString { value: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is a string where a numeric date was expected"], "") }
-        JsonArray { elements: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is an array where a numeric date was expected"], "") }
-        JsonObject { members: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is an object where a numeric date was expected"], "") }
+        extdeps.languages.json.emit.JsonNull => OidcIdTokenNumericDateAbsent
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is a bool where a numeric date was expected"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is a string where a numeric date was expected"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is an array where a numeric date was expected"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcIdTokenNumericDateMalformed { cause: join([key, " is an object where a numeric date was expected"], "") }
       }
   }
 }
 
 fn oidc_id_token_claims_optional(
-  doc: JsonValue,
-  issuer: JwtStringOrUri,
-  subject: JwtStringOrUri,
-  audience: JwtAudience,
-  expires_at: NumericDate,
-  issued_at: NumericDate,
+  doc: extdeps.languages.json.emit.JsonValue,
+  issuer: extdeps.auth.jwt.JwtStringOrUri,
+  subject: extdeps.auth.jwt.JwtStringOrUri,
+  audience: extdeps.auth.jwt.JwtAudience,
+  expires_at: extdeps.auth.jwt.NumericDate,
+  issued_at: extdeps.auth.jwt.NumericDate,
 ) -> OidcIdTokenClaimsParse {
   let auth_time = match oidc_optional_numeric_date(doc: doc, key: "auth_time") {
     OidcIdTokenNumericDateRead { value: v } => Present { value: v }
@@ -416,7 +370,7 @@ fn oidc_id_token_claims_optional(
       return OidcIdTokenClaimsRefused { reason: concat("the token's hd claim refused: ", c) }
     OidcIdTokenOptionalStringRead { value: v } =>
       match v {
-        Present { value: d } => Present { value: OidcHostedDomain { domain: d } }
+        Present { value: d } => Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: d } }
         Absent => none
       }
   }
@@ -425,15 +379,15 @@ fn oidc_id_token_claims_optional(
       return OidcIdTokenClaimsRefused { reason: concat("the token's email claim refused: ", c) }
     OidcIdTokenOptionalStringRead { value: v } =>
       match v {
-        Present { value: e } => Present { value: e as Email }
+        Present { value: e } => Present { value: e as std.types.Email }
         Absent => none
       }
   }
-  let email_verified = match json_field_bool(obj: doc, key: "email_verified") {
-    FieldAbsent => none
-    FieldMalformed { cause: c } =>
+  let email_verified = match extdeps.languages.json.parse.json_field_bool(obj: doc, key: "email_verified") {
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: c } =>
       return OidcIdTokenClaimsRefused { reason: concat("the token's email_verified claim refused: ", c) }
-    FieldRead { value: b } => Present { value: b }
+    extdeps.languages.json.parse.FieldRead { value: b } => Present { value: b }
   }
   let name = match oidc_optional_string(doc: doc, key: "name") {
     OidcIdTokenOptionalStringMalformed { cause: c } =>
@@ -446,7 +400,7 @@ fn oidc_id_token_claims_optional(
     OidcIdTokenOptionalPictureRead { value: v } => v
   }
   OidcIdTokenClaimsDecoded {
-    claims: OidcIdTokenClaims {
+    claims: extdeps.auth.oidc.OidcIdTokenClaims {
       issuer: issuer,
       subject: subject,
       audience: audience,
@@ -459,7 +413,7 @@ fn oidc_id_token_claims_optional(
       azp: azp,
       session_id: session_id,
       hosted_domain: hosted_domain,
-      standard: OidcStandardClaims {
+      standard: extdeps.auth.oidc.OidcStandardClaims {
         email: email,
         email_verified: email_verified,
         name: name,
@@ -470,18 +424,18 @@ fn oidc_id_token_claims_optional(
 }
 
 type OidcIdTokenOptionalString
-  = OidcIdTokenOptionalStringRead { value: NonEmptyStr? }
+  = OidcIdTokenOptionalStringRead { value: std.types.NonEmptyStr? }
   | OidcIdTokenOptionalStringMalformed { cause: String }
 
-fn oidc_optional_string(doc: JsonValue, key: String) -> OidcIdTokenOptionalString {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => OidcIdTokenOptionalStringRead { value: none }
-    FieldMalformed { cause: c } => OidcIdTokenOptionalStringMalformed { cause: c }
-    FieldRead { value: v } => OidcIdTokenOptionalStringRead { value: Present { value: v } }
+fn oidc_optional_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcIdTokenOptionalString {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenOptionalStringRead { value: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenOptionalStringMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } => OidcIdTokenOptionalStringRead { value: Present { value: v } }
   }
 }
 
-fn oidc_optional_nonempty_string(doc: JsonValue, key: String) -> OidcIdTokenOptionalString {
+fn oidc_optional_nonempty_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcIdTokenOptionalString {
   match oidc_optional_string(doc: doc, key: key) {
     OidcIdTokenOptionalStringMalformed { cause: c } => OidcIdTokenOptionalStringMalformed { cause: c }
     OidcIdTokenOptionalStringRead { value: v } =>
@@ -490,7 +444,7 @@ fn oidc_optional_nonempty_string(doc: JsonValue, key: String) -> OidcIdTokenOpti
           if s == "" {
             OidcIdTokenOptionalStringMalformed { cause: join([key, " is present and empty"], "") }
           } else {
-            OidcIdTokenOptionalStringRead { value: Present { value: s as NonEmptyStr } }
+            OidcIdTokenOptionalStringRead { value: Present { value: s as std.types.NonEmptyStr } }
           }
         Absent => OidcIdTokenOptionalStringRead { value: none }
       }
@@ -498,19 +452,19 @@ fn oidc_optional_nonempty_string(doc: JsonValue, key: String) -> OidcIdTokenOpti
 }
 
 type OidcIdTokenOptionalJwtValue
-  = OidcIdTokenOptionalJwtValueRead { value: JwtStringOrUri? }
+  = OidcIdTokenOptionalJwtValueRead { value: extdeps.auth.jwt.JwtStringOrUri? }
   | OidcIdTokenOptionalJwtValueMalformed { cause: String }
 
-fn oidc_optional_string_or_uri(doc: JsonValue, key: String) -> OidcIdTokenOptionalJwtValue {
+fn oidc_optional_string_or_uri(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcIdTokenOptionalJwtValue {
   match oidc_optional_string(doc: doc, key: key) {
     OidcIdTokenOptionalStringMalformed { cause: c } => OidcIdTokenOptionalJwtValueMalformed { cause: c }
     OidcIdTokenOptionalStringRead { value: v } =>
       match v {
         Present { value: s } =>
-          match jwt_string_or_uri_of_wire(raw: s as NonEmptyStr) {
-            StringOrUriRefused { raw: bad, reason: why } =>
+          match extdeps.auth.jwt.jwt_string_or_uri_of_wire(raw: s as std.types.NonEmptyStr) {
+            extdeps.auth.jwt.StringOrUriRefused { raw: bad, reason: why } =>
               OidcIdTokenOptionalJwtValueMalformed { cause: join([key, " ", bad as String, " refused as StringOrURI: ", why], "") }
-            StringOrUriDecoded { value: decoded } =>
+            extdeps.auth.jwt.StringOrUriDecoded { value: decoded } =>
               OidcIdTokenOptionalJwtValueRead { value: Present { value: decoded } }
           }
         Absent => OidcIdTokenOptionalJwtValueRead { value: none }
@@ -519,65 +473,65 @@ fn oidc_optional_string_or_uri(doc: JsonValue, key: String) -> OidcIdTokenOption
 }
 
 type OidcIdTokenOptionalAmr
-  = OidcIdTokenOptionalAmrRead { value: List<OidcAuthMethodReference>? }
+  = OidcIdTokenOptionalAmrRead { value: std.types.List<extdeps.auth.oidc.OidcAuthMethodReference>? }
   | OidcIdTokenOptionalAmrMalformed { cause: String }
 
-fn oidc_optional_amr(doc: JsonValue) -> OidcIdTokenOptionalAmr {
-  match json_field(obj: doc, key: "amr") {
-    FieldAbsent => OidcIdTokenOptionalAmrRead { value: none }
-    FieldMalformed { cause: c } => OidcIdTokenOptionalAmrMalformed { cause: c }
-    FieldRead { value: v } =>
+fn oidc_optional_amr(doc: extdeps.languages.json.emit.JsonValue) -> OidcIdTokenOptionalAmr {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "amr") {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenOptionalAmrRead { value: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenOptionalAmrMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonNull => OidcIdTokenOptionalAmrRead { value: none }
-        JsonArray { elements: elements } => oidc_amr_elements(elements: elements, methods: [])
-        JsonBool { value: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is a bool where an array was expected" }
-        JsonNumber { lexeme: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is a number where an array was expected" }
-        JsonString { value: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is a string where an array was expected" }
-        JsonObject { members: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is an object where an array was expected" }
+        extdeps.languages.json.emit.JsonNull => OidcIdTokenOptionalAmrRead { value: none }
+        extdeps.languages.json.emit.JsonArray { elements: elements } => oidc_amr_elements(elements: elements, methods: [])
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is a bool where an array was expected" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is a number where an array was expected" }
+        extdeps.languages.json.emit.JsonString { value: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is a string where an array was expected" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr is an object where an array was expected" }
       }
   }
 }
 
-fn oidc_amr_elements(elements: List<JsonValue>, methods: List<OidcAuthMethodReference>) -> OidcIdTokenOptionalAmr {
+fn oidc_amr_elements(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, methods: std.types.List<extdeps.auth.oidc.OidcAuthMethodReference>) -> OidcIdTokenOptionalAmr {
   match elements.first() {
     Absent => OidcIdTokenOptionalAmrRead { value: Present { value: methods } }
     Present { value: element } =>
       match element {
-        JsonString { value: raw } =>
+        extdeps.languages.json.emit.JsonString { value: raw } =>
           if raw == "" {
             OidcIdTokenOptionalAmrMalformed { cause: "amr carries an empty entry" }
           } else {
-            match oidc_amr_of_wire(raw: raw as NonEmptyStr) {
-              AmrDecoded { method: m } => oidc_amr_elements(elements: elements.skip(n: 1), methods: list_push(methods, m))
-              AmrRefused { raw: bad, reason: why } =>
+            match extdeps.auth.oidc.oidc_amr_of_wire(raw: raw as std.types.NonEmptyStr) {
+              extdeps.auth.oidc.AmrDecoded { method: m } => oidc_amr_elements(elements: elements.skip(n: 1), methods: list_push(methods, m))
+              extdeps.auth.oidc.AmrRefused { raw: bad, reason: why } =>
                 OidcIdTokenOptionalAmrMalformed { cause: join(["amr entry ", bad as String, " refused: ", why], "") }
             }
           }
-        JsonNull => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a null entry" }
-        JsonBool { value: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a non-string entry" }
-        JsonNumber { lexeme: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a non-string entry" }
-        JsonArray { elements: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a nested array entry" }
-        JsonObject { members: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries an object entry" }
+        extdeps.languages.json.emit.JsonNull => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a null entry" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a non-string entry" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a non-string entry" }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries a nested array entry" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcIdTokenOptionalAmrMalformed { cause: "amr carries an object entry" }
       }
   }
 }
 
 type OidcIdTokenOptionalPicture
-  = OidcIdTokenOptionalPictureRead { value: Uri? }
+  = OidcIdTokenOptionalPictureRead { value: extdeps.uri.Uri? }
   | OidcIdTokenOptionalPictureMalformed { cause: String }
 
-fn oidc_optional_picture(doc: JsonValue) -> OidcIdTokenOptionalPicture {
-  match json_field_string(obj: doc, key: "picture") {
-    FieldAbsent => OidcIdTokenOptionalPictureRead { value: none }
-    FieldMalformed { cause: c } => OidcIdTokenOptionalPictureMalformed { cause: c }
-    FieldRead { value: raw } =>
+fn oidc_optional_picture(doc: extdeps.languages.json.emit.JsonValue) -> OidcIdTokenOptionalPicture {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "picture") {
+    extdeps.languages.json.parse.FieldAbsent => OidcIdTokenOptionalPictureRead { value: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcIdTokenOptionalPictureMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if starts_with(s: raw, prefix: "https://") {
         OidcIdTokenOptionalPictureRead {
-          value: Present { value: Uri { scheme: Https, locator: substring(s: raw, start: 8, end: string_length(s: raw)) as NonEmptyStr } },
+          value: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: substring(s: raw, start: 8, end: string_length(s: raw)) as std.types.NonEmptyStr } },
         }
       } else if starts_with(s: raw, prefix: "http://") {
         OidcIdTokenOptionalPictureRead {
-          value: Present { value: Uri { scheme: Http, locator: substring(s: raw, start: 7, end: string_length(s: raw)) as NonEmptyStr } },
+          value: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Http, locator: substring(s: raw, start: 7, end: string_length(s: raw)) as std.types.NonEmptyStr } },
         }
       } else {
         OidcIdTokenOptionalPictureMalformed { cause: "the picture claim is present but is not an http/https Uri spelling" }
@@ -587,7 +541,7 @@ fn oidc_optional_picture(doc: JsonValue) -> OidcIdTokenOptionalPicture {
 
 
 type DerOctets
-  = DerOctets { octets: List<std.integer.UInt8> }
+  = DerOctets { octets: std.types.List<std.integer.UInt8> }
   | DerRefused { reason: String }
 
 fn der_length_bytes(len: Int) -> DerOctets {
@@ -604,14 +558,14 @@ fn der_length_bytes(len: Int) -> DerOctets {
   }
 }
 
-fn der_tlv(tag: Int, content: List<std.integer.UInt8>) -> DerOctets {
+fn der_tlv(tag: Int, content: std.types.List<std.integer.UInt8>) -> DerOctets {
   match der_length_bytes(len: count(content)) {
     DerRefused { reason: r } => DerRefused { reason: r }
     DerOctets { octets: len_bytes } => DerOctets { octets: concat([tag], concat(len_bytes, content)) }
   }
 }
 
-fn der_integer(content: List<std.integer.UInt8>) -> DerOctets {
+fn der_integer(content: std.types.List<std.integer.UInt8>) -> DerOctets {
   match content.first() {
     Absent => DerRefused { reason: "a DER integer is empty" }
     Present { value: first } =>
@@ -623,19 +577,19 @@ fn der_integer(content: List<std.integer.UInt8>) -> DerOctets {
   }
 }
 
-fn der_sequence(content: List<std.integer.UInt8>) -> DerOctets {
+fn der_sequence(content: std.types.List<std.integer.UInt8>) -> DerOctets {
   der_tlv(tag: 48, content: content)
 }
 
-fn der_bitstring(content: List<std.integer.UInt8>) -> DerOctets {
+fn der_bitstring(content: std.types.List<std.integer.UInt8>) -> DerOctets {
   der_tlv(tag: 3, content: concat([0], content))
 }
 
-fn der_rsa_algorithm_identifier() -> List<std.integer.UInt8> {
+fn der_rsa_algorithm_identifier() -> std.types.List<std.integer.UInt8> {
   [48, 13, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 1, 5, 0]
 }
 
-fn der_rs256_public_key(modulus: List<std.integer.UInt8>, exponent: List<std.integer.UInt8>) -> DerOctets {
+fn der_rs256_public_key(modulus: std.types.List<std.integer.UInt8>, exponent: std.types.List<std.integer.UInt8>) -> DerOctets {
   match der_integer(content: modulus) {
     DerRefused { reason: r } => DerRefused { reason: r }
     DerOctets { octets: n_int } =>
@@ -655,24 +609,24 @@ fn der_rs256_public_key(modulus: List<std.integer.UInt8>, exponent: List<std.int
   }
 }
 
-fn rsa_spki_of_jwk(key: JwkRsaPublicKey) -> DerOctets {
-  match base64_decode(s: key.modulus_b64url as String, variant: UrlSafe) {
+fn rsa_spki_of_jwk(key: extdeps.auth.jwks.JwkRsaPublicKey) -> DerOctets {
+  match std.encoding.base64_decode(s: key.modulus_b64url as String, variant: std.encoding.UrlSafe) {
     Absent => DerRefused { reason: "the JWK modulus member is not valid base64url" }
     Present { value: modulus } =>
-      match base64_decode(s: key.exponent_b64url as String, variant: UrlSafe) {
+      match std.encoding.base64_decode(s: key.exponent_b64url as String, variant: std.encoding.UrlSafe) {
         Absent => DerRefused { reason: "the JWK exponent member is not valid base64url" }
         Present { value: exponent } => der_rs256_public_key(modulus: modulus, exponent: exponent)
       }
   }
 }
 
-fn rsa_public_key_pem(spki: List<std.integer.UInt8>) -> String {
+fn rsa_public_key_pem(spki: std.types.List<std.integer.UInt8>) -> String {
   join(
     [
       "-----BEGIN PUBLIC KEY-----\n",
-      match base64_octets(values: spki) {
-        QualifiedOctetsReady { value: qualified } => base64_encode(octets: qualified, variant: Standard)
-        QualifiedOctetsRefused { observed: _ } => pure_dag_seam_unreachable_string()
+      match std.encoding.base64_octets(values: spki) {
+        std.integer.QualifiedOctetsReady { value: qualified } => std.encoding.base64_encode(octets: qualified, variant: std.encoding.Standard)
+        std.integer.QualifiedOctetsRefused { observed: _ } => std.error_primitives.pure_dag_seam_unreachable_string()
       },
       "\n-----END PUBLIC KEY-----\n",
     ],
@@ -685,57 +639,57 @@ data jwks_cache_file_name: String = "cache.json"
 data jwks_cache_schema: String = "gunbc-jwks-cache/v1"
 
 type JwksCacheRoot sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
-fn instance_jwks_cache_root(instance: HostDashboardInstance) -> JwksCacheRoot {
-  JwksCacheRoot { root: instance_jwks_cache_slots_path(instance: instance) as String as NonEmptyStr }
+fn instance_jwks_cache_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> JwksCacheRoot {
+  JwksCacheRoot { root: instance_jwks_cache_slots_path(instance: instance) as String as std.types.NonEmptyStr }
 }
 
-type BrokerJwksCacheSlotsDeclaration { member: NonEmptyStr }
+type BrokerJwksCacheSlotsDeclaration { member: std.types.NonEmptyStr }
 
 data broker_jwks_cache_slots: BrokerJwksCacheSlotsDeclaration = BrokerJwksCacheSlotsDeclaration {
-  member: "approval-jwks" as NonEmptyStr,
+  member: "approval-jwks" as std.types.NonEmptyStr,
 }
 
-fn broker_jwks_cache_root(tree: HostStateTree) -> JwksCacheRoot {
-  JwksCacheRoot { root: join([host_state_tree_path(tree: tree) as String, "/", broker_jwks_cache_slots.member as String], "") as NonEmptyStr }
+fn broker_jwks_cache_root(tree: gunbc.host_state_root.HostStateTree) -> JwksCacheRoot {
+  JwksCacheRoot { root: join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", broker_jwks_cache_slots.member as String], "") as std.types.NonEmptyStr }
 }
 
 fn jwks_cache_file_path(cache: JwksCacheRoot) -> String {
   join([cache.root as String, "/", jwks_cache_file_name], "")
 }
 
-fn jwks_cache_file_observation(cache: JwksCacheRoot) -> FilesystemFileObservation {
-  let listed = Filesystem.List(path: cache.root as String)
-  let read = Filesystem.Read(path: jwks_cache_file_path(cache: cache))
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: cache.root as String, success: listed.success, entries: listed.entries, error: listed.error),
+fn jwks_cache_file_observation(cache: JwksCacheRoot) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: cache.root as String)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: jwks_cache_file_path(cache: cache))
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: cache.root as String, success: listed.success, entries: listed.entries, error: listed.error),
     name: jwks_cache_file_name,
     path: jwks_cache_file_path(cache: cache),
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   )
 }
 
-fn jwks_cache_write(cache: JwksCacheRoot, content: String) -> FilesystemWriteOutcome {
+fn jwks_cache_write(cache: JwksCacheRoot, content: String) -> extdeps.filesystem.filesystem_io.FilesystemWriteOutcome {
   let path = jwks_cache_file_path(cache: cache)
-  let written = Filesystem.WriteOwnerOnly(path: path, content: content)
-  filesystem_write_outcome(path: path, success: written.success, error: written.error)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: content)
+  extdeps.filesystem.filesystem_io.filesystem_write_outcome(path: path, success: written.success, error: written.error)
 }
 
-type InstanceJwksCacheSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type InstanceJwksCacheSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data instance_jwks_cache_slots: InstanceJwksCacheSlotsDeclaration = InstanceJwksCacheSlotsDeclaration {
-  member: "auth-jwks" as NonEmptyStr,
-  mode: DirectoryOwnerOnly,
+  member: "auth-jwks" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerOnly,
 }
 
-fn instance_jwks_cache_slots_path(instance: HostDashboardInstance) -> FilePath {
-  dashboard_instance_child(root: instance.instance_root, child: instance_jwks_cache_slots.member as String)
+fn instance_jwks_cache_slots_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.FilePath {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: instance_jwks_cache_slots.member as String)
 }
 
 type InstanceJwksCache sole_constructor {
-  instance: NonEmptyStr
+  instance: std.types.NonEmptyStr
   cache: JwksCacheRoot
 }
 
@@ -743,23 +697,23 @@ type InstanceJwksCacheReading
   = InstanceJwksCacheReady { cache: InstanceJwksCache }
   | InstanceJwksCacheUnready { detail: String }
 
-fn instance_jwks_cache(instance: HostDashboardInstance) -> InstanceJwksCacheReading {
+fn instance_jwks_cache(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> InstanceJwksCacheReading {
   let cache = instance_jwks_cache_root(instance: instance)
-  let listed = Filesystem.List(path: cache.root as String)
-  match filesystem_listing_observation(directory: cache.root as String, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => InstanceJwksCacheUnready { detail: join(["the instance JWKS cache's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => InstanceJwksCacheUnready { detail: join(["the instance JWKS cache's directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => InstanceJwksCacheReady { cache: InstanceJwksCache { instance: instance.instance_id, cache: cache } }
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: cache.root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: cache.root as String, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => InstanceJwksCacheUnready { detail: join(["the instance JWKS cache's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => InstanceJwksCacheUnready { detail: join(["the instance JWKS cache's directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => InstanceJwksCacheReady { cache: InstanceJwksCache { instance: instance.instance_id, cache: cache } }
   }
 }
 
-fn jwks_cache_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn jwks_cache_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: instance_jwks_cache_slots.member,
     path: instance_jwks_cache_slots_path(instance: instance),
     owner: instance.directory_owner,
     mode: instance_jwks_cache_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
@@ -771,32 +725,32 @@ type JwksCacheRead
 
 fn jwks_cache_read(cache: JwksCacheRoot, now_epoch: Int) -> JwksCacheRead {
   match jwks_cache_file_observation(cache: cache) {
-    FilesystemFileAbsent(absence) => JwksCacheMiss
-    FilesystemFileIndeterminate { cause: c } => JwksCacheUnread { detail: c }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => JwksCacheUnread { detail: c }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => JwksCacheUnread { detail: c }
-    FilesystemFileRead { path: _, content: c } => jwks_cache_decode(content: c, now_epoch: now_epoch)
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) => JwksCacheMiss
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => JwksCacheUnread { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => JwksCacheUnread { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => JwksCacheUnread { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: c } => jwks_cache_decode(content: c, now_epoch: now_epoch)
   }
 }
 
 fn jwks_cache_decode(content: String, now_epoch: Int) -> JwksCacheRead {
-  match parse_json_document(s: content) {
-    JsonDocumentUnreadable { gap: _ } => JwksCacheUnread { detail: "the JWKS cache file is not one JSON document" }
-    JsonDocumentParsed { value: doc } =>
-      match json_field_string(obj: doc, key: "fetched_at") {
-        FieldAbsent => JwksCacheUnread { detail: "the JWKS cache file has no fetched_at member" }
-        FieldMalformed { cause: _ } => JwksCacheUnread { detail: "the JWKS cache file's fetched_at member is not a string" }
-        FieldRead { value: fetched_raw } =>
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => JwksCacheUnread { detail: "the JWKS cache file is not one JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "fetched_at") {
+        extdeps.languages.json.parse.FieldAbsent => JwksCacheUnread { detail: "the JWKS cache file has no fetched_at member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => JwksCacheUnread { detail: "the JWKS cache file's fetched_at member is not a string" }
+        extdeps.languages.json.parse.FieldRead { value: fetched_raw } =>
           match parse_int(s: fetched_raw) {
             Absent => JwksCacheUnread { detail: "the JWKS cache file's fetched_at member is not an integer" }
             Present { value: fetched_at } =>
               if fetched_at > now_epoch {
                 JwksCacheUnread { detail: "the JWKS cache file's fetched_at is in the future; the clock or the cache lies" }
               } else if now_epoch - fetched_at < google_oidc_jwks_cache_ttl_seconds {
-                match json_field_string(obj: doc, key: "body") {
-                  FieldAbsent => JwksCacheUnread { detail: "the JWKS cache file has no body member" }
-                  FieldMalformed { cause: _ } => JwksCacheUnread { detail: "the JWKS cache file's body member is not a string" }
-                  FieldRead { value: body } => JwksCacheFresh { body: body, fetched_at: fetched_at }
+                match extdeps.languages.json.parse.json_field_string(obj: doc, key: "body") {
+                  extdeps.languages.json.parse.FieldAbsent => JwksCacheUnread { detail: "the JWKS cache file has no body member" }
+                  extdeps.languages.json.parse.FieldMalformed { cause: _ } => JwksCacheUnread { detail: "the JWKS cache file's body member is not a string" }
+                  extdeps.languages.json.parse.FieldRead { value: body } => JwksCacheFresh { body: body, fetched_at: fetched_at }
                 }
               } else {
                 JwksCacheStale { fetched_at: fetched_at }
@@ -828,20 +782,20 @@ fn jwks_document_resolve(cache: JwksCacheRoot, now_epoch: Int) -> JwksResolve {
 }
 
 fn jwks_fetch_and_cache(cache: JwksCacheRoot, now_epoch: Int) -> JwksResolve {
-  let got = http.Client.GetWithin(url: google_oidc_jwks_uri, max_seconds: google_oidc_jwks_fetch_max_seconds)
+  let got = extdeps.http.client.http.Client.GetWithin(url: google_oidc_jwks_uri, max_seconds: google_oidc_jwks_fetch_max_seconds)
   if !got.success {
     JwksResolveRefused { step: "fetch", reason: got.body }
   } else {
-    match jwks_document_of_json(text: got.body) {
-      JwksDocumentRefused { reason: r } => JwksResolveRefused { step: "parse", reason: r }
-      JwksDocumentParsed { keys: _ } =>
-        match jwks_cache_write(cache: cache, content: serialize_json(v: json_object(members: [
-          json_kv(key: "schema", value: json_string(s: jwks_cache_schema)),
-          json_kv(key: "fetched_at", value: json_string(s: to_string(value: now_epoch))),
-          json_kv(key: "body", value: json_string(s: got.body)),
+    match extdeps.auth.jwks.jwks_document_of_json(text: got.body) {
+      extdeps.auth.jwks.JwksDocumentRefused { reason: r } => JwksResolveRefused { step: "parse", reason: r }
+      extdeps.auth.jwks.JwksDocumentParsed { keys: _ } =>
+        match jwks_cache_write(cache: cache, content: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: jwks_cache_schema)),
+          extdeps.languages.json.emit.json_kv(key: "fetched_at", value: extdeps.languages.json.emit.json_string(s: to_string(value: now_epoch))),
+          extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: got.body)),
         ]))) {
-          FilesystemWritten { path: _ } => JwksResolved { body: got.body, served_from: JwksServedFromOrigin }
-          FilesystemWriteRefused { path: _, error: _ } => JwksResolved { body: got.body, served_from: JwksServedFromOrigin }
+          extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => JwksResolved { body: got.body, served_from: JwksServedFromOrigin }
+          extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: _ } => JwksResolved { body: got.body, served_from: JwksServedFromOrigin }
         }
     }
   }
@@ -857,10 +811,10 @@ fn rs256_verify_over_key(
   signing_input: String,
   signature_b64url: String,
   cache: JwksCacheRoot,
-  verify_id: NonEmptyStr,
+  verify_id: std.types.NonEmptyStr,
 ) -> Rs256Verification {
   let scratch_dir = cache.root as String
-  match base64_decode(s: signature_b64url, variant: UrlSafe) {
+  match std.encoding.base64_decode(s: signature_b64url, variant: std.encoding.UrlSafe) {
     Absent => Rs256SignatureInvalid { detail: "the signature segment is not valid base64url" }
     Present { value: signature_octets } =>
       if count(signature_octets) == 0 {
@@ -872,31 +826,31 @@ fn rs256_verify_over_key(
       let signature_path = join([scratch_dir, "/", "gunbc-jwks-", verify_id as String, "-signature.bin"], "")
       let rem = string_length(s: signature_b64url) - (string_length(s: signature_b64url) / 4) * 4
       let pad = if rem == 0 { "" } else if rem == 2 { "==" } else if rem == 3 { "=" } else { "" }
-      let key_write = Filesystem.Write(path: key_path, content: spki_pem)
-      let message_write = Filesystem.Write(path: message_path, content: signing_input)
-      let signature_write = Filesystem.Write(path: signature_url_path, content: join([signature_b64url, pad], ""))
+      let key_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: key_path, content: spki_pem)
+      let message_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: message_path, content: signing_input)
+      let signature_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: signature_url_path, content: join([signature_b64url, pad], ""))
       if !key_write.success || !message_write.success || !signature_write.success {
         Rs256VerificationUnrealizable { detail: "the verification scratch files could not be written" }
       } else {
-        let decode = gunbc.WitnessBin.Run(
-          workdir: scratch_dir as FilePath,
-          bin_path: "sh" as FilePath,
+        let decode = extdeps.gunbc.gunbc.WitnessBin.Run(
+          workdir: scratch_dir as std.types.FilePath,
+          bin_path: "sh" as std.types.FilePath,
           args: ["-c", join(["tr -- '-_' '+/' < ", signature_url_path, " | base64 -d > ", signature_path], "")],
-          expect: OutcomeIsData,
+          expect: gunbc.output_policy.OutcomeIsData,
         )
         if decode.exit_code != 0 {
-          Rs256VerificationUnrealizable { detail: join(["the signature's base64url decode refused: ", trim(decode.stderr)], "") }
+          Rs256VerificationUnrealizable { detail: join(["the signature's base64url decode refused: ", std.algebra.trim(decode.stderr)], "") }
         } else {
-        let result = gunbc.WitnessBin.Run(
-          workdir: scratch_dir as FilePath,
-          bin_path: "openssl" as FilePath,
+        let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+          workdir: scratch_dir as std.types.FilePath,
+          bin_path: "openssl" as std.types.FilePath,
           args: ["dgst", "-sha256", "-verify", key_path, "-signature", signature_path, message_path],
-          expect: OutcomeIsData,
+          expect: gunbc.output_policy.OutcomeIsData,
         )
-        if result.exit_code == 0 && trim(result.stdout) == "Verified OK" {
+        if result.exit_code == 0 && std.algebra.trim(result.stdout) == "Verified OK" {
           Rs256SignatureValid
         } else {
-          Rs256SignatureInvalid { detail: join(["openssl refused the signature: ", trim(result.stderr)], "") }
+          Rs256SignatureInvalid { detail: join(["openssl refused the signature: ", std.algebra.trim(result.stderr)], "") }
         }
         }
       }
@@ -906,12 +860,12 @@ fn rs256_verify_over_key(
 
 fn oidc_id_token_signature_verify(
   cache: JwksCacheRoot,
-  id_token: JwtCompactSerialization,
+  id_token: extdeps.auth.jwt.JwtCompactSerialization,
   now_epoch: Int,
-  verify_id: NonEmptyStr,
-) -> OidcIdTokenSignature {
+  verify_id: std.types.NonEmptyStr,
+) -> extdeps.auth.oidc.OidcIdTokenSignature {
   match oidc_id_token_wire_decode(token: id_token) {
-    OidcIdTokenWireRefused { reason: r } => OidcIdTokenSignatureRefused { reason: r }
+    OidcIdTokenWireRefused { reason: r } => extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: r }
     OidcIdTokenWireDecoded { claims: c, header: h, signing_input: si } =>
       oidc_id_token_signature_of_parts(
         wire: OidcIdTokenWireDecoded { claims: c, header: h, signing_input: si },
@@ -923,7 +877,7 @@ fn oidc_id_token_signature_verify(
   }
 }
 
-fn oidc_id_token_signature_segment(token: JwtCompactSerialization) -> String {
+fn oidc_id_token_signature_segment(token: extdeps.auth.jwt.JwtCompactSerialization) -> String {
   match jwt_segments_of_wire(token: token) {
     JwtSegmentsRefused { reason: _ } => ""
     JwtThreeSegments { header: _, payload: _, signature: sig } => sig
@@ -935,28 +889,28 @@ fn oidc_id_token_signature_of_parts(
   resolved: JwksResolve,
   signature_segment: String,
   cache: JwksCacheRoot,
-  verify_id: NonEmptyStr,
-) -> OidcIdTokenSignature {
+  verify_id: std.types.NonEmptyStr,
+) -> extdeps.auth.oidc.OidcIdTokenSignature {
   match wire {
-    OidcIdTokenWireRefused { reason: r } => OidcIdTokenSignatureRefused { reason: r }
+    OidcIdTokenWireRefused { reason: r } => extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: r }
     OidcIdTokenWireDecoded { claims: _, header: header, signing_input: signing_input } =>
       match resolved {
         JwksResolveRefused { step: s, reason: r } =>
-          OidcIdTokenSignatureRefused { reason: join(["the JWKS realization refused at ", s, ": ", r], "") }
+          extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the JWKS realization refused at ", s, ": ", r], "") }
         JwksResolved { body: body, served_from: _ } =>
-          match jwks_document_of_json(text: body) {
-            JwksDocumentRefused { reason: r } =>
-              OidcIdTokenSignatureRefused { reason: join(["the resolved JWKS document refused: ", r], "") }
-            JwksDocumentParsed { keys: keys } =>
-              match jwks_select_key(keys: keys, key_id: header.key_id) {
-                JwksKeyNotFound { key_id: kid } =>
-                  OidcIdTokenSignatureRefused {
+          match extdeps.auth.jwks.jwks_document_of_json(text: body) {
+            extdeps.auth.jwks.JwksDocumentRefused { reason: r } =>
+              extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the resolved JWKS document refused: ", r], "") }
+            extdeps.auth.jwks.JwksDocumentParsed { keys: keys } =>
+              match extdeps.auth.jwks.jwks_select_key(keys: keys, key_id: header.key_id) {
+                extdeps.auth.jwks.JwksKeyNotFound { key_id: kid } =>
+                  extdeps.auth.oidc.OidcIdTokenSignatureRefused {
                     reason: join(["no JWKS key answers for the token's kid ", kid as String], ""),
                   }
-                JwksKeySelected { key: key } =>
+                extdeps.auth.jwks.JwksKeySelected { key: key } =>
                   match rsa_spki_of_jwk(key: key) {
                     DerRefused { reason: r } =>
-                      OidcIdTokenSignatureRefused { reason: join(["the announced RSA key refused assembly: ", r], "") }
+                      extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the announced RSA key refused assembly: ", r], "") }
                     DerOctets { octets: spki } =>
                       oidc_id_token_signature_of_verification(
                         key: key,
@@ -975,21 +929,21 @@ fn oidc_id_token_signature_of_parts(
   }
 }
 
-fn oidc_id_token_signature_of_verification(key: JwkRsaPublicKey, verification: Rs256Verification) -> OidcIdTokenSignature {
+fn oidc_id_token_signature_of_verification(key: extdeps.auth.jwks.JwkRsaPublicKey, verification: Rs256Verification) -> extdeps.auth.oidc.OidcIdTokenSignature {
   match verification {
     Rs256SignatureValid =>
-      OidcIdTokenSignatureVerified {
-        key: JsonWebKeyRef {
+      extdeps.auth.oidc.OidcIdTokenSignatureVerified {
+        key: extdeps.auth.oidc.JsonWebKeyRef {
           issuer: JwtUriString {
-            value: google_oidc_issuer,
-            scheme: "https" as NonEmptyStr,
+            value: gunbc.principal_projection.google_oidc_issuer,
+            scheme: "https" as std.types.NonEmptyStr,
           },
           key_id: key.key_id,
         },
       }
     Rs256SignatureInvalid { detail: d } =>
-      OidcIdTokenSignatureRefused { reason: join(["the RS256 signature check refused: ", d], "") }
+      extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the RS256 signature check refused: ", d], "") }
     Rs256VerificationUnrealizable { detail: d } =>
-      OidcIdTokenSignatureRefused { reason: join(["the RS256 realization could not run: ", d], "") }
+      extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the RS256 realization could not run: ", d], "") }
   }
 }

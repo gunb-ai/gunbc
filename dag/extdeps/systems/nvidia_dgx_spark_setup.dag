@@ -1,30 +1,26 @@
 module extdeps.systems.nvidia_dgx_spark_setup
 
-import std.types { NonEmptyStr, Bool, List, String, Int, brand }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/dgx/dgx-spark/first-boot.html"
   }
 }
 
-data dgx_spark_pxe_boot_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dgx_spark_pxe_boot_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/dgx/dgx-spark/pxe.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.nvidia_dgx_spark_setup",
       decl_name: "dgx_spark_oobe_surface",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.systems.nvidia_dgx_spark_setup.extdeps_external_authority_anchor,
@@ -54,7 +50,7 @@ type OobeSetupField
   | OobeWirelessNetwork
   | OobeHostnameAssignment
 
-data dgx_spark_oobe_fields: List<OobeSetupField> = [
+data dgx_spark_oobe_fields: std.types.List<OobeSetupField> = [
   OobeLanguage,
   OobeTimeZone,
   OobeKeyboardLayout,
@@ -105,17 +101,17 @@ type DgxSparkPxeInstallParameters {
   skip_firmware_update: Bool
 }
 
-fn dgx_spark_pxe_parameter_tokens(params: DgxSparkPxeInstallParameters) -> List<String> {
+fn dgx_spark_pxe_parameter_tokens(params: DgxSparkPxeInstallParameters) -> std.types.List<String> {
   let with_unattended = if params.unattended { ["autoinstall"] } else { [] }
   let with_noui = if params.user_interface_disabled { append(with_unattended, "noui") } else { with_unattended }
   if params.skip_firmware_update { append(with_noui, "usb.skipfw") } else { with_noui }
 }
 
 
-type TestId = NonEmptyStr where brand("TestId")
-type PlaceholderText = NonEmptyStr where brand("PlaceholderText")
-type FormFieldName = NonEmptyStr where brand("FormFieldName")
-type ControlLabel = NonEmptyStr where brand("ControlLabel")
+type TestId = std.types.NonEmptyStr where brand("TestId")
+type PlaceholderText = std.types.NonEmptyStr where brand("PlaceholderText")
+type FormFieldName = std.types.NonEmptyStr where brand("FormFieldName")
+type ControlLabel = std.types.NonEmptyStr where brand("ControlLabel")
 
 type SubmittedValueRepresentation
   = VendorOpaqueOrdinal
@@ -163,7 +159,7 @@ type OobeControl
       requiredness: FieldRequiredness,
     }
 
-type ObservedValidationMessage = NonEmptyStr where brand("ObservedValidationMessage")
+type ObservedValidationMessage = std.types.NonEmptyStr where brand("ObservedValidationMessage")
 
 type ObservedFieldValidationRule
   = FieldRequiredNonEmpty {
@@ -187,25 +183,25 @@ type OobeAdvanceGate
       scroll_container: TestId,
     }
   | ForwardControlEnabledWhenFieldsValidate {
-      rules: List<ObservedFieldValidationRule>,
+      rules: std.types.List<ObservedFieldValidationRule>,
     }
 
 type OobeScreenEffect
   = PresentsNoConfigurableField
-  | SubmitsSelections { fields: List<OobeSetupField> }
+  | SubmitsSelections { fields: std.types.List<OobeSetupField> }
   | AcceptsLegalAgreement
-  | CreatesDeviceAccount { fields: List<OobeSetupField> }
+  | CreatesDeviceAccount { fields: std.types.List<OobeSetupField> }
 
-type OobeScreenRoute = NonEmptyStr where brand("OobeScreenRoute")
-type OobeScreenHeading = NonEmptyStr where brand("OobeScreenHeading")
+type OobeScreenRoute = std.types.NonEmptyStr where brand("OobeScreenRoute")
+type OobeScreenHeading = std.types.NonEmptyStr where brand("OobeScreenHeading")
 
 type ObservedOobeScreen {
   route: OobeScreenRoute
   heading: OobeScreenHeading
-  controls: List<OobeControl>
+  controls: std.types.List<OobeControl>
   advance_gate: OobeAdvanceGate
   effect: OobeScreenEffect
-  presented_subjects: List<OobeSetupField>
+  presented_subjects: std.types.List<OobeSetupField>
 }
 
 data oobe_screen_welcome: ObservedOobeScreen = ObservedOobeScreen {
@@ -323,8 +319,8 @@ data oobe_screen_account: ObservedOobeScreen = ObservedOobeScreen {
 }
 
 type ClientUsernameAdmission
-  = ClientAdmittedUsername { username: NonEmptyStr }
+  = ClientAdmittedUsername { username: std.types.NonEmptyStr }
   | ClientRefusedUsername {
-      username: NonEmptyStr,
+      username: std.types.NonEmptyStr,
       message: ObservedValidationMessage,
     }

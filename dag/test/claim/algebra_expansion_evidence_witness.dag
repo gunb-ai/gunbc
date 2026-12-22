@@ -1,25 +1,14 @@
 module test.claim.algebra_expansion_evidence_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  severity_either,
-  cmp_eq,
-  cmp_at_least,
-}
 
 data expansion_receiver_source: String = "module test.claim.expansion_receiver_probe\nimport std.types { Bool }\nimport std.algebra { Cons, Empty }\nimport v2.std.node { Symbol }\nfn has(xs: List<Symbol>, s: Symbol) -> Bool { match xs { Empty => false  Cons { head: h, tail: t } => if h == s { true } else { has(xs: t, s: s) } } }\nfn probe(hits: List<Symbol>, accepted: List<Symbol>) -> Bool { match hits { Empty => false  Cons { head: first_hit, tail: rest_hits } => fold(Cons { head: first_hit, tail: rest_hits }, init: true, f: fn(acc, a) { acc && has(xs: accepted, s: a) }) } }\n"
 
 data nominal_receiver_source: String = "module test.claim.nominal_receiver_probe\nimport std.types { Bool }\nimport std.algebra { Cons, Empty }\nimport v2.std.node { Symbol }\nfn has(xs: List<Symbol>, s: Symbol) -> Bool { match xs { Empty => false  Cons { head: h, tail: t } => if h == s { true } else { has(xs: t, s: s) } } }\nfn probe(hits: List<Symbol>, accepted: List<Symbol>) -> Bool { fold(hits, init: true, f: fn(acc, a) { acc && has(xs: accepted, s: a) }) }\n"
 
-test fn expansion_receiver_raises_the_evidence_diagnostic() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: expansion_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn expansion_receiver_raises_the_evidence_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: expansion_receiver_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn nominal_receiver_raises_no_evidence_diagnostic() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn nominal_receiver_raises_no_evidence_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nominal_receiver_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

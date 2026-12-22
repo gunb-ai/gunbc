@@ -1,103 +1,16 @@
 module gunbc.live_deploy.spec
-import gunbc.owned_directory { ForeignOwnershipRefuses }
 
-import std.dissolution { DissolutionCondition, retires_dissolution, unbound_dissolution }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.types { String, NonEmptyStr, List, Int, Bool, FilePath, Port }
-import std.evaluation_budget { EvaluationLimit, LimitSet, LimitUnset }
-import std.measure { PositiveMillisecond, positive_millisecond, positive_measure_count, ByteSize, byte_size_count }
-import std.os.types { OsPackageManager }
-import std.optional { Present, Absent }
-import extdeps.package_managers.apt {
-  package_tailscale,
-  package_tmux,
-}
-import extdeps.tailscale.serve {
-  tailscale_serve_unix_target,
-  tailscale_serve_unix_target_path,
-  TailscaleServeEndpoint,
-  TailscaleServeMount,
-  ServeRootMount,
-  ServeSetPath,
-  TailscaleServeCapability,
-  ScopedRemovalSupported,
-  ScopedRemovalUnsupported,
-  ScopedRemovalUnobserved,
-  tailscale_serve_route_member_path,
-}
-import gunbc.fleet.fleet_intent { srv1_host, ComputeHost }
-import gunbc.live_deploy.lab_host_plan {
-  LabDeployPlan,
-  srv1_lab_deploy_plan,
-  lab_plan_worker_sandbox_choice,
-  SystemManagerLauncherSelected,
-}
-import gunbc.host.host_software_surface {
-  srv1_software_surface,
-  host_os_package_manager_optional,
-  host_tailscale_client,
-}
-import gunbc.live_deploy.slice_bounds {
-  user_work_slice_unit_name,
-  attempt_worker_slice_unit_name,
-  repository_convergence_slice_unit_name,
-  approval_broker_slice_unit_name,
-  DeclaredSliceMemoryMax,
-  declared_system_slice_memory_maxes,
-  live_deploy_slice_memory_max,
-}
-import gunbc.fleet.fleet_intent_network {
-  srv1_tailscale_endpoint,
-  fleet_intent_network,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_publication_principal_label }
-import gunbc.codex_runtime_paths { srv1_codex_runtime_release_root }
-import std.materialization_store_grant { materialization_store_root_path, materialization_store_staging_root_path }
-import gunbc.host.host_layout {
-  srv1_gunbc_repo_root,
-  srv1_gunbc_approval_broker_root,
-  srv1_gunbc_serve_binary,
-  srv1_devboot_artifact_store_root,
-}
-import gunbc.fabric.fabric_storage_placement { fabric_storage_https_port, fabric_storage_door_socket, FabricStorageOwnershipMarkerSpec, fabric_storage_ownership_marker_spec, fabric_storage_door_connect_grants }
-import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, owned_directory_path, DirectoryAclGrant, directory_acl_grant_path }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_store_root,
-  srv1_live_dashboard_instance,
-  ProdRoleRealization,
-  ProdRoleHolder,
-  ProdRoleRealizedBy,
-  ProdRoleRealizationRefused,
-  dashboard_instance_provider_state_root,
-  dashboard_instance_tailnet_door_socket,
-  dashboard_instance_tailnet_door_directory,
-  dashboard_instance_agent_door_directory,
-  dashboard_instance_agent_door_socket,
-  agent_door_socket_in,
-  owned_directory_is_agent_door,
-}
-import gunbc.auth.request_authentication { deployment_admits_agent_peer }
-import gunbc.auth.tracker_web_oauth_client {
-  tracker_web_test_lab_https_port,
-  tracker_web_oidc_serve_placement,
-  TrackerWebOidcServeReady,
-  TrackerWebOidcPlacementUnassigned,
-  TrackerWebOidcPlacementUnbound,
-  TrackerWebOidcPlacementMissingRealization,
-}
-import extdeps.http.server { HttpServerListenConfig }
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_port, approval_broker_listen_host, approval_broker_approve_front_door }
-import gunbc.auth.approval_broker_cutover { approval_front_door_mounts_installed, approval_broker_front_door_endpoints }
-import product.network_topology { NetworkEndpoint }
-import gunbc.live_deploy.serve_binary { ServeBinarySource, AdmittedFixedServeBinary, admit_fixed_serve_path, serve_source_from_instance, PerReleaseBinary }
-import gunbc.ownership { Ownership, Owned, Ensured }
 
-data gunbc_service_user: NonEmptyStr = "briansrls"
+data gunbc_service_user: std.types.NonEmptyStr = "briansrls"
+
+data deployment_base_root_owner_root: std.types.NonEmptyStr = "root"
+
+data deployment_base_root_owner_ci_job_user: std.types.NonEmptyStr = "ghrunner"
+
+fn deployment_allowed_base_root_owners(spec: DeploymentSpec) -> std.types.List<std.types.NonEmptyStr> {
+  [deployment_base_root_owner_root, deployment_base_root_owner_ci_job_user, spec.service.service_user]
+}
 
 data gunbc_service_uid: Int = 1000
 
@@ -130,10 +43,10 @@ type EnsuredDependencyKind =
   | FabricStorageOwnershipMarker
 
 type EnsuredSubject
-  = EnsuredPackage { package: NonEmptyStr }
-  | EnsuredOwnershipMarker { marker: FabricStorageOwnershipMarkerSpec }
+  = EnsuredPackage { package: std.types.NonEmptyStr }
+  | EnsuredOwnershipMarker { marker: gunbc.fabric.fabric_storage_placement.FabricStorageOwnershipMarkerSpec }
 
-fn ensured_subject_identity(subject: EnsuredSubject) -> NonEmptyStr {
+fn ensured_subject_identity(subject: EnsuredSubject) -> std.types.NonEmptyStr {
   match subject {
     EnsuredPackage { package } => package
     EnsuredOwnershipMarker { marker } => marker.path
@@ -142,7 +55,7 @@ fn ensured_subject_identity(subject: EnsuredSubject) -> NonEmptyStr {
 
 type DeploymentArtifactStep {
   kind: OwnedArtifactKind
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
 }
 
 type DeploymentDependencyStep {
@@ -154,10 +67,10 @@ type DeploymentStep
   = ArtifactStep { step: DeploymentArtifactStep }
   | Dependency { step: DeploymentDependencyStep }
 
-fn deployment_step_ownership(step: DeploymentStep) -> Ownership {
+fn deployment_step_ownership(step: DeploymentStep) -> gunbc.ownership.Ownership {
   match step {
-    ArtifactStep { step: _ } => Owned
-    Dependency { step: _ } => Ensured
+    ArtifactStep { step: _ } => gunbc.ownership.Owned
+    Dependency { step: _ } => gunbc.ownership.Ensured
   }
 }
 
@@ -200,76 +113,86 @@ fn deployment_step_teardown_disposition(step: DeploymentStep) -> TeardownDisposi
 }
 
 type DeploymentHostTarget {
-  host: ComputeHost
-  ssh_host: NonEmptyStr
-  tailscale_endpoint: NetworkEndpoint
-  tailnet_domain: NonEmptyStr?
-  lab_plan: LabDeployPlan
-  os_package_manager: OsPackageManager?
-  tailscale_client: TailscaleServeCapability
-  host_directories: List<OwnedDirectoryTarget>
+  host: gunbc.fleet.fleet_intent.ComputeHost
+  ssh_host: std.types.NonEmptyStr
+  tailscale_endpoint: product.network_topology.NetworkEndpoint
+  tailnet_domain: std.types.NonEmptyStr?
+  lab_plan: gunbc.live_deploy.lab_host_plan.LabDeployPlan
+  os_package_manager: std.os.types.OsPackageManager?
+  tailscale_client: extdeps.tailscale.serve.TailscaleServeCapability
+  host_directories: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>
 }
 
 type DeploymentServiceConfig<Binary> {
-  unit_name: NonEmptyStr
+  unit_name: std.types.NonEmptyStr
   serve_binary: Binary
-  serve_entry: NonEmptyStr
-  provider_state_root: NonEmptyStr
-  serve_function: NonEmptyStr
-  instance_root: NonEmptyStr
-  repo_root: NonEmptyStr
-  service_user: NonEmptyStr
+  serve_entry: std.types.NonEmptyStr
+  provider_state_root: std.types.NonEmptyStr
+  serve_function: std.types.NonEmptyStr
+  instance_root: std.types.NonEmptyStr
+  repo_root: std.types.NonEmptyStr
+  service_user: std.types.NonEmptyStr
   service_uid: Int
-  listen: HttpServerListenConfig
-  serve_cpu_limit: EvaluationLimit
-  serve_wall_limit: EvaluationLimit
+  listen: extdeps.http.server.HttpServerListenConfig
+  serve_cpu_limit: std.evaluation_budget.EvaluationLimit
+  serve_wall_limit: std.evaluation_budget.EvaluationLimit
   pair_delivery: PairDelivery
 }
 
-fn dashboard_serve_cpu_limit() -> EvaluationLimit {
-  LimitSet { limit: positive_millisecond(count: positive_measure_count(predecessor: 29999)) }
+fn dashboard_serve_cpu_limit() -> std.evaluation_budget.EvaluationLimit {
+  std.evaluation_budget.LimitSet { limit: std.measure.positive_millisecond(count: std.measure.positive_measure_count(predecessor: 29999)) }
 }
 
-fn dashboard_serve_wall_limit() -> EvaluationLimit {
-  LimitSet { limit: positive_millisecond(count: positive_measure_count(predecessor: 119999)) }
+fn dashboard_serve_wall_limit() -> std.evaluation_budget.EvaluationLimit {
+  std.evaluation_budget.LimitSet { limit: std.measure.positive_millisecond(count: std.measure.positive_measure_count(predecessor: 119999)) }
 }
 
-data deployment_serve_source_roots: List<String> = ["dag", "src/v2"]
-
-data roadmap_serve_entry_file: NonEmptyStr = "dag/gunbc/roadmap/roadmap_ingress.dag"
-data roadmap_ingress_function: NonEmptyStr = "roadmap_ingress"
-
-data approval_broker_serve_entry_file: NonEmptyStr = "dag/gunbc/auth/approval_broker_ingress.dag"
-data approval_broker_ingress_function: NonEmptyStr = "approval_broker_ingress"
-data fabric_storage_ingress_entry_file: NonEmptyStr = "dag/gunbc/fabric/fabric_storage_ingress.dag"
-data fabric_storage_ingress_function: NonEmptyStr = "fabric_storage_ingress"
-data fabric_storage_handler_function: NonEmptyStr = "fabric_storage_serve_handle"
-
-data gunbc_approval_broker_unit_name: NonEmptyStr = "gunbc-approval-broker.service"
-
-data gunbc_approval_broker_slice_unit_name: NonEmptyStr = approval_broker_slice_unit_name
-
-data gunbc_device_crypto_sidecar_unit_name: NonEmptyStr = "gunbc-device-crypto-sidecar.service"
-
-data gunbc_repository_convergence_slice_unit_name: NonEmptyStr = repository_convergence_slice_unit_name
-
-fn gunbc_repository_convergence_slice_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", gunbc_repository_convergence_slice_unit_name as String], "") as NonEmptyStr
+fn lab_agent_door_cpu_limit() -> std.evaluation_budget.EvaluationLimit {
+  std.evaluation_budget.LimitSet { limit: std.measure.positive_millisecond(count: std.measure.positive_measure_count(predecessor: 899999)) }
 }
 
-fn gunbc_user_work_slice_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/user/", user_work_slice_unit_name as String], "") as NonEmptyStr
+fn lab_agent_door_wall_limit() -> std.evaluation_budget.EvaluationLimit {
+  std.evaluation_budget.LimitSet { limit: std.measure.positive_millisecond(count: std.measure.positive_measure_count(predecessor: 1199999)) }
+}
+
+data deployment_serve_source_roots: std.types.List<String> = ["dag", "src/v2"]
+
+data roadmap_serve_entry_file: std.types.NonEmptyStr = "dag/gunbc/roadmap/roadmap_ingress.dag"
+data roadmap_belt_entry_file: String = "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag"
+data belt_standings_refresh_function: String = "belt_observe_once_cli"
+data roadmap_ingress_function: std.types.NonEmptyStr = "roadmap_ingress"
+
+data approval_broker_serve_entry_file: std.types.NonEmptyStr = "dag/gunbc/auth/approval_broker_ingress.dag"
+data approval_broker_ingress_function: std.types.NonEmptyStr = "approval_broker_ingress"
+data fabric_storage_ingress_entry_file: std.types.NonEmptyStr = "dag/gunbc/fabric/fabric_storage_ingress.dag"
+data fabric_storage_ingress_function: std.types.NonEmptyStr = "fabric_storage_ingress"
+data fabric_storage_handler_function: std.types.NonEmptyStr = "fabric_storage_serve_handle"
+
+data gunbc_approval_broker_unit_name: std.types.NonEmptyStr = "gunbc-approval-broker.service"
+
+data gunbc_approval_broker_slice_unit_name: std.types.NonEmptyStr = gunbc.live_deploy.slice_bounds.approval_broker_slice_unit_name
+
+data gunbc_device_crypto_sidecar_unit_name: std.types.NonEmptyStr = "gunbc-device-crypto-sidecar.service"
+
+data gunbc_repository_convergence_slice_unit_name: std.types.NonEmptyStr = gunbc.live_deploy.slice_bounds.repository_convergence_slice_unit_name
+
+fn gunbc_repository_convergence_slice_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", gunbc_repository_convergence_slice_unit_name as String], "") as std.types.NonEmptyStr
+}
+
+fn gunbc_user_work_slice_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/user/", gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String], "") as std.types.NonEmptyStr
 }
 
 type RoleSingletonHolding
-  = HoldsProdRoleSingletons { holder: ProdRoleHolder }
+  = HoldsProdRoleSingletons { holder: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolder }
   | HoldsNoRoleSingleton
 
-fn role_singleton_holding_under(realization: ProdRoleRealization, instance: HostDashboardInstance) -> RoleSingletonHolding {
+fn role_singleton_holding_under(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> RoleSingletonHolding {
   match realization {
-    ProdRoleRealizedBy { holder } =>
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } =>
       if holder.instance.deployment == instance.deployment { HoldsProdRoleSingletons { holder: holder } } else { HoldsNoRoleSingleton }
-    ProdRoleRealizationRefused { cause: _ } => HoldsNoRoleSingleton
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => HoldsNoRoleSingleton
   }
 }
 
@@ -280,35 +203,35 @@ fn deployment_owns_the_host_approval_broker(spec: DeploymentSpec) -> Bool {
   }
 }
 
-fn gunbc_approval_broker_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", gunbc_approval_broker_unit_name as String], "") as NonEmptyStr
+fn gunbc_approval_broker_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", gunbc_approval_broker_unit_name as String], "") as std.types.NonEmptyStr
 }
 
-fn gunbc_device_crypto_sidecar_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", gunbc_device_crypto_sidecar_unit_name as String], "") as NonEmptyStr
+fn gunbc_device_crypto_sidecar_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", gunbc_device_crypto_sidecar_unit_name as String], "") as std.types.NonEmptyStr
 }
 
-fn gunbc_approval_broker_slice_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", gunbc_approval_broker_slice_unit_name as String], "") as NonEmptyStr
+fn gunbc_approval_broker_slice_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", gunbc_approval_broker_slice_unit_name as String], "") as std.types.NonEmptyStr
 }
 
-fn gunbc_attempt_worker_slice_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", attempt_worker_slice_unit_name as String], "") as NonEmptyStr
+fn gunbc_attempt_worker_slice_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", gunbc.live_deploy.slice_bounds.attempt_worker_slice_unit_name as String], "") as std.types.NonEmptyStr
 }
 
-fn approval_broker_service_config(instance: HostDashboardInstance, port: Port) -> DeploymentServiceConfig<ServeBinarySource> {
+fn approval_broker_service_config(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, port: std.types.Port) -> DeploymentServiceConfig<gunbc.live_deploy.serve_binary.ServeBinarySource> {
   DeploymentServiceConfig {
     unit_name: gunbc_approval_broker_unit_name,
-    serve_binary: PerReleaseBinary,
+    serve_binary: gunbc.live_deploy.serve_binary.PerReleaseBinary,
     serve_entry: approval_broker_serve_entry_file,
-    provider_state_root: dashboard_instance_provider_state_root(instance: instance) as String as NonEmptyStr,
-    serve_function: "approval_broker_handle" as NonEmptyStr,
-    instance_root: instance.instance_root as String as NonEmptyStr,
-    repo_root: srv1_gunbc_approval_broker_root as String as NonEmptyStr,
+    provider_state_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance) as String as std.types.NonEmptyStr,
+    serve_function: "approval_broker_handle" as std.types.NonEmptyStr,
+    instance_root: instance.instance_root as String as std.types.NonEmptyStr,
+    repo_root: gunbc.host.host_layout.srv1_gunbc_approval_broker_root as String as std.types.NonEmptyStr,
     service_user: gunbc_service_user,
     service_uid: gunbc_service_uid,
-    listen: HttpServerListenConfig {
-      host: approval_broker_listen_host as String,
+    listen: extdeps.http.server.HttpServerListenConfig {
+      host: gunbc.auth.approval_broker_endpoint.approval_broker_listen_host as String,
       port: port,
     },
     serve_cpu_limit: dashboard_serve_cpu_limit(),
@@ -318,44 +241,44 @@ fn approval_broker_service_config(instance: HostDashboardInstance, port: Port) -
 }
 
 type DeploymentNames {
-  unit_name: NonEmptyStr
-  tailscale_serve_endpoint: TailscaleServeEndpoint
-  tree_sync_unit_name: NonEmptyStr
-  tree_sync_env_path: NonEmptyStr
-  publication_principal: NonEmptyStr
+  unit_name: std.types.NonEmptyStr
+  tailscale_serve_endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint
+  tree_sync_unit_name: std.types.NonEmptyStr
+  tree_sync_env_path: std.types.NonEmptyStr
+  publication_principal: std.types.NonEmptyStr
 }
 
-fn deployment_systemd_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", names.unit_name as String], "") as NonEmptyStr
+fn deployment_systemd_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", names.unit_name as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_slice_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), ".slice"], "") as NonEmptyStr
+fn deployment_slice_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), ".slice"], "") as std.types.NonEmptyStr
 }
 
-fn declared_deployment_system_slice_row() -> DeclaredSliceMemoryMax {
-  DeclaredSliceMemoryMax {
-    unit: deployment_slice_unit_name(names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance())),
-    memory_max: live_deploy_slice_memory_max,
+fn declared_deployment_system_slice_row() -> gunbc.live_deploy.slice_bounds.DeclaredSliceMemoryMax {
+  gunbc.live_deploy.slice_bounds.DeclaredSliceMemoryMax {
+    unit: deployment_slice_unit_name(names: srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())),
+    memory_max: gunbc.live_deploy.slice_bounds.live_deploy_slice_memory_max,
   }
 }
 
-fn declared_system_slice_memory_maxes_including_deployment() -> List<DeclaredSliceMemoryMax> {
-  concat(declared_system_slice_memory_maxes(), [declared_deployment_system_slice_row()])
+fn declared_system_slice_memory_maxes_including_deployment() -> std.types.List<gunbc.live_deploy.slice_bounds.DeclaredSliceMemoryMax> {
+  concat(gunbc.live_deploy.slice_bounds.declared_system_slice_memory_maxes(), [declared_deployment_system_slice_row()])
 }
 
-fn modeled_system_slice_memory_max(unit: String) -> ByteSize? {
+fn modeled_system_slice_memory_max(unit: String) -> std.measure.ByteSize? {
   match (
     declared_system_slice_memory_maxes_including_deployment()
-      |> filter(row => (row.unit as String) == unit && byte_size_count(b: row.memory_max) > 0)
+      |> filter(row => (row.unit as String) == unit && std.measure.byte_size_count(b: row.memory_max) > 0)
   ).first() {
-    Absent => none
-    Present { value: row } => Present { value: row.memory_max }
+    std.optional.Absent => none
+    std.optional.Present { value: row } => std.optional.Present { value: row.memory_max }
   }
 }
 
-fn deployment_slice_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_slice_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_slice_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_slice_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
 fn deployment_belt_unit_stem(names: DeploymentNames) -> String {
@@ -363,251 +286,263 @@ fn deployment_belt_unit_stem(names: DeploymentNames) -> String {
   service_unit.replace(from: ".service", to: "")
 }
 
-fn deployment_fabric_storage_door_socket(spec: DeploymentSpec) -> NonEmptyStr? {
+fn deployment_fabric_storage_door_socket(spec: DeploymentSpec) -> std.types.NonEmptyStr? {
   match spec.role_singletons {
-    HoldsProdRoleSingletons { holder } => Present { value: fabric_storage_door_socket(instance: holder.instance) }
+    HoldsProdRoleSingletons { holder } => std.optional.Present { value: gunbc.fabric.fabric_storage_placement.fabric_storage_door_socket(instance: holder.instance) }
     HoldsNoRoleSingleton => none
   }
 }
 
-fn deployment_fabric_storage_serve_endpoint(door_socket: NonEmptyStr) -> TailscaleServeEndpoint {
-  TailscaleServeEndpoint {
-    https_port: fabric_storage_https_port,
-    mount: ServeRootMount,
-    backend: tailscale_serve_unix_target(path: door_socket),
+fn deployment_fabric_storage_serve_endpoint(door_socket: std.types.NonEmptyStr) -> extdeps.tailscale.serve.TailscaleServeEndpoint {
+  extdeps.tailscale.serve.TailscaleServeEndpoint {
+    https_port: gunbc.fabric.fabric_storage_placement.fabric_storage_https_port,
+    mount: extdeps.tailscale.serve.ServeRootMount,
+    backend: extdeps.tailscale.serve.tailscale_serve_unix_target(path: door_socket),
   }
 }
 
-fn deployment_tailnet_door_socket(names: DeploymentNames) -> NonEmptyStr? {
-  tailscale_serve_unix_target_path(endpoint: names.tailscale_serve_endpoint)
+fn deployment_tailnet_door_socket(names: DeploymentNames) -> std.types.NonEmptyStr? {
+  extdeps.tailscale.serve.tailscale_serve_unix_target_path(endpoint: names.tailscale_serve_endpoint)
 }
 
-fn deployment_tailnet_door_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-tailnet-door.service"], "") as NonEmptyStr
+fn deployment_tailnet_door_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-tailnet-door.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_tailnet_door_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_tailnet_door_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_tailnet_door_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_tailnet_door_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_fabric_storage_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-fabric-storage.service"], "") as NonEmptyStr
+fn deployment_fabric_storage_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-fabric-storage.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_fabric_storage_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_fabric_storage_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_fabric_storage_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_fabric_storage_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
 data deployment_tailnet_door_function_suffix: String = "_door"
 
-fn deployment_tailnet_door_steps(names: DeploymentNames) -> List<DeploymentArtifactStep> {
+fn deployment_tailnet_door_steps(names: DeploymentNames) -> std.types.List<DeploymentArtifactStep> {
   match deployment_tailnet_door_socket(names: names) {
-    Absent => []
-    Present { value: _ } => [DeploymentArtifactStep { kind: ComposeOwned { kind: TailnetDoorServeUnit }, path: deployment_tailnet_door_unit_path(names: names) }]
+    std.optional.Absent => []
+    std.optional.Present { value: _ } => [DeploymentArtifactStep { kind: ComposeOwned { kind: TailnetDoorServeUnit }, path: deployment_tailnet_door_unit_path(names: names) }]
   }
 }
 
-fn deployment_agent_door_socket(instance: HostDashboardInstance) -> NonEmptyStr? {
-  if deployment_admits_agent_peer(deployment: instance.deployment) {
-    Present { value: dashboard_instance_agent_door_socket(instance: instance) }
+fn deployment_agent_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr? {
+  if gunbc.auth.request_authentication.deployment_admits_agent_peer(deployment: instance.deployment) {
+    std.optional.Present { value: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_agent_door_socket(instance: instance) }
   } else {
     none
   }
 }
 
-fn deployment_agent_door_socket_of(spec: DeploymentSpec) -> NonEmptyStr? {
-  match filter(spec.directories, d => owned_directory_is_agent_door(t: d)) |> first() {
-    Absent => none
-    Present { value: d } => Present { value: agent_door_socket_in(directory: d) }
+fn deployment_agent_door_socket_of(spec: DeploymentSpec) -> std.types.NonEmptyStr? {
+  match filter(spec.directories, d => gunbc.roadmap.roadmap_dashboard_instance.owned_directory_is_agent_door(t: d)) |> first() {
+    std.optional.Absent => none
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.roadmap.roadmap_dashboard_instance.agent_door_socket_in(directory: d) }
   }
 }
 
-fn deployment_agent_door_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+fn deployment_agent_door_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match deployment_agent_door_socket(instance: instance) {
-    Present { value: _ } => [dashboard_instance_agent_door_directory(instance: instance)]
-    Absent => []
+    std.optional.Present { value: _ } => [gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_agent_door_directory(instance: instance)]
+    std.optional.Absent => []
   }
 }
 
-fn deployment_agent_door_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-agent-door.service"], "") as NonEmptyStr
+fn deployment_agent_door_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-agent-door.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_agent_door_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_agent_door_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_agent_door_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_agent_door_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
 data deployment_agent_door_function_suffix: String = "_agent_door"
 
-fn deployment_agent_door_steps(instance: HostDashboardInstance, names: DeploymentNames) -> List<DeploymentArtifactStep> {
+fn deployment_agent_door_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, names: DeploymentNames) -> std.types.List<DeploymentArtifactStep> {
   match deployment_agent_door_socket(instance: instance) {
-    Absent => []
-    Present { value: _ } => [DeploymentArtifactStep { kind: ComposeOwned { kind: AgentDoorServeUnit }, path: deployment_agent_door_unit_path(names: names) }]
+    std.optional.Absent => []
+    std.optional.Present { value: _ } => [DeploymentArtifactStep { kind: ComposeOwned { kind: AgentDoorServeUnit }, path: deployment_agent_door_unit_path(names: names) }]
   }
 }
 
-fn deployment_belt_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt.service"], "") as NonEmptyStr
+fn deployment_belt_service_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_exit_path_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-exit.path"], "") as NonEmptyStr
+fn deployment_belt_exit_path_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-exit.path"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_exit_drain_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-exit.service"], "") as NonEmptyStr
+fn deployment_belt_exit_drain_service_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-exit.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_answer_path_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-discovery.path"], "") as NonEmptyStr
+fn deployment_belt_answer_path_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-discovery.path"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_discovery_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-discovery.service"], "") as NonEmptyStr
+fn deployment_belt_discovery_service_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-discovery.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_credential_recovery_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-credential-recovery.service"], "") as NonEmptyStr
+fn deployment_belt_credential_recovery_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-credential-recovery.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_credential_recovery_timer_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-credential-recovery.timer"], "") as NonEmptyStr
+fn deployment_belt_credential_recovery_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-credential-recovery.timer"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_standings_refresh_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-standings-refresh.service"], "") as NonEmptyStr
+fn deployment_belt_standings_refresh_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-standings-refresh.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_standings_refresh_timer_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt-standings-refresh.timer"], "") as NonEmptyStr
+fn deployment_belt_standings_refresh_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt-standings-refresh.timer"], "") as std.types.NonEmptyStr
 }
 
-data gunbc_publication_principal_name: NonEmptyStr = fleet_posix_publication_principal_label
+data gunbc_publication_principal_name: std.types.NonEmptyStr = gunbc.fleet.fleet_posix_accounts.fleet_posix_publication_principal_label
 
-fn deployment_publication_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-publication.service"], "") as NonEmptyStr
+fn deployment_publication_service_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-publication.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_publication_path_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-publication.path"], "") as NonEmptyStr
+fn deployment_publication_path_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-publication.path"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_publication_timer_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-publication.timer"], "") as NonEmptyStr
+fn deployment_publication_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-publication.timer"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_retired_belt_timer_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-belt.timer"], "") as NonEmptyStr
+fn deployment_retired_belt_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-belt.timer"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_attempt_unit_drain_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-attempt-unit-drain.service"], "") as NonEmptyStr
+fn deployment_attempt_unit_drain_service_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-attempt-unit-drain.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_attempt_unit_drain_path_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-attempt-unit-drain.path"], "") as NonEmptyStr
+fn deployment_attempt_unit_drain_path_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-attempt-unit-drain.path"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_attempt_unit_drain_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_attempt_unit_drain_service_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_attempt_unit_drain_service_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_attempt_unit_drain_service_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_attempt_unit_drain_path_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_attempt_unit_drain_path_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_attempt_unit_drain_path_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_attempt_unit_drain_path_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_publication_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_publication_service_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_publication_service_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_publication_service_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_publication_path_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_publication_path_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_publication_path_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_publication_path_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_publication_timer_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_publication_timer_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_publication_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_publication_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_retired_belt_timer_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_retired_belt_timer_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_retired_belt_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_retired_belt_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_tree_remote_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-tree-remote.service"], "") as NonEmptyStr
+fn deployment_tree_remote_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-tree-remote.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_tree_remote_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_tree_remote_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_tree_remote_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_tree_remote_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_service_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_service_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_service_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_exit_path_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_exit_path_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_exit_path_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_exit_path_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_unit_install_target(names: DeploymentNames) -> NonEmptyStr {
-  if starts_with(s: deployment_belt_exit_drain_service_unit_path(names: names) as String, prefix: "/etc/systemd/system/") { "multi-user.target" as NonEmptyStr } else { "default.target" as NonEmptyStr }
+fn deployment_belt_unit_install_target(names: DeploymentNames) -> std.types.NonEmptyStr {
+  if starts_with(s: deployment_belt_exit_drain_service_unit_path(names: names) as String, prefix: "/etc/systemd/system/") { "multi-user.target" as std.types.NonEmptyStr } else { "default.target" as std.types.NonEmptyStr }
 }
 
-fn deployment_belt_exit_drain_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_exit_drain_service_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_exit_drain_service_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_exit_drain_service_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_answer_path_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_answer_path_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_answer_path_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_answer_path_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_discovery_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_discovery_service_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_discovery_service_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_discovery_service_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_credential_recovery_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_credential_recovery_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_credential_recovery_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_credential_recovery_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_credential_recovery_timer_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_credential_recovery_timer_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_credential_recovery_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_credential_recovery_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_standings_refresh_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_standings_refresh_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_standings_refresh_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_standings_refresh_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_belt_standings_refresh_timer_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_belt_standings_refresh_timer_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_belt_standings_refresh_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_belt_standings_refresh_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_pair_delivery_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-pair-delivery.service"], "") as NonEmptyStr
+fn deployment_pair_delivery_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-pair-delivery.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_pair_delivery_timer_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-pair-delivery.timer"], "") as NonEmptyStr
+fn deployment_pair_delivery_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-pair-delivery.timer"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_pair_delivery_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_pair_delivery_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_pair_delivery_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_pair_delivery_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_pair_delivery_timer_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_pair_delivery_timer_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_pair_delivery_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_pair_delivery_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-type PairDelivery = PairDelivered { base_root: NonEmptyStr } | NotPairDelivered
-data release_pair_deliver_base_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_BASE_ROOT"
-data release_pair_deliver_serve_unit_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_UNIT"
-data release_pair_deliver_repo_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_REPO_ROOT"
+type PairDelivery
+  = PairDelivered { base_root: std.types.NonEmptyStr }
+  | OperatorAdmittedPair { base_root: std.types.NonEmptyStr }
+  | NotPairDelivered
 
-data release_pair_launch_base_root_env: NonEmptyStr = "GUNBC_PAIR_LAUNCH_BASE_ROOT"
+fn deployment_pair_root(mode: PairDelivery) -> std.types.NonEmptyStr? {
+  match mode {
+    PairDelivered { base_root } => std.optional.Present { value: base_root }
+    OperatorAdmittedPair { base_root } => std.optional.Present { value: base_root }
+    NotPairDelivered => std.optional.Absent
+  }
+}
 
-data release_pair_launch_private_plan_path_env: NonEmptyStr = "GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH"
+data release_pair_deliver_base_root_env: std.types.NonEmptyStr = "GUNBC_PAIR_DELIVER_BASE_ROOT"
+data release_pair_deliver_serve_unit_env: std.types.NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_UNIT"
+data release_pair_deliver_repo_root_env: std.types.NonEmptyStr = "GUNBC_PAIR_DELIVER_REPO_ROOT"
 
-data release_pair_deliver_serve_binary_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_BINARY"
+data release_pair_launch_base_root_env: std.types.NonEmptyStr = "GUNBC_PAIR_LAUNCH_BASE_ROOT"
 
-fn release_pair_deliver_invocation_words(binary: String) -> List<String> {
+data release_pair_launch_private_plan_path_env: std.types.NonEmptyStr = "GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH"
+
+data release_pair_deliver_serve_binary_env: std.types.NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_BINARY"
+
+fn release_pair_deliver_invocation_words(binary: String) -> std.types.List<String> {
   [
     binary,
     "run",
@@ -622,7 +557,7 @@ fn release_pair_deliver_invocation_words(binary: String) -> List<String> {
   ]
 }
 
-fn release_pair_launch_admit_invocation_words(binary: String) -> List<String> {
+fn release_pair_launch_admit_invocation_words(binary: String) -> std.types.List<String> {
   [
     binary,
     "run",
@@ -637,9 +572,9 @@ fn release_pair_launch_admit_invocation_words(binary: String) -> List<String> {
   ]
 }
 
-data release_pair_served_revision_hole: NonEmptyStr = "$7"
+data release_pair_served_revision_hole: std.types.NonEmptyStr = "$7"
 
-fn release_pair_served_invocation_segments(entry: NonEmptyStr, binding_function: NonEmptyStr) -> List<String> {
+fn release_pair_served_invocation_segments(entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     "run",
     "--source-root",
@@ -653,32 +588,32 @@ fn release_pair_served_invocation_segments(entry: NonEmptyStr, binding_function:
   ]
 }
 
-fn deployment_fleet_converge_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-fleet-converge.service"], "") as NonEmptyStr
+fn deployment_fleet_converge_service_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-fleet-converge.service"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_fleet_converge_timer_unit_name(names: DeploymentNames) -> NonEmptyStr {
-  join([deployment_belt_unit_stem(names: names), "-fleet-converge.timer"], "") as NonEmptyStr
+fn deployment_fleet_converge_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-fleet-converge.timer"], "") as std.types.NonEmptyStr
 }
 
-fn deployment_fleet_converge_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_fleet_converge_service_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_fleet_converge_service_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_fleet_converge_service_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-fn deployment_fleet_converge_timer_unit_path(names: DeploymentNames) -> NonEmptyStr {
-  join(["/etc/systemd/system/", deployment_fleet_converge_timer_unit_name(names: names) as String], "") as NonEmptyStr
+fn deployment_fleet_converge_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_fleet_converge_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
-data tailscale_default_https_port: Port = 443
+data tailscale_default_https_port: std.types.Port = 443
 
-fn srv1_lab_deployment_names(instance: HostDashboardInstance) -> DeploymentNames {
+fn srv1_lab_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> DeploymentNames {
   let derived = derived_deployment_names(instance: instance)
   DeploymentNames {
     unit_name: derived.unit_name,
-    tailscale_serve_endpoint: TailscaleServeEndpoint {
-      https_port: tracker_web_test_lab_https_port,
-      mount: ServeRootMount,
-      backend: to_string(instance.listen_port) as NonEmptyStr,
+    tailscale_serve_endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint {
+      https_port: gunbc.auth.tracker_web_oauth_client.tracker_web_test_lab_https_port,
+      mount: extdeps.tailscale.serve.ServeRootMount,
+      backend: to_string(instance.listen_port) as std.types.NonEmptyStr,
     },
     tree_sync_unit_name: derived.tree_sync_unit_name,
     tree_sync_env_path: derived.tree_sync_env_path,
@@ -686,29 +621,29 @@ fn srv1_lab_deployment_names(instance: HostDashboardInstance) -> DeploymentNames
   }
 }
 
-fn derived_deployment_names(instance: HostDashboardInstance) -> DeploymentNames {
+fn derived_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> DeploymentNames {
   DeploymentNames {
-    unit_name: join(["gunbc-", instance.instance_id as String, ".service"], "") as NonEmptyStr,
-    tailscale_serve_endpoint: TailscaleServeEndpoint {
+    unit_name: join(["gunbc-", instance.instance_id as String, ".service"], "") as std.types.NonEmptyStr,
+    tailscale_serve_endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint {
       https_port: tailscale_default_https_port,
-      mount: ServeSetPath { path: join(["/", instance.instance_id as String], "") as NonEmptyStr },
-      backend: to_string(instance.listen_port) as NonEmptyStr,
+      mount: extdeps.tailscale.serve.ServeSetPath { path: join(["/", instance.instance_id as String], "") as std.types.NonEmptyStr },
+      backend: to_string(instance.listen_port) as std.types.NonEmptyStr,
     },
-    tree_sync_unit_name: join(["gunbc-", instance.instance_id as String, "-tree-sync.service"], "") as NonEmptyStr,
-    tree_sync_env_path: join(["/etc/gunbc-", instance.instance_id as String, "-tree-sync.env"], "") as NonEmptyStr,
+    tree_sync_unit_name: join(["gunbc-", instance.instance_id as String, "-tree-sync.service"], "") as std.types.NonEmptyStr,
+    tree_sync_env_path: join(["/etc/gunbc-", instance.instance_id as String, "-tree-sync.env"], "") as std.types.NonEmptyStr,
     publication_principal: gunbc_publication_principal_name,
   }
 }
 
-data gunbc_roadmap_unit_name: NonEmptyStr = "gunbc-roadmap.service"
+data gunbc_roadmap_unit_name: std.types.NonEmptyStr = "gunbc-roadmap.service"
 
-fn srv1_live_deployment_names(instance: HostDashboardInstance) -> DeploymentNames {
+fn srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> DeploymentNames {
   DeploymentNames {
     unit_name: gunbc_roadmap_unit_name,
-    tailscale_serve_endpoint: TailscaleServeEndpoint {
+    tailscale_serve_endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint {
       https_port: tailscale_default_https_port,
-      mount: ServeRootMount,
-      backend: tailscale_serve_unix_target(path: dashboard_instance_tailnet_door_socket(instance: instance)),
+      mount: extdeps.tailscale.serve.ServeRootMount,
+      backend: extdeps.tailscale.serve.tailscale_serve_unix_target(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_tailnet_door_socket(instance: instance)),
     },
     tree_sync_unit_name: gunbc_tree_sync_unit_name,
     tree_sync_env_path: gunbc_tree_sync_env_path,
@@ -716,44 +651,44 @@ fn srv1_live_deployment_names(instance: HostDashboardInstance) -> DeploymentName
   }
 }
 
-data srv1_live_unit_naming_debt_dissolution: DissolutionCondition = retires_dissolution(
-  ref: DeclarationRef {
+data srv1_live_unit_naming_debt_dissolution: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
+  ref: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.spec",
     decl_name: "srv1_live_deployment_names",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 )
 
-data gunbc_tree_sync_unit_name: NonEmptyStr = "gunbc-tree-sync.service"
-data gunbc_tree_sync_env_path: NonEmptyStr = "/etc/gunbc-tree-sync.env"
+data gunbc_tree_sync_unit_name: std.types.NonEmptyStr = "gunbc-tree-sync.service"
+data gunbc_tree_sync_env_path: std.types.NonEmptyStr = "/etc/gunbc-tree-sync.env"
 
-fn tree_sync_unit_path(names: DeploymentNames) -> NonEmptyStr {
+fn tree_sync_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
   join([
     "/etc/systemd/system/",
     names.tree_sync_unit_name as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 type DeploymentSpec {
   target: DeploymentHostTarget
-  steps: List<DeploymentStep>
-  service: DeploymentServiceConfig<AdmittedFixedServeBinary>
-  approval_broker: DeploymentServiceConfig<ServeBinarySource>
+  steps: std.types.List<DeploymentStep>
+  service: DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary>
+  approval_broker: DeploymentServiceConfig<gunbc.live_deploy.serve_binary.ServeBinarySource>
   names: DeploymentNames
-  instance_id: NonEmptyStr
-  directories: List<OwnedDirectoryTarget>
+  instance_id: std.types.NonEmptyStr
+  directories: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>
   role_singletons: RoleSingletonHolding
 }
 
 fn deployment_owned_steps(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   names: DeploymentNames,
   holding: RoleSingletonHolding,
-  lab_plan: LabDeployPlan,
-) -> List<DeploymentArtifactStep> {
+  lab_plan: gunbc.live_deploy.lab_host_plan.LabDeployPlan,
+) -> std.types.List<DeploymentArtifactStep> {
   concat([
-    DeploymentArtifactStep { kind: UpsertOwned { kind: ServeBinary }, path: instance.serve_binary as String as NonEmptyStr },
-    DeploymentArtifactStep { kind: UpsertOwned { kind: GunbcSourceTree }, path: instance.repo_root as String as NonEmptyStr },
+    DeploymentArtifactStep { kind: UpsertOwned { kind: ServeBinary }, path: instance.serve_binary as String as std.types.NonEmptyStr },
+    DeploymentArtifactStep { kind: UpsertOwned { kind: GunbcSourceTree }, path: instance.repo_root as String as std.types.NonEmptyStr },
     DeploymentArtifactStep {
       kind: UpsertOwned { kind: DeployedTreeRemoteUnit },
       path: deployment_tree_remote_unit_path(names: names),
@@ -769,7 +704,7 @@ fn deployment_owned_steps(
   ], concat(deployment_tailnet_door_steps(names: names), concat(deployment_agent_door_steps(instance: instance, names: names), concat([
     DeploymentArtifactStep {
       kind: UpsertOwned { kind: TailscaleServeMapping },
-      path: tailscale_serve_route_member_path(endpoint: names.tailscale_serve_endpoint),
+      path: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: names.tailscale_serve_endpoint),
     },
   ], concat(
     deployment_fabric_storage_steps(holding: holding, names: names),
@@ -777,40 +712,40 @@ fn deployment_owned_steps(
   )))))))))
 }
 
-fn deployment_attempt_unit_drain_steps(names: DeploymentNames, lab_plan: LabDeployPlan) -> List<DeploymentArtifactStep> {
-  match lab_plan_worker_sandbox_choice(plan: lab_plan) {
-    Present { value: SystemManagerLauncherSelected } => [
+fn deployment_attempt_unit_drain_steps(names: DeploymentNames, lab_plan: gunbc.live_deploy.lab_host_plan.LabDeployPlan) -> std.types.List<DeploymentArtifactStep> {
+  match gunbc.live_deploy.lab_host_plan.lab_plan_worker_sandbox_choice(plan: lab_plan) {
+    std.optional.Present { value: gunbc.live_deploy.lab_host_plan.SystemManagerLauncherSelected } => [
       DeploymentArtifactStep {
         kind: UpsertOwned { kind: AttemptUnitDrainPathUnit },
         path: deployment_attempt_unit_drain_path_unit_path(names: names),
       },
     ]
-    Absent => []
+    std.optional.Absent => []
   }
 }
 
-fn deployment_oidc_config_steps(instance: HostDashboardInstance) -> List<DeploymentArtifactStep> {
-  match tracker_web_oidc_serve_placement(instance_id: instance.instance_id) {
-    TrackerWebOidcServeReady { config: cfg } => [
+fn deployment_oidc_config_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<DeploymentArtifactStep> {
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_serve_placement(instance_id: instance.instance_id) {
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcServeReady { config: cfg } => [
       DeploymentArtifactStep { kind: ComposeOwned { kind: OidcConfigArtifact }, path: cfg.config_path },
     ]
-    TrackerWebOidcPlacementUnassigned { instance_id: _ } => []
-    TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => []
-    TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnassigned { instance_id: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementUnbound { instance_id: _, reason: _ } => []
+    gunbc.auth.tracker_web_oauth_client.TrackerWebOidcPlacementMissingRealization { instance_id: _, environment: _ } => []
   }
 }
 
-fn deployment_approval_broker_front_door_endpoints() -> List<TailscaleServeEndpoint> {
-  approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)
+fn deployment_approval_broker_front_door_endpoints() -> std.types.List<extdeps.tailscale.serve.TailscaleServeEndpoint> {
+  gunbc.auth.approval_broker_cutover.approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)
 }
 
-fn deployment_approval_broker_front_door_steps(holding: RoleSingletonHolding) -> List<DeploymentArtifactStep> {
+fn deployment_approval_broker_front_door_steps(holding: RoleSingletonHolding) -> std.types.List<DeploymentArtifactStep> {
   let holds = match holding { HoldsProdRoleSingletons { holder: _ } => true  HoldsNoRoleSingleton => false }
-  if holds && approval_front_door_mounts_installed() {
+  if holds && gunbc.auth.approval_broker_cutover.approval_front_door_mounts_installed() {
     [
       DeploymentArtifactStep {
         kind: UpsertOwned { kind: ApprovalBrokerFrontDoor },
-        path: tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)),
+        path: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: gunbc.auth.approval_broker_endpoint.approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)),
       },
     ]
   } else {
@@ -818,113 +753,113 @@ fn deployment_approval_broker_front_door_steps(holding: RoleSingletonHolding) ->
   }
 }
 
-fn deployment_declared_serve_mapping_endpoint(names: DeploymentNames, step: DeploymentArtifactStep) -> TailscaleServeEndpoint? {
+fn deployment_declared_serve_mapping_endpoint(names: DeploymentNames, step: DeploymentArtifactStep) -> extdeps.tailscale.serve.TailscaleServeEndpoint? {
   let declared = names.tailscale_serve_endpoint
-  if tailscale_serve_route_member_path(endpoint: declared) == step.path {
-    Present { value: declared }
+  if extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: declared) == step.path {
+    std.optional.Present { value: declared }
   } else {
     none
   }
 }
 
-fn deployment_fabric_storage_steps(holding: RoleSingletonHolding, names: DeploymentNames) -> List<DeploymentArtifactStep> {
+fn deployment_fabric_storage_steps(holding: RoleSingletonHolding, names: DeploymentNames) -> std.types.List<DeploymentArtifactStep> {
   match holding {
     HoldsProdRoleSingletons { holder } => [
       DeploymentArtifactStep { kind: ComposeOwned { kind: FabricStorageServeUnit }, path: deployment_fabric_storage_unit_path(names: names) },
-      DeploymentArtifactStep { kind: ComposeOwned { kind: FabricStorageServeMapping }, path: tailscale_serve_route_member_path(endpoint: deployment_fabric_storage_serve_endpoint(door_socket: fabric_storage_door_socket(instance: holder.instance))) },
+      DeploymentArtifactStep { kind: ComposeOwned { kind: FabricStorageServeMapping }, path: extdeps.tailscale.serve.tailscale_serve_route_member_path(endpoint: deployment_fabric_storage_serve_endpoint(door_socket: gunbc.fabric.fabric_storage_placement.fabric_storage_door_socket(instance: holder.instance))) },
     ]
     HoldsNoRoleSingleton => []
   }
 }
 
-fn deployment_ensured_packages() -> List<DeploymentDependencyStep> {
+fn deployment_ensured_packages() -> std.types.List<DeploymentDependencyStep> {
   [
     DeploymentDependencyStep {
       kind: TailscalePackage,
-      subject: EnsuredPackage { package: package_tailscale },
+      subject: EnsuredPackage { package: extdeps.package_managers.apt.package_tailscale },
     },
     DeploymentDependencyStep {
       kind: TmuxPackage,
-      subject: EnsuredPackage { package: package_tmux },
+      subject: EnsuredPackage { package: extdeps.package_managers.apt.package_tmux },
     },
   ]
 }
 
-fn deployment_role_singleton_ensured_steps(holding: RoleSingletonHolding) -> List<DeploymentDependencyStep> {
+fn deployment_role_singleton_ensured_steps(holding: RoleSingletonHolding) -> std.types.List<DeploymentDependencyStep> {
   match holding {
     HoldsNoRoleSingleton => []
     HoldsProdRoleSingletons { holder } => [
       DeploymentDependencyStep {
         kind: FabricStorageOwnershipMarker,
-        subject: EnsuredOwnershipMarker { marker: fabric_storage_ownership_marker_spec(instance: holder.instance) },
+        subject: EnsuredOwnershipMarker { marker: gunbc.fabric.fabric_storage_placement.fabric_storage_ownership_marker_spec(instance: holder.instance) },
       },
     ]
   }
 }
 
-fn deployment_srv1_host_directories() -> List<OwnedDirectoryTarget> {
-  let owner = PosixOwnerNames { user: gunbc_service_user, group: gunbc_service_user }
+fn deployment_srv1_host_directories() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  let owner = extdeps.posix.identity.PosixOwnerNames { user: gunbc_service_user, group: gunbc_service_user }
   let host = [
-    OwnedDirectoryDeclared {
-      member: "devboot-artifact-store" as NonEmptyStr,
-      path: srv1_devboot_artifact_store_root,
+    gunbc.owned_directory.OwnedDirectoryDeclared {
+      member: "devboot-artifact-store" as std.types.NonEmptyStr,
+      path: gunbc.host.host_layout.srv1_devboot_artifact_store_root,
       owner: owner,
-      mode: DirectoryOwnerAllEveryoneTraverse,
-      group_adoption: ForeignOwnershipRefuses,
+      mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+      group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
     },
-    OwnedDirectoryDeclared {
-      member: "codex-runtime-release" as NonEmptyStr,
-      path: srv1_codex_runtime_release_root,
+    gunbc.owned_directory.OwnedDirectoryDeclared {
+      member: "codex-runtime-release" as std.types.NonEmptyStr,
+      path: gunbc.codex_runtime_paths.srv1_codex_runtime_release_root,
       owner: owner,
-      mode: DirectoryOwnerAllEveryoneTraverse,
-      group_adoption: ForeignOwnershipRefuses,
+      mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+      group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
     },
   ]
-  match dashboard_instance_store_root(instance: srv1_live_dashboard_instance()) {
-    Absent => host
-    Present { value: store } => concat(host, [
-      OwnedDirectoryDeclared {
-        member: "materialization-store" as NonEmptyStr,
-        path: materialization_store_root_path(root: store) as NonEmptyStr,
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_store_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) {
+    std.optional.Absent => host
+    std.optional.Present { value: store } => concat(host, [
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "materialization-store" as std.types.NonEmptyStr,
+        path: std.materialization_store_grant.materialization_store_root_path(root: store) as std.types.NonEmptyStr,
         owner: owner,
-        mode: DirectoryOwnerAllEveryoneTraverse,
-        group_adoption: ForeignOwnershipRefuses,
+        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
       },
-      OwnedDirectoryDeclared {
-        member: "materialization-store-staging" as NonEmptyStr,
-        path: materialization_store_staging_root_path(root: store) as NonEmptyStr,
+      gunbc.owned_directory.OwnedDirectoryDeclared {
+        member: "materialization-store-staging" as std.types.NonEmptyStr,
+        path: std.materialization_store_grant.materialization_store_staging_root_path(root: store) as std.types.NonEmptyStr,
         owner: owner,
-        mode: DirectoryOwnerAllEveryoneTraverse,
-        group_adoption: ForeignOwnershipRefuses,
+        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
       },
     ])
   }
 }
 
-fn deployment_ensured_steps(target: DeploymentHostTarget, holding: RoleSingletonHolding) -> List<DeploymentDependencyStep> {
+fn deployment_ensured_steps(target: DeploymentHostTarget, holding: RoleSingletonHolding) -> std.types.List<DeploymentDependencyStep> {
   concat(deployment_ensured_packages(), deployment_role_singleton_ensured_steps(holding: holding))
 }
 
-fn deployment_directory_demands(spec: DeploymentSpec) -> List<OwnedDirectoryTarget> {
+fn deployment_directory_demands(spec: DeploymentSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   concat(spec.directories, spec.target.host_directories)
 }
 
-fn deployment_directory_acl_grants(spec: DeploymentSpec) -> List<DirectoryAclGrant> {
+fn deployment_directory_acl_grants(spec: DeploymentSpec) -> std.types.List<gunbc.owned_directory.DirectoryAclGrant> {
   match spec.role_singletons {
-    HoldsProdRoleSingletons { holder } => fabric_storage_door_connect_grants(instance: holder.instance)
+    HoldsProdRoleSingletons { holder } => gunbc.fabric.fabric_storage_placement.fabric_storage_door_connect_grants(instance: holder.instance)
     HoldsNoRoleSingleton => []
   }
 }
 
-fn deployment_directory_acl_grants_at(spec: DeploymentSpec, path: String) -> List<DirectoryAclGrant> {
-  filter(xs: deployment_directory_acl_grants(spec: spec), predicate: g => (directory_acl_grant_path(g: g) as String) == path)
+fn deployment_directory_acl_grants_at(spec: DeploymentSpec, path: String) -> std.types.List<gunbc.owned_directory.DirectoryAclGrant> {
+  filter(xs: deployment_directory_acl_grants(spec: spec), predicate: g => (gunbc.owned_directory.directory_acl_grant_path(g: g) as String) == path)
 }
 fn deployment_steps_apply_order(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   target: DeploymentHostTarget,
   names: DeploymentNames,
   holding: RoleSingletonHolding,
-) -> List<DeploymentStep> {
+) -> std.types.List<DeploymentStep> {
   concat(
     map(deployment_ensured_steps(target: target, holding: holding), s => Dependency { step: s }),
     map(
@@ -934,7 +869,7 @@ fn deployment_steps_apply_order(
   )
 }
 
-fn deployment_owned_steps_retract_order(spec: DeploymentSpec) -> List<DeploymentArtifactStep> {
+fn deployment_owned_steps_retract_order(spec: DeploymentSpec) -> std.types.List<DeploymentArtifactStep> {
   reverse(
     spec.steps |> flat_map(s => match s {
       ArtifactStep { step } => [step]
@@ -944,35 +879,35 @@ fn deployment_owned_steps_retract_order(spec: DeploymentSpec) -> List<Deployment
 }
 
 fn deployment_srv1_target() -> DeploymentHostTarget {
-  let surface = srv1_software_surface()
+  let surface = gunbc.host.host_software_surface.srv1_software_surface()
   DeploymentHostTarget {
-    host: srv1_host,
-    ssh_host: operator_host_srv1 as NonEmptyStr,
-    tailscale_endpoint: srv1_tailscale_endpoint,
-    tailnet_domain: fleet_intent_network.tailnet_domain,
-    lab_plan: srv1_lab_deploy_plan(),
-    os_package_manager: host_os_package_manager_optional(surface: surface),
-    tailscale_client: host_tailscale_client(surface: surface),
+    host: gunbc.fleet.fleet_intent.srv1_host,
+    ssh_host: gunbc.fleet.fleet_host_identity.operator_host_srv1 as std.types.NonEmptyStr,
+    tailscale_endpoint: gunbc.fleet.fleet_intent_network.srv1_tailscale_endpoint,
+    tailnet_domain: gunbc.fleet.fleet_intent_network.fleet_intent_network.tailnet_domain,
+    lab_plan: gunbc.live_deploy.lab_host_plan.srv1_lab_deploy_plan(),
+    os_package_manager: gunbc.host.host_software_surface.host_os_package_manager_optional(surface: surface),
+    tailscale_client: gunbc.host.host_software_surface.host_tailscale_client(surface: surface),
     host_directories: deployment_srv1_host_directories(),
   }
 }
 
 fn deployment_service_config(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   names: DeploymentNames,
   pair_delivery: PairDelivery,
-) -> DeploymentServiceConfig<AdmittedFixedServeBinary> {
+) -> DeploymentServiceConfig<gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary> {
   DeploymentServiceConfig {
     unit_name: names.unit_name,
-    serve_binary: admit_fixed_serve_path(path: instance.serve_binary as String as NonEmptyStr, source: serve_source_from_instance(instance: instance)),
+    serve_binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(path: instance.serve_binary as String as std.types.NonEmptyStr, source: gunbc.live_deploy.serve_binary.serve_source_from_instance(instance: instance)),
     serve_entry: roadmap_serve_entry_file,
-    provider_state_root: dashboard_instance_provider_state_root(instance: instance) as String as NonEmptyStr,
+    provider_state_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance) as String as std.types.NonEmptyStr,
     serve_function: instance.serve_function,
-    instance_root: instance.instance_root as String as NonEmptyStr,
-    repo_root: instance.repo_root as String as NonEmptyStr,
+    instance_root: instance.instance_root as String as std.types.NonEmptyStr,
+    repo_root: instance.repo_root as String as std.types.NonEmptyStr,
     service_user: gunbc_service_user,
     service_uid: gunbc_service_uid,
-    listen: HttpServerListenConfig {
+    listen: extdeps.http.server.HttpServerListenConfig {
       host: instance.listen_host as String,
       port: instance.listen_port,
     },
@@ -984,8 +919,8 @@ fn deployment_service_config(
 
 
 fn deployment_spec_for(
-  realization: ProdRoleRealization,
-  instance: HostDashboardInstance,
+  realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   target: DeploymentHostTarget,
   names: DeploymentNames,
   pair_delivery: PairDelivery,
@@ -1002,18 +937,18 @@ fn deployment_spec_for(
     ),
     approval_broker: approval_broker_service_config(
       instance: instance,
-      port: approval_broker_listen_port,
+      port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port,
     ),
     names: names,
     instance_id: instance.instance_id,
-    directories: concat(dashboard_instance_directory_demands(realization: realization, instance: instance), concat(deployment_tailnet_door_directories(instance: instance, names: names), deployment_agent_door_directories(instance: instance))),
+    directories: concat(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: realization, instance: instance), concat(deployment_tailnet_door_directories(instance: instance, names: names), deployment_agent_door_directories(instance: instance))),
   }
 }
 
-fn deployment_tailnet_door_directories(instance: HostDashboardInstance, names: DeploymentNames) -> List<OwnedDirectoryTarget> {
+fn deployment_tailnet_door_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, names: DeploymentNames) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match deployment_tailnet_door_socket(names: names) {
-    Present { value: _ } => [dashboard_instance_tailnet_door_directory(instance: instance)]
-    Absent => []
+    std.optional.Present { value: _ } => [gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_tailnet_door_directory(instance: instance)]
+    std.optional.Absent => []
   }
 }
 
@@ -1022,7 +957,7 @@ fn deployment_plan_host_identity(spec: DeploymentSpec) -> String {
   spec.target.host.identity
 }
 
-fn deployment_plan_ssh_host(spec: DeploymentSpec) -> NonEmptyStr {
+fn deployment_plan_ssh_host(spec: DeploymentSpec) -> std.types.NonEmptyStr {
   spec.target.ssh_host
 }
 
@@ -1032,13 +967,13 @@ fn deployment_plan_listen_port(spec: DeploymentSpec) -> Int {
 
 fn deployment_tailnet_url(spec: DeploymentSpec) -> String? {
   match spec.target.tailnet_domain {
-    Present { value: domain } =>
-      Present {
+    std.optional.Present { value: domain } =>
+      std.optional.Present {
         value: concat(
           concat("https://", spec.target.host.identity),
           concat(".", domain)
         )
       }
-    Absent => none
+    std.optional.Absent => none
   }
 }

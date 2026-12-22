@@ -1,126 +1,108 @@
 module test.claim.runner.runner_no_unauthorized_route_masks_a_running_unit_witness
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 
-import std.types { Bool, Int, String, List, NonEmptyStr }
-import std.algebra { string_contains }
-import gunbc.host.host_effect {
-  DrainAndMaskRunnerSlot, FleetSsh, HostEffectIntent, HostOs, host_effect_identity_evidence,
-}
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.runner.runner_slot_actuation {
-  drain_runner_slot_under_over, NeverMaskARunningUnit, slot_actuation_outcome_wire,
-}
-import gunbc.runner.runner_host_file_converge { runner_host_drain_leg_actuate }
-import gunbc.runner.runner_lifecycle_realize { runner_lifecycle_realize_drain_and_mask_runner_slot }
-import test.claim.runner.runner_host_cap_bracket_witness {
-  BracketRun, Leg, bracket_run, count_containing, ledger_of, ps_leg, show_leg, step_leg, u,
-}
 
-fn run_completed<T>(run: BracketRun<T>) -> Bool {
+fn run_completed<T>(run: test.claim.runner.runner_host_cap_bracket_witness.BracketRun<T>) -> Bool {
   match run {
     BracketRunReturned { value: _, legs: _, calls: _ } => true
     BracketRunEnded { cause: _ } => false
   }
 }
 
-fn masks_issued<T>(run: BracketRun<T>, unit: NonEmptyStr) -> Int {
-  count_containing(legs: ledger_of(r: run), needle: concat(" mask ", unit as String))
+fn masks_issued<T>(run: test.claim.runner.runner_host_cap_bracket_witness.BracketRun<T>, unit: std.types.NonEmptyStr) -> Int {
+  test.claim.runner.runner_host_cap_bracket_witness.count_containing(legs: test.claim.runner.runner_host_cap_bracket_witness.ledger_of(r: run), needle: concat(" mask ", unit as String))
 }
 
-fn stops_issued<T>(run: BracketRun<T>, unit: NonEmptyStr) -> Int {
-  count_containing(legs: ledger_of(r: run), needle: concat(" stop ", unit as String))
+fn stops_issued<T>(run: test.claim.runner.runner_host_cap_bracket_witness.BracketRun<T>, unit: std.types.NonEmptyStr) -> Int {
+  test.claim.runner.runner_host_cap_bracket_witness.count_containing(legs: test.claim.runner.runner_host_cap_bracket_witness.ledger_of(r: run), needle: concat(" stop ", unit as String))
 }
 
-fn wire_of(run: BracketRun<String>) -> String {
+fn wire_of(run: test.claim.runner.runner_host_cap_bracket_witness.BracketRun<String>) -> String {
   match run {
     BracketRunReturned { value: w, legs: _, calls: _ } => w
     BracketRunEnded { cause: _ } => "FRAME-ENDED"
   }
 }
 
-fn drain_leg_over(legs: List<Leg>, unit: NonEmptyStr) -> BracketRun<String> {
-  bracket_run(legs: legs, body: fn(target, context) {
-    slot_actuation_outcome_wire(o: runner_host_drain_leg_actuate(target: target, context: context, unit: unit))
+fn drain_leg_over(legs: std.types.List<test.claim.runner.runner_host_cap_bracket_witness.Leg>, unit: std.types.NonEmptyStr) -> test.claim.runner.runner_host_cap_bracket_witness.BracketRun<String> {
+  test.claim.runner.runner_host_cap_bracket_witness.bracket_run(legs: legs, body: fn(target, context) {
+    gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: gunbc.runner.runner_host_file_converge.runner_host_drain_leg_actuate(target: target, context: context, unit: unit))
   })
 }
 
-fn drain_actuator_over(legs: List<Leg>, unit: NonEmptyStr) -> BracketRun<String> {
-  bracket_run(legs: legs, body: fn(target, context) {
-    slot_actuation_outcome_wire(o: drain_runner_slot_under_over(target: target, context: context, unit: unit, admission: NeverMaskARunningUnit {}))
+fn drain_actuator_over(legs: std.types.List<test.claim.runner.runner_host_cap_bracket_witness.Leg>, unit: std.types.NonEmptyStr) -> test.claim.runner.runner_host_cap_bracket_witness.BracketRun<String> {
+  test.claim.runner.runner_host_cap_bracket_witness.bracket_run(legs: legs, body: fn(target, context) {
+    gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: gunbc.runner.runner_slot_actuation.drain_runner_slot_under_over(target: target, context: context, unit: unit, admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {}))
   })
 }
 
-fn drain_effect_over(legs: List<Leg>, slot: RunnerSlotIdentity) -> BracketRun<Int> {
-  bracket_run(legs: legs, body: fn(target, context) {
-    let _r = runner_lifecycle_realize_drain_and_mask_runner_slot(intent: HostEffectIntent {
-      target: HostOs { node: srv1_host },
-      effect: DrainAndMaskRunnerSlot { slot: slot },
-      evidence: host_effect_identity_evidence,
-      transport: FleetSsh { target: target, context: context, kind: ActuationLeg },
+fn drain_effect_over(legs: std.types.List<test.claim.runner.runner_host_cap_bracket_witness.Leg>, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> test.claim.runner.runner_host_cap_bracket_witness.BracketRun<Int> {
+  test.claim.runner.runner_host_cap_bracket_witness.bracket_run(legs: legs, body: fn(target, context) {
+    let _r = gunbc.runner.runner_lifecycle_realize.runner_lifecycle_realize_drain_and_mask_runner_slot(intent: gunbc.host.host_effect.HostEffectIntent {
+      target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+      effect: gunbc.host.host_effect.DrainAndMaskRunnerSlot { slot: slot },
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+      transport: gunbc.host.host_effect.FleetSsh { target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg },
       privilege_denial: none,
     })
     0
   })
 }
 
-fn running_slot_legs(n: String) -> List<Leg> {
+fn running_slot_legs(n: String) -> std.types.List<test.claim.runner.runner_host_cap_bracket_witness.Leg> {
   [
-    show_leg(n: n, load: "loaded", file: "enabled", active: "active"),
-    ps_leg(listing: concat(u(n: n) as String, " Runner.Worker\n")),
-    step_leg(verb: "mask"),
-    step_leg(verb: "stop"),
+    test.claim.runner.runner_host_cap_bracket_witness.show_leg(n: n, load: "loaded", file: "enabled", active: "active"),
+    test.claim.runner.runner_host_cap_bracket_witness.ps_leg(listing: concat(test.claim.runner.runner_host_cap_bracket_witness.u(n: n) as String, " Runner.Worker\n")),
+    test.claim.runner.runner_host_cap_bracket_witness.step_leg(verb: "mask"),
+    test.claim.runner.runner_host_cap_bracket_witness.step_leg(verb: "stop"),
   ]
 }
 
-fn stopped_slot_legs(n: String) -> List<Leg> {
+fn stopped_slot_legs(n: String) -> std.types.List<test.claim.runner.runner_host_cap_bracket_witness.Leg> {
   [
-    show_leg(n: n, load: "loaded", file: "enabled", active: "inactive"),
-    step_leg(verb: "mask"),
-    show_leg(n: n, load: "masked", file: "masked", active: "inactive"),
+    test.claim.runner.runner_host_cap_bracket_witness.show_leg(n: n, load: "loaded", file: "enabled", active: "inactive"),
+    test.claim.runner.runner_host_cap_bracket_witness.step_leg(verb: "mask"),
+    test.claim.runner.runner_host_cap_bracket_witness.show_leg(n: n, load: "masked", file: "masked", active: "inactive"),
   ]
 }
 
 test fn the_unauthorized_fabric_retiree_drain_leg_issues_no_mask_for_a_running_unit() -> Bool {
-  let running = drain_leg_over(legs: running_slot_legs(n: "02"), unit: u(n: "02"))
-  let stopped = drain_leg_over(legs: stopped_slot_legs(n: "03"), unit: u(n: "03"))
+  let running = drain_leg_over(legs: running_slot_legs(n: "02"), unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "02"))
+  let stopped = drain_leg_over(legs: stopped_slot_legs(n: "03"), unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "03"))
   run_completed(run: running)
     && run_completed(run: stopped)
-    && masks_issued(run: running, unit: u(n: "02")) == 0
-    && stops_issued(run: running, unit: u(n: "02")) == 0
-    && string_contains(s: wire_of(run: running), pattern: "unmasked")
-    && masks_issued(run: stopped, unit: u(n: "03")) == 1
-    && string_contains(s: wire_of(run: stopped), pattern: "drained-masked-and-read-back")
+    && masks_issued(run: running, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")) == 0
+    && stops_issued(run: running, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")) == 0
+    && std.algebra.string_contains(s: wire_of(run: running), pattern: "unmasked")
+    && masks_issued(run: stopped, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "03")) == 1
+    && std.algebra.string_contains(s: wire_of(run: stopped), pattern: "drained-masked-and-read-back")
 }
 
 test fn the_unauthorized_shared_drain_actuator_under_the_only_admission_never_masks_a_running_unit() -> Bool {
-  let running = drain_actuator_over(legs: running_slot_legs(n: "04"), unit: u(n: "04"))
-  let stopped = drain_actuator_over(legs: stopped_slot_legs(n: "05"), unit: u(n: "05"))
+  let running = drain_actuator_over(legs: running_slot_legs(n: "04"), unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "04"))
+  let stopped = drain_actuator_over(legs: stopped_slot_legs(n: "05"), unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "05"))
   run_completed(run: running)
     && run_completed(run: stopped)
-    && masks_issued(run: running, unit: u(n: "04")) == 0
-    && stops_issued(run: running, unit: u(n: "04")) == 0
-    && string_contains(s: wire_of(run: running), pattern: "DRAIN-PENDING")
-    && masks_issued(run: stopped, unit: u(n: "05")) == 1
+    && masks_issued(run: running, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "04")) == 0
+    && stops_issued(run: running, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "04")) == 0
+    && std.algebra.string_contains(s: wire_of(run: running), pattern: "DRAIN-PENDING")
+    && masks_issued(run: stopped, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "05")) == 1
 }
 
 test fn the_unauthorized_drain_and_mask_runner_slot_realization_never_masks_a_running_unit() -> Bool {
-  let running_slot = RunnerSlotIdentity { host: operator_host_srv3, slot_index: 2 }
-  let stopped_slot = RunnerSlotIdentity { host: operator_host_srv3, slot_index: 6 }
+  let running_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 2 }
+  let stopped_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6 }
   let running = drain_effect_over(legs: running_slot_legs(n: "02"), slot: running_slot)
   let stopped = drain_effect_over(legs: stopped_slot_legs(n: "06"), slot: stopped_slot)
   run_completed(run: running)
     && run_completed(run: stopped)
-    && masks_issued(run: running, unit: runner_slot_unit_name(slot: running_slot)) == 0
-    && stops_issued(run: running, unit: runner_slot_unit_name(slot: running_slot)) == 0
-    && masks_issued(run: stopped, unit: runner_slot_unit_name(slot: stopped_slot)) == 1
+    && masks_issued(run: running, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: running_slot)) == 0
+    && stops_issued(run: running, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: running_slot)) == 0
+    && masks_issued(run: stopped, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: stopped_slot)) == 1
 }
 
 test fn the_unauthorized_drain_and_mask_runner_slot_realization_still_masks_a_proven_stopped_unit() -> Bool {
-  let slot = RunnerSlotIdentity { host: operator_host_srv3, slot_index: 6 }
+  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 6 }
   let stopped = drain_effect_over(legs: stopped_slot_legs(n: "06"), slot: slot)
   run_completed(run: stopped)
-    && masks_issued(run: stopped, unit: runner_slot_unit_name(slot: slot)) == 1
+    && masks_issued(run: stopped, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot)) == 1
 }

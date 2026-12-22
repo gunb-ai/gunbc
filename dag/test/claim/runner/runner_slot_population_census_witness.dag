@@ -1,63 +1,44 @@
 module test.claim.runner.runner_slot_population_census_witness
 
-import test.fixture.runner_slot_names { fixture_srv1_unit }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import gunbc.host.host_axis_caps {
-  CapRaiseBlockedIncompleteEvidence,
-  CapRaiseAdmitted,
-  CapRaiseBlockedPendingRetirement,
-  CapRaiseBlockedUnobserved,
-  cap_raise_standing,
-}
-import gunbc.runner.runner_slot_population_census {
-  CensusDerived,
-  CensusRefused,
-  ObservedRunnerUnit,
-  observed_units_from_list_units,
-  slot_population_census,
-  surplus_observation,
-  unit_is_owned_by_host,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_old_managed_slot_is_still_ours_after_the_width_narrows() -> Bool {
-  unit_is_owned_by_host(host: operator_host_srv1, unit: fixture_srv1_unit(index: 14))
-    && unit_is_owned_by_host(host: operator_host_srv1, unit: fixture_srv1_unit(index: 21))
-    && unit_is_owned_by_host(host: operator_host_srv1, unit: fixture_srv1_unit(index: 1))
+  gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14))
+    && gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 21))
+    && gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
 }
 
 test fn another_hosts_slot_is_not_ours() -> Bool {
-  !unit_is_owned_by_host(host: operator_host_srv1, unit: "actions-runner@srv3-01.service")
-    && !unit_is_owned_by_host(host: operator_host_srv3, unit: fixture_srv1_unit(index: 1))
+  !gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 1))
+    && !gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
 }
 
 test fn a_surviving_old_slot_blocks_the_raise_through_the_census() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: surplus_observation(
-      census: slot_population_census(
-        host: operator_host_srv1,
+    observation: gunbc.runner.runner_slot_population_census.surplus_observation(
+      census: gunbc.runner.runner_slot_population_census.slot_population_census(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
         observed: [
-          ObservedRunnerUnit { unit: fixture_srv1_unit(index: 1), active: true },
-          ObservedRunnerUnit { unit: fixture_srv1_unit(index: 14), active: false },
+          (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1), active: true }),
+          (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 14), active: false }),
         ],
       )
     )
   ) {
-    CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
-    CapRaiseAdmitted => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
   }
 }
 
 test fn an_inactive_surplus_unit_is_not_retired() -> Bool {
-  match surplus_observation(
-    census: slot_population_census(
-      host: operator_host_srv1,
-      observed: [ObservedRunnerUnit { unit: fixture_srv1_unit(index: 20), active: false }],
+  match gunbc.runner.runner_slot_population_census.surplus_observation(
+    census: gunbc.runner.runner_slot_population_census.slot_population_census(
+      host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      observed: [(gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 20), active: false })],
     )
   ) {
     SurplusSlotsObserved { retired: _, still_present: sp } => sp.length() == 1
@@ -66,68 +47,68 @@ test fn an_inactive_surplus_unit_is_not_retired() -> Bool {
 }
 
 test fn a_foreign_occupant_refuses_the_census() -> Bool {
-  match slot_population_census(
-    host: operator_host_srv1,
+  match gunbc.runner.runner_slot_population_census.slot_population_census(
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     observed: [
-      ObservedRunnerUnit { unit: fixture_srv1_unit(index: 1), active: true },
-      ObservedRunnerUnit { unit: "actions-runner@srv3-02.service", active: true },
+      (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1), active: true }),
+      (gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), active: true }),
     ],
   ) {
-    CensusRefused { cause: _ } => true
-    CensusDerived { rows: _ } => false
+    gunbc.runner.runner_slot_population_census.CensusRefused { cause: _ } => true
+    gunbc.runner.runner_slot_population_census.CensusDerived { rows: _ } => false
   }
 }
 
 test fn a_refused_census_blocks_the_raise_as_unobserved() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: surplus_observation(
-      census: slot_population_census(
-        host: operator_host_srv1,
-        observed: [ObservedRunnerUnit { unit: "actions-runner@srv3-02.service", active: true }],
+    observation: gunbc.runner.runner_slot_population_census.surplus_observation(
+      census: gunbc.runner.runner_slot_population_census.slot_population_census(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        observed: [(gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), active: true })],
       )
     )
   ) {
-    CapRaiseBlockedUnobserved { cause: _ } => true
-    CapRaiseAdmitted => false
-    CapRaiseBlockedPendingRetirement { still_present: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => true
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
   }
 }
 
 test fn equal_counts_with_wrong_identities_do_not_admit() -> Bool {
-  match cap_raise_standing(
+  match gunbc.host.host_axis_caps.cap_raise_standing(
     required_retiring: [],
-    observation: surplus_observation(
-      census: slot_population_census(
-        host: operator_host_srv1,
-        observed: [ObservedRunnerUnit { unit: fixture_srv1_unit(index: 21), active: true }],
+    observation: gunbc.runner.runner_slot_population_census.surplus_observation(
+      census: gunbc.runner.runner_slot_population_census.slot_population_census(
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        observed: [(gunbc.runner.runner_slot_population_census.ObservedRunnerUnit { unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 21), active: true })],
       )
     )
   ) {
-    CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
-    CapRaiseAdmitted => false
-    CapRaiseBlockedUnobserved { cause: _ } => false
-    CapRaiseBlockedIncompleteEvidence { missing: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedPendingRetirement { still_present: sp } => sp.length() == 1
+    gunbc.host.host_axis_caps.CapRaiseAdmitted => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedUnobserved { cause: _ } => false
+    gunbc.host.host_axis_caps.CapRaiseBlockedIncompleteEvidence { missing: _ } => false
   }
 }
 
 
 test fn list_units_output_parses_to_units_with_activity() -> Bool {
-  let parsed = observed_units_from_list_units(
+  let parsed = gunbc.runner.runner_slot_population_census.observed_units_from_list_units(
     stdout: join([
-      "actions-runner@srv1-01.service loaded active running GitHub Actions Runner\n",
-      "actions-runner@srv1-14.service loaded inactive dead GitHub Actions Runner\n",
+      "actions-runner@fixture-west-01.service loaded active running GitHub Actions Runner\n",
+      "actions-runner@fixture-west-14.service loaded inactive dead GitHub Actions Runner\n",
       "sshd.service loaded active running OpenBSD Secure Shell server\n",
     ], "")
   )
   parsed.length() == 2
-    && any(parsed, o => o.unit == "actions-runner@srv1-01.service" && o.active)
-    && any(parsed, o => o.unit == "actions-runner@srv1-14.service" && !o.active)
+    && any(parsed, o => o.unit == "actions-runner@fixture-west-01.service" && o.active)
+    && any(parsed, o => o.unit == "actions-runner@fixture-west-14.service" && !o.active)
 }
 
 test fn a_non_runner_unit_is_filtered_before_ownership() -> Bool {
-  observed_units_from_list_units(
+  gunbc.runner.runner_slot_population_census.observed_units_from_list_units(
     stdout: "sshd.service loaded active running OpenBSD Secure Shell server\n"
   ).length() == 0
 }

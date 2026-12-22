@@ -1,15 +1,17 @@
 module test.claim.callable_candidate_ambiguity_witness
 
-import std.types { String, Bool, Int }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_exit, CensusVerdict }
 
-fn blocking_verdict_for(source: String, wanted: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: holds)
+fn blocking_class_row(source: String, wanted: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    classes: [wanted],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    k: k,
+  )
 }
 
-fn blocking_ambiguous_reference_verdict(source: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  blocking_verdict_for(source: source, wanted: "AmbiguousReference", holds: holds)
+fn blocking_ambiguous_reference_row(source: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blocking_class_row(source: source, wanted: "AmbiguousReference", k: k)
 }
 
 
@@ -21,28 +23,33 @@ data green_named_authority_source: String = "module probe_callable_named_authori
 
 data green_own_declaration_source: String = "module probe_callable_own_declaration\nimport std.types { String, Int, Map, Bool }\nfn map_has(m: Map<String, Bool>, key: String) -> Bool {\n  match map_get(m, key) {\n    Present { value: v } => v\n    Absent => false\n  }\n}\nfn asks(m: Map<String, Bool>) -> Bool { map_has(m: m, key: \"k\") }\n"
 
-test fn the_dissolved_incident_source_resolves_cleanly() -> ProcessExit {
-  census_exit(blocking_ambiguous_reference_verdict(source: red_transitive_reach_source, holds: fn(n) { n == 0 }))
-}
+test data the_dissolved_incident_source_resolves_cleanly: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_ambiguous_reference_row(source: red_transitive_reach_source, k: 0)
 
-test fn the_refusal_replaces_the_downstream_symptom_rather_than_adding_to_it() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: red_transitive_reach_source, wanted: "NonExhaustiveMatch", holds: fn(n) { n == 0 }))
-}
 
-test fn a_bare_call_whose_authority_the_author_named_still_resolves() -> ProcessExit {
-  census_verdict_all([
-    blocking_ambiguous_reference_verdict(source: green_named_authority_source, holds: fn(n) { n == 0 }),
-    blocking_verdict_for(source: green_named_authority_source, wanted: "NonExhaustiveMatch", holds: fn(n) { n == 0 })
+test data the_refusal_replaces_the_downstream_symptom_rather_than_adding_to_it: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_class_row(source: red_transitive_reach_source, wanted: "NonExhaustiveMatch", k: 0)
+
+
+test data a_bare_call_whose_authority_the_author_named_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_ambiguous_reference_row(source: green_named_authority_source, k: 0),
+    blocking_class_row(source: green_named_authority_source, wanted: "NonExhaustiveMatch", k: 0),
   ])
-}
 
-test fn a_listed_import_does_not_exclude_a_transitively_reached_homonym() -> ProcessExit {
-  census_exit(blocking_ambiguous_reference_verdict(source: boundary_listed_plus_transitive_homonym_source, holds: fn(n) { n >= 1 }))
-}
 
-test fn a_module_calling_its_own_declaration_of_a_builtin_name_still_resolves() -> ProcessExit {
-  census_verdict_all([
-    blocking_ambiguous_reference_verdict(source: green_own_declaration_source, holds: fn(n) { n == 0 }),
-    blocking_verdict_for(source: green_own_declaration_source, wanted: "NonExhaustiveMatch", holds: fn(n) { n == 0 })
+test data a_listed_import_does_not_exclude_a_transitively_reached_homonym: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: boundary_listed_plus_transitive_homonym_source)),
+    classes: ["AmbiguousReference"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    k: 1,
+  )
+
+
+test data a_module_calling_its_own_declaration_of_a_builtin_name_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_ambiguous_reference_row(source: green_own_declaration_source, k: 0),
+    blocking_class_row(source: green_own_declaration_source, wanted: "NonExhaustiveMatch", k: 0),
   ])
-}
+

@@ -1,279 +1,305 @@
 module gunbc.roadmap.roadmap_identity
 
-import std.types { String, NonEmptyStr, Bool, Int, List, Map, Set }
-import std.algebra { empty_map, map_lookup, map_insert }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 
 type RoadmapIdentityRecord
   = ActiveIdentity {
-      identity: RoadmapNodeIdentity,
-      slug: RoadmapNodeId,
+      identity: gunbc.planning.piece.MintedIdentity,
+      slug: gunbc.roadmap.roadmap_model.RoadmapNodeId,
     }
   | TombstonedIdentity {
-      identity: RoadmapNodeIdentity,
-      former_slug: RoadmapNodeId,
-      superseded_by: RoadmapNodeIdentity?,
+      identity: gunbc.planning.piece.MintedIdentity,
+      former_slug: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: gunbc.planning.piece.MintedIdentity?,
     }
 
-fn roadmap_tombstoned_identities() -> List<RoadmapIdentityRecord> {
+fn roadmap_tombstoned_identities() -> std.types.List<RoadmapIdentityRecord> {
   [
     TombstonedIdentity {
-      identity: "rn_SMUGMQLFC6PJT7CF2AKG745O2Y" as RoadmapNodeIdentity,
-      former_slug: "v2-phase-carriers" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_PBIAB7X2M6IXIKMOXT3D7DKIXQ" as RoadmapNodeIdentity },
+      identity: "rn_SMUGMQLFC6PJT7CF2AKG745O2Y" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "v2-phase-carriers" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_PBIAB7X2M6IXIKMOXT3D7DKIXQ" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_A7QX5QZMWKC6STOGGDGD4KMIHQ" as RoadmapNodeIdentity,
-      former_slug: "floor-method-existence-wall" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_IGN7UM5UQQPZ6MNMIX5TVUMNSK" as RoadmapNodeIdentity },
+      identity: "rn_A7QX5QZMWKC6STOGGDGD4KMIHQ" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "floor-method-existence-wall" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_IGN7UM5UQQPZ6MNMIX5TVUMNSK" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_DYQZBEQKOWIYI776266OWMZREQ" as RoadmapNodeIdentity,
-      former_slug: "floor-call-shape-wall" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_EDXPW53NQMZVLEPYNYH6X4VNKM" as RoadmapNodeIdentity },
+      identity: "rn_DYQZBEQKOWIYI776266OWMZREQ" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "floor-call-shape-wall" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_EDXPW53NQMZVLEPYNYH6X4VNKM" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_6W5ACS5ZE3ZMTA7BFCQLY76VW4" as RoadmapNodeIdentity,
-      former_slug: "floor-inhabitance-wall" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_4ELCVV2EIHCBGHMOG6T4IZEMT3" as RoadmapNodeIdentity },
+      identity: "rn_6W5ACS5ZE3ZMTA7BFCQLY76VW4" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "floor-inhabitance-wall" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_4ELCVV2EIHCBGHMOG6T4IZEMT3" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_J5XDQKBF6J4YPGFKWQXE45KOQM" as RoadmapNodeIdentity,
-      former_slug: "compiler-accepted-obligation-closure" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_6QXWDNSCBUAK6JWU7VSUWBXWMH" as RoadmapNodeIdentity },
+      identity: "rn_J5XDQKBF6J4YPGFKWQXE45KOQM" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "compiler-accepted-obligation-closure" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_6QXWDNSCBUAK6JWU7VSUWBXWMH" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_6WDPNLJ4RQKZXC2VTH7BM9SYFG" as RoadmapNodeIdentity,
-      former_slug: "ntfy-publisher-token-onto-gcp-custody" as RoadmapNodeId,
+      identity: "rn_6WDPNLJ4RQKZXC2VTH7BM9SYFG" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "ntfy-publisher-token-onto-gcp-custody" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_6P0BSPKF58653MRH7GR0MD7PGH" as RoadmapNodeIdentity,
-      former_slug: "demand-m1b" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_36K5STB3N22N3K61M5AY62JXNZ" as RoadmapNodeIdentity },
+      identity: "rn_6P0BSPKF58653MRH7GR0MD7PGH" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "demand-m1b" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_36K5STB3N22N3K61M5AY62JXNZ" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_YVM056Z9DF1W6ZXVY98E94Q4EA" as RoadmapNodeIdentity,
-      former_slug: "demand-m1c" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_E1TAEA7FQEZPYG1XWFM9H9Z6YK" as RoadmapNodeIdentity },
+      identity: "rn_YVM056Z9DF1W6ZXVY98E94Q4EA" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "demand-m1c" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_E1TAEA7FQEZPYG1XWFM9H9Z6YK" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_3BHFWZVSHPK9KCDE56SJ6XZHZP" as RoadmapNodeIdentity,
-      former_slug: "demand-m3b" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_DYVC7JX3N33F67QGW8JVNA3EFC" as RoadmapNodeIdentity },
+      identity: "rn_3BHFWZVSHPK9KCDE56SJ6XZHZP" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "demand-m3b" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_DYVC7JX3N33F67QGW8JVNA3EFC" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_HXDPS01BJR58FJZZSK1PVDG2YV" as RoadmapNodeIdentity,
-      former_slug: "demand-m4" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_PHMYNF27MV9FJX537KKVX53BCF" as RoadmapNodeIdentity },
+      identity: "rn_HXDPS01BJR58FJZZSK1PVDG2YV" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "demand-m4" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_PHMYNF27MV9FJX537KKVX53BCF" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_BJ10YHEPG9ESNJ7YV7VD9KWYTF" as RoadmapNodeIdentity,
-      former_slug: "compiler-identity-invariant-under-corpus-commit" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_36K5STB3N22N3K61M5AY62JXNZ" as RoadmapNodeIdentity },
+      identity: "rn_BJ10YHEPG9ESNJ7YV7VD9KWYTF" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "compiler-identity-invariant-under-corpus-commit" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_36K5STB3N22N3K61M5AY62JXNZ" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_3KKTEV6PT526CXTHHYBFPJQ2Q9" as RoadmapNodeIdentity,
-      former_slug: "factory-f4-builds-keyed-on-rust-inputs" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_36K5STB3N22N3K61M5AY62JXNZ" as RoadmapNodeIdentity },
+      identity: "rn_3KKTEV6PT526CXTHHYBFPJQ2Q9" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-f4-builds-keyed-on-rust-inputs" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_36K5STB3N22N3K61M5AY62JXNZ" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_APDCTBWQY09JWTACX5M07SYZS4" as RoadmapNodeIdentity,
-      former_slug: "heal-scope-population-evidence" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as RoadmapNodeIdentity },
+      identity: "rn_APDCTBWQY09JWTACX5M07SYZS4" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "heal-scope-population-evidence" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_4BRXDWRM94116QCG25DENVJ2NT" as RoadmapNodeIdentity,
-      former_slug: "heal-seed-build-artifacts-scoped" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as RoadmapNodeIdentity },
+      identity: "rn_4BRXDWRM94116QCG25DENVJ2NT" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "heal-seed-build-artifacts-scoped" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_23V8SF4BCP22Y499DQE08TZCAE" as RoadmapNodeIdentity,
-      former_slug: "heal-terminal-emission-elision" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as RoadmapNodeIdentity },
+      identity: "rn_23V8SF4BCP22Y499DQE08TZCAE" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "heal-terminal-emission-elision" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_A1AZBS250N7JM8DQ0O6C1ON5YD" as RoadmapNodeIdentity,
-      former_slug: "placed-module-gets-its-body-emitted-or-a-typed-refusal" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as RoadmapNodeIdentity },
+      identity: "rn_A1AZBS250N7JM8DQ0O6C1ON5YD" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "placed-module-gets-its-body-emitted-or-a-typed-refusal" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_NFVQAYKT70VJF1T47S6AJRYPS6" as RoadmapNodeIdentity,
-      former_slug: "heal-scope-relation-without-typecheck" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as RoadmapNodeIdentity },
+      identity: "rn_NFVQAYKT70VJF1T47S6AJRYPS6" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "heal-scope-relation-without-typecheck" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_VBOJ5RN56RBVGNPOK3FPVVXBE2" as RoadmapNodeIdentity,
-      former_slug: "regen-round-executes-the-binary-its-digest-gate-reads" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as RoadmapNodeIdentity },
+      identity: "rn_VBOJ5RN56RBVGNPOK3FPVVXBE2" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "regen-round-executes-the-binary-its-digest-gate-reads" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1D7YF5EP5G8NCVEERJCDXT2TKV" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_154WYEVN9KBKQ6FVGPSQR4Y2H2" as RoadmapNodeIdentity,
-      former_slug: "namespace-v2-import-completion" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_1ZM59ZX3RGYJX81YEJ6Z22Z2QG" as RoadmapNodeIdentity },
+      identity: "rn_154WYEVN9KBKQ6FVGPSQR4Y2H2" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "namespace-v2-import-completion" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_1ZM59ZX3RGYJX81YEJ6Z22Z2QG" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_BSBQTHTILASNV5W76PTDINPUB8" as RoadmapNodeIdentity,
-      former_slug: "namespace-ambiguity-discharge" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_M4EY6JW75D1BTSJ8R9SFHG23NH" as RoadmapNodeIdentity },
+      identity: "rn_BSBQTHTILASNV5W76PTDINPUB8" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "namespace-ambiguity-discharge" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_M4EY6JW75D1BTSJ8R9SFHG23NH" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_01M7TXSXC3G6ES2BKYBJF0MZ9Y" as RoadmapNodeIdentity,
-      former_slug: "remote-build-ci-bridge" as RoadmapNodeId,
+      identity: "rn_01M7TXSXC3G6ES2BKYBJF0MZ9Y" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-ci-bridge" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_RSSFZ2ATKD5QESN749SZ0E7FXT" as RoadmapNodeIdentity,
-      former_slug: "eval-call-memo-has-a-byte-bound" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_WXZEN9FIG4IVRI986UD6ASAU9Q" as RoadmapNodeIdentity },
+      identity: "rn_RSSFZ2ATKD5QESN749SZ0E7FXT" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "eval-call-memo-has-a-byte-bound" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_WXZEN9FIG4IVRI986UD6ASAU9Q" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_NBX7Z3E7CSV0JBT611DGGXG1AD" as RoadmapNodeIdentity,
-      former_slug: "eval-memo-admission-rewire-program" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_WXZEN9FIG4IVRI986UD6ASAU9Q" as RoadmapNodeIdentity },
+      identity: "rn_NBX7Z3E7CSV0JBT611DGGXG1AD" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "eval-memo-admission-rewire-program" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_WXZEN9FIG4IVRI986UD6ASAU9Q" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_WKTZCK5YLXV4WPOMSHAQJT7F4Y" as RoadmapNodeIdentity,
-      former_slug: "a-claim-module-pays-only-for-its-subject" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_KLQJCKK3HESOADF86G4ILPPCZ6" as RoadmapNodeIdentity },
+      identity: "rn_WKTZCK5YLXV4WPOMSHAQJT7F4Y" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "a-claim-module-pays-only-for-its-subject" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_KLQJCKK3HESOADF86G4ILPPCZ6" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_XEE3RW84EBYKEBCPQD9HA6XYBB" as RoadmapNodeIdentity,
-      former_slug: "direct-website-serving" as RoadmapNodeId,
+      identity: "rn_XEE3RW84EBYKEBCPQD9HA6XYBB" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "direct-website-serving" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_3WZQ8WHXK5CVTB1NDRM7FJ204P" as RoadmapNodeIdentity,
-      former_slug: "fleet-srv2-retirement-completion" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_S8GJNH5FEC0WXJVW1S1WTKGB69" as RoadmapNodeIdentity },
+      identity: "rn_3WZQ8WHXK5CVTB1NDRM7FJ204P" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "fleet-srv2-retirement-completion" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_S8GJNH5FEC0WXJVW1S1WTKGB69" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_EC2Q1GBHKNDXCYY16PRC6QYPRB" as RoadmapNodeIdentity,
-      former_slug: "factory-f1-pool-on-the-live-line" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as RoadmapNodeIdentity },
+      identity: "rn_EC2Q1GBHKNDXCYY16PRC6QYPRB" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-f1-pool-on-the-live-line" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_4W6FENEZRT43M5VN1DADW25C78" as RoadmapNodeIdentity,
-      former_slug: "factory-f2-every-attempt-takes-a-seat" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as RoadmapNodeIdentity },
+      identity: "rn_4W6FENEZRT43M5VN1DADW25C78" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-f2-every-attempt-takes-a-seat" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_E5NMXV1YRZ4Y0GECTMWHKTCMB4" as RoadmapNodeIdentity,
-      former_slug: "factory-f3-host-budget-and-backstop" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as RoadmapNodeIdentity },
+      identity: "rn_E5NMXV1YRZ4Y0GECTMWHKTCMB4" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-f3-host-budget-and-backstop" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_B8MSG2EE1S2D9Y9X6NMXJJSCQF" as RoadmapNodeIdentity,
-      former_slug: "factory-on-fabric" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as RoadmapNodeIdentity },
+      identity: "rn_B8MSG2EE1S2D9Y9X6NMXJJSCQF" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-on-fabric" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_F1QXAKK2KYT3GCPMGDZ74V0Y21" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_PXZXMFT33WRW139V3ZM0Z03M81" as RoadmapNodeIdentity,
-      former_slug: "factory-f5-off-the-control-host" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_FYNR6158SPWNTP85VMY339A0H2" as RoadmapNodeIdentity },
+      identity: "rn_PXZXMFT33WRW139V3ZM0Z03M81" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-f5-off-the-control-host" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_FYNR6158SPWNTP85VMY339A0H2" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_V4DA84ECDMCWTY3EN3ZWD2V78Y" as RoadmapNodeIdentity,
-      former_slug: "factory-f6-scoped-worker-grants" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_KH3TZ539W0XQADWBNCWGS8396Q" as RoadmapNodeIdentity },
+      identity: "rn_V4DA84ECDMCWTY3EN3ZWD2V78Y" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "factory-f6-scoped-worker-grants" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_KH3TZ539W0XQADWBNCWGS8396Q" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_A9QSP5ZMHYH0WDJR571D78N439" as RoadmapNodeIdentity,
-      former_slug: "contained-development-execution" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_KH3TZ539W0XQADWBNCWGS8396Q" as RoadmapNodeIdentity },
+      identity: "rn_A9QSP5ZMHYH0WDJR571D78N439" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "contained-development-execution" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_KH3TZ539W0XQADWBNCWGS8396Q" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_D6KLH87FHH9C0DHY91WYLKE6R3" as RoadmapNodeIdentity,
-      former_slug: "remote-build-census-refused-reservation-never-charges" as RoadmapNodeId,
+      identity: "rn_D6KLH87FHH9C0DHY91WYLKE6R3" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-census-refused-reservation-never-charges" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_5Y785GP6BFM009620CV6A3OWDD" as RoadmapNodeIdentity,
-      former_slug: "remote-build-census-reports-every-unknown" as RoadmapNodeId,
+      identity: "rn_5Y785GP6BFM009620CV6A3OWDD" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-census-reports-every-unknown" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_5SQT43AE6Q1ZVDNJEDVX6RK334" as RoadmapNodeIdentity,
-      former_slug: "remote-build-census-proves-ended-without-root-cgroup-events" as RoadmapNodeId,
+      identity: "rn_5SQT43AE6Q1ZVDNJEDVX6RK334" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-census-proves-ended-without-root-cgroup-events" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_WG2MYCIUI9C5GV2VQ7FEL55K0O" as RoadmapNodeIdentity,
-      former_slug: "remote-build-request-host-wall-bounds" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_420108BN69YW7W8DSAF8JXTM13" as RoadmapNodeIdentity },
+      identity: "rn_WG2MYCIUI9C5GV2VQ7FEL55K0O" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-request-host-wall-bounds" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_420108BN69YW7W8DSAF8JXTM13" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_Z0PWIFX28H4QDRSEI9V2UUD8P0" as RoadmapNodeIdentity,
-      former_slug: "remote-build-operation-class-term" as RoadmapNodeId,
+      identity: "rn_Z0PWIFX28H4QDRSEI9V2UUD8P0" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-operation-class-term" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_ACV3GXHZQIFGVBD3HLI4A2Y0OI" as RoadmapNodeIdentity,
-      former_slug: "serving-capacity-ledger-owner-per-host" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_KJ4Z6RHK33DB1RWXX5FJ7TG756" as RoadmapNodeIdentity },
+      identity: "rn_ACV3GXHZQIFGVBD3HLI4A2Y0OI" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "serving-capacity-ledger-owner-per-host" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_KJ4Z6RHK33DB1RWXX5FJ7TG756" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_N5JMCGKO2UI9LTA629DP2UGL9V" as RoadmapNodeIdentity,
-      former_slug: "remote-build-serving-precondition-survey-route" as RoadmapNodeId,
+      identity: "rn_N5JMCGKO2UI9LTA629DP2UGL9V" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-serving-precondition-survey-route" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_5FAPEZ50YMJ22ICA3ILLMB3T3I" as RoadmapNodeIdentity,
-      former_slug: "serving-build-pool-for-zero-ci-host" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_KJ4Z6RHK33DB1RWXX5FJ7TG756" as RoadmapNodeIdentity },
+      identity: "rn_5FAPEZ50YMJ22ICA3ILLMB3T3I" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "serving-build-pool-for-zero-ci-host" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_KJ4Z6RHK33DB1RWXX5FJ7TG756" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_2M4TY7X9HH1WTHSR4DEHWP8WKV" as RoadmapNodeIdentity,
-      former_slug: "serving-pool-seat-count-follows-the-build-ceiling" as RoadmapNodeId,
+      identity: "rn_2M4TY7X9HH1WTHSR4DEHWP8WKV" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "serving-pool-seat-count-follows-the-build-ceiling" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_Z0SHDF9QHAZS2Q7E9616ZGKM1P" as RoadmapNodeIdentity,
-      former_slug: "serving-slice-work-is-charged-to-the-ledger" as RoadmapNodeId,
+      identity: "rn_Z0SHDF9QHAZS2Q7E9616ZGKM1P" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "serving-slice-work-is-charged-to-the-ledger" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_TJ92FE73SB5Y4JBRQXNWT91S5S" as RoadmapNodeIdentity,
-      former_slug: "remote-build-run-level-leg-budget" as RoadmapNodeId,
+      identity: "rn_TJ92FE73SB5Y4JBRQXNWT91S5S" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-run-level-leg-budget" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_LS19TBDETNE1OGFJJHQ0ZTZEQY" as RoadmapNodeIdentity,
-      former_slug: "remote-build-serving-probe-ceiling-from-host-read" as RoadmapNodeId,
+      identity: "rn_LS19TBDETNE1OGFJJHQ0ZTZEQY" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-serving-probe-ceiling-from-host-read" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_F8WDXDQ062IM42M06SLSLEP2GO" as RoadmapNodeIdentity,
-      former_slug: "remote-build-client-closure-cost" as RoadmapNodeId,
-      superseded_by: Present { value: "rn_MGB7PA8AHA6B26CRK6R36G6HZS" as RoadmapNodeIdentity },
+      identity: "rn_F8WDXDQ062IM42M06SLSLEP2GO" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-client-closure-cost" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: Present { value: "rn_MGB7PA8AHA6B26CRK6R36G6HZS" as gunbc.planning.piece.MintedIdentity },
     },
     TombstonedIdentity {
-      identity: "rn_DOK3VEPFHMW5TMM1DFIFUDAVGW" as RoadmapNodeIdentity,
-      former_slug: "remote-build-served-attempt-host-log-read" as RoadmapNodeId,
+      identity: "rn_DOK3VEPFHMW5TMM1DFIFUDAVGW" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-served-attempt-host-log-read" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_MTLTYBE73DZPMZ64OMME5VC0T7" as RoadmapNodeIdentity,
-      former_slug: "remote-build-executes-the-bound-source" as RoadmapNodeId,
+      identity: "rn_MTLTYBE73DZPMZ64OMME5VC0T7" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-executes-the-bound-source" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
     TombstonedIdentity {
-      identity: "rn_OKNA813M6K1U215W9IHEZC9LYH" as RoadmapNodeIdentity,
-      former_slug: "remote-build-client-pin-reaches-sessions" as RoadmapNodeId,
+      identity: "rn_OKNA813M6K1U215W9IHEZC9LYH" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "remote-build-client-pin-reaches-sessions" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: none,
+    },
+    TombstonedIdentity {
+      identity: "rn_5ADPV1M688VNYKA0TAWK3KCDBA" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "shell-typed-invocation" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: none,
+    },
+    TombstonedIdentity {
+      identity: "rn_PS7474VSKMMJZ8HBZWR8EK351Q" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "roadmap-round-strip-pulse-follows-the-worker" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: none,
+    },
+    TombstonedIdentity {
+      identity: "rn_96TQ3AET4MECXVDE4DJNBHZ5MZ" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "roadmap-continuation-turn-label" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: none,
+    },
+    TombstonedIdentity {
+      identity: "rn_24WTFXHD8VRRGRH7EP89G50JAV" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "fleet-state-frontier-closing-contract" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: none,
+    },
+    TombstonedIdentity {
+      identity: "rn_DTACVD4PW1YCG5WEN6N829G2EM" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "debt-fs-absence-roster-restate-closing-contract" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+      superseded_by: none,
+    },
+    TombstonedIdentity {
+      identity: "rn_YTA3S3ZT57XDGNBG4G8GE0PG2Q" as gunbc.planning.piece.MintedIdentity,
+      former_slug: "debt-seed-growth-orphan-justifications-closing-contract" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
       superseded_by: none,
     },
   ]
 }
 
-fn roadmap_active_identities() -> List<RoadmapIdentityRecord> {
-  declared_roadmap_nodes() |> map(n => ActiveIdentity {
+fn roadmap_active_identities() -> std.types.List<RoadmapIdentityRecord> {
+  gunbc.roadmap.roadmap_authority.declared_roadmap_nodes() |> map(n => ActiveIdentity {
     identity: n.identity,
     slug: n.node,
   })
 }
 
-fn roadmap_identity_registry() -> List<RoadmapIdentityRecord> {
+fn roadmap_identity_registry() -> std.types.List<RoadmapIdentityRecord> {
   concat(roadmap_active_identities(), roadmap_tombstoned_identities())
 }
 
@@ -299,7 +325,7 @@ fn record_is_active(r: RoadmapIdentityRecord) -> Bool {
 }
 
 type RoadmapIdentityResolution
-  = IdentityResolved { identity: RoadmapNodeIdentity }
+  = IdentityResolved { identity: gunbc.planning.piece.MintedIdentity }
   | IdentityUnknown { slug: String }
   | IdentityAmbiguous { slug: String, matches: Int }
 
@@ -311,7 +337,7 @@ fn resolve_slug(slug: String) -> RoadmapIdentityResolution {
     IdentityAmbiguous { slug: slug, matches: count(hits) }
   } else {
     match hits |> map(r => record_identity(r: r)) |> first {
-      Present { value: i } => IdentityResolved { identity: i as RoadmapNodeIdentity }
+      Present { value: i } => IdentityResolved { identity: i as gunbc.planning.piece.MintedIdentity }
       Absent => IdentityUnknown { slug: slug }
     }
   }
@@ -319,7 +345,7 @@ fn resolve_slug(slug: String) -> RoadmapIdentityResolution {
 
 fn identity_count() -> Int { count(roadmap_identity_registry()) }
 
-fn distinct_count(values: List<String>) -> Int {
+fn distinct_count(values: std.types.List<String>) -> Int {
   count(fold(values, init: [], f: fn(acc, v) {
     if any(acc, e => e == v) { acc } else { append(acc, [v]) }
   }))
@@ -335,29 +361,29 @@ fn distinct_active_slug_count() -> Int {
 
 fn active_identity_count() -> Int { count(roadmap_active_identities()) }
 
-type SlugHits { identity: RoadmapNodeIdentity, matches: Int }
+type SlugHits { identity: gunbc.planning.piece.MintedIdentity, matches: Int }
 
-type RoadmapIdentityIndex { by_slug: Map<String, SlugHits>, identities: Set<String> }
+type RoadmapIdentityIndex { by_slug: std.types.Map<String, SlugHits>, identities: std.types.Set<String> }
 
-fn roadmap_identity_index_of(registry: List<RoadmapIdentityRecord>) -> RoadmapIdentityIndex {
-  let no_slugs: Map<String, SlugHits> = empty_map()
-  let no_identities: Set<String> = empty_set()
+fn roadmap_identity_index_of(registry: std.types.List<RoadmapIdentityRecord>) -> RoadmapIdentityIndex {
+  let no_slugs: std.types.Map<String, SlugHits> = std.algebra.empty_map()
+  let no_identities: std.types.Set<String> = empty_set()
   fold(registry, init: RoadmapIdentityIndex { by_slug: no_slugs, identities: no_identities }, f: (acc, r) => {
     let slug = record_slug(r: r)
     let identity = record_identity(r: r)
-    let hits = match map_lookup(m: acc.by_slug, key: slug) {
+    let hits = match std.algebra.map_lookup(m: acc.by_slug, key: slug) {
       Present { value: seen } => SlugHits { identity: seen.identity, matches: seen.matches + 1 }
-      Absent => SlugHits { identity: identity as RoadmapNodeIdentity, matches: 1 }
+      Absent => SlugHits { identity: identity as gunbc.planning.piece.MintedIdentity, matches: 1 }
     }
     RoadmapIdentityIndex {
-      by_slug: map_insert(m: acc.by_slug, key: slug, value: hits),
+      by_slug: std.algebra.map_insert(m: acc.by_slug, key: slug, value: hits),
       identities: set_insert(acc.identities, identity),
     }
   })
 }
 
 fn resolve_slug_in(index: RoadmapIdentityIndex, slug: String) -> RoadmapIdentityResolution {
-  match map_lookup(m: index.by_slug, key: slug) {
+  match std.algebra.map_lookup(m: index.by_slug, key: slug) {
     Absent => IdentityUnknown { slug: slug }
     Present { value: hits } =>
       if hits.matches > 1 { IdentityAmbiguous { slug: slug, matches: hits.matches } }

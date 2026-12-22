@@ -1,60 +1,85 @@
 module extdeps.rust.cargo_build
 
-import extdeps.exec.program { ProgramIdentity }
 
-import std.types { Bool, FilePath, NonEmptyStr, Unit }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command, env_prefixed_command_in }
-import extdeps.rust.cargo_build_service { cargo_build_program }
-import std.env_binding { EnvSet }
-import std.resources { Network }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/commands/cargo-build.html"
   }
 }
 
 data cargo_compile_env: Map<String, String> = empty_map()
 
-fn cargo_program() -> ProgramIdentity = cargo_build_program()
+fn cargo_program() -> extdeps.exec.program.ProgramIdentity = extdeps.rust.cargo_build_service.cargo_build_program()
 
-fn cargo_clippy_command(extra_args: List<String>, lint_args: List<String>) -> ArgvCommand {
-  argv_command(
+fn cargo_clippy_command(extra_args: List<String>, lint_args: List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: cargo_program(),
     arguments: append(append(["clippy"], items: extra_args), items: append(["--"], items: lint_args))
   )
 }
 
-
-fn cargo_build_release_bin_offline_command(package: String, bin: String) -> ArgvCommand {
-  argv_command(program: cargo_program(), arguments: ["build", "--release", "-p", package, "--bin", bin, "--locked", "--offline"])
+fn cargo_config_file_arguments(path: String) -> List<String> {
+  ["--config", path]
 }
 
-fn cargo_build_release_bin_offline_into_command(package: String, bin: String, target_dir: String) -> ArgvCommand {
-  argv_command(program: cargo_program(), arguments: ["build", "--release", "-p", package, "--bin", bin, "--locked", "--offline", "--target-dir", target_dir])
+data cargo_exit_status_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "doc.rust-lang.org/cargo/commands/cargo.html#exit-status"
+  }
 }
 
-fn cargo_run_release_manifest_offline_command(manifest_path: String, target_dir: String) -> ArgvCommand {
-  argv_command(program: cargo_program(), arguments: ["run", "--release", "--manifest-path", manifest_path, "--target-dir", target_dir, "--locked", "--offline"])
+type CargoExitStatus
+  = CargoSucceeded
+  | CargoFailedToComplete
+  | CargoStatusUndocumented { status: Int }
+
+fn cargo_exit_status_code(s: CargoExitStatus) -> Int {
+  match s {
+    CargoSucceeded => 0
+    CargoFailedToComplete => 101
+    CargoStatusUndocumented { status } => status
+  }
 }
 
-fn cargo_vendor_command(manifest_path: String, output_dir: String, cargo_home: String) -> ArgvCommand {
+fn cargo_exit_status_of(status: Int) -> CargoExitStatus {
+  match [CargoSucceeded, CargoFailedToComplete] |> filter(s => cargo_exit_status_code(s: s) == status) |> first {
+    std.optional.Present { value: s } => s
+    std.optional.Absent => CargoStatusUndocumented { status: status }
+  }
+}
+
+
+data cargo_locked_offline_flags: List<String> = ["--locked", "--offline"]
+
+fn cargo_build_release_bin_offline_command(package: String, bin: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: cargo_program(), arguments: concat(["build", "--release", "-p", package, "--bin", bin], cargo_locked_offline_flags))
+}
+
+fn cargo_build_release_bin_offline_into_command(package: String, bin: String, target_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: cargo_program(), arguments: ["build", "--release", "-p", package, "--bin", bin, "--locked", "--offline", "--target-dir", target_dir])
+}
+
+fn cargo_run_release_manifest_offline_command(manifest_path: String, target_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: cargo_program(), arguments: ["run", "--release", "--manifest-path", manifest_path, "--target-dir", target_dir, "--locked", "--offline"])
+}
+
+fn cargo_vendor_command(manifest_path: String, output_dir: String, cargo_home: String) -> extdeps.exec.command.ArgvCommand {
   cargo_vendor_command_from(directory: "/", manifest_path: manifest_path, output_dir: output_dir, cargo_home: cargo_home)
 }
 
-fn cargo_vendor_command_from(directory: String, manifest_path: String, output_dir: String, cargo_home: String) -> ArgvCommand {
-  env_prefixed_command_in(
+fn cargo_vendor_command_from(directory: String, manifest_path: String, output_dir: String, cargo_home: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command_in(
     directory: directory,
-    bindings: [EnvSet { name: "CARGO_HOME", value: cargo_home }],
-    command: argv_command(program: cargo_program(), arguments: ["vendor", "--locked", "--versioned-dirs", "--manifest-path", manifest_path, output_dir]),
+    bindings: [std.env_binding.EnvSet { name: "CARGO_HOME", value: cargo_home }],
+    command: extdeps.exec.command.argv_command(program: cargo_program(), arguments: ["vendor", "--locked", "--versioned-dirs", "--manifest-path", manifest_path, output_dir]),
   )
 }
 
-fn cargo_version_command() -> ArgvCommand {
-  argv_command(program: cargo_program(), arguments: ["--version"])
+fn cargo_version_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: cargo_program(), arguments: ["--version"])
 }
 
 fn cargo_build_jobs_flag(count: Int) -> List<String> {
@@ -83,7 +108,7 @@ service cargo.Build {
 
   operation BuildInheritEnv {
     requires opaque
-    input { workdir: FilePath, extra_args: List<String> = [] }
+    input { workdir: std.types.FilePath, extra_args: List<String> = [] }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -98,7 +123,7 @@ service cargo.Build {
 
   operation BuildManifest {
     requires opaque
-    input { workdir: FilePath, manifest_path: FilePath, target_dir: FilePath, extra_args: List<String> = [] }
+    input { workdir: std.types.FilePath, manifest_path: std.types.FilePath, target_dir: std.types.FilePath, extra_args: List<String> = [] }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -113,7 +138,7 @@ service cargo.Build {
 
   operation BuildManifestMessages {
     requires opaque
-    input { workdir: FilePath, manifest_path: FilePath, target_dir: FilePath, extra_args: List<String> = [] }
+    input { workdir: std.types.FilePath, manifest_path: std.types.FilePath, target_dir: std.types.FilePath, extra_args: List<String> = [] }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -128,7 +153,7 @@ service cargo.Build {
 
   operation CheckManifestMessages {
     requires opaque
-    input { workdir: FilePath, manifest_path: FilePath, target_dir: FilePath, extra_args: List<String> = [] }
+    input { workdir: std.types.FilePath, manifest_path: std.types.FilePath, target_dir: std.types.FilePath, extra_args: List<String> = [] }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -159,7 +184,7 @@ service cargo.Build {
 
   operation TestWithCwdEnv {
     requires opaque
-    input { workdir: FilePath, cargo_bin: NonEmptyStr, env: List<String> = [], extra_args: List<String> = [] }
+    input { workdir: std.types.FilePath, cargo_bin: std.types.NonEmptyStr, env: List<String> = [], extra_args: List<String> = [] }
     output {
       success: Bool from "exit_success"
       exit_code: Int from "exit_code"

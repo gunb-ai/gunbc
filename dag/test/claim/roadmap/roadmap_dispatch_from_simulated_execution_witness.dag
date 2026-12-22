@@ -1,22 +1,7 @@
 module test.claim.roadmap.roadmap_dispatch_from_simulated_execution_witness
 
-import std.types { Bool, Int, List, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.roadmap.roadmap_model { RoadmapEdge, roadmap_parent_index }
-import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_nodes, declared_roadmap_edges, RoadmapNode }
-import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_walk_in, LineageRooted }
-import gunbc.roadmap.roadmap_status { line_ticket }
-import gunbc.planning.positions { plan_positions }
-import gunbc.planning.plan { plan }
-import gunbc.planning.piece { plan_index, reached_from, pid }
-import test.claim.roadmap.roadmap_work_item_projection_witness { first_slice_item_with_leaves_in_flight_shows_every_declared_field }
-import gunbc.roadmap.roadmap_decomposition {
-  decomposition_for, decomposition_has_node, decomposition_dependencies_well_formed,
-  decomposition_waits_on_every_decomposed_parent, dependency_is_well_formed,
-  decomposition, leaf, waits, stages_leaf_days, DayEstimateAbsent, WorkDecomposition, WorkStage, WorkPiece, Leaf, Decision,
-}
 
-data units: List<String> = [
+data units: std.types.List<String> = [
   "roadmap-schedule-leaf-expansion",
   "roadmap-schedule-list-scheduling",
   "roadmap-schedule-calendar-binding",
@@ -33,7 +18,7 @@ data units: List<String> = [
   "roadmap-return-to-principal-records-acceptance",
 ]
 
-data ruled_units: List<String> = [
+data ruled_units: std.types.List<String> = [
   "roadmap-schedule-list-scheduling",
   "roadmap-claim-names-leaf",
   "roadmap-dispatch-carries-leaf",
@@ -41,62 +26,62 @@ data ruled_units: List<String> = [
 ]
 
 fn row_count(id: String) -> Int {
-  count(filter(declared_roadmap_nodes(), n => n.node == nid(s: id)))
+  count(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => n.node == gunbc.roadmap.roadmap_authority.nid(s: id)))
 }
 
-fn unit_edges() -> List<RoadmapEdge> {
-  filter(declared_roadmap_edges(), e => any(units, id => e.child == nid(s: id)) && any(units, id => e.parent == nid(s: id)))
+fn unit_edges() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
+  filter(gunbc.roadmap.roadmap_authority.declared_roadmap_edges(), e => any(units, id => e.child == gunbc.roadmap.roadmap_authority.nid(s: id)) && any(units, id => e.parent == gunbc.roadmap.roadmap_authority.nid(s: id)))
 }
 
-fn is_leaf_piece(p: WorkPiece) -> Bool {
+fn is_leaf_piece(p: gunbc.roadmap.roadmap_decomposition.WorkPiece) -> Bool {
   match p {
-    Leaf { label, days, evidence } => true
+    gunbc.roadmap.roadmap_decomposition.Leaf { label, days, evidence } => true
     _ => false
   }
 }
 
-fn is_decision_piece(p: WorkPiece) -> Bool {
+fn is_decision_piece(p: gunbc.roadmap.roadmap_decomposition.WorkPiece) -> Bool {
   match p {
-    Decision { label, alternatives } => true
+    gunbc.roadmap.roadmap_decomposition.Decision { label, alternatives } => true
     _ => false
   }
 }
 
-fn decision_alternative_count(p: WorkPiece) -> Int {
+fn decision_alternative_count(p: gunbc.roadmap.roadmap_decomposition.WorkPiece) -> Int {
   match p {
-    Decision { label, alternatives } => count(alternatives)
+    gunbc.roadmap.roadmap_decomposition.Decision { label, alternatives } => count(alternatives)
     _ => 0
   }
 }
 
-fn stage_leaf_pieces(st: WorkStage) -> Int {
+fn stage_leaf_pieces(st: gunbc.roadmap.roadmap_decomposition.WorkStage) -> Int {
   count(filter(st.pieces, p => is_leaf_piece(p: p)))
 }
 
-fn stage_decision_pieces(st: WorkStage) -> Int {
+fn stage_decision_pieces(st: gunbc.roadmap.roadmap_decomposition.WorkStage) -> Int {
   count(filter(st.pieces, p => is_decision_piece(p: p)))
 }
 
-fn row_leaf_pieces(d: WorkDecomposition) -> Int {
+fn row_leaf_pieces(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition) -> Int {
   fold(d.stages, init: 0, f: fn(acc, s) { acc + stage_leaf_pieces(st: s) })
 }
 
-fn row_decision_pieces(d: WorkDecomposition) -> Int {
+fn row_decision_pieces(d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition) -> Int {
   fold(d.stages, init: 0, f: fn(acc, s) { acc + stage_decision_pieces(st: s) })
 }
 
-fn piece_label(p: WorkPiece) -> String {
+fn piece_label(p: gunbc.roadmap.roadmap_decomposition.WorkPiece) -> String {
   match p {
-    Leaf { label, days, evidence } => label
-    Decision { label, alternatives } => label
+    gunbc.roadmap.roadmap_decomposition.Leaf { label, days, evidence } => label
+    gunbc.roadmap.roadmap_decomposition.Decision { label, alternatives } => label
     Family { label, days, population, owner } => label
     Join { label } => label
     Composite { label, stages } => label
   }
 }
 
-fn row_leaf_labels(node: String) -> List<String> {
-  fold(decomposition_for(node: nid(s: node)), init: [], f: fn(acc, d) {
+fn row_leaf_labels(node: String) -> std.types.List<String> {
+  fold(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: node)), init: [], f: fn(acc, d) {
     concat(acc, fold(d.stages, init: [], f: fn(a, st) {
       concat(a, map(filter(st.pieces, p => is_leaf_piece(p: p)), p => piece_label(p: p)))
     }))
@@ -108,33 +93,33 @@ test fn every_unit_is_declared_once() -> Bool {
 }
 
 test fn no_unit_shares_an_identity_with_another_row() -> Bool {
-  all(units, id => all(filter(declared_roadmap_nodes(), n => n.node == nid(s: id)), n =>
-    count(filter(declared_roadmap_nodes(), o => o.identity == n.identity)) == 1))
+  all(units, id => all(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => n.node == gunbc.roadmap.roadmap_authority.nid(s: id)), n =>
+    count(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), o => o.identity == n.identity)) == 1))
 }
 
-fn live_units() -> List<String> {
-  filter(units, id => any(plan.pieces, p => (p.id as String) == id))
+fn live_units() -> std.types.List<String> {
+  filter(units, id => any(gunbc.planning.plan.plan.pieces, p => (p.id as String) == id))
 }
 
 test fn every_unit_is_bound_to_the_plan_once() -> Bool {
   let active = live_units()
-  count(active) > 0 && all(active, id => count(filter(plan_positions, b => b.node == nid(s: id))) == 1)
+  count(active) > 0 && all(active, id => count(filter(gunbc.planning.positions.plan_positions, b => b.node == gunbc.roadmap.roadmap_authority.nid(s: id))) == 1)
 }
 
 test fn every_unit_reaches_the_root_through_its_factory_parent() -> Bool {
-  let nodes = declared_roadmap_nodes()
-  let index = lineage_index(nodes: nodes)
-  all(live_units(), id => match lineage_walk_in(node_id: id, index: index, fuel: count(nodes) + 1) {
-    LineageRooted { ids } => count(ids) > 0
+  let nodes = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
+  let index = gunbc.roadmap.roadmap_lineage.lineage_index(nodes: nodes)
+  all(live_units(), id => match gunbc.roadmap.roadmap_lineage.lineage_walk_in(node_id: id, index: index, fuel: count(nodes) + 1) {
+    gunbc.roadmap.roadmap_lineage.LineageRooted { ids } => count(ids) > 0
     _ => false
   })
 }
 
 test fn every_unit_reaches_a_terminal_of_the_plan() -> Bool {
-  let index = plan_index(given: plan)
-  all(live_units(), id => match first(filter(plan_positions, b => (b.node as String) == id)) {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  all(live_units(), id => match first(filter(gunbc.planning.positions.plan_positions, b => (b.node as String) == id)) {
     Absent => false
-    Present { value: row } => set_contains(reached_from(index: index, piece: pid(s: row.goal)), pid(s: id))
+    Present { value: row } => set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.pid(s: row.goal)), gunbc.planning.piece.pid(s: id))
   })
 }
 
@@ -143,76 +128,76 @@ test fn no_unit_sits_at_its_own_dependency_layer() -> Bool {
 }
 
 test fn each_unit_sits_at_the_depth_its_edges_give_it() -> Bool {
-  let edges = declared_roadmap_edges()
-  all(filter(plan_positions, b => any(units, id => nid(s: id) == b.node)), b =>
+  let edges = gunbc.roadmap.roadmap_authority.declared_roadmap_edges()
+  all(filter(gunbc.planning.positions.plan_positions, b => any(units, id => gunbc.roadmap.roadmap_authority.nid(s: id) == b.node)), b =>
     if b.depth == 0 { (b.node as String) == b.goal && !any(edges, e => e.parent == b.node) }
-    else { any(edges, e => e.parent == b.node && any(plan_positions, a =>
+    else { any(edges, e => e.parent == b.node && any(gunbc.planning.positions.plan_positions, a =>
       a.node == e.child && a.depth + 1 == b.depth && a.goal == b.goal)) })
 }
 
 test fn each_unit_is_one_leaf_within_the_leaf_rule() -> Bool {
-  all(live_units(), id => count(decomposition_for(node: nid(s: id))) == 1 && all(decomposition_for(node: nid(s: id)), d =>
+  all(live_units(), id => count(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: id))) == 1 && all(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: id)), d =>
     count(d.stages) >= 1
       && row_leaf_pieces(d: d) == 1
-      && match stages_leaf_days(stages: d.stages) { DayEstimateAbsent => true  _ => false }))
+      && match gunbc.roadmap.roadmap_decomposition.stages_leaf_days(stages: d.stages) { gunbc.roadmap.roadmap_decomposition.DayEstimateAbsent => true  _ => false }))
 }
 
 test fn every_unit_is_a_single_leaf_stage() -> Bool {
-  all(live_units(), id => count(decomposition_for(node: nid(s: id))) == 1 && all(decomposition_for(node: nid(s: id)), d =>
+  all(live_units(), id => count(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: id))) == 1 && all(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: id)), d =>
     count(d.stages) == 1 && row_leaf_pieces(d: d) == 1 && row_decision_pieces(d: d) == 0))
 }
 
 
 test fn ruled_units_have_checks_instead_of_decision_stages() -> Bool {
-  let rows = filter(plan.pieces, p => any(ruled_units, id => id == (p.id as String)))
-  count(rows) > 0 && all(rows, p => count(p.checks) > 0 && count(decomposition_for(node: nid(s: p.id as String))) == 1)
+  let rows = filter(gunbc.planning.plan.plan.pieces, p => any(ruled_units, id => id == (p.id as String)))
+  count(rows) > 0 && all(rows, p => count(p.checks) > 0 && count(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: p.id as String))) == 1)
 }
 
 test fn every_unit_waits_on_every_decomposed_dependency() -> Bool {
-  all(live_units(), id => count(decomposition_for(node: nid(s: id))) == 1 && all(decomposition_for(node: nid(s: id)), d =>
-    decomposition_waits_on_every_decomposed_parent(d: d) && decomposition_dependencies_well_formed(d: d)))
+  all(live_units(), id => count(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: id))) == 1 && all(gunbc.roadmap.roadmap_decomposition.decomposition_for(node: gunbc.roadmap.roadmap_authority.nid(s: id)), d =>
+    gunbc.roadmap.roadmap_decomposition.decomposition_waits_on_every_decomposed_parent(d: d) && gunbc.roadmap.roadmap_decomposition.decomposition_dependencies_well_formed(d: d)))
 }
 
 test fn the_return_to_row_waits_on_the_attested_acceptance_row() -> Bool {
-  count(filter(declared_roadmap_edges(), e =>
-      e.child == nid(s: "roadmap-return-to-principal-records-acceptance")
-        && e.parent == nid(s: "roadmap-operator-attested-acceptance"))) == 1
+  count(filter(gunbc.roadmap.roadmap_authority.declared_roadmap_edges(), e =>
+      e.child == gunbc.roadmap.roadmap_authority.nid(s: "roadmap-return-to-principal-records-acceptance")
+        && e.parent == gunbc.roadmap.roadmap_authority.nid(s: "roadmap-operator-attested-acceptance"))) == 1
     && row_count(id: "roadmap-operator-attested-acceptance") == 1
 }
 
 test fn a_planted_binding_to_a_node_that_does_not_exist_refuses() -> Bool {
-  !any(plan_positions, b => (b.node as String) == "roadmap-schedule-a-row-nobody-declared")
+  !any(gunbc.planning.positions.plan_positions, b => (b.node as String) == "roadmap-schedule-a-row-nobody-declared")
 }
 
 test fn a_planted_decomposition_for_a_row_that_does_not_exist_refuses() -> Bool {
-  !decomposition_has_node(d: decomposition(node: "roadmap-schedule-a-row-nobody-declared", waits_on: [
+  !gunbc.roadmap.roadmap_decomposition.decomposition_has_node(d: gunbc.roadmap.roadmap_decomposition.decomposition(node: "roadmap-schedule-a-row-nobody-declared", identity: "rn_FIXTURE_ROADMAP_SCHEDULE_A_ROW_NOBODY_DECLARED" as gunbc.planning.piece.MintedIdentity, waits_on: [
   ], stages: [
     [
-      leaf(label: "planted", days: 1),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "planted", days: 1),
     ],
   ]))
 }
 
 test fn a_planted_waits_on_into_a_stage_that_does_not_exist_refuses() -> Bool {
   let dependency = "roadmap-schedule-list-scheduling"
-  let planted_row = decomposition(node: "roadmap-schedule-calendar-binding", waits_on: [
-    waits(item: dependency, from_stage: 7, into_stage: 0),
+  let planted_row = gunbc.roadmap.roadmap_decomposition.decomposition(node: "roadmap-schedule-calendar-binding", identity: "rn_FIXTURE_ROADMAP_SCHEDULE_CALENDAR_BINDING" as gunbc.planning.piece.MintedIdentity, waits_on: [
+    gunbc.roadmap.roadmap_decomposition.waits(item: dependency, from_stage: 7, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "planted", days: 1),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "planted", days: 1),
     ],
   ])
-  let the_same_row_at_the_stage_the_parent_has = decomposition(node: "roadmap-schedule-calendar-binding", waits_on: [
-    waits(item: dependency, from_stage: 0, into_stage: 0),
+  let the_same_row_at_the_stage_the_parent_has = gunbc.roadmap.roadmap_decomposition.decomposition(node: "roadmap-schedule-calendar-binding", identity: "rn_FIXTURE_ROADMAP_SCHEDULE_CALENDAR_BINDING" as gunbc.planning.piece.MintedIdentity, waits_on: [
+    gunbc.roadmap.roadmap_decomposition.waits(item: dependency, from_stage: 0, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "planted", days: 1),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "planted", days: 1),
     ],
   ])
-  !dependency_is_well_formed(d: planted_row, w: waits(item: dependency, from_stage: 7, into_stage: 0))
-    && dependency_is_well_formed(d: the_same_row_at_the_stage_the_parent_has, w: waits(item: dependency, from_stage: 0, into_stage: 0))
+  !gunbc.roadmap.roadmap_decomposition.dependency_is_well_formed(d: planted_row, w: gunbc.roadmap.roadmap_decomposition.waits(item: dependency, from_stage: 7, into_stage: 0))
+    && gunbc.roadmap.roadmap_decomposition.dependency_is_well_formed(d: the_same_row_at_the_stage_the_parent_has, w: gunbc.roadmap.roadmap_decomposition.waits(item: dependency, from_stage: 0, into_stage: 0))
 }
 
 test fn the_projection_row_declares_the_shape_its_readers_are_built_against() -> Bool {
-  first_slice_item_with_leaves_in_flight_shows_every_declared_field()
+  test.claim.roadmap.roadmap_work_item_projection_witness.first_slice_item_with_leaves_in_flight_shows_every_declared_field()
 }

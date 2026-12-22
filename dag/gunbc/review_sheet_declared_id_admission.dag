@@ -1,61 +1,25 @@
 module gunbc.review_sheet_declared_id_admission
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.resources { Network }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestReadExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.drive
-import extdeps.google.drive { DriveFile, google_sheet_mime_type }
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  LegacyFileSelection,
-  ReviewSheetIdentityDisposition,
-  ReviewSheetIdentityAbsent,
-  ReviewSheetSingleLineage,
-  ReviewSheetLegacyOnlyLineage,
-  ReviewSheetConflictingLineages,
-  CurrentMarkerObservedLegacyExtentUnresolved,
-  ReviewSheetIdentityUnreadable,
-  LegacyExtentVerdict,
-  LegacyExtentSettledEmpty,
-  LegacyExtentFound,
-  LegacyExtentUnsettled,
-}
-import gunbc.review_sheet_legacy_extent_producer {
-  OperatorLegacyDeclaration,
-  OperatorDeclaredLegacyAbsent,
-  OperatorDeclaredLegacyFileSelected,
-  OperatorLegacyDeclarationUnavailable,
-}
 
 type DeclaredIdCandidacy
-  = SelectionStandsForAdjudication { file_id: NonEmptyStr }
+  = SelectionStandsForAdjudication { file_id: std.types.NonEmptyStr }
   | SelectionNotOffered
-  | SelectionRejected { cause: NonEmptyStr }
+  | SelectionRejected { cause: std.types.NonEmptyStr }
 
 type DeclaredIdAdmission
-  = DeclaredIdAdmitted { file_id: NonEmptyStr }
-  | DeclaredIdRefused { cause: NonEmptyStr }
+  = DeclaredIdAdmitted { file_id: std.types.NonEmptyStr }
+  | DeclaredIdRefused { cause: std.types.NonEmptyStr }
   | NoDeclaredIdOffered
 
 fn declared_id_candidacy(
-  subject: ReviewSheetIdentitySubject,
-  disposition: ReviewSheetIdentityDisposition,
-  declaration: OperatorLegacyDeclaration,
+  subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
+  disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition,
+  declaration: gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclaration,
 ) -> DeclaredIdCandidacy {
   match declaration {
-    OperatorLegacyDeclarationUnavailable { cause: _ } => SelectionNotOffered
-    OperatorDeclaredLegacyAbsent { subject: _, basis: _ } => SelectionNotOffered
-    OperatorDeclaredLegacyFileSelected { selection: sel } =>
+    gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclarationUnavailable { cause: _ } => SelectionNotOffered
+    gunbc.review_sheet_legacy_extent_producer.OperatorDeclaredLegacyAbsent { subject: _, basis: _ } => SelectionNotOffered
+    gunbc.review_sheet_legacy_extent_producer.OperatorDeclaredLegacyFileSelected { selection: sel } =>
       if subject == sel.subject {
         selection_against_standing(selection: sel, disposition: disposition)
       } else {
@@ -67,24 +31,24 @@ fn declared_id_candidacy(
               " for a different identity subject, so it establishes nothing about this one; a declaration that outlives its subject still reads as authoritative, which is why the subject is carried in its content",
             ],
             "",
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         }
       }
   }
 }
 
 fn selection_against_standing(
-  selection: LegacyFileSelection,
-  disposition: ReviewSheetIdentityDisposition,
+  selection: gunbc.review_sheet_identity.LegacyFileSelection,
+  disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition,
 ) -> DeclaredIdCandidacy {
   match disposition {
-    ReviewSheetConflictingLineages { current_file_ids: current, legacy: legacy } =>
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: current, legacy: legacy } =>
       selection_against_conflicting_lineages(
         selection: selection,
         current: current,
         legacy: legacy,
       )
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: f, cause: c } =>
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: f, cause: c } =>
       SelectionRejected {
         cause: join(
           [
@@ -97,9 +61,9 @@ fn selection_against_standing(
             " was found. A selection says which file the operator chose, never that no other lineage exists, so it cannot settle an extent no reading settled. Declare the extent absent for this subject if that is what you can establish",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    ReviewSheetIdentityUnreadable { cause: c } =>
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: c } =>
       SelectionRejected {
         cause: join(
           [
@@ -110,9 +74,9 @@ fn selection_against_standing(
             ". A selection is an adjudication between observed lineages and there is no observation here to adjudicate",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    ReviewSheetIdentityAbsent =>
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent =>
       SelectionRejected {
         cause: join(
           [
@@ -121,18 +85,18 @@ fn selection_against_standing(
             ", and both marker generations were read as holding nothing. The selection and the observations contradict each other, and a declaration does not overrule a settled reading",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    ReviewSheetSingleLineage { file_id: f } =>
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: f } =>
       selection_against_sole_observed_file(selection: selection, observed: f)
-    ReviewSheetLegacyOnlyLineage { file_id: f } =>
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: f } =>
       selection_against_sole_observed_file(selection: selection, observed: f)
   }
 }
 
 fn selection_against_sole_observed_file(
-  selection: LegacyFileSelection,
-  observed: NonEmptyStr,
+  selection: gunbc.review_sheet_identity.LegacyFileSelection,
+  observed: std.types.NonEmptyStr,
 ) -> DeclaredIdCandidacy {
   if (selection.file_id as String) == (observed as String) {
     SelectionStandsForAdjudication { file_id: selection.file_id }
@@ -147,18 +111,18 @@ fn selection_against_sole_observed_file(
           "; the declaration contradicts the observation rather than adjudicating between lineages",
         ],
         "",
-      ) as NonEmptyStr,
+      ) as std.types.NonEmptyStr,
     }
   }
 }
 
 fn selection_against_conflicting_lineages(
-  selection: LegacyFileSelection,
-  current: List<String>,
-  legacy: LegacyExtentVerdict,
+  selection: gunbc.review_sheet_identity.LegacyFileSelection,
+  current: std.types.List<String>,
+  legacy: gunbc.review_sheet_identity.LegacyExtentVerdict,
 ) -> DeclaredIdCandidacy {
   match legacy {
-    LegacyExtentUnsettled { cause: c } =>
+    gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: c } =>
       SelectionRejected {
         cause: join(
           [
@@ -171,16 +135,16 @@ fn selection_against_conflicting_lineages(
             "]. A selection says which file the operator chose, never that no other lineage exists, and adjudicating between the current-marked files says nothing about a superseded generation nobody read. Declare the extent absent for this subject if that is what you can establish",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    LegacyExtentSettledEmpty =>
+    gunbc.review_sheet_identity.LegacyExtentSettledEmpty =>
       selection_within_observed_ids(
         selection: selection,
         observed: current,
         current: current,
         legacy_text: "which was declared to hold nothing",
       )
-    LegacyExtentFound { file_ids: ids } =>
+    gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ids } =>
       selection_within_observed_ids(
         selection: selection,
         observed: concat(current, ids),
@@ -191,9 +155,9 @@ fn selection_against_conflicting_lineages(
 }
 
 fn selection_within_observed_ids(
-  selection: LegacyFileSelection,
-  observed: List<String>,
-  current: List<String>,
+  selection: gunbc.review_sheet_identity.LegacyFileSelection,
+  observed: std.types.List<String>,
+  current: std.types.List<String>,
   legacy_text: String,
 ) -> DeclaredIdCandidacy {
   if lineage_ids_name(ids: observed, file_id: selection.file_id) {
@@ -211,57 +175,57 @@ fn selection_within_observed_ids(
           ". Choosing between observed lineages is an adjudication; naming a file no observation returned is an assertion this converge cannot check against anything",
         ],
         "",
-      ) as NonEmptyStr,
+      ) as std.types.NonEmptyStr,
     }
   }
 }
 
-fn lineage_ids_name(ids: List<String>, file_id: NonEmptyStr) -> Bool {
+fn lineage_ids_name(ids: std.types.List<String>, file_id: std.types.NonEmptyStr) -> Bool {
   count(filter(ids, i => i == (file_id as String))) > 0
 }
 
 type DeclaredIdPreflight
-  = PreflightFileRead { file: DriveFile }
-  | PreflightFileUnreadable { cause: NonEmptyStr }
+  = PreflightFileRead { file: extdeps.google.drive.DriveFile }
+  | PreflightFileUnreadable { cause: std.types.NonEmptyStr }
 
-fn preflight_file_by_id(file_id: NonEmptyStr) -> DeclaredIdPreflight uses net: Network {
-  match drive.Files.GetFile(file_id: file_id as String) {
-    RestAnswered { answer: read } => PreflightFileRead { file: read.file }
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
+fn preflight_file_by_id(file_id: std.types.NonEmptyStr) -> DeclaredIdPreflight uses net: Network {
+  match extdeps.google.drive.drive.Files.GetFile(file_id: file_id as String) {
+    extdeps.transports.rest.RestAnswered { answer: read } => PreflightFileRead { file: read.file }
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         PreflightFileUnreadable {
-          cause: join(["the file-by-id preflight for ", file_id as String, " refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["the file-by-id preflight for ", file_id as String, " refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         PreflightFileUnreadable {
-          cause: join(["the file-by-id preflight for ", file_id as String, " never reached Drive: ", cause as String], "") as NonEmptyStr
+          cause: join(["the file-by-id preflight for ", file_id as String, " never reached Drive: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         PreflightFileUnreadable {
-          cause: join(["the file-by-id preflight for ", file_id as String, " answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+          cause: join(["the file-by-id preflight for ", file_id as String, " answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeCommitAmbiguous { detail } =>
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         PreflightFileUnreadable {
-          cause: join(["the file-by-id preflight for ", file_id as String, " reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+          cause: join(["the file-by-id preflight for ", file_id as String, " reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
-fn admit_preflighted_file(file_id: NonEmptyStr, file: DriveFile) -> DeclaredIdAdmission {
+fn admit_preflighted_file(file_id: std.types.NonEmptyStr, file: extdeps.google.drive.DriveFile) -> DeclaredIdAdmission {
   if file.id != (file_id as String) {
     DeclaredIdRefused {
       cause: join(
         ["the file-by-id preflight for ", file_id as String, " answered for a different file (", file.id, "), so nothing here establishes that the selected id names a readable file"],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
-  } else if file.mimeType != (google_sheet_mime_type as String) {
+  } else if file.mimeType != (extdeps.google.drive.google_sheet_mime_type as String) {
     DeclaredIdRefused {
       cause: join(
-        ["the operator declaration selects ", file_id as String, ", which is a ", file.mimeType, " and not ", google_sheet_mime_type as String],
+        ["the operator declaration selects ", file_id as String, ", which is a ", file.mimeType, " and not ", extdeps.google.drive.google_sheet_mime_type as String],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   } else {
     DeclaredIdAdmitted { file_id: file_id }
@@ -269,9 +233,9 @@ fn admit_preflighted_file(file_id: NonEmptyStr, file: DriveFile) -> DeclaredIdAd
 }
 
 fn admit_declared_id(
-  subject: ReviewSheetIdentitySubject,
-  disposition: ReviewSheetIdentityDisposition,
-  declaration: OperatorLegacyDeclaration,
+  subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
+  disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition,
+  declaration: gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclaration,
 ) -> DeclaredIdAdmission uses net: Network {
   match declared_id_candidacy(subject: subject, disposition: disposition, declaration: declaration) {
     SelectionNotOffered => NoDeclaredIdOffered

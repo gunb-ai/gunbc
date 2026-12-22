@@ -1,91 +1,58 @@
 module gunbc.serving.serving_replica_configuration
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent }
-import std.algebra { take_prefix }
-import std.measure { Permille, PositiveMeasureCount, PositiveMeasureCountBuild, PositiveMeasureCountBuilt, PositiveMeasureCountRefused, TokenCount, permille, positive_measure_count_from_int, positive_measure_count_nat }
-import std.integer { nat_to_int }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_host_identity {
-  HostIdentity, operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4,
-}
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.serving.serving_host_memory {
-  ServingEngineMemory, ServingMemoryAssumed, ServingMemoryRead, ServingMemoryReading, ServingMemoryUnread,
-  srv1_vllm_engine_memory, srv3_strata_engine_memory, srv4_serving_engine_memory,
-}
-import gunbc.serving.serving_layout {
-  ServingSharedArtifact, host_6ce85c_routed_expert_artifact, srv3_routed_expert_artifact,
-  srv4_routed_expert_artifact,
-}
-import gunbc.serving.serving_capacity_anchor {
-  ServingWarmSwap, SwapTierHostRam, WarmStoreKeeps, WarmStoreUnread, WarmSwapAbsent,
-  WarmSwapRestores, serving_warm_store,
-}
-import gunbc.serving.srv1_topology_comparison { srv1_layout }
-import gunbc.serving.serving_replica_profile {
-  FiguresAtCoordinate, FiguresUnmeasured, ReplicaExpertRung, ReplicaFigures, ReplicaHostCharges,
-  ReplicaRunIdentity, ResolvedFigures, ServingReplicaProfile,
-  configuration_charges, expert_rungs_of, replica_figures_refusal, replica_run_identity, replicas_on_host,
-  resolve_replica_figures,
-  srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile,
-}
 
 type ReplicaConfiguration {
-  host: HostIdentity
-  id: NonEmptyStr
-  label: NonEmptyStr
-  description: NonEmptyStr
-  replicas: List<ServingReplicaProfile>
-  replica_count: Nat
-  warm_ladder: List<ServingWarmSwap>
-  expert_artifact: Optional<ServingSharedArtifact>
-  engine_memory: Optional<ServingEngineMemory>
-  figures: ReplicaFigures
+  host: product.host_identity.HostIdentity
+  id: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
+  description: std.types.NonEmptyStr
+  replicas: std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile>
+  replica_count: std.nat.Nat
+  warm_ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>
+  expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>
+  figures: gunbc.serving.serving_replica_profile.ReplicaFigures
   concurrent_agents: ConcurrentAgentPopulation
   prefix_cache_ratio: PrefixCachePassRatio
-  provenance: NonEmptyStr
+  provenance: std.types.NonEmptyStr
 }
 
 type ConcurrentAgentPopulation
-  = PopulationObserved { admitted_sessions: Nat, standing: CitedFigureStanding }
-  | PopulationUnread { obligation: NonEmptyStr }
+  = PopulationObserved { admitted_sessions: std.nat.Nat, standing: extdeps.external_authority.CitedFigureStanding }
+  | PopulationUnread { obligation: std.types.NonEmptyStr }
 
 type PrefixCacheRatioCounts sole_constructor {
-  hits: Nat,
-  misses: Nat,
-  total: PositiveMeasureCount,
+  hits: std.nat.Nat,
+  misses: std.nat.Nat,
+  total: std.measure.PositiveMeasureCount,
 }
 
 type PrefixCachePassRatio
-  = RatioObserved { counts: PrefixCacheRatioCounts, standing: CitedFigureStanding }
-  | RatioEmptyOnPass { pass: NonEmptyStr, obligation: NonEmptyStr }
-  | RatioUnread { obligation: NonEmptyStr }
+  = RatioObserved { counts: PrefixCacheRatioCounts, standing: extdeps.external_authority.CitedFigureStanding }
+  | RatioEmptyOnPass { pass: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
+  | RatioUnread { obligation: std.types.NonEmptyStr }
 
 type WarmSessionCapacityBasis
-  = CapacityFromReadRung { provenance: NonEmptyStr }
-  | CapacityFromAssumedRung { reason: NonEmptyStr }
+  = CapacityFromReadRung { provenance: std.types.NonEmptyStr }
+  | CapacityFromAssumedRung { reason: std.types.NonEmptyStr }
 
-type WarmSessionCapacityFigure { value: Nat, basis: WarmSessionCapacityBasis }
+type WarmSessionCapacityFigure { value: std.nat.Nat, basis: WarmSessionCapacityBasis }
 
 type PrefixCacheCapacityVerdict
-  = CapacityHoldsPopulation { sessions_admitted: Nat, warm_sessions: Nat, population_standing: CitedFigureStanding, capacity_basis: WarmSessionCapacityBasis }
-  | CapacityExceededByPopulation { sessions_admitted: Nat, warm_sessions: Nat, population_standing: CitedFigureStanding, capacity_basis: WarmSessionCapacityBasis }
-  | CapacityUndetermined { obligations: List<NonEmptyStr> }
+  = CapacityHoldsPopulation { sessions_admitted: std.nat.Nat, warm_sessions: std.nat.Nat, population_standing: extdeps.external_authority.CitedFigureStanding, capacity_basis: WarmSessionCapacityBasis }
+  | CapacityExceededByPopulation { sessions_admitted: std.nat.Nat, warm_sessions: std.nat.Nat, population_standing: extdeps.external_authority.CitedFigureStanding, capacity_basis: WarmSessionCapacityBasis }
+  | CapacityUndetermined { obligations: std.types.List<std.types.NonEmptyStr> }
 
-data population_unread_obligation: NonEmptyStr = "no pass on this host has reported how many concurrent agents it serves; the per-host read (gunbc.fleet.fleet_host_truth_read) is the mode that would supply it, and until it does the cache capacity cannot be joined to a population -- an uncounted population is not a population of one" as NonEmptyStr
+data population_unread_obligation: std.types.NonEmptyStr = "no pass on this host has reported how many concurrent agents it serves; the per-host read (gunbc.fleet.fleet_host_truth_read) is the mode that would supply it, and until it does the cache capacity cannot be joined to a population -- an uncounted population is not a population of one" as std.types.NonEmptyStr
 
-data ratio_unread_obligation: NonEmptyStr = "no serving pass on this host has reported prefix-cache hits and misses over a named interval; the ratio is the measurement that says whether the cache was adequate at all, and its absence is a read obligation rather than a fine" as NonEmptyStr
+data ratio_unread_obligation: std.types.NonEmptyStr = "no serving pass on this host has reported prefix-cache hits and misses over a named interval; the ratio is the measurement that says whether the cache was adequate at all, and its absence is a read obligation rather than a fine" as std.types.NonEmptyStr
 
-data h11_pass_population_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "the four concurrent agents come from the serving pass whose printed counters the operator's report of 2026-11-21 relayed from this host; no launch record in either repository produced that pass, so the counters are the relay's and not an instrument's -- read the live units' ExecStart and the engine's own counters before quoting this as a read (gunbc.serving.serving_replica_profile::srv_strata_profile_unread)" as NonEmptyStr,
+data h11_pass_population_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the four concurrent agents come from the serving pass whose printed counters the operator's report of 2026-11-21 relayed from this host; no launch record in either repository produced that pass, so the counters are the relay's and not an instrument's -- read the live units' ExecStart and the engine's own counters before quoting this as a read (gunbc.serving.serving_replica_profile::srv_strata_profile_unread)" as std.types.NonEmptyStr,
 }
 
-data h11_pass_ratio_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "the same relay: that pass reported three hits against fifty misses, and the interval those counters cover is not stated. A lifetime ratio is refused for the same reason extdeps.vllm.metrics::prefix_cache_verdict refuses one -- read the engine's own prefix counters over a named interval before quoting this as a rate" as NonEmptyStr,
+data h11_pass_ratio_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the same relay: that pass reported three hits against fifty misses, and the interval those counters cover is not stated. A lifetime ratio is refused for the same reason extdeps.vllm.metrics::prefix_cache_verdict refuses one -- read the engine's own prefix counters over a named interval before quoting this as a rate" as std.types.NonEmptyStr,
 }
 
 data h11_pass_concurrent_agents: ConcurrentAgentPopulation = PopulationObserved { admitted_sessions: 4, standing: h11_pass_population_standing }
@@ -93,238 +60,194 @@ data h11_pass_concurrent_agents: ConcurrentAgentPopulation = PopulationObserved 
 data h11_pass_prefix_cache_ratio: PrefixCachePassRatio = prefix_cache_pass_ratio(
   hits: 3,
   misses: 50,
-  pass_label: "the 2026-11-21 serving pass on this host, whose printed counters the operator's report relayed" as NonEmptyStr,
+  pass_label: "the 2026-11-21 serving pass on this host, whose printed counters the operator's report relayed" as std.types.NonEmptyStr,
   empty_column_obligation: ratio_unread_obligation,
   standing: h11_pass_ratio_standing,
 )
 
-data h11_two_engine_population_unread_obligation: NonEmptyStr = "no pass has ever served h11 on two engines; the only concurrent-agent count this host has is the 2026-11-21 four-engine pass's (h11_pass_concurrent_agents), which is that configuration's observation and not this one's -- serve this configuration and read its concurrent agents before quoting a number for it" as NonEmptyStr
+data h11_two_engine_population_unread_obligation: std.types.NonEmptyStr = "no pass has ever served h11 on two engines; the only concurrent-agent count this host has is the 2026-11-21 four-engine pass's (h11_pass_concurrent_agents), which is that configuration's observation and not this one's -- serve this configuration and read its concurrent agents before quoting a number for it" as std.types.NonEmptyStr
 
-data h11_two_engine_ratio_unread_obligation: NonEmptyStr = "no pass has reported prefix-cache hits and misses for a two-engine run on this host; the only counters ever relayed here are the four-engine pass's (h11_pass_prefix_cache_ratio), and a ratio measured while four engines ran says nothing about a configuration that has never run -- run it and read the engine's prefix counters over a named interval" as NonEmptyStr
+data h11_two_engine_ratio_unread_obligation: std.types.NonEmptyStr = "no pass has reported prefix-cache hits and misses for a two-engine run on this host; the only counters ever relayed here are the four-engine pass's (h11_pass_prefix_cache_ratio), and a ratio measured while four engines ran says nothing about a configuration that has never run -- run it and read the engine's prefix counters over a named interval" as std.types.NonEmptyStr
 
-fn warm_rungs_without_disk(ladder: List<ServingWarmSwap>) -> List<ServingWarmSwap> {
+fn warm_rungs_without_disk(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap> {
   filter(ladder, r => rung_is_host_ram(rung: r))
 }
 
-fn rung_is_host_ram(rung: ServingWarmSwap) -> Bool {
+fn rung_is_host_ram(rung: gunbc.serving.serving_capacity_anchor.ServingWarmSwap) -> Bool {
   match rung {
-    WarmSwapRestores { tier: tier } => match tier {
-      SwapTierHostRam => true,
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: tier } => match tier {
+      gunbc.serving.serving_capacity_anchor.SwapTierHostRam => true,
       _ => false,
     },
     _ => false,
   }
 }
 
-fn no_disk_rung() -> ServingWarmSwap {
-  WarmSwapAbsent
+fn no_disk_rung() -> gunbc.serving.serving_capacity_anchor.ServingWarmSwap {
+  gunbc.serving.serving_capacity_anchor.WarmSwapAbsent
 }
 
 data srv1_pair_l1_l2_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv1,
-  id: "srv1-pair-l1-l2" as NonEmptyStr,
-  label: "two single-card replicas, LMCache L1 + L2" as NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  id: "srv1-pair-l1-l2" as std.types.NonEmptyStr,
+  label: "two single-card replicas, LMCache L1 + L2" as std.types.NonEmptyStr,
   description: concat(
-    concat(concat("What srv1 runs today: ", srv1_vllm_replica_0_profile.id), " and ") as NonEmptyStr,
-    srv1_vllm_replica_1_profile.id
-  ) as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_srv1),
+    concat(concat("What srv1 runs today: ", gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id), " and ") as std.types.NonEmptyStr,
+    gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id
+  ) as std.types.NonEmptyStr,
+  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
   replica_count: 2,
-  warm_ladder: srv1_vllm_replica_0_profile.warm_ladder,
-  expert_artifact: Absent,
-  engine_memory: Present { value: srv1_vllm_engine_memory },
-  figures: FiguresAtCoordinate { topology: srv1_layout(tp: 1, dp: 2), sessions: 8 },
+  warm_ladder: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder,
+  expert_artifact: std.optional.Absent,
+  engine_memory: std.optional.Present { value: gunbc.serving.serving_host_memory.srv1_vllm_engine_memory },
+  figures: gunbc.serving.serving_replica_profile.FiguresAtCoordinate { topology: gunbc.serving.srv1_topology_comparison.srv1_layout(tp: 1, dp: 2), sessions: 8 },
   concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
   prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
+  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as std.types.NonEmptyStr,
 }
 
 data srv1_pair_l1_only_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv1,
-  id: "srv1-pair-l1-only" as NonEmptyStr,
-  label: "two single-card replicas, LMCache L1 only" as NonEmptyStr,
-  description: "The pair as launched, with LMCache's L2 disk tier not configured: the 12 GiB host-RAM tier alone, so a restart pays cold prefill and the host holds no warm disk" as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_srv1),
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  id: "srv1-pair-l1-only" as std.types.NonEmptyStr,
+  label: "two single-card replicas, LMCache L1 only" as std.types.NonEmptyStr,
+  description: "The pair as launched, with LMCache's L2 disk tier not configured: the 12 GiB host-RAM tier alone, so a restart pays cold prefill and the host holds no warm disk" as std.types.NonEmptyStr,
+  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
   replica_count: 2,
-  warm_ladder: warm_rungs_without_disk(ladder: srv1_vllm_replica_0_profile.warm_ladder),
-  expert_artifact: Absent,
-  engine_memory: Present { value: srv1_vllm_engine_memory },
-  figures: FiguresAtCoordinate { topology: srv1_layout(tp: 1, dp: 2), sessions: 8 },
+  warm_ladder: warm_rungs_without_disk(ladder: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder),
+  expert_artifact: std.optional.Absent,
+  engine_memory: std.optional.Present { value: gunbc.serving.serving_host_memory.srv1_vllm_engine_memory },
+  figures: gunbc.serving.serving_replica_profile.FiguresAtCoordinate { topology: gunbc.serving.srv1_topology_comparison.srv1_layout(tp: 1, dp: 2), sessions: 8 },
   concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
   prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
+  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as std.types.NonEmptyStr,
 }
 
 data srv1_tp2_l1_l2_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv1,
-  id: "srv1-tp2-l1-l2" as NonEmptyStr,
-  label: "one replica across both cards (TP=2), LMCache L1 + L2" as NonEmptyStr,
-  description: "One engine across both cards, which the 150k topology comparison measured at 618 tok/s against the pair's 679: fewer replicas to warm, half the warm bytes to hold, and 9% less throughput" as NonEmptyStr,
-  replicas: [] as List<ServingReplicaProfile>,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  id: "srv1-tp2-l1-l2" as std.types.NonEmptyStr,
+  label: "one replica across both cards (TP=2), LMCache L1 + L2" as std.types.NonEmptyStr,
+  description: "One engine across both cards, which the 150k topology comparison measured at 618 tok/s against the pair's 679: fewer replicas to warm, half the warm bytes to hold, and 9% less throughput" as std.types.NonEmptyStr,
+  replicas: [] as std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile>,
   replica_count: 1,
-  warm_ladder: srv1_vllm_replica_0_profile.warm_ladder,
-  expert_artifact: Absent,
-  engine_memory: Present { value: srv1_vllm_engine_memory },
-  figures: FiguresAtCoordinate { topology: srv1_layout(tp: 2, dp: 1), sessions: 8 },
+  warm_ladder: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.warm_ladder,
+  expert_artifact: std.optional.Absent,
+  engine_memory: std.optional.Present { value: gunbc.serving.serving_host_memory.srv1_vllm_engine_memory },
+  figures: gunbc.serving.serving_replica_profile.FiguresAtCoordinate { topology: gunbc.serving.srv1_topology_comparison.srv1_layout(tp: 2, dp: 1), sessions: 8 },
   concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
   prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
+  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as std.types.NonEmptyStr,
 }
 
-data srv3_batch8_ram_only_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv3,
-  id: "srv3-batch8-ram" as NonEmptyStr,
-  label: "one Strata engine, --batch 8, RAM tier only" as NonEmptyStr,
-  description: "What srv3 runs today: the batched engine, its conversations in host RAM, no disk tier (batch >1 refuses the slot endpoint)" as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_srv3),
-  replica_count: 1,
-  warm_ladder: srv3_strata_profile.warm_ladder,
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  figures: srv3_strata_profile.figures,
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
+fn host_first_engine_memory(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory> {
+  match gunbc.serving.serving_replica_profile.replicas_on_host(host: host).first() {
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: row } => row.engine_memory,
+  }
 }
 
-data srv3_batch1_slotfile_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv3,
-  id: "srv3-batch1-slotfile" as NonEmptyStr,
-  label: "one Strata engine, --batch 1, RAM tier + slot-file disk tier" as NonEmptyStr,
-  description: "The same engine at batch 1, which admits the slot-file disk tier: conversations then survive a process restart, at a throughput nobody has measured on srv3" as NonEmptyStr,
-  replicas: [] as List<ServingReplicaProfile>,
-  replica_count: 1,
-  warm_ladder: concat(
-    warm_rungs_without_disk(ladder: srv3_strata_profile.warm_ladder),
-    [no_disk_rung()] as List<ServingWarmSwap>
-  ),
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  figures: FiguresUnmeasured {
-    obligation: "read srv3 at --batch 1 with the slot-file tier: aggregate decode tok/s at the fleet's 229376-token window, and the save and restore milliseconds of one ~200k conversation" as NonEmptyStr,
-  },
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "never launched on srv3; composed from srv3's own refusal rows (the slot endpoint becomes admissible at batch 1) and from the shape srv4 runs, and neither is a reading of srv3" as NonEmptyStr,
+fn per_card_configuration(host: product.host_identity.HostIdentity, id: String, figures: gunbc.serving.serving_replica_profile.ReplicaFigures) -> ReplicaConfiguration {
+  ReplicaConfiguration {
+    host: host,
+    id: id as std.types.NonEmptyStr,
+    label: "one Qwen4-35B-A3B Compact replica per RTX 2000 Ada card, weights and KV on the card" as std.types.NonEmptyStr,
+    description: "Independent strata-q4-lite replicas, one per card and one slot each, with no host conversation cache and no expert tier in host RAM (STRATA_Q4_NO_PACK=1 keeps the KV on the card at the fleet context)" as std.types.NonEmptyStr,
+    replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: host),
+    replica_count: gunbc.serving.serving_replica_profile.replicas_on_host(host: host).length(),
+    warm_ladder: [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>,
+    expert_artifact: std.optional.Absent,
+    engine_memory: host_first_engine_memory(host: host),
+    figures: figures,
+    concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
+    prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
+    provenance: "composed from the host's own rows: its per-card roster rows, the card class profile they are laid out under, and the engine memory the layout derives" as std.types.NonEmptyStr,
+  }
 }
 
-data srv4_batch1_slotfile_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv4,
-  id: "srv4-batch1-slotfile" as NonEmptyStr,
-  label: "one Strata engine, --batch 1, RAM tier + slot-file disk tier" as NonEmptyStr,
-  description: "What srv4 runs today: the parked tier with its disk rung, conversations surviving a restart, experts mapped under the engine cgroup cap" as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_srv4),
-  replica_count: 1,
-  warm_ladder: srv4_strata_profile.warm_ladder,
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  figures: srv4_strata_profile.figures,
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
-}
+data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, id: "srv3-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv3_qwen4_card_figures)
 
-data srv4_batch8_ram_only_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_srv4,
-  id: "srv4-batch8-ram" as NonEmptyStr,
-  label: "one Strata engine, --batch 8, RAM tier only" as NonEmptyStr,
-  description: "The same engine batched: the disk tier is refused by batch >1, so nothing survives a restart and the host holds no warm disk budget" as NonEmptyStr,
-  replicas: [] as List<ServingReplicaProfile>,
-  replica_count: 1,
-  warm_ladder: warm_rungs_without_disk(ladder: srv4_strata_profile.warm_ladder),
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  figures: FiguresUnmeasured {
-    obligation: "read srv4 at --batch 8 with no disk tier: aggregate decode tok/s at the fleet's 229376-token window" as NonEmptyStr,
-  },
-  concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
-  prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
-  provenance: "never launched on srv4 batched; composed from srv4's own refusal rows for batch >1" as NonEmptyStr,
-}
+data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv4_qwen4_card_figures)
 
 data h11_four_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_6ce85c,
-  id: "h11-four-engines-locked" as NonEmptyStr,
-  label: "four A16 engines, experts mlocked in RAM" as NonEmptyStr,
-  description: "What h11 runs today: one engine per in-service A16 bus, every conversation in the engine's RAM cache, experts pinned by the lock service" as NonEmptyStr,
-  replicas: replicas_on_host(host: operator_host_6ce85c),
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  id: "h11-four-engines-locked" as std.types.NonEmptyStr,
+  label: "four A16 engines, experts mlocked in RAM" as std.types.NonEmptyStr,
+  description: "What h11 runs today: one engine per in-service A16 bus, every conversation in the engine's RAM cache, experts pinned by the lock service" as std.types.NonEmptyStr,
+  replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c),
   replica_count: host_6ce85c_a16_bus_count(),
   warm_ladder: h11_engine_ladder(),
-  expert_artifact: Present { value: host_6ce85c_routed_expert_artifact },
+  expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
   engine_memory: h11_engine_memory(),
   figures: h11_engine_figures(),
   concurrent_agents: h11_pass_concurrent_agents,
   prefix_cache_ratio: h11_pass_prefix_cache_ratio,
-  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as NonEmptyStr,
+  provenance: "composed from the host's own rows: its roster rows, the ladder rungs they carry, the layout's artifact row, and the readings its figures resolve to" as std.types.NonEmptyStr,
 }
 
 data h11_two_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
-  host: operator_host_6ce85c,
-  id: "h11-two-engines-locked" as NonEmptyStr,
-  label: "two A16 engines, experts mlocked in RAM" as NonEmptyStr,
-  description: "Half the engines on the same host: the mlocked expert copy is charged once either way, while each engine adds its own cache and base -- fewer conversations, less RAM" as NonEmptyStr,
-  replicas: take_prefix(xs: replicas_on_host(host: operator_host_6ce85c), n: 2),
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  id: "h11-two-engines-locked" as std.types.NonEmptyStr,
+  label: "two A16 engines, experts mlocked in RAM" as std.types.NonEmptyStr,
+  description: "Half the engines on the same host: the mlocked expert copy is charged once either way, while each engine adds its own cache and base -- fewer conversations, less RAM" as std.types.NonEmptyStr,
+  replicas: std.algebra.take_prefix(xs: gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), n: 2),
   replica_count: 2,
   warm_ladder: h11_engine_ladder(),
-  expert_artifact: Present { value: host_6ce85c_routed_expert_artifact },
+  expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
   engine_memory: h11_engine_memory(),
   figures: h11_engine_figures(),
   concurrent_agents: PopulationUnread { obligation: h11_two_engine_population_unread_obligation },
   prefix_cache_ratio: RatioUnread { obligation: h11_two_engine_ratio_unread_obligation },
-  provenance: "never served on two engines; composed from h11's own engine rows with half of them running" as NonEmptyStr,
+  provenance: "never served on two engines; composed from h11's own engine rows with half of them running" as std.types.NonEmptyStr,
 }
 
-data replica_configuration_field: List<ReplicaConfiguration> = [
+data replica_configuration_field: std.types.List<ReplicaConfiguration> = [
   srv1_pair_l1_l2_configuration,
   srv1_pair_l1_only_configuration,
   srv1_tp2_l1_l2_configuration,
-  srv3_batch8_ram_only_configuration,
-  srv3_batch1_slotfile_configuration,
-  srv4_batch1_slotfile_configuration,
-  srv4_batch8_ram_only_configuration,
+  srv3_per_card_configuration,
+  srv4_per_card_configuration,
   h11_four_engines_configuration,
   h11_two_engines_configuration,
 ]
 
-fn host_configurations(host: HostIdentity) -> List<ReplicaConfiguration> {
-  filter(replica_configuration_field, c => host_identity_eq(a: c.host, b: host))
+fn host_configurations(host: product.host_identity.HostIdentity) -> std.types.List<ReplicaConfiguration> {
+  filter(replica_configuration_field, c => product.host_identity.host_identity_eq(a: c.host, b: host))
 }
 
-fn configuration_is_on_host(c: ReplicaConfiguration, host: HostIdentity) -> Bool {
-  host_identity_eq(a: c.host, b: host)
+fn configuration_is_on_host(c: ReplicaConfiguration, host: product.host_identity.HostIdentity) -> Bool {
+  product.host_identity.host_identity_eq(a: c.host, b: host)
 }
 
-fn configuration_run_identity(c: ReplicaConfiguration) -> Optional<ReplicaRunIdentity> {
+fn configuration_run_identity(c: ReplicaConfiguration) -> std.optional.Optional<gunbc.serving.serving_replica_profile.ReplicaRunIdentity> {
   match configuration_identity_row(c: c) {
-    Absent => Absent,
-    Present { value: row } => replica_run_identity(p: row),
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: row } => gunbc.serving.serving_replica_profile.replica_run_identity(p: row),
   }
 }
 
-fn configuration_identity_row(c: ReplicaConfiguration) -> Optional<ServingReplicaProfile> {
+fn configuration_identity_row(c: ReplicaConfiguration) -> std.optional.Optional<gunbc.serving.serving_replica_profile.ServingReplicaProfile> {
   match c.replicas.first() {
-    Present { value: row } => Present { value: row },
-    Absent => replicas_on_host(host: c.host).first(),
+    std.optional.Present { value: row } => std.optional.Present { value: row },
+    std.optional.Absent => gunbc.serving.serving_replica_profile.replicas_on_host(host: c.host).first(),
   }
 }
 
-fn configuration_figures_resolved(c: ReplicaConfiguration) -> Optional<ResolvedFigures> {
-  resolve_replica_figures(figures: c.figures, live: configuration_run_identity(c: c))
+fn configuration_figures_resolved(c: ReplicaConfiguration) -> std.optional.Optional<gunbc.serving.serving_replica_profile.ResolvedFigures> {
+  gunbc.serving.serving_replica_profile.resolve_replica_figures(figures: c.figures, live: configuration_run_identity(c: c))
 }
 
-fn configuration_figures_refusal(c: ReplicaConfiguration) -> Optional<NonEmptyStr> {
+fn configuration_figures_refusal(c: ReplicaConfiguration) -> std.optional.Optional<std.types.NonEmptyStr> {
   match c.figures {
-    FiguresUnmeasured { obligation: obligation } => Present { value: obligation },
+    gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: obligation } => std.optional.Present { value: obligation },
     _ =>
       match configuration_identity_row(c: c) {
-        Absent => Present { value: "this configuration has no deployment row and its host states no run identity, so no reading can be shown to match it" as NonEmptyStr },
-        Present { value: row } => replica_figures_refusal(p: row),
+        std.optional.Absent => std.optional.Present { value: "this configuration has no deployment row and its host states no run identity, so no reading can be shown to match it" as std.types.NonEmptyStr },
+        std.optional.Present { value: row } => gunbc.serving.serving_replica_profile.replica_figures_refusal(p: row),
       },
   }
 }
 
-fn configuration_host_charges(c: ReplicaConfiguration) -> ReplicaHostCharges {
-  configuration_charges(
+fn configuration_host_charges(c: ReplicaConfiguration) -> gunbc.serving.serving_replica_profile.ReplicaHostCharges {
+  gunbc.serving.serving_replica_profile.configuration_charges(
     ladder: c.warm_ladder,
     expert_artifact: c.expert_artifact,
     engine_memory: c.engine_memory,
@@ -332,62 +255,62 @@ fn configuration_host_charges(c: ReplicaConfiguration) -> ReplicaHostCharges {
   )
 }
 
-fn configuration_expert_rungs(c: ReplicaConfiguration) -> List<ReplicaExpertRung> {
+fn configuration_expert_rungs(c: ReplicaConfiguration) -> std.types.List<gunbc.serving.serving_replica_profile.ReplicaExpertRung> {
   match c.expert_artifact {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: artifact } => expert_rungs_of(artifact: artifact),
+    std.optional.Absent => [] as std.types.List<gunbc.serving.serving_replica_profile.ReplicaExpertRung>,
+    std.optional.Present { value: artifact } => gunbc.serving.serving_replica_profile.expert_rungs_of(artifact: artifact),
   }
 }
 
-fn warm_session_capacity_basis(r: ServingMemoryReading) -> Optional<WarmSessionCapacityBasis> {
+fn warm_session_capacity_basis(r: gunbc.serving.serving_host_memory.ServingMemoryReading) -> std.optional.Optional<WarmSessionCapacityBasis> {
   match r {
-    ServingMemoryRead { bytes: _, provenance: provenance } => Present { value: CapacityFromReadRung { provenance: provenance } }
-    ServingMemoryAssumed { bytes: _, reason: reason } => Present { value: CapacityFromAssumedRung { reason: reason } }
-    ServingMemoryUnread { reason: _ } => Absent
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: _, provenance: provenance } => std.optional.Present { value: CapacityFromReadRung { provenance: provenance } }
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: reason } => std.optional.Present { value: CapacityFromAssumedRung { reason: reason } }
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => std.optional.Absent
   }
 }
 
-fn rung_warm_sessions(rung: ServingWarmSwap, context: TokenCount) -> Optional<WarmSessionCapacityFigure> {
+fn rung_warm_sessions(rung: gunbc.serving.serving_capacity_anchor.ServingWarmSwap, context: std.measure.TokenCount) -> std.optional.Optional<WarmSessionCapacityFigure> {
   match rung {
-    WarmSwapRestores { cache: cache, slots: slots, cost: cost } => match warm_session_capacity_basis(r: cache) {
-      Absent => Absent
-      Present { value: basis } => match serving_warm_store(cache: cache, slots: slots, cost: cost, context: context) {
-        WarmStoreKeeps { conversations: conversations } => Present {
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { cache: cache, slots: slots, cost: cost } => match warm_session_capacity_basis(r: cache) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: basis } => match gunbc.serving.serving_capacity_anchor.serving_warm_store(cache: cache, slots: slots, cost: cost, context: context) {
+        gunbc.serving.serving_capacity_anchor.WarmStoreKeeps { conversations: conversations } => std.optional.Present {
           value: WarmSessionCapacityFigure { value: conversations, basis: basis },
         }
-        WarmStoreUnread { obligation: _ } => Absent
+        gunbc.serving.serving_capacity_anchor.WarmStoreUnread { obligation: _ } => std.optional.Absent
       }
     }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn configuration_engine_warm_sessions(c: ReplicaConfiguration) -> Optional<WarmSessionCapacityFigure> {
-  fold(c.warm_ladder, init: Absent, f: (acc, rung) => match rung_warm_sessions(rung: rung, context: serving_fleet_context_cap) {
-    Absent => acc
-    Present { value: rung_figure } => match acc {
-      Absent => Present { value: rung_figure }
-      Present { value: seen_figure } => if rung_figure.value > seen_figure.value { Present { value: rung_figure } } else { Present { value: seen_figure } }
+fn configuration_engine_warm_sessions(c: ReplicaConfiguration) -> std.optional.Optional<WarmSessionCapacityFigure> {
+  fold(c.warm_ladder, init: std.optional.Absent, f: (acc, rung) => match rung_warm_sessions(rung: rung, context: gunbc.serving.serving_context_cap.serving_fleet_context_cap) {
+    std.optional.Absent => acc
+    std.optional.Present { value: rung_figure } => match acc {
+      std.optional.Absent => std.optional.Present { value: rung_figure }
+      std.optional.Present { value: seen_figure } => if rung_figure.value > seen_figure.value { std.optional.Present { value: rung_figure } } else { std.optional.Present { value: seen_figure } }
     }
   })
 }
 
-fn configuration_warm_session_capacity(c: ReplicaConfiguration) -> Optional<WarmSessionCapacityFigure> {
+fn configuration_warm_session_capacity(c: ReplicaConfiguration) -> std.optional.Optional<WarmSessionCapacityFigure> {
   match configuration_engine_warm_sessions(c: c) {
-    Absent => Absent
-    Present { value: per_engine } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: per_engine } =>
       if c.replica_count == 0 {
-        Absent
+        std.optional.Absent
       } else {
-        Present { value: WarmSessionCapacityFigure { value: per_engine.value * c.replica_count, basis: per_engine.basis } }
+        std.optional.Present { value: WarmSessionCapacityFigure { value: per_engine.value * c.replica_count, basis: per_engine.basis } }
       }
   }
 }
 
-fn configuration_capacity_obligations(c: ReplicaConfiguration) -> List<NonEmptyStr> {
-  let unread_rungs = fold(c.warm_ladder, init: [] as List<NonEmptyStr>, f: (acc, rung) => match rung {
-    WarmSwapRestores { cache: cache, slots: _, cost: _ } => match cache {
-      ServingMemoryUnread { reason: reason } => concat(acc, [reason] as List<NonEmptyStr>)
+fn configuration_capacity_obligations(c: ReplicaConfiguration) -> std.types.List<std.types.NonEmptyStr> {
+  let unread_rungs = fold(c.warm_ladder, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, rung) => match rung {
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { cache: cache, slots: _, cost: _ } => match cache {
+      gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } => concat(acc, [reason] as std.types.List<std.types.NonEmptyStr>)
       _ => acc
     }
     _ => acc
@@ -396,15 +319,15 @@ fn configuration_capacity_obligations(c: ReplicaConfiguration) -> List<NonEmptyS
     unread_rungs
   } else {
     match configuration_engine_warm_sessions(c: c) {
-      Present { value: _ } => [] as List<NonEmptyStr>
-      Absent => [
-        concat(concat("no rung of ", c.label), " states cache bytes, so its cache capacity in resident sessions is unstated") as NonEmptyStr,
-      ] as List<NonEmptyStr>
+      std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      std.optional.Absent => [
+        concat(concat("no rung of ", c.label), " states cache bytes, so its cache capacity in resident sessions is unstated") as std.types.NonEmptyStr,
+      ] as std.types.List<std.types.NonEmptyStr>
     }
   }
 }
 
-fn prefix_cache_capacity_against(sessions_admitted: Nat, population_standing: CitedFigureStanding, capacity: WarmSessionCapacityFigure) -> PrefixCacheCapacityVerdict {
+fn prefix_cache_capacity_against(sessions_admitted: std.nat.Nat, population_standing: extdeps.external_authority.CitedFigureStanding, capacity: WarmSessionCapacityFigure) -> PrefixCacheCapacityVerdict {
   if sessions_admitted > capacity.value {
     CapacityExceededByPopulation { sessions_admitted: sessions_admitted, warm_sessions: capacity.value, population_standing: population_standing, capacity_basis: capacity.basis }
   } else {
@@ -415,83 +338,83 @@ fn prefix_cache_capacity_against(sessions_admitted: Nat, population_standing: Ci
 fn configuration_prefix_cache_capacity(c: ReplicaConfiguration) -> PrefixCacheCapacityVerdict {
   let missing = configuration_capacity_obligations(c: c)
   let population_obligation = match c.concurrent_agents {
-    PopulationUnread { obligation: obligation } => [obligation] as List<NonEmptyStr>
-    PopulationObserved { admitted_sessions: _, standing: _ } => [] as List<NonEmptyStr>
+    PopulationUnread { obligation: obligation } => [obligation] as std.types.List<std.types.NonEmptyStr>
+    PopulationObserved { admitted_sessions: _, standing: _ } => [] as std.types.List<std.types.NonEmptyStr>
   }
   let undetermined = concat(missing, population_obligation)
   if undetermined.length() > 0 {
     CapacityUndetermined { obligations: undetermined }
   } else {
     match configuration_warm_session_capacity(c: c) {
-      Absent => CapacityUndetermined {
-        obligations: [concat(concat("the cache of ", c.label), " is read but its capacity in resident sessions did not resolve") as NonEmptyStr],
+      std.optional.Absent => CapacityUndetermined {
+        obligations: [concat(concat("the cache of ", c.label), " is read but its capacity in resident sessions did not resolve") as std.types.NonEmptyStr],
       }
-      Present { value: capacity } => match c.concurrent_agents {
+      std.optional.Present { value: capacity } => match c.concurrent_agents {
         PopulationObserved { admitted_sessions: sessions, standing: standing } => prefix_cache_capacity_against(sessions_admitted: sessions, population_standing: standing, capacity: capacity)
-        PopulationUnread { obligation: obligation } => CapacityUndetermined { obligations: [obligation] as List<NonEmptyStr> }
+        PopulationUnread { obligation: obligation } => CapacityUndetermined { obligations: [obligation] as std.types.List<std.types.NonEmptyStr> }
       }
     }
   }
 }
 
-fn prefix_cache_ratio_denominator(hits: Nat, misses: Nat) -> PositiveMeasureCountBuild {
-  positive_measure_count_from_int(count: nat_to_int(n: hits + misses))
+fn prefix_cache_ratio_denominator(hits: std.nat.Nat, misses: std.nat.Nat) -> std.measure.PositiveMeasureCountBuild {
+  std.measure.positive_measure_count_from_int(count: std.integer.nat_to_int(n: hits + misses))
 }
 
-fn prefix_cache_ratio_counts(hits: Nat, misses: Nat) -> Optional<PrefixCacheRatioCounts> {
+fn prefix_cache_ratio_counts(hits: std.nat.Nat, misses: std.nat.Nat) -> std.optional.Optional<PrefixCacheRatioCounts> {
   match prefix_cache_ratio_denominator(hits: hits, misses: misses) {
-    PositiveMeasureCountBuilt { count: count } => Present { value: PrefixCacheRatioCounts { hits: hits, misses: misses, total: count } }
-    PositiveMeasureCountRefused { cause: _ } => Absent
+    std.measure.PositiveMeasureCountBuilt { count: count } => std.optional.Present { value: PrefixCacheRatioCounts { hits: hits, misses: misses, total: count } }
+    std.measure.PositiveMeasureCountRefused { cause: _ } => std.optional.Absent
   }
 }
 
-fn prefix_cache_pass_ratio(hits: Nat, misses: Nat, pass_label: NonEmptyStr, empty_column_obligation: NonEmptyStr, standing: CitedFigureStanding) -> PrefixCachePassRatio {
+fn prefix_cache_pass_ratio(hits: std.nat.Nat, misses: std.nat.Nat, pass_label: std.types.NonEmptyStr, empty_column_obligation: std.types.NonEmptyStr, standing: extdeps.external_authority.CitedFigureStanding) -> PrefixCachePassRatio {
   match prefix_cache_ratio_counts(hits: hits, misses: misses) {
-    Present { value: counts } => RatioObserved { counts: counts, standing: standing }
-    Absent => RatioEmptyOnPass { pass: pass_label, obligation: empty_column_obligation }
+    std.optional.Present { value: counts } => RatioObserved { counts: counts, standing: standing }
+    std.optional.Absent => RatioEmptyOnPass { pass: pass_label, obligation: empty_column_obligation }
   }
 }
 
-fn prefix_cache_ratio_permille(ratio: PrefixCachePassRatio) -> Optional<Permille> {
+fn prefix_cache_ratio_permille(ratio: PrefixCachePassRatio) -> std.optional.Optional<std.measure.Permille> {
   match ratio {
-    RatioUnread { obligation: _ } => Absent
-    RatioEmptyOnPass { pass: _, obligation: _ } => Absent
+    RatioUnread { obligation: _ } => std.optional.Absent
+    RatioEmptyOnPass { pass: _, obligation: _ } => std.optional.Absent
     RatioObserved { counts: counts, standing: _ } =>
-      Present { value: permille(count: counts.hits * 1000 / positive_measure_count_nat(count: counts.total)) }
+      std.optional.Present { value: std.measure.permille(count: counts.hits * 1000 / std.measure.positive_measure_count_nat(count: counts.total)) }
   }
 }
 
-fn h11_engines() -> List<ServingReplicaProfile> {
-  replicas_on_host(host: operator_host_6ce85c)
+fn h11_engines() -> std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile> {
+  gunbc.serving.serving_replica_profile.replicas_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
 }
 
-fn host_6ce85c_a16_bus_count() -> Nat {
+fn host_6ce85c_a16_bus_count() -> std.nat.Nat {
   h11_engines().length()
 }
 
-fn h11_engine_ladder() -> List<ServingWarmSwap> {
+fn h11_engine_ladder() -> std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap> {
   match h11_engines().first() {
-    Absent => [] as List<ServingWarmSwap>,
-    Present { value: row } => row.warm_ladder,
+    std.optional.Absent => [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>,
+    std.optional.Present { value: row } => row.warm_ladder,
   }
 }
 
-fn h11_engine_memory() -> Optional<ServingEngineMemory> {
+fn h11_engine_memory() -> std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory> {
   match h11_engines().first() {
-    Absent => Absent,
-    Present { value: row } => row.engine_memory,
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: row } => row.engine_memory,
   }
 }
 
-fn h11_engine_figures() -> ReplicaFigures {
+fn h11_engine_figures() -> gunbc.serving.serving_replica_profile.ReplicaFigures {
   match h11_engines().first() {
-    Absent => FiguresUnmeasured {
-      obligation: "h11 has no in-service engine row, so nothing can be quoted for it" as NonEmptyStr,
+    std.optional.Absent => gunbc.serving.serving_replica_profile.FiguresUnmeasured {
+      obligation: "h11 has no in-service engine row, so nothing can be quoted for it" as std.types.NonEmptyStr,
     },
-    Present { value: row } => row.figures,
+    std.optional.Present { value: row } => row.figures,
   }
 }
 
-data prefix_cache_capacity_choice_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.serving.serving_replica_choice gains one funded SelectionAxis over the surplus between a candidate's host-total warm-session capacity (configuration_warm_session_capacity) and its observed admitted population (ConcurrentAgentPopulation), plus the HardConstraint putting that surplus at or above zero, with that module's witnesses re-answered for the new axis -- TRIGGERED BY the placement or tuning decision this row exists to inform: the row's boundary carries the ratio so that 'a future tuning decision reads a measurement instead of a default', and its out_of_scope -- 'Any --prompt-cache value on a live host -- no tuning from here' -- forbids taking that decision from here; that row is a data row inside gunbc.roadmap.roadmap_authority declared_roadmap_nodes, named by its id 'fleet-truth-prefix-cache-sized-to-population' and its identity rn_DGSZ32J4QFKMKBQYC25T6WEZDG. SUFFICIENT FOR: a candidate whose observed population exceeds the capacity its own rows declare is refused a place by the selection instead of ranked beside one that fits, and a tuning decision reads the carried permille instead of the inherited six-checkpoint default." as NonEmptyStr,
+data prefix_cache_capacity_choice_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.serving.serving_replica_choice gains one funded SelectionAxis over the surplus between a candidate's host-total warm-session capacity (configuration_warm_session_capacity) and its observed admitted population (ConcurrentAgentPopulation), plus the HardConstraint putting that surplus at or above zero, with that module's witnesses re-answered for the new axis -- TRIGGERED BY the placement or tuning decision this row exists to inform: the row's boundary carries the ratio so that 'a future tuning decision reads a measurement instead of a default', and its out_of_scope -- 'Any --prompt-cache value on a live host -- no tuning from here' -- forbids taking that decision from here; that row is a data row inside gunbc.roadmap.roadmap_authority declared_roadmap_nodes, named by its id 'fleet-truth-prefix-cache-sized-to-population' and its identity rn_DGSZ32J4QFKMKBQYC25T6WEZDG. SUFFICIENT FOR: a candidate whose observed population exceeds the capacity its own rows declare is refused a place by the selection instead of ranked beside one that fits, and a tuning decision reads the carried permille instead of the inherited six-checkpoint default." as std.types.NonEmptyStr,
 )

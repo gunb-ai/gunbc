@@ -1,22 +1,17 @@
 module test.claim.git_command_runner_route_wall_foreign_caller
 
-import std.types { Bool }
-import test.claim.git_command_runner_route_wall_witness {
-  argv_bare_commit, argv_bare_add, argv_ls,
-  witness_git_identity_bare, witness_git_identity_absolute, witness_git_identity_deep,
-}
 
 fn foreign_caller_gets_only_fixed_git_identities() -> Bool {
-  (witness_git_identity_bare().invocation as String) == "git"
-    && (witness_git_identity_absolute().invocation as String) == "/usr/bin/git"
-    && (witness_git_identity_deep().invocation as String) == "/opt/local/libexec/git-core/git"
+  (test.claim.git_command_runner_route_wall_witness.witness_git_identity_bare().invocation as String) == "git"
+    && (test.claim.git_command_runner_route_wall_witness.witness_git_identity_absolute().invocation as String) == "/usr/bin/git"
+    && (test.claim.git_command_runner_route_wall_witness.witness_git_identity_deep().invocation as String) == "/opt/local/libexec/git-core/git"
 }
 
 fn foreign_caller_gets_only_fixed_commands() -> Bool {
-  (argv_bare_commit().program.invocation as String) == "git"
-    && argv_bare_commit().arguments == ["commit", "-q", "--allow-empty", "-m", "x"]
-    && (argv_bare_add().program.invocation as String) == "git"
-    && argv_bare_add().arguments == ["add", "-A"]
-    && (argv_ls().program.invocation as String) == "ls"
-    && argv_ls().arguments == ["-la"]
+  (test.claim.git_command_runner_route_wall_witness.argv_bare_commit().program.invocation as String) == "git"
+    && test.claim.git_command_runner_route_wall_witness.argv_bare_commit().arguments == ["commit", "-q", "--allow-empty", "-m", "x"]
+    && (test.claim.git_command_runner_route_wall_witness.argv_bare_add().program.invocation as String) == "git"
+    && test.claim.git_command_runner_route_wall_witness.argv_bare_add().arguments == ["add", "-A"]
+    && (test.claim.git_command_runner_route_wall_witness.argv_ls().program.invocation as String) == "ls"
+    && test.claim.git_command_runner_route_wall_witness.argv_ls().arguments == ["-la"]
 }

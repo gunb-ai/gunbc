@@ -1,28 +1,19 @@
 module gunbc.scm.authoring
 
-import std.types { Bool, List, String }
-import v2.std.node { Symbol }
-import gunbc.scm.proposal {
-  Requirement,
-  RequireBinding,
-  RequireBindingAbsent,
-  Proposal,
-  requirement_role,
-}
 
-fn requirement_replaces_role(existing: Requirement, incoming: Requirement) -> Bool {
-  (requirement_role(r: existing) as String) == (requirement_role(r: incoming) as String)
+fn requirement_replaces_role(existing: gunbc.scm.proposal.Requirement, incoming: gunbc.scm.proposal.Requirement) -> Bool {
+  (gunbc.scm.proposal.requirement_role(r: existing) as String) == (gunbc.scm.proposal.requirement_role(r: incoming) as String)
 }
 
 fn requirements_without_role(
-  requirements: List<Requirement>,
-  incoming: Requirement,
-) -> List<Requirement> {
+  requirements: std.types.List<gunbc.scm.proposal.Requirement>,
+  incoming: gunbc.scm.proposal.Requirement,
+) -> std.types.List<gunbc.scm.proposal.Requirement> {
   filter(requirements, r => !requirement_replaces_role(existing: r, incoming: incoming))
 }
 
-fn author_requirement(proposal: Proposal, requirement: Requirement) -> Proposal {
-  Proposal {
+fn author_requirement(proposal: gunbc.scm.proposal.Proposal, requirement: gunbc.scm.proposal.Requirement) -> gunbc.scm.proposal.Proposal {
+  gunbc.scm.proposal.Proposal {
     requirements: concat(
       requirements_without_role(requirements: proposal.requirements, incoming: requirement),
       [requirement],
@@ -31,12 +22,12 @@ fn author_requirement(proposal: Proposal, requirement: Requirement) -> Proposal 
   }
 }
 
-fn proposal_states_role(proposal: Proposal, role: Symbol) -> Bool {
+fn proposal_states_role(proposal: gunbc.scm.proposal.Proposal, role: v2.std.node.Symbol) -> Bool {
   fold(proposal.requirements, init: false, f: fn(seen, r) {
-    if seen { true } else { (requirement_role(r: r) as String) == (role as String) }
+    if seen { true } else { (gunbc.scm.proposal.requirement_role(r: r) as String) == (role as String) }
   })
 }
 
-fn empty_proposal() -> Proposal {
-  Proposal { requirements: [], dependencies: [] }
+fn empty_proposal() -> gunbc.scm.proposal.Proposal {
+  gunbc.scm.proposal.Proposal { requirements: [], dependencies: [] }
 }

@@ -16,50 +16,27 @@
     dead_code,  // 2
 )]
 
+use crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead::{
+    CgroupFileAbsent, CgroupFileBody, CgroupFileIOFailed,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupMemorySnapshotReading::{
+    CgroupMemorySnapshotRead, CgroupMemorySnapshotRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::CgroupSwapSnapshotReading::{
+    CgroupSwapSnapshotRead, CgroupSwapSnapshotRefused,
+};
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_limit_display, cgroup_memory_snapshot, cgroup_swap_snapshot, CgroupFileRead,
+    CgroupMemoryReadRefusal, CgroupMemorySnapshot, CgroupSwapSnapshot,
+};
+#[cfg(test)]
+use crate::extdeps_linux_cgroup_v2_memory::{
+    cgroup_read_count,
+    CgroupCountResult::{CgroupCountRead, CgroupCountRefused},
+};
+use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
-
-/// SEED MIRROR of `gunbc.runner.runner_slot_desired` `gunbc_runner_slot_desired` — the declared
-/// per-slot throttle line (field `memory_high`). A mirror, not an independent value: it may only
-/// move toward its authority row. Joined by `test.claim.seed_mirror_constant_lens_witness`.
-///
-/// IT IS NOT A BUDGET SOURCE — the distinction `read_host_budget_bytes` erased until 2026-08-30.
-/// It declares what THIS fleet configures its own self-hosted runner slots to, true of nothing
-/// else. Capping a host-shared MemAvailable reading at it made a claim about an unmeasured third
-/// party's executor; on BuildBuddy (whose slot exposes no cgroup limit file) the resulting budget
-/// got `main_wet` SIGKILLed at rc=137 with no diagnostic. A declared constant may bound a
-/// refusal, never stand in for a reading. Remaining uses: fixtures about the fleet's own slots.
-/// Authority: `gunbc.host.host_budget_source` the `host_budget_declared_slot_is_not_a_reading_note` annotation.
-pub const DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES: u64 = 26843545600;
-
-/// SEED MIRROR of `gunbc.runner.runner_slot_allocation` `gunbc_floor_minimum_viable_armed_budget`
-/// — SCAFFOLD (gunbc.design_argument::self_hosting seed-retained HAND-RUST; doomed/success witness receipts in that module):
-/// arm-time floor refusal when the governor budget is below the measured minimum viable
-/// footprint, else a crowded slot with a genuinely low cgroup limit starts a doomed ~30min walk
-/// (runs 29834380839, 29845210061). Its witnesses were taken when an uncapped host could still
-/// be admitted on a low MemAvailable reading; that arm is gone (such a host refuses outright),
-/// so it now guards a small but READABLE bound — a tight cgroup limit or a low operator override.
-/// dissolve-on: v2 emit of stage0 host-budget constants from `gunbc.runner.runner_slot_allocation`
-/// (self-host frontier row for `memory_governor` cgroup-budget readers); re-measure when
-/// bright-seal #6999 fill-deferral cuts mature index residency.
-pub const DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES: u64 = 12884901888;
-
-/// Fail-fast refusal when a floor walk's armed budget is provably below the measured
-/// minimum viable footprint.
-///
-/// - `Some(diagnostic)` — `budget` is known and strictly below the declaration.
-/// - `None` — `budget` is `None` (unreadable; refusal does not fire — the governor
-///   already logs its budget source on stderr) **or** budget is at/above the threshold.
-pub fn floor_budget_below_minimum_footprint(budget: Option<u64>) -> Option<String> {
-    let budget = budget?;
-    if budget < DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES {
-        Some(format!(
-            "FloorBudgetBelowMinimumFootprint: armed budget={budget} bytes < minimum viable {} bytes (gunbc.runner.runner_slot_allocation.gunbc_floor_minimum_viable_armed_budget; doomed witnesses 29834380839, 29845210061) — requeue on a less-crowded runner (fail-fast, not a doomed walk)",
-            DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES
-        ))
-    } else {
-        None
-    }
-}
+use std::rc::Rc;
 
 /// THE IDENTITY A WHOLE-ROOT COMPILE IS ADMITTED UNDER — the seed realization of
 /// `gunbc.whole_corpus_compile_admission` `WholeCorpusCompileRootIdentity`. Repository, primary
@@ -98,23 +75,8 @@ pub struct MeasuredRootDemandRow {
     pub budget_bytes: u64,
 }
 
-/// Where the rows were read from, as an outcome — the seed realization of
-/// `gunbc.whole_corpus_compile_admission` `WholeCorpusCompileDemandsRead`. The admission runs
-/// before any source resolves, so the rows cannot be `.dag` values: they arrive as the
-/// repository's generated projection (`gunbc.whole_corpus_compile_demand_projection`) from a
-/// location the run is handed. There is no default location and no compiled-in row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WholeCorpusCompileDemandsRead {
-    NotDeclared,
-    Unreadable {
-        location: String,
-        reason: String,
-    },
-    Read {
-        location: String,
-        rows: Vec<MeasuredRootDemandRow>,
-    },
-}
+/// The projection is read before any source resolves, using native rows and exact u64 budgets.
+pub type WholeCorpusCompileDemandsRead = policy::DemandProjection<Rc<[MeasuredRootDemandRow]>>;
 
 /// The schema the projection emitter writes (`gunbc.whole_corpus_compile_demand_projection`
 /// `whole_corpus_compile_demand_projection_schema`). A projection naming another schema does not
@@ -180,7 +142,7 @@ pub fn parse_whole_corpus_compile_demand_projection(
     }
     WholeCorpusCompileDemandsRead::Read {
         location: location.to_string(),
-        rows,
+        rows: rows.into(),
     }
 }
 
@@ -199,119 +161,45 @@ pub fn read_whole_corpus_compile_demands(location: Option<&str>) -> WholeCorpusC
     }
 }
 
-/// Why a root is unmeasured — the seed realization of `WholeCorpusCompileUnmeasuredCause`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WholeCorpusCompileUnmeasuredCause {
-    NoDemandsProjectionDeclared,
-    DemandsProjectionNotRead { location: String, reason: String },
-    NoRowForRoot { location: String },
-}
+pub use policy::UnmeasuredRoot as WholeCorpusCompileUnmeasuredCause;
+pub type WholeCorpusCompileAdmission =
+    policy::CompileAdmission<WholeCorpusCompileRootIdentity, u64, Vec<String>>;
 
-/// Arm-time admission for a WHOLE-ROOT compile — the seed mirror of
-/// `gunbc.whole_corpus_compile_admission` `whole_corpus_compile_admission`, arm for arm.
-///
-/// Exists because the budget was read and printed but joined to nothing: a whole-tree run started
-/// a resolve it could not hold and was SIGKILLed on the BuildBuddy runner (invocations
-/// a39713da-8cfb-415d-a8f6-1e0ef150d075 and 13cf8d2e-173a-42d2-9a56-101bb3332740), exit 137 with no
-/// diagnostic. The demand it compares against is the ROOT's own measured peak, joined on the root's
-/// identity; this seed carries no demand figure of its own.
-///
-/// What it does NOT claim: an admitted budget is not certified sufficient. A row is one tree's
-/// peak, so admission means "not provably doomed at the tree that was measured" (mitigatable,
-/// gunbc.design_argument::guarantee_ladder), never "will fit".
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WholeCorpusCompileAdmission {
-    Admitted {
-        budget_bytes: u64,
-        required_bytes: u64,
-    },
-    RefusedBudgetBelowDeclaredDemand {
-        budget_bytes: u64,
-        required_bytes: u64,
-        source: String,
-    },
-    RefusedBudgetUnreadable {
-        source: String,
-    },
-    RefusedNoBudgetForRoot {
-        root: WholeCorpusCompileRootIdentity,
-        cause: WholeCorpusCompileUnmeasuredCause,
-    },
-    RefusedDemandsForAnotherRepository {
-        root: WholeCorpusCompileRootIdentity,
-        location: String,
-        projected_repositories: Vec<String>,
-    },
-}
-
-/// The root is resolved against the projection BEFORE the budget is read, as in the model: a
-/// missing row is the deficit no larger host fixes, so it refuses even where the budget is
-/// unreadable. No arm falls back to another root's row.
+/// The generated policy checks the repository and exact ordered root before
+/// the budget. A declared but unverified budget is not an observed limit.
 pub fn whole_corpus_compile_admission(
     budget: &HostBudgetResolution,
     root: &WholeCorpusCompileRootIdentity,
     read: &WholeCorpusCompileDemandsRead,
 ) -> WholeCorpusCompileAdmission {
-    let unmeasured = |cause| WholeCorpusCompileAdmission::RefusedNoBudgetForRoot {
-        root: root.clone(),
-        cause,
-    };
-    let (location, rows) = match read {
-        WholeCorpusCompileDemandsRead::NotDeclared => {
-            return unmeasured(WholeCorpusCompileUnmeasuredCause::NoDemandsProjectionDeclared)
-        }
-        WholeCorpusCompileDemandsRead::Unreadable { location, reason } => {
-            return unmeasured(
-                WholeCorpusCompileUnmeasuredCause::DemandsProjectionNotRead {
-                    location: location.clone(),
-                    reason: reason.clone(),
-                },
-            )
-        }
-        WholeCorpusCompileDemandsRead::Read { location, rows } => (location, rows),
-    };
-    if !rows.is_empty() && !rows.iter().any(|r| r.root.repository == root.repository) {
-        return WholeCorpusCompileAdmission::RefusedDemandsForAnotherRepository {
-            root: root.clone(),
-            location: location.clone(),
-            projected_repositories: rows.iter().map(|r| r.root.repository.clone()).collect(),
-        };
-    }
-    let Some(row) = rows.iter().find(|r| &r.root == root) else {
-        return unmeasured(WholeCorpusCompileUnmeasuredCause::NoRowForRoot {
-            location: location.clone(),
-        });
-    };
-    let required_bytes = row.budget_bytes;
-    // A DECLARED budget refuses exactly as an unreadable one does, as in the model
-    // (`whole_corpus_compile_admission` maps HostBudgetDeclaredUnverified to the unreadable
-    // refusal). This arm once took `(Option<u64>, label)`, which admitted on a declared
-    // GUNBC_MEMORY_BUDGET_BYTES the model refuses.
-    let (budget_bytes, source) = match budget {
-        HostBudgetResolution::Resolved {
+    let available = match budget {
+        HostBudgetResolution::Local(HostBudgetJoin::Resolved {
             effective_bytes, ..
-        } => (*effective_bytes, budget.label()),
-        HostBudgetResolution::DeclaredUnverified { .. }
-        | HostBudgetResolution::Unreadable { .. }
-        | HostBudgetResolution::ExternallyBounded { .. } => {
-            return WholeCorpusCompileAdmission::RefusedBudgetUnreadable {
-                source: budget.label(),
-            };
-        }
+        }) => Some(*effective_bytes),
+        HostBudgetResolution::Local(
+            HostBudgetJoin::DeclaredUnverified { .. } | HostBudgetJoin::Unreadable { .. },
+        )
+        | HostBudgetResolution::ExternallyBounded { .. } => None,
     };
-    let source = source.as_str();
-    if budget_bytes < required_bytes {
-        WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand {
-            budget_bytes,
-            required_bytes,
-            source: source.to_string(),
-        }
-    } else {
-        WholeCorpusCompileAdmission::Admitted {
-            budget_bytes,
-            required_bytes,
-        }
-    }
+    Rc::unwrap_or_clone(policy::decide_compile(
+        root.clone(),
+        Rc::new(read.clone()),
+        available,
+        budget.label(),
+        |rows, key| {
+            policy::foreign_demand_projection(
+                !rows.is_empty(),
+                rows.iter().any(|row| row.root.repository == key.repository),
+            )
+        },
+        |rows| rows.iter().map(|row| row.root.repository.clone()).collect(),
+        |rows, key| {
+            rows.iter()
+                .find(|row| row.root == key)
+                .map(|row| row.budget_bytes)
+        },
+        |a, b| a < b,
+    ))
 }
 
 /// The remedy an unmeasured root names — the seed rendering of
@@ -361,14 +249,14 @@ pub fn whole_corpus_compile_refusal_diagnostic(
              (dag/gunbc/host/host_budget_source.dag)."
         )),
         WholeCorpusCompileAdmission::RefusedNoBudgetForRoot { root, cause } => {
-            let why = match cause {
-                WholeCorpusCompileUnmeasuredCause::NoDemandsProjectionDeclared => {
+            let why = match cause.as_ref() {
+                WholeCorpusCompileUnmeasuredCause::ProjectionMissing => {
                     "no demand projection was declared (--measured-root-demands)".to_string()
                 }
-                WholeCorpusCompileUnmeasuredCause::DemandsProjectionNotRead { location, reason } => {
+                WholeCorpusCompileUnmeasuredCause::ProjectionNotRead { location, reason } => {
                     format!("the demand projection at {location} did not read: {reason}")
                 }
-                WholeCorpusCompileUnmeasuredCause::NoRowForRoot { location } => {
+                WholeCorpusCompileUnmeasuredCause::RootNotMeasured { location } => {
                     format!("the demand projection at {location} holds no row for this root")
                 }
             };
@@ -397,27 +285,11 @@ pub fn whole_corpus_compile_refusal_diagnostic(
     }
 }
 
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_major_fault_rate_per_minute_threshold`.
-pub const MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD: u64 = 6000;
-
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_verdict_window_minimum_wall_ms`.
-/// What makes the rate a rate rather than a spike detector: no verdict below this much wall,
-/// so a cold-start refault burst can never refuse a run that then progresses.
-pub const MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS: u64 = 30000;
-
-/// SEED MIRROR of `gunbc.host.memory_stall_refusal` `memory_stall_progress_cpu_share_floor`.
-/// The progress half of the refusal's conjunction, forced by this verdict's own first CI
-/// execution (`memory_stall_admitted_under_pressure_receipt_note`): the floor runner
-/// sustained 12431 majflt/min through a 13-minute CPU-bound typecheck under a memory.high
-/// reclaim throttle — over the rate line and demonstrably completing, so rate alone
-/// over-refuses. A window is a treadmill only if the process's own USER CPU is also below
-/// this share of the wall — utime alone, never stime, because the measured treadmill
-/// (invocation dd090164-9f2b-45fe-93bc-789cdd4ef9c4: 178795 majflt/min, utime 0.8% of
-/// wall, stime 34%) shows the kernel billing its reclaim labour to the faulting process
-/// as system time, so a utime+stime share reads a pure treadmill as one-third computing.
-/// Declared in BASIS POINTS (the `std.measure` `BasisPoint` carrier the authority row
-/// uses): 2000 bp = 20%.
-pub const MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS: u64 = 2000;
+// The seed measures u64 counters. Only compare their saturated Nat projections to
+// the generated thresholds, retaining the original measurements for diagnostics.
+fn stall_count(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
 
 /// Seed mirror of `gunbc.host.memory_stall_refusal` `MemoryStallObservation`: one windowed
 /// sample of the process's own eviction/readmission behaviour — its major-fault counter
@@ -475,22 +347,20 @@ pub fn memory_stall_self_cpu_share_basis_points(o: &MemoryStallObservation) -> u
 /// `memory_stall_admitted_under_pressure_receipt_note`); CPU share is what the "not
 /// computing" claim in the refusal actually measures.
 pub fn memory_stall_verdict(o: MemoryStallObservation) -> MemoryStallVerdict {
-    if o.window_wall_ms < MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS {
+    if policy::stall_window_open(stall_count(o.window_wall_ms)) {
         return MemoryStallVerdict::StallWindowOpen {
             window_wall_ms: o.window_wall_ms,
-            minimum_wall_ms: MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS,
+            minimum_wall_ms: policy::stall_minimum_wall_ms() as u64,
         };
     }
     let rate = memory_stall_major_faults_per_minute(&o);
     let cpu_share_bp = memory_stall_self_cpu_share_basis_points(&o);
-    if rate > MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD
-        && cpu_share_bp < MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS
-    {
+    if policy::stall_is_page_thrash(stall_count(rate), stall_count(cpu_share_bp)) {
         MemoryStallVerdict::StallRefusedPageThrash {
             major_faults_per_minute: rate,
-            threshold_per_minute: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD,
+            threshold_per_minute: policy::stall_faults_per_minute() as u64,
             self_cpu_share_basis_points: cpu_share_bp,
-            cpu_share_floor_basis_points: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS,
+            cpu_share_floor_basis_points: policy::stall_cpu_floor_basis_points() as u64,
             observation: o,
         }
     } else {
@@ -577,11 +447,7 @@ pub fn self_user_cpu_ms() -> Option<u64> {
 /// classified degraded.
 pub use crate::v1_rt::HostBudgetJoinSource as HostBudgetSource;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HostBudgetObservation {
-    pub source: HostBudgetSource,
-    pub bytes: u64,
-}
+use crate::v1_rt::HostBudgetJoin;
 
 pub trait HostBudgetSourceExt {
     fn bounds_this_process(&self) -> bool;
@@ -607,26 +473,11 @@ impl HostBudgetSourceExt for HostBudgetSource {
     }
 }
 
-/// The seed mirror of `gunbc.host.host_budget_source` `HostBudgetResolution`. `Unreadable` is NOT
-/// a source: it carries a reason and no number, and no consumer may turn it into one.
+/// The generated runtime owns local observations, planning requests and read failures.
+/// Only the CLI can establish an external executor's standing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostBudgetResolution {
-    Resolved {
-        effective_bytes: u64,
-        requested_bytes: Option<u64>,
-        observation: HostBudgetObservation,
-    },
-    Unreadable {
-        reason: String,
-    },
-    /// An operator requested a planning ceiling, but no independently observed limit
-    /// establishes what this process can actually consume.  The declaration is retained
-    /// as a usable planning input for consumers that only derive cache entry count or
-    /// concurrency; the distinct variant prevents promotion into an observed/enforced limit.
-    DeclaredUnverified {
-        requested_bytes: u64,
-        reason: String,
-    },
+    Local(HostBudgetJoin),
     /// Local cgroup budget unreadable, but the executor already holds the bound
     /// (`ExternallyBoundedExecutor` / `BUILDBUDDY_RUN_ID`). Carries the run id, never a byte count.
     ExternallyBounded {
@@ -638,39 +489,14 @@ impl HostBudgetResolution {
     /// Mirror of `host_budget_resolution_bytes`.
     pub fn bytes(&self) -> Option<u64> {
         match self {
-            HostBudgetResolution::Resolved {
-                effective_bytes, ..
-            } => Some(*effective_bytes),
-            HostBudgetResolution::DeclaredUnverified {
-                requested_bytes, ..
-            } => Some(*requested_bytes),
-            HostBudgetResolution::Unreadable { .. }
-            | HostBudgetResolution::ExternallyBounded { .. } => None,
+            Self::Local(join) => join.bytes(),
+            Self::ExternallyBounded { .. } => None,
         }
     }
 
-    /// The line a human reads. For `Unreadable` this is the refusal reason, so a caller that
-    /// logs the label never fabricates a provenance for a read that did not happen.
     pub fn label(&self) -> String {
         match self {
-            HostBudgetResolution::Resolved {
-                effective_bytes,
-                requested_bytes,
-                observation,
-            } => match requested_bytes {
-                Some(requested) => format!(
-                    "effective planning minimum {effective_bytes} bytes (env request {requested}; observed {}={} bytes)",
-                    observation.source.label(), observation.bytes
-                ),
-                None => observation.source.label(),
-            },
-            HostBudgetResolution::Unreadable { reason } => format!("unreadable: {reason}"),
-            HostBudgetResolution::DeclaredUnverified {
-                requested_bytes,
-                reason,
-            } => format!(
-                "declared-unverified: env GUNBC_MEMORY_BUDGET_BYTES={requested_bytes}; {reason}"
-            ),
+            Self::Local(join) => join.label(),
             HostBudgetResolution::ExternallyBounded { run_id } => {
                 crate::cli_run::user_work_scope::standing_wire(
                     &crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
@@ -681,16 +507,13 @@ impl HostBudgetResolution {
         }
     }
 
+    #[cfg(test)]
     /// Degraded is a question about a SOURCE. An unreadable budget has no source, and the
     /// only honest answer is that there is nothing to grade — callers refuse instead.
     pub fn degraded_source(&self) -> Option<bool> {
         match self {
-            HostBudgetResolution::Resolved { observation, .. } => {
-                Some(observation.source.is_degraded())
-            }
-            HostBudgetResolution::Unreadable { .. }
-            | HostBudgetResolution::DeclaredUnverified { .. }
-            | HostBudgetResolution::ExternallyBounded { .. } => None,
+            Self::Local(HostBudgetJoin::Resolved { source, .. }) => Some(source.is_degraded()),
+            _ => None,
         }
     }
 }
@@ -700,23 +523,18 @@ pub(crate) fn host_budget_with_external_executor(
     resolution: HostBudgetResolution,
     standing: &crate::cli_run::user_work_scope::UserWorkScopeStanding,
 ) -> HostBudgetResolution {
-    match resolution {
-        HostBudgetResolution::Unreadable { reason } => match standing {
-            crate::cli_run::user_work_scope::UserWorkScopeStanding::ExternallyBoundedExecutor {
-                run_id,
-            } if !run_id.is_empty() => HostBudgetResolution::ExternallyBounded {
-                run_id: run_id.clone(),
-            },
-            _ => HostBudgetResolution::Unreadable { reason },
+    use crate::cli_run::user_work_scope::UserWorkScopeStanding;
+    match (&resolution, standing) {
+        (
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. }),
+            UserWorkScopeStanding::ExternallyBoundedExecutor { run_id },
+        ) if !run_id.is_empty() => HostBudgetResolution::ExternallyBounded {
+            run_id: run_id.clone(),
         },
-        other => other,
+        _ => resolution,
     }
 }
 
-/// Typed view of `v1_rt::resolve_host_budget_join`. That function is the one composer
-/// (`gunbc.host.host_budget_source`); this maps its result onto `HostBudgetResolution` so
-/// existing governor consumers keep a typed source. Tests plant observations here
-/// and still exercise the runtime join.
 pub fn resolve_host_budget(
     env_override: Option<u64>,
     cgroup_high: Option<(String, u64)>,
@@ -724,55 +542,13 @@ pub fn resolve_host_budget(
     cgroup_v1_limit: Option<(String, CgroupV1MemoryLimitValue)>,
     darwin_physical: Option<u64>,
 ) -> HostBudgetResolution {
-    let v1 = cgroup_v1_limit.map(|(dir, v)| {
-        (
-            dir,
-            match v {
-                CgroupV1MemoryLimitValue::Limited(bytes) => {
-                    crate::v1_rt::HostBudgetCgroupV1::Limited(bytes)
-                }
-                CgroupV1MemoryLimitValue::Unlimited => crate::v1_rt::HostBudgetCgroupV1::Unlimited,
-                CgroupV1MemoryLimitValue::Unparseable(body) => {
-                    crate::v1_rt::HostBudgetCgroupV1::Unparseable(body)
-                }
-            },
-        )
-    });
-    typed_budget(crate::v1_rt::resolve_host_budget_join(
+    HostBudgetResolution::Local(crate::v1_rt::resolve_host_budget_join(
         env_override,
         cgroup_high,
         cgroup_max,
-        v1,
+        cgroup_v1_limit,
         darwin_physical,
     ))
-}
-
-fn typed_budget(join: crate::v1_rt::HostBudgetJoin) -> HostBudgetResolution {
-    match join {
-        crate::v1_rt::HostBudgetJoin::Resolved {
-            effective_bytes,
-            requested_bytes,
-            source,
-            observed_bytes,
-        } => HostBudgetResolution::Resolved {
-            effective_bytes,
-            requested_bytes,
-            observation: HostBudgetObservation {
-                source,
-                bytes: observed_bytes,
-            },
-        },
-        crate::v1_rt::HostBudgetJoin::DeclaredUnverified {
-            requested_bytes,
-            reason,
-        } => HostBudgetResolution::DeclaredUnverified {
-            requested_bytes,
-            reason,
-        },
-        crate::v1_rt::HostBudgetJoin::Unreadable { reason } => {
-            HostBudgetResolution::Unreadable { reason }
-        }
-    }
 }
 
 /// The host memory planning ceiling, as a typed resolution. Live observations and
@@ -783,13 +559,13 @@ pub fn read_host_budget_resolution() -> HostBudgetResolution {
         .and_then(|s| s.trim().parse::<u64>().ok());
     let cgroup_high = crate::v1_rt::host_budget_tightest_cgroup("memory.high");
     let cgroup_max = crate::v1_rt::host_budget_tightest_cgroup("memory.max");
-    let joined = typed_budget(crate::v1_rt::resolve_host_budget_join(
+    let joined = resolve_host_budget(
         env_override,
         cgroup_high,
         cgroup_max,
         crate::v1_rt::host_budget_cgroup_v1(),
         crate::v1_rt::host_budget_darwin_physical(),
-    ));
+    );
     host_budget_with_external_executor(
         joined,
         &crate::cli_run::user_work_scope::user_work_scope_standing(),
@@ -813,7 +589,9 @@ pub fn read_host_budget_resolution() -> HostBudgetResolution {
 ///
 /// WHAT IS AND IS NOT CLAIMED. The mechanism is read from source. It is NOT established that this
 /// has occurred on any host, and it is NOT the desired-row substitution it superficially resembles:
-/// the runtime path does not pass `DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES`, and the budget resolver
+/// the runtime path passes no value sourced from the fleet's declared slot ceiling
+/// (`gunbc.runner.runner_slot_desired` field `memory_high`, whose hand copy in this seed is deleted),
+/// and the budget resolver
 /// limits an environment request by the observed bound where one is readable. Conflating the two
 /// would attach this defect to the wrong change and leave it unowned when that change lands.
 ///
@@ -832,18 +610,10 @@ pub fn read_host_budget_bytes() -> (Option<u64>, String) {
 /// leaf→root walk — the effective budget the OOM-killer enforces. `None` when unreadable
 /// or no ancestor sets a numeric cap.
 pub fn binding_cap_cgroup_dir() -> Option<PathBuf> {
-    tightest_cgroup_dir_for("memory.max")
+    crate::v1_rt::host_budget_tightest_cgroup("memory.max").map(|(dir, _)| PathBuf::from(dir))
 }
 
-/// Leaf→root walk shared by the binding-dir readers: the directory carrying the smallest
-/// numeric value of `limit_file` (non-numeric `max` = unset).
-pub fn tightest_cgroup_dir_for(limit_file: &str) -> Option<PathBuf> {
-    let self_cg = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    tightest_cgroup_dir_under(&self_cg, Path::new("/sys/fs/cgroup"), limit_file)
-}
-
-/// `tightest_cgroup_dir_for` over supplied `/proc/self/cgroup` content and unified mount root,
-/// so a fixture hierarchy exercises the same walk.
+#[cfg(test)]
 pub fn tightest_cgroup_dir_under(self_cg: &str, root: &Path, limit_file: &str) -> Option<PathBuf> {
     crate::v1_rt::host_budget_tightest_cgroup_under(self_cg, root, limit_file)
         .map(|(dir, _)| PathBuf::from(dir))
@@ -859,104 +629,45 @@ pub fn leaf_cgroup_dir() -> Option<PathBuf> {
     Some(Path::new("/sys/fs/cgroup").join(rel))
 }
 
-/// The cgroup-v1 memory controller's directory for this process: the `cgroup` mount whose super
-/// options carry `memory` (proc_pid_mountinfo(5): field 4 is the mount's root within the
-/// hierarchy, field 5 the mount point, then optional fields up to `-`, fstype, source, super
-/// options), joined with the process's path on that hierarchy (`N:...memory...:path` in
-/// `/proc/self/cgroup`) relative to the mount's root. `None` when no v1 memory hierarchy is
-/// mounted, the process has no line on it, or its path is outside the mounted subtree — each of
-/// which leaves the budget to the other sources or to `Unreadable`, never to a guess.
-pub fn cgroup_v1_memory_dir(self_cg: &str, mountinfo: &str) -> Option<PathBuf> {
-    crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo).map(PathBuf::from)
-}
+// Retain the runtime's distinction between unlimited and unreadable through the budget join.
+pub use crate::v1_rt::{
+    host_budget_cgroup_v1_from_stat as cgroup_v1_hierarchical_limit_from_stat,
+    host_budget_cgroup_v1_under as cgroup_v1_hierarchical_limit_under,
+    host_budget_cgroup_v1_unlimited_bytes as cgroup_v1_unlimited_bytes,
+    HostBudgetCgroupV1 as CgroupV1MemoryLimitValue,
+};
 
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `cgroup_v1_unlimited_bytes`: the kernel's
-/// PAGE_COUNTER_MAX (LONG_MAX / PAGE_SIZE) reported in bytes, so the sentinel follows the page size.
-pub fn cgroup_v1_unlimited_bytes(page_size: u64) -> u64 {
-    crate::v1_rt::host_budget_cgroup_v1_unlimited_bytes(page_size)
-}
-
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `CgroupV1MemoryLimitValue`: three states, because
-/// "no limit" and "could not read the limit" have opposite consequences for the budget.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CgroupV1MemoryLimitValue {
-    Limited(u64),
-    Unlimited,
-    Unparseable(String),
-}
-
-/// Mirror of `extdeps.linux.cgroup_v1_memory` `cgroup_v1_hierarchical_memory_limit`.
-pub fn cgroup_v1_hierarchical_limit_from_stat(
-    memory_stat: &str,
-    page_size: u64,
-) -> CgroupV1MemoryLimitValue {
-    cgroup_v1_value(crate::v1_rt::host_budget_cgroup_v1_from_stat(
-        memory_stat,
-        page_size,
-    ))
-}
-
-fn cgroup_v1_value(value: crate::v1_rt::HostBudgetCgroupV1) -> CgroupV1MemoryLimitValue {
-    match value {
-        crate::v1_rt::HostBudgetCgroupV1::Limited(bytes) => {
-            CgroupV1MemoryLimitValue::Limited(bytes)
-        }
-        crate::v1_rt::HostBudgetCgroupV1::Unlimited => CgroupV1MemoryLimitValue::Unlimited,
-        crate::v1_rt::HostBudgetCgroupV1::Unparseable(body) => {
-            CgroupV1MemoryLimitValue::Unparseable(body)
-        }
+pub fn cgroup_file_read(dir: &Path, name: &str) -> CgroupFileRead {
+    match std::fs::read_to_string(dir.join(name)) {
+        Ok(body) => CgroupFileBody {
+            body: body.trim().to_string(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => CgroupFileAbsent,
+        Err(error) => CgroupFileIOFailed {
+            kind: format!("{:?}", error.kind()),
+            cause: error.to_string(),
+        },
     }
 }
 
-/// The v1 reading over supplied procfs content and a filesystem root (`/` in production, a
-/// fixture directory in tests), so the real route — locate, read, parse — runs under test.
-/// `None` only when no v1 memory hierarchy holds this process; once one does, an unreadable
-/// `memory.stat` is `Unparseable`, never absent, because it may hide the tightest bound.
-pub fn cgroup_v1_hierarchical_limit_under(
-    fs_root: &Path,
-    self_cg: &str,
-    mountinfo: &str,
-    page_size: u64,
-) -> Option<(String, CgroupV1MemoryLimitValue)> {
-    crate::v1_rt::host_budget_cgroup_v1_under(fs_root, self_cg, mountinfo, page_size)
-        .map(|(dir, value)| (dir, cgroup_v1_value(value)))
-}
-
-pub fn read_cgroup_u64(dir: &Path, file: &str) -> Option<u64> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-}
-
-/// One cgroup control file as text for an observation line: the trimmed content, `absent` when the
-/// file does not exist, `unreadable(<kind>)` for any other failure. Unlike `read_cgroup_raw`, which
-/// folds both failures into `None`, this keeps them apart so a printed line never defaults a
-/// missing file to a number.
-pub fn cgroup_file_or_absent(dir: &Path, file: &str) -> String {
-    match std::fs::read_to_string(dir.join(file)) {
-        Ok(body) => body.trim().to_string(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "absent".to_string(),
-        Err(error) => format!("unreadable({:?})", error.kind()),
+pub fn read_cgroup_memory(
+    dir: &Path,
+) -> Result<Rc<CgroupMemorySnapshot>, Rc<CgroupMemoryReadRefusal>> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_memory_snapshot(dir.to_string_lossy().to_string(), read_one);
+    match (*read).clone() {
+        CgroupMemorySnapshotRead { snapshot: s } => Ok(s),
+        CgroupMemorySnapshotRefused { refusal: r } => Err(r),
     }
 }
 
-pub fn read_cgroup_raw(dir: &Path, file: &str) -> Option<String> {
-    std::fs::read_to_string(dir.join(file))
-        .ok()
-        .map(|s| s.trim().to_string())
-}
-
-/// Total physical RAM in bytes from Darwin's `sysctl` MIB `hw.memsize`.
-///
-/// Authority: `dag/extdeps/darwin/sysctl.dag` (`HwMemsize`), cited to Apple's sysctl.3. Darwin's
-/// answer to `/proc/meminfo` MemTotal, denominated in BYTES where meminfo's fields are kibibytes
-/// — the detail a shared parser would get wrong by 1024x. Observed live on macOS 15:
-/// 17179869184 (exactly 16 GiB).
-///
-/// Exists because the governor previously had NO source on Darwin and fell back to the most
-/// permissive cap it could name; macOS's memory facts were never asked for.
-pub fn darwin_physical_memory_bytes() -> Option<u64> {
-    crate::v1_rt::host_budget_darwin_physical()
+pub fn read_cgroup_swap(dir: &Path) -> Result<Rc<CgroupSwapSnapshot>, Rc<CgroupMemoryReadRefusal>> {
+    let read_one = |name: String| Rc::new(cgroup_file_read(dir, &name));
+    let read = cgroup_swap_snapshot(dir.to_string_lossy().to_string(), read_one);
+    match (*read).clone() {
+        CgroupSwapSnapshotRead { snapshot: s } => Ok(s),
+        CgroupSwapSnapshotRefused { refusal: r } => Err(r),
+    }
 }
 
 /// The bind request an executor may carry, read from `GUNBC_BIND_MEMORY_CGROUP_BYTES`.
@@ -977,110 +688,30 @@ pub const BIND_MEMORY_CGROUP_ENV: &str = "GUNBC_BIND_MEMORY_CGROUP_BYTES";
 /// reused runner and nothing in this repository would own deleting them.
 pub const BIND_MEMORY_CGROUP_LEAF: &str = "gunbc.bound";
 
-/// Authority: `gunbc.host.memory_cgroup_binding` `CgroupBindRefusalCause`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CgroupBindRefusalCause {
-    MemoryControllerUnavailable,
-    CgroupTreeNotWritable,
-    RequestNotBelowMachineMemory { requested: u64, machine: u64 },
-    MachineMemoryUnreadable,
-    RequestUnreadable { raw: String },
-    RequestNotAboveCurrentUsage { requested: u64, current: u64 },
-    CurrentUsageUnreadable,
-}
+// The model takes ByteSize. The seed specializes the same policy to u64
+// so a host counter above i64::MAX is never narrowed before comparison.
+pub type CgroupBindRefusalCause = policy::CgroupBindRefusalCause<u64>;
+pub type CgroupBindRequest = policy::CgroupBindRequest<u64>;
+pub type CgroupBindDecision = policy::CgroupBindDecision<u64, HostBudgetSource>;
 
-/// Authority: `gunbc.host.memory_cgroup_binding` `CgroupBindRequest`. Absent and unreadable are
-/// different answers: silence is the correct response to a question nobody asked and never to one
-/// asked badly.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CgroupBindRequest {
-    Requested { bound: u64 },
-    Unreadable { raw: String },
-}
-
-/// Authority: `gunbc.host.memory_cgroup_binding` `CgroupBindDecision`. Four outcomes and only one of
-/// them writes; `Refused` is the only one that stops the line.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CgroupBindDecision {
-    NotRequested,
-    UnnecessaryLimitAlreadyBinds { source: HostBudgetSource },
-    Applicable { bound: u64 },
-    Refused { cause: CgroupBindRefusalCause },
-}
-
-/// The pure decision, mirroring `gunbc.host.memory_cgroup_binding` `cgroup_bind_decision`. Every
-/// input is a parameter so the discriminating cases are reachable from a test on any machine —
-/// the same shape `resolve_host_budget` uses, and for the same reason: the states worth walling
-/// are ones the CI machine does not have.
 pub fn cgroup_bind_decision(
     request: Option<&CgroupBindRequest>,
-    existing: Option<&HostBudgetObservation>,
+    existing: Option<&HostBudgetSource>,
     machine_memory: Option<u64>,
     current_usage: Option<u64>,
     memory_controller_available: bool,
     cgroup_tree_writable: bool,
 ) -> CgroupBindDecision {
-    let Some(request) = request else {
-        return CgroupBindDecision::NotRequested;
-    };
-    let bound = match request {
-        CgroupBindRequest::Unreadable { raw } => {
-            return CgroupBindDecision::Refused {
-                cause: CgroupBindRefusalCause::RequestUnreadable { raw: raw.clone() },
-            }
-        }
-        CgroupBindRequest::Requested { bound } => *bound,
-    };
-    // THE NO-OP ARM MUST PROVE THE SUBJECT IT CLAIMS. `bounds_this_process` is the authority
-    // already modelling which sources hard-bound this process: memory.max does, memory.high (a
-    // reclaim throttle allocations may cross) and Darwin physical memory (a fact about the
-    // machine) do not. Treating every observation as "already bound" suppressed a requested
-    // KERNEL bind under a memory.high slice and on macOS, and told the operator a limit bound
-    // them when nothing hard-bounded them at all.
-    if let Some(observed) = existing {
-        if observed.source.bounds_this_process() {
-            return CgroupBindDecision::UnnecessaryLimitAlreadyBinds {
-                source: observed.source.clone(),
-            };
-        }
-    }
-    if !memory_controller_available {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::MemoryControllerUnavailable,
-        };
-    }
-    if !cgroup_tree_writable {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
-        };
-    }
-    let Some(machine) = machine_memory else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::MachineMemoryUnreadable,
-        };
-    };
-    if bound >= machine {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::RequestNotBelowMachineMemory {
-                requested: bound,
-                machine,
-            },
-        };
-    }
-    let Some(current) = current_usage else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CurrentUsageUnreadable,
-        };
-    };
-    if bound <= current {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::RequestNotAboveCurrentUsage {
-                requested: bound,
-                current,
-            },
-        };
-    }
-    CgroupBindDecision::Applicable { bound }
+    Rc::unwrap_or_clone(policy::decide_binding(
+        request.cloned().map(Rc::new),
+        existing.cloned(),
+        machine_memory,
+        current_usage,
+        memory_controller_available,
+        cgroup_tree_writable,
+        |s| s.bounds_this_process(),
+        |a, b| a < b,
+    ))
 }
 
 /// This process's own resident set in bytes, from `/proc/self/status` `VmRSS`.
@@ -1099,86 +730,17 @@ pub fn self_resident_bytes() -> Option<u64> {
     })
 }
 
-/// Authority: `gunbc.host.memory_cgroup_binding` `cgroup_bind_refusal_cause_text`.
-pub fn cgroup_bind_refusal_cause_text(cause: &CgroupBindRefusalCause) -> String {
-    match cause {
-        CgroupBindRefusalCause::MemoryControllerUnavailable => {
-            "the memory controller is not available in this cgroup2 tree, so no memory.max can \
-             be written here; the executor cannot give itself an enforceable limit and must not \
-             proceed as though it had one"
-                .to_string()
-        }
-        CgroupBindRefusalCause::CgroupTreeNotWritable => {
-            "the cgroup2 tree is not writable by this process, so the requested bound cannot be \
-             created; a bound that cannot be written is not a bound and this run has none"
-                .to_string()
-        }
-        CgroupBindRefusalCause::RequestNotBelowMachineMemory { requested, machine } => format!(
-            "the requested memory bound is not strictly below this machine's memory (requested \
-             {requested} bytes, machine {machine} bytes), so the limit could never be reached \
-             and would bound nothing while being cited as a bound; size the executor larger \
-             than the bound rather than raising the bound to the executor"
-        ),
-        CgroupBindRefusalCause::MachineMemoryUnreadable => {
-            "this machine's memory is unreadable, so whether the requested bound could bind at \
-             all is UNKNOWN; refuse rather than write a limit that may be a decoration"
-                .to_string()
-        }
-        CgroupBindRefusalCause::RequestUnreadable { raw } => format!(
-            "a memory bound was REQUESTED and cannot be read as a byte count ({raw}); a request \
-             that cannot be understood is refused rather than treated as no request, because \
-             proceeding unbounded is precisely what the operator asked not to happen"
-        ),
-        CgroupBindRefusalCause::RequestNotAboveCurrentUsage { requested, current } => format!(
-            "the requested memory bound is not above what this process ALREADY holds (requested \
-             {requested} bytes, currently resident {current} bytes), so writing it would kill \
-             the run at the moment it takes effect, before any later admission check could \
-             report anything; this says nothing about whether the bound is large enough for the \
-             work, only that it is not instantly fatal"
-        ),
-        CgroupBindRefusalCause::CurrentUsageUnreadable => {
-            "this process's own resident size is unreadable, so whether the requested bound \
-             would be instantly fatal is UNKNOWN; refuse rather than write a limit that may kill \
-             the run before it can diagnose anything"
-                .to_string()
-        }
-    }
-}
-
-/// The refusal rendering. `None` on every non-refusing arm, so a caller that logs a cause
-/// unconditionally cannot fabricate one for a decision that did not refuse.
-/// Authority: `gunbc.host.memory_cgroup_binding` `cgroup_bind_decision_refusal_text`.
 pub fn cgroup_bind_refusal_diagnostic(decision: &CgroupBindDecision) -> Option<String> {
-    match decision {
-        CgroupBindDecision::Refused { cause } => Some(format!(
-            "MemoryCgroupBindRefused: {}",
-            cgroup_bind_refusal_cause_text(cause)
-        )),
-        _ => None,
-    }
+    let text = policy::binding_refusal_text(Rc::new(decision.clone()), |bytes| bytes.to_string());
+    (!text.is_empty()).then_some(text)
 }
 
-/// The announcement, so a log distinguishes a run that bound itself from one that was already
-/// bounded from one that asked for neither — three states that all continue and are otherwise
-/// indistinguishable downstream.
-/// Authority: `gunbc.host.memory_cgroup_binding` `cgroup_bind_decision_note`.
 pub fn cgroup_bind_note(decision: &CgroupBindDecision) -> String {
-    match decision {
-        CgroupBindDecision::NotRequested => "memory-cgroup-bind: not requested".to_string(),
-        CgroupBindDecision::UnnecessaryLimitAlreadyBinds { source } => format!(
-            "memory-cgroup-bind: unnecessary, a limit already binds this process: {}",
-            source.label()
-        ),
-        CgroupBindDecision::Applicable { bound } => {
-            format!("memory-cgroup-bind: applying memory.max={bound}")
-        }
-        CgroupBindDecision::Refused { cause } => {
-            format!(
-                "MemoryCgroupBindRefused: {}",
-                cgroup_bind_refusal_cause_text(cause)
-            )
-        }
-    }
+    policy::binding_note(
+        Rc::new(decision.clone()),
+        |bytes| bytes.to_string(),
+        |source| source.label(),
+    )
 }
 
 /// `/proc/meminfo` MemTotal in bytes.
@@ -1200,9 +762,13 @@ pub fn machine_memory_total_bytes() -> Option<u64> {
 
 /// Whether the cgroup2 tree root lists the `memory` controller.
 fn cgroup_memory_controller_available() -> bool {
-    std::fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
-        .map(|s| s.split_whitespace().any(|c| c == "memory"))
-        .unwrap_or(false)
+    match cgroup_file_read(Path::new("/sys/fs/cgroup"), "cgroup.controllers") {
+        CgroupFileBody { body } => body
+            .split_whitespace()
+            .any(|controller| controller == "memory"),
+        CgroupFileAbsent => false,
+        CgroupFileIOFailed { kind: _, cause: _ } => false,
+    }
 }
 
 /// Whether this process may create the child group this bind would use, and whether THIS call is
@@ -1261,15 +827,15 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
     let request = match std::env::var(BIND_MEMORY_CGROUP_ENV) {
         Err(_) => None,
         Ok(raw) => Some(match raw.trim().parse::<u64>() {
-            Ok(bound) => CgroupBindRequest::Requested { bound },
-            Err(_) => CgroupBindRequest::Unreadable { raw },
+            Ok(bound) => CgroupBindRequest::CgroupBindRequested { bound },
+            Err(_) => CgroupBindRequest::CgroupBindRequestUnreadable { raw },
         }),
     };
     if request.is_none() {
-        return CgroupBindDecision::NotRequested;
+        return CgroupBindDecision::BindNotRequested;
     }
     let existing = match read_host_budget_resolution() {
-        HostBudgetResolution::Resolved { observation, .. } => Some(observation),
+        HostBudgetResolution::Local(HostBudgetJoin::Resolved { source, .. }) => Some(source),
         _ => None,
     };
     let controller = cgroup_memory_controller_available();
@@ -1286,7 +852,7 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
         controller,
         true,
     );
-    let CgroupBindDecision::Applicable { bound } = hypothetical else {
+    let CgroupBindDecision::BindApplicable { bound } = hypothetical else {
         return hypothetical;
     };
 
@@ -1294,8 +860,8 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
     // A REFUSAL LEAVES THE TREE EXACTLY AS IT FOUND IT.
     let leaf = Path::new("/sys/fs/cgroup").join(BIND_MEMORY_CGROUP_LEAF);
     let Some(created) = cgroup_leaf_create(&leaf) else {
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        return CgroupBindDecision::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
     };
 
@@ -1312,23 +878,24 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
     // was, so reporting anything but a refusal would be the escape hatch this module closes.
     if std::fs::write(leaf.join("memory.max"), bound.to_string()).is_err() {
         cgroup_leaf_remove_if_created(&leaf, created);
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        return CgroupBindDecision::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
     }
     // READ THE LIMIT BACK. A write that returned Ok is not proof the kernel took the value: the
     // claim being published is that this process now runs under `bound`, and only the file says
     // so.
-    if read_cgroup_u64(&leaf, "memory.max") != Some(bound) {
+    let read_back = |name: String| Rc::new(cgroup_file_read(&leaf, &name));
+    if cgroup_limit_display(read_back("memory.max".to_string())) != bound.to_string() {
         cgroup_leaf_remove_if_created(&leaf, created);
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        return CgroupBindDecision::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
     }
     if std::fs::write(leaf.join("cgroup.procs"), std::process::id().to_string()).is_err() {
         cgroup_leaf_remove_if_created(&leaf, created);
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        return CgroupBindDecision::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
     }
     // AND PROVE MEMBERSHIP, for the same reason: a limit this process is not IN bounds nothing.
@@ -1336,39 +903,16 @@ pub fn apply_memory_cgroup_bind() -> CgroupBindDecision {
     // process rather than about the file that was written.
     if binding_cap_cgroup_dir().is_none() {
         cgroup_leaf_remove_if_created(&leaf, created);
-        return CgroupBindDecision::Refused {
-            cause: CgroupBindRefusalCause::CgroupTreeNotWritable,
+        return CgroupBindDecision::BindRefused {
+            cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable),
         };
     }
-    CgroupBindDecision::Applicable { bound }
+    CgroupBindDecision::BindApplicable { bound }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn floor_budget_below_minimum_footprint_refuses_doomed_class() {
-        let doomed = floor_budget_below_minimum_footprint(Some(6_987_137_024));
-        assert!(doomed.is_some());
-        assert!(
-            doomed.unwrap().contains("FloorBudgetBelowMinimumFootprint"),
-            "typed refusal variant"
-        );
-        assert!(floor_budget_below_minimum_footprint(Some(
-            DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES
-        ))
-        .is_none());
-        assert!(floor_budget_below_minimum_footprint(Some(
-            DECLARED_FLOOR_MINIMUM_VIABLE_ARMED_BUDGET_BYTES - 1
-        ))
-        .is_some());
-        assert!(floor_budget_below_minimum_footprint(None).is_none());
-        assert!(
-            floor_budget_below_minimum_footprint(Some(DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES))
-                .is_none()
-        );
-    }
 
     /// THE DISCRIMINATING RED for the 2026-08-30 BuildBuddy SIGKILL: every observation absent
     /// — what that runner presents, `/proc/self/cgroup` reading `0::/` with no `memory.max` or
@@ -1383,7 +927,10 @@ mod tests {
     #[allow(non_snake_case)]
     fn RED_no_readable_bound_refuses_and_carries_no_number() {
         let refused = resolve_host_budget(None, None, None, None, None);
-        assert!(matches!(refused, HostBudgetResolution::Unreadable { .. }));
+        assert!(matches!(
+            refused,
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+        ));
         assert_eq!(refused.bytes(), None);
         assert_eq!(refused.degraded_source(), None);
         let label = refused.label();
@@ -1415,7 +962,10 @@ mod tests {
             resolve_host_budget(None, None, None, None, None),
             &crate::cli_run::user_work_scope::UserWorkScopeStanding::CgroupUnreadable,
         );
-        assert!(matches!(still, HostBudgetResolution::Unreadable { .. }));
+        assert!(matches!(
+            still,
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+        ));
         let observed = resolve_host_budget(
             None,
             None,
@@ -1440,7 +990,7 @@ mod tests {
         let env = resolve_host_budget(Some(10_737_418_240), None, None, None, None);
         assert!(matches!(
             env,
-            HostBudgetResolution::DeclaredUnverified { .. }
+            HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified { .. })
         ));
         // The request remains usable by planning consumers (cache entry count and
         // concurrency); the variant prevents any consumer from calling it observed or enforced.
@@ -1490,7 +1040,7 @@ mod tests {
     }
 
     /// Darwin's physical-memory read stays a source and stays DEGRADED, and it is the only
-    /// arm that is both. It is reachable only where `darwin_physical_memory_bytes` answers,
+    /// arm that is both. It is reachable only where the Darwin probe answers,
     /// i.e. only on a kernel with no cgroups — so a host-shared reading can serve as the
     /// budget exactly where no private bound could have been expressed, and nowhere else.
     #[test]
@@ -1551,28 +1101,28 @@ mod tests {
         let v2_max = tightest_cgroup_dir_under(self_cg, &unified, "memory.max");
         assert_eq!((v2_high.as_ref(), v2_max.as_ref()), (None, None));
         let before = resolve_host_budget(None, None, None, None, None);
-        assert!(matches!(before, HostBudgetResolution::Unreadable { .. }));
+        assert!(matches!(
+            before,
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+        ));
 
         let v1 = cgroup_v1_hierarchical_limit_under(&root, self_cg, mountinfo, 4096);
         let after = resolve_host_budget(None, None, None, v1, None);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(after.bytes(), Some(2_147_483_648));
         match &after {
-            HostBudgetResolution::Resolved { observation, .. } => {
-                assert!(observation.source.bounds_this_process());
-                assert!(!observation.source.is_degraded());
+            HostBudgetResolution::Local(HostBudgetJoin::Resolved { source, .. }) => {
+                assert!(source.bounds_this_process());
+                assert!(!source.is_degraded());
                 assert!(
-                    observation
-                        .source
-                        .label()
-                        .contains("hierarchical_memory_limit"),
+                    source.label().contains("hierarchical_memory_limit"),
                     "{}",
-                    observation.source.label()
+                    source.label()
                 );
                 assert!(
-                    observation.source.label().contains("sys/fs/cgroup/memory"),
+                    source.label().contains("sys/fs/cgroup/memory"),
                     "{}",
-                    observation.source.label()
+                    source.label()
                 );
             }
             other => panic!("v1 hierarchy must resolve: {other:?}"),
@@ -1589,21 +1139,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert!(
             matches!(&v1, Some((_, CgroupV1MemoryLimitValue::Unlimited))),
-            "{v1:?}"
+            "the kernel sentinel must be classified as unlimited"
         );
         assert!(matches!(
             resolve_host_budget(None, None, None, v1, None),
-            HostBudgetResolution::Unreadable { .. }
+            HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
         ));
         assert_eq!(cgroup_v1_unlimited_bytes(4096), 9_223_372_036_854_771_712);
         assert_eq!(cgroup_v1_unlimited_bytes(65536), 9_223_372_036_854_710_272);
-        assert_eq!(
+        assert!(matches!(
             cgroup_v1_hierarchical_limit_from_stat(
                 "hierarchical_memory_limit 9223372036854644736",
                 65536
             ),
             CgroupV1MemoryLimitValue::Limited(9_223_372_036_854_644_736)
-        );
+        ));
     }
 
     /// THE RED for the collapse review 74325 found: a malformed or missing v1 limit is NOT "no
@@ -1620,7 +1170,7 @@ mod tests {
             let v = cgroup_v1_hierarchical_limit_from_stat(stat, 4096);
             assert!(
                 matches!(v, CgroupV1MemoryLimitValue::Unparseable(_)),
-                "{stat}: {v:?}"
+                "expected an unparseable limit for {stat:?}"
             );
             let r = resolve_host_budget(
                 None,
@@ -1630,7 +1180,10 @@ mod tests {
                 None,
             );
             assert!(
-                matches!(r, HostBudgetResolution::Unreadable { .. }),
+                matches!(
+                    r,
+                    HostBudgetResolution::Local(HostBudgetJoin::Unreadable { .. })
+                ),
                 "{stat}: {r:?}"
             );
             assert!(
@@ -1653,9 +1206,23 @@ mod tests {
         let self_cg = "0::/runner.slice/job\n";
         let mountinfo = "30 1 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n";
         let max_dir = tightest_cgroup_dir_under(self_cg, &root, "memory.max").unwrap();
-        let max =
-            read_cgroup_u64(&max_dir, "memory.max").map(|v| (max_dir.display().to_string(), v));
-        assert_eq!(cgroup_v1_memory_dir(self_cg, mountinfo), None);
+        let read_max = |name: String| Rc::new(cgroup_file_read(&max_dir, &name));
+        let max = match (*cgroup_read_count(
+            read_max,
+            max_dir.to_string_lossy().to_string(),
+            "memory.max".to_string(),
+        ))
+        .clone()
+        {
+            CgroupCountRead { value } => {
+                Some((max_dir.to_string_lossy().to_string(), value as u64))
+            }
+            CgroupCountRefused { refusal: _ } => None,
+        };
+        assert_eq!(
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir(self_cg, mountinfo),
+            None
+        );
         let _ = std::fs::remove_dir_all(&root);
         let r = resolve_host_budget(None, None, max, None, None);
         assert_eq!(r.bytes(), Some(8_589_934_592));
@@ -1669,13 +1236,19 @@ mod tests {
         let mountinfo =
             "34 1 0:30 /docker/abc /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n";
         assert_eq!(
-            cgroup_v1_memory_dir("4:memory:/docker/abcdef\n", mountinfo),
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir("4:memory:/docker/abcdef\n", mountinfo),
             None
         );
-        assert_eq!(cgroup_v1_memory_dir("4:memory:/other\n", mountinfo), None);
         assert_eq!(
-            cgroup_v1_memory_dir("4:memory:/docker/abc/inner\n", mountinfo),
-            Some(std::path::PathBuf::from("/sys/fs/cgroup/memory/inner"))
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir("4:memory:/other\n", mountinfo),
+            None
+        );
+        assert_eq!(
+            crate::v1_rt::host_budget_cgroup_v1_memory_dir(
+                "4:memory:/docker/abc/inner\n",
+                mountinfo
+            ),
+            Some("/sys/fs/cgroup/memory/inner".to_string())
         );
     }
 
@@ -1782,20 +1355,6 @@ mod tests {
             WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand { .. }
         ));
         assert!(whole_corpus_compile_refusal_diagnostic(&old_effective_slot).is_some());
-
-        // THE DECLARED ROW NOW ADMITS, AND THAT IS A STATEMENT ABOUT A DESIRED CONFIGURATION
-        // RATHER THAN ABOUT ANY HOST. `DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES` mirrors
-        // `gunbc.runner.runner_slot_allocation`'s desired row, which moved to 25 GiB; 25 GiB clears the
-        // 16 GiB measured demand, so the admission flips from refusal to admission BY POLICY.
-        //
-        // THE THRESHOLD IS NOT TOUCHED. Lowering it to keep the old assertion green would be
-        // choosing a rule to preserve an answer, which is the reverse of an oracle.
-        //
-        // WHAT THIS DOES NOT ESTABLISH: that any host can honour it. No fleet member carries this
-        // limit -- the control above is the live figure -- so a run admitted on this basis would
-        // still meet the old effective ceiling.
-        let declared_slot = admit(Some(DECLARED_RUNNER_SLOT_MEMORY_HIGH_BYTES), &public_root());
-        assert!(whole_corpus_compile_refusal_diagnostic(&declared_slot).is_none());
     }
 
     /// Positive control and its one-byte-below red, at the public root's own row.
@@ -1809,6 +1368,31 @@ mod tests {
             admit(Some(peak - 1), &public_root()),
             WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand { required_bytes, .. }
                 if required_bytes == peak
+        ));
+    }
+
+    #[test]
+    fn admission_uses_the_first_exact_ordered_root_without_narrowing_demand() {
+        let mut root = public_root();
+        root.dependency_pools = vec!["first".into(), "second".into()];
+        let mut other = root.clone();
+        other.dependency_pools.reverse();
+        let row = |root, budget_bytes| MeasuredRootDemandRow { root, budget_bytes };
+        let demand = i64::MAX as u64 + 1;
+        let read = WholeCorpusCompileDemandsRead::Read {
+            location: "test".into(),
+            rows: vec![
+                row(other, 1),
+                row(root.clone(), demand),
+                row(root.clone(), 2),
+            ]
+            .into(),
+        };
+        assert!(matches!(
+            whole_corpus_compile_admission(&cgroup_budget(Some(demand - 1)), &root, &read),
+            WholeCorpusCompileAdmission::RefusedBudgetBelowDeclaredDemand {
+                required_bytes, budget_bytes, ..
+            } if required_bytes == demand && budget_bytes == demand - 1
         ));
     }
 
@@ -1840,10 +1424,7 @@ mod tests {
             assert!(
                 matches!(
                     &refused,
-                    WholeCorpusCompileAdmission::RefusedNoBudgetForRoot {
-                        cause: WholeCorpusCompileUnmeasuredCause::NoRowForRoot { .. },
-                        ..
-                    }
+                    WholeCorpusCompileAdmission::RefusedNoBudgetForRoot { cause, .. } if matches!(cause.as_ref(), WholeCorpusCompileUnmeasuredCause::RootNotMeasured { .. })
                 ),
                 "{root:?}: {refused:?}"
             );
@@ -1893,18 +1474,12 @@ mod tests {
                 &root,
                 &read_whole_corpus_compile_demands(None)
             ),
-            WholeCorpusCompileAdmission::RefusedNoBudgetForRoot {
-                cause: WholeCorpusCompileUnmeasuredCause::NoDemandsProjectionDeclared,
-                ..
-            }
+            WholeCorpusCompileAdmission::RefusedNoBudgetForRoot { cause, .. } if matches!(cause.as_ref(), WholeCorpusCompileUnmeasuredCause::ProjectionMissing)
         ));
         let missing = read_whole_corpus_compile_demands(Some("/nonexistent/demands.json"));
         assert!(matches!(
             whole_corpus_compile_admission(&cgroup_budget(ample), &root, &missing),
-            WholeCorpusCompileAdmission::RefusedNoBudgetForRoot {
-                cause: WholeCorpusCompileUnmeasuredCause::DemandsProjectionNotRead { .. },
-                ..
-            }
+            WholeCorpusCompileAdmission::RefusedNoBudgetForRoot { cause, .. } if matches!(cause.as_ref(), WholeCorpusCompileUnmeasuredCause::ProjectionNotRead { .. })
         ));
         for bad in [
             "not json",
@@ -1941,7 +1516,7 @@ mod tests {
         let declared = resolve_host_budget(Some(public_peak() * 4), None, None, None, None);
         assert!(matches!(
             declared,
-            HostBudgetResolution::DeclaredUnverified { .. }
+            HostBudgetResolution::Local(HostBudgetJoin::DeclaredUnverified { .. })
         ));
         assert!(matches!(
             whole_corpus_compile_admission(&declared, &public_root(), &public_read()),
@@ -2029,7 +1604,7 @@ mod tests {
         assert_eq!(memory_stall_refusal_pressure_text(&slow), "");
 
         let burst = memory_stall_verdict(MemoryStallObservation {
-            window_wall_ms: MEMORY_STALL_VERDICT_WINDOW_MINIMUM_WALL_MS - 1,
+            window_wall_ms: policy::stall_minimum_wall_ms() as u64 - 1,
             major_faults_in_window: 1_000_000,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
@@ -2046,7 +1621,7 @@ mod tests {
     fn the_refusal_is_tight_at_both_declared_lines() {
         let at_rate_line = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 60_000,
-            major_faults_in_window: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD,
+            major_faults_in_window: policy::stall_faults_per_minute() as u64,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
@@ -2057,7 +1632,7 @@ mod tests {
         ));
         let over_rate_line = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 60_000,
-            major_faults_in_window: MEMORY_STALL_MAJOR_FAULT_RATE_PER_MINUTE_THRESHOLD + 1,
+            major_faults_in_window: policy::stall_faults_per_minute() as u64 + 1,
             self_user_cpu_ms_in_window: 0,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
@@ -2069,7 +1644,7 @@ mod tests {
         let at_cpu_floor = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 100_000,
             major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS * 10,
+            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
         });
@@ -2080,8 +1655,7 @@ mod tests {
         let under_cpu_floor = memory_stall_verdict(MemoryStallObservation {
             window_wall_ms: 100_000,
             major_faults_in_window: 100_000,
-            self_user_cpu_ms_in_window: MEMORY_STALL_PROGRESS_CPU_SHARE_FLOOR_BASIS_POINTS * 10
-                - 10,
+            self_user_cpu_ms_in_window: policy::stall_cpu_floor_basis_points() as u64 * 10 - 10,
             cache_evictions_in_window: 0,
             cache_readmissions_in_window: 0,
         });
@@ -2106,7 +1680,7 @@ mod tests {
     }
 
     fn req(bound: u64) -> CgroupBindRequest {
-        CgroupBindRequest::Requested { bound }
+        CgroupBindRequest::CgroupBindRequested { bound }
     }
 
     /// A machine large enough that the machine relation is never the thing under test, and a
@@ -2127,10 +1701,26 @@ mod tests {
                 true,
                 true
             ),
-            CgroupBindDecision::Applicable {
+            CgroupBindDecision::BindApplicable {
                 bound: 10_737_418_240
             }
         );
+    }
+
+    #[test]
+    fn generated_policy_preserves_the_full_unsigned_byte_range() {
+        let bound = u64::MAX - 1;
+        assert_eq!(
+            cgroup_bind_decision(Some(&req(bound)), None, Some(u64::MAX), Some(1), true, true),
+            CgroupBindDecision::BindApplicable { bound }
+        );
+        let refused =
+            cgroup_bind_decision(Some(&req(bound)), None, Some(bound), Some(1), true, true);
+        let text = cgroup_bind_refusal_diagnostic(&refused).expect("equal machine size refuses");
+        assert!(text.contains(&format!("requested {bound} bytes, machine {bound} bytes")));
+        assert_eq!(cgroup_bind_note(&refused), text);
+        assert!(policy::compile_budget_sufficient(bound, 1, |a, b| a < b));
+        assert!(!policy::compile_budget_sufficient(1, bound, |a, b| a < b));
     }
 
     /// RED — the default remote runner, unsized: the bound asked for is larger than the whole
@@ -2165,7 +1755,7 @@ mod tests {
                 true,
                 true
             ),
-            CgroupBindDecision::Refused { .. }
+            CgroupBindDecision::BindRefused { .. }
         ));
         assert!(matches!(
             cgroup_bind_decision(
@@ -2176,7 +1766,7 @@ mod tests {
                 true,
                 true
             ),
-            CgroupBindDecision::Applicable { .. }
+            CgroupBindDecision::BindApplicable { .. }
         ));
     }
 
@@ -2187,7 +1777,7 @@ mod tests {
     #[test]
     fn an_unreadable_request_refuses_rather_than_becoming_no_request() {
         let decision = cgroup_bind_decision(
-            Some(&CgroupBindRequest::Unreadable {
+            Some(&CgroupBindRequest::CgroupBindRequestUnreadable {
                 raw: "  twelve gigs ".to_string(),
             }),
             None,
@@ -2199,7 +1789,7 @@ mod tests {
         let text = cgroup_bind_refusal_diagnostic(&decision).expect("refusal must diagnose");
         assert!(text.contains("twelve gigs"));
         assert!(text.contains("refused rather than treated as no request"));
-        assert!(!matches!(decision, CgroupBindDecision::NotRequested));
+        assert!(!matches!(decision, CgroupBindDecision::BindNotRequested));
     }
 
     /// RED — a bound at or below what the process already holds is fatal the instant it is
@@ -2219,9 +1809,7 @@ mod tests {
             assert!(
                 matches!(
                     decision,
-                    CgroupBindDecision::Refused {
-                        cause: CgroupBindRefusalCause::RequestNotAboveCurrentUsage { .. }
-                    }
+                    CgroupBindDecision::BindRefused { cause } if matches!(cause.as_ref(), CgroupBindRefusalCause::RequestNotAboveCurrentUsage { .. })
                 ),
                 "bound {bound} must refuse"
             );
@@ -2237,7 +1825,7 @@ mod tests {
                 true,
                 true
             ),
-            CgroupBindDecision::Applicable { .. }
+            CgroupBindDecision::BindApplicable { .. }
         ));
     }
 
@@ -2254,8 +1842,8 @@ mod tests {
                 true,
                 true
             ),
-            CgroupBindDecision::Refused {
-                cause: CgroupBindRefusalCause::MachineMemoryUnreadable
+            CgroupBindDecision::BindRefused {
+                cause: Rc::new(CgroupBindRefusalCause::MachineMemoryUnreadable)
             }
         );
         assert_eq!(
@@ -2267,8 +1855,8 @@ mod tests {
                 true,
                 true
             ),
-            CgroupBindDecision::Refused {
-                cause: CgroupBindRefusalCause::CurrentUsageUnreadable
+            CgroupBindDecision::BindRefused {
+                cause: Rc::new(CgroupBindRefusalCause::CurrentUsageUnreadable)
             }
         );
     }
@@ -2285,8 +1873,8 @@ mod tests {
                 false,
                 true
             ),
-            CgroupBindDecision::Refused {
-                cause: CgroupBindRefusalCause::MemoryControllerUnavailable
+            CgroupBindDecision::BindRefused {
+                cause: Rc::new(CgroupBindRefusalCause::MemoryControllerUnavailable)
             }
         );
         assert_eq!(
@@ -2298,8 +1886,8 @@ mod tests {
                 true,
                 false
             ),
-            CgroupBindDecision::Refused {
-                cause: CgroupBindRefusalCause::CgroupTreeNotWritable
+            CgroupBindDecision::BindRefused {
+                cause: Rc::new(CgroupBindRefusalCause::CgroupTreeNotWritable)
             }
         );
     }
@@ -2308,15 +1896,12 @@ mod tests {
     /// memory.max observation suppresses the bind: the process already has what was asked for.
     #[test]
     fn a_process_already_bound_by_memory_max_is_not_written_to() {
-        let observation = HostBudgetObservation {
-            source: HostBudgetSource::CgroupMemoryMax {
-                cgroup_dir: "/sys/fs/cgroup/actions-runner.slice".to_string(),
-            },
-            bytes: 16_106_127_360,
+        let source = HostBudgetSource::CgroupMemoryMax {
+            cgroup_dir: "/sys/fs/cgroup/actions-runner.slice".to_string(),
         };
         let decision = cgroup_bind_decision(
             Some(&req(10_737_418_240)),
-            Some(&observation),
+            Some(&source),
             Some(SIZED_MACHINE),
             Some(SMALL_RESIDENT),
             true,
@@ -2325,7 +1910,7 @@ mod tests {
         assert!(cgroup_bind_refusal_diagnostic(&decision).is_none());
         assert!(matches!(
             decision,
-            CgroupBindDecision::UnnecessaryLimitAlreadyBinds { .. }
+            CgroupBindDecision::BindUnnecessaryLimitAlreadyBinds { .. }
         ));
         let note = cgroup_bind_note(&decision);
         assert!(note.contains("unnecessary"));
@@ -2346,21 +1931,17 @@ mod tests {
             HostBudgetSource::DarwinPhysicalMemory,
         ] {
             assert!(!source.bounds_this_process());
-            let observation = HostBudgetObservation {
-                source,
-                bytes: 16_106_127_360,
-            };
             assert!(
                 matches!(
                     cgroup_bind_decision(
                         Some(&req(10_737_418_240)),
-                        Some(&observation),
+                        Some(&source),
                         Some(SIZED_MACHINE),
                         Some(SMALL_RESIDENT),
                         true,
                         true
                     ),
-                    CgroupBindDecision::Applicable { .. }
+                    CgroupBindDecision::BindApplicable { .. }
                 ),
                 "a source that does not bound this process must not suppress the bind"
             );
@@ -2372,7 +1953,7 @@ mod tests {
     #[test]
     fn no_request_is_a_no_op_even_where_a_request_would_have_refused() {
         let decision = cgroup_bind_decision(None, None, Some(7_838_253_056), None, false, false);
-        assert_eq!(decision, CgroupBindDecision::NotRequested);
+        assert_eq!(decision, CgroupBindDecision::BindNotRequested);
         assert!(cgroup_bind_refusal_diagnostic(&decision).is_none());
         assert!(cgroup_bind_note(&decision).contains("not requested"));
     }

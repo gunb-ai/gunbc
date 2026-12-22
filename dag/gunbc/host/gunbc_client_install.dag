@@ -1,0 +1,37 @@
+module gunbc.host.gunbc_client_install
+
+
+data gunbc_client_install_directory: std.types.NonEmptyStr = "/opt/gunbc/client/bin"
+
+data gunbc_client_archive_member: std.types.NonEmptyStr = "gunbc"
+
+data gunbc_client_install_path: std.types.NonEmptyStr = concat(concat(gunbc_client_install_directory as String, "/"), gunbc_client_archive_member as String) as std.types.NonEmptyStr
+
+data gunbc_client_object_prefix: std.types.NonEmptyStr = "client/sha256/"
+
+data gunbc_client_fleet_target: extdeps.toolchain.types.TargetTriple = extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } }
+
+type GunbcClientPin
+  = GunbcClientPinUnpublished { target: extdeps.toolchain.types.TargetTriple }
+  | GunbcClientPinPublished { target: extdeps.toolchain.types.TargetTriple, archive: std.fabric_blob.FabricBlobAddress, revision: std.types.NonEmptyStr }
+
+data gunbc_client_pin: GunbcClientPin = GunbcClientPinPublished {
+  target: gunbc_client_fleet_target,
+  archive: std.fabric_blob.FabricBlobAddress { key: std.content_hash.Sha256Digest { hex: "98fc218f6bb20a98a2460de0f03f5fcbad58096988c4cdef8c8186263780381c" } },
+  revision: "tree:sha1:630c071d15cdd53a847882ab3a83af42c4c47cca",
+}
+
+fn gunbc_client_object_key(address: std.fabric_blob.FabricBlobAddress) -> std.types.NonEmptyStr {
+  concat(gunbc_client_object_prefix as String, std.fabric_blob.fabric_blob_object_name(address: address) as String) as std.types.NonEmptyStr
+}
+
+fn gunbc_client_version_names_revision(stdout: String, revision: std.types.NonEmptyStr) -> Bool {
+  split(s: std.algebra.trim(s: stdout), delimiter: " ") |> any(w => w == (revision as String))
+}
+
+fn gunbc_client_revision_of_version(stdout: String) -> std.types.NonEmptyStr? {
+  match split(s: std.algebra.trim(s: stdout), delimiter: " ") {
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: word, tail: std.algebra.Empty } } => if word == "" { std.optional.Absent } else { std.optional.Present { value: word as std.types.NonEmptyStr } }
+    _ => std.optional.Absent
+  }
+}

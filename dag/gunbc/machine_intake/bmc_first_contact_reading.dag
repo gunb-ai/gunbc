@@ -1,65 +1,10 @@
 module gunbc.machine_intake.bmc_first_contact_reading
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent, Optional, optional_is_absent }
-import std.algebra { trim, list_at_optional, list_snoc_item }
-import std.content_hash { sha256_hex_of_text }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.integer { int_to_decimal_string }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import extdeps.external_authority {
-  CitedFigureStanding, ObservedReceipt, observed_receipt, CitedToAuthority, ObservedByReceipt, TranscribedUncited,
-}
-import extdeps.bmc.endpoint { BmcFirmwareFamily, OpenBmc, AmiMegaRac, SupermicroAten }
-import extdeps.bmc.capability {
-  BmcCapability, CapabilityVirtualMedia, CapabilitySerialConsole,
-  BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_of_wire, bmc_firmware_release_identity_eq,
-  bmc_firmware_version_from_wire, BmcFirmwareVersionParsed, BmcFirmwareVersionRefused,
-  BmcFirmwareReleaseCapabilityRow,
-}
-import extdeps.bmc.ipmi { IpmiDeviceIdentity }
-import extdeps.bmc.ipmitool_mc_info {
-  IpmiMcInfoReading, IpmiMcInfoReport, IpmiMcInfoFields, ipmitool_mc_info_of, render_ipmitool_mc_info,
-  render_ipmitool_mc_info_fields, ipmitool_mc_info_firmware_text,
-  McInfoReported, McInfoUnreadable,
-}
-import extdeps.bmc.ipmitool_print_read { IpmiSolConfiguration, ipmi_sol_configuration_of_sol_info, render_ipmi_sol_info }
-import gunbc.bmc_model { BmcWorld }
-import extdeps.bmc.redfish_telemetry { redfish_member_ids, redfish_thermal_sensors_of }
-import extdeps.languages.json.emit { JsonValue }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string,
-}
-import extdeps.firmware.types { FirmwareSemanticVersion, firmware_semantic_version_text }
-import extdeps.bmc.ipmi_sdr { SdrLineResult, SdrTypeLine, sdr_decode_lines, SdrLineDecoded, SdrLineUnstructured }
-import extdeps.bmc.serial_console { SolConsoleTransport, IpmiSol, RedfishSerialInterface, ObmcConsoleCli }
-import extdeps.bmc.types {
-  RedfishThermalTelemetrySurface, RedfishThermalSubsystemSensorCollection, RedfishLegacyChassisThermal,
-}
-import extdeps.bmc.redfish_network_boot {
-  RedfishEthernetInterfaceRead, RedfishBootOptionRead, RedfishBootOptionsRead,
-  RedfishEthernetInterfaceCollectionRead, RedfishBootOverrideRead, BootOverrideReported, BootOverrideAbsent, BootOverrideUnreadable,
-  redfish_ethernet_interface_of, redfish_ethernet_interface_collection_of, redfish_boot_options_of, redfish_boot_override_of,
-  render_redfish_ethernet_interface, render_redfish_ethernet_interface_collection,
-  render_redfish_boot_options, render_redfish_boot_options_not_served,
-  BootOptionsListed, BootOptionsNotServed, RedfishLinkStatus, RedfishDevicePathMac, PathNamesMac,
-  PathNamesNoMac, PathMacUndecodable, redfish_device_path_mac,
-}
-import extdeps.network.mac { Eui48Address, mac_addresses_are_equal, render_mac_address }
-import gunbc.machine_intake.bmc_first_contact_standing { BmcFirmwareFamilyStanding, FamilyObserved, FamilyUnobserved }
-import gunbc.machine_intake.bmc_firmware_family_discriminator {
-  ManagerIdentityObservation, manager_identity_observation_of, discriminate_family, family_standing_from_discrimination,
-}
-import gunbc.bmc.supermicro_bmc_read {
-  SupermicroVersionReading, SupermicroVirtualMediaOffer, cgi_version, supermicro_virtual_media_offer,
-}
 
 type BmcReadOperation
-  = RedfishGet { uri: NonEmptyStr }
-  | IpmiToolCommand { command: NonEmptyStr }
-  | VendorHttpRequest { method: NonEmptyStr, target: NonEmptyStr }
+  = RedfishGet { uri: std.types.NonEmptyStr }
+  | IpmiToolCommand { command: std.types.NonEmptyStr }
+  | VendorHttpRequest { method: std.types.NonEmptyStr, target: std.types.NonEmptyStr }
 
 type BmcReadOutcome
   = HttpStatusRecorded { code: Int }
@@ -67,132 +12,132 @@ type BmcReadOutcome
   | OutcomeNotRecorded
 
 type BmcReadProvenance
-  = CommittedCapture { manifest: NonEmptyStr }
-  | ModeledResponse { realization: NonEmptyStr }
-  | RuntimeRead { session: NonEmptyStr }
+  = CommittedCapture { manifest: std.types.NonEmptyStr }
+  | ModeledResponse { realization: std.types.NonEmptyStr }
+  | RuntimeRead { session: std.types.NonEmptyStr }
 
 type BmcReadRecord {
-  controller: NonEmptyStr
-  read: NonEmptyStr
-  observed_at: NonEmptyStr
+  controller: std.types.NonEmptyStr
+  read: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
   operation: BmcReadOperation
   outcome: BmcReadOutcome
-  digest: NonEmptyStr
+  digest: std.types.NonEmptyStr
   body: String
   provenance: BmcReadProvenance
 }
 
 type BmcCaptureManifestRow {
-  controller: NonEmptyStr
-  read: NonEmptyStr
-  observed_at: NonEmptyStr
+  controller: std.types.NonEmptyStr
+  read: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
   operation: BmcReadOperation
   outcome: BmcReadOutcome
-  path: NonEmptyStr
-  digest: NonEmptyStr
-  intake_key: NonEmptyStr?
+  path: std.types.NonEmptyStr
+  digest: std.types.NonEmptyStr
+  intake_key: std.types.NonEmptyStr?
 }
 
 type BmcModeledResponse {
-  read: NonEmptyStr
+  read: std.types.NonEmptyStr
   operation: BmcReadOperation
   outcome: BmcReadOutcome
   body: String
 }
 
 type BmcReadSource
-  = CommittedCaptureSet { controller: NonEmptyStr, manifest: List<BmcCaptureManifestRow> }
-  | ModeledController { controller: NonEmptyStr, observed_at: NonEmptyStr, realization: NonEmptyStr, responses: List<BmcModeledResponse> }
+  = CommittedCaptureSet { controller: std.types.NonEmptyStr, manifest: std.types.List<BmcCaptureManifestRow> }
+  | ModeledController { controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, realization: std.types.NonEmptyStr, responses: std.types.List<BmcModeledResponse> }
 
 type BmcReadAttempt
   = ReadRecorded { record: BmcReadRecord }
-  | ReadRefusedToFetch { cause: NonEmptyStr }
-  | ReadNotScheduled { obligation: NonEmptyStr }
+  | ReadRefusedToFetch { cause: std.types.NonEmptyStr }
+  | ReadNotScheduled { obligation: std.types.NonEmptyStr }
 
-data bmc_mc_info_read: NonEmptyStr = "ipmitool mc info"
-data bmc_redfish_manager_read: NonEmptyStr = "GET /redfish/v1/Managers/<id>"
-data bmc_supermicro_cgi_generic_info_read: NonEmptyStr = "POST /cgi/ipmi.cgi GENERIC_INFO"
-data bmc_ipmi_sdr_elist_read: NonEmptyStr = "ipmitool sdr elist"
-data bmc_redfish_thermal_read: NonEmptyStr = "GET /redfish/v1/Chassis/<id>/Thermal"
-data bmc_ipmi_sol_info_read: NonEmptyStr = "ipmitool sol info <channel>"
-data bmc_redfish_boot_options_read: NonEmptyStr = "GET /redfish/v1/Systems/<id>/BootOptions"
-data bmc_redfish_ethernet_interface_read: NonEmptyStr = "GET /redfish/v1/Systems/<id>/EthernetInterfaces/<member>"
-data bmc_redfish_ethernet_interfaces_collection_read: NonEmptyStr = "GET /redfish/v1/Systems/<id>/EthernetInterfaces"
-data bmc_redfish_sensors_read: NonEmptyStr = "GET /redfish/v1/Chassis/<id>/Sensors"
-data bmc_redfish_serial_interfaces_read: NonEmptyStr = "GET /redfish/v1/Managers/<id>/SerialInterfaces"
+data bmc_mc_info_read: std.types.NonEmptyStr = "ipmitool mc info"
+data bmc_redfish_manager_read: std.types.NonEmptyStr = "GET /redfish/v1/Managers/<id>"
+data bmc_supermicro_cgi_generic_info_read: std.types.NonEmptyStr = "POST /cgi/ipmi.cgi GENERIC_INFO"
+data bmc_ipmi_sdr_elist_read: std.types.NonEmptyStr = "ipmitool sdr elist"
+data bmc_redfish_thermal_read: std.types.NonEmptyStr = "GET /redfish/v1/Chassis/<id>/Thermal"
+data bmc_ipmi_sol_info_read: std.types.NonEmptyStr = "ipmitool sol info <channel>"
+data bmc_redfish_boot_options_read: std.types.NonEmptyStr = "GET /redfish/v1/Systems/<id>/BootOptions"
+data bmc_redfish_ethernet_interface_read: std.types.NonEmptyStr = "GET /redfish/v1/Systems/<id>/EthernetInterfaces/<member>"
+data bmc_redfish_ethernet_interfaces_collection_read: std.types.NonEmptyStr = "GET /redfish/v1/Systems/<id>/EthernetInterfaces"
+data bmc_redfish_sensors_read: std.types.NonEmptyStr = "GET /redfish/v1/Chassis/<id>/Sensors"
+data bmc_redfish_serial_interfaces_read: std.types.NonEmptyStr = "GET /redfish/v1/Managers/<id>/SerialInterfaces"
 
-data bmc_firmware_identity_obligation: NonEmptyStr =
+data bmc_firmware_identity_obligation: std.types.NonEmptyStr =
   "no firmware-identity source (Redfish Managers, IPMI Get Device ID via mc info, Supermicro CGI genericinfo) has been read for this controller"
 
-data bmc_sensor_typing_obligation: NonEmptyStr =
+data bmc_sensor_typing_obligation: std.types.NonEmptyStr =
   "no sensor-typing source (ipmitool sdr elist, Redfish Thermal, Redfish Sensors) has been read for this controller"
 
-data bmc_console_route_obligation: NonEmptyStr =
+data bmc_console_route_obligation: std.types.NonEmptyStr =
   "no console-route read (ipmitool sol info, Redfish SerialInterfaces) has been taken for this controller"
-data bmc_redfish_virtual_media_read: NonEmptyStr = "GET /redfish/v1/Managers/<id>/VirtualMedia/<member>"
+data bmc_redfish_virtual_media_read: std.types.NonEmptyStr = "GET /redfish/v1/Managers/<id>/VirtualMedia/<member>"
 
-data bmc_redfish_systems_read: NonEmptyStr = "GET /redfish/v1/Systems/<id>"
+data bmc_redfish_systems_read: std.types.NonEmptyStr = "GET /redfish/v1/Systems/<id>"
 
-type BmcReadRequest { read: NonEmptyStr, obligation: NonEmptyStr }
+type BmcReadRequest { read: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
 
-data bmc_first_contact_read_plan: List<BmcReadRequest> = [
+data bmc_first_contact_read_plan: std.types.List<BmcReadRequest> = [
   BmcReadRequest {
     read: bmc_mc_info_read,
-    obligation: "the family-neutral Get Device ID report has never been taken for this controller; the live reader frontier takes `ipmitool mc info` on first contact" as NonEmptyStr,
+    obligation: "the family-neutral Get Device ID report has never been taken for this controller; the live reader frontier takes `ipmitool mc info` on first contact" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_manager_read,
-    obligation: "the Redfish manager resource has never been read for this controller; the live reader frontier reads Managers/<id> for FirmwareVersion and the OEM keys the family gate consumes" as NonEmptyStr,
+    obligation: "the Redfish manager resource has never been read for this controller; the live reader frontier reads Managers/<id> for FirmwareVersion and the OEM keys the family gate consumes" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_ipmi_sdr_elist_read,
-    obligation: "the SDR repository has never been listed for this controller; the live reader frontier takes `ipmitool sdr elist` to establish what types the sensors" as NonEmptyStr,
+    obligation: "the SDR repository has never been listed for this controller; the live reader frontier takes `ipmitool sdr elist` to establish what types the sensors" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_thermal_read,
-    obligation: "the Redfish thermal telemetry surface has never been read for this controller; the live reader frontier reads Chassis/<id>/Thermal" as NonEmptyStr,
+    obligation: "the Redfish thermal telemetry surface has never been read for this controller; the live reader frontier reads Chassis/<id>/Thermal" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_ipmi_sol_info_read,
-    obligation: "the SOL configuration has never been read for this controller; the live reader frontier takes `ipmitool sol info <channel>`" as NonEmptyStr,
+    obligation: "the SOL configuration has never been read for this controller; the live reader frontier takes `ipmitool sol info <channel>`" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_boot_options_read,
-    obligation: "the boot option collection has never been read for this controller; the live reader frontier reads Systems/<id>/BootOptions" as NonEmptyStr,
+    obligation: "the boot option collection has never been read for this controller; the live reader frontier reads Systems/<id>/BootOptions" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_systems_read,
-    obligation: "the ComputerSystem resource has never been read for this controller; the live reader frontier reads Systems/<id> for the Boot object whose override state R5 reports alongside the NIC question" as NonEmptyStr,
+    obligation: "the ComputerSystem resource has never been read for this controller; the live reader frontier reads Systems/<id> for the Boot object whose override state R5 reports alongside the NIC question" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_ethernet_interface_read,
-    obligation: "the EthernetInterface resources have never been read for this controller; the live reader frontier reads Systems/<id>/EthernetInterfaces and each member" as NonEmptyStr,
+    obligation: "the EthernetInterface resources have never been read for this controller; the live reader frontier reads Systems/<id>/EthernetInterfaces and each member" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_sensors_read,
-    obligation: "the Redfish sensor collection has never been read for this controller; the live reader frontier reads Chassis/<id>/Sensors" as NonEmptyStr,
+    obligation: "the Redfish sensor collection has never been read for this controller; the live reader frontier reads Chassis/<id>/Sensors" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_serial_interfaces_read,
-    obligation: "the Redfish serial-interface service has never been read for this controller; the live reader frontier reads Managers/<id>/SerialInterfaces" as NonEmptyStr,
+    obligation: "the Redfish serial-interface service has never been read for this controller; the live reader frontier reads Managers/<id>/SerialInterfaces" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_redfish_virtual_media_read,
-    obligation: "the virtual-media service has never been probed for this controller; the live reader frontier reads Managers/<id>/VirtualMedia/<member> — the only admissible evidence that virtual media exists on a board" as NonEmptyStr,
+    obligation: "the virtual-media service has never been probed for this controller; the live reader frontier reads Managers/<id>/VirtualMedia/<member> — the only admissible evidence that virtual media exists on a board" as std.types.NonEmptyStr,
   },
   BmcReadRequest {
     read: bmc_supermicro_cgi_generic_info_read,
-    obligation: "the Supermicro generic-info page has never been read for this controller; the live reader frontier posts /cgi/ipmi.cgi GENERIC_INFO" as NonEmptyStr,
+    obligation: "the Supermicro generic-info page has never been read for this controller; the live reader frontier posts /cgi/ipmi.cgi GENERIC_INFO" as std.types.NonEmptyStr,
   },
 ]
 
 type BmcReadingStandings {
-  committed: CitedFigureStanding
-  modeled: CitedFigureStanding
-  runtime: CitedFigureStanding
+  committed: extdeps.external_authority.CitedFigureStanding
+  modeled: extdeps.external_authority.CitedFigureStanding
+  runtime: extdeps.external_authority.CitedFigureStanding
 }
 
-fn bmc_read_standing_for(provenance: BmcReadProvenance, standings: BmcReadingStandings) -> CitedFigureStanding {
+fn bmc_read_standing_for(provenance: BmcReadProvenance, standings: BmcReadingStandings) -> extdeps.external_authority.CitedFigureStanding {
   match provenance {
     CommittedCapture { manifest: m } => standings.committed
     ModeledResponse { realization: r } => standings.modeled
@@ -203,12 +148,12 @@ fn bmc_read_standing_for(provenance: BmcReadProvenance, standings: BmcReadingSta
 type BmcProbeFraming { body: String, status: Int? }
 
 fn bmc_probe_framing(text: String) -> BmcProbeFraming {
-  let lines = filter(split(s: text, delimiter: "\n"), line => trim(s: line) != "")
-  match list_at_optional(xs: lines, index: count(lines) - 1) {
-    Absent => BmcProbeFraming { body: text, status: none }
-    Present { value: last } => match bmc_probe_status(text: trim(s: last)) {
-      Present { value: status } => BmcProbeFraming { body: join(bmc_all_but_last(lines: lines), "\n"), status: Present { value: status } }
-      Absent => BmcProbeFraming { body: text, status: none }
+  let lines = filter(split(s: text, delimiter: "\n"), line => std.algebra.trim(s: line) != "")
+  match std.algebra.list_at_optional(xs: lines, index: count(lines) - 1) {
+    std.optional.Absent => BmcProbeFraming { body: text, status: none }
+    std.optional.Present { value: last } => match bmc_probe_status(text: std.algebra.trim(s: last)) {
+      std.optional.Present { value: status } => BmcProbeFraming { body: join(bmc_all_but_last(lines: lines), "\n"), status: std.optional.Present { value: status } }
+      std.optional.Absent => BmcProbeFraming { body: text, status: none }
     }
   }
 }
@@ -217,15 +162,15 @@ fn bmc_probe_status(text: String) -> Int? {
   if starts_with(s: text, prefix: "HTTP_CODE:") == false {
     none
   } else {
-    match list_at_optional(xs: split(s: text, delimiter: ":"), index: 1) {
-      Present { value: digits } => parse_int(s: trim(s: digits))
-      Absent => none
+    match std.algebra.list_at_optional(xs: split(s: text, delimiter: ":"), index: 1) {
+      std.optional.Present { value: digits } => parse_int(s: std.algebra.trim(s: digits))
+      std.optional.Absent => none
     }
   }
 }
 
-fn bmc_all_but_last(lines: List<String>) -> List<String> {
-  let head: List<String> = []
+fn bmc_all_but_last(lines: std.types.List<String>) -> std.types.List<String> {
+  let head: std.types.List<String> = []
   fold(lines, init: head, f: (acc, line) =>
     if count(acc) < count(lines) - 1 { concat(acc, [line]) } else { acc }
   )
@@ -235,7 +180,7 @@ fn bmc_read_committed_row(row: BmcCaptureManifestRow) -> BmcReadAttempt uses fs:
   match bmc_read_row(row: row) {
     RowRecorded { record: record } => ReadRecorded { record: record }
     RowFailed { failure: failure } => ReadRefusedToFetch {
-      cause: concat("the capture ", failure.path as String, " was refused: ", failure.cause) as NonEmptyStr
+      cause: concat("the capture ", failure.path as String, " was refused: ", failure.cause) as std.types.NonEmptyStr
     }
   }
 }
@@ -244,19 +189,19 @@ fn bmc_read_of(source: BmcReadSource, request: BmcReadRequest) -> BmcReadAttempt
   match source {
     CommittedCaptureSet { controller: controller, manifest: manifest } =>
       match bmc_manifest_row_for(manifest: manifest, controller: controller, read: request.read) {
-        Absent => ReadNotScheduled { obligation: request.obligation }
-        Present { value: row } => bmc_read_committed_row(row: row)
+        std.optional.Absent => ReadNotScheduled { obligation: request.obligation }
+        std.optional.Present { value: row } => bmc_read_committed_row(row: row)
       }
     ModeledController { controller: controller, observed_at: epoch, realization: realization, responses: responses } =>
       match bmc_modeled_response_for(responses: responses, read: request.read) {
-        Absent => ReadNotScheduled { obligation: request.obligation }
-        Present { value: response } => ReadRecorded { record: BmcReadRecord {
+        std.optional.Absent => ReadNotScheduled { obligation: request.obligation }
+        std.optional.Present { value: response } => ReadRecorded { record: BmcReadRecord {
           controller: controller,
           read: response.read,
           observed_at: epoch,
           operation: response.operation,
           outcome: response.outcome,
-          digest: sha256_hex_of_text(text: response.body),
+          digest: std.content_hash.sha256_hex_of_text(text: response.body),
           body: response.body,
           provenance: ModeledResponse { realization: realization },
         } }
@@ -264,31 +209,31 @@ fn bmc_read_of(source: BmcReadSource, request: BmcReadRequest) -> BmcReadAttempt
   }
 }
 
-fn bmc_manifest_row_for(manifest: List<BmcCaptureManifestRow>, controller: NonEmptyStr, read: NonEmptyStr) -> BmcCaptureManifestRow? {
+fn bmc_manifest_row_for(manifest: std.types.List<BmcCaptureManifestRow>, controller: std.types.NonEmptyStr, read: std.types.NonEmptyStr) -> BmcCaptureManifestRow? {
   let rows = filter(manifest, row => row.read == read && row.controller == controller)
   match rows.first() {
-    Present { value: row } => Present { value: row }
-    Absent => none
+    std.optional.Present { value: row } => std.optional.Present { value: row }
+    std.optional.Absent => none
   }
 }
 
-fn bmc_modeled_response_for(responses: List<BmcModeledResponse>, read: NonEmptyStr) -> BmcModeledResponse? {
+fn bmc_modeled_response_for(responses: std.types.List<BmcModeledResponse>, read: std.types.NonEmptyStr) -> BmcModeledResponse? {
   let rows = filter(responses, response => response.read == read)
   match rows.first() {
-    Present { value: response } => Present { value: response }
-    Absent => none
+    std.optional.Present { value: response } => std.optional.Present { value: response }
+    std.optional.Absent => none
   }
 }
 
-fn bmc_record_is_for(record: BmcReadRecord, controller: NonEmptyStr, observed_at: NonEmptyStr) -> Bool {
+fn bmc_record_is_for(record: BmcReadRecord, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr) -> Bool {
   record.controller == controller && record.observed_at == observed_at
 }
 
 fn bmc_usable_record(
   source: BmcReadSource,
   request: BmcReadRequest,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
 ) -> BmcReadAttempt uses fs: std.resources.Filesystem {
   match bmc_read_of(source: source, request: request) {
     ReadRecorded { record: record } =>
@@ -299,7 +244,7 @@ fn bmc_usable_record(
           cause: concat(
             "the record for ", request.read as String, " is filed under controller ", record.controller as String,
             " observed ", record.observed_at as String, ", not this board at ", observed_at as String,
-          ) as NonEmptyStr
+          ) as std.types.NonEmptyStr
         }
       }
     ReadRefusedToFetch { cause: cause } => ReadRefusedToFetch { cause: cause }
@@ -308,15 +253,15 @@ fn bmc_usable_record(
 }
 
 type BmcBodyAttempt
-  = BodyAvailable { body: String, standing: CitedFigureStanding, provenance: BmcReadProvenance }
-  | BodyRefused { cause: NonEmptyStr }
-  | BodyOwed { obligation: NonEmptyStr }
+  = BodyAvailable { body: String, standing: extdeps.external_authority.CitedFigureStanding, provenance: BmcReadProvenance }
+  | BodyRefused { cause: std.types.NonEmptyStr }
+  | BodyOwed { obligation: std.types.NonEmptyStr }
 
 fn bmc_body_of(
   source: BmcReadSource,
   request: BmcReadRequest,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
 ) -> BmcBodyAttempt uses fs: std.resources.Filesystem {
   match bmc_usable_record(source: source, request: request, controller: controller, observed_at: observed_at) {
@@ -331,15 +276,15 @@ fn bmc_body_of(
 }
 
 type FirstContactReading<T>
-  = ReadingEstablished { value: T, standing: CitedFigureStanding }
-  | ReadingRefused { cause: NonEmptyStr }
-  | ReadingNotTaken { obligation: NonEmptyStr }
+  = ReadingEstablished { value: T, standing: extdeps.external_authority.CitedFigureStanding }
+  | ReadingRefused { cause: std.types.NonEmptyStr }
+  | ReadingNotTaken { obligation: std.types.NonEmptyStr }
 
-fn reading_refused<T>(cause: NonEmptyStr) -> FirstContactReading<T> {
+fn reading_refused<T>(cause: std.types.NonEmptyStr) -> FirstContactReading<T> {
   ReadingRefused { cause: cause }
 }
 
-fn reading_not_taken<T>(obligation: NonEmptyStr) -> FirstContactReading<T> {
+fn reading_not_taken<T>(obligation: std.types.NonEmptyStr) -> FirstContactReading<T> {
   ReadingNotTaken { obligation: obligation }
 }
 
@@ -349,22 +294,22 @@ type FirmwareIdentitySourceName
   | SupermicroCgiGenericInfoSource
 
 type FirmwareIdentityEvidence {
-  source: NonEmptyStr
+  source: std.types.NonEmptyStr
   named: FirmwareIdentitySourceName
-  identified: BmcFirmwareReleaseIdentity
-  components: List<BmcVersionComponent>
+  identified: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+  components: std.types.List<BmcVersionComponent>
   states_full_release: Bool
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
   device_available: Bool?
 }
 
-type BmcVersionComponent { part: NonEmptyStr, value: Int }
+type BmcVersionComponent { part: std.types.NonEmptyStr, value: Int }
 
 fn bmc_component(part: String, value: Int) -> BmcVersionComponent {
-  BmcVersionComponent { part: part as NonEmptyStr, value: value }
+  BmcVersionComponent { part: part as std.types.NonEmptyStr, value: value }
 }
 
-fn bmc_semantic_components(version: FirmwareSemanticVersion) -> List<BmcVersionComponent> {
+fn bmc_semantic_components(version: extdeps.firmware.types.FirmwareSemanticVersion) -> std.types.List<BmcVersionComponent> {
   [
     bmc_component(part: "major", value: version.major),
     bmc_component(part: "minor", value: version.minor),
@@ -372,21 +317,21 @@ fn bmc_semantic_components(version: FirmwareSemanticVersion) -> List<BmcVersionC
   ]
 }
 
-fn bmc_components_concur(a: List<BmcVersionComponent>, b: List<BmcVersionComponent>) -> Bool {
+fn bmc_components_concur(a: std.types.List<BmcVersionComponent>, b: std.types.List<BmcVersionComponent>) -> Bool {
   count(filter(a, left => bmc_component_conflicts(left: left, others: b))) == 0
 }
 
-fn bmc_exact_evidence(evidences: List<FirmwareIdentityEvidence>) -> List<ExactFirmwareIdentityEvidence> {
+fn bmc_exact_evidence(evidences: std.types.List<FirmwareIdentityEvidence>) -> std.types.List<ExactFirmwareIdentityEvidence> {
   let some = map(filter(evidences, evidence => evidence.states_full_release), evidence => ExactFirmwareIdentityEvidence { evidence: evidence })
-  let empty: List<ExactFirmwareIdentityEvidence> = []
+  let empty: std.types.List<ExactFirmwareIdentityEvidence> = []
   fold(some, init: empty, f: (acc, exact) => if bmc_exact_identity_collected(exact: exact, others: acc) { acc } else { concat(acc, [exact]) })
 }
 
-fn bmc_exact_identity_collected(exact: ExactFirmwareIdentityEvidence, others: List<ExactFirmwareIdentityEvidence>) -> Bool {
-  count(filter(others, other => bmc_firmware_release_identity_eq(a: other.evidence.identified, b: exact.evidence.identified))) > 0
+fn bmc_exact_identity_collected(exact: ExactFirmwareIdentityEvidence, others: std.types.List<ExactFirmwareIdentityEvidence>) -> Bool {
+  count(filter(others, other => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: other.evidence.identified, b: exact.evidence.identified))) > 0
 }
 
-fn bmc_partial_evidence(evidences: List<FirmwareIdentityEvidence>) -> List<PartialFirmwareIdentityEvidence> {
+fn bmc_partial_evidence(evidences: std.types.List<FirmwareIdentityEvidence>) -> std.types.List<PartialFirmwareIdentityEvidence> {
   map(filter(evidences, evidence => evidence.states_full_release == false), evidence => PartialFirmwareIdentityEvidence { evidence: evidence })
 }
 
@@ -394,63 +339,63 @@ fn bmc_evidence_concur(partial: FirmwareIdentityEvidence, exact: FirmwareIdentit
   bmc_components_concur(a: partial.components, b: exact.components)
 }
 
-fn bmc_component_conflicts(left: BmcVersionComponent, others: List<BmcVersionComponent>) -> Bool {
+fn bmc_component_conflicts(left: BmcVersionComponent, others: std.types.List<BmcVersionComponent>) -> Bool {
   count(filter(others, right => right.part == left.part && right.value != left.value)) > 0
 }
 
 type FirmwareIdentityReading {
-  exact: List<ExactFirmwareIdentityEvidence>
-  partials: List<PartialFirmwareIdentityEvidence>
-  agreed: List<FirmwareIdentityEvidence>
-  refused: List<NonEmptyStr>
-  owed: List<NonEmptyStr>
+  exact: std.types.List<ExactFirmwareIdentityEvidence>
+  partials: std.types.List<PartialFirmwareIdentityEvidence>
+  agreed: std.types.List<FirmwareIdentityEvidence>
+  refused: std.types.List<std.types.NonEmptyStr>
+  owed: std.types.List<std.types.NonEmptyStr>
 }
 
 type ExactFirmwareIdentityEvidence { evidence: FirmwareIdentityEvidence }
 
 type PartialFirmwareIdentityEvidence { evidence: FirmwareIdentityEvidence }
 
-type FirmwareIdentityReadingRefused { cause: NonEmptyStr }
+type FirmwareIdentityReadingRefused { cause: std.types.NonEmptyStr }
 
-type FirmwareIdentityReadingOwed { obligation: NonEmptyStr }
+type FirmwareIdentityReadingOwed { obligation: std.types.NonEmptyStr }
 
 fn bmc_mc_info_evidence(
-  read: NonEmptyStr,
-  report: IpmiMcInfoReport,
-  family: BmcFirmwareFamily,
-  standing: CitedFigureStanding,
+  read: std.types.NonEmptyStr,
+  report: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReport,
+  family: extdeps.bmc.endpoint.BmcFirmwareFamily,
+  standing: extdeps.external_authority.CitedFigureStanding,
 ) -> FirmwareIdentityEvidence {
   FirmwareIdentityEvidence {
     source: read,
     named: McInfoSource,
-    identified: bmc_firmware_release_identity_of_wire(family: family, wire: ipmitool_mc_info_firmware_text(report: report)),
+    identified: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: family, wire: extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_firmware_text(report: report)),
     components: [
       bmc_component(part: "major", value: report.identity.firmware_revision_major),
       bmc_component(part: "minor", value: report.identity.firmware_revision_minor),
     ],
     states_full_release: false,
     standing: standing,
-    device_available: Present { value: report.device_available },
+    device_available: std.optional.Present { value: report.device_available },
   }
 }
 
 type FirmwareIdentityDisagreement { left: FirmwareIdentityEvidence, right: FirmwareIdentityEvidence }
 
-fn bmc_first_disagreement(evidences: List<FirmwareIdentityEvidence>) -> FirmwareIdentityDisagreement? {
+fn bmc_first_disagreement(evidences: std.types.List<FirmwareIdentityEvidence>) -> FirmwareIdentityDisagreement? {
   match evidences.first() {
-    Absent => none
-    Present { value: head } => match bmc_disagreeing_with(head: head, others: evidences) {
-      Absent => none
-      Present { value: other } => Present { value: FirmwareIdentityDisagreement { left: head, right: other } }
+    std.optional.Absent => none
+    std.optional.Present { value: head } => match bmc_disagreeing_with(head: head, others: evidences) {
+      std.optional.Absent => none
+      std.optional.Present { value: other } => std.optional.Present { value: FirmwareIdentityDisagreement { left: head, right: other } }
     }
   }
 }
 
-fn bmc_disagreeing_with(head: FirmwareIdentityEvidence, others: List<FirmwareIdentityEvidence>) -> FirmwareIdentityEvidence? {
+fn bmc_disagreeing_with(head: FirmwareIdentityEvidence, others: std.types.List<FirmwareIdentityEvidence>) -> FirmwareIdentityEvidence? {
   let differing = filter(others, other => bmc_evidence_disagrees(a: head, b: other))
   match differing.first() {
-    Present { value: other } => Present { value: other }
-    Absent => none
+    std.optional.Present { value: other } => std.optional.Present { value: other }
+    std.optional.Absent => none
   }
 }
 
@@ -458,10 +403,10 @@ fn bmc_evidence_disagrees(a: FirmwareIdentityEvidence, b: FirmwareIdentityEviden
   if bmc_components_concur(a: a.components, b: b.components) == false {
     true
   } else {
-    if a.named == b.named && bmc_firmware_release_identity_eq(a: a.identified, b: b.identified) == false {
+    if a.named == b.named && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: a.identified, b: b.identified) == false {
       true
     } else {
-      if a.source == b.source && bmc_firmware_release_identity_eq(a: a.identified, b: b.identified) == false {
+      if a.source == b.source && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: a.identified, b: b.identified) == false {
         true
       } else {
         false
@@ -471,22 +416,22 @@ fn bmc_evidence_disagrees(a: FirmwareIdentityEvidence, b: FirmwareIdentityEviden
 }
 
 fn bmc_firmware_identity_of(
-  evidences: List<FirmwareIdentityEvidence>,
-  refused: List<NonEmptyStr>,
-  owed: List<NonEmptyStr>,
+  evidences: std.types.List<FirmwareIdentityEvidence>,
+  refused: std.types.List<std.types.NonEmptyStr>,
+  owed: std.types.List<std.types.NonEmptyStr>,
 ) -> FirstContactReading<FirmwareIdentityReading> {
   let exact = bmc_exact_evidence(evidences: evidences)
   let partials = bmc_partial_evidence(evidences: evidences)
   match bmc_first_disagreement(evidences: evidences) {
-    Present { value: pair } => reading_refused(concat(
+    std.optional.Present { value: pair } => reading_refused(concat(
       "the firmware sources disagree: ", pair.left.source as String, " says ",
       pair.left.identified.raw_version as String, " while ", pair.right.source as String, " says ",
       pair.right.identified.raw_version as String,
-    ) as NonEmptyStr)
-    Absent => match bmc_exact_evidence_refusal(exact: exact) {
-      Present { value: cause } => reading_refused(cause)
-      Absent => match bmc_exact_evidence_of(exact: exact) {
-        Present { value: winner } => ReadingEstablished {
+    ) as std.types.NonEmptyStr)
+    std.optional.Absent => match bmc_exact_evidence_refusal(exact: exact) {
+      std.optional.Present { value: cause } => reading_refused(cause)
+      std.optional.Absent => match bmc_exact_evidence_of(exact: exact) {
+        std.optional.Present { value: winner } => ReadingEstablished {
           value: FirmwareIdentityReading {
             exact: [winner],
             partials: partials,
@@ -496,7 +441,7 @@ fn bmc_firmware_identity_of(
           },
           standing: bmc_evidences_standing(evidences: evidences),
         }
-        Absent =>
+        std.optional.Absent =>
           if count(partials) > 0 {
             ReadingEstablished {
               value: FirmwareIdentityReading { exact: [], partials: partials, agreed: evidences, refused: refused, owed: bmc_partial_only_owed(partials: partials, owed: owed) },
@@ -504,10 +449,10 @@ fn bmc_firmware_identity_of(
             }
           } else {
             if count(refused) > 0 {
-              reading_refused(join(map(refused, cause => cause as String), "; ") as NonEmptyStr)
+              reading_refused(join(map(refused, cause => cause as String), "; ") as std.types.NonEmptyStr)
             } else {
               if count(owed) > 0 {
-                reading_not_taken(join(map(owed, obligation => obligation as String), "; ") as NonEmptyStr)
+                reading_not_taken(join(map(owed, obligation => obligation as String), "; ") as std.types.NonEmptyStr)
               } else {
                 reading_not_taken(bmc_firmware_identity_obligation)
               }
@@ -518,39 +463,39 @@ fn bmc_firmware_identity_of(
   }
 }
 
-fn bmc_exact_evidence_of(exact: List<ExactFirmwareIdentityEvidence>) -> ExactFirmwareIdentityEvidence? {
+fn bmc_exact_evidence_of(exact: std.types.List<ExactFirmwareIdentityEvidence>) -> ExactFirmwareIdentityEvidence? {
   if count(exact) == 1 {
     match exact.first() {
-      Present { value: winner } => Present { value: winner }
-      Absent => none
+      std.optional.Present { value: winner } => std.optional.Present { value: winner }
+      std.optional.Absent => none
     }
   } else {
     none
   }
 }
 
-fn bmc_exact_evidence_refusal(exact: List<ExactFirmwareIdentityEvidence>) -> NonEmptyStr? {
+fn bmc_exact_evidence_refusal(exact: std.types.List<ExactFirmwareIdentityEvidence>) -> std.types.NonEmptyStr? {
   if count(exact) > 1 {
-    Present { value: concat("the sources state more than one exact release identity: ", bmc_exact_identity_texts(exact: exact)) as NonEmptyStr }
+    std.optional.Present { value: concat("the sources state more than one exact release identity: ", bmc_exact_identity_texts(exact: exact)) as std.types.NonEmptyStr }
   } else {
     none
   }
 }
 
-fn bmc_exact_identity_texts(exact: List<ExactFirmwareIdentityEvidence>) -> NonEmptyStr {
-  join(map(exact, item => concat(item.evidence.source as String, " says ", item.evidence.identified.raw_version as String)), "; ") as NonEmptyStr
+fn bmc_exact_identity_texts(exact: std.types.List<ExactFirmwareIdentityEvidence>) -> std.types.NonEmptyStr {
+  join(map(exact, item => concat(item.evidence.source as String, " says ", item.evidence.identified.raw_version as String)), "; ") as std.types.NonEmptyStr
 }
 
-fn bmc_agreeing_evidence(evidences: List<FirmwareIdentityEvidence>, winner: ExactFirmwareIdentityEvidence) -> List<FirmwareIdentityEvidence> {
+fn bmc_agreeing_evidence(evidences: std.types.List<FirmwareIdentityEvidence>, winner: ExactFirmwareIdentityEvidence) -> std.types.List<FirmwareIdentityEvidence> {
   filter(evidences, evidence =>
     if evidence.states_full_release {
-      bmc_firmware_release_identity_eq(a: evidence.identified, b: winner.evidence.identified)
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: evidence.identified, b: winner.evidence.identified)
     } else {
       bmc_evidence_concur(partial: evidence, exact: winner.evidence)
     })
 }
 
-fn bmc_partial_only_owed(partials: List<PartialFirmwareIdentityEvidence>, owed: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn bmc_partial_only_owed(partials: std.types.List<PartialFirmwareIdentityEvidence>, owed: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   if count(partials) > 0 {
     concat(owed, [bmc_exact_release_obligation])
   } else {
@@ -558,106 +503,106 @@ fn bmc_partial_only_owed(partials: List<PartialFirmwareIdentityEvidence>, owed: 
   }
 }
 
-data bmc_exact_release_obligation: NonEmptyStr =
-  "no source stated a full release identity: the sources that spoke published firmware components only, and a capability row cannot be bound against a partial observation -- the read that would state the release is owed" as NonEmptyStr
+data bmc_exact_release_obligation: std.types.NonEmptyStr =
+  "no source stated a full release identity: the sources that spoke published firmware components only, and a capability row cannot be bound against a partial observation -- the read that would state the release is owed" as std.types.NonEmptyStr
 
-fn bmc_standing_rank(standing: CitedFigureStanding) -> Int {
+fn bmc_standing_rank(standing: extdeps.external_authority.CitedFigureStanding) -> Int {
   match standing {
-    ObservedByReceipt { observed: observed } => 3
-    CitedToAuthority { authority: authority } => 2
-    TranscribedUncited { read_obligation: obligation } => 1
+    extdeps.external_authority.ObservedByReceipt { observed: observed } => 3
+    extdeps.external_authority.CitedToAuthority { authority: authority } => 2
+    extdeps.external_authority.TranscribedUncited { read_obligation: obligation } => 1
   }
 }
 
-fn bmc_weaker_standing(a: CitedFigureStanding, b: CitedFigureStanding) -> CitedFigureStanding {
+fn bmc_weaker_standing(a: extdeps.external_authority.CitedFigureStanding, b: extdeps.external_authority.CitedFigureStanding) -> extdeps.external_authority.CitedFigureStanding {
   if bmc_standing_rank(standing: a) <= bmc_standing_rank(standing: b) { a } else { b }
 }
 
-fn bmc_evidences_standing(evidences: List<FirmwareIdentityEvidence>) -> CitedFigureStanding {
+fn bmc_evidences_standing(evidences: std.types.List<FirmwareIdentityEvidence>) -> extdeps.external_authority.CitedFigureStanding {
   match evidences.first() {
-    Present { value: first } =>
+    std.optional.Present { value: first } =>
       fold(
         evidences,
         init: first.standing,
         f: (acc, evidence) => bmc_weaker_standing(a: acc, b: evidence.standing),
       )
-    Absent => TranscribedUncited { read_obligation: "no source has been read for this controller" as NonEmptyStr }
+    std.optional.Absent => extdeps.external_authority.TranscribedUncited { read_obligation: "no source has been read for this controller" as std.types.NonEmptyStr }
   }
 }
 
 type BmcSourceAttempt
   = SourceAnswered { evidence: FirmwareIdentityEvidence }
-  | SourceRefused { cause: NonEmptyStr }
-  | SourceOwed { obligation: NonEmptyStr }
+  | SourceRefused { cause: std.types.NonEmptyStr }
+  | SourceOwed { obligation: std.types.NonEmptyStr }
 
-fn bmc_mc_info_body_attempt(body: BmcBodyAttempt, family: BmcFirmwareFamily) -> BmcSourceAttempt {
+fn bmc_mc_info_body_attempt(body: BmcBodyAttempt, family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> BmcSourceAttempt {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match ipmitool_mc_info_of(stdout: text) {
-        McInfoReported { report: report } => SourceAnswered { evidence: bmc_mc_info_evidence(read: bmc_mc_info_read, report: report, family: family, standing: standing) }
-        McInfoUnreadable { cause: cause } => SourceRefused { cause: concat("mc info: ", cause as String) as NonEmptyStr }
+      match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: text) {
+        extdeps.bmc.ipmitool_mc_info.McInfoReported { report: report } => SourceAnswered { evidence: bmc_mc_info_evidence(read: bmc_mc_info_read, report: report, family: family, standing: standing) }
+        extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: cause } => SourceRefused { cause: concat("mc info: ", cause as String) as std.types.NonEmptyStr }
       }
-    BodyRefused { cause: cause } => SourceRefused { cause: concat("mc info: ", cause as String) as NonEmptyStr }
+    BodyRefused { cause: cause } => SourceRefused { cause: concat("mc info: ", cause as String) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => SourceOwed { obligation: obligation }
   }
 }
 
-fn bmc_manager_body_attempt(body: BmcBodyAttempt, family: BmcFirmwareFamily) -> BmcSourceAttempt {
+fn bmc_manager_body_attempt(body: BmcBodyAttempt, family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> BmcSourceAttempt {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match manager_identity_observation_of(body: text) {
-        ObservationEstablished { observed: observation } =>
+      match gunbc.machine_intake.bmc_firmware_family_discriminator.manager_identity_observation_of(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: observation } =>
           if observation.firmware_version == "" {
-            SourceRefused { cause: "Redfish Manager: the manager resource publishes no FirmwareVersion" as NonEmptyStr }
+            SourceRefused { cause: "Redfish Manager: the manager resource publishes no FirmwareVersion" as std.types.NonEmptyStr }
           } else {
             SourceAnswered { evidence: FirmwareIdentityEvidence {
               source: bmc_redfish_manager_read,
               named: RedfishManagerSource,
-              identified: bmc_firmware_release_identity_of_wire(family: family, wire: observation.firmware_version as NonEmptyStr),
+              identified: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: family, wire: observation.firmware_version as std.types.NonEmptyStr),
               components: bmc_identity_components(wire: observation.firmware_version),
               states_full_release: true,
               standing: standing,
               device_available: none,
             } }
           }
-        ObservationRefused { cause: cause } => SourceRefused { cause: concat("Redfish Manager: ", cause as String) as NonEmptyStr }
+        std.goal_assessment.ObservationRefused { cause: cause } => SourceRefused { cause: concat("Redfish Manager: ", cause as String) as std.types.NonEmptyStr }
       }
-    BodyRefused { cause: cause } => SourceRefused { cause: concat("Redfish Manager: ", cause as String) as NonEmptyStr }
+    BodyRefused { cause: cause } => SourceRefused { cause: concat("Redfish Manager: ", cause as String) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => SourceOwed { obligation: obligation }
   }
 }
 
-fn bmc_cgi_body_attempt(body: BmcBodyAttempt, family: BmcFirmwareFamily) -> BmcSourceAttempt {
+fn bmc_cgi_body_attempt(body: BmcBodyAttempt, family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> BmcSourceAttempt {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match cgi_version(body: text) {
-        ObservationEstablished { observed: reading } => SourceAnswered { evidence: FirmwareIdentityEvidence {
+      match gunbc.bmc.supermicro_bmc_read.cgi_version(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: reading } => SourceAnswered { evidence: FirmwareIdentityEvidence {
           source: bmc_supermicro_cgi_generic_info_read,
           named: SupermicroCgiGenericInfoSource,
-          identified: BmcFirmwareReleaseIdentity {
+          identified: extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
             family: family,
-            raw_version: firmware_semantic_version_text(version: reading.version) as NonEmptyStr,
-            semantic_version: Present { value: reading.version },
+            raw_version: extdeps.firmware.types.firmware_semantic_version_text(version: reading.version) as std.types.NonEmptyStr,
+            semantic_version: std.optional.Present { value: reading.version },
           },
           components: bmc_semantic_components(version: reading.version),
           states_full_release: true,
           standing: standing,
           device_available: none,
         } }
-        ObservationRefused { cause: cause } => SourceRefused { cause: concat("Supermicro CGI genericinfo: ", cause as String) as NonEmptyStr }
+        std.goal_assessment.ObservationRefused { cause: cause } => SourceRefused { cause: concat("Supermicro CGI genericinfo: ", cause as String) as std.types.NonEmptyStr }
       }
-    BodyRefused { cause: cause } => SourceRefused { cause: concat("Supermicro CGI genericinfo: ", cause as String) as NonEmptyStr }
+    BodyRefused { cause: cause } => SourceRefused { cause: concat("Supermicro CGI genericinfo: ", cause as String) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => SourceOwed { obligation: obligation }
   }
 }
 
 type BmcSourceTally {
-  evidences: List<FirmwareIdentityEvidence>
-  refused: List<NonEmptyStr>
-  owed: List<NonEmptyStr>
+  evidences: std.types.List<FirmwareIdentityEvidence>
+  refused: std.types.List<std.types.NonEmptyStr>
+  owed: std.types.List<std.types.NonEmptyStr>
 }
 
-fn bmc_tally_of(attempts: List<BmcSourceAttempt>) -> BmcSourceTally {
+fn bmc_tally_of(attempts: std.types.List<BmcSourceAttempt>) -> BmcSourceTally {
   fold(
     attempts,
     init: BmcSourceTally { evidences: [], refused: [], owed: [] },
@@ -671,9 +616,9 @@ fn bmc_tally_of(attempts: List<BmcSourceAttempt>) -> BmcSourceTally {
 
 fn bmc_firmware_identity_reading(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
-  family: BmcFirmwareFamily,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
+  family: extdeps.bmc.endpoint.BmcFirmwareFamily,
   standings: BmcReadingStandings,
 ) -> FirstContactReading<FirmwareIdentityReading> uses fs: std.resources.Filesystem {
   let mc = bmc_body_of(source: source, request: bmc_request_for(read: bmc_mc_info_read), controller: controller, observed_at: observed_at, standings: standings)
@@ -688,7 +633,7 @@ fn bmc_firmware_identity_reading(
 }
 
 
-fn bmc_identity_components(wire: NonEmptyStr) -> List<BmcVersionComponent> {
+fn bmc_identity_components(wire: std.types.NonEmptyStr) -> std.types.List<BmcVersionComponent> {
   let parts = split(s: wire as String, delimiter: ".")
   concat(
     concat(bmc_named_component(parts: parts, at: 0, name: "major"), bmc_named_component(parts: parts, at: 1, name: "minor")),
@@ -696,12 +641,12 @@ fn bmc_identity_components(wire: NonEmptyStr) -> List<BmcVersionComponent> {
   )
 }
 
-fn bmc_named_component(parts: List<String>, at: Int, name: String) -> List<BmcVersionComponent> {
-  match list_at_optional(xs: parts, index: at) {
-    Absent => []
-    Present { value: text } => match parse_int(s: trim(s: text)) {
-      Absent => []
-      Present { value: number } => [bmc_component(part: name, value: number)]
+fn bmc_named_component(parts: std.types.List<String>, at: Int, name: String) -> std.types.List<BmcVersionComponent> {
+  match std.algebra.list_at_optional(xs: parts, index: at) {
+    std.optional.Absent => []
+    std.optional.Present { value: text } => match parse_int(s: std.algebra.trim(s: text)) {
+      std.optional.Absent => []
+      std.optional.Present { value: number } => [bmc_component(part: name, value: number)]
     }
   }
 }
@@ -712,75 +657,75 @@ fn bmc_named_component(parts: List<String>, at: Int, name: String) -> List<BmcVe
 
 
 
-fn bmc_request_for(read: NonEmptyStr) -> BmcReadRequest {
+fn bmc_request_for(read: std.types.NonEmptyStr) -> BmcReadRequest {
   let rows = filter(bmc_first_contact_read_plan, row => row.read == read)
   match rows.first() {
-    Present { value: row } => row
-    Absent => BmcReadRequest { read: read, obligation: concat("the read ", read as String, " has never been taken for this controller") as NonEmptyStr }
+    std.optional.Present { value: row } => row
+    std.optional.Absent => BmcReadRequest { read: read, obligation: concat("the read ", read as String, " has never been taken for this controller") as std.types.NonEmptyStr }
   }
 }
 
-fn bmc_filter_some(values: List<NonEmptyStr?>) -> List<NonEmptyStr> {
-  let kept: List<NonEmptyStr> = []
+fn bmc_filter_some(values: std.types.List<std.types.NonEmptyStr?>) -> std.types.List<std.types.NonEmptyStr> {
+  let kept: std.types.List<std.types.NonEmptyStr> = []
   fold(values, init: kept, f: (acc, value) => match value {
-    Present { value: v } => concat(acc, [v])
-    Absent => acc
+    std.optional.Present { value: v } => concat(acc, [v])
+    std.optional.Absent => acc
   })
 }
 
 
 type CapabilityEvidenceBasis
-  = Catalogued { catalogued_in: NonEmptyStr }
-  | SurfaceOffered { read: NonEmptyStr }
-  | OperationExercised { receipt: ObservedReceipt }
+  = Catalogued { catalogued_in: std.types.NonEmptyStr }
+  | SurfaceOffered { read: std.types.NonEmptyStr }
+  | OperationExercised { receipt: extdeps.external_authority.ObservedReceipt }
 
 type BmcCapabilityEvidence {
-  capability: BmcCapability
+  capability: extdeps.bmc.capability.BmcCapability
   basis: CapabilityEvidenceBasis
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn bmc_exercised_capability_evidence(capability: BmcCapability, receipt: ObservedReceipt) -> BmcCapabilityEvidence {
+fn bmc_exercised_capability_evidence(capability: extdeps.bmc.capability.BmcCapability, receipt: extdeps.external_authority.ObservedReceipt) -> BmcCapabilityEvidence {
   BmcCapabilityEvidence {
     capability: capability,
     basis: OperationExercised { receipt: receipt },
-    standing: ObservedByReceipt { observed: receipt },
+    standing: extdeps.external_authority.ObservedByReceipt { observed: receipt },
   }
 }
 
 type CapabilityReading
-  = CapabilitiesEstablished { evidence: List<BmcCapabilityEvidence> }
-  | CapabilitiesRefused { cause: NonEmptyStr }
-  | CapabilitiesOwed { obligation: NonEmptyStr }
+  = CapabilitiesEstablished { evidence: std.types.List<BmcCapabilityEvidence> }
+  | CapabilitiesRefused { cause: std.types.NonEmptyStr }
+  | CapabilitiesOwed { obligation: std.types.NonEmptyStr }
 
 type BmcCapabilityBinding
-  = BindingCatalogued { rows: List<BmcFirmwareReleaseCapabilityRow>, catalogued_in: NonEmptyStr, standing: CitedFigureStanding }
-  | BindingAbsent { obligation: NonEmptyStr }
+  = BindingCatalogued { rows: std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>, catalogued_in: std.types.NonEmptyStr, standing: extdeps.external_authority.CitedFigureStanding }
+  | BindingAbsent { obligation: std.types.NonEmptyStr }
 
-data bmc_capability_binding_absent_obligation: NonEmptyStr =
-  "no capability row names this release: the catalogue carries no row for the firmware this controller runs, and the battery mints no capability of its own" as NonEmptyStr
+data bmc_capability_binding_absent_obligation: std.types.NonEmptyStr =
+  "no capability row names this release: the catalogue carries no row for the firmware this controller runs, and the battery mints no capability of its own" as std.types.NonEmptyStr
 
 fn bmc_capability_evidence_of(
   from_release: FirstContactReading<FirmwareIdentityReading>,
   binding: BmcCapabilityBinding,
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
 ) -> CapabilityReading uses fs: std.resources.Filesystem {
   match from_release {
-    ReadingRefused { cause: cause } => CapabilitiesOwed { obligation: concat("capabilities: no established release identity to bind a capability row against (", concat(cause as String, "); no catalogue row names this release until an identity is agreed")) as NonEmptyStr }
-    ReadingNotTaken { obligation: obligation } => CapabilitiesOwed { obligation: concat("capabilities: ", obligation as String) as NonEmptyStr }
+    ReadingRefused { cause: cause } => CapabilitiesOwed { obligation: concat("capabilities: no established release identity to bind a capability row against (", concat(cause as String, "); no catalogue row names this release until an identity is agreed")) as std.types.NonEmptyStr }
+    ReadingNotTaken { obligation: obligation } => CapabilitiesOwed { obligation: concat("capabilities: ", obligation as String) as std.types.NonEmptyStr }
     ReadingEstablished { value: reading, standing: standing } =>
       match bmc_established_release(reading: reading) {
-        Absent => CapabilitiesOwed { obligation: concat("capabilities: ", bmc_exact_release_obligation) as NonEmptyStr }
-        Present { value: identified } => match bmc_release_row_for(rows: bmc_binding_rows(binding: binding), wanted: Present { value: identified }) {
-          Absent =>
+        std.optional.Absent => CapabilitiesOwed { obligation: concat("capabilities: ", bmc_exact_release_obligation) as std.types.NonEmptyStr }
+        std.optional.Present { value: identified } => match bmc_release_row_for(rows: bmc_binding_rows(binding: binding), wanted: (std.optional.Present { value: identified })) {
+          std.optional.Absent =>
             match binding {
               BindingAbsent { obligation: obligation } => CapabilitiesOwed { obligation: obligation }
               BindingCatalogued { rows: rows, catalogued_in: catalogue, standing: catalogue_standing } => CapabilitiesOwed { obligation: bmc_uncatalogued_release_obligation(catalogue: catalogue, reading: reading) }
             }
-          Present { value: row } => CapabilitiesEstablished { evidence: concat(
+          std.optional.Present { value: row } => CapabilitiesEstablished { evidence: concat(
             bmc_catalogued_evidence_of(row: row, binding: binding),
             bmc_offered_evidence_of(source: source, controller: controller, observed_at: observed_at, standings: standings),
           ) }
@@ -789,59 +734,59 @@ fn bmc_capability_evidence_of(
   }
 }
 
-fn bmc_binding_rows(binding: BmcCapabilityBinding) -> List<BmcFirmwareReleaseCapabilityRow> {
+fn bmc_binding_rows(binding: BmcCapabilityBinding) -> std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
   match binding {
     BindingCatalogued { rows: rows, catalogued_in: catalogue, standing: standing } => rows
     BindingAbsent { obligation: obligation } => []
   }
 }
 
-fn bmc_binding_standing(binding: BmcCapabilityBinding) -> CitedFigureStanding? {
+fn bmc_binding_standing(binding: BmcCapabilityBinding) -> extdeps.external_authority.CitedFigureStanding? {
   match binding {
-    BindingCatalogued { rows: rows, catalogued_in: catalogue, standing: standing } => Present { value: standing }
+    BindingCatalogued { rows: rows, catalogued_in: catalogue, standing: standing } => std.optional.Present { value: standing }
     BindingAbsent { obligation: obligation } => none
   }
 }
 
-fn bmc_established_release(reading: FirmwareIdentityReading) -> BmcFirmwareReleaseIdentity? {
+fn bmc_established_release(reading: FirmwareIdentityReading) -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity? {
   match reading.exact.first() {
-    Present { value: wrapper } => Present { value: wrapper.evidence.identified }
-    Absent => none
+    std.optional.Present { value: wrapper } => std.optional.Present { value: wrapper.evidence.identified }
+    std.optional.Absent => none
   }
 }
 
-fn bmc_uncatalogued_release_obligation(catalogue: NonEmptyStr, reading: FirmwareIdentityReading) -> NonEmptyStr {
-  concat("no capability row in ", concat(catalogue as String, concat(" names release ", concat(bmc_established_release_text(reading: reading), "; the release is uncatalogued")))) as NonEmptyStr
+fn bmc_uncatalogued_release_obligation(catalogue: std.types.NonEmptyStr, reading: FirmwareIdentityReading) -> std.types.NonEmptyStr {
+  concat("no capability row in ", concat(catalogue as String, concat(" names release ", concat(bmc_established_release_text(reading: reading), "; the release is uncatalogued")))) as std.types.NonEmptyStr
 }
 
 fn bmc_established_release_text(reading: FirmwareIdentityReading) -> String {
   match bmc_established_release(reading: reading) {
-    Present { value: identified } => identified.raw_version as String
-    Absent => "(no established release)"
+    std.optional.Present { value: identified } => identified.raw_version as String
+    std.optional.Absent => "(no established release)"
   }
 }
 
-fn bmc_release_row_for(rows: List<BmcFirmwareReleaseCapabilityRow>, wanted: BmcFirmwareReleaseIdentity?) -> BmcFirmwareReleaseCapabilityRow? {
+fn bmc_release_row_for(rows: std.types.List<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>, wanted: extdeps.bmc.capability.BmcFirmwareReleaseIdentity?) -> extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow? {
   match wanted {
-    Absent => none
-    Present { value: identity } => {
-      let hits = filter(rows, row => bmc_firmware_release_identity_eq(a: row.firmware, b: identity))
+    std.optional.Absent => none
+    std.optional.Present { value: identity } => {
+      let hits = filter(rows, row => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: row.firmware, b: identity))
       match hits.first() {
-        Present { value: row } => Present { value: row }
-        Absent => none
+        std.optional.Present { value: row } => std.optional.Present { value: row }
+        std.optional.Absent => none
       }
     }
   }
 }
 
-fn bmc_catalogued_evidence_of(row: BmcFirmwareReleaseCapabilityRow, binding: BmcCapabilityBinding) -> List<BmcCapabilityEvidence> {
+fn bmc_catalogued_evidence_of(row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow, binding: BmcCapabilityBinding) -> std.types.List<BmcCapabilityEvidence> {
   let catalogue = match binding {
     BindingCatalogued { rows: rows, catalogued_in: catalogued_in, standing: standing } => catalogued_in
-    BindingAbsent { obligation: obligation } => "an unknown catalogue" as NonEmptyStr
+    BindingAbsent { obligation: obligation } => "an unknown catalogue" as std.types.NonEmptyStr
   }
   match bmc_binding_standing(binding: binding) {
-    Absent => []
-    Present { value: carried } => map(row.capabilities, capability => BmcCapabilityEvidence {
+    std.optional.Absent => []
+    std.optional.Present { value: carried } => map(row.capabilities, capability => BmcCapabilityEvidence {
       capability: capability,
       basis: Catalogued { catalogued_in: catalogue },
       standing: carried,
@@ -851,10 +796,10 @@ fn bmc_catalogued_evidence_of(row: BmcFirmwareReleaseCapabilityRow, binding: Bmc
 
 fn bmc_offered_evidence_of(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
-) -> List<BmcCapabilityEvidence> uses fs: std.resources.Filesystem {
+) -> std.types.List<BmcCapabilityEvidence> uses fs: std.resources.Filesystem {
   let virtual_media = bmc_body_of(source: source, request: bmc_request_for(read: bmc_redfish_virtual_media_read), controller: controller, observed_at: observed_at, standings: standings)
   let sol = bmc_body_of(source: source, request: bmc_request_for(read: bmc_ipmi_sol_info_read), controller: controller, observed_at: observed_at, standings: standings)
   bmc_capability_some([
@@ -866,13 +811,13 @@ fn bmc_offered_evidence_of(
 fn bmc_virtual_media_surface(body: BmcBodyAttempt) -> BmcCapabilityEvidence? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match supermicro_virtual_media_offer(body: text) {
-        ObservationEstablished { observed: offer } => Present { value: BmcCapabilityEvidence {
-          capability: CapabilityVirtualMedia,
+      match gunbc.bmc.supermicro_bmc_read.supermicro_virtual_media_offer(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: offer } => std.optional.Present { value: BmcCapabilityEvidence {
+          capability: extdeps.bmc.capability.CapabilityVirtualMedia,
           basis: SurfaceOffered { read: bmc_redfish_virtual_media_read },
           standing: standing,
         } }
-        ObservationRefused { cause: cause } => none
+        std.goal_assessment.ObservationRefused { cause: cause } => none
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
@@ -882,61 +827,61 @@ fn bmc_virtual_media_surface(body: BmcBodyAttempt) -> BmcCapabilityEvidence? {
 fn bmc_sol_surface(body: BmcBodyAttempt) -> BmcCapabilityEvidence? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match ipmi_sol_configuration_of_sol_info(stdout: text) {
-        Present { value: configuration } =>
+      match extdeps.bmc.ipmitool_print_read.ipmi_sol_configuration_of_sol_info(stdout: text) {
+        std.optional.Present { value: configuration } =>
           if configuration.enabled {
-            Present { value: BmcCapabilityEvidence {
-              capability: CapabilitySerialConsole,
+            std.optional.Present { value: BmcCapabilityEvidence {
+              capability: extdeps.bmc.capability.CapabilitySerialConsole,
               basis: SurfaceOffered { read: bmc_ipmi_sol_info_read },
               standing: standing,
             } }
           } else {
             none
           }
-        Absent => none
+        std.optional.Absent => none
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_capability_some(values: List<BmcCapabilityEvidence?>) -> List<BmcCapabilityEvidence> {
-  let kept: List<BmcCapabilityEvidence> = []
+fn bmc_capability_some(values: std.types.List<BmcCapabilityEvidence?>) -> std.types.List<BmcCapabilityEvidence> {
+  let kept: std.types.List<BmcCapabilityEvidence> = []
   fold(values, init: kept, f: (acc, value) => match value {
-    Present { value: v } => concat(acc, [v])
-    Absent => acc
+    std.optional.Present { value: v } => concat(acc, [v])
+    std.optional.Absent => acc
   })
 }
 
 type SensorTypingObservation
   = IpmiSdrTyping {
-      population: NonEmptyStr,
-      decoded: List<SdrTypeLine>,
-      unstructured: List<String>,
+      population: std.types.NonEmptyStr,
+      decoded: std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine>,
+      unstructured: std.types.List<String>,
     }
   | RedfishThermalTyping {
-      surface: RedfishThermalTelemetrySurface,
-      population: NonEmptyStr,
-      members: List<NonEmptyStr>,
+      surface: extdeps.bmc.types.RedfishThermalTelemetrySurface,
+      population: std.types.NonEmptyStr,
+      members: std.types.List<std.types.NonEmptyStr>,
     }
 
 fn bmc_sensor_typing_reading(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
-) -> FirstContactReading<List<SensorTypingObservation>> uses fs: std.resources.Filesystem {
+) -> FirstContactReading<std.types.List<SensorTypingObservation>> uses fs: std.resources.Filesystem {
   let sdr = bmc_body_of(source: source, request: bmc_request_for(read: bmc_ipmi_sdr_elist_read), controller: controller, observed_at: observed_at, standings: standings)
   let thermal = bmc_body_of(source: source, request: bmc_request_for(read: bmc_redfish_thermal_read), controller: controller, observed_at: observed_at, standings: standings)
   let sensors = bmc_body_of(source: source, request: bmc_request_for(read: bmc_redfish_sensors_read), controller: controller, observed_at: observed_at, standings: standings)
   let observations = bmc_typing_some([
     bmc_sdr_typing_of(body: sdr),
-    bmc_thermal_typing_of(body: thermal, surface: RedfishLegacyChassisThermal),
+    bmc_thermal_typing_of(body: thermal, surface: extdeps.bmc.types.RedfishLegacyChassisThermal),
     bmc_sensors_typing_of(body: sensors),
   ])
   let refused = bmc_filter_some([
     bmc_sdr_typing_refusal(body: sdr),
-    bmc_thermal_typing_refusal(body: thermal, surface: RedfishLegacyChassisThermal),
+    bmc_thermal_typing_refusal(body: thermal, surface: extdeps.bmc.types.RedfishLegacyChassisThermal),
     bmc_sensors_typing_refusal(body: sensors),
   ])
   let owed = bmc_filter_some([
@@ -949,10 +894,10 @@ fn bmc_sensor_typing_reading(
     ReadingEstablished { value: observations, standing: standing }
   } else {
     if count(refused) > 0 {
-      reading_refused(join(map(refused, cause => cause as String), "; ") as NonEmptyStr)
+      reading_refused(join(map(refused, cause => cause as String), "; ") as std.types.NonEmptyStr)
     } else {
       if count(owed) > 0 {
-        reading_not_taken(join(map(owed, obligation => obligation as String), "; ") as NonEmptyStr)
+        reading_not_taken(join(map(owed, obligation => obligation as String), "; ") as std.types.NonEmptyStr)
       } else {
         reading_not_taken(bmc_sensor_typing_obligation)
       }
@@ -963,14 +908,14 @@ fn bmc_sensor_typing_reading(
 fn bmc_sdr_typing_of(body: BmcBodyAttempt) -> SensorTypingObservation? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } => {
-      let lines = sdr_decode_lines(stdout: text)
+      let lines = extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: text)
       let decoded = bmc_decoded_sdr_lines(lines: lines)
       let unstructured = bmc_unstructured_sdr_lines(lines: lines)
       if count(decoded) == 0 && count(unstructured) == 0 {
         none
       } else {
-        Present { value: IpmiSdrTyping {
-          population: concat("the SDR repository, ", int_to_decimal_string(value: count(lines)), " line(s) listed") as NonEmptyStr,
+        std.optional.Present { value: IpmiSdrTyping {
+          population: concat("the SDR repository, ", std.integer.int_to_decimal_string(value: count(lines)), " line(s) listed") as std.types.NonEmptyStr,
           decoded: decoded,
           unstructured: unstructured,
         } }
@@ -981,65 +926,65 @@ fn bmc_sdr_typing_of(body: BmcBodyAttempt) -> SensorTypingObservation? {
   }
 }
 
-fn bmc_decoded_sdr_lines(lines: List<SdrLineResult>) -> List<SdrTypeLine> {
-  let empty: List<SdrTypeLine> = []
+fn bmc_decoded_sdr_lines(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine> {
+  let empty: std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine> = []
   fold(lines, init: empty, f: (acc, line) => match line {
-    SdrLineDecoded { line: decoded } => concat(acc, [decoded])
-    SdrLineUnstructured { text: text } => acc
+    extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: decoded } => concat(acc, [decoded])
+    extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: text } => acc
   })
 }
 
-fn bmc_unstructured_sdr_lines(lines: List<SdrLineResult>) -> List<String> {
-  let empty: List<String> = []
+fn bmc_unstructured_sdr_lines(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>) -> std.types.List<String> {
+  let empty: std.types.List<String> = []
   fold(lines, init: empty, f: (acc, line) => match line {
-    SdrLineDecoded { line: decoded } => acc
-    SdrLineUnstructured { text: text } => concat(acc, [text])
+    extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: decoded } => acc
+    extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: text } => concat(acc, [text])
   })
 }
 
-fn bmc_sdr_typing_refusal(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_sdr_typing_refusal(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      if count(sdr_decode_lines(stdout: text)) == 0 {
-        Present { value: "the SDR listing contained no lines at all" as NonEmptyStr }
+      if count(extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: text)) == 0 {
+        std.optional.Present { value: "the SDR listing contained no lines at all" as std.types.NonEmptyStr }
       } else {
         none
       }
-    BodyRefused { cause: cause } => Present { value: concat("SDR listing: ", cause as String) as NonEmptyStr }
+    BodyRefused { cause: cause } => std.optional.Present { value: concat("SDR listing: ", cause as String) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_thermal_typing_of(body: BmcBodyAttempt, surface: RedfishThermalTelemetrySurface) -> SensorTypingObservation? {
+fn bmc_thermal_typing_of(body: BmcBodyAttempt, surface: extdeps.bmc.types.RedfishThermalTelemetrySurface) -> SensorTypingObservation? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_member_ids(body: text) {
-        ObservationEstablished { observed: ids } =>
+      match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: ids } =>
           if count(ids) == 0 {
-            Present { value: RedfishThermalTyping { surface: surface, population: "the chassis thermal collection, which publishes no members" as NonEmptyStr, members: [] } }
+            std.optional.Present { value: RedfishThermalTyping { surface: surface, population: "the chassis thermal collection, which publishes no members" as std.types.NonEmptyStr, members: [] } }
           } else {
-            Present { value: RedfishThermalTyping { surface: surface, population: "the chassis thermal collection" as NonEmptyStr, members: ids } }
+            std.optional.Present { value: RedfishThermalTyping { surface: surface, population: "the chassis thermal collection" as std.types.NonEmptyStr, members: ids } }
           }
-        ObservationRefused { cause: cause } => bmc_thermal_arrays_typing_of(text: text, surface: surface)
+        std.goal_assessment.ObservationRefused { cause: cause } => bmc_thermal_arrays_typing_of(text: text, surface: surface)
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_thermal_arrays_typing_of(text: String, surface: RedfishThermalTelemetrySurface) -> SensorTypingObservation? {
-  match redfish_thermal_sensors_of(body: text) {
-    ObservationRefused { cause: cause } => none
-    ObservationEstablished { observed: listing } =>
+fn bmc_thermal_arrays_typing_of(text: String, surface: extdeps.bmc.types.RedfishThermalTelemetrySurface) -> SensorTypingObservation? {
+  match extdeps.bmc.redfish_telemetry.redfish_thermal_sensors_of(body: text) {
+    std.goal_assessment.ObservationRefused { cause: cause } => none
+    std.goal_assessment.ObservationEstablished { observed: listing } =>
       if count(listing.temperatures) + count(listing.fans) == 0 {
         none
       } else {
-        Present { value: RedfishThermalTyping {
+        std.optional.Present { value: RedfishThermalTyping {
           surface: surface,
           population: concat(
-            concat(concat("the chassis thermal resource: ", int_to_decimal_string(value: count(listing.temperatures))), " temperature(s), "),
-            concat(int_to_decimal_string(value: count(listing.fans)), " fan(s) named by the resource"),
-          ) as NonEmptyStr,
+            concat(concat("the chassis thermal resource: ", std.integer.int_to_decimal_string(value: count(listing.temperatures))), " temperature(s), "),
+            concat(std.integer.int_to_decimal_string(value: count(listing.fans)), " fan(s) named by the resource"),
+          ) as std.types.NonEmptyStr,
           members: concat(listing.temperatures, listing.fans),
         } }
       }
@@ -1049,67 +994,67 @@ fn bmc_thermal_arrays_typing_of(text: String, surface: RedfishThermalTelemetrySu
 fn bmc_sensors_typing_of(body: BmcBodyAttempt) -> SensorTypingObservation? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_member_ids(body: text) {
-        ObservationEstablished { observed: ids } =>
+      match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: ids } =>
           if count(ids) == 0 {
-            Present { value: RedfishThermalTyping { surface: RedfishThermalSubsystemSensorCollection, population: "the Redfish sensor collection, which publishes no members" as NonEmptyStr, members: [] } }
+            std.optional.Present { value: RedfishThermalTyping { surface: extdeps.bmc.types.RedfishThermalSubsystemSensorCollection, population: "the Redfish sensor collection, which publishes no members" as std.types.NonEmptyStr, members: [] } }
           } else {
-            Present { value: RedfishThermalTyping { surface: RedfishThermalSubsystemSensorCollection, population: "the Redfish sensor collection" as NonEmptyStr, members: ids } }
+            std.optional.Present { value: RedfishThermalTyping { surface: extdeps.bmc.types.RedfishThermalSubsystemSensorCollection, population: "the Redfish sensor collection" as std.types.NonEmptyStr, members: ids } }
           }
-        ObservationRefused { cause: cause } => none
+        std.goal_assessment.ObservationRefused { cause: cause } => none
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_thermal_typing_refusal(body: BmcBodyAttempt, surface: RedfishThermalTelemetrySurface) -> NonEmptyStr? {
+fn bmc_thermal_typing_refusal(body: BmcBodyAttempt, surface: extdeps.bmc.types.RedfishThermalTelemetrySurface) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_member_ids(body: text) {
-        ObservationEstablished { observed: ids } => none
-        ObservationRefused { cause: cause } => Present { value: concat("Redfish telemetry: ", cause as String) as NonEmptyStr }
+      match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: ids } => none
+        std.goal_assessment.ObservationRefused { cause: cause } => std.optional.Present { value: concat("Redfish telemetry: ", cause as String) as std.types.NonEmptyStr }
       }
-    BodyRefused { cause: cause } => Present { value: concat("Redfish telemetry: ", cause as String) as NonEmptyStr }
+    BodyRefused { cause: cause } => std.optional.Present { value: concat("Redfish telemetry: ", cause as String) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_sensors_typing_refusal(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_sensors_typing_refusal(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_member_ids(body: text) {
-        ObservationEstablished { observed: ids } => none
-        ObservationRefused { cause: cause } => Present { value: concat("Redfish sensors: ", cause as String) as NonEmptyStr }
+      match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: ids } => none
+        std.goal_assessment.ObservationRefused { cause: cause } => std.optional.Present { value: concat("Redfish sensors: ", cause as String) as std.types.NonEmptyStr }
       }
-    BodyRefused { cause: cause } => Present { value: concat("Redfish sensors: ", cause as String) as NonEmptyStr }
+    BodyRefused { cause: cause } => std.optional.Present { value: concat("Redfish sensors: ", cause as String) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_typing_owed(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_typing_owed(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } => none
     BodyRefused { cause: cause } => none
-    BodyOwed { obligation: obligation } => Present { value: obligation }
+    BodyOwed { obligation: obligation } => std.optional.Present { value: obligation }
   }
 }
 
-fn bmc_typing_some(values: List<SensorTypingObservation?>) -> List<SensorTypingObservation> {
-  let kept: List<SensorTypingObservation> = []
+fn bmc_typing_some(values: std.types.List<SensorTypingObservation?>) -> std.types.List<SensorTypingObservation> {
+  let kept: std.types.List<SensorTypingObservation> = []
   fold(values, init: kept, f: (acc, value) => match value {
-    Present { value: v } => concat(acc, [v])
-    Absent => acc
+    std.optional.Present { value: v } => concat(acc, [v])
+    std.optional.Absent => acc
   })
 }
 
-fn bmc_typing_standing(bodies: List<BmcBodyAttempt>, observations: List<SensorTypingObservation>) -> CitedFigureStanding {
+fn bmc_typing_standing(bodies: std.types.List<BmcBodyAttempt>, observations: std.types.List<SensorTypingObservation>) -> extdeps.external_authority.CitedFigureStanding {
   if count(observations) == 0 {
-    TranscribedUncited { read_obligation: "no sensor-typing source has been read for this controller" as NonEmptyStr }
+    extdeps.external_authority.TranscribedUncited { read_obligation: "no sensor-typing source has been read for this controller" as std.types.NonEmptyStr }
   } else {
     fold(
       bodies,
-      init: TranscribedUncited { read_obligation: "no sensor-typing source has been read for this controller" as NonEmptyStr },
+      init: extdeps.external_authority.TranscribedUncited { read_obligation: "no sensor-typing source has been read for this controller" as std.types.NonEmptyStr },
       f: (acc, body) => match body {
         BodyAvailable { body: text, standing: standing, provenance: provenance } => bmc_weaker_standing(a: acc, b: standing)
         BodyRefused { cause: cause } => acc
@@ -1120,59 +1065,59 @@ fn bmc_typing_standing(bodies: List<BmcBodyAttempt>, observations: List<SensorTy
 }
 
 type ConsoleRouteReading
-  = ConsoleConfigured { transport: SolConsoleTransport, configuration: NonEmptyStr }
-  | ConsoleServiceAdvertised { transport: SolConsoleTransport, advertisement: NonEmptyStr }
-  | ConsoleSessionObservedHistorically { transport: SolConsoleTransport, evidence: NonEmptyStr }
+  = ConsoleConfigured { transport: extdeps.bmc.serial_console.SolConsoleTransport, configuration: std.types.NonEmptyStr }
+  | ConsoleServiceAdvertised { transport: extdeps.bmc.serial_console.SolConsoleTransport, advertisement: std.types.NonEmptyStr }
+  | ConsoleSessionObservedHistorically { transport: extdeps.bmc.serial_console.SolConsoleTransport, evidence: std.types.NonEmptyStr }
 
 type ConsoleSessionEvidenceKind
   = CapturedSessionLog
   | OperatorSessionAttestation
 
 type ConsoleSessionEvidence {
-  transport: SolConsoleTransport
-  evidence: NonEmptyStr
+  transport: extdeps.bmc.serial_console.SolConsoleTransport
+  evidence: std.types.NonEmptyStr
   kind: ConsoleSessionEvidenceKind
-  from_read: NonEmptyStr
-  standing: CitedFigureStanding
+  from_read: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 fn bmc_console_reading(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
   session: ConsoleSessionEvidence?,
 ) -> FirstContactReading<ConsoleRouteReading> uses fs: std.resources.Filesystem {
   match bmc_admitted_session(source: source, controller: controller, observed_at: observed_at, session: session) {
-    Present { value: admitted } => ReadingEstablished {
+    std.optional.Present { value: admitted } => ReadingEstablished {
       value: ConsoleSessionObservedHistorically { transport: admitted.transport, evidence: admitted.evidence },
       standing: admitted.standing,
     }
-    Absent => {
+    std.optional.Absent => {
       let sol = bmc_body_of(source: source, request: bmc_request_for(read: bmc_ipmi_sol_info_read), controller: controller, observed_at: observed_at, standings: standings)
       let advertised = bmc_body_of(source: source, request: bmc_request_for(read: bmc_redfish_serial_interfaces_read), controller: controller, observed_at: observed_at, standings: standings)
       match bmc_console_advertised(body: advertised) {
-        Present { value: advertisement } => ReadingEstablished {
-          value: ConsoleServiceAdvertised { transport: RedfishSerialInterface, advertisement: advertisement },
+        std.optional.Present { value: advertisement } => ReadingEstablished {
+          value: ConsoleServiceAdvertised { transport: extdeps.bmc.serial_console.RedfishSerialInterface, advertisement: advertisement },
           standing: bmc_body_standing(body: advertised),
         }
-        Absent => match bmc_console_configured(body: sol) {
-          Present { value: configuration } => ReadingEstablished {
-            value: ConsoleConfigured { transport: IpmiSol, configuration: configuration },
+        std.optional.Absent => match bmc_console_configured(body: sol) {
+          std.optional.Present { value: configuration } => ReadingEstablished {
+            value: ConsoleConfigured { transport: extdeps.bmc.serial_console.IpmiSol, configuration: configuration },
             standing: bmc_body_standing(body: sol),
           }
-          Absent => bmc_console_missing(sol: sol, advertised: advertised)
+          std.optional.Absent => bmc_console_missing(sol: sol, advertised: advertised)
         }
       }
     }
   }
 }
 
-fn bmc_source_holds_read(source: BmcReadSource, read: NonEmptyStr) -> Bool {
+fn bmc_source_holds_read(source: BmcReadSource, read: std.types.NonEmptyStr) -> Bool {
   count(filter(bmc_source_read_names(source: source), name => name == read)) > 0
 }
 
-fn bmc_session_citation_cites_a_read(citation: NonEmptyStr) -> Bool {
+fn bmc_session_citation_cites_a_read(citation: std.types.NonEmptyStr) -> Bool {
   starts_with(s: citation as String, prefix: "GET ")
     || starts_with(s: citation as String, prefix: "POST ")
     || starts_with(s: citation as String, prefix: "ipmitool ")
@@ -1185,62 +1130,62 @@ fn bmc_on_the_operators_word(supplied: ConsoleSessionEvidence) -> ConsoleSession
     evidence: supplied.evidence,
     kind: supplied.kind,
     from_read: supplied.from_read,
-    standing: TranscribedUncited { read_obligation: "no capture backs this console session; it stands on the operator's account and owes the log that would ground it" as NonEmptyStr },
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: "no capture backs this console session; it stands on the operator's account and owes the log that would ground it" as std.types.NonEmptyStr },
   }
 }
 
-fn bmc_admitted_session(source: BmcReadSource, controller: NonEmptyStr, observed_at: NonEmptyStr, session: ConsoleSessionEvidence?) -> ConsoleSessionEvidence? {
+fn bmc_admitted_session(source: BmcReadSource, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, session: ConsoleSessionEvidence?) -> ConsoleSessionEvidence? {
   match session {
-    Absent => none
-    Present { value: supplied } => match supplied.kind {
+    std.optional.Absent => none
+    std.optional.Present { value: supplied } => match supplied.kind {
       CapturedSessionLog =>
-        if bmc_source_holds_read(source: source, read: supplied.from_read) { Present { value: supplied } } else { none }
+        if bmc_source_holds_read(source: source, read: supplied.from_read) { std.optional.Present { value: supplied } } else { none }
       OperatorSessionAttestation =>
         if bmc_session_citation_cites_a_read(citation: supplied.from_read) {
-          if bmc_source_holds_read(source: source, read: supplied.from_read) { Present { value: bmc_on_the_operators_word(supplied: supplied) } } else { none }
+          if bmc_source_holds_read(source: source, read: supplied.from_read) { std.optional.Present { value: bmc_on_the_operators_word(supplied: supplied) } } else { none }
         } else {
-          Present { value: bmc_on_the_operators_word(supplied: supplied) }
+          std.optional.Present { value: bmc_on_the_operators_word(supplied: supplied) }
         }
     }
   }
 }
 
-fn bmc_source_read_names(source: BmcReadSource) -> List<NonEmptyStr> {
+fn bmc_source_read_names(source: BmcReadSource) -> std.types.List<std.types.NonEmptyStr> {
   match source {
     CommittedCaptureSet { controller: controller, manifest: manifest } => map(manifest, row => row.read)
     ModeledController { controller: controller, observed_at: epoch, realization: realization, responses: responses } => map(responses, response => response.read)
   }
 }
 
-fn bmc_console_configured(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_console_configured(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match ipmi_sol_configuration_of_sol_info(stdout: text) {
-        Present { value: configuration } =>
-          Present { value: concat(
+      match extdeps.bmc.ipmitool_print_read.ipmi_sol_configuration_of_sol_info(stdout: text) {
+        std.optional.Present { value: configuration } =>
+          std.optional.Present { value: concat(
             "ipmitool sol info: Enabled=", bmc_yes_no(value: configuration.enabled),
             ", privilege ", configuration.privilege_level as String,
             ", payload channel ", configuration.payload_channel as String,
             " (a configuration read, not a host-payload capture)",
-          ) as NonEmptyStr }
-        Absent => none
+          ) as std.types.NonEmptyStr }
+        std.optional.Absent => none
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_console_advertised(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_console_advertised(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_member_ids(body: text) {
-        ObservationEstablished { observed: ids } =>
+      match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: ids } =>
           if count(ids) == 0 {
             none
           } else {
-            Present { value: concat("the Redfish service publishes ", int_to_decimal_string(value: count(ids)), " SerialInterface member(s)") as NonEmptyStr }
+            std.optional.Present { value: concat("the Redfish service publishes ", std.integer.int_to_decimal_string(value: count(ids)), " SerialInterface member(s)") as std.types.NonEmptyStr }
           }
-        ObservationRefused { cause: cause } => none
+        std.goal_assessment.ObservationRefused { cause: cause } => none
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
@@ -1256,35 +1201,35 @@ fn bmc_console_missing(sol: BmcBodyAttempt, advertised: BmcBodyAttempt) -> First
   ])
   let owed = bmc_filter_some([bmc_body_owed_note(body: sol), bmc_body_owed_note(body: advertised)])
   if count(refused) > 0 {
-    reading_refused(join(map(refused, cause => cause as String), "; ") as NonEmptyStr)
+    reading_refused(join(map(refused, cause => cause as String), "; ") as std.types.NonEmptyStr)
   } else {
     if count(owed) > 0 {
-      reading_not_taken(join(map(owed, obligation => obligation as String), "; ") as NonEmptyStr)
+      reading_not_taken(join(map(owed, obligation => obligation as String), "; ") as std.types.NonEmptyStr)
     } else {
       reading_not_taken(bmc_console_route_obligation)
     }
   }
 }
 
-fn bmc_sol_info_unparsed_note(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_sol_info_unparsed_note(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match ipmi_sol_configuration_of_sol_info(stdout: text) {
-        Present { value: configuration } => none
-        Absent => Present { value: "the SOL configuration output arrived but names no Sol section, so this reader cannot tell whether a console route exists" as NonEmptyStr }
+      match extdeps.bmc.ipmitool_print_read.ipmi_sol_configuration_of_sol_info(stdout: text) {
+        std.optional.Present { value: configuration } => none
+        std.optional.Absent => std.optional.Present { value: "the SOL configuration output arrived but names no Sol section, so this reader cannot tell whether a console route exists" as std.types.NonEmptyStr }
       }
     BodyRefused { cause: cause } => none
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_serial_interfaces_unparsed_note(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_serial_interfaces_unparsed_note(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_member_ids(body: text) {
-        ObservationEstablished { observed: ids } => none
-        ObservationRefused { cause: cause } => Present {
-          value: concat("Redfish SerialInterfaces: ", cause as String) as NonEmptyStr,
+      match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: ids } => none
+        std.goal_assessment.ObservationRefused { cause: cause } => std.optional.Present {
+          value: concat("Redfish SerialInterfaces: ", cause as String) as std.types.NonEmptyStr,
         }
       }
     BodyRefused { cause: cause } => none
@@ -1294,34 +1239,34 @@ fn bmc_serial_interfaces_unparsed_note(body: BmcBodyAttempt) -> NonEmptyStr? {
 
 type BmcPortReading
   = PortCandidate { candidate: BootNicCandidate }
-  | PortUnusable { read: NonEmptyStr, detail: NonEmptyStr }
-  | PortRefused { read: NonEmptyStr, cause: NonEmptyStr }
-  | PortOwed { read: NonEmptyStr, obligation: NonEmptyStr }
+  | PortUnusable { read: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | PortRefused { read: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | PortOwed { read: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
 
 type BmcBootOptionsAttempt
-  = OptionsListed { options: List<RedfishBootOptionRead> }
-  | OptionsAnsweredNotServed { message: NonEmptyStr }
-  | OptionsRefused { cause: NonEmptyStr }
-  | OptionsOwed { obligation: NonEmptyStr }
+  = OptionsListed { options: std.types.List<extdeps.bmc.redfish_network_boot.RedfishBootOptionRead> }
+  | OptionsAnsweredNotServed { message: std.types.NonEmptyStr }
+  | OptionsRefused { cause: std.types.NonEmptyStr }
+  | OptionsOwed { obligation: std.types.NonEmptyStr }
 
 type BmcCollectionAttempt
   = CollectionAnnounced { count: Int }
-  | CollectionRefused { cause: NonEmptyStr }
-  | CollectionOwed { obligation: NonEmptyStr }
+  | CollectionRefused { cause: std.types.NonEmptyStr }
+  | CollectionOwed { obligation: std.types.NonEmptyStr }
 
 type BmcBootOptionJoin
-  = JoinSelected { candidate: BootNicCandidate, boot_option: NonEmptyStr, device_path: NonEmptyStr }
-  | JoinAmbiguous { detail: NonEmptyStr }
+  = JoinSelected { candidate: BootNicCandidate, boot_option: std.types.NonEmptyStr, device_path: std.types.NonEmptyStr }
+  | JoinAmbiguous { detail: std.types.NonEmptyStr }
   | JoinNone
 
 fn bmc_port_readings(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
-  interface_reads: List<NonEmptyStr>,
-) -> List<BmcPortReading> uses fs: std.resources.Filesystem {
-  let empty: List<BmcPortReading> = []
+  interface_reads: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.List<BmcPortReading> uses fs: std.resources.Filesystem {
+  let empty: std.types.List<BmcPortReading> = []
   fold(interface_reads, init: empty, f: (acc, read) => concat(acc, [bmc_port_reading_of(
     source: source,
     controller: controller,
@@ -1333,44 +1278,44 @@ fn bmc_port_readings(
 
 fn bmc_port_reading_of(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
-  read: NonEmptyStr,
+  read: std.types.NonEmptyStr,
 ) -> BmcPortReading uses fs: std.resources.Filesystem {
   match bmc_body_of(source: source, request: bmc_request_for(read: read), controller: controller, observed_at: observed_at, standings: standings) {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_ethernet_interface_of(body: text) {
-        ObservationEstablished { observed: interface } => match interface.mac_address {
-          Present { value: mac } => PortCandidate { candidate: BootNicCandidate {
+      match extdeps.bmc.redfish_network_boot.redfish_ethernet_interface_of(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: interface } => match interface.mac_address {
+          std.optional.Present { value: mac } => PortCandidate { candidate: BootNicCandidate {
             name: match interface.name {
-              Present { value: name } => if name == "" { interface.id } else { name as NonEmptyStr }
-              Absent => interface.id
+              std.optional.Present { value: name } => if name == "" { interface.id } else { name as std.types.NonEmptyStr }
+              std.optional.Absent => interface.id
             },
             mac_address: mac,
             source: read,
           } }
-          Absent => PortUnusable {
+          std.optional.Absent => PortUnusable {
             read: read,
-            detail: "the EthernetInterface resource publishes no MACAddress, so no boot NIC can be named from it" as NonEmptyStr,
+            detail: "the EthernetInterface resource publishes no MACAddress, so no boot NIC can be named from it" as std.types.NonEmptyStr,
           }
         }
-        ObservationRefused { cause: cause } => PortRefused { read: read, cause: cause }
+        std.goal_assessment.ObservationRefused { cause: cause } => PortRefused { read: read, cause: cause }
       }
     BodyRefused { cause: cause } => PortRefused { read: read, cause: cause }
     BodyOwed { obligation: obligation } => PortOwed { read: read, obligation: obligation }
   }
 }
 
-fn bmc_port_candidates(ports: List<BmcPortReading>) -> List<BootNicCandidate> {
-  let empty: List<BootNicCandidate> = []
+fn bmc_port_candidates(ports: std.types.List<BmcPortReading>) -> std.types.List<BootNicCandidate> {
+  let empty: std.types.List<BootNicCandidate> = []
   fold(ports, init: empty, f: (acc, port) => match port {
     PortCandidate { candidate: candidate } => concat(acc, [candidate])
     _ => acc
   })
 }
 
-fn bmc_port_readings_refusal(ports: List<BmcPortReading>) -> NonEmptyStr? {
+fn bmc_port_readings_refusal(ports: std.types.List<BmcPortReading>) -> std.types.NonEmptyStr? {
   let details = map(filter(ports, port => match port {
     PortRefused { read: read, cause: cause } => true
     PortUnusable { read: read, detail: detail } => true
@@ -1383,17 +1328,17 @@ fn bmc_port_readings_refusal(ports: List<BmcPortReading>) -> NonEmptyStr? {
   if count(details) == 0 {
     none
   } else {
-    Present { value: concat("an EthernetInterface member read: ", join(details, "; ") as NonEmptyStr) }
+    std.optional.Present { value: concat("an EthernetInterface member read: ", join(details, "; ") as std.types.NonEmptyStr) }
   }
 }
 
 fn bmc_boot_options_attempt(body: BmcBodyAttempt) -> BmcBootOptionsAttempt {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_boot_options_of(body: text) {
-        ObservationEstablished { observed: BootOptionsListed { options: options } } => OptionsListed { options: options }
-        ObservationEstablished { observed: BootOptionsNotServed { message: message } } => OptionsAnsweredNotServed { message: message }
-        ObservationRefused { cause: cause } => OptionsRefused { cause: cause }
+      match extdeps.bmc.redfish_network_boot.redfish_boot_options_of(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: extdeps.bmc.redfish_network_boot.BootOptionsListed { options: options } } => OptionsListed { options: options }
+        std.goal_assessment.ObservationEstablished { observed: extdeps.bmc.redfish_network_boot.BootOptionsNotServed { message: message } } => OptionsAnsweredNotServed { message: message }
+        std.goal_assessment.ObservationRefused { cause: cause } => OptionsRefused { cause: cause }
       }
     BodyRefused { cause: cause } => OptionsRefused { cause: cause }
     BodyOwed { obligation: obligation } => OptionsOwed { obligation: obligation }
@@ -1403,29 +1348,29 @@ fn bmc_boot_options_attempt(body: BmcBodyAttempt) -> BmcBootOptionsAttempt {
 fn bmc_collection_attempt(body: BmcBodyAttempt) -> BmcCollectionAttempt {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } =>
-      match redfish_ethernet_interface_collection_of(body: text) {
-        ObservationEstablished { observed: collection } => match collection.announced_count {
-          Present { value: announced } => CollectionAnnounced { count: announced }
-          Absent => CollectionOwed { obligation: "the EthernetInterfaces collection answers without a Members@odata.count, so no port count is known" as NonEmptyStr }
+      match extdeps.bmc.redfish_network_boot.redfish_ethernet_interface_collection_of(body: text) {
+        std.goal_assessment.ObservationEstablished { observed: collection } => match collection.announced_count {
+          std.optional.Present { value: announced } => CollectionAnnounced { count: announced }
+          std.optional.Absent => CollectionOwed { obligation: "the EthernetInterfaces collection answers without a Members@odata.count, so no port count is known" as std.types.NonEmptyStr }
         }
-        ObservationRefused { cause: cause } => CollectionRefused { cause: cause }
+        std.goal_assessment.ObservationRefused { cause: cause } => CollectionRefused { cause: cause }
       }
     BodyRefused { cause: cause } => CollectionRefused { cause: cause }
     BodyOwed { obligation: obligation } => CollectionOwed { obligation: obligation }
   }
 }
 
-fn bmc_selection_from(options: List<RedfishBootOptionRead>, candidates: List<BootNicCandidate>) -> BmcBootOptionJoin {
-  let matches: List<BootOptionMatch> = []
+fn bmc_selection_from(options: std.types.List<extdeps.bmc.redfish_network_boot.RedfishBootOptionRead>, candidates: std.types.List<BootNicCandidate>) -> BmcBootOptionJoin {
+  let matches: std.types.List<BootOptionMatch> = []
   let joined = fold(options, init: matches, f: (acc, option) => concat(acc, bmc_option_matches(option: option, candidates: candidates)))
   if count(joined) == 1 {
     match joined.first() {
-      Present { value: pair } => JoinSelected {
+      std.optional.Present { value: pair } => JoinSelected {
         candidate: pair.candidate,
         boot_option: pair.option.id,
-        device_path: match pair.option.uefi_device_path { Present { value: path } => path Absent => "the enabled BootOption names no UEFI device path" as NonEmptyStr },
+        device_path: match pair.option.uefi_device_path { std.optional.Present { value: path } => path std.optional.Absent => "the enabled BootOption names no UEFI device path" as std.types.NonEmptyStr },
       }
-      Absent => JoinNone
+      std.optional.Absent => JoinNone
     }
   } else {
     if count(joined) > 1 {
@@ -1436,22 +1381,22 @@ fn bmc_selection_from(options: List<RedfishBootOptionRead>, candidates: List<Boo
   }
 }
 
-fn bmc_join_pair_texts(pairs: List<BootOptionMatch>) -> NonEmptyStr {
+fn bmc_join_pair_texts(pairs: std.types.List<BootOptionMatch>) -> std.types.NonEmptyStr {
   join(map(pairs, pair => concat(
     pair.option.id as String,
     concat(" names ", concat(
-      render_mac_address(addr: pair.candidate.mac_address) as String,
+      extdeps.network.mac.render_mac_address(addr: pair.candidate.mac_address) as String,
       concat(" (", concat(pair.candidate.name as String, ")")),
     )),
-  )), "; ") as NonEmptyStr
+  )), "; ") as std.types.NonEmptyStr
 }
 
 fn bmc_boot_nic_reading(
   source: BmcReadSource,
-  controller: NonEmptyStr,
-  observed_at: NonEmptyStr,
+  controller: std.types.NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   standings: BmcReadingStandings,
-  interface_reads: List<NonEmptyStr>,
+  interface_reads: std.types.List<std.types.NonEmptyStr>,
   observed_boot_use: HostBootNicEvidence?,
 ) -> FirstContactReading<BootNicReading> uses fs: std.resources.Filesystem {
   let ports = bmc_port_readings(source: source, controller: controller, observed_at: observed_at, standings: standings, interface_reads: interface_reads)
@@ -1460,14 +1405,14 @@ fn bmc_boot_nic_reading(
   let collection = bmc_collection_attempt(body: bmc_body_of(source: source, request: bmc_request_for(read: bmc_redfish_ethernet_interfaces_collection_read), controller: controller, observed_at: observed_at, standings: standings))
   let systems_body = bmc_body_of(source: source, request: bmc_request_for(read: bmc_redfish_systems_read), controller: controller, observed_at: observed_at, standings: standings)
   match bmc_admitted_boot_use(source: source, controller: controller, observed_at: observed_at, observed: observed_boot_use) {
-    Present { value: historical } => ReadingEstablished {
+    std.optional.Present { value: historical } => ReadingEstablished {
       value: ObservedBootUseHistorical { candidate: historical.candidate, evidence: historical.evidence },
       standing: bmc_body_standing(body: bmc_body_of(source: source, request: bmc_request_for(read: historical.from_read), controller: controller, observed_at: observed_at, standings: standings)),
     }
-    Absent => match bmc_port_readings_refusal(ports: ports) {
-      Present { value: cause } => reading_refused(cause)
-      Absent => match options {
-        OptionsRefused { cause: cause } => reading_refused(concat("the BootOptions read: ", cause as String) as NonEmptyStr)
+    std.optional.Absent => match bmc_port_readings_refusal(ports: ports) {
+      std.optional.Present { value: cause } => reading_refused(cause)
+      std.optional.Absent => match options {
+        OptionsRefused { cause: cause } => reading_refused(concat("the BootOptions read: ", cause as String) as std.types.NonEmptyStr)
         OptionsAnsweredNotServed { message: message } => bmc_boot_nic_without_selection(
           ports: ports, options: options, collection: collection, systems_body: systems_body,
           source: source, controller: controller, observed_at: observed_at, standings: standings,
@@ -1477,12 +1422,12 @@ fn bmc_boot_nic_reading(
           source: source, controller: controller, observed_at: observed_at, standings: standings,
         )
         OptionsListed { options: entries } => match bmc_undecodable_option_paths(options: entries) {
-          Present { value: detail } => reading_refused(concat(
+          std.optional.Present { value: detail } => reading_refused(concat(
             "a BootOption device path names a MAC(...) node this reader cannot decode: ", detail
-          ) as NonEmptyStr)
-          Absent => match bmc_collection_refusal(collection: collection) {
-            Present { value: cause } => reading_refused(cause)
-            Absent => match bmc_selection_from(options: bmc_enabled_options(options: entries), candidates: bmc_port_candidates(ports: ports)) {
+          ) as std.types.NonEmptyStr)
+          std.optional.Absent => match bmc_collection_refusal(collection: collection) {
+            std.optional.Present { value: cause } => reading_refused(cause)
+            std.optional.Absent => match bmc_selection_from(options: bmc_enabled_options(options: entries), candidates: bmc_port_candidates(ports: ports)) {
               JoinSelected { candidate: candidate, boot_option: option, device_path: path } => ReadingEstablished {
                 value: ConfiguredBootSelection { candidate: candidate, boot_option: option, device_path: path },
                 standing: bmc_body_standing(body: options_body),
@@ -1500,28 +1445,28 @@ fn bmc_boot_nic_reading(
   }
 }
 
-fn bmc_collection_refusal_text(cause: NonEmptyStr) -> NonEmptyStr {
-  concat("the EthernetInterfaces collection read: ", cause as String) as NonEmptyStr
+fn bmc_collection_refusal_text(cause: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("the EthernetInterfaces collection read: ", cause as String) as std.types.NonEmptyStr
 }
 
-fn bmc_collection_refusal(collection: BmcCollectionAttempt) -> NonEmptyStr? {
+fn bmc_collection_refusal(collection: BmcCollectionAttempt) -> std.types.NonEmptyStr? {
   match collection {
-    CollectionRefused { cause: cause } => Present { value: bmc_collection_refusal_text(cause: cause) }
+    CollectionRefused { cause: cause } => std.optional.Present { value: bmc_collection_refusal_text(cause: cause) }
     _ => none
   }
 }
 
-fn bmc_boot_nic_without_selection(ports: List<BmcPortReading>, options: BmcBootOptionsAttempt, collection: BmcCollectionAttempt, systems_body: BmcBodyAttempt, source: BmcReadSource, controller: NonEmptyStr, observed_at: NonEmptyStr, standings: BmcReadingStandings) -> FirstContactReading<BootNicReading> uses fs: std.resources.Filesystem {
+fn bmc_boot_nic_without_selection(ports: std.types.List<BmcPortReading>, options: BmcBootOptionsAttempt, collection: BmcCollectionAttempt, systems_body: BmcBodyAttempt, source: BmcReadSource, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, standings: BmcReadingStandings) -> FirstContactReading<BootNicReading> uses fs: std.resources.Filesystem {
   let candidates = bmc_port_candidates(ports: ports)
   match collection {
     CollectionRefused { cause: cause } => reading_refused(bmc_collection_refusal_text(cause: cause))
     CollectionAnnounced { count: announced } =>
       if announced > count(candidates) {
         reading_refused(concat(
-          "the EthernetInterfaces collection announces ", int_to_decimal_string(value: announced),
-          " port(s) and only ", int_to_decimal_string(value: count(candidates)),
+          "the EthernetInterfaces collection announces ", std.integer.int_to_decimal_string(value: announced),
+          " port(s) and only ", std.integer.int_to_decimal_string(value: count(candidates)),
           " member resource(s) with a published MAC have been read: ", bmc_candidate_text(candidates: candidates),
-        ) as NonEmptyStr)
+        ) as std.types.NonEmptyStr)
       } else {
         bmc_boot_nic_from_candidates(candidates: candidates, options: options, systems_body: systems_body, source: source, controller: controller, observed_at: observed_at, standings: standings)
       }
@@ -1530,63 +1475,63 @@ fn bmc_boot_nic_without_selection(ports: List<BmcPortReading>, options: BmcBootO
   }
 }
 
-fn bmc_boot_nic_from_candidates(candidates: List<BootNicCandidate>, options: BmcBootOptionsAttempt, systems_body: BmcBodyAttempt, source: BmcReadSource, controller: NonEmptyStr, observed_at: NonEmptyStr, standings: BmcReadingStandings) -> FirstContactReading<BootNicReading> uses fs: std.resources.Filesystem {
+fn bmc_boot_nic_from_candidates(candidates: std.types.List<BootNicCandidate>, options: BmcBootOptionsAttempt, systems_body: BmcBodyAttempt, source: BmcReadSource, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, standings: BmcReadingStandings) -> FirstContactReading<BootNicReading> uses fs: std.resources.Filesystem {
   if count(candidates) == 1 {
     match candidates.first() {
-      Present { value: candidate } => ReadingEstablished {
+      std.optional.Present { value: candidate } => ReadingEstablished {
         value: InventoriedCandidate { candidate: candidate },
         standing: bmc_candidate_standing(candidate: candidate, source: source, controller: controller, observed_at: observed_at, standings: standings),
       }
-      Absent => reading_not_taken("no EthernetInterface resource has been read for this controller" as NonEmptyStr)
+      std.optional.Absent => reading_not_taken("no EthernetInterface resource has been read for this controller" as std.types.NonEmptyStr)
     }
   } else {
     if count(candidates) > 1 {
       reading_refused(concat(
-        "the boot NIC is ambiguous: ", int_to_decimal_string(value: count(candidates)),
+        "the boot NIC is ambiguous: ", std.integer.int_to_decimal_string(value: count(candidates)),
         " interfaces are inventoried and no enabled BootOption joins one of them: ",
         bmc_candidate_text(candidates: candidates),
-      ) as NonEmptyStr)
+      ) as std.types.NonEmptyStr)
     } else {
       reading_not_taken(bmc_boot_nic_obligation(options: options, systems_body: systems_body))
     }
   }
 }
 
-fn bmc_boot_nic_obligation(options: BmcBootOptionsAttempt, systems_body: BmcBodyAttempt) -> NonEmptyStr {
-  let no_nic = "no EthernetInterface resource with a published MAC has been read for this controller" as NonEmptyStr
+fn bmc_boot_nic_obligation(options: BmcBootOptionsAttempt, systems_body: BmcBodyAttempt) -> std.types.NonEmptyStr {
+  let no_nic = "no EthernetInterface resource with a published MAC has been read for this controller" as std.types.NonEmptyStr
   match bmc_boot_nic_override_note(systems_body: systems_body) {
-    Present { value: note } => match options {
+    std.optional.Present { value: note } => match options {
       OptionsOwed { obligation: obligation } => concat(obligation, note)
       _ => concat(no_nic, note)
     }
-    Absent => match options {
+    std.optional.Absent => match options {
       OptionsOwed { obligation: obligation } => obligation
       _ => no_nic
     }
   }
 }
 
-fn bmc_body_standing(body: BmcBodyAttempt) -> CitedFigureStanding {
+fn bmc_body_standing(body: BmcBodyAttempt) -> extdeps.external_authority.CitedFigureStanding {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } => standing
-    BodyRefused { cause: cause } => TranscribedUncited { read_obligation: "the read behind this reading was refused" as NonEmptyStr }
-    BodyOwed { obligation: obligation } => TranscribedUncited { read_obligation: obligation }
+    BodyRefused { cause: cause } => extdeps.external_authority.TranscribedUncited { read_obligation: "the read behind this reading was refused" as std.types.NonEmptyStr }
+    BodyOwed { obligation: obligation } => extdeps.external_authority.TranscribedUncited { read_obligation: obligation }
   }
 }
 
-fn bmc_body_refusal_note(body: BmcBodyAttempt, prefix: String) -> NonEmptyStr? {
+fn bmc_body_refusal_note(body: BmcBodyAttempt, prefix: String) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } => none
-    BodyRefused { cause: cause } => Present { value: concat(prefix, ": ", cause) as NonEmptyStr }
+    BodyRefused { cause: cause } => std.optional.Present { value: concat(prefix, ": ", cause) as std.types.NonEmptyStr }
     BodyOwed { obligation: obligation } => none
   }
 }
 
-fn bmc_body_owed_note(body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_body_owed_note(body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match body {
     BodyAvailable { body: text, standing: standing, provenance: provenance } => none
     BodyRefused { cause: cause } => none
-    BodyOwed { obligation: obligation } => Present { value: obligation }
+    BodyOwed { obligation: obligation } => std.optional.Present { value: obligation }
   }
 }
 
@@ -1595,65 +1540,65 @@ fn bmc_yes_no(value: Bool) -> String {
 }
 
 type BootNicCandidate {
-  name: NonEmptyStr
-  mac_address: Eui48Address
-  source: NonEmptyStr
+  name: std.types.NonEmptyStr
+  mac_address: extdeps.network.mac.Eui48Address
+  source: std.types.NonEmptyStr
 }
 
 type BootNicReading
   = InventoriedCandidate { candidate: BootNicCandidate }
-  | ConfiguredBootSelection { candidate: BootNicCandidate, boot_option: NonEmptyStr, device_path: NonEmptyStr }
-  | ObservedBootUseHistorical { candidate: BootNicCandidate, evidence: NonEmptyStr }
-  | BootNicRefused { cause: NonEmptyStr }
+  | ConfiguredBootSelection { candidate: BootNicCandidate, boot_option: std.types.NonEmptyStr, device_path: std.types.NonEmptyStr }
+  | ObservedBootUseHistorical { candidate: BootNicCandidate, evidence: std.types.NonEmptyStr }
+  | BootNicRefused { cause: std.types.NonEmptyStr }
 
 type HostBootNicEvidence {
   candidate: BootNicCandidate
-  evidence: NonEmptyStr
-  from_read: NonEmptyStr
+  evidence: std.types.NonEmptyStr
+  from_read: std.types.NonEmptyStr
 }
 
 
 
-fn bmc_enabled_options(options: List<RedfishBootOptionRead>) -> List<RedfishBootOptionRead> {
+fn bmc_enabled_options(options: std.types.List<extdeps.bmc.redfish_network_boot.RedfishBootOptionRead>) -> std.types.List<extdeps.bmc.redfish_network_boot.RedfishBootOptionRead> {
   filter(options, option => match option.enabled {
-    Present { value: true } => match redfish_device_path_mac(path: bmc_option_path(option: option)) {
-      PathNamesMac { address: address } => true
+    std.optional.Present { value: true } => match extdeps.bmc.redfish_network_boot.redfish_device_path_mac(path: bmc_option_path(option: option)) {
+      extdeps.bmc.redfish_network_boot.PathNamesMac { address: address } => true
       _ => false
     }
-    Present { value: false } => false
-    Absent => false
+    std.optional.Present { value: false } => false
+    std.optional.Absent => false
   })
 }
 
-fn bmc_option_path(option: RedfishBootOptionRead) -> String {
+fn bmc_option_path(option: extdeps.bmc.redfish_network_boot.RedfishBootOptionRead) -> String {
   match option.uefi_device_path {
-    Present { value: path } => path
-    Absent => ""
+    std.optional.Present { value: path } => path
+    std.optional.Absent => ""
   }
 }
 
-fn bmc_undecodable_option_paths(options: List<RedfishBootOptionRead>) -> NonEmptyStr? {
-  let broken = filter(options, option => match redfish_device_path_mac(path: bmc_option_path(option: option)) {
-    PathMacUndecodable { text: text } => true
+fn bmc_undecodable_option_paths(options: std.types.List<extdeps.bmc.redfish_network_boot.RedfishBootOptionRead>) -> std.types.NonEmptyStr? {
+  let broken = filter(options, option => match extdeps.bmc.redfish_network_boot.redfish_device_path_mac(path: bmc_option_path(option: option)) {
+    extdeps.bmc.redfish_network_boot.PathMacUndecodable { text: text } => true
     _ => false
   })
   if count(broken) == 0 {
     none
   } else {
-    Present {
+    std.optional.Present {
       value: join(map(broken, option => concat(
         concat(option.id as String, " names device path "),
         bmc_option_path(option: option),
-      )), "; ") as NonEmptyStr
+      )), "; ") as std.types.NonEmptyStr
     }
   }
 }
 
 
-type BootOptionMatch { option: RedfishBootOptionRead, candidate: BootNicCandidate }
+type BootOptionMatch { option: extdeps.bmc.redfish_network_boot.RedfishBootOptionRead, candidate: BootNicCandidate }
 
-fn bmc_option_matches(option: RedfishBootOptionRead, candidates: List<BootNicCandidate>) -> List<BootOptionMatch> {
-  let matches: List<BootOptionMatch> = []
+fn bmc_option_matches(option: extdeps.bmc.redfish_network_boot.RedfishBootOptionRead, candidates: std.types.List<BootNicCandidate>) -> std.types.List<BootOptionMatch> {
+  let matches: std.types.List<BootOptionMatch> = []
   fold(candidates, init: matches, f: (acc, candidate) =>
     if bmc_option_matches_candidate(option: option, candidate: candidate) {
       concat(acc, [BootOptionMatch { option: option, candidate: candidate }])
@@ -1663,86 +1608,86 @@ fn bmc_option_matches(option: RedfishBootOptionRead, candidates: List<BootNicCan
   )
 }
 
-fn bmc_option_matches_candidate(option: RedfishBootOptionRead, candidate: BootNicCandidate) -> Bool {
-  match redfish_device_path_mac(path: bmc_option_path(option: option)) {
-    PathNamesMac { address: address } => mac_addresses_are_equal(left: address, right: candidate.mac_address)
+fn bmc_option_matches_candidate(option: extdeps.bmc.redfish_network_boot.RedfishBootOptionRead, candidate: BootNicCandidate) -> Bool {
+  match extdeps.bmc.redfish_network_boot.redfish_device_path_mac(path: bmc_option_path(option: option)) {
+    extdeps.bmc.redfish_network_boot.PathNamesMac { address: address } => extdeps.network.mac.mac_addresses_are_equal(left: address, right: candidate.mac_address)
     _ => false
   }
 }
 
-fn bmc_admitted_boot_use(source: BmcReadSource, controller: NonEmptyStr, observed_at: NonEmptyStr, observed: HostBootNicEvidence?) -> HostBootNicEvidence? {
+fn bmc_admitted_boot_use(source: BmcReadSource, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, observed: HostBootNicEvidence?) -> HostBootNicEvidence? {
   match observed {
-    Absent => none
-    Present { value: account } =>
-      if bmc_source_holds_read(source: source, read: account.from_read) { Present { value: account } } else { none }
+    std.optional.Absent => none
+    std.optional.Present { value: account } =>
+      if bmc_source_holds_read(source: source, read: account.from_read) { std.optional.Present { value: account } } else { none }
   }
 }
 
-fn bmc_candidate_text(candidates: List<BootNicCandidate>) -> NonEmptyStr {
+fn bmc_candidate_text(candidates: std.types.List<BootNicCandidate>) -> std.types.NonEmptyStr {
   let parts = map(candidates, candidate => concat(concat(candidate.name as String, " "), concat(
-    render_mac_address(addr: candidate.mac_address) as String,
+    extdeps.network.mac.render_mac_address(addr: candidate.mac_address) as String,
     concat(" (read: ", concat(candidate.source as String, ")")),
   )))
   if count(parts) == 0 {
-    "no candidate was read" as NonEmptyStr
+    "no candidate was read" as std.types.NonEmptyStr
   } else {
-    join(parts, "; ") as NonEmptyStr
+    join(parts, "; ") as std.types.NonEmptyStr
   }
 }
 
-fn bmc_candidate_standing(candidate: BootNicCandidate, source: BmcReadSource, controller: NonEmptyStr, observed_at: NonEmptyStr, standings: BmcReadingStandings) -> CitedFigureStanding uses fs: std.resources.Filesystem {
+fn bmc_candidate_standing(candidate: BootNicCandidate, source: BmcReadSource, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, standings: BmcReadingStandings) -> extdeps.external_authority.CitedFigureStanding uses fs: std.resources.Filesystem {
   bmc_body_standing(body: bmc_body_of(source: source, request: bmc_request_for(read: candidate.source), controller: controller, observed_at: observed_at, standings: standings))
 }
 
 
-fn bmc_boot_override_text(enabled: NonEmptyStr, target: NonEmptyStr) -> NonEmptyStr {
-  let head = concat("; the controller's own Boot object reports BootSourceOverrideEnabled=" as NonEmptyStr, enabled)
-  let middle = concat(head, concat(", BootSourceOverrideTarget=" as NonEmptyStr, target))
-  concat(middle, " (a boot source, not a network interface)" as NonEmptyStr)
+fn bmc_boot_override_text(enabled: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  let head = concat("; the controller's own Boot object reports BootSourceOverrideEnabled=" as std.types.NonEmptyStr, enabled)
+  let middle = concat(head, concat(", BootSourceOverrideTarget=" as std.types.NonEmptyStr, target))
+  concat(middle, " (a boot source, not a network interface)" as std.types.NonEmptyStr)
 }
 
-fn bmc_boot_nic_override_note(systems_body: BmcBodyAttempt) -> NonEmptyStr? {
+fn bmc_boot_nic_override_note(systems_body: BmcBodyAttempt) -> std.types.NonEmptyStr? {
   match systems_body {
-    BodyAvailable { body: text, standing: standing, provenance: provenance } => match redfish_boot_override_of(body: text) {
-      BootOverrideReported { enabled: enabled, target: target } => Present { value: bmc_boot_override_text(enabled: enabled, target: target) }
-      BootOverrideAbsent { message: message } => Present { value: concat("; the Systems resource carries no boot override: " as NonEmptyStr, message) }
-      BootOverrideUnreadable { cause: cause } => Present { value: concat("; the Systems Boot object could not be read: " as NonEmptyStr, cause) }
+    BodyAvailable { body: text, standing: standing, provenance: provenance } => match extdeps.bmc.redfish_network_boot.redfish_boot_override_of(body: text) {
+      extdeps.bmc.redfish_network_boot.BootOverrideReported { enabled: enabled, target: target } => std.optional.Present { value: bmc_boot_override_text(enabled: enabled, target: target) }
+      extdeps.bmc.redfish_network_boot.BootOverrideAbsent { message: message } => std.optional.Present { value: concat("; the Systems resource carries no boot override: " as std.types.NonEmptyStr, message) }
+      extdeps.bmc.redfish_network_boot.BootOverrideUnreadable { cause: cause } => std.optional.Present { value: concat("; the Systems Boot object could not be read: " as std.types.NonEmptyStr, cause) }
     }
-    BodyRefused { cause: cause } => Present { value: concat("; the Systems resource could not be read: " as NonEmptyStr, cause) }
+    BodyRefused { cause: cause } => std.optional.Present { value: concat("; the Systems resource could not be read: " as std.types.NonEmptyStr, cause) }
     BodyOwed { obligation: obligation } => none
   }
 }
 
 type BmcFirstContactReading {
-  controller: NonEmptyStr
-  observed_at: NonEmptyStr
+  controller: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
   source: BmcReadSource
-  family: BmcFirmwareFamilyStanding
+  family: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding
   firmware: FirstContactReading<FirmwareIdentityReading>
   capabilities: CapabilityReading
-  sensor_typing: FirstContactReading<List<SensorTypingObservation>>
+  sensor_typing: FirstContactReading<std.types.List<SensorTypingObservation>>
   console: FirstContactReading<ConsoleRouteReading>
   boot_nic: FirstContactReading<BootNicReading>
 }
 
 type BmcBatteryRequest {
   source: BmcReadSource
-  controller: NonEmptyStr
-  observed_at: NonEmptyStr
-  family: BmcFirmwareFamilyStanding
+  controller: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+  family: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding
   standings: BmcReadingStandings
   binding: BmcCapabilityBinding
-  interface_reads: List<NonEmptyStr>
+  interface_reads: std.types.List<std.types.NonEmptyStr>
   console_session: ConsoleSessionEvidence?
   observed_boot_use: HostBootNicEvidence?
 }
 
-fn bmc_firmware_reading_under_gate(source: BmcReadSource, controller: NonEmptyStr, observed_at: NonEmptyStr, gate: BmcFirmwareFamilyStanding, standings: BmcReadingStandings) -> FirstContactReading<FirmwareIdentityReading> {
+fn bmc_firmware_reading_under_gate(source: BmcReadSource, controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, gate: gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding, standings: BmcReadingStandings) -> FirstContactReading<FirmwareIdentityReading> {
   match gate {
-    FamilyObserved { family: family } =>
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: family } =>
       bmc_firmware_identity_reading(source: source, controller: controller, observed_at: observed_at, family: family, standings: standings)
-    FamilyUnobserved { discriminator: discriminator } =>
-      reading_refused(concat("the firmware family is not observed for this controller (", concat(discriminator as String, "; a family-tagged release identity needs the Managers resource before any source can be agreed")) as NonEmptyStr)
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
+      reading_refused(concat("the firmware family is not observed for this controller (", concat(discriminator as String, "; a family-tagged release identity needs the Managers resource before any source can be agreed")) as std.types.NonEmptyStr)
   }
 }
 
@@ -1766,55 +1711,55 @@ fn bmc_first_contact_reading_of(request: BmcBatteryRequest) -> BmcFirstContactRe
 }
 
 fn bmc_modeled_standings() -> BmcReadingStandings {
-  let simulated = TranscribedUncited { read_obligation: "a modeled response is a simulation of a controller, not a read of hardware; nothing about a real board follows from it" as NonEmptyStr }
+  let simulated = extdeps.external_authority.TranscribedUncited { read_obligation: "a modeled response is a simulation of a controller, not a read of hardware; nothing about a real board follows from it" as std.types.NonEmptyStr }
   BmcReadingStandings { committed: simulated, modeled: simulated, runtime: simulated }
 }
 
-fn bmc_modeled_standing() -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: "this body was rendered by a BmcWorld, not answered by a controller; the read it would need is named by the obligation" as NonEmptyStr }
+fn bmc_modeled_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: "this body was rendered by a BmcWorld, not answered by a controller; the read it would need is named by the obligation" as std.types.NonEmptyStr }
 }
 
-fn bmc_runtime_standing() -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: "the live reader has not run for this read; a runtime read carries its session receipt when one exists" as NonEmptyStr }
+fn bmc_runtime_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: "the live reader has not run for this read; a runtime read carries its session receipt when one exists" as std.types.NonEmptyStr }
 }
 
 type BmcAcquisitionFold
-  = BmcRecordsRead { records: List<BmcReadRecord> }
-  | BmcAcquisitionRefused { path: NonEmptyStr, cause: String }
+  = BmcRecordsRead { records: std.types.List<BmcReadRecord> }
+  | BmcAcquisitionRefused { path: std.types.NonEmptyStr, cause: String }
 
 type BmcRowReading
   = RowRecorded { record: BmcReadRecord }
   | RowFailed { failure: BmcAcquisitionFailure }
 
 type BmcAcquisitionFailure {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   cause: String
 }
 
-fn bmc_read_manifest(manifest: List<BmcCaptureManifestRow>) -> BmcAcquisitionFold uses fs: std.resources.Filesystem {
+fn bmc_read_manifest(manifest: std.types.List<BmcCaptureManifestRow>) -> BmcAcquisitionFold uses fs: std.resources.Filesystem {
   bmc_fold_row_readings(rows: manifest, index: 0, read: [])
 }
 
-fn bmc_fold_row_readings(rows: List<BmcCaptureManifestRow>, index: Int, read: List<BmcReadRecord>) -> BmcAcquisitionFold uses fs: std.resources.Filesystem {
-  match list_at_optional(xs: rows, index: index) {
-    Absent => BmcRecordsRead { records: read }
-    Present { value: row } =>
+fn bmc_fold_row_readings(rows: std.types.List<BmcCaptureManifestRow>, index: Int, read: std.types.List<BmcReadRecord>) -> BmcAcquisitionFold uses fs: std.resources.Filesystem {
+  match std.algebra.list_at_optional(xs: rows, index: index) {
+    std.optional.Absent => BmcRecordsRead { records: read }
+    std.optional.Present { value: row } =>
       match bmc_read_row(row: row) {
         RowFailed { failure: failure } => BmcAcquisitionRefused { path: failure.path, cause: failure.cause }
-        RowRecorded { record: record } => bmc_fold_row_readings(rows: rows, index: index + 1, read: list_snoc_item(xs: read, item: record))
+        RowRecorded { record: record } => bmc_fold_row_readings(rows: rows, index: index + 1, read: std.algebra.list_snoc_item(xs: read, item: record))
       }
   }
 }
 
 fn bmc_read_row(row: BmcCaptureManifestRow) -> BmcRowReading uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: row.path as String)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: error } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: concat("no file at the path this manifest row pins (", concat(error, "): the capture was never committed")) } }
-    FilesystemReadSucceeded { content: contents } =>
-      if sha256_hex_of_text(text: contents) == (row.digest as String) {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: row.path as String)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: error } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: concat("no file at the path this manifest row pins (", concat(error, "): the capture was never committed")) } }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: contents } =>
+      if std.content_hash.sha256_hex_of_text(text: contents) == (row.digest as String) {
         match bmc_intake_observation(body: contents, key: row.intake_key) {
-          ObservationRefused { cause: cause } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: concat("the capture bundle does not hold the observation this row names: ", cause as String) } }
-          ObservationEstablished { observed: body } => bmc_framed_row(row: row, body: body)
+          std.goal_assessment.ObservationRefused { cause: cause } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: concat("the capture bundle does not hold the observation this row names: ", cause as String) } }
+          std.goal_assessment.ObservationEstablished { observed: body } => bmc_framed_row(row: row, body: body)
         }
       } else {
         RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: "digest mismatch: the bytes on disk are not the bytes this row pinned, so the capture has moved under the manifest" } }
@@ -1825,23 +1770,23 @@ fn bmc_read_row(row: BmcCaptureManifestRow) -> BmcRowReading uses fs: std.resour
 fn bmc_framed_row(row: BmcCaptureManifestRow, body: String) -> BmcRowReading {
   let framing = bmc_probe_framing(text: body)
   match bmc_row_status_contradiction(row: row, framing: framing) {
-    Present { value: contradiction } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: contradiction } }
-    Absent => RowRecorded { record: bmc_record_of_framed_row(row: row, framing: framing, body: framing.body) }
+    std.optional.Present { value: contradiction } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: contradiction } }
+    std.optional.Absent => RowRecorded { record: bmc_record_of_framed_row(row: row, framing: framing, body: framing.body) }
   }
 }
 
-fn bmc_intake_observation(body: String, key: NonEmptyStr?) -> ObservationAttempt<String, NonEmptyStr> {
+fn bmc_intake_observation(body: String, key: std.types.NonEmptyStr?) -> std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr> {
   match key {
-    Absent => ObservationEstablished { observed: body }
-    Present { value: wanted } => match parse_json_document(s: body) {
-      JsonDocumentUnreadable { gap: gap } => ObservationRefused { cause: concat(concat(wanted as String, " (the bundle is not readable JSON: "), concat(json_document_gap_text(gap: gap), ")")) as NonEmptyStr }
-      JsonDocumentParsed { value: document } => match json_field(obj: document, key: "observations") {
-        FieldAbsent => ObservationRefused { cause: wanted }
-        FieldMalformed { cause: _ } => ObservationRefused { cause: wanted }
-        FieldRead { value: observations } => match json_field_string(obj: observations, key: wanted as String) {
-          FieldAbsent => ObservationRefused { cause: wanted }
-          FieldMalformed { cause: _ } => ObservationRefused { cause: wanted }
-          FieldRead { value: text } => ObservationEstablished { observed: text }
+    std.optional.Absent => std.goal_assessment.ObservationEstablished { observed: body }
+    std.optional.Present { value: wanted } => match extdeps.languages.json.parse.parse_json_document(s: body) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => std.goal_assessment.ObservationRefused { cause: concat(concat(wanted as String, " (the bundle is not readable JSON: "), concat(extdeps.languages.json.parse.json_document_gap_text(gap: gap), ")")) as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.JsonDocumentParsed { value: document } => match extdeps.languages.json.parse.json_field(obj: document, key: "observations") {
+        extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: wanted }
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.goal_assessment.ObservationRefused { cause: wanted }
+        extdeps.languages.json.parse.FieldRead { value: observations } => match extdeps.languages.json.parse.json_field_string(obj: observations, key: wanted as String) {
+          extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: wanted }
+          extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.goal_assessment.ObservationRefused { cause: wanted }
+          extdeps.languages.json.parse.FieldRead { value: text } => std.goal_assessment.ObservationEstablished { observed: text }
         }
       }
     }
@@ -1863,28 +1808,28 @@ fn bmc_record_of_framed_row(row: BmcCaptureManifestRow, framing: BmcProbeFraming
 
 fn bmc_row_outcome(row: BmcCaptureManifestRow, framing: BmcProbeFraming) -> BmcReadOutcome {
   match framing.status {
-    Present { value: code } => HttpStatusRecorded { code: code }
-    Absent => row.outcome
+    std.optional.Present { value: code } => HttpStatusRecorded { code: code }
+    std.optional.Absent => row.outcome
   }
 }
 
 fn bmc_row_status_contradiction(row: BmcCaptureManifestRow, framing: BmcProbeFraming) -> String? {
   match framing.status {
-    Absent => none
-    Present { value: observed } => match row.outcome {
+    std.optional.Absent => none
+    std.optional.Present { value: observed } => match row.outcome {
       HttpStatusRecorded { code: declared } =>
         if declared == observed {
           none
         } else {
-          Present { value: concat(concat("the manifest row declares HTTP ", int_to_decimal_string(value: declared)), concat(" but the capture's own framing says ", concat(int_to_decimal_string(value: observed), "; a capture that disagrees with itself is not evidence"))) }
+          std.optional.Present { value: concat(concat("the manifest row declares HTTP ", std.integer.int_to_decimal_string(value: declared)), concat(" but the capture's own framing says ", concat(std.integer.int_to_decimal_string(value: observed), "; a capture that disagrees with itself is not evidence"))) }
         }
-      CommandExitRecorded { code: _ } => Present { value: "the manifest row declares a command exit for a capture whose bytes carry an HTTP status marker; the row and the bytes are from different reads" }
+      CommandExitRecorded { code: _ } => std.optional.Present { value: "the manifest row declares a command exit for a capture whose bytes carry an HTTP status marker; the row and the bytes are from different reads" }
       OutcomeNotRecorded => none
     }
   }
 }
 
-fn bmc_record_for(records: List<BmcReadRecord>, read: NonEmptyStr) -> BmcReadRecord? {
+fn bmc_record_for(records: std.types.List<BmcReadRecord>, read: std.types.NonEmptyStr) -> BmcReadRecord? {
   let matched = filter(records, record => record.read == read)
   if count(matched) == 0 { none } else { matched.first() }
 }
@@ -1897,113 +1842,113 @@ fn bmc_record_path(record: BmcReadRecord) -> String {
   }
 }
 
-fn bmc_record_by_suffix(records: List<BmcReadRecord>, suffix: String) -> BmcReadRecord? {
+fn bmc_record_by_suffix(records: std.types.List<BmcReadRecord>, suffix: String) -> BmcReadRecord? {
   let matched = filter(records, record => string_contains(s: bmc_record_path(record: record), pattern: suffix))
   if count(matched) == 0 { none } else { matched.first() }
 }
 
-fn bmc_body_by_suffix(records: List<BmcReadRecord>, suffix: String) -> String? {
+fn bmc_body_by_suffix(records: std.types.List<BmcReadRecord>, suffix: String) -> String? {
   match bmc_record_by_suffix(records: records, suffix: suffix) {
-    Absent => none
-    Present { value: record } => Present { value: record.body }
+    std.optional.Absent => none
+    std.optional.Present { value: record } => std.optional.Present { value: record.body }
   }
 }
 
-fn bmc_records_matching(records: List<BmcReadRecord>, infix: String) -> List<BmcReadRecord> {
+fn bmc_records_matching(records: std.types.List<BmcReadRecord>, infix: String) -> std.types.List<BmcReadRecord> {
   filter(records, record => string_contains(s: bmc_record_path(record: record), pattern: infix))
 }
 
-fn bmc_request_text(operation: BmcReadOperation) -> NonEmptyStr {
+fn bmc_request_text(operation: BmcReadOperation) -> std.types.NonEmptyStr {
   match operation {
-    RedfishGet { uri: uri } => concat("GET ", uri as String) as NonEmptyStr
+    RedfishGet { uri: uri } => concat("GET ", uri as String) as std.types.NonEmptyStr
     IpmiToolCommand { command: command } => command
-    VendorHttpRequest { method: method, target: target } => concat(method as String, " ", target as String) as NonEmptyStr
+    VendorHttpRequest { method: method, target: target } => concat(method as String, " ", target as String) as std.types.NonEmptyStr
   }
 }
 
-fn bmc_record_request(record: BmcReadRecord) -> NonEmptyStr {
+fn bmc_record_request(record: BmcReadRecord) -> std.types.NonEmptyStr {
   bmc_request_text(operation: record.operation)
 }
 
 fn bmc_record_http_status(record: BmcReadRecord) -> Int? {
   match record.outcome {
-    HttpStatusRecorded { code: code } => Present { value: code }
+    HttpStatusRecorded { code: code } => std.optional.Present { value: code }
     CommandExitRecorded { code: _ } => none
     OutcomeNotRecorded => none
   }
 }
 
-fn bmc_family_gate_of(records: List<BmcReadRecord>) -> BmcFirmwareFamilyStanding {
+fn bmc_family_gate_of(records: std.types.List<BmcReadRecord>) -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding {
   match bmc_record_for(records: records, read: bmc_redfish_manager_read) {
-    Absent => FamilyUnobserved { discriminator: "no Managers resource is in this capture set (GET /redfish/v1/Managers/<id>): the firmware family is unobserved until one is read" as NonEmptyStr }
-    Present { value: record } => match manager_identity_observation_of(body: record.body) {
-      ObservationRefused { cause: _ } => FamilyUnobserved { discriminator: "the Managers capture does not decode as a manager identity: the family gate needs a Managers resource that parses" as NonEmptyStr }
-      ObservationEstablished { observed: observation } => family_standing_from_discrimination(discrimination: discriminate_family(observation: observation))
+    std.optional.Absent => gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: "no Managers resource is in this capture set (GET /redfish/v1/Managers/<id>): the firmware family is unobserved until one is read" as std.types.NonEmptyStr }
+    std.optional.Present { value: record } => match gunbc.machine_intake.bmc_firmware_family_discriminator.manager_identity_observation_of(body: record.body) {
+      std.goal_assessment.ObservationRefused { cause: _ } => gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: "the Managers capture does not decode as a manager identity: the family gate needs a Managers resource that parses" as std.types.NonEmptyStr }
+      std.goal_assessment.ObservationEstablished { observed: observation } => gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: observation))
     }
   }
 }
 
-data bmc_sol_session_log_read: NonEmptyStr = "captured SOL session log"
+data bmc_sol_session_log_read: std.types.NonEmptyStr = "captured SOL session log"
 
-data srv13_first_contact_manifest: List<BmcCaptureManifestRow> = [
+data srv13_first_contact_manifest: std.types.List<BmcCaptureManifestRow> = [
   BmcCaptureManifestRow {
-    controller: "srv13-bmc" as NonEmptyStr,
+    controller: "srv13-bmc" as std.types.NonEmptyStr,
     read: bmc_redfish_manager_read,
-    observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Managers/bmc" as NonEmptyStr },
+    observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Managers/bmc" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00/root_Managers_bmc.json" as NonEmptyStr,
-    digest: "a2a538b9ac8be12980983f7ad968b10a0d95aac7e62de0acdb9d123b2123ae26" as NonEmptyStr,
+    path: "artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00/root_Managers_bmc.json" as std.types.NonEmptyStr,
+    digest: "a2a538b9ac8be12980983f7ad968b10a0d95aac7e62de0acdb9d123b2123ae26" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "srv13-bmc" as NonEmptyStr,
+    controller: "srv13-bmc" as std.types.NonEmptyStr,
     read: bmc_redfish_sensors_read,
-    observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Chassis/ALTRAD8UD_1L2T/Sensors" as NonEmptyStr },
+    observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Chassis/ALTRAD8UD_1L2T/Sensors" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00/root_Chassis_ALTRAD8UD_1L2T_Sensors.json" as NonEmptyStr,
-    digest: "356def19a6b04d4ee038ea2f246f5ba404681bd35486fb9137df20ce27b6a20f" as NonEmptyStr,
+    path: "artifacts/bmc/srv13-first-contact-2026-10-07/bmc-3.22.00/root_Chassis_ALTRAD8UD_1L2T_Sensors.json" as std.types.NonEmptyStr,
+    digest: "356def19a6b04d4ee038ea2f246f5ba404681bd35486fb9137df20ce27b6a20f" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "srv13-bmc" as NonEmptyStr,
+    controller: "srv13-bmc" as std.types.NonEmptyStr,
     read: bmc_redfish_systems_read,
-    observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/system" as NonEmptyStr },
+    observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Systems/system" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/srv13-first-contact-2026-10-07/Systems_system.json" as NonEmptyStr,
-    digest: "b99147a727c4467d9a6ded317e7781d0440b545f495f28460378bcb69a2bdc3b" as NonEmptyStr,
+    path: "artifacts/bmc/srv13-first-contact-2026-10-07/Systems_system.json" as std.types.NonEmptyStr,
+    digest: "b99147a727c4467d9a6ded317e7781d0440b545f495f28460378bcb69a2bdc3b" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "srv13-bmc" as NonEmptyStr,
+    controller: "srv13-bmc" as std.types.NonEmptyStr,
     read: bmc_redfish_boot_options_read,
-    observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/system/BootOptions" as NonEmptyStr },
+    observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Systems/system/BootOptions" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/srv13-first-contact-2026-10-07/Systems_system_BootOptions.json" as NonEmptyStr,
-    digest: "edec8647dc4670711fb5d6eb71f174a16bc0f045cf6bc522719f25a339cf0b42" as NonEmptyStr,
+    path: "artifacts/bmc/srv13-first-contact-2026-10-07/Systems_system_BootOptions.json" as std.types.NonEmptyStr,
+    digest: "edec8647dc4670711fb5d6eb71f174a16bc0f045cf6bc522719f25a339cf0b42" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "srv13-bmc" as NonEmptyStr,
+    controller: "srv13-bmc" as std.types.NonEmptyStr,
     read: bmc_ipmi_sdr_elist_read,
-    observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool sdr elist" as NonEmptyStr },
+    observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool sdr elist" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/srv13-first-contact-2026-10-07/sdr-elist-host-dark.txt" as NonEmptyStr,
-    digest: "66ec2013bbb722e232b1ccb8101a9e4096a46490b360fe7650a8cf24c46e35e0" as NonEmptyStr,
+    path: "artifacts/bmc/srv13-first-contact-2026-10-07/sdr-elist-host-dark.txt" as std.types.NonEmptyStr,
+    digest: "66ec2013bbb722e232b1ccb8101a9e4096a46490b360fe7650a8cf24c46e35e0" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "srv13-bmc" as NonEmptyStr,
+    controller: "srv13-bmc" as std.types.NonEmptyStr,
     read: bmc_sol_session_log_read,
-    observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool sol activate" as NonEmptyStr },
+    observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool sol activate" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/srv13-first-contact-2026-10-07/sol-pxe-override.log" as NonEmptyStr,
-    digest: "65e15c97b39d300cf90d90f1cc57195efa635483974cf7b486724a5797349626" as NonEmptyStr,
+    path: "artifacts/bmc/srv13-first-contact-2026-10-07/sol-pxe-override.log" as std.types.NonEmptyStr,
+    digest: "65e15c97b39d300cf90d90f1cc57195efa635483974cf7b486724a5797349626" as std.types.NonEmptyStr,
     intake_key: none,
   }
 ]
@@ -2012,80 +1957,80 @@ data srv13_first_contact_manifest: List<BmcCaptureManifestRow> = [
 fn srv13_first_contact_reading_2026_10_07() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
   match bmc_read_manifest(manifest: srv13_first_contact_manifest) {
     BmcAcquisitionRefused { path: path, cause: cause } =>
-      bmc_reading_acquisition_refused(controller: "srv13-bmc" as NonEmptyStr, observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr, path: path, cause: cause)
+      bmc_reading_acquisition_refused(controller: "srv13-bmc" as std.types.NonEmptyStr, observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr, path: path, cause: cause)
     BmcRecordsRead { records: records } => bmc_first_contact_reading_of(request: BmcBatteryRequest {
-      source: CommittedCaptureSet { controller: "srv13-bmc" as NonEmptyStr, manifest: srv13_first_contact_manifest },
-      controller: "srv13-bmc" as NonEmptyStr,
-      observed_at: "2026-10-07T00:00:00Z" as NonEmptyStr,
+      source: CommittedCaptureSet { controller: "srv13-bmc" as std.types.NonEmptyStr, manifest: srv13_first_contact_manifest },
+      controller: "srv13-bmc" as std.types.NonEmptyStr,
+      observed_at: "2026-10-07T00:00:00Z" as std.types.NonEmptyStr,
       family: bmc_family_gate_of(records: records),
       standings: BmcReadingStandings {
-        committed: ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "srv13_first_contact_reading_2026_10_07")) },
+        committed: extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "srv13_first_contact_reading_2026_10_07")) },
         modeled: bmc_modeled_standing(),
         runtime: bmc_runtime_standing(),
       },
       binding: BindingAbsent { obligation: bmc_capability_binding_absent_obligation },
       interface_reads: [],
-      console_session: Present { value: ConsoleSessionEvidence {
-        transport: IpmiSol,
+      console_session: std.optional.Present { value: ConsoleSessionEvidence {
+        transport: extdeps.bmc.serial_console.IpmiSol,
         evidence: "the captured SOL session log in this set: the session was operational and typed checkpoints reached the host console",
         kind: CapturedSessionLog,
         from_read: bmc_sol_session_log_read,
-        standing: ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "srv13_first_contact_reading_2026_10_07")) },
+        standing: extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "srv13_first_contact_reading_2026_10_07")) },
       } },
       observed_boot_use: none,
     })
   }
 }
 
-data mtjade1_first_contact_manifest: List<BmcCaptureManifestRow> = [
+data mtjade1_first_contact_manifest: std.types.List<BmcCaptureManifestRow> = [
   BmcCaptureManifestRow {
-    controller: "192.168.1.246" as NonEmptyStr,
+    controller: "192.168.1.246" as std.types.NonEmptyStr,
     read: bmc_mc_info_read,
-    observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool -I lanplus -H 192.168.1.246 -U admin -P <redacted:published-factory-default> mc info" as NonEmptyStr },
+    observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool -I lanplus -H 192.168.1.246 -U admin -P <redacted:published-factory-default> mc info" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt" as NonEmptyStr,
-    digest: "9fb9f57685f51b951e3f148412ed15c83280d8c8fc68225514b7b84e052aba1a" as NonEmptyStr,
+    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/mc_info.txt" as std.types.NonEmptyStr,
+    digest: "9fb9f57685f51b951e3f148412ed15c83280d8c8fc68225514b7b84e052aba1a" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "192.168.1.246" as NonEmptyStr,
+    controller: "192.168.1.246" as std.types.NonEmptyStr,
     read: bmc_redfish_manager_read,
-    observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Managers/Self" as NonEmptyStr },
+    observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Managers/Self" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/redfish_Managers_Self.json" as NonEmptyStr,
-    digest: "2fd48c28709e2675985694d5b979d1f187343a831fed00ee79e242f9300c6810" as NonEmptyStr,
+    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/redfish_Managers_Self.json" as std.types.NonEmptyStr,
+    digest: "2fd48c28709e2675985694d5b979d1f187343a831fed00ee79e242f9300c6810" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "192.168.1.246" as NonEmptyStr,
+    controller: "192.168.1.246" as std.types.NonEmptyStr,
     read: bmc_redfish_thermal_read,
-    observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Chassis/Self/Thermal" as NonEmptyStr },
+    observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Chassis/Self/Thermal" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/redfish_Chassis_Self_Thermal.json" as NonEmptyStr,
-    digest: "b2239af2736724e9836004f1c01bc479c97a93fe2a0d6cec9888d0e3b78a586f" as NonEmptyStr,
+    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/redfish_Chassis_Self_Thermal.json" as std.types.NonEmptyStr,
+    digest: "b2239af2736724e9836004f1c01bc479c97a93fe2a0d6cec9888d0e3b78a586f" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "192.168.1.246" as NonEmptyStr,
+    controller: "192.168.1.246" as std.types.NonEmptyStr,
     read: bmc_redfish_systems_read,
-    observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/Self" as NonEmptyStr },
+    observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Systems/Self" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/redfish_Systems_Self.json" as NonEmptyStr,
-    digest: "f5db6498fb76d0ec32ed7e9fc21ab6a91a8c8834fc4c4e7429fde17148fa4025" as NonEmptyStr,
+    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/redfish_Systems_Self.json" as std.types.NonEmptyStr,
+    digest: "f5db6498fb76d0ec32ed7e9fc21ab6a91a8c8834fc4c4e7429fde17148fa4025" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "192.168.1.246" as NonEmptyStr,
+    controller: "192.168.1.246" as std.types.NonEmptyStr,
     read: bmc_ipmi_sdr_elist_read,
-    observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool ... sdr elist" as NonEmptyStr },
+    observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool ... sdr elist" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/sdr_elist.txt" as NonEmptyStr,
-    digest: "0c943933de6978f923f9badf90eaadc96dd3f9ece7160f2777437640c12d7a0a" as NonEmptyStr,
+    path: "artifacts/bmc/mtjade1-readonly-probe-192.168.1.246-20261006T184626Z/sdr_elist.txt" as std.types.NonEmptyStr,
+    digest: "0c943933de6978f923f9badf90eaadc96dd3f9ece7160f2777437640c12d7a0a" as std.types.NonEmptyStr,
     intake_key: none,
   }
 ]
@@ -2094,120 +2039,120 @@ data mtjade1_first_contact_manifest: List<BmcCaptureManifestRow> = [
 fn mtjade1_first_contact_reading_2026_10_06() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
   match bmc_read_manifest(manifest: mtjade1_first_contact_manifest) {
     BmcAcquisitionRefused { path: path, cause: cause } =>
-      bmc_reading_acquisition_refused(controller: "192.168.1.246" as NonEmptyStr, observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr, path: path, cause: cause)
+      bmc_reading_acquisition_refused(controller: "192.168.1.246" as std.types.NonEmptyStr, observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr, path: path, cause: cause)
     BmcRecordsRead { records: records } => bmc_first_contact_reading_of(request: BmcBatteryRequest {
-      source: CommittedCaptureSet { controller: "192.168.1.246" as NonEmptyStr, manifest: mtjade1_first_contact_manifest },
-      controller: "192.168.1.246" as NonEmptyStr,
-      observed_at: "2026-10-06T18:46:26Z" as NonEmptyStr,
+      source: CommittedCaptureSet { controller: "192.168.1.246" as std.types.NonEmptyStr, manifest: mtjade1_first_contact_manifest },
+      controller: "192.168.1.246" as std.types.NonEmptyStr,
+      observed_at: "2026-10-06T18:46:26Z" as std.types.NonEmptyStr,
       family: bmc_family_gate_of(records: records),
       standings: BmcReadingStandings {
-        committed: ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "mtjade1_first_contact_reading_2026_10_06")) },
+        committed: extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "mtjade1_first_contact_reading_2026_10_06")) },
         modeled: bmc_modeled_standing(),
         runtime: bmc_runtime_standing(),
       },
       binding: BindingAbsent { obligation: bmc_capability_binding_absent_obligation },
       interface_reads: [],
-      console_session: Present { value: ConsoleSessionEvidence {
-        transport: IpmiSol,
+      console_session: std.optional.Present { value: ConsoleSessionEvidence {
+        transport: extdeps.bmc.serial_console.IpmiSol,
         evidence: "the operator's account of an SOL session on this controller, carried by the intake note",
         kind: OperatorSessionAttestation,
-        from_read: "the intake note's account of the SOL session" as NonEmptyStr,
-        standing: TranscribedUncited { read_obligation: "the session itself was never captured; only the operator's account stands behind it" as NonEmptyStr },
+        from_read: "the intake note's account of the SOL session" as std.types.NonEmptyStr,
+        standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the session itself was never captured; only the operator's account stands behind it" as std.types.NonEmptyStr },
       } },
       observed_boot_use: none,
     })
   }
 }
 
-data h11ssl_unit1_first_contact_manifest: List<BmcCaptureManifestRow> = [
+data h11ssl_unit1_first_contact_manifest: std.types.List<BmcCaptureManifestRow> = [
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_redfish_manager_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Managers/1" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Managers/1" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Managers_1.json" as NonEmptyStr,
-    digest: "4f4b39ccecdf396a4c68437aeffa3272914c6bf91e690acedfc5c303ede6df63" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Managers_1.json" as std.types.NonEmptyStr,
+    digest: "4f4b39ccecdf396a4c68437aeffa3272914c6bf91e690acedfc5c303ede6df63" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_redfish_thermal_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Chassis/1/Thermal" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Chassis/1/Thermal" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Chassis_1_Thermal.json" as NonEmptyStr,
-    digest: "85b3d32070bc8ea308760412817e5d2a514ebb9b242a414456d605c1f298f766" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Chassis_1_Thermal.json" as std.types.NonEmptyStr,
+    digest: "85b3d32070bc8ea308760412817e5d2a514ebb9b242a414456d605c1f298f766" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_redfish_systems_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/1" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Systems/1" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1.json" as NonEmptyStr,
-    digest: "d593c132a7e7f21744fa9005445ae74533b0e8672630d3e05bcdbc030d45367e" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1.json" as std.types.NonEmptyStr,
+    digest: "d593c132a7e7f21744fa9005445ae74533b0e8672630d3e05bcdbc030d45367e" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_redfish_ethernet_interfaces_collection_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1_EthernetInterfaces.json" as NonEmptyStr,
-    digest: "e5bc6a3ad1508569b50a4978e0fceb162859a2d602a847df0e18a4351ea4ed60" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1_EthernetInterfaces.json" as std.types.NonEmptyStr,
+    digest: "e5bc6a3ad1508569b50a4978e0fceb162859a2d602a847df0e18a4351ea4ed60" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_redfish_ethernet_interface_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces/1" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces/1" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1_EthernetInterfaces_1.json" as NonEmptyStr,
-    digest: "8048968edd235ad9842d7e6d5ae8d8d58954a9867bb2ab9582d10156b4c9106e" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Systems_1_EthernetInterfaces_1.json" as std.types.NonEmptyStr,
+    digest: "8048968edd235ad9842d7e6d5ae8d8d58954a9867bb2ab9582d10156b4c9106e" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_redfish_virtual_media_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: RedfishGet { uri: "/redfish/v1/Managers/1/VirtualMedia" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: RedfishGet { uri: "/redfish/v1/Managers/1/VirtualMedia" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Managers_1_VirtualMedia.json" as NonEmptyStr,
-    digest: "8ce14b95debb681d2b28eb9e62a814515d2ce179497798ad0619fc29e66d2ac3" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-redfish-2026-10-27/redfish_v1_Managers_1_VirtualMedia.json" as std.types.NonEmptyStr,
+    digest: "8ce14b95debb681d2b28eb9e62a814515d2ce179497798ad0619fc29e66d2ac3" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_mc_info_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool -I lanplus -C 3 mc info" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool -I lanplus -C 3 mc info" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/mc-info.txt" as NonEmptyStr,
-    digest: "dd6dfa0c1dc81600e56ad81d0b812616983cccb6e47931dcedaa1a88b22d3c6e" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/mc-info.txt" as std.types.NonEmptyStr,
+    digest: "dd6dfa0c1dc81600e56ad81d0b812616983cccb6e47931dcedaa1a88b22d3c6e" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_ipmi_sol_info_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool -I lanplus -C 3 sol info 1" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool -I lanplus -C 3 sol info 1" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/sol-info-1.txt" as NonEmptyStr,
-    digest: "be55fc7e3a44ced5e72b4e9402d6164441fdc8193cad57c12392c2f562317a92" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/sol-info-1.txt" as std.types.NonEmptyStr,
+    digest: "be55fc7e3a44ced5e72b4e9402d6164441fdc8193cad57c12392c2f562317a92" as std.types.NonEmptyStr,
     intake_key: none,
   },
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit1" as NonEmptyStr,
+    controller: "h11ssl-unit1" as std.types.NonEmptyStr,
     read: bmc_ipmi_sdr_elist_read,
-    observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool -I lanplus -C 3 sdr elist" as NonEmptyStr },
+    observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool -I lanplus -C 3 sdr elist" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/sdr-elist.txt" as NonEmptyStr,
-    digest: "0a0aaa5f5702f087458af33d2f51ded9bc75fe9b32f91c84bfff55147d8a7c6d" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit1-ipmitool-2026-10-27/sdr-elist.txt" as std.types.NonEmptyStr,
+    digest: "0a0aaa5f5702f087458af33d2f51ded9bc75fe9b32f91c84bfff55147d8a7c6d" as std.types.NonEmptyStr,
     intake_key: none,
   }
 ]
@@ -2216,14 +2161,14 @@ data h11ssl_unit1_first_contact_manifest: List<BmcCaptureManifestRow> = [
 fn h11ssl_unit1_first_contact_reading_2026_10_27() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
   match bmc_read_manifest(manifest: h11ssl_unit1_first_contact_manifest) {
     BmcAcquisitionRefused { path: path, cause: cause } =>
-      bmc_reading_acquisition_refused(controller: "h11ssl-unit1" as NonEmptyStr, observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr, path: path, cause: cause)
+      bmc_reading_acquisition_refused(controller: "h11ssl-unit1" as std.types.NonEmptyStr, observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr, path: path, cause: cause)
     BmcRecordsRead { records: records } => bmc_first_contact_reading_of(request: BmcBatteryRequest {
-      source: CommittedCaptureSet { controller: "h11ssl-unit1" as NonEmptyStr, manifest: h11ssl_unit1_first_contact_manifest },
-      controller: "h11ssl-unit1" as NonEmptyStr,
-      observed_at: "2026-10-27T00:00:00Z" as NonEmptyStr,
+      source: CommittedCaptureSet { controller: "h11ssl-unit1" as std.types.NonEmptyStr, manifest: h11ssl_unit1_first_contact_manifest },
+      controller: "h11ssl-unit1" as std.types.NonEmptyStr,
+      observed_at: "2026-10-27T00:00:00Z" as std.types.NonEmptyStr,
       family: bmc_family_gate_of(records: records),
       standings: BmcReadingStandings {
-        committed: ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "h11ssl_unit1_first_contact_reading_2026_10_27")) },
+        committed: extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "h11ssl_unit1_first_contact_reading_2026_10_27")) },
         modeled: bmc_modeled_standing(),
         runtime: bmc_runtime_standing(),
       },
@@ -2235,15 +2180,15 @@ fn h11ssl_unit1_first_contact_reading_2026_10_27() -> BmcFirstContactReading use
   }
 }
 
-data h11ssl_unit2_first_contact_manifest: List<BmcCaptureManifestRow> = [
+data h11ssl_unit2_first_contact_manifest: std.types.List<BmcCaptureManifestRow> = [
   BmcCaptureManifestRow {
-    controller: "h11ssl-unit2" as NonEmptyStr,
+    controller: "h11ssl-unit2" as std.types.NonEmptyStr,
     read: bmc_supermicro_cgi_generic_info_read,
-    observed_at: "2026-10-23T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "curl -d action=GENERIC_INFO http://192.168.1.254/cgi/ipmi.cgi" as NonEmptyStr },
+    observed_at: "2026-10-23T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "curl -d action=GENERIC_INFO http://192.168.1.254/cgi/ipmi.cgi" as std.types.NonEmptyStr },
     outcome: HttpStatusRecorded { code: 200 },
-    path: "artifacts/bmc/h11ssl-unit2-first-contact-generic-info.xml" as NonEmptyStr,
-    digest: "cc235f24b518607107d54145517f20a43af2c6773c3c9379a428f1fc3e56cbd7" as NonEmptyStr,
+    path: "artifacts/bmc/h11ssl-unit2-first-contact-generic-info.xml" as std.types.NonEmptyStr,
+    digest: "cc235f24b518607107d54145517f20a43af2c6773c3c9379a428f1fc3e56cbd7" as std.types.NonEmptyStr,
     intake_key: none,
   }
 ]
@@ -2252,14 +2197,14 @@ data h11ssl_unit2_first_contact_manifest: List<BmcCaptureManifestRow> = [
 fn h11ssl_unit2_first_contact_reading() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
   match bmc_read_manifest(manifest: h11ssl_unit2_first_contact_manifest) {
     BmcAcquisitionRefused { path: path, cause: cause } =>
-      bmc_reading_acquisition_refused(controller: "h11ssl-unit2" as NonEmptyStr, observed_at: "2026-10-23T00:00:00Z" as NonEmptyStr, path: path, cause: cause)
+      bmc_reading_acquisition_refused(controller: "h11ssl-unit2" as std.types.NonEmptyStr, observed_at: "2026-10-23T00:00:00Z" as std.types.NonEmptyStr, path: path, cause: cause)
     BmcRecordsRead { records: records } => bmc_first_contact_reading_of(request: BmcBatteryRequest {
-      source: CommittedCaptureSet { controller: "h11ssl-unit2" as NonEmptyStr, manifest: h11ssl_unit2_first_contact_manifest },
-      controller: "h11ssl-unit2" as NonEmptyStr,
-      observed_at: "2026-10-23T00:00:00Z" as NonEmptyStr,
+      source: CommittedCaptureSet { controller: "h11ssl-unit2" as std.types.NonEmptyStr, manifest: h11ssl_unit2_first_contact_manifest },
+      controller: "h11ssl-unit2" as std.types.NonEmptyStr,
+      observed_at: "2026-10-23T00:00:00Z" as std.types.NonEmptyStr,
       family: bmc_family_gate_of(records: records),
       standings: BmcReadingStandings {
-        committed: ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "h11ssl_unit2_first_contact_reading")) },
+        committed: extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "h11ssl_unit2_first_contact_reading")) },
         modeled: bmc_modeled_standing(),
         runtime: bmc_runtime_standing(),
       },
@@ -2271,16 +2216,16 @@ fn h11ssl_unit2_first_contact_reading() -> BmcFirstContactReading uses fs: std.r
   }
 }
 
-data mtcollins1_first_contact_manifest: List<BmcCaptureManifestRow> = [
+data mtcollins1_first_contact_manifest: std.types.List<BmcCaptureManifestRow> = [
   BmcCaptureManifestRow {
-    controller: "bmc-mtcollins1" as NonEmptyStr,
+    controller: "bmc-mtcollins1" as std.types.NonEmptyStr,
     read: bmc_mc_info_read,
-    observed_at: "2026-10-15T00:00:00Z" as NonEmptyStr,
-    operation: IpmiToolCommand { command: "ipmitool mc info" as NonEmptyStr },
+    observed_at: "2026-10-15T00:00:00Z" as std.types.NonEmptyStr,
+    operation: IpmiToolCommand { command: "ipmitool mc info" as std.types.NonEmptyStr },
     outcome: OutcomeNotRecorded,
-    path: "artifacts/bmc/mtcollins1-intake-ipmi.json" as NonEmptyStr,
-    digest: "3c358eb4110742287a5adce6fd772fe85ab08e9357e6edef629745bce07eaaa5" as NonEmptyStr,
-    intake_key: "ipmi_mc_info" as NonEmptyStr,
+    path: "artifacts/bmc/mtcollins1-intake-ipmi.json" as std.types.NonEmptyStr,
+    digest: "3c358eb4110742287a5adce6fd772fe85ab08e9357e6edef629745bce07eaaa5" as std.types.NonEmptyStr,
+    intake_key: "ipmi_mc_info" as std.types.NonEmptyStr,
   }
 ]
 
@@ -2288,14 +2233,14 @@ data mtcollins1_first_contact_manifest: List<BmcCaptureManifestRow> = [
 fn mtcollins1_first_contact_reading() -> BmcFirstContactReading uses fs: std.resources.Filesystem {
   match bmc_read_manifest(manifest: mtcollins1_first_contact_manifest) {
     BmcAcquisitionRefused { path: path, cause: cause } =>
-      bmc_reading_acquisition_refused(controller: "bmc-mtcollins1" as NonEmptyStr, observed_at: "2026-10-15T00:00:00Z" as NonEmptyStr, path: path, cause: cause)
+      bmc_reading_acquisition_refused(controller: "bmc-mtcollins1" as std.types.NonEmptyStr, observed_at: "2026-10-15T00:00:00Z" as std.types.NonEmptyStr, path: path, cause: cause)
     BmcRecordsRead { records: records } => bmc_first_contact_reading_of(request: BmcBatteryRequest {
-      source: CommittedCaptureSet { controller: "bmc-mtcollins1" as NonEmptyStr, manifest: mtcollins1_first_contact_manifest },
-      controller: "bmc-mtcollins1" as NonEmptyStr,
-      observed_at: "2026-10-15T00:00:00Z" as NonEmptyStr,
+      source: CommittedCaptureSet { controller: "bmc-mtcollins1" as std.types.NonEmptyStr, manifest: mtcollins1_first_contact_manifest },
+      controller: "bmc-mtcollins1" as std.types.NonEmptyStr,
+      observed_at: "2026-10-15T00:00:00Z" as std.types.NonEmptyStr,
       family: bmc_family_gate_of(records: records),
       standings: BmcReadingStandings {
-        committed: ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "mtcollins1_first_contact_reading")) },
+        committed: extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_first_contact_reading", decl_name: "mtcollins1_first_contact_reading")) },
         modeled: bmc_modeled_standing(),
         runtime: bmc_runtime_standing(),
       },
@@ -2308,73 +2253,73 @@ fn mtcollins1_first_contact_reading() -> BmcFirstContactReading uses fs: std.res
 }
 
 
-fn bmc_modeled_responses_of_world(world: BmcWorld) -> List<BmcModeledResponse> {
+fn bmc_modeled_responses_of_world(world: gunbc.bmc_model.BmcWorld) -> std.types.List<BmcModeledResponse> {
   let surfaces = world.record_surfaces
   let answered = []
   let with_mc_info = match surfaces.mc_info {
-    Absent => answered
-    Present { value: fields } => list_snoc_item(xs: answered, item: BmcModeledResponse {
+    std.optional.Absent => answered
+    std.optional.Present { value: fields } => std.algebra.list_snoc_item(xs: answered, item: BmcModeledResponse {
       read: bmc_mc_info_read,
-      operation: IpmiToolCommand { command: "ipmitool mc info" as NonEmptyStr },
+      operation: IpmiToolCommand { command: "ipmitool mc info" as std.types.NonEmptyStr },
       outcome: CommandExitRecorded { code: 0 },
-      body: render_ipmitool_mc_info_fields(fields: fields),
+      body: extdeps.bmc.ipmitool_mc_info.render_ipmitool_mc_info_fields(fields: fields),
     })
   }
   let with_sol = match surfaces.sol_configuration {
-    Absent => with_mc_info
-    Present { value: configuration } => list_snoc_item(xs: with_mc_info, item: BmcModeledResponse {
+    std.optional.Absent => with_mc_info
+    std.optional.Present { value: configuration } => std.algebra.list_snoc_item(xs: with_mc_info, item: BmcModeledResponse {
       read: bmc_ipmi_sol_info_read,
-      operation: IpmiToolCommand { command: "ipmitool sol info 1" as NonEmptyStr },
+      operation: IpmiToolCommand { command: "ipmitool sol info 1" as std.types.NonEmptyStr },
       outcome: CommandExitRecorded { code: 0 },
-      body: render_ipmi_sol_info(configuration: configuration),
+      body: extdeps.bmc.ipmitool_print_read.render_ipmi_sol_info(configuration: configuration),
     })
   }
   let with_port = match surfaces.ethernet_interface {
-    Absent => with_sol
-    Present { value: port } => concat(with_sol, bmc_modeled_port_responses(port: port))
+    std.optional.Absent => with_sol
+    std.optional.Present { value: port } => concat(with_sol, bmc_modeled_port_responses(port: port))
   }
   match surfaces.boot_options {
-    Absent => with_port
-    Present { value: options } => list_snoc_item(xs: with_port, item: BmcModeledResponse {
+    std.optional.Absent => with_port
+    std.optional.Present { value: options } => std.algebra.list_snoc_item(xs: with_port, item: BmcModeledResponse {
       read: bmc_redfish_boot_options_read,
-      operation: RedfishGet { uri: "/redfish/v1/Systems/1/BootOptions" as NonEmptyStr },
+      operation: RedfishGet { uri: "/redfish/v1/Systems/1/BootOptions" as std.types.NonEmptyStr },
       outcome: HttpStatusRecorded { code: 200 },
       body: bmc_modeled_boot_options_body(options: options),
     })
   }
 }
 
-fn bmc_modeled_port_responses(port: RedfishEthernetInterfaceRead) -> List<BmcModeledResponse> {
-  let collection = RedfishEthernetInterfaceCollectionRead {
+fn bmc_modeled_port_responses(port: extdeps.bmc.redfish_network_boot.RedfishEthernetInterfaceRead) -> std.types.List<BmcModeledResponse> {
+  let collection = extdeps.bmc.redfish_network_boot.RedfishEthernetInterfaceCollectionRead {
     member_ids: [port.id],
-    announced_count: Present { value: 1 },
+    announced_count: std.optional.Present { value: 1 },
   }
   [
     BmcModeledResponse {
       read: bmc_redfish_ethernet_interfaces_collection_read,
-      operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces" as NonEmptyStr },
+      operation: RedfishGet { uri: "/redfish/v1/Systems/1/EthernetInterfaces" as std.types.NonEmptyStr },
       outcome: HttpStatusRecorded { code: 200 },
-      body: render_redfish_ethernet_interface_collection(read: collection),
+      body: extdeps.bmc.redfish_network_boot.render_redfish_ethernet_interface_collection(read: collection),
     },
     BmcModeledResponse {
       read: bmc_redfish_ethernet_interface_read,
       operation: RedfishGet {
-        uri: concat("/redfish/v1/Systems/1/EthernetInterfaces/" as NonEmptyStr, port.id as String) as NonEmptyStr,
+        uri: concat("/redfish/v1/Systems/1/EthernetInterfaces/" as std.types.NonEmptyStr, port.id as String) as std.types.NonEmptyStr,
       },
       outcome: HttpStatusRecorded { code: 200 },
-      body: render_redfish_ethernet_interface(read: port),
+      body: extdeps.bmc.redfish_network_boot.render_redfish_ethernet_interface(read: port),
     },
   ]
 }
 
-fn bmc_modeled_boot_options_body(options: RedfishBootOptionsRead) -> String {
+fn bmc_modeled_boot_options_body(options: extdeps.bmc.redfish_network_boot.RedfishBootOptionsRead) -> String {
   match options {
-    BootOptionsListed { options: entries } => render_redfish_boot_options(options: entries)
-    BootOptionsNotServed { message: message } => render_redfish_boot_options_not_served(code: message as String)
+    extdeps.bmc.redfish_network_boot.BootOptionsListed { options: entries } => extdeps.bmc.redfish_network_boot.render_redfish_boot_options(options: entries)
+    extdeps.bmc.redfish_network_boot.BootOptionsNotServed { message: message } => extdeps.bmc.redfish_network_boot.render_redfish_boot_options_not_served(code: message as String)
   }
 }
 
-fn bmc_modeled_controller_of_world(controller: NonEmptyStr, observed_at: NonEmptyStr, realization: NonEmptyStr, world: BmcWorld) -> BmcReadSource {
+fn bmc_modeled_controller_of_world(controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, realization: std.types.NonEmptyStr, world: gunbc.bmc_model.BmcWorld) -> BmcReadSource {
   ModeledController {
     controller: controller,
     observed_at: observed_at,
@@ -2383,13 +2328,13 @@ fn bmc_modeled_controller_of_world(controller: NonEmptyStr, observed_at: NonEmpt
   }
 }
 
-fn bmc_reading_acquisition_refused(controller: NonEmptyStr, observed_at: NonEmptyStr, path: NonEmptyStr, cause: String) -> BmcFirstContactReading {
-  let named = concat("acquisition of the capture set for ", concat(controller as String, concat(" (", concat(path as String, concat("): ", cause))))) as NonEmptyStr
+fn bmc_reading_acquisition_refused(controller: std.types.NonEmptyStr, observed_at: std.types.NonEmptyStr, path: std.types.NonEmptyStr, cause: String) -> BmcFirstContactReading {
+  let named = concat("acquisition of the capture set for ", concat(controller as String, concat(" (", concat(path as String, concat("): ", cause))))) as std.types.NonEmptyStr
   BmcFirstContactReading {
     controller: controller,
     observed_at: observed_at,
     source: CommittedCaptureSet { controller: controller, manifest: [] },
-    family: FamilyUnobserved { discriminator: concat("the capture set could not be acquired, so the Managers resource that gates the family was never read (", concat(path as String, ")")) as NonEmptyStr },
+    family: gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: concat("the capture set could not be acquired, so the Managers resource that gates the family was never read (", concat(path as String, ")")) as std.types.NonEmptyStr },
     firmware: reading_refused(named),
     capabilities: reading_refused(named),
     sensor_typing: reading_refused(named),

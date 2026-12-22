@@ -2,7 +2,8 @@
 //! binding retains its own result and the multi-function request reports one resolve.
 use std::path::Path;
 use std::process::Command;
-use v1_compiler::cli_run::target_invocation_host::{test_verb, Termination, TestInvocationOptions};
+use v1_compiler::cli_run::target_invocation_host::{test_verb, TestInvocationOptions};
+use v1_compiler::gunbc_invocation_termination::InvocationTermination;
 
 /// Refuse the declared phases before touching the native subject. A dormant UNIX
 /// phase has a deliberately ill-typed body that a whole-reader check would reject.
@@ -100,23 +101,23 @@ fn interpreted_bindings_keep_their_result_contracts() {
     };
     instrument(
         "roster-import-sweep-controls",
-        Termination::SubjectUnreached,
+        InvocationTermination::InvocationSubjectUnreached,
         "division by zero",
     );
     instrument(
         "roster-import-sweep-real-route",
-        Termination::Refused,
+        InvocationTermination::InvocationRefused,
         "not a CliWireResponse",
     );
     instrument(
         "roster-rehome-controls",
-        Termination::ObservationHeld,
+        InvocationTermination::InvocationObservationHeld,
         "first reading!",
     );
 
     instrument(
         "native-serve",
-        Termination::Refused,
+        InvocationTermination::InvocationRefused,
         "cause=PhaseUnsatisfied",
     );
     let run = |entry: &Path, functions: &[&str], status, expected: &[&str]| {

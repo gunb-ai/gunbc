@@ -1,253 +1,247 @@
 module test.claim.roadmap.roadmap_schedule_leaf_expansion_witness
 
-import std.types { Bool, Int }
-import std.integer { nat_to_int }
-import std.algebra { contains }
-import gunbc.roadmap.roadmap_authority { nid }
-import gunbc.roadmap.roadmap_decomposition {
-  findings_family, WorkDecomposition, expand_node, expand_decomposition, occurrence_is_offered_claimable,
-  Declared, Assumed,
-  decomposition_has_leaf_path, decomposition_dependencies_well_formed,
-  decomposition, waits, leaf, reading_family, piece, decision, join,
-  Expanded, ExpansionRejected, DependencyClaimRefused, NonPositiveDeclaredCount, NotUniquelyDecomposed,
-  Into, From, EndpointEmitsNoOccurrence, DecisionKind, piece_kind_eq,
-  LeafPricing, Priced, DayEstimateAbsent, Unpriced,
-}
 
-fn nested_days_eq(nested: LeafPricing, want: Int) -> Bool {
+fn nested_days_eq(nested: gunbc.roadmap.roadmap_decomposition.LeafPricing, want: Int) -> Bool {
   match nested {
-    Priced { days: d } => d == want
-    DayEstimateAbsent => false
-    Unpriced { families: _ } => false
+    gunbc.roadmap.roadmap_decomposition.Priced { days: d } => d == want
+    gunbc.roadmap.roadmap_decomposition.DayEstimateAbsent => false
+    gunbc.roadmap.roadmap_decomposition.Unpriced { families: _ } => false
   }
 }
 
-fn findings_fixture() -> WorkDecomposition {
-  decomposition(node: "literal-elaboration", waits_on: [], stages: [
-    [leaf(label: "probe", days: 1)],
-    [findings_family(label: "findings", days: 1, probe: "probe", owner: "literal-elaboration")],
+fn plan_identity(name: String) -> gunbc.planning.piece.MintedIdentity {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: gunbc.roadmap.roadmap_authority.nid(s: name)) {
+    std.optional.Present { value: identity } => identity
+    std.optional.Absent => "rn_FIXTURE_NOT_A_PLAN_PIECE" as gunbc.planning.piece.MintedIdentity
+  }
+}
+
+fn findings_fixture() -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: "literal-elaboration", identity: plan_identity(name: "literal-elaboration"), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "probe", days: 1)],
+    [gunbc.roadmap.roadmap_decomposition.findings_family(label: "findings", days: 1, probe: "probe", owner: "literal-elaboration")],
   ])
 }
 
 test fn a_findings_decomposition_expands_into_declared_and_assumed_occurrences_with_their_edges() -> Bool {
-  match expand_decomposition(d: findings_fixture(), findings_count: 3) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: findings_fixture(), findings_count: 3) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       count(occurrences) == 4
-        && count(filter(occurrences, o => o.count_source == Declared)) == 1
-        && count(filter(occurrences, o => o.count_source == Assumed)) == 3
-        && all(filter(occurrences, o => o.count_source == Declared), o => decomposition_has_leaf_path(path: o.path))
-        && count(filter(filter(occurrences, o => o.count_source == Assumed), o => occurrence_is_offered_claimable(o))) == 0
+        && count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Declared)) == 1
+        && count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Assumed)) == 3
+        && all(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Declared), o => gunbc.roadmap.roadmap_decomposition.decomposition_has_leaf_path(path: o.path))
+        && count(filter(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Assumed), o => gunbc.roadmap.roadmap_decomposition.occurrence_is_offered_claimable(o))) == 0
         && count(edges) == 3
-    ExpansionRejected { cause } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }
 
 test fn no_assumed_findings_member_is_ever_offered_claimable() -> Bool {
-  match expand_decomposition(d: findings_fixture(), findings_count: 5) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
-      count(filter(occurrences, o => o.count_source == Assumed)) == 5
-        && count(filter(filter(occurrences, o => o.count_source == Assumed), o => occurrence_is_offered_claimable(o))) == 0
-    ExpansionRejected { cause } => false
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: findings_fixture(), findings_count: 5) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
+      count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Assumed)) == 5
+        && count(filter(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Assumed), o => gunbc.roadmap.roadmap_decomposition.occurrence_is_offered_claimable(o))) == 0
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }
 
 test fn a_planted_waits_on_naming_a_stage_the_parent_lacks_refuses_through_the_carriers_own_claim() -> Bool {
   let parent = "roadmap-schedule-list-scheduling"
   let child = "roadmap-schedule-calendar-binding"
-  let beyond = decomposition(node: child, waits_on: [
-    waits(item: parent, from_stage: 99, into_stage: 0),
+  let beyond = gunbc.roadmap.roadmap_decomposition.decomposition(node: child, identity: plan_identity(name: child), waits_on: [
+    gunbc.roadmap.roadmap_decomposition.waits(item: parent, from_stage: 99, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "planted leaf", days: 1),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "planted leaf", days: 1),
     ],
   ])
-  let admitted = decomposition(node: child, waits_on: [
-    waits(item: parent, from_stage: 0, into_stage: 0),
+  let admitted = gunbc.roadmap.roadmap_decomposition.decomposition(node: child, identity: plan_identity(name: child), waits_on: [
+    gunbc.roadmap.roadmap_decomposition.waits(item: parent, from_stage: 0, into_stage: 0),
   ], stages: [
     [
-      leaf(label: "planted leaf", days: 1),
+      gunbc.roadmap.roadmap_decomposition.leaf(label: "planted leaf", days: 1),
     ],
   ])
-  let beyond_ok = match expand_decomposition(d: beyond, findings_count: 3) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => false
-    ExpansionRejected { cause: DependencyClaimRefused { item } } => item == nid(s: child)
-    ExpansionRejected { cause: NonPositiveDeclaredCount { item } } => false
-    ExpansionRejected { cause: NotUniquelyDecomposed { item } } => false
+  let beyond_ok = match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: beyond, findings_count: 3) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.DependencyClaimRefused { item } } => item == gunbc.roadmap.roadmap_authority.nid(s: child)
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.NonPositiveDeclaredCount { item } } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.NotUniquelyDecomposed { item } } => false
   }
-  let adm_ok = match expand_decomposition(d: admitted, findings_count: 3) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
+  let adm_ok = match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: admitted, findings_count: 3) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       count(edges) >= 1
-        && all(edges, ed => ed.from.item == nid(s: parent) && nat_to_int(n: ed.from.stage) == 0
-          && ed.to.item == nid(s: child) && nat_to_int(n: ed.to.stage) == 0 && nat_to_int(n: ed.to.piece) == 0 && nat_to_int(n: ed.to.member) == 0)
-    ExpansionRejected { cause } => false
+        && all(edges, ed => ed.from.identity == plan_identity(name: parent) && std.integer.nat_to_int(n: ed.from.stage) == 0
+          && ed.to.identity == plan_identity(name: child) && std.integer.nat_to_int(n: ed.to.stage) == 0 && std.integer.nat_to_int(n: ed.to.piece) == 0 && std.integer.nat_to_int(n: ed.to.member) == 0)
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
   beyond_ok
     && adm_ok
-    && !decomposition_dependencies_well_formed(d: beyond)
-    && decomposition_dependencies_well_formed(d: admitted)
+    && !gunbc.roadmap.roadmap_decomposition.decomposition_dependencies_well_formed(d: beyond)
+    && gunbc.roadmap.roadmap_decomposition.decomposition_dependencies_well_formed(d: admitted)
 }
 
 test fn a_nonpositive_declared_population_refuses_while_a_positive_one_expands() -> Bool {
-  let zero_pop = decomposition(node: "declared-pop-zero-fixture", waits_on: [], stages: [
-    [ reading_family(label: "readings", days: 1, members: 0, on: "mod/x", basis: "b", owner: "o") ],
+  let zero_pop = gunbc.roadmap.roadmap_decomposition.decomposition(node: "declared-pop-zero-fixture", identity: "rn_FIXTURE_DECLARED_POP_ZERO_FIXTURE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [ gunbc.roadmap.roadmap_decomposition.reading_family(label: "readings", days: 1, members: 0, on: "mod/x", basis: "b", owner: "o") ],
   ])
-  let neg_pop = decomposition(node: "declared-pop-negative-fixture", waits_on: [], stages: [
-    [ reading_family(label: "readings", days: 1, members: -3, on: "mod/x", basis: "b", owner: "o") ],
+  let neg_pop = gunbc.roadmap.roadmap_decomposition.decomposition(node: "declared-pop-negative-fixture", identity: "rn_FIXTURE_DECLARED_POP_NEGATIVE_FIXTURE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [ gunbc.roadmap.roadmap_decomposition.reading_family(label: "readings", days: 1, members: -3, on: "mod/x", basis: "b", owner: "o") ],
   ])
-  let pos_pop = decomposition(node: "declared-pop-positive-fixture", waits_on: [], stages: [
-    [ reading_family(label: "readings", days: 1, members: 2, on: "mod/x", basis: "b", owner: "o") ],
+  let pos_pop = gunbc.roadmap.roadmap_decomposition.decomposition(node: "declared-pop-positive-fixture", identity: "rn_FIXTURE_DECLARED_POP_POSITIVE_FIXTURE" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [ gunbc.roadmap.roadmap_decomposition.reading_family(label: "readings", days: 1, members: 2, on: "mod/x", basis: "b", owner: "o") ],
   ])
-  let zero_ok = match expand_decomposition(d: zero_pop, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => false
-    ExpansionRejected { cause: NonPositiveDeclaredCount { item } } => item == nid(s: "declared-pop-zero-fixture")
-    ExpansionRejected { cause: DependencyClaimRefused { item } } => false
-    ExpansionRejected { cause: NotUniquelyDecomposed { item } } => false
+  let zero_ok = match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: zero_pop, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.NonPositiveDeclaredCount { item } } => item == gunbc.roadmap.roadmap_authority.nid(s: "declared-pop-zero-fixture")
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.DependencyClaimRefused { item } } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.NotUniquelyDecomposed { item } } => false
   }
-  let neg_ok = match expand_decomposition(d: neg_pop, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => false
-    ExpansionRejected { cause: NonPositiveDeclaredCount { item } } => item == nid(s: "declared-pop-negative-fixture")
-    ExpansionRejected { cause: DependencyClaimRefused { item } } => false
-    ExpansionRejected { cause: NotUniquelyDecomposed { item } } => false
+  let neg_ok = match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: neg_pop, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.NonPositiveDeclaredCount { item } } => item == gunbc.roadmap.roadmap_authority.nid(s: "declared-pop-negative-fixture")
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.DependencyClaimRefused { item } } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: gunbc.roadmap.roadmap_decomposition.NotUniquelyDecomposed { item } } => false
   }
-  let pos_ok = match expand_decomposition(d: pos_pop, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
-      count(filter(occurrences, o => o.count_source == Declared)) == 2
-        && count(filter(occurrences, o => o.count_source == Assumed)) == 0
-    ExpansionRejected { cause } => false
+  let pos_ok = match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: pos_pop, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
+      count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Declared)) == 2
+        && count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Assumed)) == 0
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
-  let zero_findings_ok = match expand_decomposition(d: findings_fixture(), findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
-      count(filter(occurrences, o => o.count_source == Assumed)) == 0
-        && count(filter(occurrences, o => o.count_source == Declared)) == 1
-    ExpansionRejected { cause } => false
+  let zero_findings_ok = match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: findings_fixture(), findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
+      count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Assumed)) == 0
+        && count(filter(occurrences, o => o.count_source == gunbc.roadmap.roadmap_decomposition.Declared)) == 1
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
   zero_ok && neg_ok && pos_ok && zero_findings_ok
 }
 
 test fn a_decision_between_two_work_stages_preserves_every_barrier_edge() -> Bool {
-  let node = nid(s: "factory-attempt-execution-on-fabric-lease")
-  let fixture = decomposition(node: "factory-attempt-execution-on-fabric-lease", waits_on: [], stages: [
-    [reading_family(label: "supplied audit", days: 1, members: 8, on: "2026-11-19", basis: "controlled barrier fixture", owner: "factory-attempt-execution-on-fabric-lease")],
-    [decision(label: "supplied decision", alternatives: ["a", "b"])],
-    [reading_family(label: "supplied cut", days: 1, members: 8, on: "2026-11-19", basis: "controlled barrier fixture", owner: "factory-attempt-execution-on-fabric-lease")],
+  let node = plan_identity(name: "factory-attempt-execution-on-fabric-lease")
+  let fixture = gunbc.roadmap.roadmap_decomposition.decomposition(node: "factory-attempt-execution-on-fabric-lease", identity: node, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.reading_family(label: "supplied audit", days: 1, members: 8, on: "2026-11-19", basis: "controlled barrier fixture", owner: "factory-attempt-execution-on-fabric-lease")],
+    [gunbc.roadmap.roadmap_decomposition.decision(label: "supplied decision", alternatives: ["a", "b"])],
+    [gunbc.roadmap.roadmap_decomposition.reading_family(label: "supplied cut", days: 1, members: 8, on: "2026-11-19", basis: "controlled barrier fixture", owner: "factory-attempt-execution-on-fabric-lease")],
   ])
-  match expand_decomposition(d: fixture, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites, unresolved_waits: _ } =>
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: fixture, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites, unresolved_waits: _ } =>
       count(occurrences) == 16
-        && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 0)) == 8
-        && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 1)) == 0
-        && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 2)) == 8
+        && count(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 0)) == 8
+        && count(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 1)) == 0
+        && count(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 2)) == 8
         && count(edges) == 64
         && all(edges, e =>
-             e.from.item == node && e.to.item == node
-               && nat_to_int(n: e.from.stage) == 0 && nat_to_int(n: e.to.stage) == 2)
-        && all(filter(occurrences, o => nat_to_int(n: o.path.stage) == 2), c =>
-             count(filter(edges, e => nat_to_int(n: e.to.member) == nat_to_int(n: c.path.member))) == 8)
-        && all(filter(occurrences, o => nat_to_int(n: o.path.stage) == 0), a =>
-             count(filter(edges, e => nat_to_int(n: e.from.member) == nat_to_int(n: a.path.member))) == 8)
+             e.from.identity == node && e.to.identity == node
+               && std.integer.nat_to_int(n: e.from.stage) == 0 && std.integer.nat_to_int(n: e.to.stage) == 2)
+        && all(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 2), c =>
+             count(filter(edges, e => std.integer.nat_to_int(n: e.to.member) == std.integer.nat_to_int(n: c.path.member))) == 8)
+        && all(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 0), a =>
+             count(filter(edges, e => std.integer.nat_to_int(n: e.from.member) == std.integer.nat_to_int(n: a.path.member))) == 8)
         && count(omitted_composites) == 0
-    ExpansionRejected { cause } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }
 
 test fn the_fixture_carries_the_stage_barrier_across_its_empty_decision_stage() -> Bool {
-  let d = decomposition(node: "barrier", waits_on: [], stages: [
-    [leaf(label: "audit", days: 1)],
-    [decision(label: "pick", alternatives: ["one", "two"])],
-    [leaf(label: "cut", days: 1)],
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: "barrier", identity: "rn_FIXTURE_BARRIER" as gunbc.planning.piece.MintedIdentity, waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "audit", days: 1)],
+    [gunbc.roadmap.roadmap_decomposition.decision(label: "pick", alternatives: ["one", "two"])],
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "cut", days: 1)],
   ])
-  match expand_decomposition(d: d, findings_count: 2) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => {
-      let audits = filter(occurrences, o => nat_to_int(n: o.path.stage) == 0)
-      let cuts = filter(occurrences, o => nat_to_int(n: o.path.stage) == 2)
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 2) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => {
+      let audits = filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 0)
+      let cuts = filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 2)
       count(audits) > 0 && count(cuts) > 0
-        && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 1)) == 0
+        && count(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 1)) == 0
         && all(cuts, c => all(audits, a =>
              count(filter(edges, e => e.from == a.path && e.to == c.path)) == 1))
     }
-    ExpansionRejected { cause: _ } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: _ } => false
   }
 }
 
 test fn an_all_stages_empty_item_expands_to_nothing_rather_than_refusing() -> Bool {
-  let d = decomposition(node: "roadmap-schedule-calendar-binding", waits_on: [
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: "roadmap-schedule-calendar-binding", identity: plan_identity(name: "roadmap-schedule-calendar-binding"), waits_on: [
   ], stages: [
-    [ decision(label: "a decision alone", alternatives: ["x", "y"]) ],
-    [ join(label: "a join alone") ],
-    [ decision(label: "another decision", alternatives: ["p", "q"]) ],
+    [ gunbc.roadmap.roadmap_decomposition.decision(label: "a decision alone", alternatives: ["x", "y"]) ],
+    [ gunbc.roadmap.roadmap_decomposition.join(label: "a join alone") ],
+    [ gunbc.roadmap.roadmap_decomposition.decision(label: "another decision", alternatives: ["p", "q"]) ],
   ])
-  match expand_decomposition(d: d, findings_count: 3) {
-    Expanded { occurrences, edges, omitted_composites, unresolved_waits: _ } =>
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 3) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites, unresolved_waits: _ } =>
       count(occurrences) == 0 && count(edges) == 0 && count(omitted_composites) == 0
-    ExpansionRejected { cause } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }
 
 test fn a_waits_on_naming_an_empty_child_stage_resolves_to_its_nearest_nonempty_predecessor() -> Bool {
   let child = "roadmap-schedule-calendar-binding"
   let parent = "roadmap-schedule-list-scheduling"
-  let d = decomposition(node: child, waits_on: [ waits(item: parent, from_stage: 0, into_stage: 1) ], stages: [
-    [ leaf(label: "stage zero work", days: 2) ],
-    [ decision(label: "empty middle", alternatives: ["a", "b"]) ],
-    [ leaf(label: "stage two work", days: 1) ],
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: child, identity: plan_identity(name: child), waits_on: [ gunbc.roadmap.roadmap_decomposition.waits(item: parent, from_stage: 0, into_stage: 1) ], stages: [
+    [ gunbc.roadmap.roadmap_decomposition.leaf(label: "stage zero work", days: 2) ],
+    [ gunbc.roadmap.roadmap_decomposition.decision(label: "empty middle", alternatives: ["a", "b"]) ],
+    [ gunbc.roadmap.roadmap_decomposition.leaf(label: "stage two work", days: 1) ],
   ])
-  let admitted_by_gate = decomposition_dependencies_well_formed(d: d)
-  match expand_decomposition(d: d, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
+  let admitted_by_gate = gunbc.roadmap.roadmap_decomposition.decomposition_dependencies_well_formed(d: d)
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       admitted_by_gate
-        && count(filter(edges, e => e.from.item == nid(s: parent))) > 0
-        && all(filter(edges, e => e.from.item == nid(s: parent)), e =>
-             e.to.item == nid(s: child) && nat_to_int(n: e.to.stage) == 0
-               && nat_to_int(n: e.from.stage) == 0)
-    ExpansionRejected { cause } => false
+        && count(filter(edges, e => e.from.identity == plan_identity(name: parent))) > 0
+        && all(filter(edges, e => e.from.identity == plan_identity(name: parent)), e =>
+             e.to.identity == plan_identity(name: child) && std.integer.nat_to_int(n: e.to.stage) == 0
+               && std.integer.nat_to_int(n: e.from.stage) == 0)
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }
 
 test fn a_waits_on_whose_child_span_emits_no_occurrence_is_reported_unresolved_not_refused() -> Bool {
   let child = "roadmap-schedule-calendar-binding"
   let parent = "roadmap-schedule-list-scheduling"
-  let d = decomposition(node: child, waits_on: [ waits(item: parent, from_stage: 0, into_stage: 0) ], stages: [
-    [ decision(label: "empty head", alternatives: ["a", "b"]) ],
-    [ leaf(label: "stage one work", days: 1) ],
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: child, identity: plan_identity(name: child), waits_on: [ gunbc.roadmap.roadmap_decomposition.waits(item: parent, from_stage: 0, into_stage: 0) ], stages: [
+    [ gunbc.roadmap.roadmap_decomposition.decision(label: "empty head", alternatives: ["a", "b"]) ],
+    [ gunbc.roadmap.roadmap_decomposition.leaf(label: "stage one work", days: 1) ],
   ])
-  let admitted_by_gate = decomposition_dependencies_well_formed(d: d)
-  match expand_decomposition(d: d, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits } =>
+  let admitted_by_gate = gunbc.roadmap.roadmap_decomposition.decomposition_dependencies_well_formed(d: d)
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits } =>
       admitted_by_gate
         && count(occurrences) == 1
-        && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 1)) == 1
-        && count(filter(edges, e => e.from.item == nid(s: parent))) == 0
+        && count(filter(occurrences, o => std.integer.nat_to_int(n: o.path.stage) == 1)) == 1
+        && count(filter(edges, e => e.from.identity == plan_identity(name: parent))) == 0
         && count(unresolved_waits) == 1
         && count(filter(unresolved_waits, u =>
-             (match u.side { Into => true  From => false })
+             (match u.side { gunbc.roadmap.roadmap_decomposition.Into => true  gunbc.roadmap.roadmap_decomposition.From => false })
                && u.stage == 0
-               && u.row.item == nid(s: parent)
-               && match u.reason { EndpointEmitsNoOccurrence { kinds } => contains(xs: kinds, item: DecisionKind, eq: piece_kind_eq) })) == 1
-    ExpansionRejected { cause } => false
+               && u.row.item == gunbc.roadmap.roadmap_authority.nid(s: parent)
+               && match u.reason { gunbc.roadmap.roadmap_decomposition.EndpointEmitsNoOccurrence { kinds } => std.algebra.contains(xs: kinds, item: gunbc.roadmap.roadmap_decomposition.DecisionKind, eq: gunbc.roadmap.roadmap_decomposition.piece_kind_eq) })) == 1
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }
 
 test fn a_composite_is_not_expanded_but_is_reported_with_its_nested_day_total() -> Bool {
   let child = "roadmap-schedule-calendar-binding"
-  let node = nid(s: child)
-  let d = decomposition(node: child, waits_on: [
+  let node = plan_identity(name: child)
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: child, identity: node, waits_on: [
   ], stages: [
-    [ leaf(label: "real work", days: 1), piece(label: "a hidden bundle", stages: [
-      [ leaf(label: "nested one", days: 2), leaf(label: "nested two", days: 3) ],
+    [ gunbc.roadmap.roadmap_decomposition.leaf(label: "real work", days: 1), gunbc.roadmap.roadmap_decomposition.piece(label: "a hidden bundle", stages: [
+      [ gunbc.roadmap.roadmap_decomposition.leaf(label: "nested one", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "nested two", days: 3) ],
     ]) ],
   ])
-  match expand_decomposition(d: d, findings_count: 0) {
-    Expanded { occurrences, edges, omitted_composites, unresolved_waits: _ } =>
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 0) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites, unresolved_waits: _ } =>
       count(occurrences) == 1
-        && all(occurrences, o => nat_to_int(n: o.path.piece) == 0)
+        && all(occurrences, o => std.integer.nat_to_int(n: o.path.piece) == 0)
         && count(edges) == 0
         && count(omitted_composites) == 1
         && count(filter(omitted_composites, c =>
-             c.path.item == node
-               && nat_to_int(n: c.path.stage) == 0
-               && nat_to_int(n: c.path.piece) == 1
-               && nat_to_int(n: c.path.member) == 0
+             c.path.identity == node
+               && std.integer.nat_to_int(n: c.path.stage) == 0
+               && std.integer.nat_to_int(n: c.path.piece) == 1
+               && std.integer.nat_to_int(n: c.path.member) == 0
                && nested_days_eq(nested: c.nested_days, want: 5))) == 1
-    ExpansionRejected { cause } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause } => false
   }
 }

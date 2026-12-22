@@ -1,127 +1,43 @@
 module test.claim.host.host_phase_status_witness
-import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import gunbc.host.host_standup { PhaseDisposition, BmcCredentialConverge, OsInstallMechanismResolved, OsInstallActuated, HostConvergePolicyDerived }
-import std.live_tree { LiveTreeDisposition }
-import std.upsert_decision { Conflict, Inaccessible, UnknownRefused }
-import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
-import gunbc.fleet.fleet_reach_endpoint { fleet_reach_probe_targets }
-import gunbc.host.host_assimilation_program {
-  prefix_phase_applies,
-  assimilation_program_for,
-  fleet_participation_canonical_roster,
-  fleet_participation_in_canonical_roster,
-  phases_awaiting_a_real_enrollment,
-  step_phase_awaits_a_real_enrollment,
-  program_step_count,
-  step_in_program,
-  step_serves_participation,
-}
-import gunbc.fleet.fleet_host_backing {
-  HostBacking, OwnedMachine, OwnedProvisioning,
-  provisioning_over_bmc_via_virtual_media, provisioning_over_bmc_via_ram_image,
-  provisioning_self_installed_from_appliance_image,
-}
-import gunbc.fleet.fleet_host_identity {
-  operator_host_183527,
-  operator_host_srv1,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-}
-import gunbc.fleet.fleet_enrollment {
-  enrollment_for_host,
-  fleet_enrollments,
-  CiRunnerParticipation,
-  HostEnrollmentIntent,
-  InferenceServingParticipation,
-  ci_runner_and_session_enrollment_participation,
-  ci_runner_enrollment_participation,
-  inference_serving_enrollment_participation,
-}
-import gunbc.host.host_reach_identity_probe { host_reach_identity_probe_receipt_for }
-import gunbc.host.host_phase_status {
-  HostPhaseCell,
-  HostPhaseCellStatus,
-  fleet_subsumption_hosts,
-  host_fleet_phase_matrix,
-  host_phase_cell_has_live_producer,
-  host_phase_cell_is_converged,
-  host_phase_cell_is_modeled,
-  host_phase_cell_key,
-  host_phase_cells_for_enrollment,
-  host_phase_finished_cell_count,
-  host_phase_observation_coverage_count,
-  host_phase_reconcile,
-  host_phase_remaining_work_count,
-  host_phase_unmodeled_count,
-  host_phase_verdict_absorbing_fallback_widen_sketch,
-  host_phase_verdict_from,
-  host_phase_verdict_gate_accepts,
-  observation_verdict_eq,
-}
-import gunbc.fleet.fleet_enrollment { fleet_enrollments }
-import gunbc.host.host_standup {
-  DeclaredGap,
-  ModeledCompose,
-  PhaseDisposition,
-  InferenceServingProvision,
-  HostStandupAssimilationPhase,
-  host_standup_gap_phase_count,
-  host_standup_spine,
-}
-import gunbc.host.host_standup_assimilation_deduction {
-  deduce_os_install_actuation_verdict,
-  srv3_post_install_lease_observation,
-  srv3_pre_install_lease_observation,
-}
-import gunbc.membership_reconcile {
-  membership_refusal_count,
-  membership_removal_count,
-  membership_write_count,
-}
-import std.temporal_effect { StallWithinBudget }
-import std.upsert_decision { Conflict, Inaccessible, ObservationVerdict, UnknownRefused }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data modeled_phase_fixture: PhaseDisposition = ModeledCompose {
+data modeled_phase_fixture: gunbc.host.host_standup.PhaseDisposition = gunbc.host.host_standup.ModeledCompose {
   authorities: [
-    DeclarationRef {
+    std.decl_ref.DeclarationRef {
       module_path: "gunbc.host.host_phase_status",
       decl_name: "host_phase_verdict_from",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     },
   ]
 }
 
-data unmodeled_phase_fixture: PhaseDisposition = DeclaredGap {
+data unmodeled_phase_fixture: gunbc.host.host_standup.PhaseDisposition = gunbc.host.host_standup.DeclaredGap {
   interim_realization: "ctrl:scripts/session-dashboard/lib/spawn_placement.mjs",
   refusal: "host_standup:P4:session-placement-enrollment:unmodeled — refuse until placement enrollment has a .dag authority",
 }
 
 fn cell_fixture(
   label: String,
-  disposition: PhaseDisposition,
-  observation: ObservationVerdict?,
-) -> HostPhaseCellStatus {
-  HostPhaseCellStatus {
-    cell: HostPhaseCell { host: operator_host_srv3, phase_label: label },
+  disposition: gunbc.host.host_standup.PhaseDisposition,
+  observation: std.upsert_decision.ObservationVerdict?,
+) -> gunbc.host.host_phase_status.HostPhaseCellStatus {
+  gunbc.host.host_phase_status.HostPhaseCellStatus {
+    cell: gunbc.host.host_phase_status.HostPhaseCell { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, phase_label: label },
     disposition: disposition,
     observation: observation,
   }
 }
 
 test fn witness_no_producer_derives_unknown_not_converged() -> Bool {
-  match host_phase_verdict_from(observation: none) {
-    UnknownRefused => true
+  match gunbc.host.host_phase_status.host_phase_verdict_from(observation: none) {
+    std.upsert_decision.UnknownRefused => true
     Converged => false
     std.upsert_decision.Absent => false
     Drifted => false
-    Conflict => false
-    Inaccessible => false
+    std.upsert_decision.Conflict => false
+    std.upsert_decision.Inaccessible => false
   }
 }
 
@@ -141,15 +57,15 @@ test fn witness_modeled_and_observed_axes_are_independent() -> Bool {
     disposition: unmodeled_phase_fixture,
     observation: none,
   )
-  host_phase_cell_is_modeled(c: modeled_inaccessible)
-    && !host_phase_cell_is_converged(c: modeled_inaccessible)
-    && host_phase_cell_has_live_producer(c: modeled_inaccessible)
-    && !host_phase_cell_is_modeled(c: unmodeled_converged)
-    && host_phase_cell_is_converged(c: unmodeled_converged)
-    && host_phase_cell_has_live_producer(c: unmodeled_converged)
-    && !host_phase_cell_is_modeled(c: unmodeled_unknown)
-    && !host_phase_cell_is_converged(c: unmodeled_unknown)
-    && !host_phase_cell_has_live_producer(c: unmodeled_unknown)
+  gunbc.host.host_phase_status.host_phase_cell_is_modeled(c: modeled_inaccessible)
+    && !gunbc.host.host_phase_status.host_phase_cell_is_converged(c: modeled_inaccessible)
+    && gunbc.host.host_phase_status.host_phase_cell_has_live_producer(c: modeled_inaccessible)
+    && !gunbc.host.host_phase_status.host_phase_cell_is_modeled(c: unmodeled_converged)
+    && gunbc.host.host_phase_status.host_phase_cell_is_converged(c: unmodeled_converged)
+    && gunbc.host.host_phase_status.host_phase_cell_has_live_producer(c: unmodeled_converged)
+    && !gunbc.host.host_phase_status.host_phase_cell_is_modeled(c: unmodeled_unknown)
+    && !gunbc.host.host_phase_status.host_phase_cell_is_converged(c: unmodeled_unknown)
+    && !gunbc.host.host_phase_status.host_phase_cell_has_live_producer(c: unmodeled_unknown)
 }
 
 test fn witness_refusing_producer_still_counts_as_coverage() -> Bool {
@@ -163,24 +79,24 @@ test fn witness_refusing_producer_still_counts_as_coverage() -> Bool {
     disposition: unmodeled_phase_fixture,
     observation: none,
   )
-  host_phase_cell_has_live_producer(c: refused)
-    && !host_phase_cell_has_live_producer(c: absent)
+  gunbc.host.host_phase_status.host_phase_cell_has_live_producer(c: refused)
+    && !gunbc.host.host_phase_status.host_phase_cell_has_live_producer(c: absent)
 }
 
 test fn witness_unreachable_and_unknown_stay_distinct() -> Bool {
-  !observation_verdict_eq(a: std.upsert_decision.Inaccessible, b: std.upsert_decision.UnknownRefused)
-    && observation_verdict_eq(a: std.upsert_decision.Inaccessible, b: std.upsert_decision.Inaccessible)
+  !gunbc.host.host_phase_status.observation_verdict_eq(a: std.upsert_decision.Inaccessible, b: std.upsert_decision.UnknownRefused)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: std.upsert_decision.Inaccessible, b: std.upsert_decision.Inaccessible)
 }
 
 test fn witness_red_control_widen_on_absent_rejected_by_gate() -> Bool {
-  let widened = host_phase_verdict_absorbing_fallback_widen_sketch(observation: none)
-  let authority = host_phase_verdict_from(observation: none)
-  observation_verdict_eq(a: widened, b: std.upsert_decision.Converged)
-    && !host_phase_verdict_gate_accepts(verdict: widened, observation: none)
-    && host_phase_verdict_gate_accepts(verdict: authority, observation: none)
+  let widened = gunbc.host.host_phase_status.host_phase_verdict_absorbing_fallback_widen_sketch(observation: none)
+  let authority = gunbc.host.host_phase_status.host_phase_verdict_from(observation: none)
+  gunbc.host.host_phase_status.observation_verdict_eq(a: widened, b: std.upsert_decision.Converged)
+    && !gunbc.host.host_phase_status.host_phase_verdict_gate_accepts(verdict: widened, observation: none)
+    && gunbc.host.host_phase_status.host_phase_verdict_gate_accepts(verdict: authority, observation: none)
 }
 
-data departed_host_fixture: HostIdentity = "srv-departed" as HostIdentity
+data departed_host_fixture: HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvDeparted)
 
 test fn witness_reconcile_covers_upsert_teardown_and_noop() -> Bool {
   let at_desired = cell_fixture(
@@ -193,90 +109,90 @@ test fn witness_reconcile_covers_upsert_teardown_and_noop() -> Bool {
     disposition: modeled_phase_fixture,
     observation: none,
   )
-  let desired_unconverged = HostPhaseCellStatus {
+  let desired_unconverged = gunbc.host.host_phase_status.HostPhaseCellStatus {
     cell: unconverged.cell,
     disposition: modeled_phase_fixture,
     observation: Present { value: std.upsert_decision.Converged },
   }
-  let departed = HostPhaseCellStatus {
-    cell: HostPhaseCell { host: departed_host_fixture, phase_label: "P1b:build-cache-provision" },
+  let departed = gunbc.host.host_phase_status.HostPhaseCellStatus {
+    cell: gunbc.host.host_phase_status.HostPhaseCell { host: departed_host_fixture, phase_label: "P1b:build-cache-provision" },
     disposition: modeled_phase_fixture,
     observation: Present { value: std.upsert_decision.Converged },
   }
-  let plan = host_phase_reconcile(
+  let plan = gunbc.host.host_phase_status.host_phase_reconcile(
     desired: [at_desired, desired_unconverged],
     observed: [at_desired, unconverged, departed],
   )
   plan.actions.length() == 2
-    && membership_write_count(plan: plan) == 1
-    && membership_removal_count(plan: plan) == 1
-    && membership_refusal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_write_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 0
 }
 
 test fn witness_matrix_is_exact_join_over_participation_programs() -> Bool {
-  let matrix = host_fleet_phase_matrix(enrollments: fleet_enrollments)
+  let matrix = gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   let matched = filter(
-    fleet_enrollments,
+    gunbc.fleet.fleet_enrollment.fleet_enrollments,
     e => {
-      let owed = program_step_count(program: assimilation_program_for(intent: e))
+      let owed = gunbc.host.host_assimilation_program.program_step_count(program: gunbc.host.host_assimilation_program.assimilation_program_for(intent: e))
       let got = filter(matrix, c => c.cell.host == e.host).length()
       got == owed
     },
   )
-  matched.length() == fleet_enrollments.length()
+  matched.length() == gunbc.fleet.fleet_enrollment.fleet_enrollments.length()
 }
 
 fn probed_target_count() -> Int {
-  filter(fleet_reach_probe_targets, t => match host_reach_identity_probe_receipt_for(host: t) {
+  filter(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, t => match gunbc.host.host_reach_identity_probe.host_reach_identity_probe_receipt_for(host: t) {
     Present { value: _ } => true
     Absent => false
   }).length()
 }
 
 test fn witness_live_observation_frontier_is_one_cell() -> Bool {
-  host_phase_observation_coverage_count(enrollments: fleet_enrollments) == 1 + 2 * probed_target_count()
-    && probed_target_count() < fleet_reach_probe_targets.length()
+  gunbc.host.host_phase_status.host_phase_observation_coverage_count(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments) == 1 + 2 * probed_target_count()
+    && probed_target_count() < gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets.length()
 }
 
 test fn witness_unmodeled_cells_track_spine_gaps() -> Bool {
-  let matrix = host_fleet_phase_matrix(enrollments: fleet_enrollments)
+  let matrix = gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   let gap_cells = filter(
     matrix,
     c => match c.disposition {
-      DeclaredGap { interim_realization: _, refusal: _ } => true
-      ModeledCompose { authorities: _ } => false
+      gunbc.host.host_standup.DeclaredGap { interim_realization: _, refusal: _ } => true
+      gunbc.host.host_standup.ModeledCompose { authorities: _ } => false
     },
   )
-  host_phase_unmodeled_count(enrollments: fleet_enrollments) == gap_cells.length()
+  gunbc.host.host_phase_status.host_phase_unmodeled_count(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments) == gap_cells.length()
 }
 
 test fn witness_remaining_work_counts_every_unfinished_cell() -> Bool {
-  let remaining = host_phase_remaining_work_count(enrollments: fleet_enrollments)
-  let total = host_fleet_phase_matrix(enrollments: fleet_enrollments).length()
-  let finished = host_phase_finished_cell_count(enrollments: fleet_enrollments)
+  let remaining = gunbc.host.host_phase_status.host_phase_remaining_work_count(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
+  let total = gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments).length()
+  let finished = gunbc.host.host_phase_status.host_phase_finished_cell_count(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   remaining == total - finished
 }
 
-data synthetic_inference_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_srv3,
-  participation: inference_serving_enrollment_participation,
-  backing: OwnedMachine { provisioning: provisioning_self_installed_from_appliance_image(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+data synthetic_inference_enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  participation: gunbc.fleet.fleet_enrollment.inference_serving_enrollment_participation,
+  backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_installed_from_appliance_image() },
+  apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-data synthetic_ci_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_srv3,
-  participation: ci_runner_enrollment_participation,
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+data synthetic_ci_enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+  backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+  apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-fn cell_label_is_runner_only(c: HostPhaseCellStatus) -> Bool {
+fn cell_label_is_runner_only(c: gunbc.host.host_phase_status.HostPhaseCellStatus) -> Bool {
   let l = c.cell.phase_label
   l == "prefix:bmc-credential-converge" || l == "prefix:os-install-mechanism" || l == "prefix:os-install-actuated" || l == "P1:runner-deploy-slot" || l == "P1b:build-cache-provision" || l == "P1c:codex-runtime-provision" || l == "P3:green-place-readiness" || l == "P4:session-placement-enrollment"
 }
 
-fn cell_label_is_shared(c: HostPhaseCellStatus) -> Bool {
+fn cell_label_is_shared(c: gunbc.host.host_phase_status.HostPhaseCellStatus) -> Bool {
   let l = c.cell.phase_label
   l == "P0:host-identity-converge" || l == "P0:reach-secrets-network" || l == "P2:compute-fabric-enroll" || l == "P5:assimilation-complete-gate"
 }
@@ -292,89 +208,89 @@ fn step_is_guest_adoption(s: HostStandupStep) -> Bool {
 fn step_is_inference_serving_provision(s: HostStandupStep) -> Bool {
   match s.phase {
     Prefix { phase: _ } => false
-    Assimilation { phase: InferenceServingProvision } => true
+    Assimilation { phase: gunbc.host.host_standup.InferenceServingProvision } => true
     Assimilation { phase: _ } => false
   }
 }
 
 fn owned_bmc_full_program_steps() -> List<HostStandupStep> {
-  filter(host_standup_spine, s => !step_is_guest_adoption(s: s) && !step_is_inference_serving_provision(s: s))
+  filter(gunbc.host.host_standup.host_standup_spine, s => !step_is_guest_adoption(s: s) && !step_is_inference_serving_provision(s: s))
 }
 
 fn owned_bmc_full_program_length() -> Int {
   owned_bmc_full_program_steps().length()
 }
 
-fn program_owes_exactly_the_owned_bmc_full_program(intent: HostEnrollmentIntent) -> Bool {
-  let owed = assimilation_program_for(intent: intent).steps
+fn program_owes_exactly_the_owned_bmc_full_program(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
+  let owed = gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).steps
   let full = owned_bmc_full_program_steps()
   all(owed, s => any(full, f => f.label == s.label)) && all(full, f => any(owed, s => s.label == f.label))
 }
 
 test fn witness_ci_program_selects_the_whole_spine() -> Bool {
-  let both = HostEnrollmentIntent {
+  let both = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
     host: synthetic_ci_enrollment.host,
-    participation: ci_runner_and_session_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_and_session_enrollment_participation,
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
-  let ci_only = program_step_count(program: assimilation_program_for(intent: synthetic_ci_enrollment))
-  program_step_count(program: assimilation_program_for(intent: both)) == owned_bmc_full_program_length()
+  let ci_only = gunbc.host.host_assimilation_program.program_step_count(program: gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_ci_enrollment))
+  gunbc.host.host_assimilation_program.program_step_count(program: gunbc.host.host_assimilation_program.assimilation_program_for(intent: both)) == owned_bmc_full_program_length()
     && ci_only == owned_bmc_full_program_length() - 1
 }
 
 test fn witness_inference_program_is_strictly_smaller_than_the_spine() -> Bool {
-  let inference = program_step_count(program: assimilation_program_for(intent: synthetic_inference_enrollment))
-  inference > 0 && inference < host_standup_spine.length()
+  let inference = gunbc.host.host_assimilation_program.program_step_count(program: gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_inference_enrollment))
+  inference > 0 && inference < gunbc.host.host_standup.host_standup_spine.length()
 }
 
-data synthetic_reordered_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_srv3,
-  participation: [InferenceServingParticipation, CiRunnerParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+data synthetic_reordered_enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  participation: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation, gunbc.fleet.fleet_enrollment.CiRunnerParticipation],
+  backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+  apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-data synthetic_forward_order_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_srv3,
-  participation: [CiRunnerParticipation, InferenceServingParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+data synthetic_forward_order_enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation],
+  backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+  apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
-data synthetic_duplicated_enrollment: HostEnrollmentIntent = HostEnrollmentIntent {
-  host: operator_host_srv3,
-  participation: [CiRunnerParticipation, CiRunnerParticipation, InferenceServingParticipation],
-  backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: Absent },
-  apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+data synthetic_duplicated_enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation],
+  backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+  apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
 }
 
 test fn witness_participation_order_does_not_change_program_identity() -> Bool {
-  let forward = assimilation_program_for(intent: synthetic_forward_order_enrollment)
-  let reversed = assimilation_program_for(intent: synthetic_reordered_enrollment)
+  let forward = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_forward_order_enrollment)
+  let reversed = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_reordered_enrollment)
   forward.identity == reversed.identity
-    && program_step_count(program: forward) == program_step_count(program: reversed)
+    && gunbc.host.host_assimilation_program.program_step_count(program: forward) == gunbc.host.host_assimilation_program.program_step_count(program: reversed)
 }
 
 test fn witness_duplicate_participation_is_identity_neutral() -> Bool {
-  let once = assimilation_program_for(intent: synthetic_forward_order_enrollment)
-  let twice = assimilation_program_for(intent: synthetic_duplicated_enrollment)
+  let once = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_forward_order_enrollment)
+  let twice = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_duplicated_enrollment)
   once.identity == twice.identity
-    && program_step_count(program: once) == program_step_count(program: twice)
+    && gunbc.host.host_assimilation_program.program_step_count(program: once) == gunbc.host.host_assimilation_program.program_step_count(program: twice)
 }
 
 test fn witness_distinct_participation_changes_identity_and_obligations() -> Bool {
-  let ci = assimilation_program_for(intent: synthetic_ci_enrollment)
-  let inference = assimilation_program_for(intent: synthetic_inference_enrollment)
-  let both = assimilation_program_for(intent: synthetic_forward_order_enrollment)
+  let ci = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_ci_enrollment)
+  let inference = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_inference_enrollment)
+  let both = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_forward_order_enrollment)
   ci.identity != inference.identity
     && both.identity != ci.identity
-    && program_step_count(program: inference) < program_step_count(program: ci)
+    && gunbc.host.host_assimilation_program.program_step_count(program: inference) < gunbc.host.host_assimilation_program.program_step_count(program: ci)
 }
 
 test fn witness_program_identity_is_exactly_the_canonical_projection() -> Bool {
-  let duplicated = assimilation_program_for(intent: synthetic_duplicated_enrollment)
-  let reordered = assimilation_program_for(intent: synthetic_reordered_enrollment)
+  let duplicated = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_duplicated_enrollment)
+  let reordered = gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_reordered_enrollment)
   (duplicated.identity as String) == "ci-runner+inference-serving"
     && (reordered.identity as String) == "ci-runner+inference-serving"
     && (duplicated.identity as String) != "ci-runner+ci-runner+inference-serving"
@@ -382,77 +298,77 @@ test fn witness_program_identity_is_exactly_the_canonical_projection() -> Bool {
 }
 
 test fn witness_single_participation_identities_are_distinct_labels() -> Bool {
-  (assimilation_program_for(intent: synthetic_ci_enrollment).identity as String) == "ci-runner"
-    && (assimilation_program_for(intent: synthetic_inference_enrollment).identity as String) == "inference-serving"
+  (gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_ci_enrollment).identity as String) == "ci-runner"
+    && (gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_inference_enrollment).identity as String) == "inference-serving"
 }
 
 test fn witness_every_participation_is_in_the_canonical_roster() -> Bool {
-  fleet_participation_in_canonical_roster(p: CiRunnerParticipation)
-    && fleet_participation_in_canonical_roster(p: InferenceServingParticipation)
+  gunbc.host.host_assimilation_program.fleet_participation_in_canonical_roster(p: gunbc.fleet.fleet_enrollment.CiRunnerParticipation)
+    && gunbc.host.host_assimilation_program.fleet_participation_in_canonical_roster(p: gunbc.fleet.fleet_enrollment.InferenceServingParticipation)
 }
 
 test fn witness_inference_enrollment_carries_no_runner_or_bmc_obligation() -> Bool {
-  let cells = host_phase_cells_for_enrollment(intent: synthetic_inference_enrollment)
+  let cells = gunbc.host.host_phase_status.host_phase_cells_for_enrollment(intent: synthetic_inference_enrollment)
   let forbidden = filter(cells, c => cell_label_is_runner_only(c: c))
   forbidden.length() == 0
 }
 
 test fn witness_inference_enrollment_keeps_the_shared_obligations() -> Bool {
-  let cells = host_phase_cells_for_enrollment(intent: synthetic_inference_enrollment)
+  let cells = gunbc.host.host_phase_status.host_phase_cells_for_enrollment(intent: synthetic_inference_enrollment)
   let shared = filter(cells, c => cell_label_is_shared(c: c))
   let provision = filter(cells, c => c.cell.phase_label == "P4b:inference-serving-provision")
   shared.length() == 4 && provision.length() == 1 && cells.length() == 5
 }
 
 test fn witness_inference_serving_participation_selects_the_provision_phase() -> Bool {
-  let spine_row = filter(host_standup_spine, s => step_is_inference_serving_provision(s: s))
+  let spine_row = filter(gunbc.host.host_standup.host_standup_spine, s => step_is_inference_serving_provision(s: s))
   spine_row.length() == 1
-    && any(spine_row, s => step_serves_participation(step: s, wanted: InferenceServingParticipation))
-    && any(assimilation_program_for(intent: synthetic_inference_enrollment).steps, s => step_is_inference_serving_provision(s: s))
+    && any(spine_row, s => gunbc.host.host_assimilation_program.step_serves_participation(step: s, wanted: gunbc.fleet.fleet_enrollment.InferenceServingParticipation))
+    && any(gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_inference_enrollment).steps, s => step_is_inference_serving_provision(s: s))
 }
 
 test fn witness_ci_only_and_guest_ci_programs_do_not_select_the_provision_phase() -> Bool {
-  !any(assimilation_program_for(intent: synthetic_ci_enrollment).steps, s => step_is_inference_serving_provision(s: s))
-    && !any(filter(host_standup_spine, s => step_is_inference_serving_provision(s: s)), s => step_serves_participation(step: s, wanted: CiRunnerParticipation))
+  !any(gunbc.host.host_assimilation_program.assimilation_program_for(intent: synthetic_ci_enrollment).steps, s => step_is_inference_serving_provision(s: s))
+    && !any(filter(gunbc.host.host_standup.host_standup_spine, s => step_is_inference_serving_provision(s: s)), s => gunbc.host.host_assimilation_program.step_serves_participation(step: s, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation))
 }
 
-fn spine_steps_all_claimed(spine: List<HostStandupStep>, enrollments: List<HostEnrollmentIntent>, awaiting: List<HostStandupAssimilationPhase>) -> Bool {
-  let unclaimed = filter(spine, s => !any(enrollments, e => step_in_program(step: s, intent: e)))
-  filter(unclaimed, s => !step_phase_awaits_a_real_enrollment(step: s, awaiting: awaiting)).length() == 0
+fn spine_steps_all_claimed(spine: List<HostStandupStep>, enrollments: List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>, awaiting: List<gunbc.host.host_standup.HostStandupAssimilationPhase>) -> Bool {
+  let unclaimed = filter(spine, s => !any(enrollments, e => gunbc.host.host_assimilation_program.step_in_program(step: s, intent: e)))
+  filter(unclaimed, s => !gunbc.host.host_assimilation_program.step_phase_awaits_a_real_enrollment(step: s, awaiting: awaiting)).length() == 0
 }
 
 test fn witness_every_spine_step_is_claimed_by_some_participation() -> Bool {
-  spine_steps_all_claimed(spine: host_standup_spine, enrollments: fleet_enrollments, awaiting: phases_awaiting_a_real_enrollment)
+  spine_steps_all_claimed(spine: gunbc.host.host_standup.host_standup_spine, enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, awaiting: gunbc.host.host_assimilation_program.phases_awaiting_a_real_enrollment)
 }
 
 test fn witness_unclaimed_step_is_admitted_only_by_a_declared_frontier_phase() -> Bool {
-  spine_steps_all_claimed(spine: host_standup_spine, enrollments: fleet_enrollments, awaiting: phases_awaiting_a_real_enrollment)
-    && !spine_steps_all_claimed(spine: host_standup_spine, enrollments: [], awaiting: phases_awaiting_a_real_enrollment)
+  spine_steps_all_claimed(spine: gunbc.host.host_standup.host_standup_spine, enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments, awaiting: gunbc.host.host_assimilation_program.phases_awaiting_a_real_enrollment)
+    && !spine_steps_all_claimed(spine: gunbc.host.host_standup.host_standup_spine, enrollments: [], awaiting: gunbc.host.host_assimilation_program.phases_awaiting_a_real_enrollment)
     && any(
-      fleet_enrollments,
+      gunbc.fleet.fleet_enrollment.fleet_enrollments,
       e => any(
-        filter(host_standup_spine, s => match s.phase {
+        filter(gunbc.host.host_standup.host_standup_spine, s => match s.phase {
           Prefix { phase: _ } => false
-          Assimilation { phase: InferenceServingProvision } => true
+          Assimilation { phase: gunbc.host.host_standup.InferenceServingProvision } => true
           Assimilation { phase: _ } => false
         }),
-        s => step_in_program(step: s, intent: e),
+        s => gunbc.host.host_assimilation_program.step_in_program(step: s, intent: e),
       ),
     )
 }
 
 test fn witness_provider_guest_owes_adoption_not_bmc_provisioning() -> Bool {
-  match enrollment_for_host(host: operator_host_183527) {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_183527) {
     Absent => false
     Present { value: e } => {
-      let steps = assimilation_program_for(intent: e).steps
+      let steps = gunbc.host.host_assimilation_program.assimilation_program_for(intent: e).steps
       let prefix = filter(steps, s => match s.phase {
         Prefix { phase: _ } => true
         Assimilation { phase: _ } => false
       })
-      let ci_roles = filter(host_standup_spine, s => match s.phase {
+      let ci_roles = filter(gunbc.host.host_standup.host_standup_spine, s => match s.phase {
         Prefix { phase: _ } => false
-        Assimilation { phase: _ } => step_serves_participation(step: s, wanted: CiRunnerParticipation)
+        Assimilation { phase: _ } => gunbc.host.host_assimilation_program.step_serves_participation(step: s, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation)
       })
       prefix.length() == 1
         && any(prefix, s => step_is_guest_adoption(s: s))
@@ -461,18 +377,18 @@ test fn witness_provider_guest_owes_adoption_not_bmc_provisioning() -> Bool {
   }
 }
 test fn witness_program_scoping_preserves_the_runner_fleet_matrix() -> Bool {
-  let matrix = host_fleet_phase_matrix(enrollments: fleet_enrollments)
+  let matrix = gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   let runners = filter(
-    fleet_enrollments,
+    gunbc.fleet.fleet_enrollment.fleet_enrollments,
     e => program_owes_exactly_the_owned_bmc_full_program(intent: e),
   )
   let intact = filter(
     runners,
     e => filter(matrix, c => c.cell.host == e.host).length() == owned_bmc_full_program_length(),
   )
-  let full_program_runner_hosts = [operator_host_srv1, operator_host_srv2]
-  let serving_runner_hosts = [operator_host_srv3, operator_host_srv4]
-  let serving_runners = filter(fleet_enrollments, e => program_owes_the_full_program_plus_serving_provision(intent: e))
+  let full_program_runner_hosts = [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2]
+  let serving_runner_hosts = [gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4]
+  let serving_runners = filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => program_owes_the_full_program_plus_serving_provision(intent: e))
   let serving_intact = filter(
     serving_runners,
     e => filter(matrix, c => c.cell.host == e.host).length() == owned_bmc_full_program_length() + 1,
@@ -485,94 +401,94 @@ test fn witness_program_scoping_preserves_the_runner_fleet_matrix() -> Bool {
     && serving_intact.length() == serving_runners.length()
 }
 
-fn program_owes_the_full_program_plus_serving_provision(intent: HostEnrollmentIntent) -> Bool {
-  let owed = assimilation_program_for(intent: intent).steps
-  let expected = concat(owned_bmc_full_program_steps(), filter(host_standup_spine, s => step_is_inference_serving_provision(s: s)))
+fn program_owes_the_full_program_plus_serving_provision(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> Bool {
+  let owed = gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).steps
+  let expected = concat(owned_bmc_full_program_steps(), filter(gunbc.host.host_standup.host_standup_spine, s => step_is_inference_serving_provision(s: s)))
   all(owed, s => any(expected, f => f.label == s.label)) && all(expected, f => any(owed, s => s.label == f.label))
 }
 
 test fn witness_fleet_matrix_has_no_duplicated_cells() -> Bool {
-  let matrix = host_fleet_phase_matrix(enrollments: fleet_enrollments)
+  let matrix = gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   let duplicated = filter(
     matrix,
-    c => filter(matrix, d => host_phase_cell_key(c: d) == host_phase_cell_key(c: c)).length() > 1,
+    c => filter(matrix, d => gunbc.host.host_phase_status.host_phase_cell_key(c: d) == gunbc.host.host_phase_status.host_phase_cell_key(c: c)).length() > 1,
   )
   duplicated.length() == 0
 }
 
 test fn witness_matrix_hosts_are_exactly_the_enrolled_roster() -> Bool {
-  let matrix = host_fleet_phase_matrix(enrollments: fleet_enrollments)
+  let matrix = gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   let covered = filter(
-    fleet_subsumption_hosts,
+    gunbc.host.host_phase_status.fleet_subsumption_hosts,
     h => filter(matrix, c => c.cell.host == h).length() > 0,
   )
   let stray = filter(
     matrix,
-    c => filter(fleet_subsumption_hosts, h => h == c.cell.host).length() == 0,
+    c => filter(gunbc.host.host_phase_status.fleet_subsumption_hosts, h => h == c.cell.host).length() == 0,
   )
-  covered.length() == fleet_subsumption_hosts.length() && stray.length() == 0
+  covered.length() == gunbc.host.host_phase_status.fleet_subsumption_hosts.length() && stray.length() == 0
 }
 
 test fn witness_spine_actually_carries_gap_phases() -> Bool {
-  host_standup_gap_phase_count() > 0
+  gunbc.host.host_standup.host_standup_gap_phase_count() > 0
 }
 
 test fn witness_covered_cell_verdict_is_selected_by_authorship_alone() -> Bool {
-  let converged = deduce_os_install_actuation_verdict(
-    obs: srv3_post_install_lease_observation,
-    fleet_slot: operator_host_srv3,
-    stall: StallWithinBudget,
+  let converged = gunbc.host.host_standup_assimilation_deduction.deduce_os_install_actuation_verdict(
+    obs: gunbc.host.host_standup_assimilation_deduction.srv3_post_install_lease_observation,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    stall: std.temporal_effect.StallWithinBudget,
   )
-  let refused = deduce_os_install_actuation_verdict(
-    obs: srv3_pre_install_lease_observation,
-    fleet_slot: operator_host_srv3,
-    stall: StallWithinBudget,
+  let refused = gunbc.host.host_standup_assimilation_deduction.deduce_os_install_actuation_verdict(
+    obs: gunbc.host.host_standup_assimilation_deduction.srv3_pre_install_lease_observation,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    stall: std.temporal_effect.StallWithinBudget,
   )
-  let converged_is_converged = match converged { Converged => true, std.upsert_decision.Absent => false, Drifted => false, Conflict => false, Inaccessible => false, UnknownRefused => false }
-  let refused_is_exactly_absent = match refused { Converged => false, std.upsert_decision.Absent => true, Drifted => false, Conflict => false, Inaccessible => false, UnknownRefused => false }
+  let converged_is_converged = match converged { Converged => true, std.upsert_decision.Absent => false, Drifted => false, std.upsert_decision.Conflict => false, std.upsert_decision.Inaccessible => false, std.upsert_decision.UnknownRefused => false }
+  let refused_is_exactly_absent = match refused { Converged => false, std.upsert_decision.Absent => true, Drifted => false, std.upsert_decision.Conflict => false, std.upsert_decision.Inaccessible => false, std.upsert_decision.UnknownRefused => false }
   converged_is_converged && refused_is_exactly_absent
 }
 
 test fn witness_every_covered_cell_today_is_the_authored_one() -> Bool {
   let covered = filter(
-    host_fleet_phase_matrix(enrollments: fleet_enrollments),
-    c => host_phase_cell_has_live_producer(c: c),
+    gunbc.host.host_phase_status.host_fleet_phase_matrix(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments),
+    c => gunbc.host.host_phase_status.host_phase_cell_has_live_producer(c: c),
   )
   let authored = filter(
     covered,
-    c => c.cell.host == operator_host_srv3 && c.cell.phase_label == "prefix:os-install-actuated",
+    c => c.cell.host == gunbc.fleet.fleet_host_identity.operator_host_srv3 && c.cell.phase_label == "prefix:os-install-actuated",
   )
   let probe_deduced = filter(
     covered,
     c => c.cell.phase_label == "P0:reach-secrets-network" || c.cell.phase_label == "P0:host-identity-converge",
   )
-  let metric = host_phase_observation_coverage_count(enrollments: fleet_enrollments)
+  let metric = gunbc.host.host_phase_status.host_phase_observation_coverage_count(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments)
   metric == covered.length()
     && covered.length() == authored.length() + probe_deduced.length()
     && authored.length() == 1
     && probe_deduced.length() == 2 * probed_target_count()
 }
 
-fn owned_backing(provisioning: OwnedProvisioning) -> HostBacking {
-  OwnedMachine { provisioning: provisioning, unit: Absent }
+fn owned_backing(provisioning: gunbc.fleet.fleet_host_backing.OwnedProvisioning) -> gunbc.fleet.fleet_host_backing.HostBacking {
+  gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: provisioning }
 }
 
 test fn ram_image_boot_owes_no_install_phases() -> Bool {
-  let b = owned_backing(provisioning: provisioning_over_bmc_via_ram_image())
-  !prefix_phase_applies(p: OsInstallMechanismResolved, backing: b)
-    && !prefix_phase_applies(p: OsInstallActuated, backing: b)
-    && !prefix_phase_applies(p: HostConvergePolicyDerived, backing: b)
+  let b = owned_backing(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_ram_image())
+  !gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.OsInstallMechanismResolved, backing: b)
+    && !gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.OsInstallActuated, backing: b)
+    && !gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.HostConvergePolicyDerived, backing: b)
 }
 
 test fn bmc_credential_follows_control_and_install_follows_delivery() -> Bool {
-  let full = owned_backing(provisioning: provisioning_over_bmc_via_virtual_media())
-  let appliance = owned_backing(provisioning: provisioning_self_installed_from_appliance_image())
-  let ram = owned_backing(provisioning: provisioning_over_bmc_via_ram_image())
-  prefix_phase_applies(p: BmcCredentialConverge, backing: ram)
-    && prefix_phase_applies(p: BmcCredentialConverge, backing: full)
-    && prefix_phase_applies(p: OsInstallMechanismResolved, backing: full)
-    && prefix_phase_applies(p: OsInstallActuated, backing: full)
-    && prefix_phase_applies(p: HostConvergePolicyDerived, backing: full)
-    && !prefix_phase_applies(p: BmcCredentialConverge, backing: appliance)
-    && !prefix_phase_applies(p: OsInstallActuated, backing: appliance)
+  let full = owned_backing(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media())
+  let appliance = owned_backing(provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_installed_from_appliance_image())
+  let ram = owned_backing(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_ram_image())
+  gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.BmcCredentialConverge, backing: ram)
+    && gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.BmcCredentialConverge, backing: full)
+    && gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.OsInstallMechanismResolved, backing: full)
+    && gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.OsInstallActuated, backing: full)
+    && gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.HostConvergePolicyDerived, backing: full)
+    && !gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.BmcCredentialConverge, backing: appliance)
+    && !gunbc.host.host_assimilation_program.prefix_phase_applies(p: gunbc.host.host_standup.OsInstallActuated, backing: appliance)
 }

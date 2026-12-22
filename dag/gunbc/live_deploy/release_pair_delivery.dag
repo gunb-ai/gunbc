@@ -1,38 +1,23 @@
 module gunbc.live_deploy.release_pair_delivery
 
-import std.types { String, NonEmptyStr, Bool, CommitSha }
-import std.algebra { trim }
-import extdeps.tools.gh { gh_run_download_argv }
-import gunbc.fleet.fleet_release_bins_key { release_bins_lab_consumer_script, release_bins_promoted_member_path }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled,
-  ReleasePairDelivery, PairInstalled, PairRefused,
-  deliver_release_pair, delivered_pair_revision, VerifiedPack, DeliveredReleasePair,
-  release_locus_member_path, release_locus_tree_receipt_path, release_locus_dir, release_locus_binary_path,
-  release_locus_releases_dir,
-}
-import gunbc.live_deploy.operations { systemctl_restart_command }
-import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name }
 
 type PackFetch
-  = PackPresent { sha256: NonEmptyStr, pack_dir: NonEmptyStr, binary_source: NonEmptyStr }
-  | PackAbsent { reason: NonEmptyStr }
+  = PackPresent { sha256: std.types.NonEmptyStr, pack_dir: std.types.NonEmptyStr, binary_source: std.types.NonEmptyStr }
+  | PackAbsent { reason: std.types.NonEmptyStr }
 
 type PackVerify
-  = VerifiedOn { pack_dir: NonEmptyStr, source_dir: NonEmptyStr }
-  | Refused { reason: NonEmptyStr }
+  = VerifiedOn { pack_dir: std.types.NonEmptyStr, source_dir: std.types.NonEmptyStr }
+  | Refused { reason: std.types.NonEmptyStr }
 
 type FilePlacement {
-  source: NonEmptyStr
+  source: std.types.NonEmptyStr
   destination: String
 }
 
 type SourceReceiptWrite {
   destination: String
-  revision: CommitSha
-  digest: NonEmptyStr
+  revision: std.types.CommitSha
+  digest: std.types.NonEmptyStr
 }
 
 type DeliveryPlan
@@ -40,46 +25,46 @@ type DeliveryPlan
     place_binary: FilePlacement,
     write_source_receipt: SourceReceiptWrite,
     restart_command: String,
-    revision: ReleaseRevisionBinding,
+    revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
   }
-  | PlanKeepsLastGood { kept: ReleaseRevisionBinding, reason: NonEmptyStr }
-  | PlanWaits { kept: ReleaseRevisionBinding, reason: NonEmptyStr }
+  | PlanKeepsLastGood { kept: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, reason: std.types.NonEmptyStr }
+  | PlanWaits { kept: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, reason: std.types.NonEmptyStr }
 
-fn release_pair_converged_noop(serving: ReleaseRevisionBinding, head: NonEmptyStr, reason: NonEmptyStr) -> DeliveryPlan? {
+fn release_pair_converged_noop(serving: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, head: std.types.NonEmptyStr, reason: std.types.NonEmptyStr) -> DeliveryPlan? {
   match serving {
-    RevisionBoundAtEmission { revision: r } =>
+    gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: r } =>
       if (r as String) == (head as String) {
         Present { value: PlanWaits { kept: serving, reason: reason } }
       } else {
         none
       }
-    RevisionNotInstalled => none
+    gunbc.live_deploy.release_locus.RevisionNotInstalled => none
   }
 }
 
-data release_pair_already_at_head_reason: NonEmptyStr = "the pair is already serving the current origin/main head — nothing to deliver this tick (benign no-op, review 96219)"
+data release_pair_already_at_head_reason: std.types.NonEmptyStr = "the pair is already serving the current origin/main head — nothing to deliver this tick (benign no-op, review 96219)"
 
 
-data release_pair_incoming_pack_dir_name: NonEmptyStr = "incoming-release-bins"
+data release_pair_incoming_pack_dir_name: std.types.NonEmptyStr = "incoming-release-bins"
 
 fn release_pair_incoming_pack_dir(base_root: String, revision: String) -> String {
   join([base_root, "/", release_pair_incoming_pack_dir_name, "/", revision], "")
 }
 
 fn release_pair_incoming_serve_source(base_root: String, revision: String) -> String {
-  release_bins_promoted_member_path(root: release_pair_incoming_pack_dir(base_root: base_root, revision: revision), member: gunbc_release_bin_name)
+  gunbc.fleet.fleet_release_bins_key.release_bins_promoted_member_path(root: release_pair_incoming_pack_dir(base_root: base_root, revision: revision), member: gunbc.ci.ci_release_bins.gunbc_release_bin_name)
 }
 
-data release_pair_source_dir_name: NonEmptyStr = "source"
+data release_pair_source_dir_name: std.types.NonEmptyStr = "source"
 
-fn release_pair_source_dir(base_root: String, revision: CommitSha) -> String {
-  join([release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: revision }), "/", release_pair_source_dir_name as String], "")
+fn release_pair_source_dir(base_root: String, revision: std.types.CommitSha) -> String {
+  join([gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }), "/", release_pair_source_dir_name as String], "")
 }
 
-data release_pair_serving_dir_name: NonEmptyStr = "serving"
-data release_pair_selector_link_name: NonEmptyStr = "current"
+data release_pair_serving_dir_name: std.types.NonEmptyStr = "serving"
+data release_pair_selector_link_name: std.types.NonEmptyStr = "current"
 
-data release_pair_selector_next_link_name: NonEmptyStr = "current.next"
+data release_pair_selector_next_link_name: std.types.NonEmptyStr = "current.next"
 
 fn release_pair_serving_dir(base_root: String) -> String {
   join([base_root, "/", release_pair_serving_dir_name as String], "")
@@ -98,7 +83,7 @@ fn release_pair_selector_member_path(base_root: String, name: String) -> String 
 }
 
 fn release_pair_selector_executable_path(base_root: String) -> String {
-  release_pair_selector_member_path(base_root: base_root, name: gunbc_release_bin_name)
+  release_pair_selector_member_path(base_root: base_root, name: gunbc.ci.ci_release_bins.gunbc_release_bin_name)
 }
 
 fn release_pair_selector_source_root(base_root: String) -> String {
@@ -106,22 +91,22 @@ fn release_pair_selector_source_root(base_root: String) -> String {
 }
 
 type PairInvocationSelection sole_constructor {
-  head: CommitSha
-  digest: NonEmptyStr
+  head: std.types.CommitSha
+  digest: std.types.NonEmptyStr
   locus: String
   member: String
   executable: String
   source_root: String
 }
 
-fn pair_invocation_selection(base_root: String, head: CommitSha, digest: NonEmptyStr) -> PairInvocationSelection {
-  let rev = RevisionBoundAtEmission { revision: head }
+fn pair_invocation_selection(base_root: String, head: std.types.CommitSha, digest: std.types.NonEmptyStr) -> PairInvocationSelection {
+  let rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head }
   PairInvocationSelection {
     head: head,
     digest: digest,
-    locus: release_locus_dir(root: base_root, revision: rev),
-    member: release_locus_member_path(root: base_root, revision: rev, name: digest as String),
-    executable: release_locus_binary_path(root: base_root, revision: rev),
+    locus: gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: rev),
+    member: gunbc.live_deploy.release_locus.release_locus_member_path(root: base_root, revision: rev, name: digest as String),
+    executable: gunbc.live_deploy.release_locus.release_locus_binary_path(root: base_root, revision: rev),
     source_root: release_pair_source_dir(base_root: base_root, revision: head),
   }
 }
@@ -129,9 +114,9 @@ fn pair_invocation_selection(base_root: String, head: CommitSha, digest: NonEmpt
 
 type ReleasePairMemberBinding sole_constructor {
   base_root: String
-  head: CommitSha
+  head: std.types.CommitSha
   releases_dir: String
-  digest: NonEmptyStr
+  digest: std.types.NonEmptyStr
   locus: String
   placed_member: String
   placed_executable: String
@@ -141,12 +126,12 @@ type ReleasePairMemberBinding sole_constructor {
   served_source_root: String
 }
 
-fn release_pair_member_binding(base_root: String, pair: DeliveredReleasePair) -> ReleasePairMemberBinding {
+fn release_pair_member_binding(base_root: String, pair: gunbc.live_deploy.release_locus.DeliveredReleasePair) -> ReleasePairMemberBinding {
   let selection = pair_invocation_selection(base_root: base_root, head: pair.head, digest: pair.binaries_sha256)
   ReleasePairMemberBinding {
     base_root: base_root,
     head: pair.head,
-    releases_dir: release_locus_releases_dir(root: base_root),
+    releases_dir: gunbc.live_deploy.release_locus.release_locus_releases_dir(root: base_root),
     digest: pair.binaries_sha256,
     locus: selection.locus,
     placed_member: selection.member,
@@ -163,19 +148,19 @@ fn release_pair_selection_of_binding(binding: ReleasePairMemberBinding) -> PairI
 }
 
 fn release_pair_fetch_argv(base_root: String, run_id: String, repo: String, revision: String) -> List<String> {
-  gh_run_download_argv(
-    run_id: run_id, repo: repo, artifact: ci_release_bins_artifact_name, dir: release_pair_incoming_pack_dir(base_root: base_root, revision: revision),
+  extdeps.tools.gh.gh_run_download_argv(
+    run_id: run_id, repo: repo, artifact: gunbc.fleet.fleet_workflow_steps.ci_release_bins_artifact_name, dir: release_pair_incoming_pack_dir(base_root: base_root, revision: revision),
   )
 }
 
 fn release_pair_verify_dispatch(fetch: PackFetch, source_dir: String) -> String? {
   match fetch {
-    PackPresent { sha256: _, pack_dir: dir, binary_source: _ } => Present { value: release_bins_lab_consumer_script(pack_dir: dir as String, source_dir: source_dir) }
+    PackPresent { sha256: _, pack_dir: dir, binary_source: _ } => Present { value: gunbc.fleet.fleet_release_bins_key.release_bins_lab_consumer_script(pack_dir: dir as String, source_dir: source_dir) }
     PackAbsent { reason: _ } => none
   }
 }
 
-fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding, main_head: CommitSha, source_head: CommitSha, fetch: PackFetch, verify: PackVerify, serve_unit: NonEmptyStr) -> DeliveryPlan {
+fn release_pair_install_plan(base_root: String, serving: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, main_head: std.types.CommitSha, source_head: std.types.CommitSha, fetch: PackFetch, verify: PackVerify, serve_unit: std.types.NonEmptyStr, serve_binary: String) -> DeliveryPlan {
   let binaries_sha256 = match fetch {
     PackPresent { sha256: sha, pack_dir: _, binary_source: _ } => Present { value: sha }
     PackAbsent { reason: _ } => none
@@ -190,7 +175,7 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
         VerifiedOn { pack_dir: verified_dir, source_dir: verified_source } =>
           if (fetched_dir as String) == (verified_dir as String)
             && (verified_source as String) == release_pair_source_dir(base_root: base_root, revision: source_head) {
-            Present { value: VerifiedPack { digest: sha } }
+            Present { value: gunbc.live_deploy.release_locus.VerifiedPack { digest: sha } }
           } else {
             none
           }
@@ -206,7 +191,7 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
         VerifiedOn { pack_dir: _, source_dir: _ } => none
       }
   }
-  let decision = deliver_release_pair(
+  let decision = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: serving,
     main_head: main_head,
@@ -219,23 +204,23 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
   Present { value: why } => PlanKeepsLastGood { kept: serving, reason: why }
   Absent =>
   match decision {
-    PairInstalled { pair: p, locus: _ } =>
-      let rev = delivered_pair_revision(pair: p)
+    gunbc.live_deploy.release_locus.PairInstalled { pair: p, locus: _ } =>
+      let rev = gunbc.live_deploy.release_locus.delivered_pair_revision(pair: p)
       let binding = release_pair_member_binding(base_root: base_root, pair: p)
       PlanToInstall {
         place_binary: FilePlacement {
           source: p.binary_source,
-          destination: binding.placed_member,
+          destination: binding.placed_executable,
         },
         write_source_receipt: SourceReceiptWrite {
-          destination: release_locus_tree_receipt_path(root: base_root, revision: rev),
+          destination: gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve_binary),
           revision: source_head,
           digest: p.binaries_sha256,
         },
-        restart_command: systemctl_restart_command(unit: serve_unit, privileged: true),
+        restart_command: gunbc.live_deploy.operations.systemctl_restart_command(unit: serve_unit, privileged: true),
         revision: rev,
       }
-    PairRefused { reason: reason, kept: kept } => PlanKeepsLastGood { kept: kept, reason: reason }
+    gunbc.live_deploy.release_locus.PairRefused { reason: reason, kept: kept } => PlanKeepsLastGood { kept: kept, reason: reason }
   }
   }
 }

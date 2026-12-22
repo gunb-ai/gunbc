@@ -1,121 +1,83 @@
 module test.claim.host.host_reach_identity_probe_witness
 
-import gunbc.network_identity_subsumption { srv3_post_install_lease_table_fixture }
-import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
-import extdeps.tools.id { id_user_name_argv }
-import extdeps.tools.hostname { hostname_read_argv }
-import std.types { Bool, String, NonEmptyStr, List }
-import std.upsert_decision { ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv9, operator_host_183527 }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for, spark_endpoint_for_binding }
-import gunbc.spark.dgx_procurement {
-  DgxSparkRouterBinding,
-  SlotUnassigned,
-}
-import gunbc.host.host_reach_identity_probe {
-  ReachProbeOutcome,
-  ProbeReachable,
-  ProbeTransportUnavailable,
-  ProbeAuthenticationRefused,
-  ProbeHostKeyMismatch,
-  ProbeHostKeyUnenrolled,
-  ProbeTargetUnobserved,
-  HostReachIdentityProbeReceipt,
-  host_reach_identity_probe_receipt_for,
-  classify_reach_probe_wire,
-  classify_reach_probe_wire_with_expectation,
-  reach_verdict_from_outcome,
-  identity_verdict_from_outcome,
-  observe_reach_secrets_network,
-  observe_host_identity_converge,
-  host_identity_desired_short_hostname,
-}
-import gunbc.host.host_phase_status {
-  observe_host_phase,
-  host_phase_observation_coverage_count,
-}
-import gunbc.fleet.fleet_enrollment { fleet_enrollments }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_subject() -> HostEnrollmentIntent? {
-  fleet_enrollments.first()
+fn fixture_subject() -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent? {
+  gunbc.fleet.fleet_enrollment.fleet_enrollments.first()
 }
 
 test fn probe_wire_classifies_four_distinct_outcomes() -> Bool {
-  match classify_reach_probe_wire(success: true, stdout: "srv1\n", stderr: "") {
-    ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv1"
+  match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire(success: true, stdout: "srv1\n", stderr: "") {
+    gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv1"
     _ => false
   }
-    && match classify_reach_probe_wire(success: false, stdout: "", stderr: "briansrls@srv5: Permission denied (publickey).") {
-      ProbeAuthenticationRefused { cause: _ } => true
+    && match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire(success: false, stdout: "", stderr: "briansrls@srv5: Permission denied (publickey).") {
+      gunbc.host.host_reach_identity_probe.ProbeAuthenticationRefused { cause: _ } => true
       _ => false
     }
-    && match classify_reach_probe_wire(success: false, stdout: "", stderr: "Host key verification failed.") {
-      ProbeHostKeyUnenrolled { transport_diagnostic: _ } => true
+    && match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire(success: false, stdout: "", stderr: "Host key verification failed.") {
+      gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: _ } => true
       _ => false
     }
-    && match classify_reach_probe_wire(success: false, stdout: "", stderr: "ssh: connect to host srv5 port 22: Connection timed out") {
-      ProbeTransportUnavailable { cause: _ } => true
+    && match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire(success: false, stdout: "", stderr: "ssh: connect to host srv5 port 22: Connection timed out") {
+      gunbc.host.host_reach_identity_probe.ProbeTransportUnavailable { cause: _ } => true
       _ => false
     }
 }
 
 test fn probe_wire_unknown_failure_is_transport_unavailable_never_reachable() -> Bool {
-  match classify_reach_probe_wire(success: false, stdout: "srv1\n", stderr: "") {
-    ProbeTransportUnavailable { cause: _ } => true
+  match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire(success: false, stdout: "srv1\n", stderr: "") {
+    gunbc.host.host_reach_identity_probe.ProbeTransportUnavailable { cause: _ } => true
     _ => false
   }
 }
 
 test fn reach_projection_covers_all_arms() -> Bool {
-  reach_verdict_from_outcome(o: ProbeReachable { observed_short_hostname: "srv1", observed_principal: "gunbc-fleet" }) == Converged
-    && reach_verdict_from_outcome(o: ProbeTransportUnavailable { cause: "timeout" }) == Inaccessible
-    && reach_verdict_from_outcome(o: ProbeAuthenticationRefused { cause: "denied" }) == Inaccessible
-    && reach_verdict_from_outcome(o: ProbeHostKeyMismatch { expected_fingerprint: "a", observed_fingerprint: "b" }) == Conflict
-    && reach_verdict_from_outcome(o: ProbeHostKeyUnenrolled { transport_diagnostic: "Host key verification failed." }) == Inaccessible
+  gunbc.host.host_reach_identity_probe.reach_verdict_from_outcome(o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "srv1", observed_principal: "gunbc-fleet" }) == std.upsert_decision.Converged
+    && gunbc.host.host_reach_identity_probe.reach_verdict_from_outcome(o: gunbc.host.host_reach_identity_probe.ProbeTransportUnavailable { cause: "timeout" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.reach_verdict_from_outcome(o: gunbc.host.host_reach_identity_probe.ProbeAuthenticationRefused { cause: "denied" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.reach_verdict_from_outcome(o: gunbc.host.host_reach_identity_probe.ProbeHostKeyMismatch { expected_fingerprint: "a", observed_fingerprint: "b" }) == std.upsert_decision.Conflict
+    && gunbc.host.host_reach_identity_probe.reach_verdict_from_outcome(o: gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: "Host key verification failed." }) == std.upsert_decision.Inaccessible
 }
 
 test fn identity_projection_discriminates_match_drift_and_wrong_machine() -> Bool {
   let desired = "srv1"
-  identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: desired, observed_principal: "gunbc-fleet" }) == Converged
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: "altrad8ud-1l2t-1", observed_principal: "gunbc-fleet" }) == std.upsert_decision.Drifted
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: desired, observed_principal: "root" }) == std.upsert_decision.Drifted
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeTransportUnavailable { cause: "x" }) == Inaccessible
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeAuthenticationRefused { cause: "x" }) == Inaccessible
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeHostKeyMismatch { expected_fingerprint: "a", observed_fingerprint: "b" }) == Conflict
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeHostKeyUnenrolled { transport_diagnostic: "x" }) == Inaccessible
-    && identity_verdict_from_outcome(host: operator_host_srv1, requested_principal: "gunbc-fleet", o: ProbeTargetUnobserved { cause: "x" }) == Inaccessible
+  gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: desired, observed_principal: "gunbc-fleet" }) == std.upsert_decision.Converged
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "altrad8ud-1l2t-1", observed_principal: "gunbc-fleet" }) == std.upsert_decision.Drifted
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: desired, observed_principal: "root" }) == std.upsert_decision.Drifted
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeTransportUnavailable { cause: "x" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeAuthenticationRefused { cause: "x" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeHostKeyMismatch { expected_fingerprint: "a", observed_fingerprint: "b" }) == std.upsert_decision.Conflict
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: "x" }) == std.upsert_decision.Inaccessible
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeTargetUnobserved { cause: "x" }) == std.upsert_decision.Inaccessible
 }
 
 test fn committed_probe_receipts_feed_producers_and_grow_coverage() -> Bool {
   match fixture_subject() {
     Absent => false
     Present { value: subject } => {
-      match host_reach_identity_probe_receipt_for(host: operator_host_srv1) {
+      match gunbc.host.host_reach_identity_probe.host_reach_identity_probe_receipt_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
         Present { value: r } =>
           match r.outcome {
-            ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv1"
+            gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv1"
             _ => false
           }
         _ => false
       }
-        && match observe_reach_secrets_network(host: operator_host_srv1) {
-          Present { value: v } => v == Converged
+        && match gunbc.host.host_reach_identity_probe.observe_reach_secrets_network(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+          Present { value: v } => v == std.upsert_decision.Converged
           _ => false
         }
-        && match observe_host_phase(subject: subject, host: operator_host_srv1, phase_label: "P0:reach-secrets-network") {
-          Present { value: v } => v == Converged
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "P0:reach-secrets-network") {
+          Present { value: v } => v == std.upsert_decision.Converged
           _ => false
         }
-        && match host_reach_identity_probe_receipt_for(host: "no-such-host" as HostIdentity) {
+        && match gunbc.host.host_reach_identity_probe.host_reach_identity_probe_receipt_for(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticNoSuchHost)) {
           Present { value: _ } => false
           _ => true
         }
-        && host_phase_observation_coverage_count(enrollments: fleet_enrollments) > 1
+        && gunbc.host.host_phase_status.host_phase_observation_coverage_count(enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments) > 1
     }
   }
 }
@@ -124,20 +86,20 @@ test fn observe_host_phase_routes_by_label_and_stays_fail_closed() -> Bool {
   match fixture_subject() {
     Absent => false
     Present { value: subject } => {
-      match observe_host_phase(subject: subject, host: operator_host_srv3, phase_label: "prefix:os-install-actuated") {
+      match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv3, phase_label: "prefix:os-install-actuated") {
         Present { value: _ } => true
         _ => false
       }
-        && match observe_host_phase(subject: subject, host: operator_host_srv1, phase_label: "prefix:os-install-actuated") {
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "prefix:os-install-actuated") {
           Present { value: _ } => false
           _ => true
         }
-        && match observe_host_phase(subject: subject, host: operator_host_srv1, phase_label: "P1:runner-deploy-slot") {
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "P1:runner-deploy-slot") {
           Present { value: _ } => false
           _ => true
         }
-        && match observe_host_phase(subject: subject, host: operator_host_srv1, phase_label: "P0:host-identity-converge") {
-          Present { value: v } => v == Converged
+        && match gunbc.host.host_phase_status.observe_host_phase(subject: subject, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, phase_label: "P0:host-identity-converge") {
+          Present { value: v } => v == std.upsert_decision.Converged
           _ => false
         }
     }
@@ -145,56 +107,55 @@ test fn observe_host_phase_routes_by_label_and_stays_fail_closed() -> Bool {
 }
 
 test fn one_receipt_feeds_both_cells() -> Bool {
-  let r = HostReachIdentityProbeReceipt {
-    host: operator_host_srv1,
-    probed_at: "witness-fixture" as NonEmptyStr,
+  let r = gunbc.host.host_reach_identity_probe.HostReachIdentityProbeReceipt {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    probed_at: "witness-fixture" as std.types.NonEmptyStr,
     requested_principal: "gunbc-fleet",
-    outcome: ProbeReachable { observed_short_hostname: "srv1", observed_principal: "gunbc-fleet" },
+    outcome: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "srv1", observed_principal: "gunbc-fleet" },
   }
-  reach_verdict_from_outcome(o: r.outcome) == Converged
-    && identity_verdict_from_outcome(host: r.host, requested_principal: r.requested_principal, o: r.outcome) == Converged
+  gunbc.host.host_reach_identity_probe.reach_verdict_from_outcome(o: r.outcome) == std.upsert_decision.Converged
+    && gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: r.host, requested_principal: r.requested_principal, o: r.outcome) == std.upsert_decision.Converged
 }
 
 test fn mismatch_expectation_threads_without_fabrication() -> Bool {
-  match classify_reach_probe_wire(success: false, stdout: "", stderr: "Host key verification failed.") {
-    ProbeHostKeyUnenrolled { transport_diagnostic: d } => string_contains(s: d, pattern: "Host key verification failed")
+  match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire(success: false, stdout: "", stderr: "Host key verification failed.") {
+    gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: d } => string_contains(s: d, pattern: "Host key verification failed")
     _ => false
   }
-    && match classify_reach_probe_wire_with_expectation(success: false, stdout: "", stderr: "Host key verification failed.", expected_fingerprint: Present { value: "SHA256:abc" }) {
-      ProbeHostKeyMismatch { expected_fingerprint: e2, observed_fingerprint: _ } => e2 == "SHA256:abc"
+    && match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire_with_expectation(success: false, stdout: "", stderr: "Host key verification failed.", expected_fingerprint: Present { value: "SHA256:abc" }) {
+      gunbc.host.host_reach_identity_probe.ProbeHostKeyMismatch { expected_fingerprint: e2, observed_fingerprint: _ } => e2 == "SHA256:abc"
       _ => false
     }
-    && match classify_reach_probe_wire_with_expectation(success: false, stdout: "", stderr: "Host key verification failed.", expected_fingerprint: none) {
-      ProbeHostKeyUnenrolled { transport_diagnostic: _ } => true
+    && match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire_with_expectation(success: false, stdout: "", stderr: "Host key verification failed.", expected_fingerprint: none) {
+      gunbc.host.host_reach_identity_probe.ProbeHostKeyUnenrolled { transport_diagnostic: _ } => true
       _ => false
     }
-    && match classify_reach_probe_wire_with_expectation(success: true, stdout: "srv9\n", stderr: "", expected_fingerprint: Present { value: "SHA256:abc" }) {
-      ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv9"
+    && match gunbc.host.host_reach_identity_probe.classify_reach_probe_wire_with_expectation(success: true, stdout: "srv9\n", stderr: "", expected_fingerprint: Present { value: "SHA256:abc" }) {
+      gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: h, observed_principal: _ } => h == "srv9"
       _ => false
     }
 }
 
-test fn registry_hosts_resolve_to_tailnet_names_and_sold_units_keep_the_bare_handle() -> Bool {
-  fleet_probe_endpoint_for(host: "srv1") == "srv1.tailecbe08.ts.net"
-    && fleet_probe_endpoint_for(host: "host-e2d4b7") == "ken.tailecbe08.ts.net"
-    && fleet_probe_endpoint_for(host: "srv14") == "butch.tailecbe08.ts.net"
-    && fleet_probe_endpoint_for(host: "srv9") == "srv9"
-    && fleet_probe_endpoint_for(host: "srv10") == "srv10"
-    && fleet_probe_endpoint_for(host: "srv9") != "francis.tailecbe08.ts.net"
-    && fleet_probe_endpoint_for(host: "srv10") != "emerson.tailecbe08.ts.net"
+test fn registry_hosts_resolve_to_tailnet_names_and_sold_names_have_no_endpoint() -> Bool {
+  gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: "srv1") == "srv1.tailecbe08.ts.net"
+    && gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: "host-e2d4b7") == "ken.tailecbe08.ts.net"
+    && gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) == "butch.tailecbe08.ts.net"
+    && all(gunbc.spark.dgx_procurement.disposed_spark_identities(units: gunbc.spark.dgx_procurement.dgx_spark_disposed_units), h =>
+      gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: h as String) == "")
+    && all(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, unit => gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: unit.former_slot as String) == "")
 }
 
-data fixture_undecided_spark_slot: DgxSparkRouterBinding = SlotUnassigned { identity: operator_host_srv9 }
+data fixture_undecided_spark_slot: gunbc.spark.dgx_procurement.DgxSparkRouterBinding = gunbc.spark.dgx_procurement.SlotUnassigned { identity: gunbc.fleet.fleet_host_identity.operator_host_5b57b9 }
 
-fn spark_endpoint_or_empty(binding: DgxSparkRouterBinding) -> String {
-  match spark_endpoint_for_binding(binding: binding) {
+fn spark_endpoint_or_empty(binding: gunbc.spark.dgx_procurement.DgxSparkRouterBinding) -> String {
+  match gunbc.fleet.fleet_reach_endpoint.spark_endpoint_for_binding(binding: binding) {
     Absent => ""
     Present { value: endpoint } => endpoint
   }
 }
 
 test fn undecided_spark_slot_projects_no_endpoint() -> Bool {
-  match spark_endpoint_for_binding(binding: fixture_undecided_spark_slot) {
+  match gunbc.fleet.fleet_reach_endpoint.spark_endpoint_for_binding(binding: fixture_undecided_spark_slot) {
     Absent => true
     Present { value: _ } => false
   }
@@ -202,7 +163,7 @@ test fn undecided_spark_slot_projects_no_endpoint() -> Bool {
 
 test fn probe_endpoint_agrees_with_the_projection_it_consumes() -> Bool {
   spark_endpoint_or_empty(binding: fixture_undecided_spark_slot)
-    == (match spark_endpoint_for_binding(binding: fixture_undecided_spark_slot) {
+    == (match gunbc.fleet.fleet_reach_endpoint.spark_endpoint_for_binding(binding: fixture_undecided_spark_slot) {
          Absent => ""
          Present { value: endpoint } => endpoint
        })
@@ -210,16 +171,16 @@ test fn probe_endpoint_agrees_with_the_projection_it_consumes() -> Bool {
 }
 
 test fn identity_verdict_reads_the_allocated_name_not_the_identity_spelling() -> Bool {
-  let as_provider_named = identity_verdict_from_outcome(host: operator_host_183527, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: "ubuntu-32gb-nbg1-1", observed_principal: "gunbc-fleet" })
-  let as_allocated = identity_verdict_from_outcome(host: operator_host_183527, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: "damien", observed_principal: "gunbc-fleet" })
-  let as_identity = identity_verdict_from_outcome(host: operator_host_183527, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: "host-183527", observed_principal: "gunbc-fleet" })
-  as_provider_named == std.upsert_decision.Drifted && as_allocated == Converged && as_identity == std.upsert_decision.Drifted
+  let as_provider_named = gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_183527, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "ubuntu-32gb-nbg1-1", observed_principal: "gunbc-fleet" })
+  let as_allocated = gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_183527, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "damien", observed_principal: "gunbc-fleet" })
+  let as_identity = gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_183527, requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "host-183527", observed_principal: "gunbc-fleet" })
+  as_provider_named == std.upsert_decision.Drifted && as_allocated == std.upsert_decision.Converged && as_identity == std.upsert_decision.Drifted
 }
 
 test fn unallocated_host_identity_verdict_refuses() -> Bool {
-  identity_verdict_from_outcome(host: "fixture-unregistered" as HostIdentity, requested_principal: "gunbc-fleet", o: ProbeReachable { observed_short_hostname: "fixture-unregistered", observed_principal: "gunbc-fleet" }) == UnknownRefused
+  gunbc.host.host_reach_identity_probe.identity_verdict_from_outcome(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureUnregistered), requested_principal: "gunbc-fleet", o: gunbc.host.host_reach_identity_probe.ProbeReachable { observed_short_hostname: "fixture-unregistered", observed_principal: "gunbc-fleet" }) == std.upsert_decision.UnknownRefused
 }
 
 test fn the_probe_argv_is_spelled_by_its_tool_module_builders() -> Bool {
-  id_user_name_argv() == ["id", "-un"] && hostname_read_argv() == ["hostname"]
+  extdeps.tools.id.id_user_name_argv() == ["id", "-un"] && extdeps.tools.hostname.hostname_read_argv() == ["hostname"]
 }

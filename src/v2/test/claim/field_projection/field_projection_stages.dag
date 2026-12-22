@@ -1,107 +1,34 @@
 module v2.test.claim.field_projection.field_projection_stages
 
-import v2.compiler.resolve { Namespace, ResolvedTree, empty_namespace, root_binding_names_value }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index }
 
-import v2.compiler.infer { infer }
-import v2.compiler.inferred_tree { InferredTree, ObligatedInferredTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, contains, map_insert }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic {
-  Some,
-  Diagnostic, Unavailable, UserInputBoundary, diagnostics_singleton, node_locus,
-  diagnostics_has_reason, Accepted, NodeLocus, Outcome, Rejected }
-import v2.std.node { node_equal_ignoring_provenance, Arrow, Atom, Conj, Connective, Node, Symbol, TypeNode, symbol_eq, NotADeclaration }
-import v2.std.qualified_name {
-  parameter_reference_path_optional,
-  qualified_name_last_segment, declaration_reference_path_optional, qualified_name_spine_shape_present }
-import v2.std.node_query { FieldProjection, declared_field_named, field_projection_optional }
-import v2.std.symbol_index { symbol_index_lookup }
-import v2.compiler.infer {
-  infer_atom_binding_sym,
-  node_equal_ignoring_provenance,
-  inferred_facts_grounding_derived,
-  inferred_facts_resolved_type
-}
-import v2.compiler.inferred_tree { InferredFacts }
-import v2.compiler.eval { eval_field_projection }
-import v2.std.runtime {
-  RuntimeAggregate,
-  RuntimeAggregateValue,
-  RuntimeFieldValue,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue
-}
-import v2.std.integer { Int, integer_int_to_signed_i32_le_bytes, integer_signed_i32_le_bytes_to_int }
-import std.occurrence_identity { OccurrenceSynthetic, TypeOccurrence }
-import v2.std.witness { Holds, Violates }
-import v2.std.node { NodeFold, fold_node }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.test.lens_common.infer_fixture {
-  ClaimParam,
-  ClaimRecord,
-  claim_int_literal,
-  claim_minted,
-  claim_minted_atom,
-  claim_resolved_call_tree,
-  claim_record_declaration,
-  claim_resolved_projection_tree
-}
-import v2.std.diagnostic { outcome_accepted }
-import v2.std.node { Authored, Edge }
-import v2.std.qualified_name { declaration_reference_node, parameter_reference_node }
-import v2.test.lens_common.resolve_fixture {
-  ClaimLoweredModule,
-  ClaimLoweredParam,
-  claim_lowered_atom,
-  claim_lowered_function,
-  claim_lowered_minted,
-  claim_lowered_path,
-  claim_lowered_record,
-  ClaimRefusedProvider,
-  claim_closure_declarations,
-  claim_closure_refused,
-  claim_lowered_symbol_index,
-  claim_resolve_context,
-  claim_resolve_lowered
-}
-import v2.compiler.resolve { BoundAtRoot, ClosureProviderRefusal, ModuleOutcome, ModuleUnavailable, resolve_dotted_path_reading }
-import v2.std.node_query { construct_node }
 
-data fps_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data fps_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^field_projection_stages_artifact,
   file_path: "src/v2/pilot/field_projection_stages_pilot.dag"
 }
 
-fn fps_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn fps_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: fps_artifact,
         compilation_unit: ^field_projection_stages_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn fps_valid_field_source() -> Outcome<ResolvedTree> {
+fn fps_valid_field_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   fps_assemble(src: "module p\n\ntype Box {\n  tree: Int\n}\n\nfn f(b: Box) -> Int {\n  b.tree\n}\n")
 }
 
-fn fps_no_projection_source() -> Outcome<ResolvedTree> {
+fn fps_no_projection_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   fps_assemble(src: "module p\n\ntype Box {\n  tree: Int\n}\n\nfn f(b: Box) -> Int {\n  7\n}\n")
 }
 
@@ -114,13 +41,13 @@ type FpsReading {
   infer_refused_declares_no_fields: Bool
   infer_refused_field_not_declared: Bool
   infer_refusal_carries_unbound_cause: Bool
-  projection_grounded: Optional<Bool>
-  projection_type: Optional<Node>
+  projection_grounded: std.optional.Optional<Bool>
+  projection_type: std.optional.Optional<v2.std.node.Node>
 }
 
-fn fps_reading_of(o: Outcome<ResolvedTree>) -> FpsReading {
+fn fps_reading_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> FpsReading {
   match o {
-    Rejected { diagnostics: r } => FpsReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => FpsReading {
       resolves: false,
       resolve_refused_unbound: r.head.reason == ^resolve_reason_unbound_symbol,
       resolved_carries_projection: false,
@@ -129,32 +56,32 @@ fn fps_reading_of(o: Outcome<ResolvedTree>) -> FpsReading {
       infer_refused_declares_no_fields: false,
       infer_refused_field_not_declared: false,
       infer_refusal_carries_unbound_cause: false,
-      projection_grounded: optional_absent(),
-      projection_type: optional_absent()
+      projection_grounded: std.optional.optional_absent(),
+      projection_type: std.optional.optional_absent()
     }
-    Accepted { value: resolved, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       fps_reading_of_inferred(
         carries: fps_carries_projection(root: resolved.root),
-        inferred: infer(tree: resolved)
+        inferred: v2.compiler.infer.infer(tree: resolved)
       )
   }
 }
 
-fn fps_reading_of_inferred(carries: Bool, inferred: Outcome<ObligatedInferredTree>) -> FpsReading {
+fn fps_reading_of_inferred(carries: Bool, inferred: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>) -> FpsReading {
   match inferred {
-    Rejected { diagnostics: r } => FpsReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => FpsReading {
       resolves: true,
       resolve_refused_unbound: false,
       resolved_carries_projection: carries,
       infers: false,
-      infer_refused_receiver_unavailable: diagnostics_has_reason(d: Some { diagnostics: r }, reason: ^infer_reason_projection_receiver_declaration_unavailable),
-      infer_refused_declares_no_fields: diagnostics_has_reason(d: Some { diagnostics: r }, reason: ^infer_reason_projection_receiver_declares_no_fields),
-      infer_refused_field_not_declared: diagnostics_has_reason(d: Some { diagnostics: r }, reason: ^infer_reason_field_not_declared_on_receiver),
-      infer_refusal_carries_unbound_cause: diagnostics_has_reason(d: Some { diagnostics: r }, reason: ^resolve_reason_unbound_symbol),
-      projection_grounded: optional_absent(),
-      projection_type: optional_absent()
+      infer_refused_receiver_unavailable: v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: r }, reason: ^infer_reason_projection_receiver_declaration_unavailable),
+      infer_refused_declares_no_fields: v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: r }, reason: ^infer_reason_projection_receiver_declares_no_fields),
+      infer_refused_field_not_declared: v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: r }, reason: ^infer_reason_field_not_declared_on_receiver),
+      infer_refusal_carries_unbound_cause: v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: r }, reason: ^resolve_reason_unbound_symbol),
+      projection_grounded: std.optional.optional_absent(),
+      projection_type: std.optional.optional_absent()
     }
-    Accepted { value: tree, diagnostics: _ } => FpsReading {
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => FpsReading {
       resolves: true,
       resolve_refused_unbound: false,
       resolved_carries_projection: carries,
@@ -169,95 +96,95 @@ fn fps_reading_of_inferred(carries: Bool, inferred: Outcome<ObligatedInferredTre
   }
 }
 
-fn fps_carries_projection(root: Node) -> Bool {
+fn fps_carries_projection(root: v2.std.node.Node) -> Bool {
   match fps_projection_node_optional(root: root) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn fps_grounding_of(facts: Optional<InferredFacts>) -> Optional<Bool> {
+fn fps_grounding_of(facts: std.optional.Optional<v2.compiler.inferred_tree.InferredFacts>) -> std.optional.Optional<Bool> {
   match facts {
-    Absent => optional_absent()
-    Present { value: f } => optional_present(value: inferred_facts_grounding_derived(facts: f))
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: f } => std.optional.optional_present(value: v2.compiler.infer.inferred_facts_grounding_derived(facts: f))
   }
 }
 
-fn fps_type_of(facts: Optional<InferredFacts>) -> Optional<Node> {
+fn fps_type_of(facts: std.optional.Optional<v2.compiler.inferred_tree.InferredFacts>) -> std.optional.Optional<v2.std.node.Node> {
   match facts {
-    Absent => optional_absent()
-    Present { value: f } =>
-      match inferred_facts_resolved_type(facts: f) {
-        Violates { diagnostic: _ } => optional_absent()
-        Holds { value: ty } => optional_present(value: ty)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: f } =>
+      match v2.compiler.infer.inferred_facts_resolved_type(facts: f) {
+        v2.std.witness.Violates { diagnostic: _ } => std.optional.optional_absent()
+        v2.std.witness.Holds { value: ty } => std.optional.optional_present(value: ty)
       }
   }
 }
 
-fn fps_int(n: Int) -> Node {
-  claim_minted_atom(identity: ^dag_binding_type_int, n: n)
+fn fps_int(n: Int) -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^dag_binding_type_int, n: n)
 }
 
-fn fps_field(name: Symbol, type_node: Node) -> ClaimParam {
-  ClaimParam { name: name, type_node: type_node }
+fn fps_field(name: v2.std.node.Symbol, type_node: v2.std.node.Node) -> v2.test.lens_common.infer_fixture.ClaimParam {
+  v2.test.lens_common.infer_fixture.ClaimParam { name: name, type_node: type_node }
 }
 
-fn fps_box(fields: List<ClaimParam>) -> ClaimRecord {
-  ClaimRecord { path: [^p, ^Box], fields: fields, site: 40 }
+fn fps_box(fields: List<v2.test.lens_common.infer_fixture.ClaimParam>) -> v2.test.lens_common.infer_fixture.ClaimRecord {
+  v2.test.lens_common.infer_fixture.ClaimRecord { path: [^p, ^Box], fields: fields, site: 40 }
 }
 
-fn fps_box_ref() -> Node {
-  declaration_reference_node(qn: [^p, ^Box], occurrence_id: claim_minted(n: 43))
+fn fps_box_ref() -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: [^p, ^Box], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 43))
 }
 
-fn fps_supplied_reading(records: List<ClaimRecord>, receiver: Node, codomain: Node, field: Symbol) -> FpsReading {
+fn fps_supplied_reading(records: List<v2.test.lens_common.infer_fixture.ClaimRecord>, receiver: v2.std.node.Node, codomain: v2.std.node.Node, field: v2.std.node.Symbol) -> FpsReading {
   fps_supplied_reading_with(records: records, unavailable: [], receiver: receiver, codomain: codomain, field: field)
 }
 
-fn fps_supplied_reading_with(records: List<ClaimRecord>, unavailable: List<ModuleOutcome>, receiver: Node, codomain: Node, field: Symbol) -> FpsReading {
-  fps_reading_of(o: outcome_accepted(value: claim_resolved_projection_tree(
+fn fps_supplied_reading_with(records: List<v2.test.lens_common.infer_fixture.ClaimRecord>, unavailable: List<v2.compiler.resolve.ModuleOutcome>, receiver: v2.std.node.Node, codomain: v2.std.node.Node, field: v2.std.node.Symbol) -> FpsReading {
+  fps_reading_of(o: v2.std.diagnostic.outcome_accepted(value: v2.test.lens_common.infer_fixture.claim_resolved_projection_tree(
     records: records,
     unavailable: unavailable,
     fn_path: [^p, ^f],
     fn_name: ^f,
-    param: ClaimParam { name: ^b, type_node: receiver },
+    param: v2.test.lens_common.infer_fixture.ClaimParam { name: ^b, type_node: receiver },
     codomain: codomain,
     field: field
   )))
 }
 
-fn fps_resolves_of(o: Outcome<ResolvedTree>) -> Bool {
+fn fps_resolves_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
   }
 }
 
-fn fps_carries_projection_of(o: Outcome<ResolvedTree>) -> Bool {
+fn fps_carries_projection_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: resolved, diagnostics: _ } => fps_carries_projection(root: resolved.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => fps_carries_projection(root: resolved.root)
   }
 }
 
-fn fps_infers_of(o: Outcome<ResolvedTree>) -> Bool {
+fn fps_infers_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
 
-fn fps_projection_grounded_of(o: Outcome<ResolvedTree>) -> Optional<Bool> {
+fn fps_projection_grounded_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<Bool> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: tree, diagnostics: _ } => fps_grounding_of(facts: fps_projection_facts_in(inferred: tree))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => fps_grounding_of(facts: fps_projection_facts_in(inferred: tree))
       }
   }
 }
@@ -287,46 +214,46 @@ test fn fps_an_absent_field_does_not_infer_holds() -> Bool {
   !fps_absent_field_reading().infers && fps_absent_field_reading().infer_refused_field_not_declared
 }
 
-fn fps_projection_node_optional(root: Node) -> Optional<Node> {
-  fold_node(
+fn fps_projection_node_optional(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
-        match field_projection_optional(n: n0) {
-          Present { value: _ } => optional_present(value: n0)
-          Absent => optional_absent()
+        match v2.std.node_query.field_projection_optional(n: n0) {
+          std.optional.Present { value: _ } => std.optional.optional_present(value: n0)
+          std.optional.Absent => std.optional.optional_absent()
         }
       },
       step: fn(acc, _e, child) {
-        match acc { Present { value: _ } => acc  Absent => child }
+        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
       }
     }
   )
 }
 
-fn fps_projection_facts_in(inferred: ObligatedInferredTree) -> Optional<InferredFacts> {
+fn fps_projection_facts_in(inferred: v2.compiler.inferred_tree.ObligatedInferredTree) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match fps_projection_node_optional(root: inferred.root) {
-    Absent => optional_absent()
-    Present { value: proj } => inferred.facts.lookup(proj)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: proj } => inferred.facts.lookup(proj)
   }
 }
 
 test fn fps_the_resolved_tree_carries_a_field_projection_holds() -> Bool {
   match fps_valid_field_reading().projection_grounded {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn fps_a_valid_field_projection_grounds_holds() -> Bool {
   match fps_valid_field_reading().projection_grounded {
-    Absent => false
-    Present { value: derived } => derived
+    std.optional.Absent => false
+    std.optional.Present { value: derived } => derived
   }
 }
 
-fn fps_two_field_box() -> List<ClaimRecord> {
-  [fps_box(fields: [fps_field(name: ^tree, type_node: fps_int(n: 41)), fps_field(name: ^flag, type_node: claim_minted_atom(identity: ^bool_node_symbol, n: 42))])]
+fn fps_two_field_box() -> List<v2.test.lens_common.infer_fixture.ClaimRecord> {
+  [fps_box(fields: [fps_field(name: ^tree, type_node: fps_int(n: 41)), fps_field(name: ^flag, type_node: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^bool_node_symbol, n: 42))])]
 }
 
 fn fps_two_field_tree_reading() -> FpsReading {
@@ -334,66 +261,66 @@ fn fps_two_field_tree_reading() -> FpsReading {
 }
 
 fn fps_two_field_flag_reading() -> FpsReading {
-  fps_supplied_reading(records: fps_two_field_box(), receiver: fps_box_ref(), codomain: claim_minted_atom(identity: ^bool_node_symbol, n: 2), field: ^flag)
+  fps_supplied_reading(records: fps_two_field_box(), receiver: fps_box_ref(), codomain: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^bool_node_symbol, n: 2), field: ^flag)
 }
 
-fn fps_inferred_of(o: Outcome<ResolvedTree>) -> Optional<InferredTree> {
+fn fps_inferred_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: inferred, diagnostics: _ } => optional_present(value: inferred)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => std.optional.optional_present(value: inferred)
       }
   }
 }
 
-fn fps_int_parameter_type_optional() -> Optional<Node> {
-  match fps_inferred_of(o: outcome_accepted(value: claim_resolved_call_tree(
+fn fps_int_parameter_type_optional() -> std.optional.Optional<v2.std.node.Node> {
+  match fps_inferred_of(o: v2.std.diagnostic.outcome_accepted(value: v2.test.lens_common.infer_fixture.claim_resolved_call_tree(
     callee_path: [^p, ^g],
     callee: ^g,
     params: [fps_field(name: ^i, type_node: fps_int(n: 3))],
     codomain: fps_int(n: 2),
-    body: parameter_reference_node(qn: [^p, ^g, ^i], occurrence_id: claim_minted(n: 4)),
-    actuals: [Edge { label: Authored { name: ^i }, target: claim_int_literal(lexeme: "3", n: 23), declaration: NotADeclaration }],
+    body: v2.std.qualified_name.parameter_reference_node(qn: [^p, ^g, ^i], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 4)),
+    actuals: [(v2.std.node.Edge { label: (v2.std.node.Authored { name: ^i }), target: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "3", n: 23), declaration: v2.std.node.NotADeclaration })],
     reference_site: 21
   ))) {
-    Absent => optional_absent()
-    Present { value: inferred } => fps_body_atom_type_optional(inferred: inferred)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: inferred } => fps_body_atom_type_optional(inferred: inferred)
   }
 }
 
-fn fps_path_leaf_is(path: QualifiedName, name: Symbol) -> Bool {
-  match qualified_name_last_segment(qn: path) {
-    Present { value: leaf } => symbol_eq(a: leaf, b: name)
-    Absent => false
+fn fps_path_leaf_is(path: QualifiedName, name: v2.std.node.Symbol) -> Bool {
+  match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+    std.optional.Present { value: leaf } => v2.std.node.symbol_eq(a: leaf, b: name)
+    std.optional.Absent => false
   }
 }
 
-fn fps_body_atom_type_optional(inferred: InferredTree) -> Optional<Node> {
-  fold_node(
+fn fps_body_atom_type_optional(inferred: v2.compiler.inferred_tree.InferredTree) -> std.optional.Optional<v2.std.node.Node> {
+  v2.std.node.fold_node(
     n: inferred.root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
-        match parameter_reference_path_optional(node: n0) {
-          Present { value: path } =>
+        match v2.std.qualified_name.parameter_reference_path_optional(node: n0) {
+          std.optional.Present { value: path } =>
             if fps_path_leaf_is(path: path, name: ^i) {
               match inferred.facts.lookup(n0) {
-                Absent => optional_absent()
-                Present { value: facts } =>
-                  match inferred_facts_resolved_type(facts: facts) {
-                    Violates { diagnostic: _ } => optional_absent()
-                    Holds { value: ty } => optional_present(value: ty)
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: facts } =>
+                  match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+                    v2.std.witness.Violates { diagnostic: _ } => std.optional.optional_absent()
+                    v2.std.witness.Holds { value: ty } => std.optional.optional_present(value: ty)
                   }
               }
             } else {
-              optional_absent()
+              std.optional.optional_absent()
             }
-          _ => optional_absent()
+          _ => std.optional.optional_absent()
         }
       },
       step: fn(acc, _e, child) {
-        match acc { Present { value: _ } => acc  Absent => child }
+        match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => child }
       }
     }
   )
@@ -401,81 +328,81 @@ fn fps_body_atom_type_optional(inferred: InferredTree) -> Optional<Node> {
 
 test fn fps_two_fields_of_different_types_ground_differently_holds() -> Bool {
   match fps_two_field_tree_reading().projection_type {
-    Absent => false
-    Present { value: int_ty } =>
+    std.optional.Absent => false
+    std.optional.Present { value: int_ty } =>
       match fps_two_field_flag_reading().projection_type {
-        Absent => false
-        Present { value: bool_ty } =>
-          !node_equal_ignoring_provenance(a: int_ty, b: bool_ty)
+        std.optional.Absent => false
+        std.optional.Present { value: bool_ty } =>
+          !v2.std.node.node_equal_ignoring_provenance(a: int_ty, b: bool_ty)
       }
   }
 }
 
 test fn fps_the_int_field_grounds_as_an_int_parameter_does_holds() -> Bool {
   match fps_two_field_tree_reading().projection_type {
-    Absent => false
-    Present { value: field_ty } =>
+    std.optional.Absent => false
+    std.optional.Present { value: field_ty } =>
       match fps_int_parameter_type_optional() {
-        Absent => false
-        Present { value: param_ty } =>
-          node_equal_ignoring_provenance(a: field_ty, b: param_ty)
+        std.optional.Absent => false
+        std.optional.Present { value: param_ty } =>
+          v2.std.node.node_equal_ignoring_provenance(a: field_ty, b: param_ty)
       }
   }
 }
 
-fn fps_int_primitive(n: Int) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
+fn fps_int_primitive(n: Int) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
       primitive_type: fps_atom(s: ^fps_int_type),
-      bytes: integer_int_to_signed_i32_le_bytes(value: n)
+      bytes: v2.std.integer.integer_int_to_signed_i32_le_bytes(value: n)
     }
   }
 }
 
-fn fps_atom(s: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: s } },
+fn fps_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn fps_box_value() -> RuntimeValue {
-  RuntimeAggregate {
-    value: RuntimeAggregateValue {
+fn fps_box_value() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeAggregate {
+    value: v2.std.runtime.RuntimeAggregateValue {
       aggregate_type: fps_atom(s: ^fps_box_type),
-      fields: Cons {
-        head: RuntimeFieldValue { field: ^tree, value: fps_int_primitive(n: 7) },
-        tail: Cons {
-          head: RuntimeFieldValue { field: ^other, value: fps_int_primitive(n: 9) },
-          tail: Empty
+      fields: std.algebra.Cons {
+        head: v2.std.runtime.RuntimeFieldValue { field: ^tree, value: fps_int_primitive(n: 7) },
+        tail: std.algebra.Cons {
+          head: v2.std.runtime.RuntimeFieldValue { field: ^other, value: fps_int_primitive(n: 9) },
+          tail: std.algebra.Empty
         }
       }
     }
   }
 }
 
-fn fps_projection_over(field: Symbol) -> FieldProjection {
-  FieldProjection { base: fps_atom(s: ^fps_base), field: field }
+fn fps_projection_over(field: v2.std.node.Symbol) -> v2.std.node_query.FieldProjection {
+  v2.std.node_query.FieldProjection { base: fps_atom(s: ^fps_base), field: field }
 }
 
-fn fps_eval_projection_of(field: Symbol, receiver: RuntimeValue) -> Outcome<RuntimeValue> {
-  eval_field_projection(
+fn fps_eval_projection_of(field: v2.std.node.Symbol, receiver: v2.std.runtime.RuntimeValue) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval_field_projection(
     node: fps_atom(s: ^fps_projection_site),
     projection: fps_projection_over(field: field),
-    args: Cons { head: receiver, tail: Empty }
+    args: std.algebra.Cons { head: receiver, tail: std.algebra.Empty }
   )
 }
 
-fn fps_evaluates_to(o: Outcome<RuntimeValue>, n: Int) -> Bool {
+fn fps_evaluates_to(o: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, n: Int) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: v, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
       match v {
-        RuntimePrimitive { value: p } =>
-          match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
-            Accepted { value: magnitude, diagnostics: _ } => magnitude == n
-            Rejected { diagnostics: _ } => false
+        v2.std.runtime.RuntimePrimitive { value: p } =>
+          match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+            v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => magnitude == n
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
         _ => false
       }
@@ -492,19 +419,19 @@ test fn fps_eval_selects_the_second_field_by_name_holds() -> Bool {
 
 test fn fps_eval_refuses_a_field_the_value_lacks_holds() -> Bool {
   match fps_eval_projection_of(field: ^absent_field, receiver: fps_box_value()) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn fps_eval_refuses_a_non_aggregate_receiver_holds() -> Bool {
   match fps_eval_projection_of(field: ^tree, receiver: fps_int_primitive(n: 7)) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn fps_match_binder_source(field: String) -> Outcome<ResolvedTree> {
+fn fps_match_binder_source(field: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   fps_assemble(src: "module p\n\ntype Art {\n  tree: Int\n}\n\ntype Holder\n  = Wrapped { value: Art }\n\nfn f(h: Holder) -> Int {\n  match h {\n    Wrapped { value: artifact } => artifact." + field + "\n  }\n}\n")
 }
 
@@ -515,8 +442,8 @@ test fn fps_a_match_binder_receiver_resolves_holds() -> Bool {
 
 test fn fps_a_match_binder_receiver_is_typed_holds() -> Bool {
   match fps_projection_grounded_of(o: fps_match_binder_source(field: "tree")) {
-    Absent => false
-    Present { value: derived } => derived
+    std.optional.Absent => false
+    std.optional.Present { value: derived } => derived
   }
 }
 
@@ -525,7 +452,7 @@ test fn fps_a_match_binder_projection_is_in_the_resolved_tree_holds() -> Bool {
 }
 
 
-fn fps_root_data_projection_source() -> Outcome<ResolvedTree> {
+fn fps_root_data_projection_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   fps_assemble(src: "module p\n\ntype Box {\n  tree: Int\n}\n\ndata cfg: Box = Box { tree: 1 }\n\nfn f() -> Int {\n  cfg.tree\n}\n")
 }
 
@@ -537,21 +464,21 @@ test fn fps_a_root_bound_data_value_projects_holds() -> Bool {
   r.resolves && r.resolved_carries_projection
 }
 
-fn fps_decl_node(connective: Connective) -> Node {
-  Node { kind: TypeNode { connective: connective }, children: [], occurrence_id: OccurrenceSynthetic }
+fn fps_decl_node(connective: v2.std.node.Connective) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: connective }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn fps_root_kind_namespace() -> Namespace {
-  let base = empty_namespace()
-  let index = empty_symbol_index()
-  Namespace {
+fn fps_root_kind_namespace() -> v2.compiler.resolve.Namespace {
+  let base = v2.compiler.resolve.empty_namespace()
+  let index = v2.std.symbol_index.empty_symbol_index()
+  v2.compiler.resolve.Namespace {
     bindings: base.bindings,
     canonical_symbols: base.canonical_symbols,
-    symbol_index: SymbolIndex {
-      entries: map_insert(
-        map_insert(index.entries, Cons { head: ^p, tail: Cons { head: ^Box, tail: Empty } }, fps_decl_node(connective: Conj)),
-        Cons { head: ^p, tail: Cons { head: ^cfg, tail: Empty } },
-        fps_decl_node(connective: Arrow)
+    symbol_index: v2.std.symbol_index.SymbolIndex {
+      entries: std.algebra.map_insert(
+        std.algebra.map_insert(index.entries, std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^Box, tail: std.algebra.Empty } }, fps_decl_node(connective: v2.std.node.Conj)),
+        std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^cfg, tail: std.algebra.Empty } },
+        fps_decl_node(connective: v2.std.node.Arrow)
       ),
       global_bare: index.global_bare,
       bound_declarings: index.bound_declarings,
@@ -567,40 +494,40 @@ fn fps_root_kind_namespace() -> Namespace {
     },
     module_qn: base.module_qn,
     test_code: base.test_code,
-    declared_in: Cons { head: ^p, tail: Empty },
+    declared_in: std.algebra.Cons { head: ^p, tail: std.algebra.Empty },
     imported_origins: base.imported_origins,
     module_outcomes: base.module_outcomes
   }
 }
 
 test fn fps_a_root_bound_type_projected_as_value_refuses_holds() -> Bool {
-  !root_binding_names_value(namespace: fps_root_kind_namespace(), canonical: ^Box)
-    && root_binding_names_value(namespace: fps_root_kind_namespace(), canonical: ^cfg)
+  !v2.compiler.resolve.root_binding_names_value(namespace: fps_root_kind_namespace(), canonical: ^Box)
+    && v2.compiler.resolve.root_binding_names_value(namespace: fps_root_kind_namespace(), canonical: ^cfg)
 }
 
 
-fn fps_lowered_provider_box() -> ClaimLoweredModule {
-  ClaimLoweredModule {
+fn fps_lowered_provider_box() -> v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
+  v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
     module: [^a, ^b, ^c],
-    members: [Edge { label: Authored { name: ^Box }, target: claim_lowered_record(fields: [ClaimLoweredParam { name: ^tree, type_node: claim_lowered_atom(identity: ^Int, n: 11) }], site: 10), declaration: NotADeclaration }],
+    members: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^Box }, target: v2.test.lens_common.resolve_fixture.claim_lowered_record(fields: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^tree, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 11) }], site: 10), declaration: v2.std.node.NotADeclaration }],
     records: [^Box],
     imports: []
   }
 }
 
 fn fps_qualified_path_reads_as_the_declaration() -> Bool {
-  match claim_lowered_symbol_index(modules: [fps_lowered_provider_box()]) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: index, diagnostics: _ } =>
-      match resolve_dotted_path_reading(
-        ctx: claim_resolve_context(module: [^p], index: index, category: TypeOccurrence),
-        n: claim_lowered_path(segments: [^a, ^b, ^c, ^Box], n: 50),
+  match v2.test.lens_common.resolve_fixture.claim_lowered_symbol_index(modules: [fps_lowered_provider_box()]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: index, diagnostics: _ } =>
+      match v2.compiler.resolve.resolve_dotted_path_reading(
+        ctx: v2.test.lens_common.resolve_fixture.claim_resolve_context(module: [^p], index: index, category: std.occurrence_identity.TypeOccurrence),
+        n: v2.test.lens_common.resolve_fixture.claim_lowered_path(segments: [^a, ^b, ^c, ^Box], n: 50),
         path: [^a, ^b, ^c, ^Box],
-        head_binding: BoundAtRoot { canonical: ^a },
+        head_binding: (v2.compiler.resolve.BoundAtRoot { canonical: ^a }),
         pending: None
       ) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: read, diagnostics: _ } => declaration_reference_path_optional(node: read.node) == optional_present(value: [^a, ^b, ^c, ^Box])
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: read, diagnostics: _ } => v2.std.qualified_name.declaration_reference_path_optional(node: read.node) == std.optional.optional_present(value: [^a, ^b, ^c, ^Box])
       }
   }
 }
@@ -614,58 +541,58 @@ test fn fps_a_frame_binder_is_still_projected_through_holds() -> Bool {
 }
 
 
-fn fps_imported_leg() -> ClaimRecord {
-  ClaimRecord { path: [^q, ^Leg], fields: [fps_field(name: ^target, type_node: fps_int(n: 41))], site: 40 }
+fn fps_imported_leg() -> v2.test.lens_common.infer_fixture.ClaimRecord {
+  v2.test.lens_common.infer_fixture.ClaimRecord { path: [^q, ^Leg], fields: [fps_field(name: ^target, type_node: fps_int(n: 41))], site: 40 }
 }
 
-fn fps_local_leg() -> ClaimRecord {
-  ClaimRecord { path: [^p, ^Leg], fields: [fps_field(name: ^target, type_node: fps_int(n: 41))], site: 40 }
+fn fps_local_leg() -> v2.test.lens_common.infer_fixture.ClaimRecord {
+  v2.test.lens_common.infer_fixture.ClaimRecord { path: [^p, ^Leg], fields: [fps_field(name: ^target, type_node: fps_int(n: 41))], site: 40 }
 }
 
-fn fps_lowered_leg_record() -> Node {
-  claim_lowered_record(fields: [ClaimLoweredParam { name: ^target, type_node: claim_lowered_atom(identity: ^Int, n: 11) }], site: 10)
+fn fps_lowered_leg_record() -> v2.std.node.Node {
+  v2.test.lens_common.resolve_fixture.claim_lowered_record(fields: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^target, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 11) }], site: 10)
 }
 
-fn fps_lowered_module(module: QualifiedName, members: List<Edge>, records: List<Symbol>) -> ClaimLoweredModule {
-  ClaimLoweredModule { module: module, members: members, records: records, imports: [] }
+fn fps_lowered_module(module: QualifiedName, members: List<v2.std.node.Edge>, records: List<v2.std.node.Symbol>) -> v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
+  v2.test.lens_common.resolve_fixture.ClaimLoweredModule { module: module, members: members, records: records, imports: [] }
 }
 
-fn fps_closure_holds(modules: List<ClaimLoweredModule>, record: ClaimRecord) -> Bool {
-  match claim_closure_declarations(modules: modules) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: index, diagnostics: _ } =>
-      match symbol_index_lookup(index: index, qualified_path: record.path) {
-        Absent => false
-        Present { value: indexed } => node_equal_ignoring_provenance(a: indexed, b: claim_record_declaration(r: record))
+fn fps_closure_holds(modules: List<v2.test.lens_common.resolve_fixture.ClaimLoweredModule>, record: v2.test.lens_common.infer_fixture.ClaimRecord) -> Bool {
+  match v2.test.lens_common.resolve_fixture.claim_closure_declarations(modules: modules) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: index, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: record.path) {
+        std.optional.Absent => false
+        std.optional.Present { value: indexed } => v2.std.node.node_equal_ignoring_provenance(a: indexed, b: v2.test.lens_common.infer_fixture.claim_record_declaration(r: record))
       }
   }
 }
 
-fn fps_closure_lacks(modules: List<ClaimLoweredModule>, path: QualifiedName) -> Bool {
-  match claim_closure_declarations(modules: modules) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: index, diagnostics: _ } =>
-      match symbol_index_lookup(index: index, qualified_path: path) {
-        Absent => true
-        Present { value: _ } => false
+fn fps_closure_lacks(modules: List<v2.test.lens_common.resolve_fixture.ClaimLoweredModule>, path: QualifiedName) -> Bool {
+  match v2.test.lens_common.resolve_fixture.claim_closure_declarations(modules: modules) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: index, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: path) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
   }
 }
 
 test fn fps_an_imported_record_enters_the_closure_index_holds() -> Bool {
   fps_closure_holds(
-    modules: [fps_lowered_module(module: [^q], members: [Edge { label: Authored { name: ^Leg }, target: fps_lowered_leg_record(), declaration: NotADeclaration }], records: [^Leg])],
+    modules: [fps_lowered_module(module: [^q], members: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^Leg }, target: fps_lowered_leg_record(), declaration: v2.std.node.NotADeclaration }], records: [^Leg])],
     record: fps_imported_leg()
   )
 }
 
 fn fps_cross_module_projection_reading() -> FpsReading {
-  fps_supplied_reading(records: [fps_imported_leg()], receiver: declaration_reference_node(qn: [^q, ^Leg], occurrence_id: claim_minted(n: 43)), codomain: fps_int(n: 2), field: ^target)
+  fps_supplied_reading(records: [fps_imported_leg()], receiver: v2.std.qualified_name.declaration_reference_node(qn: [^q, ^Leg], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 43)), codomain: fps_int(n: 2), field: ^target)
 }
 fn fps_same_module_projection_reading() -> FpsReading {
   fps_supplied_reading(
     records: [fps_local_leg()],
-    receiver: declaration_reference_node(qn: [^p, ^Leg], occurrence_id: claim_minted(n: 43)),
+    receiver: v2.std.qualified_name.declaration_reference_node(qn: [^p, ^Leg], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 43)),
     codomain: fps_int(n: 2),
     field: ^target
   )
@@ -679,22 +606,22 @@ test fn fps_a_cross_module_record_projection_infers_holds() -> Bool {
   fps_cross_module_projection_reading().infers
 }
 
-fn fps_lowered_broken_provider() -> ClaimLoweredModule {
+fn fps_lowered_broken_provider() -> v2.test.lens_common.resolve_fixture.ClaimLoweredModule {
   fps_lowered_module(
     module: [^q],
     members: [
-      Edge { label: Authored { name: ^Leg }, target: fps_lowered_leg_record(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^broken }, target: claim_lowered_function(site: 30, params: [], codomain: claim_lowered_atom(identity: ^Int, n: 31), body: claim_lowered_atom(identity: ^no_such_name_anywhere, n: 32)), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Leg }, target: fps_lowered_leg_record(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^broken }, target: v2.test.lens_common.resolve_fixture.claim_lowered_function(site: 30, params: [], codomain: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 31), body: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^no_such_name_anywhere, n: 32)), declaration: v2.std.node.NotADeclaration }
     ],
     records: [^Leg]
   )
 }
 
 fn fps_broken_provider_is_refused_as_named() -> Bool {
-  match claim_closure_refused(modules: [fps_lowered_broken_provider()]) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: refused, diagnostics: _ } =>
-      contains(xs: refused, item: ClaimRefusedProvider { module: [^q], reason: ^resolve_reason_unbound_symbol }, eq: fn(a, b) { (a.module == b.module) && (a.reason == b.reason) })
+  match v2.test.lens_common.resolve_fixture.claim_closure_refused(modules: [fps_lowered_broken_provider()]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: refused, diagnostics: _ } =>
+      std.algebra.contains(xs: refused, item: v2.test.lens_common.resolve_fixture.ClaimRefusedProvider { module: [^q], reason: ^resolve_reason_unbound_symbol }, eq: fn(a, b) { (a.module == b.module) && (a.reason == b.reason) })
   }
 }
 
@@ -704,20 +631,20 @@ test fn fps_an_unresolvable_declaration_is_withheld_from_the_closure_index_holds
     && fps_broken_provider_is_refused_as_named()
 }
 
-fn fps_broken_provider_refusal() -> ClosureProviderRefusal {
-  ClosureProviderRefusal {
+fn fps_broken_provider_refusal() -> v2.compiler.resolve.ClosureProviderRefusal {
+  v2.compiler.resolve.ClosureProviderRefusal {
     module: [^q],
-    refusal: diagnostics_singleton(d: Diagnostic {
+    refusal: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
       reason: ^resolve_reason_unbound_symbol,
-      at: node_locus(node: claim_minted_atom(identity: ^no_such_name_anywhere, n: 32)),
-      correction: Unavailable { reason: UserInputBoundary }
+      at: v2.std.diagnostic.node_locus(node: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^no_such_name_anywhere, n: 32)),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
     })
   }
 }
 
 fn fps_unresolvable_provider_reading() -> FpsReading {
   let p = fps_broken_provider_refusal()
-  fps_supplied_reading_with(records: [], unavailable: [ModuleUnavailable { module: p.module, refusal: p.refusal }], receiver: declaration_reference_node(qn: [^q, ^Leg], occurrence_id: claim_minted(n: 43)), codomain: fps_int(n: 2), field: ^target)
+  fps_supplied_reading_with(records: [], unavailable: [v2.compiler.resolve.ModuleUnavailable { module: p.module, refusal: p.refusal }], receiver: v2.std.qualified_name.declaration_reference_node(qn: [^q, ^Leg], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 43)), codomain: fps_int(n: 2), field: ^target)
 }
 
 test fn fps_an_unresolvable_provider_leaves_its_declaration_unavailable_holds() -> Bool {
@@ -737,8 +664,8 @@ test fn fps_a_scalar_receiver_still_declares_no_fields_holds() -> Bool {
 test fn fps_a_multi_root_ingest_does_not_itself_break_retrieval_holds() -> Bool {
   fps_closure_holds(
     modules: [
-      fps_lowered_module(module: [^a, ^b, ^c], members: [Edge { label: Authored { name: ^Unused }, target: claim_lowered_record(fields: [ClaimLoweredParam { name: ^n, type_node: claim_lowered_atom(identity: ^Int, n: 51) }], site: 50), declaration: NotADeclaration }], records: [^Unused]),
-      fps_lowered_module(module: [^p], members: [Edge { label: Authored { name: ^Leg }, target: fps_lowered_leg_record(), declaration: NotADeclaration }], records: [^Leg])
+      fps_lowered_module(module: [^a, ^b, ^c], members: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^Unused }, target: v2.test.lens_common.resolve_fixture.claim_lowered_record(fields: [v2.test.lens_common.resolve_fixture.ClaimLoweredParam { name: ^n, type_node: v2.test.lens_common.resolve_fixture.claim_lowered_atom(identity: ^Int, n: 51) }], site: 50), declaration: v2.std.node.NotADeclaration }], records: [^Unused]),
+      fps_lowered_module(module: [^p], members: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^Leg }, target: fps_lowered_leg_record(), declaration: v2.std.node.NotADeclaration }], records: [^Leg])
     ],
     record: fps_local_leg()
   )

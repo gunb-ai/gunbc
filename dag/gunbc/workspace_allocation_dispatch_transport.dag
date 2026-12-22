@@ -1,51 +1,38 @@
 module gunbc.workspace_allocation_dispatch_transport
 
-import std.types { String, NonEmptyStr }
-import std.algebra { trim }
-import std.durable_compare_and_set { ExpectSlotGeneration }
-import extdeps.exec.command { LocalExec }
-import extdeps.languages.bash.invocation { bash_program_command }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.executor_privileged_operation { executor_privileged_operation_shell_command }
-import gunbc.workspace_commissioning_dispatch_operations { workspace_dispatch_operation }
-import gunbc.workspace_allocation_store { WorkspaceOwnerSnapshot }
-import gunbc.workspace_allocation_convergence { WorkspaceConvergenceObservation, WorkspaceConvergenceUnobserved, workspace_convergence_basis }
-import gunbc.workspace_allocation_launch_directive { WorkspaceLaunchDirective, workspace_launch_directive_text, workspace_launch_directive_from_text, WorkspaceLaunchDirectiveReady, WorkspaceLaunchDirectiveRefused }
 
-fn workspace_allocation_dispatch_command(release_dir: NonEmptyStr, function: NonEmptyStr, payload: String) -> String {
-  join(["set -o pipefail; printf '%s' ", posix_single_quote(spelling: payload), " | ",
-    executor_privileged_operation_shell_command(op: workspace_dispatch_operation(release_dir: release_dir, function: function))], "")
+fn workspace_allocation_dispatch_command(release_dir: std.types.NonEmptyStr, function: std.types.NonEmptyStr, payload: String) -> String {
+  join(["set -o pipefail; printf '%s' ", extdeps.posix.shell_command_language.posix_single_quote(spelling: payload), " | ",
+    gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.workspace_commissioning_dispatch_operations.workspace_dispatch_operation(release_dir: release_dir, function: function))], "")
 }
 
-fn workspace_allocation_dispatch_result(text: String, host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
-  match workspace_launch_directive_from_text(text: trim(s: text)) {
-    WorkspaceLaunchDirectiveRefused { reason } => WorkspaceConvergenceUnobserved { reason: reason }
-    WorkspaceLaunchDirectiveReady { directive } => if directive.release_dir != release_dir {
-      WorkspaceConvergenceUnobserved { reason: "privileged workspace observation returned another installed release" }
-    } else { workspace_convergence_basis(snapshot: WorkspaceOwnerSnapshot {
-      owner: directive.allocation.request.owner, expected: ExpectSlotGeneration { generation: directive.owner_generation },
+fn workspace_allocation_dispatch_result(text: String, host: std.types.NonEmptyStr, release_dir: std.types.NonEmptyStr) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  match gunbc.workspace_allocation_launch_directive.workspace_launch_directive_from_text(text: std.algebra.trim(s: text)) {
+    gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirectiveRefused { reason } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: reason }
+    gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirectiveReady { directive } => if directive.release_dir != release_dir {
+      gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "privileged workspace observation returned another installed release" }
+    } else { gunbc.workspace_allocation_convergence.workspace_convergence_basis(snapshot: gunbc.workspace_allocation_store.WorkspaceOwnerSnapshot {
+      owner: directive.allocation.request.owner, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: directive.owner_generation },
       allocations: [directive.allocation],
     }, idempotency_key: directive.allocation.request.idempotency_key, host: host) }
   }
 }
 
-fn workspace_allocation_dispatch_call(host: NonEmptyStr, release_dir: NonEmptyStr, function: NonEmptyStr, payload: String) -> WorkspaceConvergenceObservation {
-  match run_shell_command_capture(command: bash_program_command(script: workspace_allocation_dispatch_command(
-    release_dir: release_dir, function: function, payload: payload)), transport: LocalExec) {
-    ProcessOutputPresent { text } => workspace_allocation_dispatch_result(text: text, host: host, release_dir: release_dir)
-    ProcessOutputAbsent => WorkspaceConvergenceUnobserved { reason: "installed workspace observer returned no receipt" }
-    ProcessRefused { exit_code: _, stderr } => WorkspaceConvergenceUnobserved { reason: concat("installed workspace observer refused: ", stderr) }
+fn workspace_allocation_dispatch_call(host: std.types.NonEmptyStr, release_dir: std.types.NonEmptyStr, function: std.types.NonEmptyStr, payload: String) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.languages.bash.invocation.bash_program_command(script: workspace_allocation_dispatch_command(
+    release_dir: release_dir, function: function, payload: payload)), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text } => workspace_allocation_dispatch_result(text: text, host: host, release_dir: release_dir)
+    extdeps.shell.exec.ProcessOutputAbsent => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "installed workspace observer returned no receipt" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: concat("installed workspace observer refused: ", stderr) }
   }
 }
 
-fn workspace_allocation_dispatch_prepare(host: NonEmptyStr, release_dir: NonEmptyStr) -> WorkspaceConvergenceObservation {
+fn workspace_allocation_dispatch_prepare(host: std.types.NonEmptyStr, release_dir: std.types.NonEmptyStr) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
   workspace_allocation_dispatch_call(host: host, release_dir: release_dir, function: "workspace_dispatch_allocation_plan_cli",
     payload: join([release_dir as String, host as String], "\n"))
 }
 
-fn workspace_allocation_dispatch_readback(host: NonEmptyStr, planned: WorkspaceLaunchDirective) -> WorkspaceConvergenceObservation {
+fn workspace_allocation_dispatch_readback(host: std.types.NonEmptyStr, planned: gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirective) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
   workspace_allocation_dispatch_call(host: host, release_dir: planned.release_dir, function: "workspace_dispatch_allocation_readback_cli",
-    payload: workspace_launch_directive_text(directive: planned))
+    payload: gunbc.workspace_allocation_launch_directive.workspace_launch_directive_text(directive: planned))
 }

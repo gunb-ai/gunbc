@@ -1,162 +1,137 @@
 module test.claim.cache_retention_axes_witness
 
-import std.types { Bool, String }
-import std.measure { byte_size }
-import std.decl_ref { WholeDeclaration }
-import std.cache_interface {
-  ProviderRetention,
-  ReleasedAtProviderScopeExit,
-  ReleasedNever,
-  CapacityUnbounded,
-  CapacityUnobserved,
-  CapacityBounded,
-  ByteCapacity,
-  EntryCountCapacity,
-  ExactLimit,
-  RuntimeDerivedLimit,
-  EffectiveLimitUnobserved,
-  RefuseNewStore,
-  ReplaceExisting,
-  AtCapacityUnobserved,
-  ProviderNativeReplacement,
-  capacity_is_bounded,
-  LeastRecentlyUsed,
-  retention_growth_is_bounded,
-  retention_has_capacity_bound,
-  retention_has_exact_byte_bound,
-}
 
-fn capacity_not_established() -> ProviderRetention {
-  ProviderRetention {
-    release_policy: ReleasedNever,
-    capacity: CapacityUnobserved
+fn capacity_not_established() -> std.retention.Retention {
+  std.retention.Retention {
+    release_policy: std.retention.ReleasedNever,
+    capacity: std.retention.CapacityUnobserved
   }
 }
 
-fn scope_exit_byte_bounded_refuse_new() -> ProviderRetention {
-  ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
-    capacity: CapacityBounded {
-      limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 268435456) } },
-      at_capacity: RefuseNewStore
+fn scope_exit_byte_bounded_refuse_new() -> std.retention.Retention {
+  std.retention.Retention {
+    release_policy: std.retention.ReleasedAtOwnerScopeExit,
+    capacity: std.retention.CapacityBounded {
+      limit: std.retention.ByteCapacity { limit: std.retention.ExactLimit { value: std.measure.byte_size(count: 268435456) } },
+      at_capacity: std.retention.RefuseNewStore
     }
   }
 }
 
-fn scope_exit_runtime_derived_replace_existing() -> ProviderRetention {
-  ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
-    capacity: CapacityBounded {
-      limit: EntryCountCapacity {
-        limit: RuntimeDerivedLimit {
+fn scope_exit_runtime_derived_replace_existing() -> std.retention.Retention {
+  std.retention.Retention {
+    release_policy: std.retention.ReleasedAtOwnerScopeExit,
+    capacity: std.retention.CapacityBounded {
+      limit: std.retention.EntryCountCapacity {
+        limit: std.retention.RuntimeDerivedLimit {
           authority: {
             module_path: "gunbc.host.host_budget_source",
             decl_name: "HostBudgetResolution",
-            field: WholeDeclaration
+            field: std.decl_ref.WholeDeclaration
           }
         }
       },
-      at_capacity: ReplaceExisting { strategy: ProviderNativeReplacement }
+      at_capacity: std.retention.ReplaceExisting { strategy: std.retention.ProviderNativeReplacement }
     }
   }
 }
 
 test fn unobserved_capacity_never_satisfies_a_bounded_role() -> Bool {
   let r = capacity_not_established()
-  !capacity_is_bounded(c: r.capacity) && !retention_growth_is_bounded(r: r)
+  !std.retention.capacity_is_bounded(c: r.capacity) && !std.retention.retention_is_admitted(r: r)
 }
 
 test fn scope_release_and_a_byte_ceiling_are_one_value() -> Bool {
   let r = scope_exit_byte_bounded_refuse_new()
-  capacity_is_bounded(c: r.capacity) && retention_growth_is_bounded(r: r)
+  std.retention.capacity_is_bounded(c: r.capacity) && std.retention.retention_is_admitted(r: r)
 }
 
 test fn scope_release_and_a_runtime_derived_ceiling_are_one_value() -> Bool {
   let r = scope_exit_runtime_derived_replace_existing()
-  capacity_is_bounded(c: r.capacity) && retention_growth_is_bounded(r: r)
+  std.retention.capacity_is_bounded(c: r.capacity) && std.retention.retention_is_admitted(r: r)
 }
 
 test fn refuse_new_store_is_distinct_from_replacement() -> Bool {
   let refusing = scope_exit_byte_bounded_refuse_new()
   let replacing = scope_exit_runtime_derived_replace_existing()
   let a = match refusing.capacity {
-    CapacityUnbounded => false
-    CapacityUnobserved => false
-    CapacityBounded { limit: _, at_capacity: d } => match d {
-      RefuseNewStore => true
-      ReplaceExisting { strategy: _ } => false
-      AtCapacityUnobserved => false
+    std.retention.CapacityUnbounded => false
+    std.retention.CapacityUnobserved => false
+    std.retention.CapacityBounded { limit: _, at_capacity: d } => match d {
+      std.retention.RefuseNewStore => true
+      std.retention.ReplaceExisting { strategy: _ } => false
+      std.retention.AtCapacityUnobserved => false
     }
   }
   let b = match replacing.capacity {
-    CapacityUnbounded => false
-    CapacityUnobserved => false
-    CapacityBounded { limit: _, at_capacity: d } => match d {
-      RefuseNewStore => false
-      ReplaceExisting { strategy: _ } => true
-      AtCapacityUnobserved => false
+    std.retention.CapacityUnbounded => false
+    std.retention.CapacityUnobserved => false
+    std.retention.CapacityBounded { limit: _, at_capacity: d } => match d {
+      std.retention.RefuseNewStore => false
+      std.retention.ReplaceExisting { strategy: _ } => true
+      std.retention.AtCapacityUnobserved => false
     }
   }
   a && b
 }
 
 test fn unbounded_and_unobserved_capacity_are_different_states() -> Bool {
-  let known_unbounded = ProviderRetention {
-    release_policy: ReleasedNever,
-    capacity: CapacityUnbounded
+  let known_unbounded = std.retention.Retention {
+    release_policy: std.retention.ReleasedNever,
+    capacity: std.retention.CapacityUnbounded
   }
-  let not_established = ProviderRetention {
-    release_policy: ReleasedNever,
-    capacity: CapacityUnobserved
+  let not_established = std.retention.Retention {
+    release_policy: std.retention.ReleasedNever,
+    capacity: std.retention.CapacityUnobserved
   }
   let neither_is_bounded =
-    !retention_growth_is_bounded(r: known_unbounded) && !retention_growth_is_bounded(r: not_established)
+    !std.retention.retention_is_admitted(r: known_unbounded) && !std.retention.retention_is_admitted(r: not_established)
   let they_are_distinguishable = match known_unbounded.capacity {
-    CapacityUnbounded => true
-    CapacityUnobserved => false
-    CapacityBounded { limit: _, at_capacity: _ } => false
+    std.retention.CapacityUnbounded => true
+    std.retention.CapacityUnobserved => false
+    std.retention.CapacityBounded { limit: _, at_capacity: _ } => false
   }
   neither_is_bounded && they_are_distinguishable
 }
 
 test fn scope_release_with_unbounded_capacity_bounds_growth_but_not_capacity() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
-    capacity: CapacityUnbounded
+  let r = std.retention.Retention {
+    release_policy: std.retention.ReleasedAtOwnerScopeExit,
+    capacity: std.retention.CapacityUnbounded
   }
-  retention_growth_is_bounded(r: r)
-    && !retention_has_capacity_bound(r: r)
-    && !retention_has_exact_byte_bound(r: r)
+  std.retention.retention_is_admitted(r: r)
+    && !std.retention.retention_has_capacity_bound(r: r)
+    && !std.retention.retention_has_exact_byte_bound(r: r)
 }
 
 test fn scope_release_with_unobserved_capacity_bounds_growth_but_not_capacity() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
-    capacity: CapacityUnobserved
+  let r = std.retention.Retention {
+    release_policy: std.retention.ReleasedAtOwnerScopeExit,
+    capacity: std.retention.CapacityUnobserved
   }
-  retention_growth_is_bounded(r: r)
-    && !retention_has_capacity_bound(r: r)
-    && !retention_has_exact_byte_bound(r: r)
+  std.retention.retention_is_admitted(r: r)
+    && !std.retention.retention_has_capacity_bound(r: r)
+    && !std.retention.retention_has_exact_byte_bound(r: r)
 }
 
 test fn an_entry_count_ceiling_is_not_a_byte_budget() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
-    capacity: CapacityBounded {
-      limit: EntryCountCapacity { limit: ExactLimit { value: 1000000 } },
-      at_capacity: RefuseNewStore
+  let r = std.retention.Retention {
+    release_policy: std.retention.ReleasedAtOwnerScopeExit,
+    capacity: std.retention.CapacityBounded {
+      limit: std.retention.EntryCountCapacity { limit: std.retention.ExactLimit { value: 1000000 } },
+      at_capacity: std.retention.RefuseNewStore
     }
   }
-  retention_has_capacity_bound(r: r) && !retention_has_exact_byte_bound(r: r)
+  std.retention.retention_has_capacity_bound(r: r) && !std.retention.retention_has_exact_byte_bound(r: r)
 }
 
 test fn an_unobserved_byte_ceiling_is_not_a_byte_budget() -> Bool {
-  let r = ProviderRetention {
-    release_policy: ReleasedNever,
-    capacity: CapacityBounded {
-      limit: ByteCapacity { limit: EffectiveLimitUnobserved },
-      at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }
+  let r = std.retention.Retention {
+    release_policy: std.retention.ReleasedNever,
+    capacity: std.retention.CapacityBounded {
+      limit: std.retention.ByteCapacity { limit: std.retention.EffectiveLimitUnobserved },
+      at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }
     }
   }
-  retention_has_capacity_bound(r: r) && !retention_has_exact_byte_bound(r: r)
+  std.retention.retention_has_capacity_bound(r: r) && !std.retention.retention_has_exact_byte_bound(r: r)
 }

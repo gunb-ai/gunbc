@@ -6,8 +6,7 @@
 //! of them (section 2). The whole-pool answers (`build_module_path_index`, the declaration census
 //! `decl_facts_corpus_walk`) lex, parse and retain every pool file; a consumer that asks about one
 //! module paid ~8 GiB for it (`gunbc.integration_concern`
-//! `keyed_module_reads_walk_the_whole_pool`). This is the one lookup both keyed reads
-//! (`module_declaration_fact_at`, `coproduct_reflection::eval_decl_facts_at`) consult.
+//! `keyed_module_reads_walk_the_whole_pool`).
 //!
 //! It reuses `demand_acquire`'s closure-acquisition primitives (the governed-root test, the
 //! layout-path read, the derived-roster read, the custom-root walk) and adds no second layout

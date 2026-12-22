@@ -1,39 +1,19 @@
 module std.materialization_ladder
 
-import std.types { Bool, Int, List, String }
-import std.realization {
-  Materialization, Recompute, Memoize, Share,
-  Placement, LocalInProcess, LocalFilesystem, RemoteNetwork
-}
-import std.disposition { Disposition, Terminal }
-import std.cache_interface {
-  ProviderRetention,
-  CapacityPolicy,
-  ReleasedAtProviderScopeExit,
-  ReleasedNever,
-  ReleasedManually,
-  ReleasedAfterInterval,
-  ReleasedAfterIdle,
-  CapacityUnbounded,
-  CapacityBounded,
-  CapacityUnobserved,
-}
-import std.optional { Absent, Present }
-import std.algebra { is_prefix_of }
 
-data materialization_ladder_frame_path_predicate_contract: Disposition = Terminal {
+data materialization_ladder_frame_path_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct/path readers over Frame/FrameKind (frame_eq, frame_path_*, declared_emergent_prefix, string_list_contains) — closed by the ladder's declared frame variants; discriminating corpus: dag/test/claim/materialization_ladder_witness.dag."
 }
 
-data materialization_ladder_provider_tier_predicate_contract: Disposition = Terminal {
+data materialization_ladder_provider_tier_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over ProviderTier/CacheProvider (provider_is_*, provider_covers_identity, tier_axes, addressing_spans_isolation) — closed by declared tier/keying variants; not interim scaffolds."
 }
 
-data materialization_ladder_verdict_predicate_contract: Disposition = Terminal {
+data materialization_ladder_verdict_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over LadderVerdict (ladder_verdict_is_*, verdict_is_*, materialization_ladder_holds, group_* helpers) — closed by declared verdict variants; witnesses cover every arm."
 }
 
-data materialization_ladder_value_binding_predicate_contract: Disposition = Terminal {
+data materialization_ladder_value_binding_predicate_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Structural coproduct readers over ValueMaterialization/AccessMode (value_verdict_is_*, value_materialization_*, access_is_*) — closed by the value-tier vocabulary; discriminating corpus: materialization_ladder_witness_test value_* cells."
 }
 
@@ -56,7 +36,7 @@ type DemandNature
 
 type FrameDemand {
   identity: String
-  site: List<Frame>
+  site: std.types.List<Frame>
   nature: DemandNature
 }
 
@@ -64,7 +44,7 @@ type CacheKeying = ContentKeyed | ExistenceKeyed
 
 type CacheCoverage
   = CoversAllComputations
-  | CoversIdentities { identities: List<String> }
+  | CoversIdentities { identities: std.types.List<String> }
 
 type ProviderTier
   = ReferenceTier
@@ -75,10 +55,10 @@ type ProviderTier
 
 type CacheProvider {
   id: String
-  scope: List<Frame>
+  scope: std.types.List<Frame>
   coverage: CacheCoverage
   tier: ProviderTier
-  retention: ProviderRetention
+  retention: std.retention.Retention
 }
 
 type ProviderAddressing
@@ -90,7 +70,7 @@ type ProviderAliasing
   | ReplicatePerConsumer
 
 type ProviderAxes {
-  placement: Placement
+  placement: std.realization.Placement
   addressing: ProviderAddressing
   aliasing: ProviderAliasing
 }
@@ -98,27 +78,27 @@ type ProviderAxes {
 fn tier_axes(t: ProviderTier) -> ProviderAxes {
   match t {
     ReferenceTier => ProviderAxes {
-      placement: LocalInProcess,
+      placement: std.realization.LocalInProcess,
       addressing: EdgeAddressed,
       aliasing: AliasOne
     }
     CopyTier => ProviderAxes {
-      placement: LocalInProcess,
+      placement: std.realization.LocalInProcess,
       addressing: EdgeAddressed,
       aliasing: ReplicatePerConsumer
     }
     MemoTier { keying: k } => ProviderAxes {
-      placement: LocalInProcess,
+      placement: std.realization.LocalInProcess,
       addressing: KeyAddressed { keying: k },
       aliasing: ReplicatePerConsumer
     }
     ArtifactTier { keying: k } => ProviderAxes {
-      placement: LocalFilesystem,
+      placement: std.realization.LocalFilesystem,
       addressing: KeyAddressed { keying: k },
       aliasing: ReplicatePerConsumer
     }
     CasTier { keying: k } => ProviderAxes {
-      placement: RemoteNetwork,
+      placement: std.realization.RemoteNetwork,
       addressing: KeyAddressed { keying: k },
       aliasing: ReplicatePerConsumer
     }
@@ -132,34 +112,34 @@ fn addressing_spans_isolation(a: ProviderAddressing) -> Bool {
   }
 }
 
-fn scope_released_retention(capacity: CapacityPolicy) -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedAtProviderScopeExit, capacity: capacity }
+fn scope_released_retention(capacity: std.retention.CapacityPolicy) -> std.retention.Retention {
+  std.retention.Retention { release_policy: std.retention.ReleasedAtOwnerScopeExit, capacity: capacity }
 }
 
-fn persistent_retention(capacity: CapacityPolicy) -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedNever, capacity: capacity }
+fn persistent_retention(capacity: std.retention.CapacityPolicy) -> std.retention.Retention {
+  std.retention.Retention { release_policy: std.retention.ReleasedNever, capacity: capacity }
 }
 
 fn provider_row(
   id: String,
-  scope: List<Frame>,
+  scope: std.types.List<Frame>,
   coverage: CacheCoverage,
   tier: ProviderTier,
-  retention: ProviderRetention
+  retention: std.retention.Retention
 ) -> CacheProvider {
   CacheProvider { id: id, scope: scope, coverage: coverage, tier: tier, retention: retention }
 }
 
 type LadderVerdict
-  = AuthoredDuplication { identity: String, lca: List<Frame>, site_count: Int }
+  = AuthoredDuplication { identity: String, lca: std.types.List<Frame>, site_count: Int }
   | DeadComputation { identity: String }
-  | Discharged { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedNoProvider { identity: String, lca: List<Frame> }
-  | RefusedScopeTooNarrow { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedExistenceKeyed { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedRetentionUnbounded { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedRetentionUnobserved { identity: String, lca: List<Frame>, provider_id: String }
-  | RefusedUnmodeledWorldRead { identity: String, lca: List<Frame> }
+  | Discharged { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedNoProvider { identity: String, lca: std.types.List<Frame> }
+  | RefusedScopeTooNarrow { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedExistenceKeyed { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedRetentionUnbounded { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedRetentionUnobserved { identity: String, lca: std.types.List<Frame>, provider_id: String }
+  | RefusedUnmodeledWorldRead { identity: String, lca: std.types.List<Frame> }
   | ExemptFreshEffect { identity: String }
   | AcceptedBelowCostFloor { identity: String }
   | AcceptedSingleRecompute { identity: String }
@@ -168,13 +148,13 @@ type LadderVerdict
 
 type DeclaredComputation {
   identity: String
-  frame: List<Frame>
+  frame: std.types.List<Frame>
   nature: DemandNature
 }
 
-data empty_frame_path: List<Frame> = []
-data no_cache_providers: List<CacheProvider> = []
-data no_cost_floor_exemptions: List<String> = []
+data empty_frame_path: std.types.List<Frame> = []
+data no_cache_providers: std.types.List<CacheProvider> = []
+data no_cost_floor_exemptions: std.types.List<String> = []
 
 fn frame_kind_eq(a: FrameKind, b: FrameKind) -> Bool {
   match a {
@@ -209,12 +189,12 @@ fn frame_eq(a: Frame, b: Frame) -> Bool {
   (a.name == b.name) && frame_kind_eq(a: a.kind, b: b.kind)
 }
 
-fn frame_path_lca(a: List<Frame>, b: List<Frame>) -> List<Frame> {
+fn frame_path_lca(a: std.types.List<Frame>, b: std.types.List<Frame>) -> std.types.List<Frame> {
   match a.first() {
-    Absent => empty_frame_path
-    Present { value: ah } => match b.first() {
-      Absent => empty_frame_path
-      Present { value: bh } =>
+    std.optional.Absent => empty_frame_path
+    std.optional.Present { value: ah } => match b.first() {
+      std.optional.Absent => empty_frame_path
+      std.optional.Present { value: bh } =>
         if frame_eq(a: ah, b: bh) {
           concat([ah], frame_path_lca(a: a.skip(n: 1), b: b.skip(n: 1)))
         } else {
@@ -233,10 +213,10 @@ fn frame_declares_emergent(f: Frame) -> Bool {
   }
 }
 
-fn declared_emergent_prefix(site: List<Frame>) -> List<Frame> {
+fn declared_emergent_prefix(site: std.types.List<Frame>) -> std.types.List<Frame> {
   match site.first() {
-    Absent => empty_frame_path
-    Present { value: h } =>
+    std.optional.Absent => empty_frame_path
+    std.optional.Present { value: h } =>
       if frame_declares_emergent(f: h) {
         [h]
       } else {
@@ -250,13 +230,13 @@ fn declared_emergent_prefix(site: List<Frame>) -> List<Frame> {
   }
 }
 
-fn frame_path_last_is_shared_state(path: List<Frame>) -> Bool {
+fn frame_path_last_is_shared_state(path: std.types.List<Frame>) -> Bool {
   if path.count() == 0 {
     false
   } else {
     match path.skip(n: path.count() - 1).first() {
-      Absent => false
-      Present { value: last_frame } => match last_frame.kind {
+      std.optional.Absent => false
+      std.optional.Present { value: last_frame } => match last_frame.kind {
         SharedStateFrame => true
         IsolatedChildrenFrame => false
         ReplayedFrame { attempts: _ } => false
@@ -266,7 +246,7 @@ fn frame_path_last_is_shared_state(path: List<Frame>) -> Bool {
   }
 }
 
-fn string_list_contains(xs: List<String>, wanted: String) -> Bool {
+fn string_list_contains(xs: std.types.List<String>, wanted: String) -> Bool {
   xs |> fold(init: false, f: (acc, s) => acc || (s == wanted))
 }
 
@@ -312,7 +292,7 @@ fn provider_is_copy_tier(p: CacheProvider) -> Bool {
   }
 }
 
-fn ladder_distinct_identities(demands: List<FrameDemand>) -> List<String> {
+fn ladder_distinct_identities(demands: std.types.List<FrameDemand>) -> std.types.List<String> {
   reverse(demands |> fold(init: [], f: fn(acc, d) {
     if string_list_contains(xs: acc, wanted: d.identity) {
       acc
@@ -322,24 +302,24 @@ fn ladder_distinct_identities(demands: List<FrameDemand>) -> List<String> {
   }))
 }
 
-fn ladder_group(demands: List<FrameDemand>, identity: String) -> List<FrameDemand> {
+fn ladder_group(demands: std.types.List<FrameDemand>, identity: String) -> std.types.List<FrameDemand> {
   demands |> filter(d => d.identity == identity)
 }
 
-fn group_has_declared_emergent_site(group: List<FrameDemand>) -> Bool {
+fn group_has_declared_emergent_site(group: std.types.List<FrameDemand>) -> Bool {
   group |> fold(init: false, f: (acc, d) =>
     acc || (declared_emergent_prefix(site: d.site).count() > 0)
   )
 }
 
-fn group_is_redundant(group: List<FrameDemand>) -> Bool {
+fn group_is_redundant(group: std.types.List<FrameDemand>) -> Bool {
   (group.count() > 1) || group_has_declared_emergent_site(group: group)
 }
 
-fn group_obligation_lca(group: List<FrameDemand>) -> List<Frame> {
+fn group_obligation_lca(group: std.types.List<FrameDemand>) -> std.types.List<Frame> {
   match group.first() {
-    Absent => empty_frame_path
-    Present { value: head_demand } =>
+    std.optional.Absent => empty_frame_path
+    std.optional.Present { value: head_demand } =>
       if group.count() == 1 {
         declared_emergent_prefix(site: head_demand.site)
       } else {
@@ -351,10 +331,10 @@ fn group_obligation_lca(group: List<FrameDemand>) -> List<Frame> {
   }
 }
 
-fn group_nature(group: List<FrameDemand>) -> DemandNature {
+fn group_nature(group: std.types.List<FrameDemand>) -> DemandNature {
   match group.first() {
-    Absent => PureComputation
-    Present { value: head_demand } => head_demand.nature
+    std.optional.Absent => PureComputation
+    std.optional.Present { value: head_demand } => head_demand.nature
   }
 }
 
@@ -387,98 +367,67 @@ fn nature_eq(a: DemandNature, b: DemandNature) -> Bool {
   }
 }
 
-fn group_has_nature_conflict(group: List<FrameDemand>) -> Bool {
+fn group_has_nature_conflict(group: std.types.List<FrameDemand>) -> Bool {
   let head_nature = group_nature(group: group)
   group |> fold(init: false, f: (acc, d) => acc || !nature_eq(a: d.nature, b: head_nature))
 }
 
-type RetentionRefusalReason = RetentionUnbounded | RetentionUnobserved
-
-type RetentionAdmission
-  = RetentionAdmitted
-  | RetentionRefused { reason: RetentionRefusalReason }
-
 type RefusedProvider {
   provider_id: String
-  reason: RetentionRefusalReason
+  reason: std.retention.RetentionRefusalReason
 }
 
-fn retention_admission(r: ProviderRetention) -> RetentionAdmission {
-  match r.release_policy {
-    ReleasedAtProviderScopeExit => RetentionAdmitted
-    ReleasedNever => capacity_admission(c: r.capacity)
-    ReleasedManually => capacity_admission(c: r.capacity)
-    ReleasedAfterInterval { after_write: _ } => capacity_admission(c: r.capacity)
-    ReleasedAfterIdle { idle: _ } => capacity_admission(c: r.capacity)
-  }
-}
-
-fn capacity_admission(c: CapacityPolicy) -> RetentionAdmission {
-  match c {
-    CapacityUnbounded => RetentionRefused { reason: RetentionUnbounded }
-    CapacityBounded { limit: _, at_capacity: _ } => RetentionAdmitted
-    CapacityUnobserved => RetentionRefused { reason: RetentionUnobserved }
-  }
-}
-
-fn retention_is_admitted(r: ProviderRetention) -> Bool {
-  match retention_admission(r: r) {
-    RetentionAdmitted => true
-    RetentionRefused { reason: _ } => false
-  }
-}
-
-fn provider_refusals(ps: List<CacheProvider>) -> List<RefusedProvider> {
-  ps |> flat_map(p => match retention_admission(r: p.retention) {
-    RetentionAdmitted => []
-    RetentionRefused { reason: why } => [RefusedProvider { provider_id: p.id, reason: why }]
+fn provider_refusals(ps: std.types.List<CacheProvider>) -> std.types.List<RefusedProvider> {
+  ps |> flat_map(p => match std.retention.retention_admission(r: p.retention) {
+    std.retention.RetentionAdmitted => []
+    std.retention.RetentionRefused { reason: why } => [RefusedProvider { provider_id: p.id, reason: why }]
   })
 }
 
 fn retention_refusal_verdict(
   identity: String,
-  lca: List<Frame>,
+  lca: std.types.List<Frame>,
   refused: RefusedProvider
 ) -> LadderVerdict {
   match refused.reason {
-    RetentionUnbounded =>
+    std.retention.RetentionUnbounded =>
       RefusedRetentionUnbounded { identity: identity, lca: lca, provider_id: refused.provider_id }
-    RetentionUnobserved =>
+    std.retention.RetentionUnobserved =>
       RefusedRetentionUnobserved { identity: identity, lca: lca, provider_id: refused.provider_id }
   }
 }
 
-fn discharge_verdict(identity: String, lca: List<Frame>, providers: List<CacheProvider>) -> LadderVerdict {
+fn discharge_verdict(identity: String, lca: std.types.List<Frame>, providers: std.types.List<CacheProvider>) -> LadderVerdict {
   let content_covering = providers |> filter(p =>
     provider_is_store_tier(p: p)
       && provider_covers_identity(p: p, identity: identity)
-      && is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
+      && std.algebra.is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
       && provider_is_content_keyed(p: p)
   )
-  let admitted = content_covering |> filter(p => retention_is_admitted(r: p.retention))
+  let admitted = content_covering |> filter(p => std.retention.retention_is_admitted(r: p.retention))
   match admitted.first() {
-    Present { value: chosen } =>
+    std.optional.Present { value: chosen } =>
       Discharged { identity: identity, lca: lca, provider_id: chosen.id }
-    Absent => match provider_refusals(ps: content_covering).first() {
-      Present { value: refused_one } =>
+    std.optional.Absent => match provider_refusals(ps: content_covering).first() {
+      std.optional.Present { value: refused_one } =>
         retention_refusal_verdict(identity: identity, lca: lca, refused: refused_one)
-      Absent => {
+      std.optional.Absent => {
         let scope_covering = providers |> filter(p =>
           provider_is_store_tier(p: p)
             && provider_covers_identity(p: p, identity: identity)
-            && is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
+            && std.algebra.is_prefix_of(prefix: p.scope, xs: lca, eq: fn(a, b) { frame_eq(a: a, b: b) })
         )
         match scope_covering.first() {
-          Present { value: existence_one } =>
+          std.optional.Present { value: existence_one } =>
             RefusedExistenceKeyed { identity: identity, lca: lca, provider_id: existence_one.id }
-          Absent => {
+          std.optional.Absent => {
             let narrow = providers |> filter(p =>
               provider_is_store_tier(p: p) && provider_covers_identity(p: p, identity: identity)
             )
             match narrow.first() {
-              Present { value: narrow_one } =>
+              std.optional.Present { value: narrow_one } =>
                 RefusedScopeTooNarrow { identity: identity, lca: lca, provider_id: narrow_one.id }
-              Absent => RefusedNoProvider { identity: identity, lca: lca }
+              std.optional.Absent => RefusedNoProvider { identity: identity, lca: lca }
             }
           }
         }
@@ -489,9 +438,9 @@ fn discharge_verdict(identity: String, lca: List<Frame>, providers: List<CachePr
 
 fn group_redundant_verdict(
   identity: String,
-  group: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
+  group: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
 ) -> LadderVerdict {
   let lca = group_obligation_lca(group: group)
   if frame_path_last_is_shared_state(path: lca) {
@@ -505,9 +454,9 @@ fn group_redundant_verdict(
 
 fn group_verdict(
   identity: String,
-  group: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
+  group: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
 ) -> LadderVerdict {
   if group_has_nature_conflict(group: group) {
     RefusedNatureConflict { identity: identity }
@@ -539,10 +488,10 @@ fn group_verdict(
 }
 
 fn materialization_ladder(
-  demands: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
-) -> List<LadderVerdict> {
+  demands: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
+) -> std.types.List<LadderVerdict> {
   ladder_distinct_identities(demands: demands) |> map(identity =>
     group_verdict(
       identity: identity,
@@ -572,22 +521,22 @@ fn ladder_verdict_is_green(v: LadderVerdict) -> Bool {
   }
 }
 
-fn ladder_verdict_prescribes(v: LadderVerdict) -> Materialization {
+fn ladder_verdict_prescribes(v: LadderVerdict) -> std.realization.Materialization {
   match v {
-    RefusedNatureConflict { identity: _ } => Recompute
-    AuthoredDuplication { identity: _, lca: _, site_count: _ } => Share
-    DeadComputation { identity: _ } => Recompute
-    AcceptedEffectIsTheUse { identity: _ } => Recompute
-    Discharged { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedNoProvider { identity: _, lca: _ } => Memoize
-    RefusedScopeTooNarrow { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedRetentionUnobserved { identity: _, lca: _, provider_id: _ } => Memoize
-    RefusedUnmodeledWorldRead { identity: _, lca: _ } => Recompute
-    ExemptFreshEffect { identity: _ } => Recompute
-    AcceptedBelowCostFloor { identity: _ } => Recompute
-    AcceptedSingleRecompute { identity: _ } => Recompute
+    RefusedNatureConflict { identity: _ } => std.realization.Recompute
+    AuthoredDuplication { identity: _, lca: _, site_count: _ } => std.realization.Share
+    DeadComputation { identity: _ } => std.realization.Recompute
+    AcceptedEffectIsTheUse { identity: _ } => std.realization.Recompute
+    Discharged { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedNoProvider { identity: _, lca: _ } => std.realization.Memoize
+    RefusedScopeTooNarrow { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedRetentionUnobserved { identity: _, lca: _, provider_id: _ } => std.realization.Memoize
+    RefusedUnmodeledWorldRead { identity: _, lca: _ } => std.realization.Recompute
+    ExemptFreshEffect { identity: _ } => std.realization.Recompute
+    AcceptedBelowCostFloor { identity: _ } => std.realization.Recompute
+    AcceptedSingleRecompute { identity: _ } => std.realization.Recompute
   }
 }
 
@@ -610,15 +559,15 @@ fn verdict_identity(v: LadderVerdict) -> String {
   }
 }
 
-fn ladder_verdict_for(verdicts: List<LadderVerdict>, identity: String) -> LadderVerdict? {
+fn ladder_verdict_for(verdicts: std.types.List<LadderVerdict>, identity: String) -> LadderVerdict? {
   let mine = verdicts |> filter(v => verdict_identity(v: v) == identity)
   mine.first()
 }
 
 fn materialization_ladder_holds(
-  demands: List<FrameDemand>,
-  providers: List<CacheProvider>,
-  cost_floor_exempt: List<String>
+  demands: std.types.List<FrameDemand>,
+  providers: std.types.List<CacheProvider>,
+  cost_floor_exempt: std.types.List<String>
 ) -> Bool {
   materialization_ladder(demands: demands, providers: providers, cost_floor_exempt: cost_floor_exempt)
     |> fold(init: true, f: (acc, v) => acc && ladder_verdict_is_green(v: v))
@@ -852,7 +801,7 @@ fn verdict_is_accepted_single_recompute(v: LadderVerdict, identity: String) -> B
   }
 }
 
-fn demands_contain_identity(demands: List<FrameDemand>, identity: String) -> Bool {
+fn demands_contain_identity(demands: std.types.List<FrameDemand>, identity: String) -> Bool {
   demands |> fold(init: false, f: (acc, d) => acc || (d.identity == identity))
 }
 
@@ -866,9 +815,9 @@ fn zero_demand_verdict(decl: DeclaredComputation) -> LadderVerdict {
 }
 
 fn ladder_zero_demand_verdicts(
-  declared: List<DeclaredComputation>,
-  demands: List<FrameDemand>
-) -> List<LadderVerdict> {
+  declared: std.types.List<DeclaredComputation>,
+  demands: std.types.List<FrameDemand>
+) -> std.types.List<LadderVerdict> {
   declared
     |> filter(decl => !demands_contain_identity(demands: demands, identity: decl.identity))
     |> map(decl => zero_demand_verdict(decl: decl))
@@ -906,7 +855,7 @@ type ValueConsumerEdge {
 
 type ValueUsage {
   identity: String
-  consumers: List<ValueConsumerEdge>
+  consumers: std.types.List<ValueConsumerEdge>
 }
 
 type ValueMaterialization
@@ -956,12 +905,12 @@ fn value_borrow_count(usage: ValueUsage) -> Int {
   usage.consumers |> filter(c => access_is_whole_value_borrow(a: c.access)) |> count
 }
 
-fn first_provider_where(providers: List<CacheProvider>, wanted: fn(CacheProvider) -> Bool) -> CacheProvider? {
+fn first_provider_where(providers: std.types.List<CacheProvider>, wanted: fn(CacheProvider) -> Bool) -> CacheProvider? {
   let hits = providers |> filter(p => wanted(p))
   hits.first()
 }
 
-fn value_materialization(usage: ValueUsage, providers: List<CacheProvider>) -> ValueMaterialization {
+fn value_materialization(usage: ValueUsage, providers: std.types.List<CacheProvider>) -> ValueMaterialization {
   let takes = value_take_count(usage: usage)
   let plurality = value_access_plurality(usage: usage)
   let carries = usage.consumers |> filter(c => access_is_carry(a: c.access)) |> count
@@ -974,20 +923,20 @@ fn value_materialization(usage: ValueUsage, providers: List<CacheProvider>) -> V
       ValueMoved { identity: usage.identity }
     } else {
       match first_provider_where(providers: providers, wanted: p => provider_is_copy_tier(p: p)) {
-        Present { value: copier } =>
+        std.optional.Present { value: copier } =>
           ValueDemotedToCopy { identity: usage.identity, copies: 1, provider_id: copier.id }
-        Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: CopyTier }
+        std.optional.Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: CopyTier }
       }
     }
   } else {
     match first_provider_where(providers: providers, wanted: p => provider_is_reference_tier(p: p)) {
-      Present { value: referencer } =>
+      std.optional.Present { value: referencer } =>
         ValueSharedByReference {
           identity: usage.identity,
           provider_id: referencer.id,
           reader_count: plurality
         }
-      Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: ReferenceTier }
+      std.optional.Absent => ValueRefusedNoCarrierProvider { identity: usage.identity, needed: ReferenceTier }
     }
   }
 }
