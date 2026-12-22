@@ -251,6 +251,13 @@ test fn each_governed_root_is_named_by_the_projection_from_its_own_tree_row() ->
     )
 }
 
+test fn the_projected_governed_roots_admit_every_row_and_refuse_a_root_outside_the_set() -> Bool {
+  let const_block = governed_roots_section()
+  let outside = ["", "src", "src/v1", "src/v2compiler", " src/v2", "dag/nested", "dagx", "dag "]
+  all(layout_governed_roots(), root => string_contains(s: const_block, pattern: quoted(root)))
+    && all(outside, candidate => !string_contains(s: const_block, pattern: quoted(candidate)))
+}
+
 test fn each_identifier_class_section_carries_the_authoritys_ranges() -> Bool {
   let start_ranges = layout_identifier_start_code_point_ranges()
   let continue_ranges = layout_identifier_continue_code_point_ranges()
