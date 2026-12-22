@@ -49897,16 +49897,14 @@ pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
                 (*match crate::gunbc_cli_dispatch_surface::cli_dispatch_host_method_name(
                     sub.clone(),
                 ) {
-                    Some(method) => {
-                        if (method.clone() == "stage0_verb".to_string()) {
-                            Rc::new(vec![emit_stage0_host_boundary_function(
-                                sub.clone(),
-                                method.clone(),
-                            )])
-                        } else {
-                            Rc::new(vec![])
-                        }
-                    }
+                    Some(method) => match cli_dispatch_host_boundary_template(method.clone()) {
+                        Some(template) => Rc::new(vec![emit_host_boundary_function(
+                            sub.clone(),
+                            method.clone(),
+                            template.clone(),
+                        )]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    },
                     std::option::Option::None => Rc::new(vec![]),
                 })
                 .iter()
