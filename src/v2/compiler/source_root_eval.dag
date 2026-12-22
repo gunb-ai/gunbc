@@ -37,7 +37,8 @@ fn native_infer_advisory_counts(d: v2.std.diagnostic.Diagnostics) -> std.types.L
       std.algebra.fold_list(
         xs: std.algebra.Cons { head: ne.head, tail: ne.tail },
         empty: [],
-        cons: fn(acc, diag) {
+        cons: fn(acc, item) {
+          let diag: v2.std.diagnostic.Diagnostic = item
           native_infer_advisory_counts_add(acc: acc, reason: diag.reason)
         }
       )
@@ -110,7 +111,8 @@ fn native_infer_declaring_identities(index: v2.std.symbol_index.SymbolIndex, pat
       if declaring == path {
         [declaring]
       } else {
-        []
+        let empty: std.types.List<v2.std.qualified_name.QualifiedName> = []
+        empty
       }
     v2.std.symbol_index.MentionDeclaringContested { claimants: claimants } => claimants
     v2.std.symbol_index.MentionDeclaringUnavailable => []
@@ -1432,7 +1434,7 @@ fn native_lane_universe_after_labels(
     v2.workflow.floor_discovery_source_authority.FloorDiscoveryRefused { reason: reason } =>
       native_lane_refused(reason: ^native_lane_universe_derivation_refused, detail: reason)
     v2.workflow.floor_discovery_source_authority.FloorDiscoveryAccepted { rows: _ } => {
-      let modules = std.algebra.fold_list(
+      let modules: std.types.List<NativeLaneUniverseModule> = std.algebra.fold_list(
         xs: sources,
         empty: [],
         cons: fn(acc, source) {

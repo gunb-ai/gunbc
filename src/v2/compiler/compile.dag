@@ -7,7 +7,7 @@ type RuntimeTarget = v2.std.node.Node
 
 type CompileMode
   = TranslateTo { target: v2.std.compilers.target_model.TargetModel }
-  | Eval { runtime: RuntimeTarget }
+  | Eval { runtime: v2.std.node.Node }
 
 type CompileOutput
   = TranslateResult { source: extdeps.communication.medium.Medium<String> }
@@ -850,8 +850,9 @@ fn stage_translate(target: v2.std.compilers.target_model.TargetModel) -> fn(v2.c
 
 fn compile_ingest_staging(source: extdeps.communication.medium.Medium<String>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   let lm = v2.extdeps.languages.dag.dag_language_model()
+  let tokenize_source: fn(extdeps.communication.medium.Medium<String>) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> = stage_tokenize(lm: lm)
   let pipeline = v2.std.staging.then_outcome(
-      f: stage_tokenize(lm: lm),
+      f: tokenize_source,
       g: v2.std.staging.then_outcome(
         f: stage_parse(lm: lm),
         g: v2.std.staging.then_outcome(
