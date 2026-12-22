@@ -47,8 +47,18 @@ import gunbc.fleet.printer_workflow_artifact { printer_starts_path, printer_stat
 import gunbc.fleet.printer_state_layout { printer_state_directories }
 import gunbc.host_state_root { host_state_tree }
 import gunbc.owned_directory { owned_directory_path }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, census_exit }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_located_blocking_eq,
+  rows_all,
+  single_module_fixture
+}
+
+fn spp_fixture(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(source))
+}
 import gunbc.fleet.fleet_host_grant_coverage {
   host_grant_provisioning_target_rows_of,
   host_grant_blocking_texts,
@@ -222,25 +232,9 @@ data census_reads_combined_source: String = "module probe_census_reads_combined\
 
 data census_reads_forked_source: String = "module probe_census_reads_forked\nimport std.types { NonEmptyStr }\nimport std.algebra { length }\nimport gunbc.runner.runner_host_deploy { srv1_runner_host_spec }\nimport gunbc.runner.runner_host_grants { runner_host_wide_plan_refusals }\nfn f() -> Int {\n  length(xs: runner_host_wide_plan_refusals(spec: srv1_runner_host_spec))\n}\n"
 
-test fn the_census_reads_the_combined_refusal_population() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(
-      census: blocking_subject_census(
-        source: census_reads_combined_source,
-        wanted_class: "MissingExport",
-        wanted_subject: "runner_host_provisioning_plan_refusals",
-      ),
-      holds: fn(n) { n == 0 },
-    ),
-    census_verdict(
-      census: blocking_subject_census(
-        source: census_reads_forked_source,
-        wanted_class: "MissingExport",
-        wanted_subject: "runner_host_wide_plan_refusals",
-      ),
-      holds: fn(n) { n == 1 },
-    ),
-  ])
+test fn the_census_reads_the_combined_refusal_population() -> CompileFixtureRow {
+  rows_all([row_located_blocking_eq(fixture: spp_fixture(census_reads_combined_source), diagnostic_class: "MissingExport", subject_name: "runner_host_provisioning_plan_refusals", k: 0),
+   row_located_blocking_eq(fixture: spp_fixture(census_reads_forked_source), diagnostic_class: "MissingExport", subject_name: "runner_host_wide_plan_refusals", k: 1)])
 }
 
 test fn a_refused_printer_state_target_blocks_the_apply() -> Bool {
@@ -317,44 +311,17 @@ data refusal_forged_source: String = "module probe_refusal_forged\nimport std.ty
 
 data plan_refusals_preserved_source: String = "module probe_plan_refusals_preserved\nimport std.types { NonEmptyStr, List }\nimport gunbc.executor_privileged_operation { ExecutorPrivilegedProvisioningPlan, OwnedDirectoryPlanRefusal, executor_privileged_plan_rows, executor_privileged_plan_with_rows, executor_privileged_plan_merge, executor_privileged_empty_provisioning_plan }\nfn f(plan: ExecutorPrivilegedProvisioningPlan, other: ExecutorPrivilegedProvisioningPlan) -> ExecutorPrivilegedProvisioningPlan {\n  executor_privileged_plan_merge(a: executor_privileged_plan_with_rows(plan: plan, rows: []), b: other)\n}\n"
 
-fn plan_seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
-}
-
-test fn a_foreign_module_cannot_drop_a_plans_refusals() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(
-      census: plan_seal_violations(source: plan_refusals_dropped_source, subject: "ExecutorPrivilegedProvisioningPlan"),
-      holds: fn(n) { n == 1 },
-    ),
-    census_verdict(
-      census: plan_seal_violations(source: refusal_forged_source, subject: "ExecutorPrivilegedProvisioningPlan"),
-      holds: fn(n) { n == 1 },
-    ),
-    census_verdict(
-      census: plan_seal_violations(source: refusal_forged_source, subject: "OwnedDirectoryPlanRefusal"),
-      holds: fn(n) { n == 1 },
-    ),
-    census_verdict(
-      census: plan_seal_violations(source: plan_refusals_preserved_source, subject: "ExecutorPrivilegedProvisioningPlan"),
-      holds: fn(n) { n == 0 },
-    ),
-  ])
+test fn a_foreign_module_cannot_drop_a_plans_refusals() -> CompileFixtureRow {
+  rows_all([row_located_blocking_eq(fixture: spp_fixture(plan_refusals_dropped_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 1),
+   row_located_blocking_eq(fixture: spp_fixture(refusal_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 1),
+   row_located_blocking_eq(fixture: spp_fixture(refusal_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OwnedDirectoryPlanRefusal", k: 1),
+   row_located_blocking_eq(fixture: spp_fixture(plan_refusals_preserved_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 0)])
 }
 
 data plan_of_rows_removed_source: String = "module probe_plan_of_rows_removed\nimport std.types { NonEmptyStr, List }\nimport gunbc.executor_privileged_operation { ExecutorPrivilegedProvisioningPlan, executor_privileged_plan_of_rows }\nfn f(rows: List<ExecutorPrivilegedOperation>) -> ExecutorPrivilegedProvisioningPlan {\n  executor_privileged_plan_of_rows(rows: rows)\n}\n"
 
-test fn the_refusal_dropping_builder_is_deleted() -> ProcessExit {
-  census_exit(
-    census_verdict(
-      census: blocking_subject_census(
-        source: plan_of_rows_removed_source,
-        wanted_class: "MissingExport",
-        wanted_subject: "executor_privileged_plan_of_rows",
-      ),
-      holds: fn(n) { n == 1 },
-    )
-  )
+test fn the_refusal_dropping_builder_is_deleted() -> CompileFixtureRow {
+  row_located_blocking_eq(fixture: spp_fixture(plan_of_rows_removed_source), diagnostic_class: "MissingExport", subject_name: "executor_privileged_plan_of_rows", k: 1)
 }
 
 fn vulnerable_parent_and_member_targets() -> List<OwnedDirectoryTarget> {

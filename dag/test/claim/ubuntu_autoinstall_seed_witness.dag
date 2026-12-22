@@ -73,12 +73,12 @@ import extdeps.external_authority {
 }
 import std.measure { CharacterCount, character_count }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_blocking_classes_at_least,
+  row_blocking_classes_eq,
+  single_module_fixture
 }
 import std.content_hash {
   Fnv1a64Structural,
@@ -2176,28 +2176,33 @@ data lawful_disk_selection_source: String = "module probe_disk_selection_lawful\
 
 data forged_served_bundle_source: String = "module probe_served_bundle\nimport std.optional { Optional }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { serve_seed_bundle, UbuntuAutoinstallSeed, ServedSeedBundle }\nfn forged(seed: UbuntuAutoinstallSeed) -> Optional<ServedSeedBundle> {\n  serve_seed_bundle(seed: seed)\n}\n"
 
-fn blocking_of_class(source: String, class: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: class))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+test data a_foreign_direct_mint_of_disk_provenance_is_refused: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_disk_provenance_source)),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 1
+  )
 
-test fn a_foreign_direct_mint_of_disk_provenance_is_refused() -> Bool {
-  blocking_of_class(source: forged_disk_provenance_source, class: "ConstructorCallAdmissionRefused") >= 1
-}
+test data a_foreign_indirect_wrapper_around_the_disk_provenance_mint_is_refused: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_disk_selection_wrapper_source)),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 1
+  )
 
-test fn a_foreign_indirect_wrapper_around_the_disk_provenance_mint_is_refused() -> Bool {
-  blocking_of_class(source: forged_disk_selection_wrapper_source, class: "ConstructorCallAdmissionRefused") >= 1
-}
+test data a_foreign_mint_of_the_served_bundle_is_refused: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_served_bundle_source)),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 1
+  )
 
-test fn a_foreign_mint_of_the_served_bundle_is_refused() -> Bool {
-  blocking_of_class(source: forged_served_bundle_source, class: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn a_lawful_select_target_disk_source_raises_no_admission_refusal() -> Bool {
-  blocking_of_class(source: lawful_disk_selection_source, class: "ConstructorCallAdmissionRefused") == 0
-}
+test data a_lawful_select_target_disk_source_raises_no_admission_refusal: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: lawful_disk_selection_source)),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 0
+  )
 
 test fn provenance_records_the_rule_s_discriminating_power() -> Bool {
   match select_target_disk(

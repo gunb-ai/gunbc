@@ -19,16 +19,18 @@ import v2.std.diagnostic {
 }
 import v2.std.node { symbol_lexeme }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture,
-  fixture_has_class,
-  fixture_blocking_rows
+  CompileFixtureRow,
+  inline_fixture_module_at,
+  manifest_fixture,
+  row_count,
+  selector_classes,
+  selector_all_blocking,
+  severity_either,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+  measure_occurrences,
+  measure_rows
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -43,51 +45,34 @@ data umi_entry_unused_real: String = "module umi.entry\nimport umi.peer { umi_un
 
 data umi_entry_used_missing: String = "module umi.entry\nimport umi.ghost { GhostUnused }\nfn umi_ok() -> Int { GhostUnused }\n"
 
-fn umi_run(entry: String, with_peer: Bool) -> MultiModuleCompileFixtureOutcome {
-  if with_peer {
-    compile_fixture(MultiModuleCompileFixture {
-      sources: [
-        fixture_source("umi/peer.dag", umi_peer_source),
-        fixture_source("umi/entry.dag", entry)
-      ],
-      entry: "umi/entry.dag"
-    })
-  } else {
-    compile_fixture(MultiModuleCompileFixture {
-      sources: [fixture_source("umi/entry.dag", entry)],
-      entry: "umi/entry.dag"
-    })
-  }
+test fn unused_import_of_a_missing_module_refuses() -> CompileFixtureRow {
+  row_count(
+    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "umi/entry.dag", content: umi_entry_unused_missing)], entry: "umi/entry.dag"),
+    selector: selector_classes(classes: ["UnresolvedImport"], severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_rows()
+  )
 }
 
-fn umi_refuses_unresolved(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows, "UnresolvedImport")
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn unused_import_of_a_real_module_accepts() -> CompileFixtureRow {
+  row_count(
+    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "umi/peer.dag", content: umi_peer_source), inline_fixture_module_at(path: "umi/entry.dag", content: umi_entry_unused_real)], entry: "umi/entry.dag"),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences()
+  )
 }
 
-fn umi_compiles_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows)) == 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-test fn unused_import_of_a_missing_module_refuses() -> Bool {
-  umi_refuses_unresolved(umi_run(umi_entry_unused_missing, false))
-}
-
-test fn unused_import_of_a_real_module_accepts() -> Bool {
-  umi_compiles_clean(umi_run(umi_entry_unused_real, true))
-}
-
-test fn used_import_of_a_missing_module_still_refuses() -> Bool {
-  umi_refuses_unresolved(umi_run(umi_entry_used_missing, false))
+test fn used_import_of_a_missing_module_still_refuses() -> CompileFixtureRow {
+  row_count(
+    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "umi/entry.dag", content: umi_entry_used_missing)], entry: "umi/entry.dag"),
+    selector: selector_classes(classes: ["UnresolvedImport"], severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_rows()
+  )
 }
 
 test fn unused_missing_import_refusal_is_located_at_the_import_line() -> Bool {

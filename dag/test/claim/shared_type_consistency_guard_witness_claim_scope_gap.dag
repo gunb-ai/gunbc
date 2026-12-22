@@ -1,0 +1,26 @@
+module test.claim.shared_type_consistency_guard_witness_claim_scope_gap
+
+import std.types { Bool, String, List }
+import gunbc.instruments.multi_module_compile_fixture {
+  claim_scope_dag_multi_module_fixture,
+  claim_scope_was_accepted
+}
+import test.claim.shared_type_consistency_guard_witness {
+  route_set_owner_source,
+  route_set_policy_source,
+  route_entry_source
+}
+
+fn route_paths() -> List<String> {
+  ["fx/route/set_owner.dag", "fx/route/set_policy.dag", "fx/route/entry.dag"]
+}
+
+fn route_contents() -> List<String> {
+  [route_set_owner_source, route_set_policy_source, route_entry_source]
+}
+
+test fn w_route_resolution_admits_the_subject_rust_refuses() -> Bool {
+  claim_scope_was_accepted(
+    claim_scope_dag_multi_module_fixture(route_paths(), route_contents(), "fx.route.entry")
+  )
+}

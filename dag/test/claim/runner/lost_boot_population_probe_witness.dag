@@ -1,70 +1,165 @@
 module test.claim.runner.lost_boot_population_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  class_any,
+  cmp_at_least,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  row_located_blocking_eq,
+  rows_all,
+  selector_filtered,
+  selector_located,
+  severity_blocking,
+  single_module_fixture,
+  subject_is,
+  tree_file_fixture_module,
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn probe() -> CompileDiagnosticCensus {
-  census_of(source: filesystem_read(path: "dag/test/probe/lost_boot_population_probe.dag").content)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_any(c: CompileDiagnosticCensus, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
 data control_source: String = "module lost_boot_population_harness_control\nimport extdeps.transports.rest { RestResult }\nimport extdeps.github.effect { GitHubOrganizationRef }\nimport extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire }\nimport gunbc.auth.github_credential { GitHubCredentialAuthority }\nimport gunbc.host.host_control_route { HostControlStanding }\nimport gunbc.runner.runner_host_unit_slot { CurrentServicePopulation, CurrentServicePopulationStanding, current_service_population }\nimport gunbc.host.host_boot_id { HostBootId }\nimport gunbc.runner.runner_jit_deregistration { LostBootSweep, lost_boot_sweep }\nfn population(host: HostControlStanding, boot: HostBootId) -> CurrentServicePopulationStanding { current_service_population(host: host, boot: boot) }\nfn sweep_it(organization: GitHubOrganizationRef, population: CurrentServicePopulation, authority: GitHubCredentialAuthority, listing: RestResult<OrganizationRunnerListWire>) -> LostBootSweep { lost_boot_sweep(organization: organization, population: population, authority: authority, listing: listing) }\n"
 
-test fn the_control_that_uses_the_public_routes_refuses_nothing() -> Bool {
-  let c = census_of(source: control_source)
-  blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "sweep_class") == 0
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "sweep_over") == 0
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "current_service_population_over") == 0
-    && blocking(c: c, wanted: "SoleConstructorViolation", subject: "CurrentServicePopulation") == 0
-    && blocking_any(c: c, subject: "lost_boot_sweep") == 0
-    && blocking_any(c: c, subject: "current_service_population") == 0
-}
+test data the_control_that_uses_the_public_routes_refuses_nothing: CompileFixtureRow =
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "sweep_class",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "sweep_over",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "current_service_population_over",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "CurrentServicePopulation",
+      k: 0),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      selector: selector_filtered(
+        class_filter: class_any(),
+        subject_filter: subject_is(subject_name: "lost_boot_sweep"),
+        severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      selector: selector_filtered(
+        class_filter: class_any(),
+        subject_filter: subject_is(subject_name: "current_service_population"),
+        severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences()),
+  ])
 
-test fn the_sweep_internals_refuse_an_outside_caller() -> Bool {
-  let c = probe()
-  blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "sweep_class") >= 1
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "sweep_over") >= 1
-}
+test data the_sweep_internals_refuse_an_outside_caller: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "sweep_class",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "sweep_over",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+  ])
 
-test fn the_supplied_width_constructor_refuses_an_outside_caller() -> Bool {
-  blocking(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "current_service_population_over") >= 1
-}
+test data the_supplied_width_constructor_refuses_an_outside_caller: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+    selector: selector_located(
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "current_service_population_over",
+      severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences())
 
-test fn a_fabricated_derived_empty_population_refuses() -> Bool {
-  blocking(c: probe(), wanted: "SoleConstructorViolation", subject: "CurrentServicePopulation") >= 1
-}
+test data a_fabricated_derived_empty_population_refuses: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "CurrentServicePopulation",
+    k: 1)
 
-test fn every_witness_helper_that_supplies_a_width_refuses_an_outside_caller() -> Bool {
-  let c = probe()
-  all(["population_over_host", "population_over", "derived", "reg", "reg5", "sweep"],
-      h => blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: h) >= 1)
-}
+test data every_witness_helper_that_supplies_a_width_refuses_an_outside_caller: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "population_over_host",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "population_over",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "derived",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "reg",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "reg5",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/lost_boot_population_probe.dag")),
+      selector: selector_located(
+        diagnostic_class: "ConstructorCallAdmissionRefused",
+        subject_name: "sweep",
+        severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+  ])

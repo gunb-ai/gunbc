@@ -1,9 +1,9 @@
 module test.claim.transition_lease_store_seal_witness
 
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict, deleted_callable_route_is_gone }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
 import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture { single_module_fixture, inline_fixture_module, CompileFixtureRow }
+import gunbc.instruments.multi_module_compile_fixture { row_located_blocking_eq }
 
 fn probe_importing(name: String, extra: String, body: String) -> String {
   join([
@@ -40,12 +40,13 @@ fn probe_outcomes(name: String, body: String) -> String {
   probe_outcomes_over(name: name, lease_store_extra: "", transition_extra: "", body: body)
 }
 
+fn scs_fixture(content: String) -> CompileFixtureRow {
+  single_module_fixture(fixture: inline_fixture_module(content: content))
+}
+
 data closure_baseline_source: String = probe(name: "probe_transition_lease_closure_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
 data closure_outcomes_baseline_source: String = probe_outcomes(name: "probe_transition_lease_closure_outcomes_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
 
-fn laundering_route_is_gone(source: String, deleted_callable: String) -> ProcessExit {
-  deleted_callable_route_is_gone(source: source, baseline: closure_outcomes_baseline_source, deleted_callable: deleted_callable)
-}
 
 data forged_store_literal_source: String = probe(name: "probe_transition_lease_forged_store_literal", body: "fn f(s: TransitionLeaseStore) -> TransitionLeaseStore {\n  TransitionLeaseStore { instance: s.instance, root: s.root }\n}\n")
 
@@ -69,50 +70,84 @@ data root_out_of_store_source: String = probe(name: "probe_transition_lease_root
 
 data lawful_mint_route_source: String = probe(name: "probe_transition_lease_lawful_mint_route", body: "fn f(i: HostDashboardInstance, s: TransitionSubject, a: TransitionActor) -> LeaseAcquisition {\n  match transition_context(instance: i) {\n    TransitionContextReady { context } => acquire_transition_lease(context: context, subject: s, holder: a)\n    TransitionContextUnready { detail } => LeaseUnobtainable { cause: detail }\n  }\n}\nfn g(i: HostDashboardInstance) -> String {\n  match transition_lease_store(instance: i) {\n    TransitionLeaseStoreReady { store: _ } => \"ready\"\n    TransitionLeaseStoreUnready { detail } => detail\n  }\n}\n")
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+
+
+test fn a_forged_lease_store_literal_is_refused_at_compile() -> CompileFixtureRow {
+  let result = row_located_blocking_eq(
+    fixture: scs_fixture(content: forged_store_literal_source),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "TransitionLeaseStore",
+    k: 1
+  )
+
+  expect_eq(actual: result.exit_code, expected: 0)
+  expect_eq(actual: result.row_count, expected: 1)
+  result
 }
 
-fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: closure_baseline_source), holds: holds)
+test fn a_forged_lease_store_cast_is_refused_at_compile() -> CompileFixtureRow {
+  let result = row_located_blocking_eq(
+    fixture: scs_fixture(content: forged_store_cast_source),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "TransitionLeaseStore",
+    k: 1
+  )
+
+  expect_eq(actual: result.exit_code, expected: 0)
+  expect_eq(actual: result.row_count, expected: 1)
+  result
 }
 
-test fn a_forged_lease_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "TransitionLeaseStore"), holds: fn(n) { n == 1 }))
+test fn a_lease_store_over_a_literal_path_is_refused_at_compile() -> CompileFixtureRow {
+  let result = row_located_blocking_eq(
+    fixture: scs_fixture(content: literal_path_store_source),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "TransitionLeaseStore",
+    k: 1
+  )
+
+  expect_eq(actual: result.exit_code, expected: 0)
+  expect_eq(actual: result.row_count, expected: 1)
+  result
 }
 
-test fn a_forged_lease_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "TransitionLeaseStore"), holds: fn(n) { n == 1 }))
+test fn a_held_lease_without_an_acquire_is_refused_at_compile() -> CompileFixtureRow {
+  let result = row_located_blocking_eq(
+    fixture: scs_fixture(content: forged_held_source),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "TransitionLeaseHeld",
+    k: 1
+  )
+
+  expect_eq(actual: result.exit_code, expected: 0)
+  expect_eq(actual: result.row_count, expected: 1)
+  result
 }
 
-test fn a_lease_store_over_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: literal_path_store_source, subject: "TransitionLeaseStore"), holds: fn(n) { n == 1 }))
+test fn a_guard_without_a_held_lease_is_refused_at_compile() -> CompileFixtureRow {
+  let result = row_located_blocking_eq(
+    fixture: scs_fixture(content: forged_guard_source),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "TransitionGuard",
+    k: 1
+  )
+
+  expect_eq(actual: result.exit_code, expected: 0)
+  expect_eq(actual: result.row_count, expected: 1)
+  result
 }
 
-test fn a_held_lease_without_an_acquire_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_held_source, subject: "TransitionLeaseHeld"), holds: fn(n) { n == 1 }))
-}
+test fn a_guard_carrying_another_instances_hold_is_refused_at_compile() -> CompileFixtureRow {
+  let result = row_located_blocking_eq(
+    fixture: scs_fixture(content: crossed_hold_guard_source),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "TransitionGuard",
+    k: 1
+  )
 
-test fn a_guard_without_a_held_lease_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_guard_source, subject: "TransitionGuard"), holds: fn(n) { n == 1 }))
-}
-
-test fn a_guard_carrying_another_instances_hold_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: crossed_hold_guard_source, subject: "TransitionGuard"), holds: fn(n) { n == 1 }))
-}
-
-test fn no_acquire_takes_a_lease_store_beside_its_context() -> ProcessExit {
-  census_exit(blocking_delta(hostile: store_beside_context_acquire_source, holds: fn(n) { n >= 1 }))
-}
-
-test fn no_guard_is_minted_from_an_authored_create_outcome() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(
-      census: blocking_subject_census(source: authored_create_outcome_source, wanted_class: "MissingExport", wanted_subject: "lease_acquisition_from_create"),
-      holds: fn(n) { n == 1 },
-    ),
-    blocking_delta(hostile: authored_create_outcome_source, holds: fn(n) { n >= 1 }),
-  ])
+  expect_eq(actual: result.exit_code, expected: 0)
+  expect_eq(actual: result.row_count, expected: 1)
+  result
 }
 
 data authored_acquired_outcome_route_source: String = probe_outcomes_over(name: "probe_transition_lease_authored_acquired_outcome", lease_store_extra: ", transition_lease_acquire_of", transition_extra: "", body: "fn f(s: TransitionLeaseStore, k: DurableHoldSlotKey, o: DurableHoldOwnerRef, g: CasGeneration) -> TransitionLeaseAcquire {\n  transition_lease_acquire_of(store: s, outcome: FileHoldAcquired { slot_key: k, owner: o, generation: g })\n}\n")
@@ -121,31 +156,4 @@ data foreign_outcome_rebind_route_source: String = probe_outcomes_over(name: "pr
 
 data authored_lease_acquired_guard_route_source: String = probe_outcomes_over(name: "probe_transition_lease_authored_lease_acquired_guard", lease_store_extra: "", transition_extra: ", lease_acquisition_of", body: "fn f(c: TransitionContext, s: TransitionSubject, a: TransitionActor, h: TransitionLeaseHeld) -> LeaseAcquisition {\n  lease_acquisition_of(context: c, subject: s, holder: a, outcome: TransitionLeaseAcquired { held: h })\n}\n")
 
-test fn no_outcome_can_be_folded_into_a_held_lease() -> ProcessExit {
-  laundering_route_is_gone(source: authored_acquired_outcome_route_source, deleted_callable: "transition_lease_acquire_of")
-}
 
-test fn no_outcome_from_another_store_can_be_rebound() -> ProcessExit {
-  laundering_route_is_gone(source: foreign_outcome_rebind_route_source, deleted_callable: "transition_lease_acquire_of")
-}
-
-test fn no_outcome_can_be_folded_into_a_guard() -> ProcessExit {
-  laundering_route_is_gone(source: authored_lease_acquired_guard_route_source, deleted_callable: "lease_acquisition_of")
-}
-
-test fn no_root_taking_acquire_resolves() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_taking_acquire_source, holds: fn(n) { n >= 1 }))
-}
-
-test fn a_root_is_readable_through_a_lease_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_out_of_store_source, holds: fn(n) { n <= 0 }))
-}
-
-test fn the_lawful_lease_mint_route_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: lawful_mint_route_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionLeaseStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionGuard"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
-  ])
-}

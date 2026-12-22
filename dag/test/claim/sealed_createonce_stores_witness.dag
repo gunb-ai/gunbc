@@ -5,10 +5,23 @@ import extdeps.shell
 import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
-import std.process { ProcessExit }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  cmp_eq,
+  inline_fixture_module,
+  measure_occurrences,
+  row_count,
+  row_located_blocking_eq,
+  rows_all,
+  selector_all_blocking,
+  single_module_fixture
+}
+
+fn scs_fixture(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(source))
+}
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
@@ -74,10 +87,6 @@ test fn a_controller_receipt_is_written_once_and_old_bytes_read_back() -> Bool {
   }
 }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
-}
-
 data evidence_forged_source: String = "module probe_evidence_forged\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.printer_start_evidence_store { StartEvidenceStore }\nfn forge(dir: NonEmptyStr) -> StartEvidenceStore { StartEvidenceStore { root: dir } }\n"
 
 data microvm_forged_source: String = "module probe_microvm_forged\nimport std.types { NonEmptyStr }\nimport gunbc.runner.runner_microvm_slot_unit { MicrovmReceiptStore }\nfn forge(dir: NonEmptyStr) -> MicrovmReceiptStore { MicrovmReceiptStore { root: dir } }\n"
@@ -90,27 +99,21 @@ data microvm_twin_source: String = "module probe_microvm_twin\nimport std.types 
 
 data grant_twin_source: String = "module probe_grant_twin\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport test.fixture.sealed_createonce_stores.unsealed { GrantExceededStore }\nfn forge(dir: NonEmptyStr, i: HostDashboardInstance) -> GrantExceededStore { GrantExceededStore { root: dir, instance: i } }\n"
 
-test fn a_forged_start_evidence_store_is_refused_at_compile() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: seal_violations(source: evidence_forged_source, subject: "StartEvidenceStore"), holds: fn(n) { n == 1 }),
-    census_verdict(census: total_blocking_census(source: evidence_twin_source), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: evidence_twin_source, subject: "StartEvidenceStore"), holds: fn(n) { n == 0 }),
-  ])
+test fn a_forged_start_evidence_store_is_refused_at_compile() -> CompileFixtureRow {
+  rows_all([row_located_blocking_eq(fixture: scs_fixture(evidence_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "StartEvidenceStore", k: 1),
+   row_count(fixture: scs_fixture(evidence_twin_source), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+   row_located_blocking_eq(fixture: scs_fixture(evidence_twin_source), diagnostic_class: "SoleConstructorViolation", subject_name: "StartEvidenceStore", k: 0)])
 }
 
-test fn a_forged_microvm_receipt_store_is_refused_at_compile() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: seal_violations(source: microvm_forged_source, subject: "MicrovmReceiptStore"), holds: fn(n) { n == 1 }),
-    census_verdict(census: total_blocking_census(source: microvm_twin_source), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: microvm_twin_source, subject: "MicrovmReceiptStore"), holds: fn(n) { n == 0 }),
-  ])
+test fn a_forged_microvm_receipt_store_is_refused_at_compile() -> CompileFixtureRow {
+  rows_all([row_located_blocking_eq(fixture: scs_fixture(microvm_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "MicrovmReceiptStore", k: 1),
+   row_count(fixture: scs_fixture(microvm_twin_source), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+   row_located_blocking_eq(fixture: scs_fixture(microvm_twin_source), diagnostic_class: "SoleConstructorViolation", subject_name: "MicrovmReceiptStore", k: 0)])
 }
 
-test fn a_forged_grant_exceeded_store_is_refused_at_compile() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: seal_violations(source: grant_forged_source, subject: "GrantExceededStore"), holds: fn(n) { n == 1 }),
-    census_verdict(census: seal_violations(source: grant_twin_source, subject: "GrantExceededStore"), holds: fn(n) { n == 0 }),
-  ])
+test fn a_forged_grant_exceeded_store_is_refused_at_compile() -> CompileFixtureRow {
+  rows_all([row_located_blocking_eq(fixture: scs_fixture(grant_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "GrantExceededStore", k: 1),
+   row_located_blocking_eq(fixture: scs_fixture(grant_twin_source), diagnostic_class: "SoleConstructorViolation", subject_name: "GrantExceededStore", k: 0)])
 }
 
 fn grant_instance(dir: String) -> HostDashboardInstance {

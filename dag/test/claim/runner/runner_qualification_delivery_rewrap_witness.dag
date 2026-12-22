@@ -1,63 +1,97 @@
 module test.claim.runner.runner_qualification_delivery_rewrap_witness
 
-import std.types { String, Bool, Int }
+import std.types { Bool, Int }
 import extdeps.filesystem.filesystem_io
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  cmp_at_least,
+  inline_fixture_module,
+  measure_occurrences,
+  row_blocking_classes_at_least,
+  row_blocking_classes_eq,
+  row_count,
+  row_located_blocking_eq,
+  rows_all,
+  selector_located,
+  severity_blocking,
+  single_module_fixture,
+  tree_file_fixture_module,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
 data control_source: String = "module probe_qualification_delivery_control\nimport std.types { Bool }\nimport gunbc.runner.runner_jit_perform { BoundJitCredential, JitCredentialDelivery, JitCredentialBoundToAttempt, jit_credential_delivered, receive_jit_mint }\nimport gunbc.github_effect_perform { jit_mint_performance_of_generate }\nimport gunbc.runner.runner_qualification_dispatch { CollectedQualificationRun }\nfn delivered(d: JitCredentialDelivery) -> Bool { jit_credential_delivered(delivery: d) }\n"
 
-fn blocking_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+data control_fixture_row: CompileFixtureRow =
+  single_module_fixture(source: inline_fixture_module(content: control_source))
+
+fn probe_fixture_row(name: String) -> CompileFixtureRow {
+  single_module_fixture(
+    source: tree_file_fixture_module(
+      read_from: concat(concat("dag/test/probe/", name), ".dag")
+    )
+  )
 }
 
-fn probe(name: String) -> CompileDiagnosticCensus {
-  census_of(source: filesystem_read(path: concat(concat("dag/test/probe/", name), ".dag")).content)
+test data a_source_that_only_names_the_carrier_forges_nothing: CompileFixtureRow =
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: control_fixture_row,
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "BoundJitCredential",
+      k: 0),
+    row_blocking_classes_eq(
+      fixture: control_fixture_row,
+      classes: ["SoleConstructorViolation"],
+      k: 0),
+    row_blocking_classes_eq(
+      fixture: control_fixture_row,
+      classes: ["ConstructorCallAdmissionRefused"],
+      k: 0),
+  ])
+
+test fn a_rewrap_through_receive_jit_mint_refuses_at_its_admission() -> CompileFixtureRow {
+  row_blocking_classes_at_least(
+    fixture: probe_fixture_row(name: "qualification_receive_jit_mint_rewrap_probe"),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 1,
+  )
 }
 
-test fn a_source_that_only_names_the_carrier_forges_nothing() -> Bool {
-  let c = census_of(source: control_source)
-  blocking(c: c, wanted: "SoleConstructorViolation", subject: "BoundJitCredential") == 0
-    && blocking_class(c: c, wanted: "SoleConstructorViolation") == 0
-    && blocking_class(c: c, wanted: "ConstructorCallAdmissionRefused") == 0
+test fn a_supplied_generate_answer_refuses_outside_the_perform_function() -> CompileFixtureRow {
+  row_blocking_classes_at_least(
+    fixture: probe_fixture_row(name: "qualification_generate_answer_rewrap_probe"),
+    classes: ["ConstructorCallAdmissionRefused"],
+    k: 1,
+  )
 }
 
-test fn a_rewrap_through_receive_jit_mint_refuses_at_its_admission() -> Bool {
-  blocking_class(c: probe(name: "qualification_receive_jit_mint_rewrap_probe"), wanted: "ConstructorCallAdmissionRefused") >= 1
+test fn a_collection_minted_outside_the_token_join_refuses_at_the_sealed_carrier() -> CompileFixtureRow {
+  row_count(
+    fixture: probe_fixture_row(name: "qualification_collection_relabel_probe"),
+    selector: selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "CollectedQualificationRun",
+      severity: severity_blocking()
+    ),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 }
 
-test fn a_supplied_generate_answer_refuses_outside_the_perform_function() -> Bool {
-  blocking_class(c: probe(name: "qualification_generate_answer_rewrap_probe"), wanted: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn a_collection_minted_outside_the_token_join_refuses_at_the_sealed_carrier() -> Bool {
-  blocking(c: probe(name: "qualification_collection_relabel_probe"), wanted: "SoleConstructorViolation", subject: "CollectedQualificationRun") >= 1
-}
-
-test fn a_rewrapped_delivery_refuses_at_the_sealed_carrier() -> Bool {
-  blocking(c: census_of(source: filesystem_read(path: "dag/test/probe/qualification_delivery_rewrap_probe.dag").content), wanted: "SoleConstructorViolation", subject: "BoundJitCredential") >= 1
+test fn a_rewrapped_delivery_refuses_at_the_sealed_carrier() -> CompileFixtureRow {
+  row_count(
+    fixture: probe_fixture_row(name: "qualification_delivery_rewrap_probe"),
+    selector: selector_located(
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "BoundJitCredential",
+      severity: severity_blocking()
+    ),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences(),
+  )
 }

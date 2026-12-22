@@ -1,38 +1,28 @@
 module test.claim.runner.provider_rebuild_receipt_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_located_blocking_eq,
+  single_module_fixture,
+  tree_file_fixture_module,
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
 data control_source: String = "module probe_rebuild_receipt_harness_control\nimport std.types { Bool }\nimport gunbc.runner.provider_guest_incarnation { IncarnationStanding, IncarnationEstablished }\nfn established(s: IncarnationStanding) -> Bool { match s { IncarnationEstablished { incarnation: _ } => true _ => false } }\n"
+test data a_source_that_only_names_the_module_forges_nothing: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "ProviderRebuildReceipt",
+    k: 0)
 
-test fn a_source_that_only_names_the_module_forges_nothing() -> Bool {
-  blocking(c: census_of(source: control_source), wanted: "SoleConstructorViolation", subject: "ProviderRebuildReceipt") == 0
-}
-
-test fn a_forged_rebuild_receipt_refuses_at_its_type() -> Bool {
-  blocking(
-    c: census_of(source: filesystem_read(path: "dag/test/probe/provider_rebuild_receipt_forged_probe.dag").content),
-    wanted: "SoleConstructorViolation",
-    subject: "ProviderRebuildReceipt",
-  ) >= 1
-}
+test data a_forged_rebuild_receipt_refuses_at_its_type: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/provider_rebuild_receipt_forged_probe.dag")),
+    diagnostic_class: "SoleConstructorViolation",
+    subject_name: "ProviderRebuildReceipt",
+    k: 1)

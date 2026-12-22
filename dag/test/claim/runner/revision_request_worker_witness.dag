@@ -1,5 +1,4 @@
 module test.claim.runner.revision_request_worker_witness
-
 import extdeps.shell
 import std.types { Bool, NonEmptyStr }
 import std.error_primitives { Result, Ok, Err }
@@ -12,9 +11,12 @@ import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, Der
 import std.durable_compare_and_set { ExpectSlotGeneration, CasCommitted }
 import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted }
 import test.claim.durable_handoff_request_witness { request_api_key_fixture_prepare_in }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_exit }
-
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_located_blocking_eq,
+  single_module_fixture
+}
 test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-worker-claim.XXXXXX").path
   if dir == "" { return false }
@@ -50,9 +52,7 @@ test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
     && (match same { Err { value: _ } => true Ok { value: _ } => false })
     && (match other { Err { value: _ } => true Ok { value: _ } => false })
 }
-
-test fn a_foreign_literal_cannot_mint_a_worker_claim() -> ProcessExit {
+test fn a_foreign_literal_cannot_mint_a_worker_claim() -> CompileFixtureRow {
   let source = "module probe_revision_request_claim\nimport gunbc.runner.runner_revision_request_worker { RevisionRequestClaim }\nfn f(a: RevisionRequestClaim) -> RevisionRequestClaim { RevisionRequestClaim { request: a.request, worker: a.worker, key: a.key, generation: a.generation } }\n"
-  census_exit(census_verdict(census: blocking_subject_census(source: source,
-    wanted_class: "SoleConstructorViolation", wanted_subject: "RevisionRequestClaim"), holds: fn(n) { n == 1 }))
+  row_located_blocking_eq(fixture: single_module_fixture(inline_fixture_module(source)), diagnostic_class: "SoleConstructorViolation", subject_name: "RevisionRequestClaim", k: 1)
 }

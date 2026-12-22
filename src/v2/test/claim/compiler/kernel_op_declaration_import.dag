@@ -25,13 +25,13 @@ import v2.std.qualified_name { declaration_reference_path_optional, qualified_na
 import std.optional { Absent, Present }
 import v2.std.node { node_subtree_nodes }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows
+  CompileFixtureRow,
+  inline_fixture_module_at,
+  manifest_fixture,
+  row_count,
+  selector_all_blocking,
+  cmp_eq,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -105,16 +105,18 @@ data kodi_seed_algebra: String = "module std.algebra\n\nfn collection_concat_sha
 
 data kodi_seed_green: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
-fn kodi_seed_compiles(source: String) -> Bool {
-  match compile_fixture(fixture: MultiModuleCompileFixture { sources: [fixture_source("std/algebra.dag", kodi_seed_algebra), fixture_source("p.dag", source)], entry: "p.dag" }) {
-    FixtureInstrumentRefused { cause: _ } => false
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows: rows)) == 0
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows: rows)) == 0
-  }
-}
-
-test fn seed_accepts_concat_with_collection_concat_shape_import() -> Bool {
-  kodi_seed_compiles(source: kodi_seed_green)
+test fn seed_accepts_concat_with_collection_concat_shape_import() -> CompileFixtureRow {
+  row_count(
+    fixture: manifest_fixture(
+      modules: [
+        inline_fixture_module_at(path: "std/algebra.dag", content: kodi_seed_algebra),
+        inline_fixture_module_at(path: "p.dag", content: kodi_seed_green)
+      ],
+      entry: "p.dag"
+    ),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+    measure: measure_occurrences()
+  )
 }

@@ -1,53 +1,120 @@
 module test.claim.runner.jit_deregistration_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_located_blocking_eq,
+  rows_all,
+  single_module_fixture,
+  tree_file_fixture_module,
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn probe() -> CompileDiagnosticCensus {
-  census_of(source: filesystem_read(path: "dag/test/probe/jit_deregistration_forged_probe.dag").content)
-}
-
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
 data control_source: String = "module probe_jit_deregistration_harness_control\nimport std.types { Bool }\nimport gunbc.runner.runner_jit_perform { JitMintDispatch }\nimport gunbc.runner.jit_registration_subject { JitRegistrationSubject }\nimport gunbc.runner.runner_jit_deregistration { JitDeregistration, jit_runner_deregistered }\nfn done(d: JitDeregistration) -> Bool { jit_runner_deregistered(result: d) }\n"
 
-data sealed_records: List<String> = ["AuthorizedJitMintDispatch", "JitRegistration", "JitRegistrationSubject", "OrganizationRunnerListRead", "JitDeregistrationReceipt", "RecoveredReservedRegistration", "StoppingServiceRegistration"]
+test data a_source_that_only_names_the_modules_forges_nothing: CompileFixtureRow =
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AuthorizedJitMintDispatch",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "JitRegistration",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "JitRegistrationSubject",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "OrganizationRunnerListRead",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "JitDeregistrationReceipt",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "RecoveredReservedRegistration",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "StoppingServiceRegistration",
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "conclude_from_readback",
+      k: 0),
+  ])
 
-test fn a_source_that_only_names_the_modules_forges_nothing() -> Bool {
-  let c = census_of(source: control_source)
-  (sealed_records |> all(s => blocking(c: c, wanted: "SoleConstructorViolation", subject: s) == 0))
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "conclude_from_readback") == 0
-}
+test data every_forged_record_refuses_at_its_own_name: CompileFixtureRow =
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "AuthorizedJitMintDispatch",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "JitRegistration",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "JitRegistrationSubject",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "OrganizationRunnerListRead",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "JitDeregistrationReceipt",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "RecoveredReservedRegistration",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "StoppingServiceRegistration",
+      k: 1),
+  ])
 
-test fn every_forged_record_refuses_at_its_own_name() -> Bool {
-  let c = probe()
-  sealed_records |> all(s => blocking(c: c, wanted: "SoleConstructorViolation", subject: s) >= 1)
-}
+test data the_receipt_constructor_refuses_a_caller_other_than_the_ensure: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+    diagnostic_class: "ConstructorCallAdmissionRefused",
+    subject_name: "conclude_from_readback",
+    k: 1)
 
-test fn the_receipt_constructor_refuses_a_caller_other_than_the_ensure() -> Bool {
-  blocking(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "conclude_from_readback") >= 1
-}
-
-test fn the_stopping_mint_and_the_stop_deregistration_refuse_outside_callers() -> Bool {
-  let c = probe()
-  blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "stopping_service_registration_of") >= 1
-    && blocking(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "deregister_binding_stopping_unit") >= 1
-}
+test data the_stopping_mint_and_the_stop_deregistration_refuse_outside_callers: CompileFixtureRow =
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "stopping_service_registration_of",
+      k: 1),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/jit_deregistration_forged_probe.dag")),
+      diagnostic_class: "ConstructorCallAdmissionRefused",
+      subject_name: "deregister_binding_stopping_unit",
+      k: 1),
+  ])
