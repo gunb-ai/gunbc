@@ -2,30 +2,21 @@
 // Source module: v1.tests.claim.item_kind_dissolves_shape_predicates_control_test
 
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-pub use crate::std_types::Bool;
-pub use crate::v1_compiler_emit_core_support::{is_leaf_type_item, is_type_def_item};
-pub use crate::v1_compiler_emit_python::emit_py_resource_def;
-pub use crate::v1_compiler_infer_env::empty_type_env;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Cardinality::Required;
-use crate::v1_std_core::Connective::{Conj, NoConnective};
-use crate::v1_std_core::DeclarationMarker::Unmarked;
-use crate::v1_std_core::ExprData::NoExprData;
-use crate::v1_std_core::ParsedModuleItemKind::{
-    ModuleItemResource, ModuleItemTypeDeclaration, NotAModuleItem,
-};
-pub use crate::v1_std_core::{
-    no_span, Cardinality, Connective, DeclarationMarker, ExprData, Node, ParsedModuleItemKind,
-};
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::ParsedModuleItemKind::*;
+pub use crate::v1_std_core::{Connective, DeclarationMarker, ExprData, Node, ParsedModuleItemKind};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn leaf_shaped_item(kind: ParsedModuleItemKind) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: "ZqxLeafShaped".to_string(),
         ident: std::option::Option::None,
@@ -35,7 +26,7 @@ pub fn leaf_shaped_item(kind: ParsedModuleItemKind) -> Rc<Node> {
         connective: Connective::NoConnective,
         params: Rc::new(vec![]),
         inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -52,7 +43,7 @@ pub fn leaf_shaped_item(kind: ParsedModuleItemKind) -> Rc<Node> {
 }
 
 pub fn structured_item(kind: ParsedModuleItemKind) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: "ZqxStructured".to_string(),
         ident: std::option::Option::None,
@@ -62,7 +53,7 @@ pub fn structured_item(kind: ParsedModuleItemKind) -> Rc<Node> {
         connective: Connective::Conj,
         params: Rc::new(vec![]),
         inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,

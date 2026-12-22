@@ -2,21 +2,13 @@
 // Source module: v1.tests.claim.transport_roster_closure_witness_test
 
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::LitStr;
-pub use crate::std_types::SourceSpan;
+use crate::std_syntax::LiteralValue::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::ExprData::ExprLiteral;
-use crate::v1_std_core::TransportKind::{
-    FileTransport, RestTransport, ShellTransport, UndeclaredTransport,
-};
-pub use crate::v1_std_core::{
-    classify_transport, file_transport_node, is_undeclared_transport, make_expr_node,
-    make_field_init_node, make_transport_node, no_span, rest_transport_node, shell_transport_node,
-    undeclared_transport_node, ExprData, NewlineIndex, Node, TransportKind,
-};
+use crate::v1_std_core::ExprData::*;
+pub use crate::v1_std_core::{ExprData, NewlineIndex, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
