@@ -7,7 +7,6 @@
 // src/extdeps_currency_currency.rs
 // src/extdeps_external_authority.rs
 // src/extdeps_filesystem_rust_realization.rs
-// src/extdeps_github_log_annotations.rs
 // src/extdeps_ietf_http_semantics.rs
 // src/extdeps_languages_dag_emit.rs
 // src/extdeps_languages_dag_syntax.rs
@@ -45,7 +44,6 @@
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
-// src/gunbc_output_policy.rs
 // src/gunbc_rust_crate_package_ident.rs
 // src/gunbc_rust_decl_type_overlay.rs
 // src/gunbc_rust_emitted_crate.rs
