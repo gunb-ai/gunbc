@@ -8,11 +8,11 @@ import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.shell.exec { ProcessObservation, ProcessRan, ProcessNotSpawned, process_observation }
 import gunbc.command_runner { run_shell_command_observe_outcome }
 import v2.cli.reference_check { reference_check_holds_head, reference_check_refused_head }
+import v2.cli.population_verb_names { cli_verb_check_references }
+import v2.cli.parse_verdict_invocation { cli_option_source_root }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
-data check_references_verb: String = "check-references"
-data source_root_flag: String = "--source-root"
 data live_dag_root: String = "dag"
 data live_v2_root: String = "src/v2"
 data holds_root: String = "fixtures/annotation_reference_holds/dag"
@@ -35,14 +35,14 @@ fn door_program() -> ProgramIdentity = uncataloged_program(invocation: door_bina
 fn check_references_argv(root: String) -> ArgvCommand {
   argv_command(
     program: door_program(),
-    arguments: [check_references_verb, source_root_flag, root]
+    arguments: [cli_verb_check_references(), cli_option_source_root(), root]
   )
 }
 
 fn live_roots_argv() -> ArgvCommand {
   argv_command(
     program: door_program(),
-    arguments: [check_references_verb, source_root_flag, live_dag_root, source_root_flag, live_v2_root]
+    arguments: [cli_verb_check_references(), cli_option_source_root(), live_dag_root, cli_option_source_root(), live_v2_root]
   )
 }
 
