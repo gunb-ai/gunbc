@@ -63,7 +63,7 @@ type NamespaceBodyDeclared {}
 
 type ModuleRootDeclared {}
 
-type PrimitiveContractDeclared { row: Node }
+type PrimitiveContractDeclared {}
 
 fn empty_symbol_index() -> SymbolIndex {
   SymbolIndex {
@@ -767,7 +767,7 @@ fn symbol_index_lexical_lookup_for_declared_payload(
   )
 }
 
-fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: QualifiedName, row: Node) -> SymbolIndex {
+fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: QualifiedName) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -778,7 +778,7 @@ fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: Qual
     declared_resources: index.declared_resources,
     namespace_bodies: index.namespace_bodies,
     module_roots: index.module_roots,
-    primitive_contracts: map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared { row: row }),
+    primitive_contracts: map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared {}),
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads
   }
@@ -786,13 +786,6 @@ fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: Qual
 
 fn symbol_index_declares_primitive_contract_at(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
   map_contains_key(m: index.primitive_contracts, key: qualified_path)
-}
-
-fn symbol_index_primitive_contract_row_at(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<Node> {
-  match map_lookup(m: index.primitive_contracts, key: qualified_path) {
-    Present { value: declared } => optional_present(value: declared.row)
-    Absent => optional_absent()
-  }
 }
 
 fn symbol_index_mark_operation_realization(index: SymbolIndex, qualified_path: QualifiedName, realization: OperationRealization) -> SymbolIndex {
