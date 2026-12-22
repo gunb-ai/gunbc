@@ -4126,6 +4126,48 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&base);
     }
+
+    /// A root that only reaches a module through a link out of it does not own it: the admissible
+    /// candidate is chosen before the duplicate policy discards a declaration.
+    #[test]
+    fn the_census_admits_a_module_from_the_root_that_holds_it_before_the_duplicate_policy_runs() {
+        let first = fixture_dir();
+        let second = fixture_dir();
+        let escaped = fixture_dir();
+        let module = format!("test.pfcand_{}.entry", std::process::id());
+        fs::write(
+            escaped.join(format!("{module}.dag")),
+            format!("module {module}\n\nfn far() -> Int {{ 1 }}\n"),
+        )
+        .expect("the first root reaches the source only through a link");
+        fs::create_dir_all(first.join("test")).expect("the tree above the link");
+        std::os::unix::fs::symlink(&escaped, first.join("test").join("claim"))
+            .expect("the link out of the first root");
+        fs::write(
+            second.join("p.dag"),
+            format!("module {module}\n\nfn near() -> Int {{ 2 }}\n"),
+        )
+        .expect("the second root holds a distinct source for the same module");
+        let roots = [
+            first.to_string_lossy().into_owned(),
+            second.to_string_lossy().into_owned(),
+        ];
+        let census =
+            super::custom_root_module_census_under(&roots, CustomRootDuplicate::FirstRootWins)
+                .expect("the census over both custom roots");
+        let keyed =
+            super::read_layout_module(&roots, &census, &module, CustomRootDuplicate::FirstRootWins)
+                .expect("the keyed lookup over both roots is not an error");
+        let source = keyed.expect(
+            "a module the first root only reaches through a link out of it must be admitted from the \
+             root that holds it",
+        );
+        assert!(
+            source.path.ends_with("p.dag"),
+            "the module is accounted at the second root's own file, got {}",
+            source.path
+        );
+    }
 }
 
 #[cfg(test)]
