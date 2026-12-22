@@ -50,11 +50,11 @@ type BoundedLatticeInstanceCompleteness
 
 
 fn bounded_lattice_lattice_field_completeness(lattice: Node) -> BoundedLatticeInstanceCompleteness {
-  match named_child_lookup(root: lattice, name: ^lattice_field_meet) {
+  match named_child_lookup(root: lattice, name: ^meet) {
     NamedChildMissing => BoundedLatticePartial { missing: MissingMeet }
     NamedChildAmbiguous => BoundedLatticePartial { missing: MissingMeet }
     NamedChildFound { target: _ } =>
-      match named_child_lookup(root: lattice, name: ^lattice_field_join) {
+      match named_child_lookup(root: lattice, name: ^join) {
         NamedChildMissing => BoundedLatticePartial { missing: MissingJoin }
         NamedChildAmbiguous => BoundedLatticePartial { missing: MissingJoin }
         NamedChildFound { target: _ } => BoundedLatticeComplete
@@ -142,8 +142,8 @@ fn infer_edge_consumes_bounded_lattice_partial(edge: Edge, partials: List<Node>)
       Authored { name: sym } =>
         sym == ^algebra_edge
           || sym == ^inhabitant_edge
-          || sym == ^lattice_field_meet
-          || sym == ^lattice_field_join
+          || sym == ^meet
+          || sym == ^join
           || sym == ^boolean_algebra_field_bounded_lattice
       StructuralLabel { label: _ } => false
       Positional => false
