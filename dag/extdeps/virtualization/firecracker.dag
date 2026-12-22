@@ -1,34 +1,21 @@
 module extdeps.virtualization.firecracker
 
-import extdeps.exec.program { uncataloged_program }
 
-import extdeps.exec.command { ArgvCommand, argv_command }
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.optional { Present, Absent }
-import extdeps.toolchain.types { Architecture, X86_64, Aarch64 }
-import std.disposition { Disposition, Terminal }
-import std.measure { ByteSize, byte_size, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
-import std.filesystem { path_basename }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit {
-  JsonValue, json_kv, json_string, json_int, json_bool, json_array, json_object, serialize_json,
-}
 
-data firecracker_authority_disposition: Disposition = Terminal {
+data firecracker_authority_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Single authority for the Firecracker VMM's configuration surface and its host requirements. It models what the upstream API accepts; it does NOT decide what a runner VM should contain, which is a product fact owned downstream."
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md",
   }
 }
 
 type FirecrackerRelease {
-  version: NonEmptyStr
-  arch: NonEmptyStr
+  version: std.types.NonEmptyStr
+  arch: std.types.NonEmptyStr
 }
 
 data firecracker_release_aarch64: FirecrackerRelease = FirecrackerRelease {
@@ -43,31 +30,31 @@ data firecracker_release_x86_64: FirecrackerRelease = FirecrackerRelease {
 
 type FirecrackerVcpuRange {
   of_release: FirecrackerRelease
-  minimum: HardwareThreadCount
-  maximum: HardwareThreadCount
+  minimum: std.measure.HardwareThreadCount
+  maximum: std.measure.HardwareThreadCount
 }
 
 data firecracker_vcpu_range_v1_16_1: FirecrackerVcpuRange = FirecrackerVcpuRange {
   of_release: firecracker_release_aarch64,
-  minimum: hardware_thread_count(count: 1),
-  maximum: hardware_thread_count(count: 32),
+  minimum: std.measure.hardware_thread_count(count: 1),
+  maximum: std.measure.hardware_thread_count(count: 32),
 }
 
 type FirecrackerVcpuAdmission
-  = VcpuCountAdmitted { count: HardwareThreadCount }
-  | VcpuCountUnsupported { requested: HardwareThreadCount, minimum: HardwareThreadCount, maximum: HardwareThreadCount }
+  = VcpuCountAdmitted { count: std.measure.HardwareThreadCount }
+  | VcpuCountUnsupported { requested: std.measure.HardwareThreadCount, minimum: std.measure.HardwareThreadCount, maximum: std.measure.HardwareThreadCount }
 
-fn firecracker_vcpu_count_admission(range: FirecrackerVcpuRange, count: HardwareThreadCount) -> FirecrackerVcpuAdmission {
-  let n = hardware_thread_count_value(t: count)
-  if n < hardware_thread_count_value(t: range.minimum) || n > hardware_thread_count_value(t: range.maximum) {
+fn firecracker_vcpu_count_admission(range: FirecrackerVcpuRange, count: std.measure.HardwareThreadCount) -> FirecrackerVcpuAdmission {
+  let n = std.measure.hardware_thread_count_value(t: count)
+  if n < std.measure.hardware_thread_count_value(t: range.minimum) || n > std.measure.hardware_thread_count_value(t: range.maximum) {
     VcpuCountUnsupported { requested: count, minimum: range.minimum, maximum: range.maximum }
   } else {
     VcpuCountAdmitted { count: count }
   }
 }
 
-data firecracker_requires_kvm_device: FilePath = "/dev/kvm"
-data kvm_device_group: NonEmptyStr = "kvm" as NonEmptyStr
+data firecracker_requires_kvm_device: std.types.FilePath = "/dev/kvm"
+data kvm_device_group: std.types.NonEmptyStr = "kvm" as std.types.NonEmptyStr
 
 fn firecracker_release_tarball_filename(rel: FirecrackerRelease) -> String {
   join(["firecracker-", rel.version as String, "-", rel.arch as String, ".tgz"], "")
@@ -94,12 +81,12 @@ fn firecracker_release_jailer_path_in_tarball(rel: FirecrackerRelease) -> String
   ], "")
 }
 
-data firecracker_release_aarch64_tarball_sha256: NonEmptyStr = "8d0e69f6d6f9a1724551f607f18504052c16c1828ee3d4d7b6e6c73380871e0e" as NonEmptyStr
+data firecracker_release_aarch64_tarball_sha256: std.types.NonEmptyStr = "8d0e69f6d6f9a1724551f607f18504052c16c1828ee3d4d7b6e6c73380871e0e" as std.types.NonEmptyStr
 
-data firecracker_release_x86_64_tarball_sha256: NonEmptyStr = "382a02a869e4d6d5cb14c40577f9545e8458021ea8b0b2d3fc10ec14d9c242e6" as NonEmptyStr
+data firecracker_release_x86_64_tarball_sha256: std.types.NonEmptyStr = "382a02a869e4d6d5cb14c40577f9545e8458021ea8b0b2d3fc10ec14d9c242e6" as std.types.NonEmptyStr
 
-fn firecracker_version_command(binary: String) -> ArgvCommand {
-  argv_command(program: uncataloged_program(invocation: binary as NonEmptyStr), arguments: ["--version"])
+fn firecracker_version_command(binary: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: binary as std.types.NonEmptyStr), arguments: ["--version"])
 }
 
 fn firecracker_version_line(rel: FirecrackerRelease) -> String {
@@ -120,10 +107,10 @@ type FirecrackerArch
   = FirecrackerX86_64
   | FirecrackerAarch64
 
-fn firecracker_arch_of(arch: Architecture) -> FirecrackerArch? {
+fn firecracker_arch_of(arch: extdeps.toolchain.types.Architecture) -> FirecrackerArch? {
   match arch {
-    X86_64 => Present { value: FirecrackerX86_64 }
-    Aarch64 => Present { value: FirecrackerAarch64 }
+    extdeps.toolchain.types.X86_64 => std.optional.Present { value: FirecrackerX86_64 }
+    extdeps.toolchain.types.Aarch64 => std.optional.Present { value: FirecrackerAarch64 }
     _ => none
   }
 }
@@ -137,12 +124,12 @@ fn firecracker_arch_label(a: FirecrackerArch) -> String {
 
 fn firecracker_release_for(arch: FirecrackerArch) -> FirecrackerRelease? {
   match arch {
-    FirecrackerAarch64 => Present { value: firecracker_release_aarch64 }
-    FirecrackerX86_64 => Present { value: firecracker_release_x86_64 }
+    FirecrackerAarch64 => std.optional.Present { value: firecracker_release_aarch64 }
+    FirecrackerX86_64 => std.optional.Present { value: firecracker_release_x86_64 }
   }
 }
 
-fn firecracker_release_tarball_sha256_for(arch: FirecrackerArch) -> NonEmptyStr {
+fn firecracker_release_tarball_sha256_for(arch: FirecrackerArch) -> std.types.NonEmptyStr {
   match arch {
     FirecrackerAarch64 => firecracker_release_aarch64_tarball_sha256
     FirecrackerX86_64 => firecracker_release_x86_64_tarball_sha256
@@ -164,23 +151,23 @@ fn firecracker_ci_smoke_rootfs_url_for(arch: FirecrackerArch) -> String {
 }
 
 type FirecrackerBootSource {
-  kernel_image_path: FilePath
-  boot_args: NonEmptyStr
+  kernel_image_path: std.types.FilePath
+  boot_args: std.types.NonEmptyStr
 }
 
-data firecracker_block_sector_size: ByteSize = byte_size(count: 512)
+data firecracker_block_sector_size: std.measure.ByteSize = std.measure.byte_size(count: 512)
 
 type FirecrackerDrive {
-  drive_id: NonEmptyStr
-  path_on_host: FilePath
+  drive_id: std.types.NonEmptyStr
+  path_on_host: std.types.FilePath
   is_root_device: Bool
   is_read_only: Bool
 }
 
 type FirecrackerNetworkInterface {
-  iface_id: NonEmptyStr
-  host_dev_name: NonEmptyStr
-  guest_mac: NonEmptyStr
+  iface_id: std.types.NonEmptyStr
+  host_dev_name: std.types.NonEmptyStr
+  guest_mac: std.types.NonEmptyStr
 }
 
 type FirecrackerMachineConfig {
@@ -190,8 +177,8 @@ type FirecrackerMachineConfig {
 
 type FirecrackerVmConfig {
   boot_source: FirecrackerBootSource
-  drives: List<FirecrackerDrive>
-  network_interfaces: List<FirecrackerNetworkInterface>
+  drives: std.types.List<FirecrackerDrive>
+  network_interfaces: std.types.List<FirecrackerNetworkInterface>
   machine_config: FirecrackerMachineConfig
 }
 
@@ -214,74 +201,74 @@ fn firecracker_guest_block_device_of_index(index: Int) -> String? {
   if index >= string_length(s: firecracker_guest_block_letters) {
     none
   } else {
-    Present { value: concat("/dev/vd", substring(s: firecracker_guest_block_letters, start: index, end: index + 1)) }
+    std.optional.Present { value: concat("/dev/vd", substring(s: firecracker_guest_block_letters, start: index, end: index + 1)) }
   }
 }
 
-fn firecracker_drive_guest_device(drives: List<FirecrackerDrive>, drive_id: NonEmptyStr) -> String? {
+fn firecracker_drive_guest_device(drives: std.types.List<FirecrackerDrive>, drive_id: std.types.NonEmptyStr) -> String? {
   let scan = fold(drives, init: DriveIndexScan { next: 0, found: none }, f: fn(acc, d) {
     let found = match acc.found {
-      Present { value: i } => Present { value: i }
-      Absent => if d.drive_id == drive_id { Present { value: acc.next } } else { none }
+      std.optional.Present { value: i } => std.optional.Present { value: i }
+      std.optional.Absent => if d.drive_id == drive_id { std.optional.Present { value: acc.next } } else { none }
     }
     DriveIndexScan { next: acc.next + 1, found: found }
   })
   match scan.found {
-    Absent => none
-    Present { value: i } => firecracker_guest_block_device_of_index(index: i)
+    std.optional.Absent => none
+    std.optional.Present { value: i } => firecracker_guest_block_device_of_index(index: i)
   }
 }
 
-fn firecracker_boot_source_json(b: FirecrackerBootSource) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "kernel_image_path", value: json_string(s: b.kernel_image_path as String)),
-    json_kv(key: "boot_args", value: json_string(s: b.boot_args as String)),
+fn firecracker_boot_source_json(b: FirecrackerBootSource) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kernel_image_path", value: extdeps.languages.json.emit.json_string(s: b.kernel_image_path as String)),
+    extdeps.languages.json.emit.json_kv(key: "boot_args", value: extdeps.languages.json.emit.json_string(s: b.boot_args as String)),
   ])
 }
 
-fn firecracker_drive_json(d: FirecrackerDrive) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "drive_id", value: json_string(s: d.drive_id as String)),
-    json_kv(key: "path_on_host", value: json_string(s: d.path_on_host as String)),
-    json_kv(key: "is_root_device", value: json_bool(b: d.is_root_device)),
-    json_kv(key: "is_read_only", value: json_bool(b: d.is_read_only)),
+fn firecracker_drive_json(d: FirecrackerDrive) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "drive_id", value: extdeps.languages.json.emit.json_string(s: d.drive_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "path_on_host", value: extdeps.languages.json.emit.json_string(s: d.path_on_host as String)),
+    extdeps.languages.json.emit.json_kv(key: "is_root_device", value: extdeps.languages.json.emit.json_bool(b: d.is_root_device)),
+    extdeps.languages.json.emit.json_kv(key: "is_read_only", value: extdeps.languages.json.emit.json_bool(b: d.is_read_only)),
   ])
 }
 
-fn firecracker_network_interface_json(n: FirecrackerNetworkInterface) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "iface_id", value: json_string(s: n.iface_id as String)),
-    json_kv(key: "host_dev_name", value: json_string(s: n.host_dev_name as String)),
-    json_kv(key: "guest_mac", value: json_string(s: n.guest_mac as String)),
+fn firecracker_network_interface_json(n: FirecrackerNetworkInterface) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "iface_id", value: extdeps.languages.json.emit.json_string(s: n.iface_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "host_dev_name", value: extdeps.languages.json.emit.json_string(s: n.host_dev_name as String)),
+    extdeps.languages.json.emit.json_kv(key: "guest_mac", value: extdeps.languages.json.emit.json_string(s: n.guest_mac as String)),
   ])
 }
 
-fn firecracker_machine_config_json(m: FirecrackerMachineConfig) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "vcpu_count", value: json_int(n: m.vcpu_count)),
-    json_kv(key: "mem_size_mib", value: json_int(n: m.mem_size_mib)),
+fn firecracker_machine_config_json(m: FirecrackerMachineConfig) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "vcpu_count", value: extdeps.languages.json.emit.json_int(n: m.vcpu_count)),
+    extdeps.languages.json.emit.json_kv(key: "mem_size_mib", value: extdeps.languages.json.emit.json_int(n: m.mem_size_mib)),
   ])
 }
 
-fn firecracker_vm_config_json(config: FirecrackerVmConfig) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "boot-source", value: firecracker_boot_source_json(b: config.boot_source)),
-    json_kv(key: "drives", value: json_array(elements: map(config.drives, d => firecracker_drive_json(d: d)))),
-    json_kv(
+fn firecracker_vm_config_json(config: FirecrackerVmConfig) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "boot-source", value: firecracker_boot_source_json(b: config.boot_source)),
+    extdeps.languages.json.emit.json_kv(key: "drives", value: extdeps.languages.json.emit.json_array(elements: map(config.drives, d => firecracker_drive_json(d: d)))),
+    extdeps.languages.json.emit.json_kv(
       key: "network-interfaces",
-      value: json_array(elements: map(config.network_interfaces, n => firecracker_network_interface_json(n: n))),
+      value: extdeps.languages.json.emit.json_array(elements: map(config.network_interfaces, n => firecracker_network_interface_json(n: n))),
     ),
-    json_kv(key: "machine-config", value: firecracker_machine_config_json(m: config.machine_config)),
+    extdeps.languages.json.emit.json_kv(key: "machine-config", value: firecracker_machine_config_json(m: config.machine_config)),
   ])
 }
 
 fn firecracker_vm_config_document(config: FirecrackerVmConfig) -> String {
-  serialize_json(v: firecracker_vm_config_json(config: config))
+  extdeps.languages.json.emit.serialize_json(v: firecracker_vm_config_json(config: config))
 }
 
-fn firecracker_run_config_command(binary: String, config_path: String) -> ArgvCommand {
-  argv_command(
-    program: uncataloged_program(invocation: binary as NonEmptyStr),
+fn firecracker_run_config_command(binary: String, config_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.uncataloged_program(invocation: binary as std.types.NonEmptyStr),
     arguments: ["--no-api", "--config-file", config_path],
   )
 }
@@ -296,9 +283,9 @@ fn firecracker_jailer_run_command(
   gid: Int,
   chroot_base_dir: String,
   config_path_in_jail: String,
-) -> ArgvCommand {
-  argv_command(
-    program: uncataloged_program(invocation: jailer_binary as NonEmptyStr),
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.uncataloged_program(invocation: jailer_binary as std.types.NonEmptyStr),
     arguments: [
       "--id", jailer_id,
       "--exec-file", exec_file,
@@ -314,7 +301,7 @@ fn firecracker_jailer_run_command(
 }
 
 fn firecracker_jailer_exec_file_basename(exec_file: String) -> String {
-  path_basename(path: exec_file)
+  std.filesystem.path_basename(path: exec_file)
 }
 
 fn firecracker_jailer_chroot_root(

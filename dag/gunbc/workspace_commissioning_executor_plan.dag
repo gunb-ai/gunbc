@@ -1,22 +1,11 @@
 module gunbc.workspace_commissioning_executor_plan
 
-import std.types { String, NonEmptyStr, Bool, List }
-import gunbc.fleet.fleet_plan_bundle { fleet_plan_bundle_hash }
-import gunbc.fleet.fleet_converge_receipt {
-  FleetConvergePlanReceipt, fleet_converge_plan_receipt_decode, FleetConvergePlanReceiptDecoded, FleetConvergePlanReceiptUnreadable,
-}
-import gunbc.fleet.fleet_converge_terminal { FullyApplied }
-import gunbc.workspace_commissioning_directive {
-  workspace_commissioning_directive_from_text, WorkspaceCommissioningDirectiveReady, WorkspaceCommissioningDirectiveRefused,
-}
-import gunbc.workspace_commissioning_transaction { WorkspaceCommissioningProvenance, WorkspaceCommissioningPrepared }
-import gunbc.workspace_commissioning_store { workspace_commissioning_record_text }
 
 type WorkspaceExecutorPlanBytes sole_constructor {
-  provenance: WorkspaceCommissioningProvenance
-  receipt: FleetConvergePlanReceipt
-  bundle: NonEmptyStr
-  prestate: NonEmptyStr
+  provenance: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningProvenance
+  receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt
+  bundle: std.types.NonEmptyStr
+  prestate: std.types.NonEmptyStr
 }
 
 type WorkspaceExecutorPlanBytesRead
@@ -26,13 +15,13 @@ type WorkspaceExecutorPlanBytesRead
 data workspace_executor_scope_wire: String = "scope:workspace-slot-commissioning"
 data workspace_executor_credential_row_prefix: String = "workspace-commissioning-credential:"
 
-fn workspace_executor_credential_row(provenance: WorkspaceCommissioningProvenance) -> String {
+fn workspace_executor_credential_row(provenance: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningProvenance) -> String {
   concat(workspace_executor_credential_row_prefix,
-    workspace_commissioning_record_text(record: WorkspaceCommissioningPrepared { provenance: provenance }) as String)
+    gunbc.workspace_commissioning_store.workspace_commissioning_record_text(record: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningPrepared { provenance: provenance }) as String)
 }
 
-fn workspace_executor_plan_has_exact_credential(plan_body: String, provenance: WorkspaceCommissioningProvenance) -> Bool {
-  let rows: List<String> = filter(split(s: plan_body, delimiter: "\n"),
+fn workspace_executor_plan_has_exact_credential(plan_body: String, provenance: gunbc.workspace_commissioning_transaction.WorkspaceCommissioningProvenance) -> Bool {
+  let rows: std.types.List<String> = filter(split(s: plan_body, delimiter: "\n"),
     line => starts_with(s: line, prefix: workspace_executor_credential_row_prefix))
   let first: String? = rows.first()
   rows.count() == 1 && (match first {
@@ -43,7 +32,7 @@ fn workspace_executor_plan_has_exact_credential(plan_body: String, provenance: W
 
 fn workspace_executor_plan_prestate(plan_body: String) -> String? {
   let marker = "commissioning-prestate:"
-  let rows: List<String> = filter(split(s: plan_body, delimiter: "\n"), line => starts_with(s: line, prefix: marker))
+  let rows: std.types.List<String> = filter(split(s: plan_body, delimiter: "\n"), line => starts_with(s: line, prefix: marker))
   let first: String? = rows.first()
   if rows.count() != 1 { none } else { match first {
     Present { value: row } => if string_length(s: row) <= string_length(s: marker) { none }
@@ -54,35 +43,35 @@ fn workspace_executor_plan_prestate(plan_body: String) -> String? {
 
 fn workspace_executor_plan_bytes(plan_body: String, apply_shell: String,
   receipt_text: String, credential: String) -> WorkspaceExecutorPlanBytesRead {
-  match workspace_commissioning_directive_from_text(text: credential) {
-    WorkspaceCommissioningDirectiveReady { provenance } => match fleet_converge_plan_receipt_decode(raw: receipt_text) {
-      FleetConvergePlanReceiptDecoded { receipt } => if receipt.observed_host != (provenance.slot.host as String)
+  match gunbc.workspace_commissioning_directive.workspace_commissioning_directive_from_text(text: credential) {
+    gunbc.workspace_commissioning_directive.WorkspaceCommissioningDirectiveReady { provenance } => match gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_decode(raw: receipt_text) {
+      gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt } => if receipt.observed_host != (provenance.slot.host as String)
         || receipt.run.execution_revision != (provenance.source_revision as String)
         || receipt.scope_wire != workspace_executor_scope_wire
         || receipt.prior_generation < 0 || receipt.planned_generation <= 0
         || receipt.prior_generation != receipt.planned_generation - 1
-        || receipt.apply_terminal != FullyApplied
+        || receipt.apply_terminal != gunbc.fleet.fleet_converge_terminal.FullyApplied
         || !workspace_executor_plan_has_exact_credential(plan_body: plan_body, provenance: provenance) {
         WorkspaceExecutorPlanBytesRefused { reason: "commissioning credential and reviewed receipt disagree" }
-      } else { match fleet_plan_bundle_hash(plan_body: plan_body, apply_shell: apply_shell) {
+      } else { match gunbc.fleet.fleet_plan_bundle.fleet_plan_bundle_hash(plan_body: plan_body, apply_shell: apply_shell) {
         Present { value: hash } => if (hash.digest as String) != receipt.plan_artifact_hash {
           WorkspaceExecutorPlanBytesRefused { reason: "reviewed fleet bundle digest does not match its bytes" }
         } else { match workspace_executor_plan_prestate(plan_body: plan_body) {
           Present { value: prestate } => WorkspaceExecutorPlanBytesVerified { verified: WorkspaceExecutorPlanBytes {
-            provenance: provenance, receipt: receipt, bundle: hash.digest as NonEmptyStr, prestate: prestate as NonEmptyStr,
+            provenance: provenance, receipt: receipt, bundle: hash.digest as std.types.NonEmptyStr, prestate: prestate as std.types.NonEmptyStr,
           } }
           Absent => WorkspaceExecutorPlanBytesRefused { reason: "reviewed commissioning prestate is missing or ambiguous" }
         } }
         Absent => WorkspaceExecutorPlanBytesRefused { reason: "reviewed fleet bundle identity is unavailable" }
       } }
-      FleetConvergePlanReceiptUnreadable { reason: _ } => WorkspaceExecutorPlanBytesRefused { reason: "reviewed fleet plan receipt is unreadable" }
+      gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: _ } => WorkspaceExecutorPlanBytesRefused { reason: "reviewed fleet plan receipt is unreadable" }
     }
-    WorkspaceCommissioningDirectiveRefused { reason: _ } => WorkspaceExecutorPlanBytesRefused { reason: "commissioning credential is not canonical" }
+    gunbc.workspace_commissioning_directive.WorkspaceCommissioningDirectiveRefused { reason: _ } => WorkspaceExecutorPlanBytesRefused { reason: "commissioning credential is not canonical" }
   }
 }
 
 fn workspace_executor_plan_credential(plan_body: String) -> String? {
-  let rows: List<String> = filter(split(s: plan_body, delimiter: "\n"), line => starts_with(s: line, prefix: workspace_executor_credential_row_prefix))
+  let rows: std.types.List<String> = filter(split(s: plan_body, delimiter: "\n"), line => starts_with(s: line, prefix: workspace_executor_credential_row_prefix))
   let first: String? = rows.first()
   if rows.count() != 1 { none } else { match first {
     Present { value: row } => Present { value: substring(s: row, start: string_length(s: workspace_executor_credential_row_prefix), end: string_length(s: row)) }

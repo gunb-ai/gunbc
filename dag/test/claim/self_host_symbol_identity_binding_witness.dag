@@ -1,118 +1,85 @@
 module test.claim.self_host_symbol_identity_binding_witness
 
-import std.types { List, String, Bool, Int, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq, declaration_ref_in_list }
-import std.coercion { TypeCheckpoint, TypeRealizationDecision, Realized, GroundedByCheckpointRow }
-import std.target_representation {
-  SourceTypeTargetBinding, ExactBindingResolution,
-  ResolvedExactBinding, ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable,
-  resolve_exact_binding, exact_binding_is_resolved,
-  CheckpointRowDisposition, MigratedToExactBinding, ProvenUniqueKernelBinding, StillBareNameDebt,
-  checkpoint_row_migration_for, checkpoint_row_disposition_keeps_bare_row
-}
-import extdeps.languages.rust.representation {
-  RustRepresentation, RustStdString, RustSymbolNewtype, RustInternedSymbol,
-  rust_representation_eq, rust_representation_realization_for, rust_representation_realizations,
-  rust_exact_type_checkpoint
-}
-import extdeps.languages.rust.types { rust_type_checkpoints }
-import gunbc.rust_source_type_bindings {
-  rust_source_type_binding_rows, checkpoint_row_migration_rows, rust_bound_declaration_refs, symbol_capture_declarers
-}
-import gunbc.symbol_identity_census {
-  symbol_identity_subject, symbol_identity_decision, symbol_representation_ruling,
-  symbol_identity_census_blocks_decision
-}
-import std.symbol_semantics {
-  symbol_semantics_decision_coherent, symbol_value_semantics_coherent, symbol_nominality_coherent,
-  SymbolSemanticsDecision, LexemeBacked, InternedIdentity, NominalityEnforced, NominalityNotEnforced
-}
-import std.reference_realization {
-  ReferencePositionRendering, RenderProviderDeclarationByPolicy, RenderProviderDeclarationNoRealization,
-  RenderTargetRepresentation, ReferenceRenderingRefused
-}
-import gunbc.reference_realization_policy { reference_realization_rendering }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sibling_declarations_without_bindings() -> List<DeclarationRef> {
+fn sibling_declarations_without_bindings() -> std.types.List<std.decl_ref.DeclarationRef> {
   [
-    decl_ref(module_path: "v2.std.text", decl_name: "String"),
-    decl_ref(module_path: "v2.std.node", decl_name: "Hash")
+    std.decl_ref.decl_ref(module_path: "v2.std.text", decl_name: "String"),
+    std.decl_ref.decl_ref(module_path: "v2.std.node", decl_name: "Hash")
   ]
 }
 
-fn resolution_is_std_string(resolution: ExactBindingResolution<RustRepresentation>) -> Bool {
+fn resolution_is_std_string(resolution: std.target_representation.ExactBindingResolution<extdeps.languages.rust.representation.RustRepresentation>) -> Bool {
   match resolution {
-    ResolvedExactBinding { binding: b } => rust_representation_eq(a: b.representation, b: RustStdString)
-    ExactBindingAbsent => false
-    ExactBindingAmbiguous { candidate_count: _ } => false
-    ExactSourceIdentityUnavailable { cause: _ } => false
+    std.target_representation.ResolvedExactBinding { binding: b } => extdeps.languages.rust.representation.rust_representation_eq(a: b.representation, b: extdeps.languages.rust.representation.RustStdString)
+    std.target_representation.ExactBindingAbsent => false
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => false
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => false
   }
 }
 
-fn resolution_is_absent(resolution: ExactBindingResolution<RustRepresentation>) -> Bool {
+fn resolution_is_absent(resolution: std.target_representation.ExactBindingResolution<extdeps.languages.rust.representation.RustRepresentation>) -> Bool {
   match resolution {
-    ResolvedExactBinding { binding: _ } => false
-    ExactBindingAbsent => true
-    ExactBindingAmbiguous { candidate_count: _ } => false
-    ExactSourceIdentityUnavailable { cause: _ } => false
+    std.target_representation.ResolvedExactBinding { binding: _ } => false
+    std.target_representation.ExactBindingAbsent => true
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => false
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => false
   }
 }
 
-fn resolution_is_ambiguous(resolution: ExactBindingResolution<RustRepresentation>) -> Bool {
+fn resolution_is_ambiguous(resolution: std.target_representation.ExactBindingResolution<extdeps.languages.rust.representation.RustRepresentation>) -> Bool {
   match resolution {
-    ResolvedExactBinding { binding: _ } => false
-    ExactBindingAbsent => false
-    ExactBindingAmbiguous { candidate_count: n } => n == 2
-    ExactSourceIdentityUnavailable { cause: _ } => false
+    std.target_representation.ResolvedExactBinding { binding: _ } => false
+    std.target_representation.ExactBindingAbsent => false
+    std.target_representation.ExactBindingAmbiguous { candidate_count: n } => n == 2
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => false
   }
 }
 
-fn resolution_is_identity_unavailable(resolution: ExactBindingResolution<RustRepresentation>) -> Bool {
+fn resolution_is_identity_unavailable(resolution: std.target_representation.ExactBindingResolution<extdeps.languages.rust.representation.RustRepresentation>) -> Bool {
   match resolution {
-    ResolvedExactBinding { binding: _ } => false
-    ExactBindingAbsent => false
-    ExactBindingAmbiguous { candidate_count: _ } => false
-    ExactSourceIdentityUnavailable { cause: _ } => true
+    std.target_representation.ResolvedExactBinding { binding: _ } => false
+    std.target_representation.ExactBindingAbsent => false
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => false
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => true
   }
 }
 
 test fn w_symbol_declaration_resolves_to_std_string() -> Bool {
-  resolution_is_std_string(resolution: resolve_exact_binding(source: Present { value: symbol_identity_subject }, rows: rust_source_type_binding_rows))
+  resolution_is_std_string(resolution: std.target_representation.resolve_exact_binding(source: Present { value: gunbc.symbol_identity_census.symbol_identity_subject }, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows))
 }
 
 test fn w_sibling_declarations_of_one_spelling_receive_no_binding() -> Bool {
-  sibling_declarations_without_bindings() |> all(d => resolution_is_absent(resolution: resolve_exact_binding(source: Present { value: d }, rows: rust_source_type_binding_rows)))
-    && exact_binding_is_resolved(resolution: resolve_exact_binding(source: Present { value: decl_ref(module_path: "std.types", decl_name: "Bool") }, rows: rust_source_type_binding_rows))
+  sibling_declarations_without_bindings() |> all(d => resolution_is_absent(resolution: std.target_representation.resolve_exact_binding(source: Present { value: d }, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows)))
+    && std.target_representation.exact_binding_is_resolved(resolution: std.target_representation.resolve_exact_binding(source: Present { value: std.decl_ref.decl_ref(module_path: "std.types", decl_name: "Bool") }, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows))
 }
 
 test fn w_missing_source_identity_refuses() -> Bool {
-  resolution_is_identity_unavailable(resolution: resolve_exact_binding(source: none, rows: rust_source_type_binding_rows))
+  resolution_is_identity_unavailable(resolution: std.target_representation.resolve_exact_binding(source: none, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows))
 }
 
-fn duplicated_symbol_rows() -> List<SourceTypeTargetBinding<RustRepresentation>> {
+fn duplicated_symbol_rows() -> std.types.List<std.target_representation.SourceTypeTargetBinding<extdeps.languages.rust.representation.RustRepresentation>> {
   [
-    SourceTypeTargetBinding { source: symbol_identity_subject, representation: RustStdString },
-    SourceTypeTargetBinding { source: symbol_identity_subject, representation: RustSymbolNewtype }
+    std.target_representation.SourceTypeTargetBinding { source: gunbc.symbol_identity_census.symbol_identity_subject, representation: extdeps.languages.rust.representation.RustStdString },
+    std.target_representation.SourceTypeTargetBinding { source: gunbc.symbol_identity_census.symbol_identity_subject, representation: extdeps.languages.rust.representation.RustSymbolNewtype }
   ]
 }
 
 test fn w_two_rows_for_one_declaration_refuse_as_ambiguous() -> Bool {
-  resolution_is_ambiguous(resolution: resolve_exact_binding(source: Present { value: symbol_identity_subject }, rows: duplicated_symbol_rows()))
+  resolution_is_ambiguous(resolution: std.target_representation.resolve_exact_binding(source: Present { value: gunbc.symbol_identity_census.symbol_identity_subject }, rows: duplicated_symbol_rows()))
 }
 
 test fn w_corpus_bindings_are_unambiguous() -> Bool {
-  rust_bound_declaration_refs() |> all(r => exact_binding_is_resolved(resolution: resolve_exact_binding(source: Present { value: r }, rows: rust_source_type_binding_rows)))
+  gunbc.rust_source_type_bindings.rust_bound_declaration_refs() |> all(r => std.target_representation.exact_binding_is_resolved(resolution: std.target_representation.resolve_exact_binding(source: Present { value: r }, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows)))
 }
 
-fn symbol_checkpoint() -> TypeCheckpoint? {
-  match resolve_exact_binding(source: Present { value: symbol_identity_subject }, rows: rust_source_type_binding_rows) {
-    ResolvedExactBinding { binding: b } => rust_exact_type_checkpoint(binding: b)
-    ExactBindingAbsent => none
-    ExactBindingAmbiguous { candidate_count: _ } => none
-    ExactSourceIdentityUnavailable { cause: _ } => none
+fn symbol_checkpoint() -> std.coercion.TypeCheckpoint? {
+  match std.target_representation.resolve_exact_binding(source: Present { value: gunbc.symbol_identity_census.symbol_identity_subject }, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows) {
+    std.target_representation.ResolvedExactBinding { binding: b } => extdeps.languages.rust.representation.rust_exact_type_checkpoint(binding: b)
+    std.target_representation.ExactBindingAbsent => none
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => none
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => none
   }
 }
 
@@ -134,132 +101,132 @@ test fn w_symbol_spelling_is_qualified_in_both_positions() -> Bool {
 }
 
 test fn w_no_realization_spells_the_bare_string_token() -> Bool {
-  rust_representation_realizations |> all(r =>
+  extdeps.languages.rust.representation.rust_representation_realizations |> all(r =>
     (r.spelling.reference_position as String) != "String" && (r.spelling.grounding_position as String) != "String")
 }
 
 test fn w_next_rung_representations_have_no_realization_yet() -> Bool {
-  rust_representation_realization_for(representation: RustSymbolNewtype) == none
-    && rust_representation_realization_for(representation: RustInternedSymbol) == none
+  extdeps.languages.rust.representation.rust_representation_realization_for(representation: extdeps.languages.rust.representation.RustSymbolNewtype) == none
+    && extdeps.languages.rust.representation.rust_representation_realization_for(representation: extdeps.languages.rust.representation.RustInternedSymbol) == none
 }
 
 fn bare_row_verdict_keeps_it(dag_name: String) -> Bool {
-  match checkpoint_row_migration_for(dag_name: dag_name as NonEmptyStr, migrations: checkpoint_row_migration_rows()) {
-    Present { value: m } => checkpoint_row_disposition_keeps_bare_row(disposition: m.disposition)
+  match std.target_representation.checkpoint_row_migration_for(dag_name: dag_name as std.types.NonEmptyStr, migrations: gunbc.rust_source_type_bindings.checkpoint_row_migration_rows()) {
+    Present { value: m } => std.target_representation.checkpoint_row_disposition_keeps_bare_row(disposition: m.disposition)
     Absent => false
   }
 }
 
 test fn w_every_bare_row_carries_a_verdict() -> Bool {
-  rust_type_checkpoints |> all(cp => bare_row_verdict_keeps_it(dag_name: cp.dag_name))
+  extdeps.languages.rust.types.rust_type_checkpoints |> all(cp => bare_row_verdict_keeps_it(dag_name: cp.dag_name))
 }
 
-fn migrated_bindings(disposition: CheckpointRowDisposition) -> List<DeclarationRef> {
+fn migrated_bindings(disposition: std.target_representation.CheckpointRowDisposition) -> std.types.List<std.decl_ref.DeclarationRef> {
   match disposition {
-    MigratedToExactBinding { bindings: b } => b
-    ProvenUniqueKernelBinding { proof: _ } => []
-    StillBareNameDebt { reason: _, restoration_trigger: _ } => []
+    std.target_representation.MigratedToExactBinding { bindings: b } => b
+    std.target_representation.ProvenUniqueKernelBinding { proof: _ } => []
+    std.target_representation.StillBareNameDebt { reason: _, restoration_trigger: _ } => []
   }
 }
 
-fn bare_table_has_name(dag_name: NonEmptyStr) -> Bool {
-  rust_type_checkpoints |> any(cp => cp.dag_name == (dag_name as String))
+fn bare_table_has_name(dag_name: std.types.NonEmptyStr) -> Bool {
+  extdeps.languages.rust.types.rust_type_checkpoints |> any(cp => cp.dag_name == (dag_name as String))
 }
 
 test fn w_migrated_names_are_absent_from_the_bare_table() -> Bool {
-  checkpoint_row_migration_rows() |> all(m =>
+  gunbc.rust_source_type_bindings.checkpoint_row_migration_rows() |> all(m =>
     if migrated_bindings(disposition: m.disposition) |> count == 0 { bare_table_has_name(dag_name: m.dag_name) }
     else { !bare_table_has_name(dag_name: m.dag_name) })
 }
 
 test fn w_migrated_bindings_have_exact_rows() -> Bool {
-  checkpoint_row_migration_rows() |> all(m =>
-    migrated_bindings(disposition: m.disposition) |> all(b => declaration_ref_in_list(target: b, refs: rust_bound_declaration_refs())))
+  gunbc.rust_source_type_bindings.checkpoint_row_migration_rows() |> all(m =>
+    migrated_bindings(disposition: m.disposition) |> all(b => std.decl_ref.declaration_ref_in_list(target: b, refs: gunbc.rust_source_type_bindings.rust_bound_declaration_refs())))
 }
 
 test fn w_symbol_verdict_is_migrated_not_debt() -> Bool {
-  match checkpoint_row_migration_for(dag_name: "Symbol" as NonEmptyStr, migrations: checkpoint_row_migration_rows()) {
-    Present { value: m } => migrated_bindings(disposition: m.disposition) |> any(b => declaration_ref_eq(a: b, b: symbol_identity_subject))
+  match std.target_representation.checkpoint_row_migration_for(dag_name: "Symbol" as std.types.NonEmptyStr, migrations: gunbc.rust_source_type_bindings.checkpoint_row_migration_rows()) {
+    Present { value: m } => migrated_bindings(disposition: m.disposition) |> any(b => std.decl_ref.declaration_ref_eq(a: b, b: gunbc.symbol_identity_census.symbol_identity_subject))
     Absent => false
   }
 }
 
 fn decision_claims_lexeme_backed() -> Bool {
-  match symbol_identity_decision.semantics {
-    LexemeBacked => true
-    InternedIdentity => false
+  match gunbc.symbol_identity_census.symbol_identity_decision.semantics {
+    std.symbol_semantics.LexemeBacked => true
+    std.symbol_semantics.InternedIdentity => false
   }
 }
 
 fn decision_admits_nominality_not_enforced() -> Bool {
-  match symbol_identity_decision.nominality {
-    NominalityEnforced => false
-    NominalityNotEnforced { cause: _, next_rung_trigger: _ } => true
+  match gunbc.symbol_identity_census.symbol_identity_decision.nominality {
+    std.symbol_semantics.NominalityEnforced => false
+    std.symbol_semantics.NominalityNotEnforced { cause: _, next_rung_trigger: _ } => true
   }
 }
 
 test fn w_symbol_decision_is_coherent() -> Bool {
-  symbol_semantics_decision_coherent(decision: symbol_identity_decision)
+  std.symbol_semantics.symbol_semantics_decision_coherent(decision: gunbc.symbol_identity_census.symbol_identity_decision)
     && decision_claims_lexeme_backed()
     && decision_admits_nominality_not_enforced()
 }
 
-fn decision_with_nominality_claimed() -> SymbolSemanticsDecision {
-  SymbolSemanticsDecision {
-    semantics: symbol_identity_decision.semantics,
-    nominality: NominalityEnforced,
-    equality: symbol_identity_decision.equality,
-    ordering: symbol_identity_decision.ordering,
-    hashing: symbol_identity_decision.hashing,
-    serialization: symbol_identity_decision.serialization,
-    intern_table: symbol_identity_decision.intern_table,
-    text_operations_permitted_on_symbol: symbol_identity_decision.text_operations_permitted_on_symbol,
-    literals_canonicalized_beyond_lexeme: symbol_identity_decision.literals_canonicalized_beyond_lexeme,
-    distinct_lexemes_yield_distinct_symbols: symbol_identity_decision.distinct_lexemes_yield_distinct_symbols
+fn decision_with_nominality_claimed() -> std.symbol_semantics.SymbolSemanticsDecision {
+  std.symbol_semantics.SymbolSemanticsDecision {
+    semantics: gunbc.symbol_identity_census.symbol_identity_decision.semantics,
+    nominality: std.symbol_semantics.NominalityEnforced,
+    equality: gunbc.symbol_identity_census.symbol_identity_decision.equality,
+    ordering: gunbc.symbol_identity_census.symbol_identity_decision.ordering,
+    hashing: gunbc.symbol_identity_census.symbol_identity_decision.hashing,
+    serialization: gunbc.symbol_identity_census.symbol_identity_decision.serialization,
+    intern_table: gunbc.symbol_identity_census.symbol_identity_decision.intern_table,
+    text_operations_permitted_on_symbol: gunbc.symbol_identity_census.symbol_identity_decision.text_operations_permitted_on_symbol,
+    literals_canonicalized_beyond_lexeme: gunbc.symbol_identity_census.symbol_identity_decision.literals_canonicalized_beyond_lexeme,
+    distinct_lexemes_yield_distinct_symbols: gunbc.symbol_identity_census.symbol_identity_decision.distinct_lexemes_yield_distinct_symbols
   }
 }
 
-fn decision_with_interning_claimed() -> SymbolSemanticsDecision {
-  SymbolSemanticsDecision {
-    semantics: InternedIdentity,
-    nominality: symbol_identity_decision.nominality,
-    equality: symbol_identity_decision.equality,
-    ordering: symbol_identity_decision.ordering,
-    hashing: symbol_identity_decision.hashing,
-    serialization: symbol_identity_decision.serialization,
-    intern_table: symbol_identity_decision.intern_table,
-    text_operations_permitted_on_symbol: symbol_identity_decision.text_operations_permitted_on_symbol,
-    literals_canonicalized_beyond_lexeme: symbol_identity_decision.literals_canonicalized_beyond_lexeme,
-    distinct_lexemes_yield_distinct_symbols: symbol_identity_decision.distinct_lexemes_yield_distinct_symbols
+fn decision_with_interning_claimed() -> std.symbol_semantics.SymbolSemanticsDecision {
+  std.symbol_semantics.SymbolSemanticsDecision {
+    semantics: std.symbol_semantics.InternedIdentity,
+    nominality: gunbc.symbol_identity_census.symbol_identity_decision.nominality,
+    equality: gunbc.symbol_identity_census.symbol_identity_decision.equality,
+    ordering: gunbc.symbol_identity_census.symbol_identity_decision.ordering,
+    hashing: gunbc.symbol_identity_census.symbol_identity_decision.hashing,
+    serialization: gunbc.symbol_identity_census.symbol_identity_decision.serialization,
+    intern_table: gunbc.symbol_identity_census.symbol_identity_decision.intern_table,
+    text_operations_permitted_on_symbol: gunbc.symbol_identity_census.symbol_identity_decision.text_operations_permitted_on_symbol,
+    literals_canonicalized_beyond_lexeme: gunbc.symbol_identity_census.symbol_identity_decision.literals_canonicalized_beyond_lexeme,
+    distinct_lexemes_yield_distinct_symbols: gunbc.symbol_identity_census.symbol_identity_decision.distinct_lexemes_yield_distinct_symbols
   }
 }
 
 test fn w_nominality_standing_changes_independently_of_value_semantics() -> Bool {
-  !symbol_nominality_coherent(decision: decision_with_nominality_claimed())
-    && symbol_value_semantics_coherent(decision: decision_with_nominality_claimed())
-    && !symbol_semantics_decision_coherent(decision: decision_with_nominality_claimed())
+  !std.symbol_semantics.symbol_nominality_coherent(decision: decision_with_nominality_claimed())
+    && std.symbol_semantics.symbol_value_semantics_coherent(decision: decision_with_nominality_claimed())
+    && !std.symbol_semantics.symbol_semantics_decision_coherent(decision: decision_with_nominality_claimed())
 }
 
 test fn w_value_semantics_changes_independently_of_nominality_standing() -> Bool {
-  !symbol_value_semantics_coherent(decision: decision_with_interning_claimed())
-    && symbol_nominality_coherent(decision: decision_with_interning_claimed())
-    && !symbol_semantics_decision_coherent(decision: decision_with_interning_claimed())
+  !std.symbol_semantics.symbol_value_semantics_coherent(decision: decision_with_interning_claimed())
+    && std.symbol_semantics.symbol_nominality_coherent(decision: decision_with_interning_claimed())
+    && !std.symbol_semantics.symbol_semantics_decision_coherent(decision: decision_with_interning_claimed())
 }
 
 test fn w_symbol_ruling_names_a_realizable_representation() -> Bool {
-  rust_representation_realization_for(representation: symbol_representation_ruling.chosen) != none
-    && rust_representation_realization_for(representation: symbol_representation_ruling.next_rung) == none
-    && resolution_is_std_string(resolution: resolve_exact_binding(source: Present { value: symbol_identity_subject }, rows: rust_source_type_binding_rows))
-    && rust_representation_eq(a: symbol_representation_ruling.chosen, b: RustStdString)
+  extdeps.languages.rust.representation.rust_representation_realization_for(representation: gunbc.symbol_identity_census.symbol_representation_ruling.chosen) != none
+    && extdeps.languages.rust.representation.rust_representation_realization_for(representation: gunbc.symbol_identity_census.symbol_representation_ruling.next_rung) == none
+    && resolution_is_std_string(resolution: std.target_representation.resolve_exact_binding(source: Present { value: gunbc.symbol_identity_census.symbol_identity_subject }, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows))
+    && extdeps.languages.rust.representation.rust_representation_eq(a: gunbc.symbol_identity_census.symbol_representation_ruling.chosen, b: extdeps.languages.rust.representation.RustStdString)
 }
 
 test fn w_census_has_no_blocking_use() -> Bool {
-  !symbol_identity_census_blocks_decision()
+  !gunbc.symbol_identity_census.symbol_identity_census_blocks_decision()
 }
 
-fn symbol_reference_rendering() -> ReferencePositionRendering? {
+fn symbol_reference_rendering() -> std.reference_realization.ReferencePositionRendering? {
   match symbol_checkpoint() {
-    Present { value: cp } => Present { value: reference_realization_rendering(provider: symbol_identity_subject, decision: Realized { checkpoint: cp, ground: GroundedByCheckpointRow }) }
+    Present { value: cp } => Present { value: gunbc.reference_realization_policy.reference_realization_rendering(provider: gunbc.symbol_identity_census.symbol_identity_subject, decision: std.coercion.Realized { checkpoint: cp, ground: std.coercion.GroundedByCheckpointRow }) }
     Absent => none
   }
 }
@@ -268,23 +235,23 @@ test fn w_symbol_reference_preserves_the_provider_declaration() -> Bool {
   match symbol_reference_rendering() {
     Present { value: r } =>
       match r {
-        RenderProviderDeclarationByPolicy => true
-        RenderProviderDeclarationNoRealization => false
-        RenderTargetRepresentation { spelling: _ } => false
-        ReferenceRenderingRefused { refusal: _ } => false
+        std.reference_realization.RenderProviderDeclarationByPolicy => true
+        std.reference_realization.RenderProviderDeclarationNoRealization => false
+        std.reference_realization.RenderTargetRepresentation { spelling: _ } => false
+        std.reference_realization.ReferenceRenderingRefused { refusal: _ } => false
       }
     Absent => false
   }
 }
 
 test fn w_capture_acceptance_roster_is_populated() -> Bool {
-  symbol_capture_declarers() |> count > 0
+  gunbc.rust_source_type_bindings.symbol_capture_declarers() |> count > 0
 }
 
 fn symbol_import_collision_fixture_source() -> String {
   "module test.claim.symbol_import_collision\nimport v2.std.node { Symbol }\nimport v2.std.text { String }\n\nfn takes_symbol(identity: Symbol) -> Symbol {\n  identity\n}\n\nfn takes_text(text: String) -> String {\n  text\n}\n"
 }
 
-fn symbol_import_collision_must_not_contain() -> List<String> {
+fn symbol_import_collision_must_not_contain() -> std.types.List<String> {
   ["identity: String"]
 }

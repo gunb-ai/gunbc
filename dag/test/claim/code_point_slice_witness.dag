@@ -1,10 +1,7 @@
 module test.claim.code_point_slice_witness
 
-import std.algebra { Cons }
-import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type CodePointField {
   value: String
@@ -19,7 +16,7 @@ fn cps_find(cps: List<Int>, at: Int, stop: Int) -> Int? {
 }
 
 fn cps_slice_text(cps: List<Int>, start: Int, end: Int) -> String {
-  unicode_scalar_fold(xs: cps |> skip(n: start) |> take(n: end - start))
+  std.coercion.unicode_scalar_fold(xs: cps |> skip(n: start) |> take(n: end - start))
 }
 
 fn cps_field(cps: List<Int>, at: Int) -> CodePointField? {
@@ -44,13 +41,13 @@ fn cps_fields(cps: List<Int>, at: Int, acc: List<String>) -> List<String>? {
   } else {
     match cps_field(cps: cps, at: at) {
       Absent => none
-      Present { value: f } => cps_fields(cps: cps, at: f.next, acc: Cons { head: f.value, tail: acc })
+      Present { value: f } => cps_fields(cps: cps, at: f.next, acc: std.algebra.Cons { head: f.value, tail: acc })
     }
   }
 }
 
 fn decode_fields(body: String) -> List<String>? {
-  cps_fields(cps: unicode_scalar_unfold(s: body), at: 0, acc: [])
+  cps_fields(cps: std.coercion.unicode_scalar_unfold(s: body), at: 0, acc: [])
 }
 
 fn doubled(s: String, times: Int) -> String {

@@ -1,93 +1,78 @@
 module v2.test.claim.callexec.list_introduction_eval
 
-import v2.compiler.eval { eval, inputs_root_only }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.dag { dag_int_literal_fixture_one, dag_int_literal_fixture_two }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.integer { Int, integer_signed_i32_le_bytes_to_int }
-import v2.std.node { ComputationNode, Edge, Node, Positional, Transform, NotADeclaration }
-import v2.std.qualified_name { declaration_reference_node }
-import v2.std.runtime { RuntimeAggregate, RuntimeFieldValue, RuntimePrimitive, RuntimeValue }
-import std.algebra { Cons, Empty, list_snoc_item }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { List }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn lie_head() -> Node {
-  declaration_reference_node(qn: [^std, ^algebra, ^FreeMonoid], occurrence_id: OccurrenceSynthetic)
+fn lie_head() -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: [^std, ^algebra, ^FreeMonoid], occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn lie_list(elements: List<Node>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: fold(elements, init: [Edge { label: Positional, target: lie_head(), declaration: NotADeclaration }], f: fn(acc, e) {
-      list_snoc_item(xs: acc, item: Edge { label: Positional, target: e, declaration: NotADeclaration })
+fn lie_list(elements: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: fold(elements, init: [v2.std.node.Edge { label: v2.std.node.Positional, target: lie_head(), declaration: v2.std.node.NotADeclaration }], f: fn(acc, e) {
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: v2.std.node.Positional, target: e, declaration: v2.std.node.NotADeclaration })
     }),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-data lie_forward: Node = lie_list(elements: [dag_int_literal_fixture_one(), dag_int_literal_fixture_two()])
+data lie_forward: v2.std.node.Node = lie_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), v2.extdeps.languages.dag.dag_int_literal_fixture_two()])
 
-data lie_reversed: Node = lie_list(elements: [dag_int_literal_fixture_two(), dag_int_literal_fixture_one()])
+data lie_reversed: v2.std.node.Node = lie_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_two(), v2.extdeps.languages.dag.dag_int_literal_fixture_one()])
 
-fn lie_eval(list: Node) -> Optional<Outcome<RuntimeValue>> {
-  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: list)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: inferred, diagnostics: _ } =>
-      optional_present(value: eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: list)))
+fn lie_eval(list: v2.std.node.Node) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>> {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: list)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      std.optional.optional_present(value: v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: list)))
   }
 }
 
-fn lie_int(v: RuntimeValue) -> Optional<Int> {
+fn lie_int(v: v2.std.runtime.RuntimeValue) -> std.optional.Optional<Int> {
   match v {
-    RuntimePrimitive { value: p } =>
-      match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
-        Accepted { value: magnitude, diagnostics: _ } => optional_present(value: magnitude)
-        Rejected { diagnostics: _ } => optional_absent()
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+        v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => std.optional.optional_present(value: magnitude)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
       }
-    _ => optional_absent()
+    _ => std.optional.optional_absent()
   }
 }
 
-fn lie_field_int(f: RuntimeFieldValue) -> Optional<Int> {
+fn lie_field_int(f: v2.std.runtime.RuntimeFieldValue) -> std.optional.Optional<Int> {
   lie_int(v: f.value)
 }
 
-fn lie_pair_of(o: Outcome<RuntimeValue>) -> Optional<List<Int>> {
+fn lie_pair_of(o: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>) -> std.optional.Optional<std.types.List<Int>> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: v, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
       match v {
-        RuntimeAggregate { value: a } =>
+        v2.std.runtime.RuntimeAggregate { value: a } =>
           match a.fields {
-            Cons { head: f0, tail: Cons { head: f1, tail: Empty } } =>
+            std.algebra.Cons { head: f0, tail: std.algebra.Cons { head: f1, tail: std.algebra.Empty } } =>
               match lie_field_int(f: f0) {
-                Present { value: x } =>
+                std.optional.Present { value: x } =>
                   match lie_field_int(f: f1) {
-                    Present { value: y } => optional_present(value: [x, y])
-                    Absent => optional_absent()
+                    std.optional.Present { value: y } => std.optional.optional_present(value: [x, y])
+                    std.optional.Absent => std.optional.optional_absent()
                   }
-                Absent => optional_absent()
+                std.optional.Absent => std.optional.optional_absent()
               }
-            _ => optional_absent()
+            _ => std.optional.optional_absent()
           }
-        _ => optional_absent()
+        _ => std.optional.optional_absent()
       }
   }
 }
 
-fn lie_is(list: Node, x: Int, y: Int) -> Bool {
+fn lie_is(list: v2.std.node.Node, x: Int, y: Int) -> Bool {
   match lie_eval(list: list) {
-    Absent => false
-    Present { value: outcome } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
       match lie_pair_of(o: outcome) {
-        Present { value: Cons { head: a, tail: Cons { head: b, tail: Empty } } } => a == x && b == y
+        std.optional.Present { value: std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: std.algebra.Empty } } } => a == x && b == y
         _ => false
       }
   }
@@ -103,7 +88,7 @@ test fn list_literal_order_is_discriminated_holds() -> Bool {
 
 test fn list_literal_eval_is_reached_holds() -> Bool {
   match lie_eval(list: lie_forward) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }

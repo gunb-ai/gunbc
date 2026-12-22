@@ -1,87 +1,55 @@
 module gunbc.live_deploy.release_pair_launcher_cli
 
-import std.types { String, NonEmptyStr, Bool, Int, List, FreeMonoid }
-import std.optional { Present, Absent }
-import std.algebra { trim, string_contains, Empty }
-import std.integer { int_to_decimal_string }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.http_ingress {
-  HttpIngressListener,
-  http_ingress_binding_arguments,
-}
-import gunbc.live_deploy.spec {
-  release_pair_launch_base_root_env,
-  release_pair_launch_private_plan_path_env,
-  release_pair_launch_admit_invocation_words,
-  release_pair_served_invocation_segments,
-  release_pair_served_revision_hole,
-}
-import gunbc.live_deploy.release_pair_activation {
-  PairLaunchPlanRecord,
-  PairLaunchPlanRecordReady,
-  PairLaunchPlanRecordRefused,
-  StartupAdmissionBound,
-  StartupAdmissionRefused,
-  release_pair_launch_plan_record,
-  release_pair_launch_plan_record_text,
-  pair_launch_plan_frame_header,
-  pair_launch_plan_field_executable_word,
-  pair_launch_plan_field_source_root_word,
-  pair_launch_plan_field_revision_word,
-  release_pair_launch_private_plan_name,
-}
 
-data release_pair_launcher_interpreter_path: NonEmptyStr = "/bin/sh"
+data release_pair_launcher_interpreter_path: std.types.NonEmptyStr = "/bin/sh"
 
-data release_pair_launcher_shell_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data release_pair_launcher_shell_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.release_pair_launcher_cli",
     decl_name: "release_pair_launcher_execstart",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data release_pair_launcher_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the shell-to-exec trampoline exists ONLY to move three quoted fields from a framed record into a fixed exec; the moment an exec-in-place realization of the start path exists (a sealed-argv start effect that runs the admitted image directly from the model, without a shell intermediary), the script has no remaining job. DISSOLVES WHEN such a realization lands and the emitted PairDelivered ExecStart carries its sealed argv instead of this script — the framing authority (release_pair_launch_plan_record and its parse) stays; the medium goes.")
+data release_pair_launcher_shell_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the shell-to-exec trampoline exists ONLY to move three quoted fields from a framed record into a fixed exec; the moment an exec-in-place realization of the start path exists (a sealed-argv start effect that runs the admitted image directly from the model, without a shell intermediary), the script has no remaining job. DISSOLVES WHEN such a realization lands and the emitted PairDelivered ExecStart carries its sealed argv instead of this script — the framing authority (release_pair_launch_plan_record and its parse) stays; the medium goes.")
 
 
 type LauncherExecStart
-  = LauncherExecStartReady { command: NonEmptyStr }
-  | LauncherExecStartRefused { cause: NonEmptyStr }
+  = LauncherExecStartReady { command: std.types.NonEmptyStr }
+  | LauncherExecStartRefused { cause: std.types.NonEmptyStr }
 
 fn launcher_word_safe(word: String) -> Bool {
   word != ""
-    && !string_contains(s: word, pattern: " ")
-    && !string_contains(s: word, pattern: "\t")
-    && !string_contains(s: word, pattern: "\n")
-    && !string_contains(s: word, pattern: "'")
-    && !string_contains(s: word, pattern: "\"")
-    && !string_contains(s: word, pattern: "`")
-    && !string_contains(s: word, pattern: "\\")
+    && !std.algebra.string_contains(s: word, pattern: " ")
+    && !std.algebra.string_contains(s: word, pattern: "\t")
+    && !std.algebra.string_contains(s: word, pattern: "\n")
+    && !std.algebra.string_contains(s: word, pattern: "'")
+    && !std.algebra.string_contains(s: word, pattern: "\"")
+    && !std.algebra.string_contains(s: word, pattern: "`")
+    && !std.algebra.string_contains(s: word, pattern: "\\")
 }
 
 fn launcher_allowed_revision_word() -> String {
-  concat("release_revision=", release_pair_served_revision_hole as String)
+  concat("release_revision=", gunbc.live_deploy.spec.release_pair_served_revision_hole as String)
 }
 
-fn launcher_words_safe(words: List<String>) -> Bool {
+fn launcher_words_safe(words: std.types.List<String>) -> Bool {
   !any(words, w => !launcher_word_safe(word: w))
 }
 
-fn launcher_words_safe_except_revision(words: List<String>) -> Bool {
+fn launcher_words_safe_except_revision(words: std.types.List<String>) -> Bool {
   !any(words, w =>
     if w == launcher_allowed_revision_word() {
       false
-    } else if string_contains(s: w, pattern: "$") {
+    } else if std.algebra.string_contains(s: w, pattern: "$") {
       true
     } else {
       !launcher_word_safe(word: w)
     })
 }
 
-fn launcher_word_refused(cause: NonEmptyStr) -> LauncherExecStart {
+fn launcher_word_refused(cause: std.types.NonEmptyStr) -> LauncherExecStart {
   LauncherExecStartRefused { cause: cause }
 }
 
@@ -95,21 +63,21 @@ fn launcher_double_quote(word: String) -> String {
 
 fn release_pair_launcher_execstart(
   binary: String,
-  admit_words: List<String>,
-  private_template: NonEmptyStr,
-  entry: NonEmptyStr,
-  binding_function: NonEmptyStr,
-  handler: NonEmptyStr,
-  listener: HttpIngressListener,
+  admit_words: std.types.List<String>,
+  private_template: std.types.NonEmptyStr,
+  entry: std.types.NonEmptyStr,
+  binding_function: std.types.NonEmptyStr,
+  handler: std.types.NonEmptyStr,
+  listener: gunbc.http_ingress.HttpIngressListener,
   cpu_limit_ms: Int?,
   wall_limit_ms: Int?
 ) -> LauncherExecStart {
   let served_words = concat(
-    release_pair_served_invocation_segments(entry: entry, binding_function: binding_function),
-    http_ingress_binding_arguments(
+    gunbc.live_deploy.spec.release_pair_served_invocation_segments(entry: entry, binding_function: binding_function),
+    gunbc.http_ingress.http_ingress_binding_arguments(
       handler: handler as String,
       listener: listener,
-      release_revision: release_pair_served_revision_hole as String,
+      release_revision: gunbc.live_deploy.spec.release_pair_served_revision_hole as String,
       cpu_limit_ms: cpu_limit_ms,
       wall_limit_ms: wall_limit_ms,
     ),
@@ -118,7 +86,7 @@ fn release_pair_launcher_execstart(
     Cons { head: words_binary, tail: admit_tail } =>
       if words_binary != binary {
         launcher_word_refused("the admission words were not minted for the unit's own binary (drift guard on release_pair_launch_admit_invocation_words)")
-      } else if !launcher_words_safe(concat([binary], concat(admit_tail, release_pair_served_invocation_segments(entry: entry, binding_function: binding_function)))) {
+      } else if !launcher_words_safe(concat([binary], concat(admit_tail, gunbc.live_deploy.spec.release_pair_served_invocation_segments(entry: entry, binding_function: binding_function)))) {
         launcher_word_refused("a fixed word embedded in the launcher trampoline is not a safe single shell token (fail-closed: the emission refuses rather than escaping)")
       } else if !launcher_words_safe_except_revision(served_words) {
         launcher_word_refused("a served binding word embedded in the launcher trampoline is not a safe single shell token (fail-closed)")
@@ -130,35 +98,35 @@ fn release_pair_launcher_execstart(
             release_pair_launcher_interpreter_path as String, " ",
             "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, served_words: served_words, private_template: private_template as String)),
             " ", launcher_quote(binary),
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       }
-    Empty => launcher_word_refused("the admission words are empty (fail-closed)")
+    std.algebra.Empty => launcher_word_refused("the admission words are empty (fail-closed)")
   }
 }
 
 fn release_pair_launcher_trampoline_script(
-  admit_tail: List<String>, served_words: List<String>, private_template: String,
+  admit_tail: std.types.List<String>, served_words: std.types.List<String>, private_template: String,
 ) -> String {
   join([
     "set -u; set -f; ",
     "gunbc_pair_launch_bin=\"$0\"; gunbc_pair_launch_dir=\"\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
-    "gunbc_pair_launch_dir=$(mktemp -d \"", private_template, ".XXXXXX\") || exit 71; gunbc_pair_launch_tmp=\"$gunbc_pair_launch_dir/", release_pair_launch_private_plan_name as String, "\"; ",
+    "gunbc_pair_launch_dir=$(mktemp -d \"", private_template, ".XXXXXX\") || exit 71; gunbc_pair_launch_tmp=\"$gunbc_pair_launch_dir/", gunbc.live_deploy.release_pair_activation.release_pair_launch_private_plan_name as String, "\"; ",
     launcher_leg_call(admit_tail: admit_tail),
     "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\" || { ", launcher_cleanup_words(), "exit 71; }; ",
-    "if [ \"$gunbc_pair_launch_l1\" != \"", pair_launch_plan_frame_header as String,
+    "if [ \"$gunbc_pair_launch_l1\" != \"", gunbc.live_deploy.release_pair_activation.pair_launch_plan_frame_header as String,
     "\" ]; then ", launcher_refuse_words(), "71; fi; ",
-    launcher_field_name_guard(line: 2, field_word: pair_launch_plan_field_executable_word as String),
-    "case ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String),
+    launcher_field_name_guard(line: 2, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_executable_word as String),
+    "case ", launcher_value_substitution(line: 2, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_executable_word as String),
     " in /*) ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
-    launcher_field_name_guard(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
-    "case ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    launcher_field_name_guard(line: 3, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_source_root_word as String),
+    "case ", launcher_value_substitution(line: 3, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_source_root_word as String),
     " in /*) ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
-    launcher_field_name_guard(line: 4, field_word: pair_launch_plan_field_revision_word as String),
-    "case ", launcher_value_substitution(line: 4, field_word: pair_launch_plan_field_revision_word as String),
+    launcher_field_name_guard(line: 4, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_revision_word as String),
+    "case ", launcher_value_substitution(line: 4, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_revision_word as String),
     " in ", launcher_hex40_case_pattern(), ") ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
     launcher_discard_call(),
-    "cd ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    "cd ", launcher_value_substitution(line: 3, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_source_root_word as String),
     " || { ", launcher_discard_call(), "exit 72; }; ",
     launcher_set_command(served_words: served_words),
     "exec \"$@\"",
@@ -207,17 +175,17 @@ fn launcher_hex40_pattern_walk(n: Int, acc: String) -> String {
   }
 }
 
-fn launcher_join_prefixed(words: List<String>) -> String {
+fn launcher_join_prefixed(words: std.types.List<String>) -> String {
   match words {
-    Empty => ""
+    std.algebra.Empty => ""
     Cons { head, tail } => concat(concat(" ", head), launcher_join_prefixed(words: tail))
   }
 }
 
-fn launcher_leg_call(admit_tail: List<String>) -> String {
+fn launcher_leg_call(admit_tail: std.types.List<String>) -> String {
   concat(
     concat(
-      concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
+      concat(concat("env ", gunbc.live_deploy.spec.release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
       concat("\"$gunbc_pair_launch_bin\"", launcher_join_prefixed(words: admit_tail)),
     ),
     " || { ", launcher_cleanup_words(), "exit 70; }; ",
@@ -227,37 +195,37 @@ fn launcher_leg_call(admit_tail: List<String>) -> String {
 fn launcher_template_safe(word: String) -> Bool {
   word != ""
     && starts_with(s: word, prefix: "/")
-    && !string_contains(s: word, pattern: " ")
-    && !string_contains(s: word, pattern: "\t")
-    && !string_contains(s: word, pattern: "\n")
-    && !string_contains(s: word, pattern: "\r")
-    && !string_contains(s: word, pattern: "'")
-    && !string_contains(s: word, pattern: "\"")
-    && !string_contains(s: word, pattern: "`")
-    && !string_contains(s: word, pattern: "\\")
-    && !string_contains(s: word, pattern: "$")
-    && !string_contains(s: word, pattern: ";")
-    && !string_contains(s: word, pattern: "|")
-    && !string_contains(s: word, pattern: "&")
-    && !string_contains(s: word, pattern: "(")
-    && !string_contains(s: word, pattern: ")")
-    && !string_contains(s: word, pattern: "<")
-    && !string_contains(s: word, pattern: ">")
-    && !string_contains(s: word, pattern: "{")
-    && !string_contains(s: word, pattern: "}")
-    && !string_contains(s: word, pattern: "*")
-    && !string_contains(s: word, pattern: "?")
-    && !string_contains(s: word, pattern: "[")
-    && !string_contains(s: word, pattern: "]")
-    && !string_contains(s: word, pattern: "#")
-    && !string_contains(s: word, pattern: "%")
-    && !string_contains(s: word, pattern: "~")
-    && !string_contains(s: word, pattern: "=")
-    && !string_contains(s: word, pattern: "^")
+    && !std.algebra.string_contains(s: word, pattern: " ")
+    && !std.algebra.string_contains(s: word, pattern: "\t")
+    && !std.algebra.string_contains(s: word, pattern: "\n")
+    && !std.algebra.string_contains(s: word, pattern: "\r")
+    && !std.algebra.string_contains(s: word, pattern: "'")
+    && !std.algebra.string_contains(s: word, pattern: "\"")
+    && !std.algebra.string_contains(s: word, pattern: "`")
+    && !std.algebra.string_contains(s: word, pattern: "\\")
+    && !std.algebra.string_contains(s: word, pattern: "$")
+    && !std.algebra.string_contains(s: word, pattern: ";")
+    && !std.algebra.string_contains(s: word, pattern: "|")
+    && !std.algebra.string_contains(s: word, pattern: "&")
+    && !std.algebra.string_contains(s: word, pattern: "(")
+    && !std.algebra.string_contains(s: word, pattern: ")")
+    && !std.algebra.string_contains(s: word, pattern: "<")
+    && !std.algebra.string_contains(s: word, pattern: ">")
+    && !std.algebra.string_contains(s: word, pattern: "{")
+    && !std.algebra.string_contains(s: word, pattern: "}")
+    && !std.algebra.string_contains(s: word, pattern: "*")
+    && !std.algebra.string_contains(s: word, pattern: "?")
+    && !std.algebra.string_contains(s: word, pattern: "[")
+    && !std.algebra.string_contains(s: word, pattern: "]")
+    && !std.algebra.string_contains(s: word, pattern: "#")
+    && !std.algebra.string_contains(s: word, pattern: "%")
+    && !std.algebra.string_contains(s: word, pattern: "~")
+    && !std.algebra.string_contains(s: word, pattern: "=")
+    && !std.algebra.string_contains(s: word, pattern: "^")
 }
 
-fn launcher_set_command(served_words: List<String>) -> String {
-  let head_word = concat("set -- ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String))
+fn launcher_set_command(served_words: std.types.List<String>) -> String {
+  let head_word = concat("set -- ", launcher_value_substitution(line: 2, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_executable_word as String))
   concat(concat(head_word, launcher_join_prefixed(words: map(served_words, w => launcher_served_word_argument(word: w)))), "; ")
 }
 
@@ -267,7 +235,7 @@ fn launcher_served_word_argument(word: String) -> String {
       "\"",
       concat(
         http_ingress_release_argument_prefix as String,
-        concat(launcher_value_inner(line: 4, field_word: pair_launch_plan_field_revision_word as String), "\""),
+        concat(launcher_value_inner(line: 4, field_word: gunbc.live_deploy.release_pair_activation.pair_launch_plan_field_revision_word as String), "\""),
       ),
     )
   } else {

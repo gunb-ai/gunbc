@@ -1,172 +1,84 @@
 module test.claim.product.p4261_photograph_witness
 
-import extdeps.electronic_component.types { published_fixed_line_contains }
-import std.content_hash { Sha256Digest, Sha256DigestHex, content_hash_eq_cryptographic }
-import std.list { distinct_by_key, duplicated_by_key, first_where }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.types { Bool, List, NonEmptyStr, String }
-import product.electrical.connectivity { ComponentInstanceIdentity }
-import product.electrical.continuity { OperatorPhotograph }
-import product.electrical.photograph {
-  store_file_name,
-  store_folder_is,
-  store_location_eq,
-  AndonstarMicroscopeScreen,
-  AndonstarSdCardSensor,
-  CaptureDevice,
-  BottomSurface,
-  BytesNeverStored,
-  BytesNotInStore,
-  CapturedFrame,
-  CapturedOn,
-  CaptureDateUnrecorded,
-  CheckableAgainstStoredBytes,
-  DigestNotInStore,
-  FrameIsOurOwnDrawing,
-  GeneratedImage,
-  DeviceUnrecorded,
-  InStore,
-  PhoneCamera,
-  Photograph,
-  PhotographCitation,
-  PhotographSurface,
-  PixelRegion,
-  DriveFolderEntry,
-  SurfaceUnrecorded,
-  TopSurface,
-  Broken,
-  Checkable,
-  Gap,
-  citation_explanation,
-  citation_verdict,
-  cite,
-  photograph_citation_text,
-  photograph_in_store,
-}
-import std.measure {
-  FiniteByteSizeBuilt,
-  FiniteByteSizeNonPositive,
-  byte_size,
-  byte_size_count,
-  finite_byte_size,
-  finite_byte_size_count,
-  finite_byte_size_from_byte_size,
-  positive_measure_count,
-}
-import product.p4261.carrier { CarrierLayoutObservation, DesignatorReading }
-import product.p4261.e1_b { p4261_e1_layout, fsv20100v_device_code }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import product.p4261.photograph_store {
-  BoardPhotographStore,
-  NoStoreForBoard,
-  StoreHeld,
-  StoreRowHoldsForeignFrames,
-  frames_of_another_board,
-  store_row_judgment,
-}
-import product.p4261.e1_photographs { e1_photograph, e1_photographs }
-import product.p4261.evidence { ReadingGrounding, FromStore, NoPhotographStore, StoreHoldsAnotherBoardsFrames, board_image_reading_grounding, broken_groundings, checkable_groundings, gap_groundings, image_readings_rest_on_stored_bytes, judge_image_readings, reading_groundings }
-import product.p4261.report { judgment_words }
-import product.p4261.findings { ImageReadingsJudged }
-import product.p4261.k1_a { p4261_k1_layout }
 
-import product.electrical.identification {
-  observation_relied_on,
-  marking_text,
-  sole_glyph_text,
-  glyph_spans_in,
-  content_spans,
-  glyph_text_eq,
-  Annotation,
-  Glyphs,
-  PrintedLogo,
-  BodyFeature,
-  ReadingCircumstance,
-  InstalledComponent,
-  MarkingReading,
-}
-import extdeps.electronic_component.onsemi_fsv20100v {
-  onsemi_schottky_fsv20100v,
-}
-fn captured_frames(store: List<Photograph>) -> List<Photograph> {
-  filter(store, p => match p.origin { CapturedFrame { surface: _, capture: _, taken_on: _ } => true GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false })
+fn captured_frames(store: std.types.List<product.electrical.photograph.Photograph>) -> std.types.List<product.electrical.photograph.Photograph> {
+  filter(store, p => match p.origin { product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: _ } => true product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false })
 }
 
-fn generated_views(store: List<Photograph>) -> List<Photograph> {
-  filter(store, p => match p.origin { CapturedFrame { surface: _, capture: _, taken_on: _ } => false GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => true })
+fn generated_views(store: std.types.List<product.electrical.photograph.Photograph>) -> std.types.List<product.electrical.photograph.Photograph> {
+  filter(store, p => match p.origin { product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: _ } => false product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => true })
 }
 
-fn frames_showing(store: List<Photograph>, shown: PhotographSurface) -> List<Photograph> {
+fn frames_showing(store: std.types.List<product.electrical.photograph.Photograph>, shown: product.electrical.photograph.PhotographSurface) -> std.types.List<product.electrical.photograph.Photograph> {
   filter(captured_frames(store), p => match p.origin {
-    CapturedFrame { surface, capture: _, taken_on: _ } => surface == shown
-    GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
+    product.electrical.photograph.CapturedFrame { surface, capture: _, taken_on: _ } => surface == shown
+    product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
   })
 }
 
-fn frames_without_a_named_face(store: List<Photograph>) -> List<Photograph> {
+fn frames_without_a_named_face(store: std.types.List<product.electrical.photograph.Photograph>) -> std.types.List<product.electrical.photograph.Photograph> {
   filter(captured_frames(store), p => match p.origin {
-    CapturedFrame { surface, capture: _, taken_on: _ } => match surface {
-      SurfaceUnrecorded { obligation: _ } => true
-      TopSurface => false
-      BottomSurface => false
+    product.electrical.photograph.CapturedFrame { surface, capture: _, taken_on: _ } => match surface {
+      product.electrical.photograph.SurfaceUnrecorded { obligation: _ } => true
+      product.electrical.photograph.TopSurface => false
+      product.electrical.photograph.BottomSurface => false
     }
-    GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
+    product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
   })
 }
 
-fn rows_for(board: PhysicalAssetIdentity) -> List<Photograph> {
-  filter(e1_photographs, p => physical_asset_identity_eq(a: p.board, b: board))
+fn rows_for(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<product.electrical.photograph.Photograph> {
+  filter(product.p4261.e1_photographs.e1_photographs, p => product.placement_supply.physical_asset_identity_eq(a: p.board, b: board))
 }
 
-fn frames_captured_by(store: List<Photograph>, device: CaptureDevice) -> List<Photograph> {
+fn frames_captured_by(store: std.types.List<product.electrical.photograph.Photograph>, device: product.electrical.photograph.CaptureDevice) -> std.types.List<product.electrical.photograph.Photograph> {
   filter(captured_frames(store), p => match p.origin {
-    CapturedFrame { surface: _, capture, taken_on: _ } => capture == device
-    GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
+    product.electrical.photograph.CapturedFrame { surface: _, capture, taken_on: _ } => capture == device
+    product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
   })
 }
 
-fn device_is_silent(capture: CaptureDevice) -> Bool {
+fn device_is_silent(capture: product.electrical.photograph.CaptureDevice) -> Bool {
   match capture {
-    DeviceUnrecorded { obligation: _ } => true
-    AndonstarMicroscopeScreen => false
-    AndonstarSdCardSensor => false
-    PhoneCamera => false
+    product.electrical.photograph.DeviceUnrecorded { obligation: _ } => true
+    product.electrical.photograph.AndonstarMicroscopeScreen => false
+    product.electrical.photograph.AndonstarSdCardSensor => false
+    product.electrical.photograph.PhoneCamera => false
   }
 }
 
-fn frames_with_a_silent_device(store: List<Photograph>) -> List<Photograph> {
+fn frames_with_a_silent_device(store: std.types.List<product.electrical.photograph.Photograph>) -> std.types.List<product.electrical.photograph.Photograph> {
   filter(captured_frames(store), p => match p.origin {
-    CapturedFrame { surface: _, capture, taken_on: _ } => device_is_silent(capture: capture)
-    GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
+    product.electrical.photograph.CapturedFrame { surface: _, capture, taken_on: _ } => device_is_silent(capture: capture)
+    product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
   })
 }
 
-data manifest_first_top_frame: Sha256Digest = Sha256Digest { hex: "7c960ce9a78338faf4cbed178fd5d0f8bbe83afee6796d865d3801400f0ca6f2" as Sha256DigestHex }
+data manifest_first_top_frame: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { hex: "7c960ce9a78338faf4cbed178fd5d0f8bbe83afee6796d865d3801400f0ca6f2" as std.content_hash.Sha256DigestHex }
 
-data no_such_frame: Sha256Digest = Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" as Sha256DigestHex }
+data no_such_frame: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" as std.content_hash.Sha256DigestHex }
 
-fn same_name_two_frames(board: PhysicalAssetIdentity) -> List<Photograph> {
+fn same_name_two_frames(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<product.electrical.photograph.Photograph> {
   [
-  Photograph {
-    content: Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as Sha256DigestHex },
+  product.electrical.photograph.Photograph {
+    content: std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.content_hash.Sha256DigestHex },
     board: board,
-    origin: CapturedFrame { surface: TopSurface, capture: AndonstarMicroscopeScreen, taken_on: CapturedOn { on: "2026-11-02" } },
-    bytes: finite_byte_size(count: positive_measure_count(predecessor: 99999)),
-    store: DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
+    origin: product.electrical.photograph.CapturedFrame { surface: product.electrical.photograph.TopSurface, capture: product.electrical.photograph.AndonstarMicroscopeScreen, taken_on: product.electrical.photograph.CapturedOn { on: "2026-11-02" } },
+    bytes: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 99999)),
+    store: product.electrical.photograph.DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
   },
-  Photograph {
-    content: Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as Sha256DigestHex },
+  product.electrical.photograph.Photograph {
+    content: std.content_hash.Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.content_hash.Sha256DigestHex },
     board: board,
-    origin: CapturedFrame { surface: TopSurface, capture: AndonstarMicroscopeScreen, taken_on: CapturedOn { on: "2026-11-02" } },
-    bytes: finite_byte_size(count: positive_measure_count(predecessor: 100199)),
-    store: DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
+    origin: product.electrical.photograph.CapturedFrame { surface: product.electrical.photograph.TopSurface, capture: product.electrical.photograph.AndonstarMicroscopeScreen, taken_on: product.electrical.photograph.CapturedOn { on: "2026-11-02" } },
+    bytes: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 100199)),
+    store: product.electrical.photograph.DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
   }]
 }
 
-fn fixture_board(readings: List<DesignatorReading>) -> CarrierLayoutObservation {
-  let base = p4261_e1_layout
-  CarrierLayoutObservation { ambiguous_designators: [],
+fn fixture_board(readings: std.types.List<product.p4261.carrier.DesignatorReading>) -> product.p4261.carrier.CarrierLayoutObservation {
+  let base = product.p4261.e1_b.p4261_e1_layout
+  product.p4261.carrier.CarrierLayoutObservation { ambiguous_designators: [],
     asset: base.asset, design: base.design, revision: base.revision, markings: base.markings, module_receptacles: base.module_receptacles,
     backplane_connectors: base.backplane_connectors, j20: base.j20, j20_calipers: base.j20_calipers, edge_high_speed_connectors: base.edge_high_speed_connectors,
     management_io_survey: base.management_io_survey, management_io: base.management_io, components: [], measured: base.measured, input: base.input,
@@ -174,97 +86,97 @@ fn fixture_board(readings: List<DesignatorReading>) -> CarrierLayoutObservation 
   }
 }
 
-fn reading_off_frame(designator: NonEmptyStr, citation: PhotographCitation) -> DesignatorReading {
-  DesignatorReading {
-    specimen: ComponentInstanceIdentity { design: p4261_e1_layout.design, local_identity: designator },
+fn reading_off_frame(designator: std.types.NonEmptyStr, citation: product.electrical.photograph.PhotographCitation) -> product.p4261.carrier.DesignatorReading {
+  product.p4261.carrier.DesignatorReading {
+    specimen: product.electrical.connectivity.ComponentInstanceIdentity { design: product.p4261.e1_b.p4261_e1_layout.design, local_identity: designator },
     designator: designator,
-    evidence: OperatorPhotograph { citation: citation },
+    evidence: product.electrical.continuity.OperatorPhotograph { citation: citation },
   }
 }
 
-fn first_captured_frame() -> Photograph? {
-  first_where(e1_photographs, p => match p.origin { CapturedFrame { surface: _, capture: _, taken_on: _ } => true GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false })
+fn first_captured_frame() -> product.electrical.photograph.Photograph? {
+  std.list.first_where(product.p4261.e1_photographs.e1_photographs, p => match p.origin { product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: _ } => true product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false })
 }
 
-fn first_generated_image() -> Photograph? {
-  first_where(e1_photographs, p => match p.origin { CapturedFrame { surface: _, capture: _, taken_on: _ } => false GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => true })
+fn first_generated_image() -> product.electrical.photograph.Photograph? {
+  std.list.first_where(product.p4261.e1_photographs.e1_photographs, p => match p.origin { product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: _ } => false product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => true })
 }
 
-data b4_03_top_pair_frame: Sha256Digest = Sha256Digest { hex: "db40a1c3f694256e912169d91e247308c670e7ee6870be30420ec14332848f14" as Sha256DigestHex }
-data b4_02_bottom_pair_frame: Sha256Digest = Sha256Digest { hex: "8f5cdfc7d68b9020cd351281399b53cc910e88897c062a46cca4a8b86fc79849" as Sha256DigestHex }
+data b4_03_top_pair_frame: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { hex: "db40a1c3f694256e912169d91e247308c670e7ee6870be30420ec14332848f14" as std.content_hash.Sha256DigestHex }
+data b4_02_bottom_pair_frame: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { hex: "8f5cdfc7d68b9020cd351281399b53cc910e88897c062a46cca4a8b86fc79849" as std.content_hash.Sha256DigestHex }
 
-data d2_p1_body_box: PixelRegion = PixelRegion { left: 910, top: 1212, width: 294, height: 198 }
-data d8_p1_body_box: PixelRegion = PixelRegion { left: 915, top: 1017, width: 289, height: 184 }
-data d2_p5_body_box: PixelRegion = PixelRegion { left: 2000, top: 1306, width: 165, height: 255 }
-data d8_p5_body_box: PixelRegion = PixelRegion { left: 2190, top: 1306, width: 160, height: 255 }
+data d2_p1_body_box: product.electrical.photograph.PixelRegion = product.electrical.photograph.PixelRegion { left: 910, top: 1212, width: 294, height: 198 }
+data d8_p1_body_box: product.electrical.photograph.PixelRegion = product.electrical.photograph.PixelRegion { left: 915, top: 1017, width: 289, height: 184 }
+data d2_p5_body_box: product.electrical.photograph.PixelRegion = product.electrical.photograph.PixelRegion { left: 2000, top: 1306, width: 165, height: 255 }
+data d8_p5_body_box: product.electrical.photograph.PixelRegion = product.electrical.photograph.PixelRegion { left: 2190, top: 1306, width: 160, height: 255 }
 
-fn e1_installed_at(designator: NonEmptyStr) -> InstalledComponent? {
-  first_where(xs: p4261_e1_layout.components, keep: c => c.component.local_identity == designator)
+fn e1_installed_at(designator: std.types.NonEmptyStr) -> product.electrical.identification.InstalledComponent? {
+  std.list.first_where(xs: product.p4261.e1_b.p4261_e1_layout.components, keep: c => c.component.local_identity == designator)
 }
 
-fn e1_marking_at(designator: NonEmptyStr) -> MarkingReading? {
+fn e1_marking_at(designator: std.types.NonEmptyStr) -> product.electrical.identification.MarkingReading? {
   match e1_installed_at(designator) {
-    Absent => Absent
-    Present { value: row } => match row.identification {
-      IdentifiedByMarking { row: _, observation } => Present { value: observation_relied_on(o: observation) }
-      _ => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => match row.identification {
+      IdentifiedByMarking { row: _, observation } => std.optional.Present { value: product.electrical.identification.observation_relied_on(o: observation) }
+      _ => std.optional.Absent
     }
   }
 }
 
-fn e1_frame_cited_by(designator: NonEmptyStr) -> Sha256Digest? {
+fn e1_frame_cited_by(designator: std.types.NonEmptyStr) -> std.content_hash.Sha256Digest? {
   match e1_citation_of(designator) {
-    Absent => Absent
-    Present { value: InStore { content, region: _ } } => Present { value: content }
-    Present { value: BytesNotInStore { taken_on: _, locator: _, obligation: _ } } => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: product.electrical.photograph.InStore { content, region: _ } } => std.optional.Present { value: content }
+    std.optional.Present { value: product.electrical.photograph.BytesNotInStore { taken_on: _, locator: _, obligation: _ } } => std.optional.Absent
   }
 }
 
-fn e1_region_cited_by(designator: NonEmptyStr) -> PixelRegion? {
+fn e1_region_cited_by(designator: std.types.NonEmptyStr) -> product.electrical.photograph.PixelRegion? {
   match e1_citation_of(designator) {
-    Absent => Absent
-    Present { value: InStore { content: _, region } } => region
-    Present { value: BytesNotInStore { taken_on: _, locator: _, obligation: _ } } => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: product.electrical.photograph.InStore { content: _, region } } => region
+    std.optional.Present { value: product.electrical.photograph.BytesNotInStore { taken_on: _, locator: _, obligation: _ } } => std.optional.Absent
   }
 }
 
-fn e1_citation_of(designator: NonEmptyStr) -> PhotographCitation? {
+fn e1_citation_of(designator: std.types.NonEmptyStr) -> product.electrical.photograph.PhotographCitation? {
   match e1_marking_at(designator) {
-    Absent => Absent
-    Present { value: reading } => match reading.evidence {
-      OperatorPhotograph { citation } => Present { value: citation }
-      _ => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: reading } => match reading.evidence {
+      product.electrical.continuity.OperatorPhotograph { citation } => std.optional.Present { value: citation }
+      _ => std.optional.Absent
     }
   }
 }
 
-fn cites(designator: NonEmptyStr, want: Sha256Digest) -> Bool {
+fn cites(designator: std.types.NonEmptyStr, want: std.content_hash.Sha256Digest) -> Bool {
   match e1_frame_cited_by(designator) {
-    Absent => false
-    Present { value: got } => got == want
+    std.optional.Absent => false
+    std.optional.Present { value: got } => got == want
   }
 }
 
-fn boxes(designator: NonEmptyStr, want: PixelRegion) -> Bool {
+fn boxes(designator: std.types.NonEmptyStr, want: product.electrical.photograph.PixelRegion) -> Bool {
   match e1_region_cited_by(designator) {
-    Absent => false
-    Present { value: got } => got == want
+    std.optional.Absent => false
+    std.optional.Present { value: got } => got == want
   }
 }
 
-fn prints(designator: NonEmptyStr, want: String) -> Bool {
+fn prints(designator: std.types.NonEmptyStr, want: String) -> Bool {
   match e1_marking_at(designator) {
-    Absent => false
-    Present { value: reading } => marking_text(r: reading) == (want as String)
+    std.optional.Absent => false
+    std.optional.Present { value: reading } => product.electrical.identification.marking_text(r: reading) == (want as String)
   }
 }
 
-fn joins_vendor_mark(designator: NonEmptyStr) -> Bool {
+fn joins_vendor_mark(designator: std.types.NonEmptyStr) -> Bool {
   match e1_marking_at(designator) {
-    Absent => false
-    Present { value: reading } => match fsv20100v_device_code(reading: reading) {
-      Absent => false
-      Present { value: code } => published_fixed_line_contains(row: onsemi_schottky_fsv20100v, code: code)
+    std.optional.Absent => false
+    std.optional.Present { value: reading } => match product.p4261.e1_b.fsv20100v_device_code(reading: reading) {
+      std.optional.Absent => false
+      std.optional.Present { value: code } => extdeps.electronic_component.types.published_fixed_line_contains(row: extdeps.electronic_component.onsemi_fsv20100v.onsemi_schottky_fsv20100v, code: code)
     }
   }
 }
@@ -283,8 +195,8 @@ test fn the_fsv_rows_box_the_bodies_their_receipts_named() -> Bool {
 
 test fn the_four_fsv_rows_are_identified_by_their_marking() -> Bool {
   count(filter(["D2_P1", "D8_P1", "D2_P5", "D8_P5"], d => match e1_marking_at(designator: d) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   })) == 0
 }
 
@@ -300,30 +212,30 @@ test fn all_four_fsv_rows_carry_the_onsemi_logo_beside_one_span_of_glyphs() -> B
   count(filter(["D2_P1", "D8_P1", "D2_P5", "D8_P5"], d => !carries_onsemi_logo(designator: d))) == 0
 }
 
-fn prints_glyphs(designator: NonEmptyStr, want: NonEmptyStr) -> Bool {
+fn prints_glyphs(designator: std.types.NonEmptyStr, want: std.types.NonEmptyStr) -> Bool {
   match e1_marking_at(designator) {
-    Absent => false
-    Present { value: reading } => match sole_glyph_text(c: reading.content) {
-      Absent => false
-      Present { value: glyphs } => glyph_text_eq(a: glyphs, b: want)
+    std.optional.Absent => false
+    std.optional.Present { value: reading } => match product.electrical.identification.sole_glyph_text(c: reading.content) {
+      std.optional.Absent => false
+      std.optional.Present { value: glyphs } => product.electrical.identification.glyph_text_eq(a: glyphs, b: want)
     }
   }
 }
 
-fn carries_onsemi_logo(designator: NonEmptyStr) -> Bool {
+fn carries_onsemi_logo(designator: std.types.NonEmptyStr) -> Bool {
   match e1_marking_at(designator) {
-    Absent => false
-    Present { value: reading } => {
-      let spans = content_spans(c: reading.content)
-      count(glyph_spans_in(spans: spans)) == 1
+    std.optional.Absent => false
+    std.optional.Present { value: reading } => {
+      let spans = product.electrical.identification.content_spans(c: reading.content)
+      count(product.electrical.identification.glyph_spans_in(spans: spans)) == 1
         && count(filter(spans, s => match s {
-             Annotation { annotation: a } => match a {
-               PrintedLogo { preceded_by: _, span, whose, sighting: _ } =>
-                 glyph_text_eq(a: span, b: "ON logo") && glyph_text_eq(a: whose, b: "onsemi -- the ON mark")
-               BodyFeature { preceded_by: _, span: _, described: _, sighting: _ } => false
-               ReadingCircumstance { preceded_by: _, span: _, noted: _, sighting: _ } => false
+             product.electrical.identification.Annotation { annotation: a } => match a {
+               product.electrical.identification.PrintedLogo { preceded_by: _, span, whose, sighting: _ } =>
+                 product.electrical.identification.glyph_text_eq(a: span, b: "ON logo") && product.electrical.identification.glyph_text_eq(a: whose, b: "onsemi -- the ON mark")
+               product.electrical.identification.BodyFeature { preceded_by: _, span: _, described: _, sighting: _ } => false
+               product.electrical.identification.ReadingCircumstance { preceded_by: _, span: _, noted: _, sighting: _ } => false
              }
-             Glyphs { glyphs: _ } => false
+             product.electrical.identification.Glyphs { glyphs: _ } => false
            })) == 1
     }
   }
@@ -334,99 +246,99 @@ test fn the_observed_device_code_joins_the_vendor_mark_on_all_four() -> Bool {
 }
 
 test fn the_store_holds_the_atlas_receipts() -> Bool {
-  let held = rows_for(board: p4261_e1_layout.asset)
+  let held = rows_for(board: product.p4261.e1_b.p4261_e1_layout.asset)
   count(held) == 233
-    && count(rows_for(board: p4261_k1_layout.asset)) == 0
+    && count(rows_for(board: product.p4261.k1_a.p4261_k1_layout.asset)) == 0
     && count(captured_frames(held)) == 224
     && count(generated_views(held)) == 9
-    && count(frames_showing(held, TopSurface)) == 149
-    && count(frames_showing(held, BottomSurface)) == 68
+    && count(frames_showing(held, product.electrical.photograph.TopSurface)) == 149
+    && count(frames_showing(held, product.electrical.photograph.BottomSurface)) == 68
     && count(frames_without_a_named_face(held)) == 7
-    && count(frames_captured_by(store: held, device: AndonstarMicroscopeScreen)) == 22
-    && count(frames_captured_by(store: held, device: PhoneCamera)) == 5
-    && count(frames_captured_by(store: held, device: AndonstarSdCardSensor)) == 142
+    && count(frames_captured_by(store: held, device: product.electrical.photograph.AndonstarMicroscopeScreen)) == 22
+    && count(frames_captured_by(store: held, device: product.electrical.photograph.PhoneCamera)) == 5
+    && count(frames_captured_by(store: held, device: product.electrical.photograph.AndonstarSdCardSensor)) == 142
     && count(frames_with_a_silent_device(store: held)) == 55
-    && match e1_photograph(manifest_first_top_frame) {
-      Present { value } => finite_byte_size_count(size: value.bytes) == 2108657
-        && store_folder_is(s: value.store, name: "E1/photos_top")
-      Absent => false
+    && match product.p4261.e1_photographs.e1_photograph(manifest_first_top_frame) {
+      std.optional.Present { value } => std.measure.finite_byte_size_count(size: value.bytes) == 2108657
+        && product.electrical.photograph.store_folder_is(s: value.store, name: "E1/photos_top")
+      std.optional.Absent => false
     }
 }
 
 test fn a_frame_cannot_claim_a_file_of_no_length() -> Bool {
-  match finite_byte_size_from_byte_size(size: byte_size(count: 0)) {
-    FiniteByteSizeBuilt { size: _ } => false
-    FiniteByteSizeNonPositive { observed } => observed == 0
+  match std.measure.finite_byte_size_from_byte_size(size: std.measure.byte_size(count: 0)) {
+    std.measure.FiniteByteSizeBuilt { size: _ } => false
+    std.measure.FiniteByteSizeNonPositive { observed } => observed == 0
   }
-    && match finite_byte_size_from_byte_size(size: byte_size(count: 1)) {
-      FiniteByteSizeBuilt { size } => finite_byte_size_count(size: size) == 1
-      FiniteByteSizeNonPositive { observed: _ } => false
+    && match std.measure.finite_byte_size_from_byte_size(size: std.measure.byte_size(count: 1)) {
+      std.measure.FiniteByteSizeBuilt { size } => std.measure.finite_byte_size_count(size: size) == 1
+      std.measure.FiniteByteSizeNonPositive { observed: _ } => false
     }
 }
 
 test fn a_drawing_names_the_snapshot_that_drew_it() -> Bool {
-  let views = generated_views(rows_for(board: p4261_e1_layout.asset))
+  let views = generated_views(rows_for(board: product.p4261.e1_b.p4261_e1_layout.asset))
   length(views) == 9
     && views.all(p => match p.origin {
-         GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision } =>
+         product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision } =>
            atlas_revision == "2026-11-07"
-         CapturedFrame { surface: _, capture: _, taken_on: _ } => false
+         product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: _ } => false
        })
 }
 
 test fn the_sd_batch_says_the_sensor_wrote_it_on_the_day_the_operator_gave() -> Bool {
-  let held = rows_for(board: p4261_e1_layout.asset)
-  let sd = frames_captured_by(store: held, device: AndonstarSdCardSensor)
+  let held = rows_for(board: product.p4261.e1_b.p4261_e1_layout.asset)
+  let sd = frames_captured_by(store: held, device: product.electrical.photograph.AndonstarSdCardSensor)
   count(sd) == 142
-    && count(frames_showing(held, TopSurface)) == 149
-    && count(frames_showing(sd, TopSurface)) == 103
-    && count(frames_showing(sd, BottomSurface)) == 32
+    && count(frames_showing(held, product.electrical.photograph.TopSurface)) == 149
+    && count(frames_showing(sd, product.electrical.photograph.TopSurface)) == 103
+    && count(frames_showing(sd, product.electrical.photograph.BottomSurface)) == 32
     && count(frames_without_a_named_face(sd)) == 7
     && count(filter(sd, p => match p.origin {
-      CapturedFrame { surface: _, capture: _, taken_on: CapturedOn { on } } => (on as String) == "2026-11-03" || (on as String) == "2026-11-06"
-      CapturedFrame { surface: _, capture: _, taken_on: CaptureDateUnrecorded { obligation: _ } } => false
-      GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
+      product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: product.electrical.photograph.CapturedOn { on } } => (on as String) == "2026-11-03" || (on as String) == "2026-11-06"
+      product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: product.electrical.photograph.CaptureDateUnrecorded { obligation: _ } } => false
+      product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
     })) == 142
-    && count(frames_captured_by(store: sd, device: AndonstarMicroscopeScreen)) == 0
-    && count(frames_captured_by(store: sd, device: PhoneCamera)) == 0
+    && count(frames_captured_by(store: sd, device: product.electrical.photograph.AndonstarMicroscopeScreen)) == 0
+    && count(frames_captured_by(store: sd, device: product.electrical.photograph.PhoneCamera)) == 0
     && count(frames_with_a_silent_device(store: sd)) == 0
 }
 
 test fn identity_is_the_bytes_and_not_the_file_name() -> Bool {
-  let a = Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as Sha256DigestHex }
-  let b = Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as Sha256DigestHex }
-  let frames = same_name_two_frames(p4261_e1_layout.asset)
-  count(distinct_by_key(frames, p => store_file_name(s: p.store) as String)) == 1
-    && count(distinct_by_key(frames, p => p.content.hex as String)) == 2
-    && !content_hash_eq_cryptographic(left: a, right: b)
-    && match photograph_in_store(store: frames, content: a) {
-      Present { value } => finite_byte_size_count(size: value.bytes) == 100000
-      Absent => false
+  let a = std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.content_hash.Sha256DigestHex }
+  let b = std.content_hash.Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.content_hash.Sha256DigestHex }
+  let frames = same_name_two_frames(product.p4261.e1_b.p4261_e1_layout.asset)
+  count(std.list.distinct_by_key(frames, p => product.electrical.photograph.store_file_name(s: p.store) as String)) == 1
+    && count(std.list.distinct_by_key(frames, p => p.content.hex as String)) == 2
+    && !std.content_hash.content_hash_eq_cryptographic(left: a, right: b)
+    && match product.electrical.photograph.photograph_in_store(store: frames, content: a) {
+      std.optional.Present { value } => std.measure.finite_byte_size_count(size: value.bytes) == 100000
+      std.optional.Absent => false
     }
-    && match photograph_in_store(store: frames, content: b) {
-      Present { value } => finite_byte_size_count(size: value.bytes) == 100200
-      Absent => false
+    && match product.electrical.photograph.photograph_in_store(store: frames, content: b) {
+      std.optional.Present { value } => std.measure.finite_byte_size_count(size: value.bytes) == 100200
+      std.optional.Absent => false
     }
 }
 
 test fn no_frame_is_held_twice() -> Bool {
-  count(duplicated_by_key(e1_photographs, p => p.content.hex as String)) == 0
+  count(std.list.duplicated_by_key(product.p4261.e1_photographs.e1_photographs, p => p.content.hex as String)) == 0
 }
 
 test fn every_row_resolves_by_its_own_content() -> Bool {
-  e1_photographs.all(p => match e1_photograph(p.content) {
-    Present { value } => content_hash_eq_cryptographic(left: value.content, right: p.content)
-    Absent => false
+  product.p4261.e1_photographs.e1_photographs.all(p => match product.p4261.e1_photographs.e1_photograph(p.content) {
+    std.optional.Present { value } => std.content_hash.content_hash_eq_cryptographic(left: value.content, right: p.content)
+    std.optional.Absent => false
   })
 }
 
 test fn a_citation_to_bytes_the_store_holds_is_checkable() -> Bool {
   match first_captured_frame() {
-    Absent => false
-    Present { value: frame } => match cite(store: e1_photographs, citation: InStore { content: frame.content, region: Absent }) {
-      CheckableAgainstStoredBytes { surface, region: _ } => match frame.origin {
-        CapturedFrame { surface: shot, capture: _, taken_on: _ } => surface == shot
-        GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: frame } => match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Absent }) {
+      product.electrical.photograph.CheckableAgainstStoredBytes { surface, region: _ } => match frame.origin {
+        product.electrical.photograph.CapturedFrame { surface: shot, capture: _, taken_on: _ } => surface == shot
+        product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
       }
       _ => false
     }
@@ -435,196 +347,196 @@ test fn a_citation_to_bytes_the_store_holds_is_checkable() -> Bool {
 
 test fn a_citation_points_at_a_box_and_the_box_arrives() -> Bool {
   match first_captured_frame() {
-    Absent => false
-    Present { value: frame } =>
-      let box = PixelRegion { left: 175, top: 120, width: 65, height: 40 }
-      match cite(store: e1_photographs, citation: InStore { content: frame.content, region: Present { value: box } }) {
-        CheckableAgainstStoredBytes { surface: _, region: Present { value: kept } } =>
+    std.optional.Absent => false
+    std.optional.Present { value: frame } =>
+      let box = product.electrical.photograph.PixelRegion { left: 175, top: 120, width: 65, height: 40 }
+      match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Present { value: box } }) {
+        product.electrical.photograph.CheckableAgainstStoredBytes { surface: _, region: std.optional.Present { value: kept } } =>
           kept.left == 175 && kept.top == 120 && kept.width == 65 && kept.height == 40
-            && string_contains(photograph_citation_text(citation: InStore { content: frame.content, region: Present { value: box } }), "175")
-            && string_contains(photograph_citation_text(citation: InStore { content: frame.content, region: Absent }), "whole frame")
+            && string_contains(product.electrical.photograph.photograph_citation_text(citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Present { value: box } }), "175")
+            && string_contains(product.electrical.photograph.photograph_citation_text(citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Absent }), "whole frame")
         _ => false
       }
   }
 }
 
-fn frame_as(frame: Photograph, board: PhysicalAssetIdentity) -> Photograph {
-  Photograph { content: frame.content, board: board, origin: frame.origin, bytes: frame.bytes, store: frame.store }
+fn frame_as(frame: product.electrical.photograph.Photograph, board: product.placement_supply.PhysicalAssetIdentity) -> product.electrical.photograph.Photograph {
+  product.electrical.photograph.Photograph { content: frame.content, board: board, origin: frame.origin, bytes: frame.bytes, store: frame.store }
 }
 
 test fn a_frame_of_another_board_is_refused_where_the_same_frame_of_this_board_is_checkable() -> Bool {
   match first_captured_frame() {
-    Absent => false
-    Present { value: frame } =>
-      let cited = InStore { content: frame.content, region: Absent }
-      let as_k1 = frame_as(frame: frame, board: p4261_k1_layout.asset)
-      let as_e1 = frame_as(frame: frame, board: p4261_e1_layout.asset)
+    std.optional.Absent => false
+    std.optional.Present { value: frame } =>
+      let cited = product.electrical.photograph.InStore { content: frame.content, region: std.optional.Absent }
+      let as_k1 = frame_as(frame: frame, board: product.p4261.k1_a.p4261_k1_layout.asset)
+      let as_e1 = frame_as(frame: frame, board: product.p4261.e1_b.p4261_e1_layout.asset)
       let one_reading = fixture_board(readings: [reading_off_frame(designator: "U909", citation: cited)])
-      let k1shaped = BoardPhotographStore {
-        board: p4261_e1_layout.asset,
+      let k1shaped = product.p4261.photograph_store.BoardPhotographStore {
+        board: product.p4261.e1_b.p4261_e1_layout.asset,
         frames: [as_k1],
         receipts: "witness fixture",
       }
-      let e1shaped = BoardPhotographStore {
-        board: p4261_e1_layout.asset,
+      let e1shaped = product.p4261.photograph_store.BoardPhotographStore {
+        board: product.p4261.e1_b.p4261_e1_layout.asset,
         frames: [as_e1],
         receipts: "witness fixture",
       }
       true
-      && match store_row_judgment(held: k1shaped) {
-        StoreRowHoldsForeignFrames { board, foreign: foreign } =>
-          physical_asset_identity_eq(a: board, b: p4261_e1_layout.asset)
+      && match product.p4261.photograph_store.store_row_judgment(held: k1shaped) {
+        product.p4261.photograph_store.StoreRowHoldsForeignFrames { board, foreign: foreign } =>
+          product.placement_supply.physical_asset_identity_eq(a: board, b: product.p4261.e1_b.p4261_e1_layout.asset)
             && count(foreign) == 1
-            && match first_where(foreign, f => content_hash_eq_cryptographic(left: f.content, right: frame.content)) {
-              Present { value: _ } => true
-              Absent => false
+            && match std.list.first_where(foreign, f => std.content_hash.content_hash_eq_cryptographic(left: f.content, right: frame.content)) {
+              std.optional.Present { value: _ } => true
+              std.optional.Absent => false
             }
-        StoreHeld { store: _ } => false
-        NoStoreForBoard { board: _, obligation: _ } => false
+        product.p4261.photograph_store.StoreHeld { store: _ } => false
+        product.p4261.photograph_store.NoStoreForBoard { board: _, obligation: _ } => false
       }
-      && match store_row_judgment(held: e1shaped) {
-        StoreHeld { store: held } => count(frames_of_another_board(store: held)) == 0
-        StoreRowHoldsForeignFrames { board: _, foreign: _ } => false
-        NoStoreForBoard { board: _, obligation: _ } => false
+      && match product.p4261.photograph_store.store_row_judgment(held: e1shaped) {
+        product.p4261.photograph_store.StoreHeld { store: held } => count(product.p4261.photograph_store.frames_of_another_board(store: held)) == 0
+        product.p4261.photograph_store.StoreRowHoldsForeignFrames { board: _, foreign: _ } => false
+        product.p4261.photograph_store.NoStoreForBoard { board: _, obligation: _ } => false
       }
-      && match store_row_judgment(held: e1shaped) {
-        StoreHeld { store: held } =>
-          citation_verdict(standing: cite(store: held.frames, citation: cited)) == Checkable
-            && image_readings_rest_on_stored_bytes(
-              grounding: judge_image_readings(store: held.frames, layout: one_reading))
-        StoreRowHoldsForeignFrames { board: _, foreign: _ } => false
-        NoStoreForBoard { board: _, obligation: _ } => false
+      && match product.p4261.photograph_store.store_row_judgment(held: e1shaped) {
+        product.p4261.photograph_store.StoreHeld { store: held } =>
+          product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: held.frames, citation: cited)) == product.electrical.photograph.Checkable
+            && product.p4261.evidence.image_readings_rest_on_stored_bytes(
+              grounding: product.p4261.evidence.judge_image_readings(store: held.frames, layout: one_reading))
+        product.p4261.photograph_store.StoreRowHoldsForeignFrames { board: _, foreign: _ } => false
+        product.p4261.photograph_store.NoStoreForBoard { board: _, obligation: _ } => false
       }
   }
 }
 
 test fn a_citation_to_bytes_the_store_does_not_hold_is_refused() -> Bool {
-  let citation = InStore { content: no_such_frame, region: Absent }
-  citation_verdict(standing: cite(store: e1_photographs, citation: citation)) == Broken
-    && match cite(store: e1_photographs, citation: citation) {
-      DigestNotInStore { content } => content_hash_eq_cryptographic(left: content, right: no_such_frame)
+  let citation = product.electrical.photograph.InStore { content: no_such_frame, region: std.optional.Absent }
+  product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation)) == product.electrical.photograph.Broken
+    && match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation) {
+      product.electrical.photograph.DigestNotInStore { content } => std.content_hash.content_hash_eq_cryptographic(left: content, right: no_such_frame)
       _ => false
     }
-    && citation_verdict(
-      standing: cite(
-        store: same_name_two_frames(p4261_e1_layout.asset),
-        citation: InStore { content: Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as Sha256DigestHex }, region: Absent },
-      )) == Checkable
+    && product.electrical.photograph.citation_verdict(
+      standing: product.electrical.photograph.cite(
+        store: same_name_two_frames(product.p4261.e1_b.p4261_e1_layout.asset),
+        citation: product.electrical.photograph.InStore { content: std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.content_hash.Sha256DigestHex }, region: std.optional.Absent },
+      )) == product.electrical.photograph.Checkable
 }
 
 test fn a_board_row_citing_bytes_we_do_not_have_is_broken_not_thin() -> Bool {
-  let board = fixture_board([reading_off_frame("U999", InStore { content: no_such_frame, region: Absent })])
-  let gs = reading_groundings(store: e1_photographs, layout: board)
+  let board = fixture_board([reading_off_frame("U999", product.electrical.photograph.InStore { content: no_such_frame, region: std.optional.Absent })])
+  let gs = product.p4261.evidence.reading_groundings(store: product.p4261.e1_photographs.e1_photographs, layout: board)
   count(gs) == 1
-    && count(broken_groundings(gs)) == 1
-    && count(checkable_groundings(gs)) == 0
-    && count(gap_groundings(gs)) == 0
-    && match broken_groundings(gs).first() {
-      Present { value } => (value.read_of as String) == "U999"
-      Absent => false
+    && count(product.p4261.evidence.broken_groundings(gs)) == 1
+    && count(product.p4261.evidence.checkable_groundings(gs)) == 0
+    && count(product.p4261.evidence.gap_groundings(gs)) == 0
+    && match product.p4261.evidence.broken_groundings(gs).first() {
+      std.optional.Present { value } => (value.read_of as String) == "U999"
+      std.optional.Absent => false
     }
 }
 
 test fn a_frame_we_drew_ourselves_cannot_ground_a_reading() -> Bool {
   match first_generated_image() {
-    Absent => false
-    Present { value: drawn } =>
-      let citation = InStore { content: drawn.content, region: Absent }
-      citation_verdict(standing: cite(store: e1_photographs, citation: citation)) == Broken
-        && match cite(store: e1_photographs, citation: citation) {
-          FrameIsOurOwnDrawing { obligation } => string_length(obligation as String) > 0
+    std.optional.Absent => false
+    std.optional.Present { value: drawn } =>
+      let citation = product.electrical.photograph.InStore { content: drawn.content, region: std.optional.Absent }
+      product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation)) == product.electrical.photograph.Broken
+        && match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation) {
+          product.electrical.photograph.FrameIsOurOwnDrawing { obligation } => string_length(obligation as String) > 0
           _ => false
         }
-        && match broken_groundings(reading_groundings(store: e1_photographs, layout: fixture_board([reading_off_frame("U998", citation)]))).first() {
-          Present { value } => (value.read_of as String) == "U998"
-          Absent => false
+        && match product.p4261.evidence.broken_groundings(product.p4261.evidence.reading_groundings(store: product.p4261.e1_photographs.e1_photographs, layout: fixture_board([reading_off_frame("U998", citation)]))).first() {
+          std.optional.Present { value } => (value.read_of as String) == "U998"
+          std.optional.Absent => false
         }
   }
 }
 
 test fn a_gap_names_the_bytes_it_lacks_and_what_would_close_it() -> Bool {
-  let citation = BytesNotInStore { taken_on: "2026-10-19", locator: "Andonstar upload a7113c26", obligation: "operator re-supplies the chat upload so its bytes can be hashed" }
-  citation_verdict(standing: cite(store: e1_photographs, citation: citation)) == Gap
-    && match cite(store: e1_photographs, citation: citation) {
-      BytesNeverStored { taken_on, locator, obligation } =>
+  let citation = product.electrical.photograph.BytesNotInStore { taken_on: "2026-10-19", locator: "Andonstar upload a7113c26", obligation: "operator re-supplies the chat upload so its bytes can be hashed" }
+  product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation)) == product.electrical.photograph.Gap
+    && match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation) {
+      product.electrical.photograph.BytesNeverStored { taken_on, locator, obligation } =>
         (taken_on as String) == "2026-10-19"
           && string_contains(locator as String, "a7113c26")
           && string_contains(obligation as String, "re-supplies")
       _ => false
     }
-    && string_contains(photograph_citation_text(citation: citation), "not in the store")
+    && string_contains(product.electrical.photograph.photograph_citation_text(citation: citation), "not in the store")
     && string_contains(
-      citation_explanation(standing: cite(store: e1_photographs, citation: InStore { content: no_such_frame, region: Absent })),
+      product.electrical.photograph.citation_explanation(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: no_such_frame, region: std.optional.Absent })),
       "0000000000000000000000000000000000000000000000000000000000000000")
 }
 
 test fn the_real_e1_judges_every_image_reading() -> Bool {
-  match board_image_reading_grounding(p4261_e1_layout) {
-    FromStore { read, checkable, broken, gaps } =>
+  match product.p4261.evidence.board_image_reading_grounding(product.p4261.e1_b.p4261_e1_layout) {
+    product.p4261.evidence.FromStore { read, checkable, broken, gaps } =>
       read == 523
         && checkable == 404
         && count(broken) == 0
         && count(gaps) == 119
-        && !image_readings_rest_on_stored_bytes(board_image_reading_grounding(p4261_e1_layout))
+        && !product.p4261.evidence.image_readings_rest_on_stored_bytes(product.p4261.evidence.board_image_reading_grounding(product.p4261.e1_b.p4261_e1_layout))
         && gaps.all(g => match g.standing {
-          BytesNeverStored { taken_on: _, locator: _, obligation } => string_length(obligation as String) > 0
+          product.electrical.photograph.BytesNeverStored { taken_on: _, locator: _, obligation } => string_length(obligation as String) > 0
           _ => false
         })
-    NoPhotographStore { board: _, obligation: _ } => false
-    StoreHoldsAnotherBoardsFrames { board: _, foreign: _ } => false
+    product.p4261.evidence.NoPhotographStore { board: _, obligation: _ } => false
+    product.p4261.evidence.StoreHoldsAnotherBoardsFrames { board: _, foreign: _ } => false
   }
 }
 
 test fn a_board_we_never_photographed_is_a_typed_absence() -> Bool {
-  match board_image_reading_grounding(p4261_k1_layout) {
-    NoPhotographStore { board, obligation } =>
+  match product.p4261.evidence.board_image_reading_grounding(product.p4261.k1_a.p4261_k1_layout) {
+    product.p4261.evidence.NoPhotographStore { board, obligation } =>
       (board as String) == "p4261-k1-a"
         && string_length(obligation as String) > 0
-        && !image_readings_rest_on_stored_bytes(board_image_reading_grounding(p4261_k1_layout))
-    FromStore { read: _, checkable: _, broken: _, gaps: _ } => false
-    StoreHoldsAnotherBoardsFrames { board: _, foreign: _ } => false
+        && !product.p4261.evidence.image_readings_rest_on_stored_bytes(product.p4261.evidence.board_image_reading_grounding(product.p4261.k1_a.p4261_k1_layout))
+    product.p4261.evidence.FromStore { read: _, checkable: _, broken: _, gaps: _ } => false
+    product.p4261.evidence.StoreHoldsAnotherBoardsFrames { board: _, foreign: _ } => false
   }
 }
 
 test fn the_same_board_judged_against_a_store_lacking_its_frames_fails() -> Bool {
   match first_captured_frame() {
-    Absent => false
-    Present { value: frame } =>
-      let citing = fixture_board([reading_off_frame("U900", InStore { content: frame.content, region: Absent })])
-      image_readings_rest_on_stored_bytes(judge_image_readings(store: e1_photographs, layout: citing))
-        && !image_readings_rest_on_stored_bytes(judge_image_readings(store: [], layout: citing))
-        && match judge_image_readings(store: [], layout: citing) {
-          FromStore { read, checkable, broken, gaps: _ } => read == 1 && checkable == 0 && count(broken) == 1
-          NoPhotographStore { board: _, obligation: _ } => false
-          StoreHoldsAnotherBoardsFrames { board: _, foreign: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: frame } =>
+      let citing = fixture_board([reading_off_frame("U900", product.electrical.photograph.InStore { content: frame.content, region: std.optional.Absent })])
+      product.p4261.evidence.image_readings_rest_on_stored_bytes(product.p4261.evidence.judge_image_readings(store: product.p4261.e1_photographs.e1_photographs, layout: citing))
+        && !product.p4261.evidence.image_readings_rest_on_stored_bytes(product.p4261.evidence.judge_image_readings(store: [], layout: citing))
+        && match product.p4261.evidence.judge_image_readings(store: [], layout: citing) {
+          product.p4261.evidence.FromStore { read, checkable, broken, gaps: _ } => read == 1 && checkable == 0 && count(broken) == 1
+          product.p4261.evidence.NoPhotographStore { board: _, obligation: _ } => false
+          product.p4261.evidence.StoreHoldsAnotherBoardsFrames { board: _, foreign: _ } => false
         }
   }
 }
 
 test fn a_frame_the_board_cites_is_a_frame_somebody_can_open() -> Bool {
   match first_captured_frame() {
-    Absent => false
-    Present { value: frame } => match e1_photograph(frame.content) {
-      Present { value: found } =>
-        store_location_eq(a: found.store, b: frame.store)
-          && finite_byte_size_count(size: found.bytes) == finite_byte_size_count(size: frame.bytes)
-      Absent => false
+    std.optional.Absent => false
+    std.optional.Present { value: frame } => match product.p4261.e1_photographs.e1_photograph(frame.content) {
+      std.optional.Present { value: found } =>
+        product.electrical.photograph.store_location_eq(a: found.store, b: frame.store)
+          && std.measure.finite_byte_size_count(size: found.bytes) == std.measure.finite_byte_size_count(size: frame.bytes)
+      std.optional.Absent => false
     }
   }
 }
 
 test fn a_broken_row_is_reported_with_the_reason_that_makes_it_broken() -> Bool {
   match first_generated_image() {
-    Absent => false
-    Present { value: drawn } =>
-      let drawn_row = ReadingGrounding { read_of: "U908", standing: cite(store: e1_photographs, citation: InStore { content: drawn.content, region: Absent }) }
-      let missing_row = ReadingGrounding { read_of: "U908", standing: cite(store: e1_photographs, citation: InStore { content: no_such_frame, region: Absent }) }
-      let drawn_sheet = judgment_words(j: ImageReadingsJudged { grounding: FromStore { read: 1, checkable: 0, broken: [drawn_row], gaps: [] } }, established: false)
-      let missing_sheet = judgment_words(j: ImageReadingsJudged { grounding: FromStore { read: 1, checkable: 0, broken: [missing_row], gaps: [] } }, established: false)
+    std.optional.Absent => false
+    std.optional.Present { value: drawn } =>
+      let drawn_row = product.p4261.evidence.ReadingGrounding { read_of: "U908", standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: drawn.content, region: std.optional.Absent }) }
+      let missing_row = product.p4261.evidence.ReadingGrounding { read_of: "U908", standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: no_such_frame, region: std.optional.Absent }) }
+      let drawn_sheet = product.p4261.report.judgment_words(j: product.p4261.findings.ImageReadingsJudged { grounding: product.p4261.evidence.FromStore { read: 1, checkable: 0, broken: [drawn_row], gaps: [] } }, established: false)
+      let missing_sheet = product.p4261.report.judgment_words(j: product.p4261.findings.ImageReadingsJudged { grounding: product.p4261.evidence.FromStore { read: 1, checkable: 0, broken: [missing_row], gaps: [] } }, established: false)
 
-      citation_verdict(standing: drawn_row.standing) == Broken
-        && citation_verdict(standing: missing_row.standing) == Broken
-        && citation_explanation(standing: drawn_row.standing) != citation_explanation(standing: missing_row.standing)
+      product.electrical.photograph.citation_verdict(standing: drawn_row.standing) == product.electrical.photograph.Broken
+        && product.electrical.photograph.citation_verdict(standing: missing_row.standing) == product.electrical.photograph.Broken
+        && product.electrical.photograph.citation_explanation(standing: drawn_row.standing) != product.electrical.photograph.citation_explanation(standing: missing_row.standing)
         && drawn_sheet != missing_sheet
   }
 }

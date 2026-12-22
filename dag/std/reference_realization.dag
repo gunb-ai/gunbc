@@ -1,18 +1,15 @@
 module std.reference_realization
 
-import std.coercion { TypeCheckpoint, TypeRealizationDecision, Realized, Unrealized, RealizationRefused, RealizationRefusalCause, realization_refusal_label }
-import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key }
-import std.types { Bool, List, NonEmptyStr, String }
 
 type ReferenceRealization
   = PreserveProviderDeclaration
   | InlineTargetRepresentation
 
 type ReferenceRealizationGround
-  = ProviderIsOpaque { note: NonEmptyStr }
-  | ProviderRefinesItsRepresentation { refinement: NonEmptyStr }
-  | ProviderIsTheTargetPrimitive { grounding: NonEmptyStr }
-  | ProviderGroundExaminedNeitherHolds { examined: NonEmptyStr }
+  = ProviderIsOpaque { note: std.types.NonEmptyStr }
+  | ProviderRefinesItsRepresentation { refinement: std.types.NonEmptyStr }
+  | ProviderIsTheTargetPrimitive { grounding: std.types.NonEmptyStr }
+  | ProviderGroundExaminedNeitherHolds { examined: std.types.NonEmptyStr }
 
 type ReferenceRealizationDerivation
   = ReferenceRealizationDerived { mode: ReferenceRealization }
@@ -32,7 +29,7 @@ fn reference_realization_from_ground(ground: ReferenceRealizationGround) -> Refe
 }
 
 type ProviderReferenceRealizationRow {
-  provider: DeclarationRef
+  provider: std.decl_ref.DeclarationRef
   ground: ReferenceRealizationGround
 }
 
@@ -41,17 +38,17 @@ type ReferenceRealizationStanding
   | ReferenceRealizationUndeclared { provider_key: String }
 
 fn provider_reference_realization_standing(
-  rows: List<ProviderReferenceRealizationRow>,
-  provider: DeclarationRef
+  rows: std.types.List<ProviderReferenceRealizationRow>,
+  provider: std.decl_ref.DeclarationRef
 ) -> ReferenceRealizationStanding {
-  match rows |> filter(r => declaration_ref_eq(a: r.provider, b: provider)) |> first {
+  match rows |> filter(r => std.decl_ref.declaration_ref_eq(a: r.provider, b: provider)) |> first {
     Present { value: row } => ReferenceRealizationDeclared { ground: row.ground }
-    Absent => ReferenceRealizationUndeclared { provider_key: declaration_ref_display_key(ref: provider) }
+    Absent => ReferenceRealizationUndeclared { provider_key: std.decl_ref.declaration_ref_display_key(ref: provider) }
   }
 }
 
 type ReferenceRenderingRefusal
-  = ProviderIdentityUnknown { cause: RealizationRefusalCause }
+  = ProviderIdentityUnknown { cause: std.coercion.RealizationRefusalCause }
   | ReferenceRealizationPolicyUndeclared { provider_key: String }
   | ReferenceGroundDecidesNoMode { ground: ReferenceRealizationGround }
 
@@ -62,11 +59,11 @@ type ReferencePositionRendering
   | ReferenceRenderingRefused { refusal: ReferenceRenderingRefusal }
 
 fn reference_position_rendering(
-  decision: TypeRealizationDecision,
+  decision: std.coercion.TypeRealizationDecision,
   standing: ReferenceRealizationStanding
 ) -> ReferencePositionRendering {
   match decision {
-    Realized { checkpoint: cp, ground: _ } =>
+    std.coercion.Realized { checkpoint: cp, ground: _ } =>
       match standing {
         ReferenceRealizationDeclared { ground: g } =>
           match reference_realization_from_ground(ground: g) {
@@ -81,15 +78,15 @@ fn reference_position_rendering(
         ReferenceRealizationUndeclared { provider_key: k } =>
           ReferenceRenderingRefused { refusal: ReferenceRealizationPolicyUndeclared { provider_key: k } }
       }
-    Unrealized => RenderProviderDeclarationNoRealization
-    RealizationRefused { cause: c } => ReferenceRenderingRefused { refusal: ProviderIdentityUnknown { cause: c } }
+    std.coercion.Unrealized => RenderProviderDeclarationNoRealization
+    std.coercion.RealizationRefused { cause: c } => ReferenceRenderingRefused { refusal: ProviderIdentityUnknown { cause: c } }
   }
 }
 
 fn provider_reference_position_rendering(
-  rows: List<ProviderReferenceRealizationRow>,
-  provider: DeclarationRef,
-  decision: TypeRealizationDecision
+  rows: std.types.List<ProviderReferenceRealizationRow>,
+  provider: std.decl_ref.DeclarationRef,
+  decision: std.coercion.TypeRealizationDecision
 ) -> ReferencePositionRendering {
   reference_position_rendering(
     decision: decision,

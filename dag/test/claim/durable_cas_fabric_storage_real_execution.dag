@@ -1,118 +1,98 @@
 module test.claim.durable_cas_fabric_storage_real_execution
 
-import std.types { String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import std.content_hash { content_hash_of_value }
-import std.durable_compare_and_set {
-  ExpectSlotAbsent, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, cas_attempt, cas_generation_count,
-}
-import gunbc.durable_cas_file_store { CasAttemptAdmitted, admit_cas_attempt, VerifiedCasAttempt }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import test.claim.fabric.fabric_storage_fixture {
-  fabric_wet_scenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_store,
-  FabricWetStoreReady, FabricWetStoreUnready, fabric_fixture_instance,
-}
-import gunbc.fabric.durable_cas_fabric_storage { fabric_storage_compare_and_set, fabric_storage_observe_cas_slot, cas_slot_head }
-import gunbc.fabric.fabric_storage_client { fabric_storage_head, fabric_storage_append }
-import std.fabric_storage { FabricObject, FabricObjectRef, fabric_object_ref_eq, FabricHeadObserved, FabricHeadAt, ExpectHeadAt, FabricHeadMoved }
-import std.types { List }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn dcel_two_bindings(body: fn(FabricStorageBinding, FabricStorageBinding) -> Bool) -> Bool {
-  match fabric_wet_scenario(template: "/tmp/gunbc_dcel_wet.XXXXXX" as NonEmptyStr) {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: instance, root: _ } =>
-      match fabric_wet_store(members: fabric_storage_slots, instance: instance) {
-        FabricWetStoreUnready { area: _, detail: _ } => false
-        FabricWetStoreReady { store: ops } =>
-          body(FabricStorageLocalFiles { operations: ops }, FabricStorageLocalFiles { operations: ops })
+fn dcel_two_bindings(body: fn(gunbc.fabric.fabric_storage_client.FabricStorageBinding, gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> Bool) -> Bool {
+  match test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_dcel_wet.XXXXXX" as std.types.NonEmptyStr) {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: _ } =>
+      match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance) {
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => false
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } =>
+          body(gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops })
       }
   }
 }
 
-fn dcel_one_binding(body: fn(FabricStorageBinding) -> Bool) -> Bool {
+fn dcel_one_binding(body: fn(gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> Bool) -> Bool {
   dcel_two_bindings(body: fn(first, _second) { body(first) })
 }
 
-fn dcel_verified(key: NonEmptyStr, expected_generation: Int, value: NonEmptyStr) -> VerifiedCasAttempt? {
-  let expected = if expected_generation == 0 { ExpectSlotAbsent } else { ExpectSlotGeneration { generation: expected_generation } }
-  match admit_cas_attempt(attempt: cas_attempt(key: key, expected: expected, proposed: value, proposed_content: content_hash_of_value(value: value))) {
-    CasAttemptAdmitted { verified: v } => Present { value: v }
+fn dcel_verified(key: std.types.NonEmptyStr, expected_generation: Int, value: std.types.NonEmptyStr) -> gunbc.durable_cas_file_store.VerifiedCasAttempt? {
+  let expected = if expected_generation == 0 { std.durable_compare_and_set.ExpectSlotAbsent } else { std.durable_compare_and_set.ExpectSlotGeneration { generation: expected_generation } }
+  match gunbc.durable_cas_file_store.admit_cas_attempt(attempt: std.durable_compare_and_set.cas_attempt(key: key, expected: expected, proposed: value, proposed_content: std.content_hash.content_hash_of_value(value: value))) {
+    gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } => std.optional.Present { value: v }
     _ => none
   }
 }
 
-fn dcel_commits_at(store: FabricStorageBinding, key: NonEmptyStr, expected_generation: Int, value: NonEmptyStr, generation: Int) -> Bool {
+fn dcel_commits_at(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr, expected_generation: Int, value: std.types.NonEmptyStr, generation: Int) -> Bool {
   match dcel_verified(key: key, expected_generation: expected_generation, value: value) {
-    Absent => false
-    Present { value: v } =>
-      match fabric_storage_compare_and_set(store: store, verified: v) {
-        CasCommitted { committed: c } => cas_generation_count(g: c.generation) == generation && (c.value as String) == (value as String)
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
+      match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store, verified: v) {
+        std.durable_compare_and_set.CasCommitted { committed: c } => std.durable_compare_and_set.cas_generation_count(g: c.generation) == generation && (c.value as String) == (value as String)
         _ => false
       }
   }
 }
 
-fn dcel_fails_seeing(store: FabricStorageBinding, key: NonEmptyStr, expected_generation: Int, value: NonEmptyStr, observed_generation: Int) -> Bool {
+fn dcel_fails_seeing(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr, expected_generation: Int, value: std.types.NonEmptyStr, observed_generation: Int) -> Bool {
   match dcel_verified(key: key, expected_generation: expected_generation, value: value) {
-    Absent => false
-    Present { value: v } =>
-      match fabric_storage_compare_and_set(store: store, verified: v) {
-        CasPreconditionFailed { expected: _, observed: CasReadablePresent { version: o } } => cas_generation_count(g: o.generation) == observed_generation
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
+      match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store, verified: v) {
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: std.durable_compare_and_set.CasReadablePresent { version: o } } => std.durable_compare_and_set.cas_generation_count(g: o.generation) == observed_generation
         _ => false
       }
   }
 }
 
-fn dcel_reads(store: FabricStorageBinding, key: NonEmptyStr, generation: Int, value: String) -> Bool {
-  match fabric_storage_observe_cas_slot(store: store, key: key) {
-    CasObservedReadable { readable: CasReadablePresent { version: v } } => cas_generation_count(g: v.generation) == generation && (v.value as String) == value
+fn dcel_reads(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr, generation: Int, value: String) -> Bool {
+  match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot(store: store, key: key) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: v } } => std.durable_compare_and_set.cas_generation_count(g: v.generation) == generation && (v.value as String) == value
     _ => false
   }
 }
 
-fn dcel_reads_absent(store: FabricStorageBinding, key: NonEmptyStr) -> Bool {
-  match fabric_storage_observe_cas_slot(store: store, key: key) {
-    CasObservedReadable { readable: CasReadableAbsent } => true
+fn dcel_reads_absent(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr) -> Bool {
+  match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot(store: store, key: key) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => true
     _ => false
   }
 }
 
 test fn one_slot_is_one_head_and_two_bindings_see_one_generation_by_real_execution() -> Bool {
   dcel_two_bindings(body: fn(e1, e2) {
-    let key = "witness-slot" as NonEmptyStr
+    let key = "witness-slot" as std.types.NonEmptyStr
     dcel_reads_absent(store: e1, key: key)
       && dcel_reads_absent(store: e2, key: key)
-      && dcel_commits_at(store: e1, key: key, expected_generation: 0, value: "first" as NonEmptyStr, generation: 1)
+      && dcel_commits_at(store: e1, key: key, expected_generation: 0, value: "first" as std.types.NonEmptyStr, generation: 1)
       && dcel_reads(store: e2, key: key, generation: 1, value: "first")
-      && dcel_fails_seeing(store: e2, key: key, expected_generation: 0, value: "second-create" as NonEmptyStr, observed_generation: 1)
-      && dcel_commits_at(store: e2, key: key, expected_generation: 1, value: "second" as NonEmptyStr, generation: 2)
-      && dcel_fails_seeing(store: e1, key: key, expected_generation: 1, value: "stale" as NonEmptyStr, observed_generation: 2)
+      && dcel_fails_seeing(store: e2, key: key, expected_generation: 0, value: "second-create" as std.types.NonEmptyStr, observed_generation: 1)
+      && dcel_commits_at(store: e2, key: key, expected_generation: 1, value: "second" as std.types.NonEmptyStr, generation: 2)
+      && dcel_fails_seeing(store: e1, key: key, expected_generation: 1, value: "stale" as std.types.NonEmptyStr, observed_generation: 2)
       && dcel_reads(store: e1, key: key, generation: 2, value: "second")
-      && dcel_reads_absent(store: e1, key: "another-slot" as NonEmptyStr)
+      && dcel_reads_absent(store: e1, key: "another-slot" as std.types.NonEmptyStr)
   })
 }
 
 test fn a_cycled_value_does_not_let_a_stale_writer_advance_by_real_execution() -> Bool {
   dcel_one_binding(body: fn(store) {
-    let key = "cycling-slot" as NonEmptyStr
-    dcel_commits_at(store: store, key: key, expected_generation: 0, value: "first" as NonEmptyStr, generation: 1)
+    let key = "cycling-slot" as std.types.NonEmptyStr
+    dcel_commits_at(store: store, key: key, expected_generation: 0, value: "first" as std.types.NonEmptyStr, generation: 1)
       && (match dcel_head_object(store: store, key: key) {
-            Absent => false
-            Present { value: o1 } =>
-              dcel_commits_at(store: store, key: key, expected_generation: 1, value: "second" as NonEmptyStr, generation: 2)
-                && dcel_commits_at(store: store, key: key, expected_generation: 2, value: "first" as NonEmptyStr, generation: 3)
+            std.optional.Absent => false
+            std.optional.Present { value: o1 } =>
+              dcel_commits_at(store: store, key: key, expected_generation: 1, value: "second" as std.types.NonEmptyStr, generation: 2)
+                && dcel_commits_at(store: store, key: key, expected_generation: 2, value: "first" as std.types.NonEmptyStr, generation: 3)
                 && (match dcel_head_object(store: store, key: key) {
-                      Absent => false
-                      Present { value: o3 } =>
-                        !fabric_object_ref_eq(a: o1, b: o3)
-                          && (match fabric_storage_append(binding: store, name: cas_slot_head(key: key), expected: ExpectHeadAt { object: o1 }, object: FabricObject { links: [] as List<FabricObjectRef>, body: "{\"value\":\"stale\"}" as NonEmptyStr }) {
-                                FabricHeadMoved { expected: _, observed: FabricHeadAt { object: now, generation: g } } => fabric_object_ref_eq(a: now, b: o3) && cas_generation_count(g: g) == 3
+                      std.optional.Absent => false
+                      std.optional.Present { value: o3 } =>
+                        !std.fabric_storage.fabric_object_ref_eq(a: o1, b: o3)
+                          && (match gunbc.fabric.fabric_storage_client.fabric_storage_append(binding: store, name: gunbc.fabric.durable_cas_fabric_storage.cas_slot_head(key: key), expected: (std.fabric_storage.ExpectHeadAt { object: o1 }), object: (std.fabric_storage.FabricObject { links: [] as std.types.List<std.fabric_storage.FabricObjectRef>, body: "{\"value\":\"stale\"}" as std.types.NonEmptyStr })) {
+                                std.fabric_storage.FabricHeadMoved { expected: _, observed: std.fabric_storage.FabricHeadAt { object: now, generation: g } } => std.fabric_storage.fabric_object_ref_eq(a: now, b: o3) && std.durable_compare_and_set.cas_generation_count(g: g) == 3
                                 _ => false
                               })
                           && dcel_reads(store: store, key: key, generation: 3, value: "first")
@@ -121,9 +101,9 @@ test fn a_cycled_value_does_not_let_a_stale_writer_advance_by_real_execution() -
   })
 }
 
-fn dcel_head_object(store: FabricStorageBinding, key: NonEmptyStr) -> FabricObjectRef? {
-  match fabric_storage_head(binding: store, name: cas_slot_head(key: key)) {
-    FabricHeadObserved { reading: FabricHeadAt { object: o, generation: _ } } => Present { value: o }
+fn dcel_head_object(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr) -> std.fabric_storage.FabricObjectRef? {
+  match gunbc.fabric.fabric_storage_client.fabric_storage_head(binding: store, name: gunbc.fabric.durable_cas_fabric_storage.cas_slot_head(key: key)) {
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: o, generation: _ } } => std.optional.Present { value: o }
     _ => none
   }
 }

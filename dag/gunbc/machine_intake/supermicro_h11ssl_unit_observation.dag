@@ -1,121 +1,90 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit_observation
 
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity { supermicro_h11ssl_unit1_bmc_mac, supermicro_h11ssl_unit2_bmc_mac }
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.content_hash { ContentHash, Sha256Hash, Sha256Digest }
-import std.measure { mebibyte, MegatransfersPerSecond, megatransfers_per_second, Millisecond, millisecond, Bandwidth }
-import std.claim_evidence {
-  RecordedFact, Claim, EvidenceProvenance, ProvAgentId, EvidenceFreshness, EvidenceFidelity,
-  EvidenceSupports, EvidenceInference, insufficient_evidence_inference, EvidenceInsufficiency,
-}
-import gunbc.readback_independence { ReadBackProbe, ProbeInert }
-import gunbc.claim_evidence_probe_rule { infer_probe_evidence }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import extdeps.network.mac { Eui48Address, mac_address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.ami { ami }
-import extdeps.vendor.amd { amd }
-import extdeps.cpu.types { CpuModelCatalogRow }
-import extdeps.cpu.amd { epyc_7702p_catalog }
-import extdeps.vendor.sk_hynix { sk_hynix }
-import extdeps.firmware.ami_aptio_status_codes { PostCodeDecode, ami_aptio_decode }
-import extdeps.firmware.supermicro_ami_aptio_v_post_codes_guide { supermicro_ami_aptio_v_post_codes_guide_table }
-import gunbc.machine_intake.supermicro_h11ssl_first_contact {
-  H11sslUnitVariantStanding, UnitVariantUnread, H11sslRedfishRootOutcome, ServiceRootRefused,
-  H11sslReportedDimm, H11sslBmcClockStanding, BmcClockUnsynchronized,
+
+fn sha256_artifact(path: std.types.NonEmptyStr, hex: std.types.NonEmptyStr) -> gunbc.machine_intake.receipt.EvidenceRef {
+  gunbc.machine_intake.receipt.EvidenceRef { label: path, digest: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: hex }) }
 }
 
-fn sha256_artifact(path: NonEmptyStr, hex: NonEmptyStr) -> EvidenceRef {
-  EvidenceRef { label: path, digest: Sha256Hash(Sha256Digest { hex: hex }) }
-}
-
-type H11sslReportedFigure { value: NonEmptyStr, standing: CitedFigureStanding }
+type H11sslReportedFigure { value: std.types.NonEmptyStr, standing: extdeps.external_authority.CitedFigureStanding }
 
 type H11sslReadInstant
-  = ReadAtUtcMinute { minute: NonEmptyStr, standing: CitedFigureStanding }
-  | ReadInstantUnrecorded { read_obligation: NonEmptyStr }
+  = ReadAtUtcMinute { minute: std.types.NonEmptyStr, standing: extdeps.external_authority.CitedFigureStanding }
+  | ReadInstantUnrecorded { read_obligation: std.types.NonEmptyStr }
 
 type H11sslCpuReading {
-  manufacturer: Vendor<Hardware>
-  manufacturer_as_read: NonEmptyStr
-  model_as_read: NonEmptyStr
-  cores: Nat
-  cores_enabled: Nat
-  serial_as_read: NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  manufacturer_as_read: std.types.NonEmptyStr
+  model_as_read: std.types.NonEmptyStr
+  cores: std.nat.Nat
+  cores_enabled: std.nat.Nat
+  serial_as_read: std.types.NonEmptyStr
 }
 
 type H11sslDimmReading {
-  dimm: H11sslReportedDimm
-  serial_as_read: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  manufacturer_as_read: NonEmptyStr
-  configured_speed: MegatransfersPerSecond
+  dimm: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslReportedDimm
+  serial_as_read: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  manufacturer_as_read: std.types.NonEmptyStr
+  configured_speed: std.measure.MegatransfersPerSecond
 }
 
-type H11sslHostLanState = HostLanDisabled | HostLanEnabled { link_speed: Bandwidth }
+type H11sslHostLanState = HostLanDisabled | HostLanEnabled { link_speed: std.measure.Bandwidth }
 
-type H11sslHostLanReading { mac: Eui48Address, state: H11sslHostLanState }
+type H11sslHostLanReading { mac: extdeps.network.mac.Eui48Address, state: H11sslHostLanState }
 
 type H11sslRedfishStanding
-  = RedfishRootReading { outcome: H11sslRedfishRootOutcome, licences_named: List<NonEmptyStr>, service_version: H11sslReportedFigure }
-  | RedfishServedOperation { operation: NonEmptyStr, standing: CitedFigureStanding }
+  = RedfishRootReading { outcome: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslRedfishRootOutcome, licences_named: std.types.List<std.types.NonEmptyStr>, service_version: H11sslReportedFigure }
+  | RedfishServedOperation { operation: std.types.NonEmptyStr, standing: extdeps.external_authority.CitedFigureStanding }
 
 type H11sslSelReading {
-  total_records: Nat
-  battery_low_record_ids: List<NonEmptyStr>
-  clock: H11sslBmcClockStanding
+  total_records: std.nat.Nat
+  battery_low_record_ids: std.types.List<std.types.NonEmptyStr>
+  clock: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslBmcClockStanding
 }
 
 type H11sslSelStanding = SelRead { sel: H11sslSelReading } | SelNotRead
 
 type H11sslUnitReading {
-  bmc_mac: Eui48Address
-  bmc_address: NonEmptyStr
+  bmc_mac: extdeps.network.mac.Eui48Address
+  bmc_address: std.types.NonEmptyStr
   bmc_address_reservation: H11sslReportedFigure?
   read_at: H11sslReadInstant
-  observed_by: NonEmptyStr
-  ipmi_firmware_tag: NonEmptyStr
-  ipmi_firmware_version: NonEmptyStr
-  ipmi_firmware_build_date: NonEmptyStr
+  observed_by: std.types.NonEmptyStr
+  ipmi_firmware_tag: std.types.NonEmptyStr
+  ipmi_firmware_version: std.types.NonEmptyStr
+  ipmi_firmware_build_date: std.types.NonEmptyStr
   cpld_version: H11sslReportedFigure?
-  bios_vendor: Vendor<Hardware>
-  bios_vendor_as_read: NonEmptyStr
-  bios_version: NonEmptyStr
-  bios_release_date: NonEmptyStr
+  bios_vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  bios_vendor_as_read: std.types.NonEmptyStr
+  bios_version: std.types.NonEmptyStr
+  bios_release_date: std.types.NonEmptyStr
   cpu: H11sslCpuReading
-  dimms: List<H11sslDimmReading>
-  host_lans: List<H11sslHostLanReading>
-  variant: H11sslUnitVariantStanding
+  dimms: std.types.List<H11sslDimmReading>
+  host_lans: std.types.List<H11sslHostLanReading>
+  variant: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslUnitVariantStanding
   redfish: H11sslRedfishStanding
   sel: H11sslSelStanding
-  sources: List<EvidenceRef>
+  sources: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>
 }
 
 
-data supermicro_h11ssl_unit_readings: List<H11sslUnitReading> = [
+data supermicro_h11ssl_unit_readings: std.types.List<H11sslUnitReading> = [
   H11sslUnitReading {
-    bmc_mac: supermicro_h11ssl_unit2_bmc_mac,
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit2_bmc_mac,
     bmc_address: "192.168.1.254",
-    bmc_address_reservation: Present { value: H11sslReportedFigure { value: "H11SSL-i-bmc-2", standing: TranscribedUncited { read_obligation: "The router's static-reservation label as the operator reports it. The -i in it is the operator's label, not the board variant." } } },
-    read_at: ReadAtUtcMinute { minute: "2026-10-23T01:48Z", standing: TranscribedUncited { read_obligation: "The observer's report; the committed XML carries no read time. Seconds are not given and are not filled in." } },
+    bmc_address_reservation: std.optional.Present { value: H11sslReportedFigure { value: "H11SSL-i-bmc-2", standing: extdeps.external_authority.TranscribedUncited { read_obligation: "The router's static-reservation label as the operator reports it. The -i in it is the operator's label, not the board variant." } } },
+    read_at: ReadAtUtcMinute { minute: "2026-10-23T01:48Z", standing: extdeps.external_authority.TranscribedUncited { read_obligation: "The observer's report; the committed XML carries no read time. Seconds are not given and are not filled in." } },
     observed_by: "merry-fox-82",
     ipmi_firmware_tag: "BL_SUPERMICRO_X7SB3_2019-11-18_B",
     ipmi_firmware_version: "015200",
     ipmi_firmware_build_date: "11/18/2019",
-    cpld_version: Present { value: H11sslReportedFigure { value: "02.b4.02", standing: TranscribedUncited { read_obligation: "Observer's report; no committed artifact carries the CPLD version. Commit the web-interface page or ipmitool reading that shows it." } } },
-    bios_vendor: ami,
+    cpld_version: std.optional.Present { value: H11sslReportedFigure { value: "02.b4.02", standing: extdeps.external_authority.TranscribedUncited { read_obligation: "Observer's report; no committed artifact carries the CPLD version. Commit the web-interface page or ipmitool reading that shows it." } } },
+    bios_vendor: extdeps.vendor.ami.ami,
     bios_vendor_as_read: "American Megatrends Inc.",
     bios_version: "2.6a",
     bios_release_date: "10/06/2023",
     cpu: H11sslCpuReading {
-      manufacturer: amd,
+      manufacturer: extdeps.vendor.amd.amd,
       manufacturer_as_read: "Advanced Micro Devices, Inc.",
       model_as_read: "AMD EPYC 7702P 64-Core Processor",
       cores: 64,
@@ -123,22 +92,22 @@ data supermicro_h11ssl_unit_readings: List<H11sslUnitReading> = [
       serial_as_read: "Unknown",
     },
     dimms: [
-      H11sslDimmReading { dimm: H11sslReportedDimm { slot: "DIMMC1", size: mebibyte(count: 16384), part_number: "HMA82GR7AFR4N-VK" }, serial_as_read: "80AD0117108184CA6D", manufacturer: sk_hynix, manufacturer_as_read: "SK Hynix", configured_speed: megatransfers_per_second(count: 2667) },
+      H11sslDimmReading { dimm: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslReportedDimm { slot: "DIMMC1", size: std.measure.mebibyte(count: 16384), part_number: "HMA82GR7AFR4N-VK" }, serial_as_read: "80AD0117108184CA6D", manufacturer: extdeps.vendor.sk_hynix.sk_hynix, manufacturer_as_read: "SK Hynix", configured_speed: std.measure.megatransfers_per_second(count: 2667) },
     ],
     host_lans: [
-      H11sslHostLanReading { mac: mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 254), state: HostLanDisabled },
-      H11sslHostLanReading { mac: mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 255), state: HostLanDisabled },
+      H11sslHostLanReading { mac: extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 254), state: HostLanDisabled },
+      H11sslHostLanReading { mac: extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 247, octet6: 255), state: HostLanDisabled },
     ],
-    variant: UnitVariantUnread { read_obligation: "The FRU Board Part Number reads empty on this unit (artifact h11ssl-unit2-first-contact-fru-info.xml). Read lspci for a SAS3008, or the board label, before projecting any variant row." },
+    variant: gunbc.machine_intake.supermicro_h11ssl_first_contact.UnitVariantUnread { read_obligation: "The FRU Board Part Number reads empty on this unit (artifact h11ssl-unit2-first-contact-fru-info.xml). Read lspci for a SAS3008, or the board label, before projecting any variant row." },
     redfish: RedfishRootReading {
-      outcome: ServiceRootRefused { message_id: "Base.v1_4_0.OemLicenseNotPassed" },
+      outcome: gunbc.machine_intake.supermicro_h11ssl_first_contact.ServiceRootRefused { message_id: "Base.v1_4_0.OemLicenseNotPassed" },
       licences_named: ["SUM DCMS OOB"],
-      service_version: H11sslReportedFigure { value: "1.0.1", standing: TranscribedUncited { read_obligation: "Observer's report; the committed root reply is the licence refusal and carries no RedfishVersion." } },
+      service_version: H11sslReportedFigure { value: "1.0.1", standing: extdeps.external_authority.TranscribedUncited { read_obligation: "Observer's report; the committed root reply is the licence refusal and carries no RedfishVersion." } },
     },
     sel: SelRead { sel: H11sslSelReading {
       total_records: 17,
       battery_low_record_ids: ["0003", "000d"],
-      clock: BmcClockUnsynchronized { read_value: "2011/01/01 00:00:06 (SEL record 000c, First AC Power on); records from 0003 on are stamped 2011" },
+      clock: gunbc.machine_intake.supermicro_h11ssl_first_contact.BmcClockUnsynchronized { read_value: "2011/01/01 00:00:06 (SEL record 000c, First AC Power on); records from 0003 on are stamped 2011" },
     } },
     sources: [
       sha256_artifact(path: "artifacts/bmc/h11ssl-unit2-first-contact-fru-info.xml", hex: "745025be04424f9bd808a1b28d5b772f525b00dabbe81fe2138516288c4bdae1"),
@@ -151,21 +120,21 @@ data supermicro_h11ssl_unit_readings: List<H11sslUnitReading> = [
     ],
   },
   H11sslUnitReading {
-    bmc_mac: supermicro_h11ssl_unit1_bmc_mac,
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac,
     bmc_address: "192.168.1.252",
-    bmc_address_reservation: Absent,
+    bmc_address_reservation: std.optional.Absent,
     read_at: ReadInstantUnrecorded { read_obligation: "The committed XML carries no read time; the SMBIOS figures are those of the last POST, so this reading is no earlier than the 2026-10-23T02:45:18Z reset in the trace below." },
     observed_by: "merry-fox-82",
     ipmi_firmware_tag: "BL_SUPERMICRO_X7SB3_2026-03-27_B",
     ipmi_firmware_version: "015225",
     ipmi_firmware_build_date: "03/27/2026",
-    cpld_version: Absent,
-    bios_vendor: ami,
+    cpld_version: std.optional.Absent,
+    bios_vendor: extdeps.vendor.ami.ami,
     bios_vendor_as_read: "American Megatrends Inc.",
     bios_version: "3.7",
     bios_release_date: "04/29/2026",
     cpu: H11sslCpuReading {
-      manufacturer: amd,
+      manufacturer: extdeps.vendor.amd.amd,
       manufacturer_as_read: "Advanced Micro Devices, Inc.",
       model_as_read: "AMD EPYC 7702P 64-Core Processor",
       cores: 64,
@@ -173,11 +142,11 @@ data supermicro_h11ssl_unit_readings: List<H11sslUnitReading> = [
       serial_as_read: "Unknown",
     },
     dimms: [
-      H11sslDimmReading { dimm: H11sslReportedDimm { slot: "DIMMC1", size: mebibyte(count: 16384), part_number: "HMA82GR7AFR4N-VK" }, serial_as_read: "80AD011634716CAB6E", manufacturer: sk_hynix, manufacturer_as_read: "SK Hynix", configured_speed: megatransfers_per_second(count: 2667) },
+      H11sslDimmReading { dimm: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslReportedDimm { slot: "DIMMC1", size: std.measure.mebibyte(count: 16384), part_number: "HMA82GR7AFR4N-VK" }, serial_as_read: "80AD011634716CAB6E", manufacturer: extdeps.vendor.sk_hynix.sk_hynix, manufacturer_as_read: "SK Hynix", configured_speed: std.measure.megatransfers_per_second(count: 2667) },
     ],
     host_lans: [],
-    variant: UnitVariantUnread { read_obligation: "Not re-read here; the first-contact receipt's variant standing stands." },
-    redfish: RedfishServedOperation { operation: "ComputerSystem.Reset ResetType=ForceRestart (answered HTTP 200)", standing: TranscribedUncited { read_obligation: "The trace records 'reset http 200'; that the request was a Redfish ForceRestart is the observer's report." } },
+    variant: gunbc.machine_intake.supermicro_h11ssl_first_contact.UnitVariantUnread { read_obligation: "Not re-read here; the first-contact receipt's variant standing stands." },
+    redfish: RedfishServedOperation { operation: "ComputerSystem.Reset ResetType=ForceRestart (answered HTTP 200)", standing: extdeps.external_authority.TranscribedUncited { read_obligation: "The trace records 'reset http 200'; that the request was a Redfish ForceRestart is the observer's report." } },
     sel: SelNotRead,
     sources: [
       sha256_artifact(path: "artifacts/bmc/h11ssl-unit1-cpu2-generic-info.xml", hex: "3eb75acec34637756f16d856ae2d03934754e4ca3b346850e9193c9cdb273ed2"),
@@ -190,30 +159,30 @@ data supermicro_h11ssl_unit_readings: List<H11sslUnitReading> = [
 
 type H11sslResetStimulus
   = WebInterfaceReset
-  | RedfishForceRestart { standing: CitedFigureStanding }
+  | RedfishForceRestart { standing: extdeps.external_authority.CitedFigureStanding }
 
 type H11sslSnoopPolling
-  = SnoopPolledEvery { interval: Millisecond, standing: CitedFigureStanding }
+  = SnoopPolledEvery { interval: std.measure.Millisecond, standing: extdeps.external_authority.CitedFigureStanding }
   | SnoopPollIntervalUnrecorded
 
-type H11sslPostSample { at: Rfc3339Timestamp, code: Int }
+type H11sslPostSample { at: extdeps.time.rfc3339.Rfc3339Timestamp, code: Int }
 
 type H11sslPostTrace {
-  bmc_mac: Eui48Address
+  bmc_mac: extdeps.network.mac.Eui48Address
   stimulus: H11sslResetStimulus
-  reset_issued_at: Rfc3339Timestamp
+  reset_issued_at: extdeps.time.rfc3339.Rfc3339Timestamp
   polling: H11sslSnoopPolling
-  samples: List<H11sslPostSample>
-  source: EvidenceRef
+  samples: std.types.List<H11sslPostSample>
+  source: gunbc.machine_intake.receipt.EvidenceRef
 }
 
-fn s(at: Rfc3339Timestamp, code: Int) -> H11sslPostSample {
+fn s(at: extdeps.time.rfc3339.Rfc3339Timestamp, code: Int) -> H11sslPostSample {
   H11sslPostSample { at: at, code: code }
 }
 
-data supermicro_h11ssl_post_traces: List<H11sslPostTrace> = [
+data supermicro_h11ssl_post_traces: std.types.List<H11sslPostTrace> = [
   H11sslPostTrace {
-    bmc_mac: supermicro_h11ssl_unit2_bmc_mac,
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit2_bmc_mac,
     stimulus: WebInterfaceReset,
     reset_issued_at: "2026-10-23T01:51:53Z",
     polling: SnoopPollIntervalUnrecorded,
@@ -230,10 +199,10 @@ data supermicro_h11ssl_post_traces: List<H11sslPostTrace> = [
     source: sha256_artifact(path: "artifacts/bmc/h11ssl-unit2-reset-post-trace.txt", hex: "0e789fbc05a471fde1b4b08b2d0f5680e71617cee68554bf5724b4c70616cd28"),
   },
   H11sslPostTrace {
-    bmc_mac: supermicro_h11ssl_unit1_bmc_mac,
-    stimulus: RedfishForceRestart { standing: TranscribedUncited { read_obligation: "The trace records 'reset http 200'; that it was a Redfish ForceRestart is the observer's report." } },
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac,
+    stimulus: RedfishForceRestart { standing: extdeps.external_authority.TranscribedUncited { read_obligation: "The trace records 'reset http 200'; that it was a Redfish ForceRestart is the observer's report." } },
     reset_issued_at: "2026-10-23T02:45:18Z",
-    polling: SnoopPolledEvery { interval: millisecond(count: 400), standing: TranscribedUncited { read_obligation: "Observer's report of the poller; the trace file does not record its interval." } },
+    polling: SnoopPolledEvery { interval: std.measure.millisecond(count: 400), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "Observer's report of the poller; the trace file does not record its interval." } },
     samples: [
       s(at: "2026-10-23T02:45:18Z", code: 0), s(at: "2026-10-23T02:45:23Z", code: 184), s(at: "2026-10-23T02:45:25Z", code: 20),
       s(at: "2026-10-23T02:45:25Z", code: 21), s(at: "2026-10-23T02:45:28Z", code: 205), s(at: "2026-10-23T02:45:28Z", code: 204),
@@ -248,38 +217,38 @@ data supermicro_h11ssl_post_traces: List<H11sslPostTrace> = [
   },
 ]
 
-data supermicro_h11ssl_post_byte_emitter_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_h11ssl_post_byte_emitter_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Which firmware wrote each byte (AMD PSP/ABL or AMI Aptio) is not established. Read AMD's AGESA/ABL postcode table for EPYC 7002 and land it as its own extdeps module before reading an early byte's AMI meaning as the board's state.",
 }
 
 type H11sslDecodedTrace {
-  bmc_mac: Eui48Address
-  decodes: List<PostCodeDecode>
-  emitter: CitedFigureStanding
+  bmc_mac: extdeps.network.mac.Eui48Address
+  decodes: std.types.List<extdeps.firmware.ami_aptio_status_codes.PostCodeDecode>
+  emitter: extdeps.external_authority.CitedFigureStanding
 }
 
 fn supermicro_h11ssl_decoded_trace(t: H11sslPostTrace) -> H11sslDecodedTrace {
   H11sslDecodedTrace {
     bmc_mac: t.bmc_mac,
-    decodes: t.samples |> map(x => ami_aptio_decode(table: supermicro_ami_aptio_v_post_codes_guide_table, code: x.code)),
+    decodes: t.samples |> map(x => extdeps.firmware.ami_aptio_status_codes.ami_aptio_decode(table: extdeps.firmware.supermicro_ami_aptio_v_post_codes_guide.supermicro_ami_aptio_v_post_codes_guide_table, code: x.code)),
     emitter: supermicro_h11ssl_post_byte_emitter_standing,
   }
 }
 
 type H11sslSampledCodeStanding
-  = CodeSampled { at: Rfc3339Timestamp }
+  = CodeSampled { at: extdeps.time.rfc3339.Rfc3339Timestamp }
   | CodeNotSampled { polling: H11sslSnoopPolling }
 
 fn supermicro_h11ssl_code_standing(t: H11sslPostTrace, code: Int) -> H11sslSampledCodeStanding {
-  match first_where(t.samples, x => x.code == code) {
-    Present { value: x } => CodeSampled { at: x.at }
-    Absent => CodeNotSampled { polling: t.polling }
+  match std.list.first_where(t.samples, x => x.code == code) {
+    std.optional.Present { value: x } => CodeSampled { at: x.at }
+    std.optional.Absent => CodeNotSampled { polling: t.polling }
   }
 }
 
 data supermicro_h11ssl_legacy_boot_handoff_code: Int = 174
 
-fn nonzero_codes(t: H11sslPostTrace) -> List<Int> {
+fn nonzero_codes(t: H11sslPostTrace) -> std.types.List<Int> {
   t.samples |> filter(x => x.code != 0) |> map(x => x.code)
 }
 
@@ -287,39 +256,39 @@ fn supermicro_h11ssl_last_progress_code(t: H11sslPostTrace) -> Int? {
   nonzero_codes(t: t) |> reverse |> first
 }
 
-type SuffixMatch { remaining_sup: List<Int>, matched: Int, broken: Bool }
+type SuffixMatch { remaining_sup: std.types.List<Int>, matched: Int, broken: Bool }
 
-fn longest_ordered_suffix_length(sub: List<Int>, sup: List<Int>) -> Int {
+fn longest_ordered_suffix_length(sub: std.types.List<Int>, sup: std.types.List<Int>) -> Int {
   fold(sub |> reverse, init: SuffixMatch { remaining_sup: sup |> reverse, matched: 0, broken: false }, f: (acc, code) =>
     if acc.broken { acc } else {
       let rest = drop_until(xs: acc.remaining_sup, code: code)
       match rest |> first {
-        Present { value: _ } => SuffixMatch { remaining_sup: rest |> skip(1), matched: acc.matched + 1, broken: false }
-        Absent => SuffixMatch { remaining_sup: [], matched: acc.matched, broken: true }
+        std.optional.Present { value: _ } => SuffixMatch { remaining_sup: rest |> skip(1), matched: acc.matched + 1, broken: false }
+        std.optional.Absent => SuffixMatch { remaining_sup: [], matched: acc.matched, broken: true }
       }
     }
   ).matched
 }
 
-type DropState { kept: List<Int>, found: Bool }
+type DropState { kept: std.types.List<Int>, found: Bool }
 
-fn drop_until(xs: List<Int>, code: Int) -> List<Int> {
+fn drop_until(xs: std.types.List<Int>, code: Int) -> std.types.List<Int> {
   fold(xs, init: DropState { kept: [], found: false }, f: (acc, x) =>
     if acc.found { DropState { kept: acc.kept |> append(x), found: true } }
     else { if x == code { DropState { kept: [x], found: true } } else { acc } }
   ).kept
 }
 
-fn supermicro_h11ssl_shared_ordered_tail(a: H11sslPostTrace, b: H11sslPostTrace) -> List<Int> {
+fn supermicro_h11ssl_shared_ordered_tail(a: H11sslPostTrace, b: H11sslPostTrace) -> std.types.List<Int> {
   let xs = nonzero_codes(t: a)
   xs |> skip((xs |> count) - longest_ordered_suffix_length(sub: xs, sup: nonzero_codes(t: b)))
 }
 
 type H11sslOperatorAttestation {
-  attested_by: NonEmptyStr
-  attested_on: NonEmptyStr
-  statement: NonEmptyStr
-  unread: NonEmptyStr
+  attested_by: std.types.NonEmptyStr
+  attested_on: std.types.NonEmptyStr
+  statement: std.types.NonEmptyStr
+  unread: std.types.NonEmptyStr
 }
 
 data supermicro_h11ssl_cpu_history_attestation: H11sslOperatorAttestation = H11sslOperatorAttestation {
@@ -329,7 +298,7 @@ data supermicro_h11ssl_cpu_history_attestation: H11sslOperatorAttestation = H11s
   unread: "Per-part identity, and the earlier parts' lock, are the operator's account, not a read: SMBIOS reads each serial as Unknown and no PSB fuse state was read. The package marking or the PSP serial would ground identity; a PSP or BIOS PSB status read would ground a lock state.",
 }
 
-type H11sslCpuPartLock = PartAttestedVendorLocked | PartAttestedUnlocked | PartLockNotAttested { read_obligation: NonEmptyStr }
+type H11sslCpuPartLock = PartAttestedVendorLocked | PartAttestedUnlocked | PartLockNotAttested { read_obligation: std.types.NonEmptyStr }
 
 data supermicro_h11ssl_replacement_lock_not_attested: H11sslCpuPartLock = PartLockNotAttested {
   read_obligation: "The operator called these parts new, not unlocked; a successful POST shows board compatibility, not fuse state. An explicit statement from the operator, or a PSP or BIOS PSB status read, grounds it.",
@@ -338,45 +307,45 @@ data supermicro_h11ssl_replacement_lock_not_attested: H11sslCpuPartLock = PartLo
 type H11sslCpuPartTenure = PartFittedNow | PartRemoved
 
 type H11sslAttestedCpuPart {
-  bmc_mac: Eui48Address
-  model: CpuModelCatalogRow
+  bmc_mac: extdeps.network.mac.Eui48Address
+  model: extdeps.cpu.types.CpuModelCatalogRow
   lock: H11sslCpuPartLock
   tenure: H11sslCpuPartTenure
   attestation: H11sslOperatorAttestation
 }
 
-data supermicro_h11ssl_attested_cpu_parts: List<H11sslAttestedCpuPart> = [
-  H11sslAttestedCpuPart { bmc_mac: supermicro_h11ssl_unit1_bmc_mac, model: epyc_7702p_catalog, lock: PartAttestedVendorLocked, tenure: PartRemoved, attestation: supermicro_h11ssl_cpu_history_attestation },
-  H11sslAttestedCpuPart { bmc_mac: supermicro_h11ssl_unit1_bmc_mac, model: epyc_7702p_catalog, lock: supermicro_h11ssl_replacement_lock_not_attested, tenure: PartFittedNow, attestation: supermicro_h11ssl_cpu_history_attestation },
-  H11sslAttestedCpuPart { bmc_mac: supermicro_h11ssl_unit2_bmc_mac, model: epyc_7702p_catalog, lock: supermicro_h11ssl_replacement_lock_not_attested, tenure: PartFittedNow, attestation: supermicro_h11ssl_cpu_history_attestation },
+data supermicro_h11ssl_attested_cpu_parts: std.types.List<H11sslAttestedCpuPart> = [
+  H11sslAttestedCpuPart { bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac, model: extdeps.cpu.amd.epyc_7702p_catalog, lock: PartAttestedVendorLocked, tenure: PartRemoved, attestation: supermicro_h11ssl_cpu_history_attestation },
+  H11sslAttestedCpuPart { bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac, model: extdeps.cpu.amd.epyc_7702p_catalog, lock: supermicro_h11ssl_replacement_lock_not_attested, tenure: PartFittedNow, attestation: supermicro_h11ssl_cpu_history_attestation },
+  H11sslAttestedCpuPart { bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit2_bmc_mac, model: extdeps.cpu.amd.epyc_7702p_catalog, lock: supermicro_h11ssl_replacement_lock_not_attested, tenure: PartFittedNow, attestation: supermicro_h11ssl_cpu_history_attestation },
 ]
 
-fn supermicro_h11ssl_attested_part(parts: List<H11sslAttestedCpuPart>, bmc_mac: Eui48Address, tenure: H11sslCpuPartTenure) -> H11sslAttestedCpuPart? {
-  first_where(parts, p => p.bmc_mac == bmc_mac && p.tenure == tenure)
+fn supermicro_h11ssl_attested_part(parts: std.types.List<H11sslAttestedCpuPart>, bmc_mac: extdeps.network.mac.Eui48Address, tenure: H11sslCpuPartTenure) -> H11sslAttestedCpuPart? {
+  std.list.first_where(parts, p => p.bmc_mac == bmc_mac && p.tenure == tenure)
 }
 
 type H11sslPremiseStanding
-  = PremiseFigure { standing: CitedFigureStanding }
+  = PremiseFigure { standing: extdeps.external_authority.CitedFigureStanding }
   | PremiseOperatorAttested { attestation: H11sslOperatorAttestation }
 
-fn premise_read_obligation(premise: H11sslPremiseStanding) -> NonEmptyStr? {
+fn premise_read_obligation(premise: H11sslPremiseStanding) -> std.types.NonEmptyStr? {
   match premise {
-    PremiseFigure { standing: s } => cited_figure_read_obligation(standing: s)
-    PremiseOperatorAttested { attestation: _ } => Absent
+    PremiseFigure { standing: s } => extdeps.external_authority.cited_figure_read_obligation(standing: s)
+    PremiseOperatorAttested { attestation: _ } => std.optional.Absent
   }
 }
 
-fn premise_attestation_loss(premise: H11sslPremiseStanding) -> NonEmptyStr? {
+fn premise_attestation_loss(premise: H11sslPremiseStanding) -> std.types.NonEmptyStr? {
   match premise {
-    PremiseFigure { standing: _ } => Absent
-    PremiseOperatorAttested { attestation: a } => Present { value: a.unread }
+    PremiseFigure { standing: _ } => std.optional.Absent
+    PremiseOperatorAttested { attestation: a } => std.optional.Present { value: a.unread }
   }
 }
 
-fn part_premise(part: H11sslAttestedCpuPart?, owed: NonEmptyStr) -> H11sslPremiseStanding {
+fn part_premise(part: H11sslAttestedCpuPart?, owed: std.types.NonEmptyStr) -> H11sslPremiseStanding {
   match part {
-    Present { value: p } => PremiseOperatorAttested { attestation: p.attestation }
-    Absent => PremiseFigure { standing: TranscribedUncited { read_obligation: owed } }
+    std.optional.Present { value: p } => PremiseOperatorAttested { attestation: p.attestation }
+    std.optional.Absent => PremiseFigure { standing: extdeps.external_authority.TranscribedUncited { read_obligation: owed } }
   }
 }
 
@@ -384,71 +353,71 @@ type H11sslCpuProposition
   = PartNotPsbLockedToANonSupermicroVendor
   | PriorStallFollowedTheFirstCpu
 
-type H11sslPriorStall { receipt: DeclarationRef, held_code: Int, unit: Eui48Address }
+type H11sslPriorStall { receipt: std.decl_ref.DeclarationRef, held_code: Int, unit: extdeps.network.mac.Eui48Address }
 
 data supermicro_h11ssl_unit1_prior_stall: H11sslPriorStall = H11sslPriorStall {
-  receipt: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_post_code_receipt", decl_name: "supermicro_h11ssl_post_code_observations"),
+  receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_post_code_receipt", decl_name: "supermicro_h11ssl_post_code_observations"),
   held_code: 34,
-  unit: supermicro_h11ssl_unit1_bmc_mac,
+  unit: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac,
 }
 
-type H11sslCpuClaim = Claim<Eui48Address, H11sslCpuReading, H11sslCpuProposition, H11sslResetStimulus, Rfc3339Timestamp>
+type H11sslCpuClaim = std.claim_evidence.Claim<extdeps.network.mac.Eui48Address, H11sslCpuReading, H11sslCpuProposition, H11sslResetStimulus, extdeps.time.rfc3339.Rfc3339Timestamp>
 
-type H11sslCpuInference = EvidenceInference<H11sslPostTrace, H11sslCpuClaim, NonEmptyStr, H11sslSnoopPolling, ReadBackProbe>
+type H11sslCpuInference = std.claim_evidence.EvidenceInference<H11sslPostTrace, H11sslCpuClaim, std.types.NonEmptyStr, H11sslSnoopPolling, gunbc.readback_independence.ReadBackProbe>
 
-data supermicro_h11ssl_snoop_trace_probe: ReadBackProbe = ReadBackProbe {
+data supermicro_h11ssl_snoop_trace_probe: gunbc.readback_independence.ReadBackProbe = gunbc.readback_independence.ReadBackProbe {
   label: "BMC Snooping PostCode poll across a host reset",
   subject: "the fitted CPU's PSB fuse state",
-  effect_on_subject: ProbeInert,
+  effect_on_subject: gunbc.readback_independence.ProbeInert,
 }
 
-fn unit_reading(bmc_mac: Eui48Address) -> H11sslUnitReading? {
-  first_where(supermicro_h11ssl_unit_readings, r => r.bmc_mac == bmc_mac)
+fn unit_reading(bmc_mac: extdeps.network.mac.Eui48Address) -> H11sslUnitReading? {
+  std.list.first_where(supermicro_h11ssl_unit_readings, r => r.bmc_mac == bmc_mac)
 }
 
 data supermicro_h11ssl_dxe_ipl_code: Int = 79
 
 fn passed_dxe_ipl(t: H11sslPostTrace) -> Bool {
-  any(t.samples, x => x.code == supermicro_h11ssl_dxe_ipl_code) && match supermicro_h11ssl_last_progress_code(t: t) { Present { value: c } => c != supermicro_h11ssl_dxe_ipl_code && c != supermicro_h11ssl_unit1_prior_stall.held_code  Absent => false }
+  any(t.samples, x => x.code == supermicro_h11ssl_dxe_ipl_code) && match supermicro_h11ssl_last_progress_code(t: t) { std.optional.Present { value: c } => c != supermicro_h11ssl_dxe_ipl_code && c != supermicro_h11ssl_unit1_prior_stall.held_code  std.optional.Absent => false }
 }
 
-fn first_unestablished_premise(premises: List<H11sslPremiseStanding>) -> NonEmptyStr? {
-  fold(premises, init: Absent, f: (acc, p) => match acc { Present { value: o } => Present { value: o }  Absent => premise_read_obligation(premise: p) })
+fn first_unestablished_premise(premises: std.types.List<H11sslPremiseStanding>) -> std.types.NonEmptyStr? {
+  fold(premises, init: std.optional.Absent, f: (acc, p) => match acc { std.optional.Present { value: o } => std.optional.Present { value: o }  std.optional.Absent => premise_read_obligation(premise: p) })
 }
 
-fn premise_losses(premises: List<H11sslPremiseStanding>) -> List<NonEmptyStr> {
+fn premise_losses(premises: std.types.List<H11sslPremiseStanding>) -> std.types.List<std.types.NonEmptyStr> {
   fold(premises, init: [], f: (acc, p) => match premise_attestation_loss(premise: p) {
-    Present { value: l } => if any(acc, x => x == l) { acc } else { acc |> append(l) }
-    Absent => acc
+    std.optional.Present { value: l } => if any(acc, x => x == l) { acc } else { acc |> append(l) }
+    std.optional.Absent => acc
   })
 }
 
-fn cpu_inference(t: H11sslPostTrace, proposition: H11sslCpuProposition, rule: NonEmptyStr, premises: List<H11sslPremiseStanding>, losses: List<NonEmptyStr>) -> H11sslCpuInference? {
+fn cpu_inference(t: H11sslPostTrace, proposition: H11sslCpuProposition, rule: std.types.NonEmptyStr, premises: std.types.List<H11sslPremiseStanding>, losses: std.types.List<std.types.NonEmptyStr>) -> H11sslCpuInference? {
   match unit_reading(bmc_mac: t.bmc_mac) {
-    Absent => Absent
-    Present { value: r } => {
-      let claim = Claim { id: rule, subject: t.bmc_mac, target: r.cpu, proposition: proposition, scope: t.stimulus, bound: t.reset_issued_at }
-      let fact = RecordedFact { id: t.source.label, value: t }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => {
+      let claim = std.claim_evidence.Claim { id: rule, subject: t.bmc_mac, target: r.cpu, proposition: proposition, scope: t.stimulus, bound: t.reset_issued_at }
+      let fact = std.claim_evidence.RecordedFact { id: t.source.label, value: t }
       match first_unestablished_premise(premises: premises) {
-        Present { value: obligation } => Present { value: insufficient_evidence_inference(insufficiency: EvidenceInsufficiency {
+        std.optional.Present { value: obligation } => std.optional.Present { value: std.claim_evidence.insufficient_evidence_inference(insufficiency: std.claim_evidence.EvidenceInsufficiency {
           fact: fact, claim: claim, inference_rule: rule, probe_independence: supermicro_h11ssl_snoop_trace_probe,
           reason: obligation,
         }) }
-        Absent =>
+        std.optional.Absent =>
       if !passed_dxe_ipl(t: t) {
-        Present { value: insufficient_evidence_inference(insufficiency: EvidenceInsufficiency {
+        std.optional.Present { value: std.claim_evidence.insufficient_evidence_inference(insufficiency: std.claim_evidence.EvidenceInsufficiency {
           fact: fact, claim: claim, inference_rule: rule, probe_independence: supermicro_h11ssl_snoop_trace_probe,
           reason: "the trace did not sample DXE IPL (0x4F) and progress past it",
         }) }
       } else {
-        Present { value: infer_probe_evidence(
+        std.optional.Present { value: gunbc.claim_evidence_probe_rule.infer_probe_evidence(
           fact: fact,
-          direction: EvidenceSupports,
+          direction: std.claim_evidence.EvidenceSupports,
           inference_rule: rule,
           authority: r.observed_by,
-          provenance: EvidenceProvenance { entity: t.source.label, activity: "BMC Snooping poll across a host reset", agent: r.observed_by as ProvAgentId },
-          freshness: EvidenceFreshness { maximum_conclusion: claim, basis: "one reset of one unit with the part the operator attests fitted" },
-          fidelity: EvidenceFidelity { boundary: t.polling, losses: concat(premise_losses(premises: premises), losses) },
+          provenance: std.claim_evidence.EvidenceProvenance { entity: t.source.label, activity: "BMC Snooping poll across a host reset", agent: r.observed_by as std.claim_evidence.ProvAgentId },
+          freshness: std.claim_evidence.EvidenceFreshness { maximum_conclusion: claim, basis: "one reset of one unit with the part the operator attests fitted" },
+          fidelity: std.claim_evidence.EvidenceFidelity { boundary: t.polling, losses: concat(premise_losses(premises: premises), losses) },
           probe: supermicro_h11ssl_snoop_trace_probe,
         ) }
       }
@@ -457,56 +426,56 @@ fn cpu_inference(t: H11sslPostTrace, proposition: H11sslCpuProposition, rule: No
   }
 }
 
-data supermicro_h11ssl_psb_losses: List<NonEmptyStr> = [
+data supermicro_h11ssl_psb_losses: std.types.List<std.types.NonEmptyStr> = [
   "The PSB fuse state was not read (no PSP or BIOS PSB status read).",
   "A part fused to Supermicro's own key would POST on a Supermicro board too, so POSTing here does not separate unlocked from Supermicro-locked.",
   "Reading 0x4F as AMI's DXE IPL assumes AMI wrote it (supermicro_h11ssl_post_byte_emitter_standing).",
 ]
 
-data supermicro_h11ssl_prior_stall_losses: List<NonEmptyStr> = [
+data supermicro_h11ssl_prior_stall_losses: std.types.List<std.types.NonEmptyStr> = [
   "The CPU was not the only change: unit 1 now reads BIOS 3.7 (2026-04-29) and IPMI 01.52.25 where its first contact read BIOS 2.6a and 1.52.00, and the BIOS at the 0x22 hold is not recorded.",
   "The memory changed: the 0x22 receipt's populations were ordinary ECC RDIMMs and an NVDIMM in C1; this trace had one SK Hynix HMA82GR7AFR4N-VK in DIMMC1.",
   "One trace per configuration; a hold that recurs intermittently would not be excluded by one pass.",
   "The attestation (2026-10-24) names the parts fitted then; that the 2026-10-23 trace ran with that same part assumes no swap in between, which nothing records.",
 ]
 
-data supermicro_h11ssl_attested_lock_is_a_diagnosis_loss: NonEmptyStr = "That the original part was vendor-locked is the operator's diagnosis, not a fuse read; the hold following the part does not say whether the lock or another fault of that part caused it."
+data supermicro_h11ssl_attested_lock_is_a_diagnosis_loss: std.types.NonEmptyStr = "That the original part was vendor-locked is the operator's diagnosis, not a fuse read; the hold following the part does not say whether the lock or another fault of that part caused it."
 
-fn supermicro_h11ssl_prior_stall_lock_losses(removed: H11sslAttestedCpuPart?) -> List<NonEmptyStr> {
+fn supermicro_h11ssl_prior_stall_lock_losses(removed: H11sslAttestedCpuPart?) -> std.types.List<std.types.NonEmptyStr> {
   match removed {
-    Present { value: p } => match p.lock { PartAttestedVendorLocked => [supermicro_h11ssl_attested_lock_is_a_diagnosis_loss]  PartAttestedUnlocked => []  PartLockNotAttested { read_obligation: _ } => [] }
-    Absent => []
+    std.optional.Present { value: p } => match p.lock { PartAttestedVendorLocked => [supermicro_h11ssl_attested_lock_is_a_diagnosis_loss]  PartAttestedUnlocked => []  PartLockNotAttested { read_obligation: _ } => [] }
+    std.optional.Absent => []
   }
 }
 
-fn supermicro_h11ssl_psb_inference_under(t: H11sslPostTrace, parts: List<H11sslAttestedCpuPart>) -> H11sslCpuInference? {
+fn supermicro_h11ssl_psb_inference_under(t: H11sslPostTrace, parts: std.types.List<H11sslAttestedCpuPart>) -> H11sslCpuInference? {
   let fitted = supermicro_h11ssl_attested_part(parts: parts, bmc_mac: t.bmc_mac, tenure: PartFittedNow)
   let premise = match fitted {
-    Present { value: p } => match p.lock {
+    std.optional.Present { value: p } => match p.lock {
       PartAttestedUnlocked => PremiseOperatorAttested { attestation: p.attestation }
       PartLockNotAttested { read_obligation: _ } => PremiseOperatorAttested { attestation: p.attestation }
-      PartAttestedVendorLocked => PremiseFigure { standing: TranscribedUncited { read_obligation: "The fitted part is attested vendor-locked, yet this trace POSTed on Supermicro firmware: the account and the trace disagree. Reconcile them (re-ask the operator, or read the PSB status) before inferring." } }
+      PartAttestedVendorLocked => PremiseFigure { standing: extdeps.external_authority.TranscribedUncited { read_obligation: "The fitted part is attested vendor-locked, yet this trace POSTed on Supermicro firmware: the account and the trace disagree. Reconcile them (re-ask the operator, or read the PSB status) before inferring." } }
     }
-    Absent => part_premise(part: fitted, owed: "No attested part is recorded as fitted in this unit; the operator's account of the fitted part grounds it.")
+    std.optional.Absent => part_premise(part: fitted, owed: "No attested part is recorded as fitted in this unit; the operator's account of the fitted part grounds it.")
   }
   cpu_inference(t: t, proposition: PartNotPsbLockedToANonSupermicroVendor, rule: "posted-on-supermicro-firmware-is-consistent-with-not-locked-to-another-vendor", premises: [premise], losses: supermicro_h11ssl_psb_losses)
 }
 
-fn supermicro_h11ssl_psb_inferences() -> List<H11sslCpuInference?> {
+fn supermicro_h11ssl_psb_inferences() -> std.types.List<H11sslCpuInference?> {
   supermicro_h11ssl_post_traces |> map(t => supermicro_h11ssl_psb_inference_under(t: t, parts: supermicro_h11ssl_attested_cpu_parts))
 }
 
-fn supermicro_h11ssl_prior_stall_premises(stall: H11sslPriorStall, parts: List<H11sslAttestedCpuPart>) -> List<H11sslPremiseStanding> {
+fn supermicro_h11ssl_prior_stall_premises(stall: H11sslPriorStall, parts: std.types.List<H11sslAttestedCpuPart>) -> std.types.List<H11sslPremiseStanding> {
   [
     part_premise(part: supermicro_h11ssl_attested_part(parts: parts, bmc_mac: stall.unit, tenure: PartRemoved), owed: "No attested part is recorded as the one this unit held at 0x22 with; the 0x22 receipt does not name its unit or part. The operator's account of the original part grounds it."),
     part_premise(part: supermicro_h11ssl_attested_part(parts: parts, bmc_mac: stall.unit, tenure: PartFittedNow), owed: "No attested part is recorded as fitted in this unit now; SMBIOS reads the serial as Unknown. The operator's account of the fitted part, or the package marking or PSP serial, grounds it."),
   ]
 }
 
-fn supermicro_h11ssl_prior_stall_inference_under(stall: H11sslPriorStall, parts: List<H11sslAttestedCpuPart>) -> H11sslCpuInference? {
-  match first_where(supermicro_h11ssl_post_traces, t => t.bmc_mac == stall.unit) {
-    Absent => Absent
-    Present { value: t } => cpu_inference(t: t, proposition: PriorStallFollowedTheFirstCpu, rule: "same-board-passes-the-held-phase-with-another-part", premises: supermicro_h11ssl_prior_stall_premises(stall: stall, parts: parts), losses: concat(supermicro_h11ssl_prior_stall_losses, supermicro_h11ssl_prior_stall_lock_losses(removed: supermicro_h11ssl_attested_part(parts: parts, bmc_mac: stall.unit, tenure: PartRemoved))))
+fn supermicro_h11ssl_prior_stall_inference_under(stall: H11sslPriorStall, parts: std.types.List<H11sslAttestedCpuPart>) -> H11sslCpuInference? {
+  match std.list.first_where(supermicro_h11ssl_post_traces, t => t.bmc_mac == stall.unit) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: t } => cpu_inference(t: t, proposition: PriorStallFollowedTheFirstCpu, rule: "same-board-passes-the-held-phase-with-another-part", premises: supermicro_h11ssl_prior_stall_premises(stall: stall, parts: parts), losses: concat(supermicro_h11ssl_prior_stall_losses, supermicro_h11ssl_prior_stall_lock_losses(removed: supermicro_h11ssl_attested_part(parts: parts, bmc_mac: stall.unit, tenure: PartRemoved))))
   }
 }
 

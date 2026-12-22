@@ -1,26 +1,6 @@
 module v2.test.claim.normalize.operation_requires_edge
 
-import v2.compiler.normalize { normalize, normalize_census }
-import v2.compiler.normalized_tree { CensusTree, NormalizedTree, census_tree_binding_source }
-import v2.compiler.resolve { empty_module_outcome_index, Namespace, NotDeclaring, ResolveContext, empty_canonical_symbol_set, resolve_node, resolve_requirement_member_refusal_optional, scope_from_namespace }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
-import v2.std.arrow_signature { declared_signature }
-import v2.std.declaration_marker { test_code_index_empty }
 
-import v2.std.resolution_policy { NamespaceOnlyY }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.std.qualified_name { declaration_reference_node }
-import std.algebra { Cons, Empty, FreeMonoid, empty_map }
-import v2.extdeps.languages.dag { dag_grammar_atom, dag_language_model_surface_empty_prelude, dag_surface_edge }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, diagnostics_fatal_reason }
-import std.optional { Absent, Present }
-import std.occurrence_identity { LexicalValueOccurrence, OccurrenceSynthetic }
-import v2.std.node { Arrow, Atom, Conj, Edge, Found, Node, Positional, Symbol, TypeNode, node_subtree_nodes, symbol_intern_lexeme, ArrowResourceRequirementsEdge, Authored, core_edge_target_lookup, core_edge_label, fold_list_node, NotADeclaration }
-import v2.std.integer { Int }
-import v2.std.text { String }
 
 data requires_resource_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation Op {\n    requires N\n  }\n}\n"
 
@@ -31,196 +11,196 @@ data requires_spelled_twice_source: String = "module m\nresource N {\n  kind: Ca
 data no_requires_source: String = "module m\nservice S {\n  operation Op {}\n}\n"
 
 
-fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
+fn census_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize_census(parse_tree: tree) })
 }
 
-fn node_carries_requirements_edge(n: Node) -> Bool {
-  match core_edge_target_lookup(children: n.children, marker: ArrowResourceRequirementsEdge) {
-    Found { target: _ } => true
+fn node_carries_requirements_edge(n: v2.std.node.Node) -> Bool {
+  match v2.std.node.core_edge_target_lookup(children: n.children, marker: v2.std.node.ArrowResourceRequirementsEdge) {
+    v2.std.node.Found { target: _ } => true
     _ => false
   }
 }
 
-fn carries_requirements_edge(root: Node) -> Bool {
-  fold(node_subtree_nodes(root: root), init: false, f: fn(found, n) { found || node_carries_requirements_edge(n: n) })
+fn carries_requirements_edge(root: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: false, f: fn(found, n) { found || node_carries_requirements_edge(n: n) })
 }
 
 
 test fn a_requires_clause_lowers_onto_the_operation_arrow_holds() -> Bool {
   match census_of_stream(tokens: requires_resource_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } => carries_requirements_edge(root: census_tree_binding_source(t: t).root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => carries_requirements_edge(root: v2.compiler.normalized_tree.census_tree_binding_source(t: t).root)
   }
 }
 
 test fn an_operation_without_requires_carries_no_requirements_edge_holds() -> Bool {
   match census_of_stream(tokens: no_requires_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } => !carries_requirements_edge(root: census_tree_binding_source(t: t).root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => !carries_requirements_edge(root: v2.compiler.normalized_tree.census_tree_binding_source(t: t).root)
   }
 }
 
 
 test fn a_requirement_spelled_twice_refuses_at_lowering_RED() -> Bool {
   match census_of_stream(tokens: requires_spelled_twice_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r) == ^body_lowering_reason_operation_requirement_repeated
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_operation_requirement_repeated
   }
 }
 
 
-fn requires_resource_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^requires_edge_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^requires_edge_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^requires_edge_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^requires_edge_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^requires_edge_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 56, end: 63 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 64, end: 65 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 66, end: 67 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 70, end: 79 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^requires_edge_probe, start: 80, end: 82 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 83, end: 84 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 89, end: 97 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 98, end: 99 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 102, end: 103 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 104, end: 105 }
+fn requires_resource_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^requires_edge_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^requires_edge_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^requires_edge_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^requires_edge_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^requires_edge_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 56, end: 63 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 64, end: 65 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 66, end: 67 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 70, end: 79 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^requires_edge_probe, start: 80, end: 82 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 83, end: 84 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 89, end: 97 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 98, end: 99 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 102, end: 103 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 104, end: 105 }
   ])
 }
 
 test fn requires_resource_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_resource_source, file: ^requires_edge_probe, supplied: requires_resource_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_resource_source, file: ^requires_edge_probe, supplied: requires_resource_stream())
 }
 
 
-fn requires_spelled_twice_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^requires_edge_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^requires_edge_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^requires_edge_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^requires_edge_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^requires_edge_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 56, end: 63 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 64, end: 65 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 66, end: 67 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 70, end: 79 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^requires_edge_probe, start: 80, end: 82 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 83, end: 84 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 89, end: 97 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 98, end: 99 },
-    Token { class: ^dag_token_comma, lexeme: ",", file: ^requires_edge_probe, start: 99, end: 100 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 101, end: 102 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 105, end: 106 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 107, end: 108 }
+fn requires_spelled_twice_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^requires_edge_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^requires_edge_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^requires_edge_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^requires_edge_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^requires_edge_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 56, end: 63 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 64, end: 65 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 66, end: 67 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 70, end: 79 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^requires_edge_probe, start: 80, end: 82 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 83, end: 84 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 89, end: 97 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 98, end: 99 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_comma, lexeme: ",", file: ^requires_edge_probe, start: 99, end: 100 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 101, end: 102 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 105, end: 106 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 107, end: 108 }
   ])
 }
 
 test fn requires_spelled_twice_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_spelled_twice_source, file: ^requires_edge_probe, supplied: requires_spelled_twice_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_spelled_twice_source, file: ^requires_edge_probe, supplied: requires_spelled_twice_stream())
 }
 
 
-fn no_requires_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^requires_edge_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 37, end: 38 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 39, end: 40 }
+fn no_requires_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^requires_edge_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 37, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 39, end: 40 }
   ])
 }
 
 test fn no_requires_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: no_requires_source, file: ^requires_edge_probe, supplied: no_requires_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: no_requires_source, file: ^requires_edge_probe, supplied: no_requires_stream())
 }
 
 data resource_only_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\n"
 
 test fn one_resource_named_twice_is_refused_by_the_requirement_decision_RED() -> Bool {
   match census_of_stream(tokens: resource_only_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      let index = symbol_index_fill_module_roots(index: empty_symbol_index(), roots: Cons { head: census_tree_binding_source(t: t), tail: Empty })
-      let path = Cons { head: ^m, tail: Cons { head: ^N, tail: Empty } }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      let index = v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: t), tail: std.algebra.Empty })
+      let path = std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: ^N, tail: std.algebra.Empty } }
       let members = [
-        Edge { label: Authored { name: ^N }, target: declaration_reference_node(qn: path, occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
-        Edge { label: Authored { name: symbol_intern_lexeme(lexeme: "m.N") }, target: declaration_reference_node(qn: path, occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Authored { name: ^N }, target: v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Authored { name: v2.std.node.symbol_intern_lexeme(lexeme: "m.N") }, target: v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration }
       ]
-      match resolve_requirement_member_refusal_optional(index: index, members: members) {
-        Present { value: d } => d.reason == ^resolve_reason_requirement_repeated
-        Absent => false
+      match v2.compiler.resolve.resolve_requirement_member_refusal_optional(index: index, members: members) {
+        std.optional.Present { value: d } => d.reason == ^resolve_reason_requirement_repeated
+        std.optional.Absent => false
       }
   }
 }
 
 test fn one_resource_named_once_is_admitted_by_the_requirement_decision_holds() -> Bool {
   match census_of_stream(tokens: resource_only_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      let index = symbol_index_fill_module_roots(index: empty_symbol_index(), roots: Cons { head: census_tree_binding_source(t: t), tail: Empty })
-      let members = [Edge { label: Authored { name: ^N }, target: declaration_reference_node(qn: Cons { head: ^m, tail: Cons { head: ^N, tail: Empty } }, occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }]
-      match resolve_requirement_member_refusal_optional(index: index, members: members) {
-        Present { value: _ } => false
-        Absent => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      let index = v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: t), tail: std.algebra.Empty })
+      let members = [v2.std.node.Edge { label: v2.std.node.Authored { name: ^N }, target: v2.std.qualified_name.declaration_reference_node(qn: std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: ^N, tail: std.algebra.Empty } }, occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration }]
+      match v2.compiler.resolve.resolve_requirement_member_refusal_optional(index: index, members: members) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
   }
 }
 
-fn resource_only_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^requires_edge_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^requires_edge_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^requires_edge_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^requires_edge_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^requires_edge_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 54, end: 55 }
+fn resource_only_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^requires_edge_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^requires_edge_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^requires_edge_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^requires_edge_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^requires_edge_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^requires_edge_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 54, end: 55 }
   ])
 }
 
 test fn resource_only_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: resource_only_source, file: ^requires_edge_probe, supplied: resource_only_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: resource_only_source, file: ^requires_edge_probe, supplied: resource_only_stream())
 }
 
 data requires_words_source: String = "module m\nservice S {\n  operation Q {\n    requires none\n  }\n  operation X {\n    requires opaque\n  }\n}\n"
 
 data requires_none_with_member_source: String = "module m\nservice S {\n  operation Q {\n    requires none, N\n  }\n}\n"
 
-fn requirements_atom_count(root: Node, identity: Symbol) -> Int {
-  fold(node_subtree_nodes(root: root), init: 0, f: fn(acc, n) { acc + node_requirements_atom_count(n: n, identity: identity) })
+fn requirements_atom_count(root: v2.std.node.Node, identity: v2.std.node.Symbol) -> Int {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: 0, f: fn(acc, n) { acc + node_requirements_atom_count(n: n, identity: identity) })
 }
 
-fn node_requirements_atom_count(n: Node, identity: Symbol) -> Int {
-  match core_edge_target_lookup(children: n.children, marker: ArrowResourceRequirementsEdge) {
-    Found { target: t } =>
+fn node_requirements_atom_count(n: v2.std.node.Node, identity: v2.std.node.Symbol) -> Int {
+  match v2.std.node.core_edge_target_lookup(children: n.children, marker: v2.std.node.ArrowResourceRequirementsEdge) {
+    v2.std.node.Found { target: t } =>
       match t.kind {
-        TypeNode { connective: Atom { identity: id } } => if id == identity { 1 } else { 0 }
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => if id == identity { 1 } else { 0 }
         _ => 0
       }
     _ => 0
@@ -229,9 +209,9 @@ fn node_requirements_atom_count(n: Node, identity: Symbol) -> Int {
 
 test fn requires_none_and_requires_opaque_lower_to_their_declared_atoms_holds() -> Bool {
   match census_of_stream(tokens: requires_words_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      let root = census_tree_binding_source(t: t).root
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      let root = v2.compiler.normalized_tree.census_tree_binding_source(t: t).root
       (requirements_atom_count(root: root, identity: ^requirements_declared_none) == 1)
         && (requirements_atom_count(root: root, identity: ^requirements_opaque) == 1)
   }
@@ -239,132 +219,132 @@ test fn requires_none_and_requires_opaque_lower_to_their_declared_atoms_holds() 
 
 test fn requires_none_followed_by_a_member_refuses_RED() -> Bool {
   match census_of_stream(tokens: requires_none_with_member_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn requires_words_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Q", file: ^requires_edge_probe, start: 33, end: 34 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 35, end: 36 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 41, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "none", file: ^requires_edge_probe, start: 50, end: 54 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 57, end: 58 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 61, end: 70 },
-    Token { class: ^dag_token_ident, lexeme: "X", file: ^requires_edge_probe, start: 71, end: 72 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 73, end: 74 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 79, end: 87 },
-    Token { class: ^dag_token_ident, lexeme: "opaque", file: ^requires_edge_probe, start: 88, end: 94 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 97, end: 98 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 99, end: 100 }
+fn requires_words_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Q", file: ^requires_edge_probe, start: 33, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 35, end: 36 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 41, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "none", file: ^requires_edge_probe, start: 50, end: 54 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 57, end: 58 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 61, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "X", file: ^requires_edge_probe, start: 71, end: 72 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 73, end: 74 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 79, end: 87 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "opaque", file: ^requires_edge_probe, start: 88, end: 94 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 97, end: 98 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 99, end: 100 }
   ])
 }
 
 test fn requires_words_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_words_source, file: ^requires_edge_probe, supplied: requires_words_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_words_source, file: ^requires_edge_probe, supplied: requires_words_stream())
 }
 
-fn requires_none_with_member_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Q", file: ^requires_edge_probe, start: 33, end: 34 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 35, end: 36 },
-    Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 41, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "none", file: ^requires_edge_probe, start: 50, end: 54 },
-    Token { class: ^dag_token_comma, lexeme: ",", file: ^requires_edge_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 56, end: 57 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 60, end: 61 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 62, end: 63 }
+fn requires_none_with_member_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^requires_edge_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^requires_edge_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^requires_edge_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^requires_edge_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^requires_edge_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Q", file: ^requires_edge_probe, start: 33, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^requires_edge_probe, start: 35, end: 36 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "requires", file: ^requires_edge_probe, start: 41, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "none", file: ^requires_edge_probe, start: 50, end: 54 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_comma, lexeme: ",", file: ^requires_edge_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^requires_edge_probe, start: 56, end: 57 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 60, end: 61 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^requires_edge_probe, start: 62, end: 63 }
   ])
 }
 
 test fn requires_none_with_member_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: requires_none_with_member_source, file: ^requires_edge_probe, supplied: requires_none_with_member_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: requires_none_with_member_source, file: ^requires_edge_probe, supplied: requires_none_with_member_stream())
 }
 
-fn req_module_root() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn req_module_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: fold_list_node(xs: Cons { head: ^m, tail: Empty }, item_node: fn(sym) { req_atom(sym: sym) })),
-      Edge { label: Authored { name: ^T }, target: req_atom(sym: ^T), declaration: NotADeclaration }
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header, target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)),
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: v2.std.node.fold_list_node(xs: std.algebra.Cons { head: ^m, tail: std.algebra.Empty }, item_node: fn(sym) { req_atom(sym: sym) })),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^T }, target: req_atom(sym: ^T), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn req_atom(sym: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: sym } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn req_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn req_operation_arrow() -> Node {
-  let signature = declared_signature(params: [], source: req_atom(sym: ^Op))
-  Node {
-    kind: TypeNode { connective: Arrow },
+fn req_operation_arrow() -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(params: [], source: req_atom(sym: ^Op))
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
-      Edge { label: Positional, target: Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }, declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }, declaration: v2.std.node.NotADeclaration },
       signature.order,
-      Edge {
-        label: core_edge_label(marker: ArrowResourceRequirementsEdge),
-        target: Node { kind: TypeNode { connective: Conj }, children: [Edge { label: Authored { name: ^T }, target: req_atom(sym: ^T), declaration: NotADeclaration }], occurrence_id: OccurrenceSynthetic },
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowResourceRequirementsEdge),
+        target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^T }, target: req_atom(sym: ^T), declaration: v2.std.node.NotADeclaration }], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 
-fn req_refusal_reason(resources: FreeMonoid<Symbol>) -> Symbol {
-  let index = symbol_index_fill_module_root(index: empty_symbol_index(), root: req_module_root(), record_declarations: Empty, resource_declarations: resources)
-  let module_qn = Cons { head: ^m, tail: Empty }
-  let namespace = Namespace {
-    bindings: empty_map(),
-    canonical_symbols: empty_canonical_symbol_set(),
+fn req_refusal_reason(resources: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> v2.std.node.Symbol {
+  let index = v2.compiler.symbol_index_fill.symbol_index_fill_module_root(index: v2.std.symbol_index.empty_symbol_index(), root: req_module_root(), record_declarations: std.algebra.Empty, resource_declarations: resources)
+  let module_qn = std.algebra.Cons { head: ^m, tail: std.algebra.Empty }
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: std.algebra.empty_map(),
+    canonical_symbols: v2.compiler.resolve.empty_canonical_symbol_set(),
     symbol_index: index,
     module_qn: module_qn,
-    test_code: test_code_index_empty(),
+    test_code: v2.std.declaration_marker.test_code_index_empty(),
     declared_in: module_qn,
-    imported_origins: empty_map(),
-    module_outcomes: empty_module_outcome_index()
+    imported_origins: std.algebra.empty_map(),
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
   }
-  match resolve_node(
-    ctx: ResolveContext {
-      scope: scope_from_namespace(namespace: namespace),
-      type_scope: scope_from_namespace(namespace: namespace),
+  match v2.compiler.resolve.resolve_node(
+    ctx: (v2.compiler.resolve.ResolveContext {
+      scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+      type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
       namespace: namespace,
-      policy: NamespaceOnlyY,
+      policy: v2.std.resolution_policy.NamespaceOnlyY,
       position: module_qn,
-      lm: dag_language_model_surface_empty_prelude(),
+      lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude(),
       under_module_root: false,
-      declaring: NotDeclaring,
-      reference_category: LexicalValueOccurrence
-    },
+      declaring: v2.compiler.resolve.NotDeclaring,
+      reference_category: std.occurrence_identity.LexicalValueOccurrence
+    }),
     n: req_operation_arrow()
   ) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r)
   }
 }
 
 test fn a_requirement_naming_a_declared_resource_resolves_at_resolve_holds() -> Bool {
-  req_refusal_reason(resources: Cons { head: ^T, tail: Empty }) == ^accepted
+  req_refusal_reason(resources: std.algebra.Cons { head: ^T, tail: std.algebra.Empty }) == ^accepted
 }
 
 test fn a_requirement_naming_a_non_resource_refuses_at_resolve_RED() -> Bool {
-  req_refusal_reason(resources: Empty) == ^resolve_reason_requirement_not_a_resource
+  req_refusal_reason(resources: std.algebra.Empty) == ^resolve_reason_requirement_not_a_resource
 }

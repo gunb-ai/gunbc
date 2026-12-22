@@ -1,39 +1,8 @@
 module v2.test.claim.namespace_xl0.list_literal_value_lowering
 
-import std.types { List }
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_roots_to_nodes }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Outcome, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { positional_child_target_nodes, ComputationNode, Authored, Edge, Node, Positional, Symbol, Transform, node_subtree_nodes, symbol_intern_lexeme, symbol_lexeme, NotADeclaration }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional }
-import v2.std.list_introduction { list_introduction_elements_optional }
 
-import v2.extdeps.languages.dag { dag_language_model }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.process { ProcessExit, exit_failure }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, length, list_at_optional }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.compilers.body_lowering { Application, ApplicationRefused, NotApplication, application_read }
-import std.occurrence_identity { OccurrenceSynthetic }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data llv_calls_source: String = "module v2.test.llv_calls\n\nimport std.types { Bool }\n\nfn llv_id(p: Bool) -> Bool { p }\n\nfn llv_probe(llv_a: Bool, llv_b: Bool) -> List<Bool> { [llv_id(p: llv_a), llv_id(p: llv_b)] }\n"
 
@@ -45,97 +14,97 @@ data llv_long_source: String = "module v2.test.llv_long\n\nimport std.types { Bo
 
 data llv_arg_source: String = "module v2.test.llv_arg\n\nimport std.types { Bool }\n\nfn llv_take(xs: List<Bool>) -> Bool { true }\n\nfn llv_probe(llv_f: Bool, llv_g: Bool, llv_h: Bool) -> Bool { llv_take(xs: [llv_f, llv_g, llv_h]) }\n"
 
-fn llv_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn llv_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data llv_ingest: SourceRootIngest = Cons {
+data llv_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: llv_read(source: llv_calls_source, id: ^llv_calls_artifact, unit: ^llv_calls_cu, path: "src/v2/test/fixture/namespace_xl0/llv_calls.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: llv_read(source: llv_nested_source, id: ^llv_nested_artifact, unit: ^llv_nested_cu, path: "src/v2/test/fixture/namespace_xl0/llv_nested.dag"),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: llv_read(source: llv_empty_arg_source, id: ^llv_empty_arg_artifact, unit: ^llv_empty_arg_cu, path: "src/v2/test/fixture/namespace_xl0/llv_empty_arg.dag"),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: llv_read(source: llv_arg_source, id: ^llv_arg_artifact, unit: ^llv_arg_cu, path: "src/v2/test/fixture/namespace_xl0/llv_arg.dag"),
-          tail: Cons {
+          tail: std.algebra.Cons {
             head: llv_read(source: llv_long_source, id: ^llv_long_artifact, unit: ^llv_long_cu, path: "src/v2/test/fixture/namespace_xl0/llv_long.dag"),
-            tail: Empty
+            tail: std.algebra.Empty
           }
         }
       }
     }
   }
 
-fn llv_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(ingest: llv_ingest, lm: dag_language_model())
+fn llv_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: llv_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn llv_roots() -> FreeMonoid<Node> {
+fn llv_roots() -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match llv_normalized() {
-    Accepted { value: roots, diagnostics: _ } => normalized_tree_roots_to_nodes(roots: roots)
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-fn llv_list_elements(n: Node) -> Optional<List<Node>> {
-  list_introduction_elements_optional(node: n)
+fn llv_list_elements(n: v2.std.node.Node) -> std.optional.Optional<std.types.List<v2.std.node.Node>> {
+  v2.std.list_introduction.list_introduction_elements_optional(node: n)
 }
 
 type LlvElement
-  = LlvAtom { id: Symbol }
-  | LlvCall { callee: Symbol, inner: Symbol }
-  | LlvList { items: List<LlvElement> }
+  = LlvAtom { id: v2.std.node.Symbol }
+  | LlvCall { callee: v2.std.node.Symbol, inner: v2.std.node.Symbol }
+  | LlvList { items: std.types.List<LlvElement> }
 
-fn llv_is_atom(n: Node, id: Symbol) -> Bool {
-  match node_atom_identity_optional(node: n) {
-    Present { value: got } => got == id
-    Absent => false
+fn llv_is_atom(n: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: got } => got == id
+    std.optional.Absent => false
   }
 }
 
-fn llv_call_named_arg(n: Node, callee: Symbol, label: Symbol) -> Optional<Node> {
+fn llv_call_named_arg(n: v2.std.node.Node, callee: v2.std.node.Symbol, label: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    ComputationNode { behavior: Transform } =>
-      if length(xs: n.children) == 2 {
-        match list_at_optional(xs: n.children, index: 0) {
-          Present { value: h } =>
-            match list_at_optional(xs: n.children, index: 1) {
-              Present { value: a } => llv_named_arg_of(head: h, arg: a, callee: callee, label: label)
-              Absent => optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      if std.algebra.length(xs: n.children) == 2 {
+        match std.algebra.list_at_optional(xs: n.children, index: 0) {
+          std.optional.Present { value: h } =>
+            match std.algebra.list_at_optional(xs: n.children, index: 1) {
+              std.optional.Present { value: a } => llv_named_arg_of(head: h, arg: a, callee: callee, label: label)
+              std.optional.Absent => std.optional.optional_absent()
             }
-          Absent => optional_absent()
+          std.optional.Absent => std.optional.optional_absent()
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    _ => optional_absent()
+    _ => std.optional.optional_absent()
   }
 }
 
-fn llv_named_arg_of(head: Edge, arg: Edge, callee: Symbol, label: Symbol) -> Optional<Node> {
-  if (head.label == Positional) && llv_is_atom(n: head.target, id: callee) {
+fn llv_named_arg_of(head: v2.std.node.Edge, arg: v2.std.node.Edge, callee: v2.std.node.Symbol, label: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  if (head.label == v2.std.node.Positional) && llv_is_atom(n: head.target, id: callee) {
     match arg.label {
-      Authored { name: l } => if l == label { optional_present(value: arg.target) } else { optional_absent() }
-      _ => optional_absent()
+      v2.std.node.Authored { name: l } => if l == label { std.optional.optional_present(value: arg.target) } else { std.optional.optional_absent() }
+      _ => std.optional.optional_absent()
     }
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn llv_is_call(n: Node, callee: Symbol, inner: Symbol) -> Bool {
+fn llv_is_call(n: v2.std.node.Node, callee: v2.std.node.Symbol, inner: v2.std.node.Symbol) -> Bool {
   match llv_call_named_arg(n: n, callee: callee, label: ^p) {
-    Present { value: arg } => llv_is_atom(n: arg, id: inner)
-    Absent => false
+    std.optional.Present { value: arg } => llv_is_atom(n: arg, id: inner)
+    std.optional.Absent => false
   }
 }
 
-fn llv_element_matches(n: Node, expected: LlvElement) -> Bool {
+fn llv_element_matches(n: v2.std.node.Node, expected: LlvElement) -> Bool {
   match expected {
     LlvAtom { id: id } => llv_is_atom(n: n, id: id)
     LlvCall { callee: c, inner: i } => llv_is_call(n: n, callee: c, inner: i)
@@ -143,40 +112,40 @@ fn llv_element_matches(n: Node, expected: LlvElement) -> Bool {
   }
 }
 
-fn llv_elements_match(got: List<Node>, expected: List<LlvElement>) -> Bool {
+fn llv_elements_match(got: std.types.List<v2.std.node.Node>, expected: std.types.List<LlvElement>) -> Bool {
   match got {
-    Empty =>
+    std.algebra.Empty =>
       match expected {
-        Empty => true
-        Cons { head: _, tail: _ } => false
+        std.algebra.Empty => true
+        std.algebra.Cons { head: _, tail: _ } => false
       }
-    Cons { head: g, tail: gs } =>
+    std.algebra.Cons { head: g, tail: gs } =>
       match expected {
-        Empty => false
-        Cons { head: e, tail: es } => llv_element_matches(n: g, expected: e) && llv_elements_match(got: gs, expected: es)
+        std.algebra.Empty => false
+        std.algebra.Cons { head: e, tail: es } => llv_element_matches(n: g, expected: e) && llv_elements_match(got: gs, expected: es)
       }
   }
 }
 
-fn llv_list_matches(n: Node, items: List<LlvElement>) -> Bool {
+fn llv_list_matches(n: v2.std.node.Node, items: std.types.List<LlvElement>) -> Bool {
   match llv_list_elements(n: n) {
-    Present { value: got } => llv_elements_match(got: got, expected: items)
-    Absent => false
+    std.optional.Present { value: got } => llv_elements_match(got: got, expected: items)
+    std.optional.Absent => false
   }
 }
 
-fn llv_call_with_list_matches(n: Node, callee: Symbol, items: List<LlvElement>) -> Bool {
+fn llv_call_with_list_matches(n: v2.std.node.Node, callee: v2.std.node.Symbol, items: std.types.List<LlvElement>) -> Bool {
   match llv_call_named_arg(n: n, callee: callee, label: ^xs) {
-    Present { value: arg } => llv_list_matches(n: arg, items: items)
-    Absent => false
+    std.optional.Present { value: arg } => llv_list_matches(n: arg, items: items)
+    std.optional.Absent => false
   }
 }
 
 type LlvShape
-  = LlvListShape { items: List<LlvElement> }
-  | LlvArgShape { callee: Symbol, items: List<LlvElement> }
+  = LlvListShape { items: std.types.List<LlvElement> }
+  | LlvArgShape { callee: v2.std.node.Symbol, items: std.types.List<LlvElement> }
 
-fn llv_node_has_shape(n: Node, shape: LlvShape) -> Bool {
+fn llv_node_has_shape(n: v2.std.node.Node, shape: LlvShape) -> Bool {
   match shape {
     LlvListShape { items: items } => llv_list_matches(n: n, items: items)
     LlvArgShape { callee: c, items: items } => llv_call_with_list_matches(n: n, callee: c, items: items)
@@ -184,8 +153,8 @@ fn llv_node_has_shape(n: Node, shape: LlvShape) -> Bool {
 }
 
 fn llv_any_node(shape: LlvShape) -> Bool {
-  fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || llv_node_has_shape(n: n, shape: shape) })
+  std.algebra.fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || llv_node_has_shape(n: n, shape: shape) })
   })
 }
 
@@ -205,7 +174,7 @@ test fn a_nested_list_lowers_each_inner_list_whole_in_order() -> Bool {
 }
 
 test fn an_empty_list_argument_lowers_to_the_bare_introduction() -> Bool {
-  llv_any_node(shape: LlvArgShape { callee: ^llv_take, items: Empty })
+  llv_any_node(shape: LlvArgShape { callee: ^llv_take, items: std.algebra.Empty })
 }
 
 test fn a_list_argument_lowers_every_element_in_order() -> Bool {
@@ -215,20 +184,20 @@ test fn a_list_argument_lowers_every_element_in_order() -> Bool {
   })
 }
 
-fn llv_is_x_elements(xs: List<Node>) -> Bool {
-  fold_list(xs: xs, empty: true, cons: fn(acc, n) { acc && llv_is_atom(n: n, id: ^llv_x) })
+fn llv_is_x_elements(xs: std.types.List<v2.std.node.Node>) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: true, cons: fn(acc, n) { acc && llv_is_atom(n: n, id: ^llv_x) })
 }
 
-fn llv_node_is_flat_long_list(n: Node) -> Bool {
+fn llv_node_is_flat_long_list(n: v2.std.node.Node) -> Bool {
   match llv_list_elements(n: n) {
-    Present { value: xs } => (length(xs: xs) == 200) && llv_is_x_elements(xs: xs)
-    Absent => false
+    std.optional.Present { value: xs } => (std.algebra.length(xs: xs) == 200) && llv_is_x_elements(xs: xs)
+    std.optional.Absent => false
   }
 }
 
 test fn a_two_hundred_element_list_lowers_to_one_flat_node() -> Bool {
-  fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || llv_node_is_flat_long_list(n: n) })
+  std.algebra.fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || llv_node_is_flat_long_list(n: n) })
   })
 }
 
@@ -245,57 +214,57 @@ data llv_self_source: String = "module std.algebra\n\ntype FreeMonoid<T>\n  = Em
 
 data llv_self_missing_source: String = "module std.algebra\n\ntype LlvBit\n  = LlvZero\n  | LlvOne\n\ndata llv_self_pair: LlvBit = [LlvZero, LlvOne]\n"
 
-fn llv_self_ingest(source: String, tail: String) -> SourceRootIngest {
-  Cons {
+fn llv_self_ingest(source: String, tail: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
     head: llv_read(
       source: source,
-      id: symbol_intern_lexeme(lexeme: "llv_self_artifact_" + tail),
-      unit: symbol_intern_lexeme(lexeme: "llv_self_cu_" + tail),
+      id: v2.std.node.symbol_intern_lexeme(lexeme: "llv_self_artifact_" + tail),
+      unit: v2.std.node.symbol_intern_lexeme(lexeme: "llv_self_cu_" + tail),
       path: "src/v2/test/fixture/namespace_xl0/llv_self_" + tail + ".dag"
     ),
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
 type LlvSelfVerdict
   = LlvSelfResolved
-  | LlvSelfResolveRefused { reason: Symbol, at_atom: Optional<Symbol>, at_path: Optional<QualifiedName> }
+  | LlvSelfResolveRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol>, at_path: std.optional.Optional<v2.std.qualified_name.QualifiedName> }
   | LlvSelfFileRefused
   | LlvSelfAbsent
   | LlvSelfContextRefused
 
-fn llv_self_verdict_of(outcome: NativeCensusModuleOutcome) -> LlvSelfVerdict {
+fn llv_self_verdict_of(outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> LlvSelfVerdict {
   match outcome {
-    NativeCensusModuleResolved => LlvSelfResolved
-    NativeCensusModuleFileRefused => LlvSelfFileRefused
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => LlvSelfResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => LlvSelfFileRefused
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       LlvSelfResolveRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         },
-        at_path: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => declaration_reference_path_optional(node: a.at.node)
-          _ => optional_absent()
+        at_path: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.qualified_name.declaration_reference_path_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn llv_self_verdict(ingest: SourceRootIngest) -> LlvSelfVerdict {
-  match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => LlvSelfContextRefused
-    Accepted { value: context, diagnostics: _ } =>
-      fold_list(
-        xs: native_census_modules(ingest: ingest),
+fn llv_self_verdict(ingest: v2.compiler.source_authority.SourceRootIngest) -> LlvSelfVerdict {
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => LlvSelfContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.compiler.source_root_eval.native_census_modules(ingest: ingest),
         empty: LlvSelfAbsent,
         cons: fn(acc, entry) {
           if entry.module == "std.algebra" {
             llv_self_verdict_of(
-              outcome: native_census_module_resolution(
+              outcome: v2.compiler.source_root_eval.native_census_module_resolution(
                 context: context,
-                refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+                refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
                 entry: entry
               ).outcome
             )
@@ -324,7 +293,7 @@ test fn std_algebra_own_list_literals_bind_to_its_own_qualified_names() -> Bool 
 
 test fn std_algebra_without_freemonoid_refuses_its_own_list_literal_at_resolve() -> Bool {
   match llv_self_missing_outcome() {
-    LlvSelfResolveRefused { reason: r, at_atom: _, at_path: Present { value: path } } =>
+    LlvSelfResolveRefused { reason: r, at_atom: _, at_path: std.optional.Present { value: path } } =>
       (r == ^resolve_reason_generated_reference_declaration_absent) && (path == [^std, ^algebra, ^FreeMonoid])
     _ => false
   }
@@ -334,12 +303,12 @@ fn llv_self_verdict_text(v: LlvSelfVerdict) -> String {
   match v {
     LlvSelfResolved => "resolved"
     LlvSelfResolveRefused { reason: r, at_atom: a, at_path: p } =>
-      "resolve-refused reason=" + symbol_lexeme(sym: r) + " at=" + (match a {
-        Present { value: id } => symbol_lexeme(sym: id)
-        Absent => "(no atom)"
+      "resolve-refused reason=" + v2.std.node.symbol_lexeme(sym: r) + " at=" + (match a {
+        std.optional.Present { value: id } => v2.std.node.symbol_lexeme(sym: id)
+        std.optional.Absent => "(no atom)"
       }) + " path=" + (match p {
-        Present { value: qn } => fold_list(xs: qn, empty: "", cons: fn(acc, seg) { acc + "." + symbol_lexeme(sym: seg) })
-        Absent => "(no path)"
+        std.optional.Present { value: qn } => std.algebra.fold_list(xs: qn, empty: "", cons: fn(acc, seg) { acc + "." + v2.std.node.symbol_lexeme(sym: seg) })
+        std.optional.Absent => "(no path)"
       })
     LlvSelfFileRefused => "file-refused at normalize"
     LlvSelfAbsent => "module absent from the census"
@@ -347,46 +316,46 @@ fn llv_self_verdict_text(v: LlvSelfVerdict) -> String {
   }
 }
 
-fn llv_self_report() -> ProcessExit {
-  exit_failure(reason: "whole: " + llv_self_verdict_text(v: llv_self_outcome()) + " | missing: " + llv_self_verdict_text(v: llv_self_missing_outcome()))
+fn llv_self_report() -> std.process.ProcessExit {
+  std.process.exit_failure(reason: "whole: " + llv_self_verdict_text(v: llv_self_outcome()) + " | missing: " + llv_self_verdict_text(v: llv_self_missing_outcome()))
 }
 
-fn llv_application_class(n: Node) -> Symbol {
-  match application_read(site: n) {
-    NotApplication => ^llv_not_application
-    Application { view: _ } => ^llv_application
-    ApplicationRefused { diagnostics: _ } => ^llv_application_refused
+fn llv_application_class(n: v2.std.node.Node) -> v2.std.node.Symbol {
+  match v2.std.compilers.body_lowering.application_read(site: n) {
+    v2.std.compilers.body_lowering.NotApplication => ^llv_not_application
+    v2.std.compilers.body_lowering.Application { view: _ } => ^llv_application
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => ^llv_application_refused
   }
 }
 
-fn llv_arg_list_class_is(n: Node, class: Symbol) -> Bool {
+fn llv_arg_list_class_is(n: v2.std.node.Node, class: v2.std.node.Symbol) -> Bool {
   llv_call_with_list_matches(n: n, callee: ^llv_take, items: [LlvAtom { id: ^llv_f }, LlvAtom { id: ^llv_g }, LlvAtom { id: ^llv_h }])
     && (match llv_call_named_arg(n: n, callee: ^llv_take, label: ^xs) {
-      Present { value: list } => llv_application_class(n: list) == class
-      Absent => false
+      std.optional.Present { value: list } => llv_application_class(n: list) == class
+      std.optional.Absent => false
     })
 }
 
 test fn a_lowered_list_argument_reads_as_not_an_application() -> Bool {
-  fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || llv_arg_list_class_is(n: n, class: ^llv_not_application) })
+  std.algebra.fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || llv_arg_list_class_is(n: n, class: ^llv_not_application) })
   })
 }
 
 test fn a_resolved_list_introduction_reads_as_not_an_application() -> Bool {
-  llv_application_class(n: Node {
-    kind: ComputationNode { behavior: Transform },
+  llv_application_class(n: v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: [^std, ^algebra, ^FreeMonoid], occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
-      Edge { label: Positional, target: declaration_reference_node(qn: [^llv_elem], occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: [^std, ^algebra, ^FreeMonoid], occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: [^llv_elem], occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }) == ^llv_not_application
 }
 
 test fn the_call_enclosing_a_list_still_reads_as_an_application() -> Bool {
-  fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+  std.algebra.fold_list(xs: llv_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || (llv_call_with_list_matches(n: n, callee: ^llv_take, items: [LlvAtom { id: ^llv_f }, LlvAtom { id: ^llv_g }, LlvAtom { id: ^llv_h }])
         && llv_application_class(n: n) == ^llv_application)
     })

@@ -1,61 +1,38 @@
 module v1.compiler.tokenize
 
-import std.types { SourceSpan }
-import std.source_annotation {
-  AnnotationPlacement, LeadingAfterLineIndent, TrailingAfterSemanticToken,
-  UnboundAnnotationCapture,
-  advance_line_prefix_indent_only_text, placement_from_line_prefix
-}
-import std.unicode.types { unicode_scalar }
 
-import v1.std.core {
-  make_file_span, render_span_location_of, render_span_location, file_has_no_lexemes,
-  NewlineIndex,
-  Token, TokenShape, ModuleTokens,
-  ShKeyword,
-  ShLBrace, ShRBrace, ShLParen, ShRParen, ShLBracket, ShRBracket,
-  ShLt, ShGt, ShLe, ShGe, ShFatArrow, ShArrow,
-  ShColon, ShComma, ShDot, ShDotDot, ShEq, ShEqEq, ShNe,
-  ShPlus, ShMinus, ShStar, ShSlash, ShPercent, ShBang, ShAnd, ShOr,
-  ShQuestion, ShNullCoalesce, ShCaret, ShPipe, ShPipeArrow,
-  ShLitStr, ShLitInt, ShLitFloat, ShIdent,
-  ShStrBegin, ShStrMid, ShStrEnd,
-  ShNewline, ShEof, ShUnknown
-}
 
-import std.syntax { ParseEnvironment }
 
-import v1.compiler.languages { EmojiCharEscape, canonical_emoji_char_escape }
 
-fn is_keyword_text(text: String, env: ParseEnvironment) -> Bool {
+fn is_keyword_text(text: String, env: std.syntax.ParseEnvironment) -> Bool {
   match lookup(env.syntax_spec.keyword_set, key: text) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
-data single_punct: Map<String, TokenShape> = {
-  "(": ShLParen, ")": ShRParen,
-  "[": ShLBracket, "]": ShRBracket,
-  ":": ShColon, ",": ShComma, ".": ShDot,
-  "+": ShPlus, "*": ShStar, "%": ShPercent, "/": ShSlash,
-  "^": ShCaret
+data single_punct: Map<String, v1.std.core.TokenShape> = {
+  "(": v1.std.core.ShLParen, ")": v1.std.core.ShRParen,
+  "[": v1.std.core.ShLBracket, "]": v1.std.core.ShRBracket,
+  ":": v1.std.core.ShColon, ",": v1.std.core.ShComma, ".": v1.std.core.ShDot,
+  "+": v1.std.core.ShPlus, "*": v1.std.core.ShStar, "%": v1.std.core.ShPercent, "/": v1.std.core.ShSlash,
+  "^": v1.std.core.ShCaret
 }
 
 type TokenizerState {
   pos: Int
-  tokens: List<Token>
-  annotations: List<UnboundAnnotationCapture>
+  tokens: List<v1.std.core.Token>
+  annotations: List<std.source_annotation.UnboundAnnotationCapture>
   interp_depth: List<Int>
 }
 
 type ScanStep
   = ScannedToken { result: ScanResult }
-  | ScannedAnnotation { pos: Int, capture: UnboundAnnotationCapture, interp_depth: List<Int> }
+  | ScannedAnnotation { pos: Int, capture: std.source_annotation.UnboundAnnotationCapture, interp_depth: List<Int> }
 
 type V1LexArtifact {
-  tokens: List<Token>
-  annotations: List<UnboundAnnotationCapture>
+  tokens: List<v1.std.core.Token>
+  annotations: List<std.source_annotation.UnboundAnnotationCapture>
   source_chars: List<Int>
 }
 
@@ -66,7 +43,7 @@ type TokPos {
 
 type ScanResult {
   pos: Int
-  token: Token
+  token: v1.std.core.Token
   interp_depth: List<Int>
 }
 
@@ -76,8 +53,8 @@ type SourceRef {
   source_chars: List<Int>
 }
 
-fn make_token(text: String, span: SourceSpan, shape: TokenShape) -> Token {
-  Token { text: text, span: span, shape: shape }
+fn make_token(text: String, span: std.types.SourceSpan, shape: v1.std.core.TokenShape) -> v1.std.core.Token {
+  v1.std.core.Token { text: text, span: span, shape: shape }
 }
 
 fn source_code_point(source: SourceRef, pos: Int) -> Int? {
@@ -131,32 +108,32 @@ fn source_scan_to_eol(source: SourceRef, start: Int) -> Int {
   }
 }
 
-fn is_trivia_shape(shape: TokenShape) -> Bool {
-  match shape { ShNewline => true  ShEof => true  _ => false }
+fn is_trivia_shape(shape: v1.std.core.TokenShape) -> Bool {
+  match shape { v1.std.core.ShNewline => true  v1.std.core.ShEof => true  _ => false }
 }
 
-fn last_code_token_end(tokens: List<Token>) -> Int? {
+fn last_code_token_end(tokens: List<v1.std.core.Token>) -> Int? {
   fold(tokens |> filter(t => !is_trivia_shape(t.shape)), init: none, f: (acc, t) =>
     Present { value: t.span.end })
 }
 
-fn token_stream_has_no_lexemes(tokens: List<Token>) -> Bool {
+fn token_stream_has_no_lexemes(tokens: List<v1.std.core.Token>) -> Bool {
   count(tokens |> filter(t => !is_trivia_shape(t.shape))) == 0
 }
 
 fn render_span_location_in_stream(
-  span: SourceSpan,
-  tokens: List<Token>,
-  source_indices: Map<String, NewlineIndex>
+  span: std.types.SourceSpan,
+  tokens: List<v1.std.core.Token>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
   if token_stream_has_no_lexemes(tokens) {
-    render_span_location_of(location: file_has_no_lexemes(file: span.file))
+    v1.std.core.render_span_location_of(location: v1.std.core.file_has_no_lexemes(file: span.file))
   } else {
-    render_span_location(span: span, source_indices: source_indices)
+    v1.std.core.render_span_location(span: span, source_indices: source_indices)
   }
 }
 
-fn tokenize_artifact(source: String, file: String, env: ParseEnvironment) -> V1LexArtifact {
+fn tokenize_artifact(source: String, file: String, env: std.syntax.ParseEnvironment) -> V1LexArtifact {
   let _ = record_host_text_chars_conversion()
   let c = chars(source)
   let src = SourceRef { file: file, text: source, source_chars: c }
@@ -164,18 +141,18 @@ fn tokenize_artifact(source: String, file: String, env: ParseEnvironment) -> V1L
   let final_state = tokenize_loop(source: src, tokens: [], annotations: [], pos: initial, fuel: source_len(source: src) + 1, env: env)
   let eof_end = last_code_token_end(tokens: final_state.tokens)
   let eof_span = match eof_end {
-    Present { value: end } => make_file_span(file: src.file, start: end, end: end)
-    Absent => make_file_span(file: src.file, start: 0, end: 0)
+    Present { value: end } => v1.std.core.make_file_span(file: src.file, start: end, end: end)
+    Absent => v1.std.core.make_file_span(file: src.file, start: 0, end: 0)
   }
   V1LexArtifact {
-    tokens: list_push(final_state.tokens, make_token(text: "", span: eof_span, shape: ShEof)),
+    tokens: list_push(final_state.tokens, make_token(text: "", span: eof_span, shape: v1.std.core.ShEof)),
     annotations: final_state.annotations,
     source_chars: src.source_chars
   }
 }
 
-fn module_tokens(artifact: V1LexArtifact) -> ModuleTokens {
-  ModuleTokens {
+fn module_tokens(artifact: V1LexArtifact) -> v1.std.core.ModuleTokens {
+  v1.std.core.ModuleTokens {
     tokens: artifact.tokens,
     first_comment_at: match artifact.annotations |> first {
       Present { value: capture } => Present { value: capture.origin }
@@ -184,11 +161,11 @@ fn module_tokens(artifact: V1LexArtifact) -> ModuleTokens {
   }
 }
 
-fn tokenize_module(source: String, file: String, env: ParseEnvironment) -> ModuleTokens {
+fn tokenize_module(source: String, file: String, env: std.syntax.ParseEnvironment) -> v1.std.core.ModuleTokens {
   module_tokens(artifact: tokenize_artifact(source: source, file: file, env: env))
 }
 
-fn tokenize(source: String, file: String, env: ParseEnvironment) -> List<Token> {
+fn tokenize(source: String, file: String, env: std.syntax.ParseEnvironment) -> List<v1.std.core.Token> {
   tokenize_artifact(source: source, file: file, env: env).tokens
 }
 
@@ -207,7 +184,7 @@ fn preceded_by_blank_line(source: SourceRef, pos: Int) -> Bool {
   if line_start <= 0 {
     false
   } else {
-    advance_line_prefix_indent_only_text(
+    std.source_annotation.advance_line_prefix_indent_only_text(
       previous: true,
       lexeme: source_substring(
         source: source,
@@ -246,17 +223,17 @@ fn preceded_by_annotation_line(source: SourceRef, pos: Int) -> Bool {
 }
 
 fn line_prefix_is_indent_only(source: SourceRef, pos: Int) -> Bool {
-  advance_line_prefix_indent_only_text(
+  std.source_annotation.advance_line_prefix_indent_only_text(
     previous: true,
     lexeme: source_substring(source: source, start: source_line_start(source: source, pos: pos), end: pos)
   )
 }
 
-fn scan_next_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironment) -> ScanStep {
+fn scan_next_token(source: SourceRef, pos: TokPos, ch: Int, env: std.syntax.ParseEnvironment) -> ScanStep {
   if ch == 10 {
     return ScannedToken { result: ScanResult {
       pos: pos.pos + 1,
-      token: make_token(text: "\n", span: make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: ShNewline),
+      token: make_token(text: "\n", span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: v1.std.core.ShNewline),
       interp_depth: pos.interp_depth
     } }
   }
@@ -265,10 +242,10 @@ fn scan_next_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironmen
     let eol = source_scan_to_eol(source: source, start: pos.pos)
     return ScannedAnnotation {
       pos: eol,
-      capture: UnboundAnnotationCapture {
+      capture: std.source_annotation.UnboundAnnotationCapture {
         lexeme: source_substring(source: source, start: pos.pos, end: eol),
-        origin: make_file_span(file: source.file, start: pos.pos, end: eol),
-        placement: placement_from_line_prefix(indent_only: line_prefix_is_indent_only(source: source, pos: pos.pos)),
+        origin: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: eol),
+        placement: std.source_annotation.placement_from_line_prefix(indent_only: line_prefix_is_indent_only(source: source, pos: pos.pos)),
         preceded_by_blank_line: preceded_by_blank_line(source: source, pos: pos.pos),
         preceded_by_annotation_line: preceded_by_annotation_line(source: source, pos: pos.pos)
       },
@@ -285,7 +262,7 @@ fn scan_next_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironmen
     } else {
       return ScannedToken { result: ScanResult {
         pos: pos.pos + 1,
-        token: make_token(text: "}", span: make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: ShRBrace),
+        token: make_token(text: "}", span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: v1.std.core.ShRBrace),
         interp_depth: replace_last(stack: pos.interp_depth, value: top - 1)
       } }
     }
@@ -294,7 +271,7 @@ fn scan_next_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironmen
   ScannedToken { result: scan_token(source: source, pos: pos, ch: ch, env: env) }
 }
 
-fn tokenize_loop(source: SourceRef, tokens: List<Token>, annotations: List<UnboundAnnotationCapture>, pos: TokPos, fuel: Int, env: ParseEnvironment) -> TokenizerState {
+fn tokenize_loop(source: SourceRef, tokens: List<v1.std.core.Token>, annotations: List<std.source_annotation.UnboundAnnotationCapture>, pos: TokPos, fuel: Int, env: std.syntax.ParseEnvironment) -> TokenizerState {
   let s = skip_spaces(source: source, pos: pos)
   match source_code_point(source: source, pos: s.pos) {
     Absent => TokenizerState { pos: s.pos, tokens: tokens, annotations: annotations, interp_depth: s.interp_depth }
@@ -308,32 +285,32 @@ fn tokenize_loop(source: SourceRef, tokens: List<Token>, annotations: List<Unbou
   }
 }
 
-fn scan_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironment) -> ScanResult {
+fn scan_token(source: SourceRef, pos: TokPos, ch: Int, env: std.syntax.ParseEnvironment) -> ScanResult {
   if ch == 34 { return scan_string(source: source, pos: pos) }
   if is_digit(ch: ch) { return scan_number(source: source, pos: pos) }
   if is_ident_start(ch: ch) { return scan_ident(source: source, pos: pos, env: env) }
 
   let next_ch = source_code_point(source: source, pos: pos.pos + 1)
 
-  if ch == 61 && code_point_is(cp: next_ch, want: 62) { return emit(pos: pos, shape: ShFatArrow, text: "=>", len: 2, file: source.file) }
-  if ch == 45 && code_point_is(cp: next_ch, want: 62) { return emit(pos: pos, shape: ShArrow, text: "->", len: 2, file: source.file) }
-  if ch == 61 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: ShEqEq, text: "==", len: 2, file: source.file) }
-  if ch == 33 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: ShNe, text: "!=", len: 2, file: source.file) }
-  if ch == 60 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: ShLe, text: "<=", len: 2, file: source.file) }
-  if ch == 62 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: ShGe, text: ">=", len: 2, file: source.file) }
-  if ch == 38 && code_point_is(cp: next_ch, want: 38) { return emit(pos: pos, shape: ShAnd, text: "&&", len: 2, file: source.file) }
-  if ch == 124 && code_point_is(cp: next_ch, want: 124) { return emit(pos: pos, shape: ShOr, text: "||", len: 2, file: source.file) }
-  if ch == 124 && code_point_is(cp: next_ch, want: 62) { return emit(pos: pos, shape: ShPipeArrow, text: "|>", len: 2, file: source.file) }
-  if ch == 124 { return emit(pos: pos, shape: ShPipe, text: "|", len: 1, file: source.file) }
-  if ch == 63 && code_point_is(cp: next_ch, want: 63) { return emit(pos: pos, shape: ShNullCoalesce, text: "??", len: 2, file: source.file) }
-  if ch == 46 && code_point_is(cp: next_ch, want: 46) { return emit(pos: pos, shape: ShDotDot, text: "..", len: 2, file: source.file) }
+  if ch == 61 && code_point_is(cp: next_ch, want: 62) { return emit(pos: pos, shape: v1.std.core.ShFatArrow, text: "=>", len: 2, file: source.file) }
+  if ch == 45 && code_point_is(cp: next_ch, want: 62) { return emit(pos: pos, shape: v1.std.core.ShArrow, text: "->", len: 2, file: source.file) }
+  if ch == 61 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: v1.std.core.ShEqEq, text: "==", len: 2, file: source.file) }
+  if ch == 33 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: v1.std.core.ShNe, text: "!=", len: 2, file: source.file) }
+  if ch == 60 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: v1.std.core.ShLe, text: "<=", len: 2, file: source.file) }
+  if ch == 62 && code_point_is(cp: next_ch, want: 61) { return emit(pos: pos, shape: v1.std.core.ShGe, text: ">=", len: 2, file: source.file) }
+  if ch == 38 && code_point_is(cp: next_ch, want: 38) { return emit(pos: pos, shape: v1.std.core.ShAnd, text: "&&", len: 2, file: source.file) }
+  if ch == 124 && code_point_is(cp: next_ch, want: 124) { return emit(pos: pos, shape: v1.std.core.ShOr, text: "||", len: 2, file: source.file) }
+  if ch == 124 && code_point_is(cp: next_ch, want: 62) { return emit(pos: pos, shape: v1.std.core.ShPipeArrow, text: "|>", len: 2, file: source.file) }
+  if ch == 124 { return emit(pos: pos, shape: v1.std.core.ShPipe, text: "|", len: 1, file: source.file) }
+  if ch == 63 && code_point_is(cp: next_ch, want: 63) { return emit(pos: pos, shape: v1.std.core.ShNullCoalesce, text: "??", len: 2, file: source.file) }
+  if ch == 46 && code_point_is(cp: next_ch, want: 46) { return emit(pos: pos, shape: v1.std.core.ShDotDot, text: "..", len: 2, file: source.file) }
 
-  if ch == 61 { return emit(pos: pos, shape: ShEq, text: "=", len: 1, file: source.file) }
-  if ch == 60 { return emit(pos: pos, shape: ShLt, text: "<", len: 1, file: source.file) }
-  if ch == 62 { return emit(pos: pos, shape: ShGt, text: ">", len: 1, file: source.file) }
-  if ch == 45 { return emit(pos: pos, shape: ShMinus, text: "-", len: 1, file: source.file) }
-  if ch == 33 { return emit(pos: pos, shape: ShBang, text: "!", len: 1, file: source.file) }
-  if ch == 63 { return emit(pos: pos, shape: ShQuestion, text: "?", len: 1, file: source.file) }
+  if ch == 61 { return emit(pos: pos, shape: v1.std.core.ShEq, text: "=", len: 1, file: source.file) }
+  if ch == 60 { return emit(pos: pos, shape: v1.std.core.ShLt, text: "<", len: 1, file: source.file) }
+  if ch == 62 { return emit(pos: pos, shape: v1.std.core.ShGt, text: ">", len: 1, file: source.file) }
+  if ch == 45 { return emit(pos: pos, shape: v1.std.core.ShMinus, text: "-", len: 1, file: source.file) }
+  if ch == 33 { return emit(pos: pos, shape: v1.std.core.ShBang, text: "!", len: 1, file: source.file) }
+  if ch == 63 { return emit(pos: pos, shape: v1.std.core.ShQuestion, text: "?", len: 1, file: source.file) }
 
   if ch == 123 {
     let new_depth = if count(pos.interp_depth) > 0 {
@@ -341,14 +318,14 @@ fn scan_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironment) ->
     } else {
       pos.interp_depth
     }
-    let tok = make_token(text: "{", span: make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: ShLBrace)
+    let tok = make_token(text: "{", span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: v1.std.core.ShLBrace)
     return ScanResult {
       pos: pos.pos + 1, token: tok, interp_depth: new_depth
     }
   }
 
   if ch == 125 {
-    let tok = make_token(text: "}", span: make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: ShRBrace)
+    let tok = make_token(text: "}", span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: pos.pos + 1), shape: v1.std.core.ShRBrace)
     return ScanResult {
       pos: pos.pos + 1, token: tok, interp_depth: pos.interp_depth
     }
@@ -357,12 +334,12 @@ fn scan_token(source: SourceRef, pos: TokPos, ch: Int, env: ParseEnvironment) ->
   let ch_text = substring(s: source.text, start: pos.pos, end: pos.pos + 1)
   match lookup(single_punct, key: ch_text) {
     Present { value: sh } => emit(pos: pos, shape: sh, text: ch_text, len: 1, file: source.file)
-    Absent => emit(pos: pos, shape: ShUnknown, text: ch_text, len: 1, file: source.file)
+    Absent => emit(pos: pos, shape: v1.std.core.ShUnknown, text: ch_text, len: 1, file: source.file)
   }
 }
 
-fn emit(pos: TokPos, shape: TokenShape, text: String, len: Int, file: String) -> ScanResult {
-  let token = make_token(text: text, span: make_file_span(file: file, start: pos.pos, end: pos.pos + len), shape: shape)
+fn emit(pos: TokPos, shape: v1.std.core.TokenShape, text: String, len: Int, file: String) -> ScanResult {
+  let token = make_token(text: text, span: v1.std.core.make_file_span(file: file, start: pos.pos, end: pos.pos + len), shape: shape)
   ScanResult {
     pos: pos.pos + len,
     token: token,
@@ -370,13 +347,13 @@ fn emit(pos: TokPos, shape: TokenShape, text: String, len: Int, file: String) ->
   }
 }
 
-fn scan_ident(source: SourceRef, pos: TokPos, env: ParseEnvironment) -> ScanResult {
+fn scan_ident(source: SourceRef, pos: TokPos, env: std.syntax.ParseEnvironment) -> ScanResult {
   let end = source_scan_while(source: source, start: pos.pos, pred: is_ident_char)
   let text = source_substring(source: source, start: pos.pos, end: end)
-  let shape = if is_reserved_emit_sentinel(text: text) { ShUnknown }
-    else if is_keyword_text(text: text, env: env) { ShKeyword }
-    else { ShIdent }
-  let token = make_token(text: text, span: make_file_span(file: source.file, start: pos.pos, end: end), shape: shape)
+  let shape = if is_reserved_emit_sentinel(text: text) { v1.std.core.ShUnknown }
+    else if is_keyword_text(text: text, env: env) { v1.std.core.ShKeyword }
+    else { v1.std.core.ShIdent }
+  let token = make_token(text: text, span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: end), shape: shape)
   ScanResult { pos: end, token: token, interp_depth: pos.interp_depth }
 }
 
@@ -385,16 +362,16 @@ fn scan_number(source: SourceRef, pos: TokPos) -> ScanResult {
   if code_point_is(cp: source_code_point(source: source, pos: int_end), want: 46) && code_point_satisfies(cp: source_code_point(source: source, pos: int_end + 1), pred: is_digit) {
     let frac_end = source_scan_while(source: source, start: int_end + 1, pred: is_digit)
     let text = source_substring(source: source, start: pos.pos, end: frac_end)
-    let token = make_token(text: text, span: make_file_span(file: source.file, start: pos.pos, end: frac_end), shape: ShLitFloat)
+    let token = make_token(text: text, span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: frac_end), shape: v1.std.core.ShLitFloat)
     return ScanResult { pos: frac_end, token: token, interp_depth: pos.interp_depth }
   }
   let text = source_substring(source: source, start: pos.pos, end: int_end)
   let parsed = parse_int(s: text)
   let shape = match parsed {
-    Present { value: _ } => ShLitInt
-    Absent => ShUnknown
+    Present { value: _ } => v1.std.core.ShLitInt
+    Absent => v1.std.core.ShUnknown
   }
-  let token = make_token(text: text, span: make_file_span(file: source.file, start: pos.pos, end: int_end), shape: shape)
+  let token = make_token(text: text, span: v1.std.core.make_file_span(file: source.file, start: pos.pos, end: int_end), shape: shape)
   ScanResult { pos: int_end, token: token, interp_depth: pos.interp_depth }
 }
 
@@ -409,9 +386,9 @@ type EscapeProcessResult
 
 fn make_processed_string_token(
   content: List<Int>,
-  span: SourceSpan,
-  accepted_shape: TokenShape
-) -> Token {
+  span: std.types.SourceSpan,
+  accepted_shape: v1.std.core.TokenShape
+) -> v1.std.core.Token {
   match process_escapes(chars: content) {
     EscapesProcessed { text: processed } =>
       make_token(text: processed, span: span, shape: accepted_shape)
@@ -419,7 +396,7 @@ fn make_processed_string_token(
       make_token(
         text: chars_to_string(chars: content, start: 0, end: count(content)),
         span: span,
-        shape: ShUnknown
+        shape: v1.std.core.ShUnknown
       )
   }
 }
@@ -432,8 +409,8 @@ fn scan_string(source: SourceRef, pos: TokPos) -> ScanResult {
     ClosedString { content, end_pos } => {
       let token = make_processed_string_token(
         content: content,
-        span: make_file_span(file: source.file, start: span_start, end: end_pos + 1),
-        accepted_shape: ShLitStr
+        span: v1.std.core.make_file_span(file: source.file, start: span_start, end: end_pos + 1),
+        accepted_shape: v1.std.core.ShLitStr
       )
       ScanResult {
         pos: end_pos + 1, token: token,
@@ -443,8 +420,8 @@ fn scan_string(source: SourceRef, pos: TokPos) -> ScanResult {
     InterpolationStart { content, end_pos } => {
       let token = make_processed_string_token(
         content: content,
-        span: make_file_span(file: source.file, start: span_start, end: end_pos + 1),
-        accepted_shape: ShStrBegin
+        span: v1.std.core.make_file_span(file: source.file, start: span_start, end: end_pos + 1),
+        accepted_shape: v1.std.core.ShStrBegin
       )
       ScanResult {
         pos: end_pos + 1,
@@ -455,8 +432,8 @@ fn scan_string(source: SourceRef, pos: TokPos) -> ScanResult {
     UnterminatedString { content, end_pos } => {
       let token = make_processed_string_token(
         content: content,
-        span: make_file_span(file: source.file, start: span_start, end: end_pos),
-        accepted_shape: ShUnknown
+        span: v1.std.core.make_file_span(file: source.file, start: span_start, end: end_pos),
+        accepted_shape: v1.std.core.ShUnknown
       )
       ScanResult {
         pos: end_pos, token: token,
@@ -472,8 +449,8 @@ fn scan_str_cont(source: SourceRef, pos: TokPos, span_start: Int) -> ScanResult 
     ClosedString { content, end_pos } => {
       let token = make_processed_string_token(
         content: content,
-        span: make_file_span(file: source.file, start: span_start, end: end_pos + 1),
-        accepted_shape: ShStrEnd
+        span: v1.std.core.make_file_span(file: source.file, start: span_start, end: end_pos + 1),
+        accepted_shape: v1.std.core.ShStrEnd
       )
       ScanResult {
         pos: end_pos + 1, token: token,
@@ -483,8 +460,8 @@ fn scan_str_cont(source: SourceRef, pos: TokPos, span_start: Int) -> ScanResult 
     InterpolationStart { content, end_pos } => {
       let token = make_processed_string_token(
         content: content,
-        span: make_file_span(file: source.file, start: span_start, end: end_pos + 1),
-        accepted_shape: ShStrMid
+        span: v1.std.core.make_file_span(file: source.file, start: span_start, end: end_pos + 1),
+        accepted_shape: v1.std.core.ShStrMid
       )
       ScanResult {
         pos: end_pos + 1,
@@ -495,8 +472,8 @@ fn scan_str_cont(source: SourceRef, pos: TokPos, span_start: Int) -> ScanResult 
     UnterminatedString { content, end_pos } => {
       let token = make_processed_string_token(
         content: content,
-        span: make_file_span(file: source.file, start: span_start, end: end_pos),
-        accepted_shape: ShUnknown
+        span: v1.std.core.make_file_span(file: source.file, start: span_start, end: end_pos),
+        accepted_shape: v1.std.core.ShUnknown
       )
       ScanResult {
         pos: end_pos, token: token,
@@ -592,7 +569,7 @@ fn unicode_escape_at(
     Absent => none
     Present { value: ch } =>
       if ch == 125 {
-        if digit_count > 0 && unicode_scalar(code_point: value) {
+        if digit_count > 0 && std.unicode.types.unicode_scalar(code_point: value) {
           Present { value: UnicodeEscape { code_point: value, next_pos: pos + 1 } }
         } else {
           none
@@ -722,7 +699,7 @@ fn sentinel_suffix_matches(text: String, suffix: String, pos: Int, sfx_len: Int,
 }
 
 fn is_reserved_emit_sentinel(text: String) -> Bool {
-  let rule = canonical_emoji_char_escape()
+  let rule = v1.compiler.languages.canonical_emoji_char_escape()
   let pfx = rule.prefix
   let sfx = rule.suffix
   let pfx_len = string_length(s: pfx)

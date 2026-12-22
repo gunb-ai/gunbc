@@ -1,37 +1,11 @@
 module gunbc.roadmap.roadmap_session_activation_ensure
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, Bool, List, NonEmptyStr, EpochSecs }
-import std.upsert_decision { ObservationVerdict, Noop, Apply, Refuse, UpsertClassification, Converged, Drifted, Inaccessible, UnknownRefused }
-import extdeps.systemd.systemctl
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.compute.host_capacity { compute_seat_charge_returned }
-import gunbc.compute.attempt_lifecycle {
-  AttemptSlotKeysAbsent, attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysRefused,
-  AttemptRecord, UnitLifecycle, UnitLifecycleUnknown, attempt_record_reference, attempt_record_identity,
-  RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease, recovery_trigger,
-  AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable, attempt_unit_observation,
-}
-import gunbc.roadmap.roadmap_session_placement {
-  SessionPlacementStores, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent,
-  SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, session_placement_observe_at, session_release_settled,
-  session_attempt_name_of, session_unit_wire, session_unit_unnameable_detail, session_settle_one, session_worker_unit_lifecycle_for_instance, session_reference_ordinal,
-  SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused,
-  SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused,
-  SessionSettlementRetiredUncharged,
-  session_settlement_wire,
-}
 
 
 type ActivationPlan
-  = ActivationRelease { node_id: MintedIdentity, attempt_key: String, reason: String }
-  | ActivationReleaseThenCollect { node_id: MintedIdentity, attempt_key: String, reason: String }
-  | ActivationCollect { node_id: MintedIdentity, attempt_key: String, reason: String }
+  = ActivationRelease { node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, reason: String }
+  | ActivationReleaseThenCollect { node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, reason: String }
+  | ActivationCollect { node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, reason: String }
 
 type ActivationOutcome
   = ActivationNoop { unit: String, why: String }
@@ -41,83 +15,83 @@ type ActivationOutcome
   | ActivationRed { unit: String, reason: String }
 
 type ActivationPass
-  = ActivationPassRan { outcomes: List<ActivationOutcome> }
+  = ActivationPassRan { outcomes: std.types.List<ActivationOutcome> }
   | ActivationPassRefused { detail: String }
 
-fn activation_refuse(verdict: ObservationVerdict, reason: String) -> UpsertClassification<ActivationPlan> {
-  UpsertClassification { verdict: verdict, decision: Refuse { reason: reason as NonEmptyStr } }
+fn activation_refuse(verdict: std.upsert_decision.ObservationVerdict, reason: String) -> std.upsert_decision.UpsertClassification<ActivationPlan> {
+  std.upsert_decision.UpsertClassification { verdict: verdict, decision: std.upsert_decision.Refuse { reason: reason as std.types.NonEmptyStr } }
 }
 
-fn activation_noop() -> UpsertClassification<ActivationPlan> {
-  UpsertClassification { verdict: Converged, decision: Noop }
+fn activation_noop() -> std.upsert_decision.UpsertClassification<ActivationPlan> {
+  std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: std.upsert_decision.Noop }
 }
 
-fn activation_apply(plan: ActivationPlan) -> UpsertClassification<ActivationPlan> {
-  UpsertClassification { verdict: Drifted, decision: Apply { plan: plan } }
+fn activation_apply(plan: ActivationPlan) -> std.upsert_decision.UpsertClassification<ActivationPlan> {
+  std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Drifted, decision: std.upsert_decision.Apply { plan: plan } }
 }
 
 fn session_activation_classify(
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   ordinal: Int,
-  observation: SessionPlacementObservation,
-  loaded: AttemptUnitObservation,
-  lifecycle: UnitLifecycle,
-  now: EpochSecs,
-) -> UpsertClassification<ActivationPlan> {
+  observation: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation,
+  loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
+  lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycle,
+  now: std.types.EpochSecs,
+) -> std.upsert_decision.UpsertClassification<ActivationPlan> {
   match observation {
-    SessionPlacementUnreadable { unit: _, detail } => activation_refuse(verdict: Inaccessible, reason: join(["the placement could not be read (", detail, "); nothing is changed"], ""))
-    SessionPlacementForeign { unit: _, detail } => activation_refuse(verdict: UnknownRefused, reason: join(["the placement is not this attempt's (", detail, "); nothing is changed"], ""))
-    SessionPlacementUnnameable { detail } => activation_refuse(verdict: UnknownRefused, reason: join(["this attempt has no nameable unit (", detail, "); there is nothing to derive a collection from and nothing is changed"], ""))
-    SessionPlacementAbsent { unit: u } =>
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: _, detail } => activation_refuse(verdict: std.upsert_decision.Inaccessible, reason: join(["the placement could not be read (", detail, "); nothing is changed"], ""))
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail } => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["the placement is not this attempt's (", detail, "); nothing is changed"], ""))
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail } => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["this attempt has no nameable unit (", detail, "); there is nothing to derive a collection from and nothing is changed"], ""))
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: u } =>
       match loaded {
-        AttemptUnitAbsent => activation_noop()
-        AttemptUnitActive => activation_refuse(verdict: UnknownRefused, reason: join(["unit ", u as String, " is live but this attempt has no placement record; it is not collected (legacy or debris, left to the one-time sweep)"], ""))
-        AttemptUnitFinished { exit_status: _ } => activation_refuse(verdict: UnknownRefused, reason: join(["unit ", u as String, " lingers ended with no placement record to derive its collection from; it is kept (legacy or debris, left to the one-time sweep)"], ""))
-        AttemptUnitUnreadable { reason } => activation_refuse(verdict: Inaccessible, reason: join(["the manager could not be read (", reason, "); nothing is changed"], ""))
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent => activation_noop()
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["unit ", u as String, " is live but this attempt has no placement record; it is not collected (legacy or debris, left to the one-time sweep)"], ""))
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["unit ", u as String, " lingers ended with no placement record to derive its collection from; it is kept (legacy or debris, left to the one-time sweep)"], ""))
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } => activation_refuse(verdict: std.upsert_decision.Inaccessible, reason: join(["the manager could not be read (", reason, "); nothing is changed"], ""))
       }
-    SessionPlacementObserved { slot: rec, grant: _, returned } =>
-      match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-        Absent => activation_refuse(verdict: UnknownRefused, reason: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: rec, grant: _, returned } =>
+      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+        Absent => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
         Present { value: expected } =>
           if rec.unit != (expected as String) {
-            activation_refuse(verdict: UnknownRefused, reason: join(["the slot names unit ", rec.unit, ", not this attempt's unit; it is never touched"], ""))
+            activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["the slot names unit ", rec.unit, ", not this attempt's unit; it is never touched"], ""))
           } else {
-            session_activation_classify_held(node_id: node_id, attempt_key: attempt_key, rec: rec, loaded: loaded, lifecycle: lifecycle, now: now, released: session_release_settled(r: returned))
+            session_activation_classify_held(node_id: node_id, attempt_key: attempt_key, rec: rec, loaded: loaded, lifecycle: lifecycle, now: now, released: gunbc.roadmap.roadmap_session_placement.session_release_settled(r: returned))
           }
       }
   }
 }
 
 fn session_activation_classify_held(
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
-  rec: AttemptRecord,
-  loaded: AttemptUnitObservation,
-  lifecycle: UnitLifecycle,
-  now: EpochSecs,
+  rec: gunbc.compute.attempt_lifecycle.AttemptRecord,
+  loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
+  lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycle,
+  now: std.types.EpochSecs,
   released: Bool,
-) -> UpsertClassification<ActivationPlan> {
+) -> std.upsert_decision.UpsertClassification<ActivationPlan> {
   match loaded {
-    AttemptUnitActive => activation_noop()
-    AttemptUnitUnreadable { reason } => activation_refuse(verdict: Inaccessible, reason: join(["the manager could not be read (", reason, "); nothing is changed"], ""))
-    AttemptUnitFinished { exit_status: _ } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => activation_noop()
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } => activation_refuse(verdict: std.upsert_decision.Inaccessible, reason: join(["the manager could not be read (", reason, "); nothing is changed"], ""))
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } =>
       if released {
         activation_apply(plan: ActivationCollect { node_id: node_id, attempt_key: attempt_key, reason: "the release is recorded and the ended unit still blocks redispatch" })
       } else {
         activation_apply(plan: ActivationReleaseThenCollect { node_id: node_id, attempt_key: attempt_key, reason: "the unit ended and is still loaded" })
       }
-    AttemptUnitAbsent =>
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent =>
       if released {
         activation_noop()
       } else {
-        match recovery_trigger(record: rec, lifecycle: lifecycle, now: now) {
-          RecoveryMayTerminate { reason } => activation_apply(plan: ActivationRelease { node_id: node_id, attempt_key: attempt_key, reason: reason })
-          RecoveryTerminalRecordMayRelease { state: _ } => activation_apply(plan: ActivationRelease { node_id: node_id, attempt_key: attempt_key, reason: "the slot is closed and no settled release is recorded" })
-          RecoveryTooEarly { deadline: _, now: _ } => activation_noop()
-          RecoveryUnitNotEnded { lifecycle: u } =>
+        match gunbc.compute.attempt_lifecycle.recovery_trigger(record: rec, lifecycle: lifecycle, now: now) {
+          gunbc.compute.attempt_lifecycle.RecoveryMayTerminate { reason } => activation_apply(plan: ActivationRelease { node_id: node_id, attempt_key: attempt_key, reason: reason })
+          gunbc.compute.attempt_lifecycle.RecoveryTerminalRecordMayRelease { state: _ } => activation_apply(plan: ActivationRelease { node_id: node_id, attempt_key: attempt_key, reason: "the slot is closed and no settled release is recorded" })
+          gunbc.compute.attempt_lifecycle.RecoveryTooEarly { deadline: _, now: _ } => activation_noop()
+          gunbc.compute.attempt_lifecycle.RecoveryUnitNotEnded { lifecycle: u } =>
             match u {
-              UnitLifecycleUnknown { detail } => activation_refuse(verdict: UnknownRefused, reason: join(["the unit's lifecycle is unknown (", detail, "); the charge is kept"], ""))
+              gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail } => activation_refuse(verdict: std.upsert_decision.UnknownRefused, reason: join(["the unit's lifecycle is unknown (", detail, "); the charge is kept"], ""))
               _ => activation_noop()
             }
         }
@@ -125,64 +99,64 @@ fn session_activation_classify_held(
   }
 }
 
-fn activation_reset_failed(unit: NonEmptyStr) -> Bool {
-  let r = systemd.Systemctl.ResetFailedUserUnit(unit: unit)
+fn activation_reset_failed(unit: std.types.NonEmptyStr) -> Bool {
+  let r = extdeps.systemd.systemctl.systemd.Systemctl.ResetFailedUserUnit(unit: unit)
   match r.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => false
-    ShellExited => r.success
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => r.success
   }
 }
 
-fn activation_released_wire(s: SessionSettlement) -> Bool {
+fn activation_released_wire(s: gunbc.roadmap.roadmap_session_placement.SessionSettlement) -> Bool {
   match s {
-    SessionSettlementReleaseAttempted { unit: _, freed: _, detail: _ } => true
-    SessionSettlementDone { unit: _, why: _ } => true
-    SessionSettlementKept { unit: _, why: _ } => false
-    SessionSettlementRefused { unit: _, detail: _ } => false
-    SessionSettlementRetiredUncharged { unit: _, attempt: _, detail: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementReleaseAttempted { unit: _, freed: _, detail: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementDone { unit: _, why: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementKept { unit: _, why: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementRefused { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementRetiredUncharged { unit: _, attempt: _, detail: _ } => true
   }
 }
 
 fn session_activation_settled(
-  stores: SessionPlacementStores,
+  stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores,
   host: String,
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   ordinal: Int,
-  loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
+  loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
 ) -> Bool {
-  let unit_gone = match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+  let unit_gone = match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => false
     Present { value: unit } =>
       match loaded_of(unit) {
-        AttemptUnitAbsent => true
-        AttemptUnitActive => false
-        AttemptUnitFinished { exit_status: _ } => false
-        AttemptUnitUnreadable { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent => true
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => false
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: _ } => false
       }
   }
-  let release_recorded = match session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    SessionPlacementObserved { slot: _, grant: _, returned } => session_release_settled(r: returned)
-    SessionPlacementAbsent { unit: _ } => false
-    SessionPlacementUnreadable { unit: _, detail: _ } => false
-    SessionPlacementForeign { unit: _, detail: _ } => false
-    SessionPlacementUnnameable { detail: _ } => false
+  let release_recorded = match gunbc.roadmap.roadmap_session_placement.session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned } => gunbc.roadmap.roadmap_session_placement.session_release_settled(r: returned)
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
   }
   unit_gone && release_recorded
 }
 
 fn session_activation_collect(
-  stores: SessionPlacementStores,
+  stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores,
   host: String,
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   ordinal: Int,
-  loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
-  reset_failed: fn(NonEmptyStr) -> Bool,
+  loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
+  reset_failed: fn(std.types.NonEmptyStr) -> Bool,
   detail: String,
 ) -> ActivationOutcome {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    Absent => ActivationRefused { unit: "", reason: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
     Present { value: unit } =>
       if !reset_failed(unit) {
         ActivationRefused { unit: unit as String, reason: join(["the ended unit could not be reset (", detail, "); the release is recorded and the unit is kept"], "") }
@@ -195,39 +169,39 @@ fn session_activation_collect(
 }
 
 fn session_activation_apply(
-  stores: SessionPlacementStores,
+  stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores,
   host: String,
   plan: ActivationPlan,
   ordinal: Int,
-  lifecycle: UnitLifecycle,
-  now: EpochSecs,
-  loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
-  reset_failed: fn(NonEmptyStr) -> Bool,
+  lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycle,
+  now: std.types.EpochSecs,
+  loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
+  reset_failed: fn(std.types.NonEmptyStr) -> Bool,
 ) -> ActivationOutcome {
   match plan {
     ActivationRelease { node_id, attempt_key, reason } =>
-      match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-        Absent => ActivationRefused { unit: "", reason: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+        Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
         Present { value: unit } => {
-          let settled = session_settle_one(stores: stores, host: host, key: unit, lifecycle: lifecycle, now: now, charge: compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit))
+          let settled = gunbc.roadmap.roadmap_session_placement.session_settle_one(stores: stores, host: host, key: unit, lifecycle: lifecycle, now: now, charge: gunbc.compute.host_capacity.compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit))
           if activation_released_wire(s: settled) && session_activation_settled(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: loaded_of) {
             ActivationRolledBack { unit: unit as String, detail: reason }
           } else if activation_released_wire(s: settled) {
-            ActivationRed { unit: unit as String, reason: join(["the door reported a release the readback does not find: ", session_settlement_wire(s: settled)], "") }
+            ActivationRed { unit: unit as String, reason: join(["the door reported a release the readback does not find: ", gunbc.roadmap.roadmap_session_placement.session_settlement_wire(s: settled)], "") }
           } else {
-            ActivationRefused { unit: unit as String, reason: session_settlement_wire(s: settled) }
+            ActivationRefused { unit: unit as String, reason: gunbc.roadmap.roadmap_session_placement.session_settlement_wire(s: settled) }
           }
         }
       }
     ActivationReleaseThenCollect { node_id, attempt_key, reason } =>
-      match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-        Absent => ActivationRefused { unit: "", reason: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+        Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
         Present { value: unit } => {
-          let settled = session_settle_one(stores: stores, host: host, key: unit, lifecycle: lifecycle, now: now, charge: compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit))
+          let settled = gunbc.roadmap.roadmap_session_placement.session_settle_one(stores: stores, host: host, key: unit, lifecycle: lifecycle, now: now, charge: gunbc.compute.host_capacity.compute_seat_charge_returned(store: stores.store, partition: stores.partition, reference: unit))
           if activation_released_wire(s: settled) {
             session_activation_collect(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: loaded_of, reset_failed: reset_failed, detail: reason)
           } else {
-            ActivationRefused { unit: unit as String, reason: join(["the release was not recorded, so the unit is kept: ", session_settlement_wire(s: settled)], "") }
+            ActivationRefused { unit: unit as String, reason: join(["the release was not recorded, so the unit is kept: ", gunbc.roadmap.roadmap_session_placement.session_settlement_wire(s: settled)], "") }
           }
         }
       }
@@ -237,60 +211,60 @@ fn session_activation_apply(
 }
 
 fn session_activation_ensure_one(
-  stores: SessionPlacementStores,
+  stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores,
   host: String,
-  node_id: MintedIdentity,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   ordinal: Int,
-  loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
-  lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle,
-  reset_failed: fn(NonEmptyStr) -> Bool,
-  now: EpochSecs,
+  loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
+  lifecycle_of: fn(std.types.NonEmptyStr) -> gunbc.compute.attempt_lifecycle.UnitLifecycle,
+  reset_failed: fn(std.types.NonEmptyStr) -> Bool,
+  now: std.types.EpochSecs,
 ) -> ActivationOutcome {
-  match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    Absent => ActivationRefused { unit: "", reason: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
+  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
+    Absent => ActivationRefused { unit: "", reason: gunbc.roadmap.roadmap_session_placement.session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
     Present { value: unit } => {
       let classified = session_activation_classify(
         node_id: node_id, attempt_key: attempt_key, ordinal: ordinal,
-        observation: session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
+        observation: gunbc.roadmap.roadmap_session_placement.session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
         loaded: loaded_of(unit), lifecycle: lifecycle_of(unit), now: now)
       match classified.decision {
-        Noop => ActivationNoop { unit: unit as String, why: "converged or the attempt is live or inside its launch deadline" }
-        Refuse { reason } => ActivationRefused { unit: unit as String, reason: reason as String }
-        Apply { plan } => session_activation_apply(stores: stores, host: host, plan: plan, ordinal: ordinal, lifecycle: lifecycle_of(unit), now: now, loaded_of: loaded_of, reset_failed: reset_failed)
+        std.upsert_decision.Noop => ActivationNoop { unit: unit as String, why: "converged or the attempt is live or inside its launch deadline" }
+        std.upsert_decision.Refuse { reason } => ActivationRefused { unit: unit as String, reason: reason as String }
+        std.upsert_decision.Apply { plan } => session_activation_apply(stores: stores, host: host, plan: plan, ordinal: ordinal, lifecycle: lifecycle_of(unit), now: now, loaded_of: loaded_of, reset_failed: reset_failed)
       }
     }
   }
 }
 
 fn session_activation_ensure_pass_at(
-  stores: SessionPlacementStores,
+  stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores,
   host: String,
-  loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation,
-  lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle,
-  reset_failed: fn(NonEmptyStr) -> Bool,
-  now: EpochSecs,
+  loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation,
+  lifecycle_of: fn(std.types.NonEmptyStr) -> gunbc.compute.attempt_lifecycle.UnitLifecycle,
+  reset_failed: fn(std.types.NonEmptyStr) -> Bool,
+  now: std.types.EpochSecs,
 ) -> ActivationPass {
-  match attempt_slot_keys(store: stores.slots.slots) {
-    AttemptSlotKeysListed { keys } =>
+  match gunbc.compute.attempt_lifecycle.attempt_slot_keys(store: stores.slots.slots) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysListed { keys } =>
       ActivationPassRan {
         outcomes: map(keys, k =>
-          match attempt_slot_read(store: stores.slots.slots, reference: k) {
-            AttemptSlotHeld { record: rec, generation: _ } =>
-              match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
+          match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: k) {
+            gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } =>
+              match gunbc.roadmap.roadmap_session_placement.session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
                 Present { value: n } =>
-                  match session_reference_ordinal(reference: attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
+                  match gunbc.roadmap.roadmap_session_placement.session_reference_ordinal(reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
                     Absent => ActivationRefused { unit: k as String, reason: "the slot's reference is not a unit this attempt's naming can produce; it is kept" }
                     Present { value: ordinal } => session_activation_ensure_one(stores: stores, host: host, node_id: n.node_id, attempt_key: n.attempt_key, ordinal: ordinal, loaded_of: loaded_of, lifecycle_of: lifecycle_of, reset_failed: reset_failed, now: now)
                   }
                 Absent => ActivationRefused { unit: k as String, reason: "the slot binds an identity that names no node and attempt; it is kept" }
               }
-            AttemptSlotAbsent => ActivationNoop { unit: k as String, why: "no slot is held" }
-            AttemptSlotUnreadable { detail } => ActivationRefused { unit: k as String, reason: join(["the slot is unreadable: ", detail], "") }
+            gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => ActivationNoop { unit: k as String, why: "no slot is held" }
+            gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => ActivationRefused { unit: k as String, reason: join(["the slot is unreadable: ", detail], "") }
           }),
       }
-    AttemptSlotKeysAbsent { store: _ } => ActivationPassRefused { detail: "no session slot store is present -- the activation pass creates nothing and releases nothing on an absent census" }
-    AttemptSlotKeysRefused { detail: d } => ActivationPassRefused { detail: join(["the session slot store: ", d], "") }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysAbsent { store: _ } => ActivationPassRefused { detail: "no session slot store is present -- the activation pass creates nothing and releases nothing on an absent census" }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysRefused { detail: d } => ActivationPassRefused { detail: join(["the session slot store: ", d], "") }
   }
 }
 
@@ -311,33 +285,33 @@ fn session_activation_pass_wire(p: ActivationPass) -> String {
   }
 }
 
-fn session_activation_as_settlement(o: ActivationOutcome) -> SessionSettlement {
+fn session_activation_as_settlement(o: ActivationOutcome) -> gunbc.roadmap.roadmap_session_placement.SessionSettlement {
   match o {
-    ActivationNoop { unit, why: _ } => SessionSettlementDone { unit: unit, why: session_activation_outcome_wire(o: o) }
-    ActivationRolledBack { unit, detail: _ } => SessionSettlementDone { unit: unit, why: session_activation_outcome_wire(o: o) }
-    ActivationCollected { unit, detail: _ } => SessionSettlementDone { unit: unit, why: session_activation_outcome_wire(o: o) }
-    ActivationRefused { unit, reason: _ } => SessionSettlementKept { unit: unit, why: session_activation_outcome_wire(o: o) }
-    ActivationRed { unit, reason: _ } => SessionSettlementRefused { unit: unit, detail: session_activation_outcome_wire(o: o) }
+    ActivationNoop { unit, why: _ } => gunbc.roadmap.roadmap_session_placement.SessionSettlementDone { unit: unit, why: session_activation_outcome_wire(o: o) }
+    ActivationRolledBack { unit, detail: _ } => gunbc.roadmap.roadmap_session_placement.SessionSettlementDone { unit: unit, why: session_activation_outcome_wire(o: o) }
+    ActivationCollected { unit, detail: _ } => gunbc.roadmap.roadmap_session_placement.SessionSettlementDone { unit: unit, why: session_activation_outcome_wire(o: o) }
+    ActivationRefused { unit, reason: _ } => gunbc.roadmap.roadmap_session_placement.SessionSettlementKept { unit: unit, why: session_activation_outcome_wire(o: o) }
+    ActivationRed { unit, reason: _ } => gunbc.roadmap.roadmap_session_placement.SessionSettlementRefused { unit: unit, detail: session_activation_outcome_wire(o: o) }
   }
 }
 
-fn session_activation_ensure_after_settlement(instance: HostDashboardInstance, stores: SessionPlacementStores, settled: SessionSettlePass) -> SessionSettlePass {
+fn session_activation_ensure_after_settlement(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores, settled: gunbc.roadmap.roadmap_session_placement.SessionSettlePass) -> gunbc.roadmap.roadmap_session_placement.SessionSettlePass {
   match settled {
-    SessionSettlePassRefused { detail: _ } => settled
-    SessionSettlePassRan { settlements } =>
-      match now_epoch_seconds() {
-        Absent => SessionSettlePassRefused { detail: "the host clock could not be read as epoch seconds, and the activation ensure compares against the launch deadline" }
+    gunbc.roadmap.roadmap_session_placement.SessionSettlePassRefused { detail: _ } => settled
+    gunbc.roadmap.roadmap_session_placement.SessionSettlePassRan { settlements } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        Absent => gunbc.roadmap.roadmap_session_placement.SessionSettlePassRefused { detail: "the host clock could not be read as epoch seconds, and the activation ensure compares against the launch deadline" }
         Present { value: now } =>
           match session_activation_ensure_pass_at(
             stores: stores,
             host: instance.host_identity as String,
-            loaded_of: u => attempt_unit_observation(unit: u),
-            lifecycle_of: u => session_worker_unit_lifecycle_for_instance(instance: instance, unit: u),
+            loaded_of: u => gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: u),
+            lifecycle_of: u => gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle_for_instance(instance: instance, unit: u),
             reset_failed: activation_reset_failed,
             now: now,
           ) {
-            ActivationPassRan { outcomes } => SessionSettlePassRan { settlements: concat(settlements, map(outcomes, o => session_activation_as_settlement(o: o))) }
-            ActivationPassRefused { detail } => SessionSettlePassRefused { detail: detail }
+            ActivationPassRan { outcomes } => gunbc.roadmap.roadmap_session_placement.SessionSettlePassRan { settlements: concat(settlements, map(outcomes, o => session_activation_as_settlement(o: o))) }
+            ActivationPassRefused { detail } => gunbc.roadmap.roadmap_session_placement.SessionSettlePassRefused { detail: detail }
           }
       }
   }

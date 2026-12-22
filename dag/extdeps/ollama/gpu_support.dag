@@ -1,27 +1,19 @@
 module extdeps.ollama.gpu_support
 
-import std.types { NonEmptyStr, String, Bool }
-import std.nat { Nat }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.gpu.types { GpuComputeCapability }
-import extdeps.vendor.nvidia { nvidia }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.ollama.com/gpu"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ollama.gpu_support",
       decl_name: "OllamaGpuSupportRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -29,21 +21,21 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type OllamaGpuSupportRow {
-  gpu_model: NonEmptyStr
-  compute_capability: GpuComputeCapability
+  gpu_model: std.types.NonEmptyStr
+  compute_capability: extdeps.gpu.types.GpuComputeCapability
 }
 
 data ollama_gb10_gpu_support_row: OllamaGpuSupportRow = OllamaGpuSupportRow {
-  gpu_model: "GB10" as NonEmptyStr,
-  compute_capability: GpuComputeCapability {
-    vendor: nvidia,
+  gpu_model: "GB10" as std.types.NonEmptyStr,
+  compute_capability: extdeps.gpu.types.GpuComputeCapability {
+    vendor: extdeps.vendor.nvidia.nvidia,
     major: 12,
     minor: 1,
   },
 }
 
 type OllamaNvidiaDriverVersion {
-  major: Nat
+  major: std.nat.Nat
 }
 
 data ollama_gb10_minimum_nvidia_driver: OllamaNvidiaDriverVersion = OllamaNvidiaDriverVersion {
@@ -56,10 +48,10 @@ type OllamaNvidiaDriverRequirementVerdict
       observed: OllamaNvidiaDriverVersion,
       minimum: OllamaNvidiaDriverVersion,
     }
-  | OllamaNvidiaDriverRequirementUnobserved { cause: NonEmptyStr }
+  | OllamaNvidiaDriverRequirementUnobserved { cause: std.types.NonEmptyStr }
 
 fn ollama_nvidia_driver_version_from_wire_text(raw: String) -> OllamaNvidiaDriverVersion? {
-  let trimmed = trim(s: raw)
+  let trimmed = std.algebra.trim(s: raw)
   if trimmed == "" {
     none
   } else {
@@ -92,7 +84,7 @@ fn ollama_nvidia_driver_requirement_verdict(
   match observed {
     Absent =>
       OllamaNvidiaDriverRequirementUnobserved {
-        cause: "nvidia driver version is unobserved; GB10 GPU acceleration cannot be admitted" as NonEmptyStr,
+        cause: "nvidia driver version is unobserved; GB10 GPU acceleration cannot be admitted" as std.types.NonEmptyStr,
       }
     Present { value: driver } =>
       if ollama_nvidia_driver_version_at_least(observed: driver, minimum: minimum) {

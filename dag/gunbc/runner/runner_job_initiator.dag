@@ -1,10 +1,5 @@
 module gunbc.runner.runner_job_initiator
 
-import std.types { NonEmptyStr }
-import product.fabric.identity { FabricIdentity, WorkKey }
-import std.scoped_authorization { AttemptIdentity }
-import std.decl_ref { DeclarationRef }
-import std.content_hash { Sha256Digest }
 
 type JobInitiatorClass
   = HumanInitiated
@@ -12,17 +7,17 @@ type JobInitiatorClass
   | AutomationInitiated
 
 type RunnerEvidenceSource {
-  producer: DeclarationRef
-  artifact: NonEmptyStr
-  digest: Sha256Digest
+  producer: std.decl_ref.DeclarationRef
+  artifact: std.types.NonEmptyStr
+  digest: std.content_hash.Sha256Digest
 }
 
 type JobInitiatorProvenance<P>
   = JobInitiatorObserved {
-      work: FabricIdentity<P, WorkKey>,
-      attempt: AttemptIdentity,
+      work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+      attempt: std.scoped_authorization.AttemptIdentity,
       class: JobInitiatorClass,
-      principal: NonEmptyStr,
+      principal: std.types.NonEmptyStr,
       evidence: RunnerEvidenceSource,
     }
-  | JobInitiatorUnobserved { cause: NonEmptyStr }
+  | JobInitiatorUnobserved { cause: std.types.NonEmptyStr }

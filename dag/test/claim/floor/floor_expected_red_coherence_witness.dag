@@ -1,125 +1,75 @@
 module test.claim.floor.floor_expected_red_coherence_witness
 
-import std.algebra { count_where, length, list_flat_map, list_head }
-import std.types { Bool, Int, List, String }
-import v2.workflow.floor_expected_red {
-  floor_expected_red_chunk_pair_serving_authority_wet_red,
-  floor_expected_red_chunk_cursor_dispatch_credential_wet_red,
-  floor_expected_red_roster,
-}
-import v2.workflow.floor_route_gap { floor_route_gap_roster }
-import v2.workflow.v2_native_route {
-  FloorExpectedPass, FloorExpectedRed, FloorRouteGapRefusal, native_route_reference_for,
-}
-import v2.workflow.floor_terminal_ledger { ExpectedToHold, ExpectedRed }
-import v2.workflow.local_repo_wet_terminal { local_repo_wet_schedule }
-import v2.workflow.floor2_prepared_subject { witness_identity_qualified_name }
-import v2.workflow.floor_expected_red_coherence {
-  ChunkDeclRef
-}
-import v2.workflow.floor_expected_red_coherence {
-  AuthoredIdentityMissingFromRoster,
-  ChunkCoherenceCoherent,
-  ChunkCoherenceRefused,
-  ChunkNotLinkedIntoAggregator,
-  floor_expected_red_chunk_coherence_check,
-}
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.std.decl_index { DeclFact, FnItem }
-import v2.std.decl_facts_skeleton { node_skeleton_authored_non_construction_atom_lexemes, skeleton_contains_marshal_atom_lexeme }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node {
-  Atom,
-  Found,
-  NamedEdgeTargetLookup,
-  NotFound,
-  ComputationNode,
-  Edge,
-  Node,
-  NotADeclaration,
-  Positional,
-  Transform,
-  TypeNode,
-  symbol_intern_lexeme,
-  symbol_lexeme,
-  arrow_body_target_lookup,
-}
-import std.algebra { string_contains }
-import std.optional { Absent, Optional, Present }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import test.fixture.floor_expected_red_coherence.severed_chunk_fixture { severed_fixture_roster }
 
-data fixture_pool_roots: List<String> = ["dag/test/fixture/floor_expected_red_coherence"]
+data fixture_pool_roots: std.types.List<String> = ["dag/test/fixture/floor_expected_red_coherence"]
 data fixture_module: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture"
 
-data wet_red_chunks_under_test: List<List<String>> = [
-  floor_expected_red_chunk_pair_serving_authority_wet_red(),
-  floor_expected_red_chunk_cursor_dispatch_credential_wet_red(),
+data wet_red_chunks_under_test: std.types.List<std.types.List<String>> = [
+  v2.workflow.floor_expected_red.floor_expected_red_chunk_pair_serving_authority_wet_red(),
+  v2.workflow.floor_expected_red.floor_expected_red_chunk_cursor_dispatch_credential_wet_red(),
 ]
 
-data wet_reds_under_test: List<String> = list_flat_map(
+data wet_reds_under_test: std.types.List<String> = std.algebra.list_flat_map(
   xs: wet_red_chunks_under_test,
   f: fn(chunk) { chunk }
 )
 
 test fn each_enrolled_wet_red_is_a_scheduled_claim_the_schedule_still_expects_to_hold() -> Bool {
-  let schedule_qualified = list_flat_map(
-    xs: local_repo_wet_schedule(),
-    f: fn(row) { Cons { head: witness_identity_qualified_name(identity: row.identity), tail: Empty } }
+  let schedule_qualified = std.algebra.list_flat_map(
+    xs: v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
+    f: fn(row) { Cons { head: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity), tail: Empty } }
   )
-  let scheduled_holds = list_flat_map(
-    xs: local_repo_wet_schedule(),
+  let scheduled_holds = std.algebra.list_flat_map(
+    xs: v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
     f: fn(row) {
       match row.expectation {
-        ExpectedToHold => Cons { head: witness_identity_qualified_name(identity: row.identity), tail: Empty }
-        ExpectedRed => Empty
+        v2.workflow.floor_terminal_ledger.ExpectedToHold => Cons { head: v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: row.identity), tail: Empty }
+        v2.workflow.floor_terminal_ledger.ExpectedRed => Empty
       }
     }
   )
-  let roster = floor_expected_red_roster()
-  (count_where(xs: wet_reds_under_test, predicate: fn(q) {
-     count_where(xs: wet_reds_under_test, predicate: fn(o) { o == q }) > 1
+  let roster = v2.workflow.floor_expected_red.floor_expected_red_roster()
+  (std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+     std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(o) { o == q }) > 1
    }) == 0)
-    && (count_where(xs: wet_reds_under_test, predicate: fn(q) {
-         count_where(xs: schedule_qualified, predicate: fn(o) { o == q }) == 0
-           || count_where(xs: scheduled_holds, predicate: fn(o) { o == q }) == 0
+    && (std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+         std.algebra.count_where(xs: schedule_qualified, predicate: fn(o) { o == q }) == 0
+           || std.algebra.count_where(xs: scheduled_holds, predicate: fn(o) { o == q }) == 0
        }) == 0)
-    && (count_where(xs: wet_reds_under_test, predicate: fn(q) {
-         count_where(xs: roster, predicate: fn(o) { o == q }) == 1
-       }) == length(xs: wet_reds_under_test))
+    && (std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+         std.algebra.count_where(xs: roster, predicate: fn(o) { o == q }) == 1
+       }) == std.algebra.length(xs: wet_reds_under_test))
 }
 
 test fn the_dry_lane_hold_still_wins_and_the_wet_enrolment_is_load_bearing() -> Bool {
-  let route_gap = floor_route_gap_roster()
+  let route_gap = v2.workflow.floor_route_gap.floor_route_gap_roster()
   let reading_of = fn(q) {
-    native_route_reference_for(
+    v2.workflow.v2_native_route.native_route_reference_for(
       qualified: q,
-      expected_red: floor_expected_red_roster(),
+      expected_red: v2.workflow.floor_expected_red.floor_expected_red_roster(),
       route_gap: route_gap
     )
   }
-  let in_gap = count_where(xs: wet_reds_under_test, predicate: fn(q) {
-    count_where(xs: route_gap, predicate: fn(o) { o == q }) > 0
+  let in_gap = std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+    std.algebra.count_where(xs: route_gap, predicate: fn(o) { o == q }) > 0
   })
-  let gap_reads_refusal = count_where(xs: wet_reds_under_test, predicate: fn(q) {
-    count_where(xs: route_gap, predicate: fn(o) { o == q }) > 0
-      && reading_of(q) == FloorRouteGapRefusal
+  let gap_reads_refusal = std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+    std.algebra.count_where(xs: route_gap, predicate: fn(o) { o == q }) > 0
+      && reading_of(q) == v2.workflow.v2_native_route.FloorRouteGapRefusal
   })
-  let not_in_gap = count_where(xs: wet_reds_under_test, predicate: fn(q) {
-    count_where(xs: route_gap, predicate: fn(o) { o == q }) == 0
+  let not_in_gap = std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+    std.algebra.count_where(xs: route_gap, predicate: fn(o) { o == q }) == 0
   })
-  let wet_reads_expected_red = count_where(xs: wet_reds_under_test, predicate: fn(q) {
-    count_where(xs: route_gap, predicate: fn(o) { o == q }) == 0
-      && reading_of(q) == FloorExpectedRed
+  let wet_reads_expected_red = std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) {
+    std.algebra.count_where(xs: route_gap, predicate: fn(o) { o == q }) == 0
+      && reading_of(q) == v2.workflow.v2_native_route.FloorExpectedRed
   })
   in_gap > 0
     && not_in_gap > 0
-    && (in_gap + not_in_gap == length(xs: wet_reds_under_test))
+    && (in_gap + not_in_gap == std.algebra.length(xs: wet_reds_under_test))
     && gap_reads_refusal == in_gap
     && wet_reads_expected_red == not_in_gap
-    && (count_where(xs: wet_reds_under_test, predicate: fn(q) { reading_of(q) == FloorExpectedPass }) == 0)
+    && (std.algebra.count_where(xs: wet_reds_under_test, predicate: fn(q) { reading_of(q) == v2.workflow.v2_native_route.FloorExpectedPass }) == 0)
 }
 
 
@@ -141,81 +91,81 @@ data ferc_orphaned_first: String = "fixture.severed.orphaned_first"
 
 data ferc_orphaned_second: String = "fixture.severed.orphaned_second"
 
-data ferc_no_facts: List<DeclFact> = []
+data ferc_no_facts: std.types.List<v2.std.decl_index.DeclFact> = []
 
 data ferc_same_spelling_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.ferc_same_spelling_probe"
 
 data ferc_marker_spelling_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.ferc_marker_spelling_probe"
 
-fn ferc_all_chunks() -> List<ChunkDeclRef> {
+fn ferc_all_chunks() -> std.types.List<v2.workflow.floor_expected_red_coherence.ChunkDeclRef> {
   [
-    ChunkDeclRef { qualified_name: ferc_chunk_a_qn, short_name: "severed_fixture_chunk_linked_a" },
-    ChunkDeclRef { qualified_name: ferc_chunk_b_qn, short_name: "severed_fixture_chunk_linked_b" },
-    ChunkDeclRef { qualified_name: ferc_chunk_severed_qn, short_name: ferc_chunk_severed_short }
+    v2.workflow.floor_expected_red_coherence.ChunkDeclRef { qualified_name: ferc_chunk_a_qn, short_name: "severed_fixture_chunk_linked_a" },
+    v2.workflow.floor_expected_red_coherence.ChunkDeclRef { qualified_name: ferc_chunk_b_qn, short_name: "severed_fixture_chunk_linked_b" },
+    v2.workflow.floor_expected_red_coherence.ChunkDeclRef { qualified_name: ferc_chunk_severed_qn, short_name: ferc_chunk_severed_short }
   ]
 }
 
-fn ferc_linked_only_chunks() -> List<ChunkDeclRef> {
+fn ferc_linked_only_chunks() -> std.types.List<v2.workflow.floor_expected_red_coherence.ChunkDeclRef> {
   [
-    ChunkDeclRef { qualified_name: ferc_chunk_a_qn, short_name: "severed_fixture_chunk_linked_a" },
-    ChunkDeclRef { qualified_name: ferc_chunk_b_qn, short_name: "severed_fixture_chunk_linked_b" }
+    v2.workflow.floor_expected_red_coherence.ChunkDeclRef { qualified_name: ferc_chunk_a_qn, short_name: "severed_fixture_chunk_linked_a" },
+    v2.workflow.floor_expected_red_coherence.ChunkDeclRef { qualified_name: ferc_chunk_b_qn, short_name: "severed_fixture_chunk_linked_b" }
   ]
 }
 
 type FercFacts
-  = FercFactsRead { home: String, file: String, facts: List<DeclFact> }
+  = FercFactsRead { home: String, file: String, facts: std.types.List<v2.std.decl_index.DeclFact> }
   | FercFactsUnread { cause: String }
 
-fn ferc_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+fn ferc_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
   match file {
-    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    Absent => concat("unread home ", home, " has no derived file: ", cause)
+    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
   }
 }
 
-fn ferc_body_of(declaration: Node) -> Node? {
-  match arrow_body_target_lookup(children: declaration.children) {
-    Found { target: t } => Present { value: t }
-    _ => Absent
+fn ferc_body_of(declaration: v2.std.node.Node) -> v2.std.node.Node? {
+  match v2.std.node.arrow_body_target_lookup(children: declaration.children) {
+    v2.std.node.Found { target: t } => std.optional.Present { value: t }
+    _ => std.optional.Absent
   }
 }
 
-fn ferc_body_or_declaration(declaration: Node) -> Node {
+fn ferc_body_or_declaration(declaration: v2.std.node.Node) -> v2.std.node.Node {
   match ferc_body_of(declaration: declaration) {
-    Present { value: b } => b
-    Absent => declaration
+    std.optional.Present { value: b } => b
+    std.optional.Absent => declaration
   }
 }
 
-fn ferc_fact(home: String, file: String, binding: ModuleRootBinding) -> DeclFact {
-  let name = symbol_lexeme(sym: binding.name)
-  DeclFact {
+fn ferc_fact(home: String, file: String, binding: v2.compiler.lexical_scope.ModuleRootBinding) -> v2.std.decl_index.DeclFact {
+  let name = v2.std.node.symbol_lexeme(sym: binding.name)
+  v2.std.decl_index.DeclFact {
     qualified_name: concat(home, ".", name),
     name: name,
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: ferc_body_or_declaration(declaration: binding.declaration),
     rel_path: file
   }
 }
 
-fn ferc_bindings_without_bodies(bindings: List<ModuleRootBinding>) -> Int {
-  count_where(
+fn ferc_bindings_without_bodies(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> Int {
+  std.algebra.count_where(
     xs: bindings,
     predicate: fn(b) {
-      declaration_names_value(declaration: b.declaration)
+      v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration)
         && match ferc_body_of(declaration: b.declaration) {
-          Present { value: _ } => false
-          Absent => true
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
         }
     }
   )
 }
 
 fn ferc_facts_read() -> FercFacts {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: ferc_home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: ferc_home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, bindings: bs } =>
           if ferc_bindings_without_bodies(bindings: bs) > 0 {
             FercFactsUnread {
               cause: concat(h, ": a value-naming binding carries no ArrowBodyEdge child")
@@ -225,109 +175,109 @@ fn ferc_facts_read() -> FercFacts {
               home: h,
               file: f,
               facts: map(
-                filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+                filter(xs: bs, predicate: fn(b) { v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) }),
                 b => ferc_fact(home: h, file: f, binding: b)
               )
             }
           }
-        HomeModuleUnread { home: h, file: f, cause: c } =>
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } =>
           FercFactsUnread { cause: ferc_unread_cause(home: h, file: f, cause: c) }
       }
-    Rejected { diagnostics: d } =>
-      FercFactsUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      FercFactsUnread { cause: concat("grammar-unprepared ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
-fn ferc_verdict(facts: List<DeclFact>) -> Bool {
+fn ferc_verdict(facts: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
   count(xs: facts) > 0
-    && match floor_expected_red_chunk_coherence_check(
+    && match v2.workflow.floor_expected_red_coherence.floor_expected_red_chunk_coherence_check(
       facts: facts,
       chunks: ferc_all_chunks(),
       aggregator_qualified_name: ferc_aggregator_qn,
-      evaluated_roster: severed_fixture_roster()
+      evaluated_roster: test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_roster()
     ) {
-      ChunkCoherenceCoherent { checked_chunk_count: _, checked_identity_count: _ } => false
-      ChunkCoherenceRefused { causes } =>
+      v2.workflow.floor_expected_red_coherence.ChunkCoherenceCoherent { checked_chunk_count: _, checked_identity_count: _ } => false
+      v2.workflow.floor_expected_red_coherence.ChunkCoherenceRefused { causes } =>
         count(xs: causes) > 0
-          && count_where(xs: causes, predicate: fn(c) {
+          && std.algebra.count_where(xs: causes, predicate: fn(c) {
             match c {
-              AuthoredIdentityMissingFromRoster { identity, source_chunk_qualified_name: _, message: _ } =>
+              v2.workflow.floor_expected_red_coherence.AuthoredIdentityMissingFromRoster { identity, source_chunk_qualified_name: _, message: _ } =>
                 identity == ferc_orphaned_first
               _ => false
             }
           }) == 1
-          && count_where(xs: causes, predicate: fn(c) {
+          && std.algebra.count_where(xs: causes, predicate: fn(c) {
             match c {
-              AuthoredIdentityMissingFromRoster { identity, source_chunk_qualified_name: _, message: _ } =>
+              v2.workflow.floor_expected_red_coherence.AuthoredIdentityMissingFromRoster { identity, source_chunk_qualified_name: _, message: _ } =>
                 identity == ferc_orphaned_second
               _ => false
             }
           }) == 1
-          && count_where(xs: causes, predicate: fn(c) {
+          && std.algebra.count_where(xs: causes, predicate: fn(c) {
             match c {
-              ChunkNotLinkedIntoAggregator {
+              v2.workflow.floor_expected_red_coherence.ChunkNotLinkedIntoAggregator {
                 chunk_qualified_name, chunk_short_name: _, aggregator_qualified_name: _
               } => chunk_qualified_name == ferc_chunk_severed_qn
               _ => false
             }
           }) > 0
-          && count_where(xs: causes, predicate: fn(c) {
+          && std.algebra.count_where(xs: causes, predicate: fn(c) {
             match c {
-              AuthoredIdentityMissingFromRoster { identity: _, source_chunk_qualified_name: _, message } =>
-                string_contains(s: message, pattern: "node_skeleton_authored_non_construction_atom_lexemes")
-                  && string_contains(s: message, pattern: "NOT to add an exclusion lexeme")
+              v2.workflow.floor_expected_red_coherence.AuthoredIdentityMissingFromRoster { identity: _, source_chunk_qualified_name: _, message } =>
+                std.algebra.string_contains(s: message, pattern: "node_skeleton_authored_non_construction_atom_lexemes")
+                  && std.algebra.string_contains(s: message, pattern: "NOT to add an exclusion lexeme")
               _ => false
             }
           }) > 0
     }
 }
 
-fn ferc_live_linkage_holds(facts: List<DeclFact>) -> Bool {
-  count_where(xs: facts, predicate: fn(x) { x.qualified_name == ferc_aggregator_qn }) == 1
+fn ferc_live_linkage_holds(facts: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
+  std.algebra.count_where(xs: facts, predicate: fn(x) { x.qualified_name == ferc_aggregator_qn }) == 1
     && all(
       xs: ferc_linked_only_chunks(),
       predicate: fn(chunk) {
-        count_where(xs: facts, predicate: fn(x) { x.qualified_name == chunk.qualified_name }) == 1
+        std.algebra.count_where(xs: facts, predicate: fn(x) { x.qualified_name == chunk.qualified_name }) == 1
           && any(
             xs: facts,
             predicate: fn(x) {
               x.qualified_name == ferc_aggregator_qn
-                && skeleton_contains_marshal_atom_lexeme(node: x.node, lexeme: chunk.short_name)
+                && v2.std.decl_facts_skeleton.skeleton_contains_marshal_atom_lexeme(node: x.node, lexeme: chunk.short_name)
             }
           )
       }
     )
 }
 
-fn ferc_real_pop_coherent(facts: List<DeclFact>) -> Bool {
+fn ferc_real_pop_coherent(facts: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
   let without_severed = filter(xs: facts, predicate: fn(x) { x.qualified_name != ferc_chunk_severed_qn })
-  match floor_expected_red_chunk_coherence_check(
+  match v2.workflow.floor_expected_red_coherence.floor_expected_red_chunk_coherence_check(
     facts: without_severed,
     chunks: ferc_linked_only_chunks(),
     aggregator_qualified_name: ferc_aggregator_qn,
-    evaluated_roster: severed_fixture_roster()
+    evaluated_roster: test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_roster()
   ) {
-    ChunkCoherenceCoherent { checked_chunk_count, checked_identity_count } =>
+    v2.workflow.floor_expected_red_coherence.ChunkCoherenceCoherent { checked_chunk_count, checked_identity_count } =>
       checked_chunk_count == 2 && checked_identity_count == 3
-    ChunkCoherenceRefused { causes: _ } => false
+    v2.workflow.floor_expected_red_coherence.ChunkCoherenceRefused { causes: _ } => false
   }
 }
 
-fn ferc_authored_lexemes_exact(facts: List<DeclFact>, qn: String, expected: List<String>) -> Bool {
+fn ferc_authored_lexemes_exact(facts: std.types.List<v2.std.decl_index.DeclFact>, qn: String, expected: std.types.List<String>) -> Bool {
   let matches = filter(xs: facts, predicate: fn(x) { x.qualified_name == qn })
-  match list_head(xs: matches) {
-    Absent => false
-    Present { value: fact } =>
-      if length(xs: matches) != 1 {
+  match std.algebra.list_head(xs: matches) {
+    std.optional.Absent => false
+    std.optional.Present { value: fact } =>
+      if std.algebra.length(xs: matches) != 1 {
         false
       } else {
-        let authored = node_skeleton_authored_non_construction_atom_lexemes(node: fact.node)
-        length(xs: authored) == length(xs: expected) && ferc_lexemes_pairwise(xs: authored, ys: expected)
+        let authored = v2.std.decl_facts_skeleton.node_skeleton_authored_non_construction_atom_lexemes(node: fact.node)
+        std.algebra.length(xs: authored) == std.algebra.length(xs: expected) && ferc_lexemes_pairwise(xs: authored, ys: expected)
       }
   }
 }
 
-fn ferc_lexemes_pairwise(xs: List<String>, ys: List<String>) -> Bool {
+fn ferc_lexemes_pairwise(xs: std.types.List<String>, ys: std.types.List<String>) -> Bool {
   match xs {
     Empty => match ys {
       Empty => true
@@ -340,11 +290,11 @@ fn ferc_lexemes_pairwise(xs: List<String>, ys: List<String>) -> Bool {
   }
 }
 
-fn ferc_same_spelling_cons_survives(facts: List<DeclFact>) -> Bool {
+fn ferc_same_spelling_cons_survives(facts: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
   ferc_authored_lexemes_exact(facts: facts, qn: ferc_same_spelling_qn, expected: ["Cons"])
 }
 
-fn ferc_marker_spelling_survives(facts: List<DeclFact>) -> Bool {
+fn ferc_marker_spelling_survives(facts: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
   ferc_authored_lexemes_exact(facts: facts, qn: ferc_marker_spelling_qn, expected: ["dag_token_string_literal"])
 }
 
@@ -362,37 +312,37 @@ test fn w_severed_fixture_refuses_with_named_causes() -> Bool {
   }
 }
 
-fn ferc_atom_node(lexeme: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+fn ferc_atom_node(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ferc_body_node(atoms: List<String>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: map(atoms, a => Edge {
-      label: Positional,
+fn ferc_body_node(atoms: std.types.List<String>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: map(atoms, a => v2.std.node.Edge {
+      label: v2.std.node.Positional,
       target: ferc_atom_node(lexeme: a),
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ferc_supplied_fact(qualified_name: String, name: String, atoms: List<String>) -> DeclFact {
-  DeclFact {
+fn ferc_supplied_fact(qualified_name: String, name: String, atoms: std.types.List<String>) -> v2.std.decl_index.DeclFact {
+  v2.std.decl_index.DeclFact {
     qualified_name: qualified_name,
     name: name,
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: ferc_body_node(atoms: atoms),
     rel_path: ferc_home_file
   }
 }
 
-fn ferc_faithful_facts() -> List<DeclFact> {
+fn ferc_faithful_facts() -> std.types.List<v2.std.decl_index.DeclFact> {
   [
     ferc_supplied_fact(
       qualified_name: ferc_chunk_a_qn,
@@ -489,18 +439,18 @@ test fn w_severed_fixture_refusal_message_names_the_derivation_not_an_exclusion(
 }
 
 test fn w_severed_fixture_linked_chunks_only_is_coherent() -> Bool {
-  match floor_expected_red_chunk_coherence_check(
+  match v2.workflow.floor_expected_red_coherence.floor_expected_red_chunk_coherence_check(
     facts: filter(
       xs: ferc_faithful_facts(),
       predicate: fn(x) { x.qualified_name != ferc_chunk_severed_qn }
     ),
     chunks: ferc_linked_only_chunks(),
     aggregator_qualified_name: ferc_aggregator_qn,
-    evaluated_roster: severed_fixture_roster()
+    evaluated_roster: test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_roster()
   ) {
-    ChunkCoherenceCoherent { checked_chunk_count, checked_identity_count } =>
+    v2.workflow.floor_expected_red_coherence.ChunkCoherenceCoherent { checked_chunk_count, checked_identity_count } =>
       checked_chunk_count == 2 && checked_identity_count == 3
-    ChunkCoherenceRefused { causes: _ } => false
+    v2.workflow.floor_expected_red_coherence.ChunkCoherenceRefused { causes: _ } => false
   }
 }
 

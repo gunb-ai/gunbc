@@ -1,169 +1,136 @@
 module v2.cli.if_arm_reader_differential
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_reverse, collection_concat_shape }
-import std.occurrence_identity { occurrence_id_eq }
-import v2.std.compilers.sugar { sugar_deep_unwrap_optional, sugar_unwrap_surface_shell }
-import v2.compiler.body_lowering_fold {
-  IfRowArms,
-  body_lower_else_part_if_expr_optional,
-  body_lower_find_captured,
-  body_lower_if_expr_capture_optional,
-  body_lower_if_row_arms_optional,
-  body_lower_if_row_else_part_optional,
-  body_lower_match_spine_left,
-  body_lower_match_spine_right
-}
-import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  ParseSubtreeAbsent,
-  ParseSubtreeFound,
-  dag_lex,
-  dag_surface_identity_is_top_level_item,
-  dag_surface_kw_then_ident_from_captured,
-  parse_production_captured_child_optional
-}
-import v2.std.diagnostic { Accepted, Diagnostics, NonEmptyDiagnostics, Rejected, Textual, NodeLocus, SourcePortLocus, InvariantPortLocus, DeclarationLocus, ByteRange, WholeFile, bind_outcome, diagnostics_fatal_reason }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.integer { int_to_decimal_string }
-import v2.std.node { Node, Symbol, is_empty_conj_root, symbol_lexeme }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.provenance { SpanIndex, node_authored_span_optional, node_occurrence_id_optional }
-import v2.std.text { String }
 
-data if_arm_reader_differential_dissolve: DissolutionCondition = unbound_dissolution(description: "DISSOLVES WHEN every site this census reports is dispositioned (each named as harmless or repaired by #13029's positional reader) and the census has been run over the corpus; the module, its frozen readers and the CLI verb are then deleted together.")
+data if_arm_reader_differential_dissolve: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN every site this census reports is dispositioned (each named as harmless or repaired by #13029's positional reader) and the census has been run over the corpus; the module, its frozen readers and the CLI verb are then deleted together.")
 
-fn iard_old_fn_body_capture_optional(spine: Node) -> Optional<Node> {
-  match body_lower_find_captured(root: spine, emitted: ^dag_surface_fn_body) {
-    ParseSubtreeFound { captured: body } => Present { value: body }
-    ParseSubtreeAbsent =>
-      if is_empty_conj_root(n: spine) {
-        Absent
+fn iard_old_fn_body_capture_optional(spine: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.body_lowering_fold.body_lower_find_captured(root: spine, emitted: ^dag_surface_fn_body) {
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: body } => std.optional.Present { value: body }
+    v2.extdeps.languages.dag.ParseSubtreeAbsent =>
+      if v2.std.node.is_empty_conj_root(n: spine) {
+        std.optional.Absent
       } else {
-        match body_lower_match_spine_left(spine: spine) {
-          Present { value: left } =>
-            match body_lower_match_spine_right(spine: spine) {
-              Present { value: right } =>
-                match node_atom_identity_optional(node: sugar_deep_unwrap_optional(node: left)) {
-                  Present { value: id } =>
+        match v2.compiler.body_lowering_fold.body_lower_match_spine_left(spine: spine) {
+          std.optional.Present { value: left } =>
+            match v2.compiler.body_lowering_fold.body_lower_match_spine_right(spine: spine) {
+              std.optional.Present { value: right } =>
+                match v2.std.grammar.node_atom_identity_optional(node: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: left)) {
+                  std.optional.Present { value: id } =>
                     match id == ^dag_token_kw_else {
                       true => iard_old_fn_body_capture_optional(spine: right)
                       false =>
                         match iard_old_fn_body_capture_optional(spine: left) {
-                          Present { value: found } => Present { value: found }
-                          Absent => iard_old_fn_body_capture_optional(spine: right)
+                          std.optional.Present { value: found } => std.optional.Present { value: found }
+                          std.optional.Absent => iard_old_fn_body_capture_optional(spine: right)
                         }
                     }
-                  Absent =>
+                  std.optional.Absent =>
                     match iard_old_fn_body_capture_optional(spine: left) {
-                      Present { value: found } => Present { value: found }
-                      Absent => iard_old_fn_body_capture_optional(spine: right)
+                      std.optional.Present { value: found } => std.optional.Present { value: found }
+                      std.optional.Absent => iard_old_fn_body_capture_optional(spine: right)
                     }
                 }
-              Absent => Absent
+              std.optional.Absent => std.optional.Absent
             }
-          Absent => Absent
+          std.optional.Absent => std.optional.Absent
         }
       }
   }
 }
 
-fn iard_old_then_fn_body_optional(captured: Node) -> Optional<Node> {
-  let spine = sugar_unwrap_surface_shell(node: captured)
+fn iard_old_then_fn_body_optional(captured: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let spine = v2.std.compilers.sugar.sugar_unwrap_surface_shell(node: captured)
   match iard_old_fn_body_capture_optional(spine: spine) {
-    Present { value: first } =>
-      match body_lower_find_captured(root: captured, emitted: ^dag_surface_fn_body) {
-        ParseSubtreeFound { captured: only } => Present { value: only }
-        ParseSubtreeAbsent => Present { value: first }
+    std.optional.Present { value: first } =>
+      match v2.compiler.body_lowering_fold.body_lower_find_captured(root: captured, emitted: ^dag_surface_fn_body) {
+        v2.extdeps.languages.dag.ParseSubtreeFound { captured: only } => std.optional.Present { value: only }
+        v2.extdeps.languages.dag.ParseSubtreeAbsent => std.optional.Present { value: first }
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn iard_old_else_capture_optional(captured: Node) -> Optional<Node> {
-  let spine = sugar_unwrap_surface_shell(node: captured)
-  match is_empty_conj_root(n: spine) {
-    true => Absent
+fn iard_old_else_capture_optional(captured: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let spine = v2.std.compilers.sugar.sugar_unwrap_surface_shell(node: captured)
+  match v2.std.node.is_empty_conj_root(n: spine) {
+    true => std.optional.Absent
     false =>
-      match body_lower_match_spine_left(spine: spine) {
-      Present { value: left } =>
-        match body_lower_match_spine_right(spine: spine) {
-          Present { value: right } =>
-            match node_atom_identity_optional(node: sugar_deep_unwrap_optional(node: left)) {
-              Present { value: id } =>
+      match v2.compiler.body_lowering_fold.body_lower_match_spine_left(spine: spine) {
+      std.optional.Present { value: left } =>
+        match v2.compiler.body_lowering_fold.body_lower_match_spine_right(spine: spine) {
+          std.optional.Present { value: right } =>
+            match v2.std.grammar.node_atom_identity_optional(node: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: left)) {
+              std.optional.Present { value: id } =>
                 match id == ^dag_token_kw_else {
                   true =>
-                    match body_lower_else_part_if_expr_optional(else_part: right) {
-                      Present { value: nested } => Present { value: nested }
-                      Absent =>
+                    match v2.compiler.body_lowering_fold.body_lower_else_part_if_expr_optional(else_part: right) {
+                      std.optional.Present { value: nested } => std.optional.Present { value: nested }
+                      std.optional.Absent =>
                         match iard_old_fn_body_capture_optional(spine: right) {
-                          Present { value: body } => Present { value: body }
-                          Absent =>
-                            match body_lower_if_expr_capture_optional(spine: right) {
-                              Present { value: expr } => Present { value: expr }
-                              Absent => Absent
+                          std.optional.Present { value: body } => std.optional.Present { value: body }
+                          std.optional.Absent =>
+                            match v2.compiler.body_lowering_fold.body_lower_if_expr_capture_optional(spine: right) {
+                              std.optional.Present { value: expr } => std.optional.Present { value: expr }
+                              std.optional.Absent => std.optional.Absent
                             }
                         }
                     }
                   false =>
                     match iard_old_else_capture_optional(captured: left) {
-                      Present { value: found } => Present { value: found }
-                      Absent => iard_old_else_capture_optional(captured: right)
+                      std.optional.Present { value: found } => std.optional.Present { value: found }
+                      std.optional.Absent => iard_old_else_capture_optional(captured: right)
                     }
                 }
-              Absent =>
+              std.optional.Absent =>
                 match iard_old_else_capture_optional(captured: left) {
-                  Present { value: found } => Present { value: found }
-                  Absent => iard_old_else_capture_optional(captured: right)
+                  std.optional.Present { value: found } => std.optional.Present { value: found }
+                  std.optional.Absent => iard_old_else_capture_optional(captured: right)
                 }
             }
-          Absent => Absent
+          std.optional.Absent => std.optional.Absent
         }
-      Absent =>
-        fold(spine.children, init: Absent, f: fn(acc, e) {
+      std.optional.Absent =>
+        fold(spine.children, init: std.optional.Absent, f: fn(acc, e) {
           match acc {
-            Present { value: _ } => acc
-            Absent => iard_old_else_capture_optional(captured: e.target)
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => iard_old_else_capture_optional(captured: e.target)
           }
         })
       }
   }
 }
 
-fn iard_old_then_arm_optional(captured: Node) -> Optional<Node> {
-  let spine = sugar_unwrap_surface_shell(node: captured)
-  match body_lower_find_captured(root: spine, emitted: ^dag_surface_fn_body) {
-    ParseSubtreeFound { captured: body } => Present { value: body }
-    ParseSubtreeAbsent =>
+fn iard_old_then_arm_optional(captured: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let spine = v2.std.compilers.sugar.sugar_unwrap_surface_shell(node: captured)
+  match v2.compiler.body_lowering_fold.body_lower_find_captured(root: spine, emitted: ^dag_surface_fn_body) {
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: body } => std.optional.Present { value: body }
+    v2.extdeps.languages.dag.ParseSubtreeAbsent =>
       match iard_old_then_fn_body_optional(captured: captured) {
-        Present { value: body } => Present { value: body }
-        Absent =>
-          match body_lower_match_spine_left(spine: spine) {
-            Present { value: left } =>
-              match body_lower_match_spine_right(spine: spine) {
-                Present { value: right } =>
-                  match node_atom_identity_optional(node: sugar_deep_unwrap_optional(node: left)) {
-                    Present { value: id } =>
+        std.optional.Present { value: body } => std.optional.Present { value: body }
+        std.optional.Absent =>
+          match v2.compiler.body_lowering_fold.body_lower_match_spine_left(spine: spine) {
+            std.optional.Present { value: left } =>
+              match v2.compiler.body_lowering_fold.body_lower_match_spine_right(spine: spine) {
+                std.optional.Present { value: right } =>
+                  match v2.std.grammar.node_atom_identity_optional(node: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: left)) {
+                    std.optional.Present { value: id } =>
                       match id == ^dag_token_kw_then {
-                        true => body_lower_if_expr_capture_optional(spine: right)
+                        true => v2.compiler.body_lowering_fold.body_lower_if_expr_capture_optional(spine: right)
                         false =>
                           match iard_old_then_arm_optional(captured: left) {
-                            Present { value: found } => Present { value: found }
-                            Absent => iard_old_then_arm_optional(captured: right)
+                            std.optional.Present { value: found } => std.optional.Present { value: found }
+                            std.optional.Absent => iard_old_then_arm_optional(captured: right)
                           }
                       }
-                    Absent =>
+                    std.optional.Absent =>
                       match iard_old_then_arm_optional(captured: left) {
-                        Present { value: found } => Present { value: found }
-                        Absent => iard_old_then_arm_optional(captured: right)
+                        std.optional.Present { value: found } => std.optional.Present { value: found }
+                        std.optional.Absent => iard_old_then_arm_optional(captured: right)
                       }
                   }
-                Absent => Absent
+                std.optional.Absent => std.optional.Absent
               }
-            Absent => Absent
+            std.optional.Absent => std.optional.Absent
           }
       }
   }
@@ -171,59 +138,59 @@ fn iard_old_then_arm_optional(captured: Node) -> Optional<Node> {
 
 type IardArmComparison
   = IardArmAgree
-  | IardArmDiffer { old: Node, new: Node }
-  | IardArmOldOnly { old: Node }
-  | IardArmNewOnly { new: Node }
+  | IardArmDiffer { old: v2.std.node.Node, new: v2.std.node.Node }
+  | IardArmOldOnly { old: v2.std.node.Node }
+  | IardArmNewOnly { new: v2.std.node.Node }
   | IardArmBothAbsent
   | IardArmUnidentified
 
-fn iard_compare_arm(old: Optional<Node>, new: Optional<Node>) -> IardArmComparison {
+fn iard_compare_arm(old: std.optional.Optional<v2.std.node.Node>, new: std.optional.Optional<v2.std.node.Node>) -> IardArmComparison {
   match old {
-    Absent =>
+    std.optional.Absent =>
       match new {
-        Absent => IardArmBothAbsent
-        Present { value: n } => IardArmNewOnly { new: n }
+        std.optional.Absent => IardArmBothAbsent
+        std.optional.Present { value: n } => IardArmNewOnly { new: n }
       }
-    Present { value: o } =>
+    std.optional.Present { value: o } =>
       match new {
-        Absent => IardArmOldOnly { old: o }
-        Present { value: n } =>
-          match node_occurrence_id_optional(node: o) {
-            Absent => IardArmUnidentified
-            Present { value: oid } =>
-              match node_occurrence_id_optional(node: n) {
-                Absent => IardArmUnidentified
-                Present { value: nid } =>
-                  if occurrence_id_eq(left: oid, right: nid) { IardArmAgree } else { IardArmDiffer { old: o, new: n } }
+        std.optional.Absent => IardArmOldOnly { old: o }
+        std.optional.Present { value: n } =>
+          match v2.std.provenance.node_occurrence_id_optional(node: o) {
+            std.optional.Absent => IardArmUnidentified
+            std.optional.Present { value: oid } =>
+              match v2.std.provenance.node_occurrence_id_optional(node: n) {
+                std.optional.Absent => IardArmUnidentified
+                std.optional.Present { value: nid } =>
+                  if std.occurrence_identity.occurrence_id_eq(left: oid, right: nid) { IardArmAgree } else { IardArmDiffer { old: o, new: n } }
               }
           }
       }
   }
 }
 
-fn iard_new_then(arms: Optional<IfRowArms>) -> Optional<Node> {
+fn iard_new_then(arms: std.optional.Optional<v2.compiler.body_lowering_fold.IfRowArms>) -> std.optional.Optional<v2.std.node.Node> {
   match arms {
-    Absent => optional_absent()
-    Present { value: a } => optional_present(value: a.then_arm)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: a } => std.optional.optional_present(value: a.then_arm)
   }
 }
 
-fn iard_new_else(arms: Optional<IfRowArms>) -> Optional<Node> {
+fn iard_new_else(arms: std.optional.Optional<v2.compiler.body_lowering_fold.IfRowArms>) -> std.optional.Optional<v2.std.node.Node> {
   match arms {
-    Absent => optional_absent()
-    Present { value: a } => body_lower_if_row_else_part_optional(slot: a.else_slot)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: a } => v2.compiler.body_lowering_fold.body_lower_if_row_else_part_optional(slot: a.else_slot)
   }
 }
 
 type IardSite {
   declaration: String
-  shell: Node
+  shell: v2.std.node.Node
   then_arm: IardArmComparison
   else_arm: IardArmComparison
 }
 
-fn iard_site(declaration: String, shell: Node, captured: Node) -> IardSite {
-  let arms = body_lower_if_row_arms_optional(captured: captured)
+fn iard_site(declaration: String, shell: v2.std.node.Node, captured: v2.std.node.Node) -> IardSite {
+  let arms = v2.compiler.body_lowering_fold.body_lower_if_row_arms_optional(captured: captured)
   IardSite {
     declaration: declaration,
     shell: shell,
@@ -232,30 +199,30 @@ fn iard_site(declaration: String, shell: Node, captured: Node) -> IardSite {
   }
 }
 
-fn iard_declaration_name(shell: Node, emitted: Symbol) -> String {
-  match parse_production_captured_child_optional(node: shell) {
-    Absent => concat("<", concat(symbol_lexeme(sym: emitted), ">"))
-    Present { value: captured } =>
-      match dag_surface_kw_then_ident_from_captured(captured: captured) {
-        Present { value: name } => symbol_lexeme(sym: name)
-        Absent => concat("<", concat(symbol_lexeme(sym: emitted), ">"))
+fn iard_declaration_name(shell: v2.std.node.Node, emitted: v2.std.node.Symbol) -> String {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: shell) {
+    std.optional.Absent => concat("<", concat(v2.std.node.symbol_lexeme(sym: emitted), ">"))
+    std.optional.Present { value: captured } =>
+      match v2.extdeps.languages.dag.dag_surface_kw_then_ident_from_captured(captured: captured) {
+        std.optional.Present { value: name } => v2.std.node.symbol_lexeme(sym: name)
+        std.optional.Absent => concat("<", concat(v2.std.node.symbol_lexeme(sym: emitted), ">"))
       }
   }
 }
 
-fn iard_is_declaration(id: Symbol) -> Bool {
-  dag_surface_identity_is_top_level_item(id: id)
+fn iard_is_declaration(id: v2.std.node.Symbol) -> Bool {
+  v2.extdeps.languages.dag.dag_surface_identity_is_top_level_item(id: id)
 }
 
-fn iard_collect(node: Node, declaration: String, acc: FreeMonoid<IardSite>) -> FreeMonoid<IardSite> {
-  let here = match parse_production_emitted_identity_optional(node: node) {
-    Absent => IardVisit { declaration: declaration, acc: acc }
-    Present { value: id } =>
+fn iard_collect(node: v2.std.node.Node, declaration: String, acc: std.algebra.FreeMonoid<IardSite>) -> std.algebra.FreeMonoid<IardSite> {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Absent => IardVisit { declaration: declaration, acc: acc }
+    std.optional.Present { value: id } =>
       if id == ^dag_surface_if_expr {
-        match parse_production_captured_child_optional(node: node) {
-          Absent => IardVisit { declaration: declaration, acc: acc }
-          Present { value: captured } =>
-            IardVisit { declaration: declaration, acc: Cons { head: iard_site(declaration: declaration, shell: node, captured: captured), tail: acc } }
+        match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+          std.optional.Absent => IardVisit { declaration: declaration, acc: acc }
+          std.optional.Present { value: captured } =>
+            IardVisit { declaration: declaration, acc: std.algebra.Cons { head: iard_site(declaration: declaration, shell: node, captured: captured), tail: acc } }
         }
       } else if iard_is_declaration(id: id) {
         IardVisit { declaration: iard_declaration_name(shell: node, emitted: id), acc: acc }
@@ -270,47 +237,47 @@ fn iard_collect(node: Node, declaration: String, acc: FreeMonoid<IardSite>) -> F
 
 type IardVisit {
   declaration: String
-  acc: FreeMonoid<IardSite>
+  acc: std.algebra.FreeMonoid<IardSite>
 }
 
-fn iard_sites(tree: Node) -> FreeMonoid<IardSite> {
-  list_reverse(xs: iard_collect(node: tree, declaration: "<module>", acc: Empty))
+fn iard_sites(tree: v2.std.node.Node) -> std.algebra.FreeMonoid<IardSite> {
+  std.algebra.list_reverse(xs: iard_collect(node: tree, declaration: "<module>", acc: std.algebra.Empty))
 }
 
-fn iard_location(node: Node, spans: SpanIndex) -> String {
-  match node_authored_span_optional(node: node, index: spans) {
-    Absent => "<no source locus>"
-    Present { value: locus } =>
+fn iard_location(node: v2.std.node.Node, spans: v2.std.provenance.SpanIndex) -> String {
+  match v2.std.provenance.node_authored_span_optional(node: node, index: spans) {
+    std.optional.Absent => "<no source locus>"
+    std.optional.Present { value: locus } =>
       match locus {
-        Textual { file: _, extent: e } =>
+        v2.std.diagnostic.Textual { file: _, extent: e } =>
           match e {
-            ByteRange { start: s, end: en } =>
-              concat("bytes=", concat(int_to_decimal_string(value: s), concat("..", int_to_decimal_string(value: en))))
-            WholeFile => "<whole file>"
+            v2.std.diagnostic.ByteRange { start: s, end: en } =>
+              concat("bytes=", concat(std.integer.int_to_decimal_string(value: s), concat("..", std.integer.int_to_decimal_string(value: en))))
+            v2.std.diagnostic.WholeFile => "<whole file>"
           }
-        NodeLocus { anchor: _ } => "<non-textual locus>"
-        SourcePortLocus { anchor: _, file: _, extent: _ } => "<non-textual locus>"
-        InvariantPortLocus { anchor: _, invariant: _ } => "<non-textual locus>"
-        DeclarationLocus { declaration: _ } => "<non-textual locus>"
+        v2.std.diagnostic.NodeLocus { anchor: _ } => "<non-textual locus>"
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => "<non-textual locus>"
+        v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => "<non-textual locus>"
+        v2.std.diagnostic.DeclarationLocus { declaration: _ } => "<non-textual locus>"
       }
   }
 }
 
 type IardFileOutcome
-  = IardFileRead { path: String, spans: SpanIndex, sites: FreeMonoid<IardSite> }
-  | IardFileRefused { path: String, reason: Symbol }
+  = IardFileRead { path: String, spans: v2.std.provenance.SpanIndex, sites: std.algebra.FreeMonoid<IardSite> }
+  | IardFileRefused { path: String, reason: v2.std.node.Symbol }
 
-fn iard_file(prepared: PreparedGrammar, read: DagSourceReadWitness) -> IardFileOutcome {
-  let parsed = bind_outcome(
-    o: tokenize(text: read.source.carried, file: read.compilation_unit, rules: dag_lex()),
-    f: fn(stream) { parse_module_prepared(tokens: stream, prepared: prepared) }
+fn iard_file(prepared: v2.compiler.parse.PreparedGrammar, read: v2.compiler.source_authority.DagSourceReadWitness) -> IardFileOutcome {
+  let parsed = v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(text: read.source.carried, file: read.compilation_unit, rules: v2.extdeps.languages.dag.dag_lex()),
+    f: fn(stream) { v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) }
   )
   match parsed {
-    Rejected { diagnostics: d } => IardFileRefused { path: read.artifact.file_path, reason: diagnostics_fatal_reason(d: d) }
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } => IardFileRefused { path: read.artifact.file_path, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       IardFileRead {
         path: read.artifact.file_path,
-        spans: parse_artifact_span_index(artifact: artifact),
+        spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact),
         sites: iard_sites(tree: artifact.tree)
       }
   }
@@ -338,7 +305,7 @@ fn iard_arm_label(c: IardArmComparison) -> String {
   }
 }
 
-fn iard_arm_detail(c: IardArmComparison, spans: SpanIndex) -> String {
+fn iard_arm_detail(c: IardArmComparison, spans: v2.std.provenance.SpanIndex) -> String {
   match c {
     IardArmDiffer { old: o, new: n } =>
       concat(concat(" old_at=[", concat(iard_location(node: o, spans: spans), "]")),
@@ -351,7 +318,7 @@ fn iard_arm_detail(c: IardArmComparison, spans: SpanIndex) -> String {
   }
 }
 
-fn iard_arm_row(path: String, site: IardSite, arm: String, c: IardArmComparison, spans: SpanIndex) -> String {
+fn iard_arm_row(path: String, site: IardSite, arm: String, c: IardArmComparison, spans: v2.std.provenance.SpanIndex) -> String {
   concat(
     concat("if_arm_differs file=", path),
     concat(
@@ -374,7 +341,7 @@ type IardTally {
   sites_differing: Int
 }
 
-fn iard_tally_site(t: IardTally, path: String, spans: SpanIndex, site: IardSite) -> IardTally {
+fn iard_tally_site(t: IardTally, path: String, spans: v2.std.provenance.SpanIndex, site: IardSite) -> IardTally {
   let e = iard_arm_differs(c: site.else_arm)
   let h = iard_arm_differs(c: site.then_arm)
   let with_then = if h { concat(t.text, iard_arm_row(path: path, site: site, arm: "then", c: site.then_arm, spans: spans)) } else { t.text }
@@ -394,7 +361,7 @@ fn iard_tally_file(t: IardTally, outcome: IardFileOutcome) -> IardTally {
   match outcome {
     IardFileRefused { path: p, reason: r } =>
       IardTally {
-        text: concat(t.text, concat(concat("file_refused file=", p), concat(concat(" reason=", symbol_lexeme(sym: r)), "\n"))),
+        text: concat(t.text, concat(concat("file_refused file=", p), concat(concat(" reason=", v2.std.node.symbol_lexeme(sym: r)), "\n"))),
         files_read: t.files_read,
         files_refused: t.files_refused + 1,
         sites: t.sites,
@@ -412,22 +379,22 @@ fn iard_tally_file(t: IardTally, outcome: IardFileOutcome) -> IardTally {
         then_differs: t.then_differs,
         sites_differing: t.sites_differing
       }
-      fold_list(xs: sites, empty: counted, cons: fn(acc, s) {
+      std.algebra.fold_list(xs: sites, empty: counted, cons: fn(acc, s) {
         iard_tally_site(t: acc, path: p, spans: spans, site: s)
       })
   }
 }
 
 type IardCensus
-  = IardGrammarUnprepared { reason: Symbol }
+  = IardGrammarUnprepared { reason: v2.std.node.Symbol }
   | IardCensusTaken { tally: IardTally }
 
-fn if_arm_reader_differential(ingest: SourceRootIngest) -> IardCensus {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => IardGrammarUnprepared { reason: diagnostics_fatal_reason(d: d) }
-    Accepted { value: prepared, diagnostics: _ } =>
+fn if_arm_reader_differential(ingest: v2.compiler.source_authority.SourceRootIngest) -> IardCensus {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => IardGrammarUnprepared { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       IardCensusTaken {
-        tally: fold_list(
+        tally: std.algebra.fold_list(
           xs: ingest,
           empty: IardTally { text: "", files_read: 0, files_refused: 0, sites: 0, else_differs: 0, then_differs: 0, sites_differing: 0 },
           cons: fn(acc, read) { iard_tally_file(t: acc, outcome: iard_file(prepared: prepared, read: read)) }
@@ -438,16 +405,16 @@ fn if_arm_reader_differential(ingest: SourceRootIngest) -> IardCensus {
 
 fn if_arm_reader_differential_summary(t: IardTally) -> String {
   concat(
-    concat("if_arm_reader_differential files_read=", int_to_decimal_string(value: t.files_read)),
+    concat("if_arm_reader_differential files_read=", std.integer.int_to_decimal_string(value: t.files_read)),
     concat(
-      concat(" files_refused=", int_to_decimal_string(value: t.files_refused)),
+      concat(" files_refused=", std.integer.int_to_decimal_string(value: t.files_refused)),
       concat(
-        concat(" if_sites=", int_to_decimal_string(value: t.sites)),
+        concat(" if_sites=", std.integer.int_to_decimal_string(value: t.sites)),
         concat(
-          concat(" sites_differing=", int_to_decimal_string(value: t.sites_differing)),
+          concat(" sites_differing=", std.integer.int_to_decimal_string(value: t.sites_differing)),
           concat(
-            concat(" else_differs=", int_to_decimal_string(value: t.else_differs)),
-            concat(concat(" then_differs=", int_to_decimal_string(value: t.then_differs)), "\n")
+            concat(" else_differs=", std.integer.int_to_decimal_string(value: t.else_differs)),
+            concat(concat(" then_differs=", std.integer.int_to_decimal_string(value: t.then_differs)), "\n")
           )
         )
       )
@@ -457,7 +424,7 @@ fn if_arm_reader_differential_summary(t: IardTally) -> String {
 
 fn if_arm_reader_differential_text(c: IardCensus) -> String {
   match c {
-    IardGrammarUnprepared { reason: r } => concat("if_arm_reader_differential grammar_unprepared reason=", concat(symbol_lexeme(sym: r), "\n"))
+    IardGrammarUnprepared { reason: r } => concat("if_arm_reader_differential grammar_unprepared reason=", concat(v2.std.node.symbol_lexeme(sym: r), "\n"))
     IardCensusTaken { tally: t } => concat(t.text, if_arm_reader_differential_summary(t: t))
   }
 }

@@ -1,107 +1,92 @@
 module gunbc.runner.runner_revision_request_worker
 
-import std.types { String, NonEmptyStr, Bool }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import std.durable_compare_and_set { CasGeneration, ExpectSlotAbsent, CasCommitted, CasPreconditionFailed, CasStoreRefused, CasObservedReadable, CasReadablePresent }
-import std.content_hash { content_hash_atom }
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
-import gunbc.durable_cas_file_store { observe_cas_slot_state, file_compare_and_set, OwnerOnlyCreateOnly, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable }
-import gunbc.durable_handoff_host { host_request_user_read, host_request_identity_wire, host_request_wire, HostRequestPresent }
-import std.error_primitives { Result, Ok, Err }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.durable_handoff_host { HostAcceptedRequest }
-import gunbc.runner.runner_revision_request_context { RevisionRequestContext }
-import gunbc.runner.runner_revision_job_spec { RevisionJobSpec, decode_revision_job_spec, RevisionJobSpecDecoded, RevisionJobSpecRefused }
-import gunbc.runner.runner_revision_job_main { revision_job_slot }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 
 type RevisionRequestWorkerPlan {
-  request: HostAcceptedRequest
-  spec: RevisionJobSpec
-  slot: RunnerSlotIdentity
-  executor: DeclarationRef
+  request: gunbc.durable_handoff_host.HostAcceptedRequest
+  spec: gunbc.runner.runner_revision_job_spec.RevisionJobSpec
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  executor: std.decl_ref.DeclarationRef
 }
 
-fn revision_request_worker_plan(context: RevisionRequestContext,
-  request: HostAcceptedRequest, slot_instance: String) -> Result<RevisionRequestWorkerPlan, String> {
+fn revision_request_worker_plan(context: gunbc.runner.runner_revision_request_context.RevisionRequestContext,
+  request: gunbc.durable_handoff_host.HostAcceptedRequest, slot_instance: String) -> std.error_primitives.Result<RevisionRequestWorkerPlan, String> {
   if (request.root != context.request_root) {
-    return Err { value: "accepted request belongs to another request store" }
+    return std.error_primitives.Err { value: "accepted request belongs to another request store" }
   }
-  let slot = match revision_job_slot(instance: slot_instance) {
-    Absent => { return Err { value: "revision-job slot is not declared" } }
-    Present { value: value } => value
+  let slot = match gunbc.runner.runner_revision_job_main.revision_job_slot(instance: slot_instance) {
+    std.optional.Absent => { return std.error_primitives.Err { value: "revision-job slot is not declared" } }
+    std.optional.Present { value: value } => value
   }
-  match decode_revision_job_spec(text: request.payload as String) {
-    RevisionJobSpecRefused { refusal: _ } => Err { value: "accepted revision-job payload is no longer admissible" }
-    RevisionJobSpecDecoded { spec: spec } => Ok { value: RevisionRequestWorkerPlan {
+  match gunbc.runner.runner_revision_job_spec.decode_revision_job_spec(text: request.payload as String) {
+    gunbc.runner.runner_revision_job_spec.RevisionJobSpecRefused { refusal: _ } => std.error_primitives.Err { value: "accepted revision-job payload is no longer admissible" }
+    gunbc.runner.runner_revision_job_spec.RevisionJobSpecDecoded { spec: spec } => std.error_primitives.Ok { value: RevisionRequestWorkerPlan {
       request: request, spec: spec, slot: slot,
-      executor: decl_ref(module_path: "gunbc.runner.runner_revision_job_main", decl_name: "revision_job_run") } }
+      executor: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_revision_job_main", decl_name: "revision_job_run") } }
   }
 }
 
 type RevisionRequestClaim sole_constructor {
-  request: HostAcceptedRequest
-  worker: DurableHoldOwnerRef
-  key: NonEmptyStr
-  generation: CasGeneration
+  request: gunbc.durable_handoff_host.HostAcceptedRequest
+  worker: std.durable_exclusive_hold.DurableHoldOwnerRef
+  key: std.types.NonEmptyStr
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
-fn revision_request_claim(context: RevisionRequestContext, request: HostAcceptedRequest,
-  worker: DurableHoldOwnerRef) -> Result<RevisionRequestClaim, String> {
-  if (context.request_root != request.root) { return Err { value: "request claim belongs to another store" } }
-  let outstanding = host_request_user_read(root: request.root, principal: request.identity.principal)
+fn revision_request_claim(context: gunbc.runner.runner_revision_request_context.RevisionRequestContext, request: gunbc.durable_handoff_host.HostAcceptedRequest,
+  worker: std.durable_exclusive_hold.DurableHoldOwnerRef) -> std.error_primitives.Result<RevisionRequestClaim, String> {
+  if (context.request_root != request.root) { return std.error_primitives.Err { value: "request claim belongs to another store" } }
+  let outstanding = gunbc.durable_handoff_host.host_request_user_read(root: request.root, principal: request.identity.principal)
   match outstanding {
-    HostRequestPresent { request: current } => {
+    gunbc.durable_handoff_host.HostRequestPresent { request: current } => {
       if (current.identity != request.identity || current.payload != request.payload) {
-        return Err { value: "request is not the user's outstanding responsibility" }
+        return std.error_primitives.Err { value: "request is not the user's outstanding responsibility" }
       }
     }
-    _ => { return Err { value: "outstanding request could not be confirmed" } }
+    _ => { return std.error_primitives.Err { value: "outstanding request could not be confirmed" } }
   }
-  let key = concat("worker-", content_hash_atom(value: host_request_identity_wire(identity: request.identity) as NonEmptyStr).digest as String) as NonEmptyStr
+  let key = concat("worker-", std.content_hash.content_hash_atom(value: gunbc.durable_handoff_host.host_request_identity_wire(identity: request.identity) as std.types.NonEmptyStr).digest as String) as std.types.NonEmptyStr
   let bytes = revision_request_claim_wire(request: request, worker: worker)
-  let verified = match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: bytes) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => { return Err { value: "worker claim key refused" } }
-    DerivedPayloadAdmitted { verified: value } => value
+  let verified = match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: bytes) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => { return std.error_primitives.Err { value: "worker claim key refused" } }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: value } => value
   }
-  match file_compare_and_set(root: request.root, publication: OwnerOnlyCreateOnly, verified: verified) {
-    CasPreconditionFailed { expected: _, observed: _ } => Err { value: "request execution already claimed; recovery is required" }
-    CasStoreRefused { cause: _ } => Err { value: "request execution claim unconfirmed" }
-    CasCommitted { committed: committed } => match observe_cas_slot_state(root: request.root, key: key) {
-      CasObservedReadable { readable: CasReadablePresent { version: readback } } =>
+  match gunbc.durable_cas_file_store.file_compare_and_set(root: request.root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: verified) {
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => std.error_primitives.Err { value: "request execution already claimed; recovery is required" }
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => std.error_primitives.Err { value: "request execution claim unconfirmed" }
+    std.durable_compare_and_set.CasCommitted { committed: committed } => match gunbc.durable_cas_file_store.observe_cas_slot_state(root: request.root, key: key) {
+      std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: readback } } =>
         if (readback.generation == committed.generation && readback.value == bytes) {
-          Ok { value: RevisionRequestClaim { request: request, worker: worker, key: key, generation: committed.generation } }
-        } else { Err { value: "request execution claim readback mismatch" } }
-      _ => Err { value: "request execution claim readback unavailable" }
+          std.error_primitives.Ok { value: RevisionRequestClaim { request: request, worker: worker, key: key, generation: committed.generation } }
+        } else { std.error_primitives.Err { value: "request execution claim readback mismatch" } }
+      _ => std.error_primitives.Err { value: "request execution claim readback unavailable" }
     }
   }
 }
 
-fn revision_request_claim_wire(request: HostAcceptedRequest, worker: DurableHoldOwnerRef) -> NonEmptyStr {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "request", value: json_string(s: host_request_wire(identity: request.identity, payload: request.payload))),
-    json_kv(key: "worker", value: json_string(s: worker as String)),
-  ])) as NonEmptyStr
+fn revision_request_claim_wire(request: gunbc.durable_handoff_host.HostAcceptedRequest, worker: std.durable_exclusive_hold.DurableHoldOwnerRef) -> std.types.NonEmptyStr {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "request", value: extdeps.languages.json.emit.json_string(s: gunbc.durable_handoff_host.host_request_wire(identity: request.identity, payload: request.payload))),
+    extdeps.languages.json.emit.json_kv(key: "worker", value: extdeps.languages.json.emit.json_string(s: worker as String)),
+  ])) as std.types.NonEmptyStr
 }
 
-fn revision_request_claim_is_current(context: RevisionRequestContext,
-  claim: RevisionRequestClaim) -> Result<Bool, String> {
-  if (context.request_root != claim.request.root) { return Err { value: "request claim belongs to another store" } }
-  match host_request_user_read(root: claim.request.root, principal: claim.request.identity.principal) {
-    HostRequestPresent { request: current } => {
+fn revision_request_claim_is_current(context: gunbc.runner.runner_revision_request_context.RevisionRequestContext,
+  claim: RevisionRequestClaim) -> std.error_primitives.Result<Bool, String> {
+  if (context.request_root != claim.request.root) { return std.error_primitives.Err { value: "request claim belongs to another store" } }
+  match gunbc.durable_handoff_host.host_request_user_read(root: claim.request.root, principal: claim.request.identity.principal) {
+    gunbc.durable_handoff_host.HostRequestPresent { request: current } => {
       if (current.identity != claim.request.identity || current.payload != claim.request.payload) {
-        return Err { value: "request is no longer the user's outstanding responsibility" }
+        return std.error_primitives.Err { value: "request is no longer the user's outstanding responsibility" }
       }
     }
-    _ => { return Err { value: "outstanding request could not be confirmed" } }
+    _ => { return std.error_primitives.Err { value: "outstanding request could not be confirmed" } }
   }
   let bytes = revision_request_claim_wire(request: claim.request, worker: claim.worker)
-  match observe_cas_slot_state(root: claim.request.root, key: claim.key) {
-    CasObservedReadable { readable: CasReadablePresent { version: observed } } =>
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: claim.request.root, key: claim.key) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: observed } } =>
       if (observed.generation == claim.generation && observed.value == bytes) {
-        Ok { value: true }
-      } else { Err { value: "request execution claim has changed" } }
-    _ => Err { value: "request execution claim is unavailable" }
+        std.error_primitives.Ok { value: true }
+      } else { std.error_primitives.Err { value: "request execution claim has changed" } }
+    _ => std.error_primitives.Err { value: "request execution claim is unavailable" }
   }
 }

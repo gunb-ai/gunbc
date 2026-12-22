@@ -1,90 +1,79 @@
 module test.claim.runner.workspace_owner_access_witness
 
-import gunbc.workspace_ssh_access { WorkspaceSshThroughGateway, WorkspaceSshFromHost }
 
-import std.types { Bool, NonEmptyStr, List }
-import std.optional { Absent, Present }
-import extdeps.ssh.keys { SshPublicKey, Ed25519, Rsa, ssh_public_key_line }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.workspace_allocation_admission {
-  WorkspaceAuthorizationPolicy, WorkspaceEnrollmentRoster, WorkspaceOwnerEnrollment, WorkspacePublicKeyCatalogRow,
-  WorkspacePolicyAdmitted, WorkspacePolicyRefused, workspace_policy_admit,
+
+fn alice() -> gunbc.principal_projection.PrincipalRef { gunbc.principal_projection.PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "alice-test" } }
+fn bob() -> gunbc.principal_projection.PrincipalRef { gunbc.principal_projection.PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "bob-test" } }
+
+data alice_material: std.types.NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER"
+data bob_material: std.types.NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi"
+
+fn key_row(reference: std.types.NonEmptyStr, material: std.types.NonEmptyStr, comment: String) -> gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow {
+  gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow { reference: reference, key: extdeps.ssh.keys.SshPublicKey { algorithm: extdeps.ssh.keys.Ed25519, material: material, comment: comment } }
 }
-import gunbc.workspace_allocation_policy { workspace_installed_policy, workspace_operator_principal, workspace_operator_public_key_ref, workspace_operator_guest_key }
-import gunbc.runner.workspace_microvm { workspace_owner_public_key, WorkspacePublicKeyAdmitted, WorkspacePublicKeyNotAdmitted }
+fn alice_row() -> gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow { key_row(reference: "alice-key", material: alice_material, comment: "alice") }
+fn bob_row() -> gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow { key_row(reference: "bob-key", material: bob_material, comment: "bob") }
 
-fn alice() -> PrincipalRef { PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "alice-test" } }
-fn bob() -> PrincipalRef { PrincipalRef { authority: "google-oidc", namespace: "accounts", subject: "bob-test" } }
-
-data alice_material: NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER"
-data bob_material: NonEmptyStr = "AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi"
-
-fn key_row(reference: NonEmptyStr, material: NonEmptyStr, comment: String) -> WorkspacePublicKeyCatalogRow {
-  WorkspacePublicKeyCatalogRow { reference: reference, key: SshPublicKey { algorithm: Ed25519, material: material, comment: comment } }
-}
-fn alice_row() -> WorkspacePublicKeyCatalogRow { key_row(reference: "alice-key", material: alice_material, comment: "alice") }
-fn bob_row() -> WorkspacePublicKeyCatalogRow { key_row(reference: "bob-key", material: bob_material, comment: "bob") }
-
-fn admits(roster: List<WorkspaceOwnerEnrollment>, catalog: List<WorkspacePublicKeyCatalogRow>) -> Bool {
-  match workspace_policy_admit(roster: WorkspaceEnrollmentRoster { enrollments: roster }, catalog: catalog) {
-    WorkspacePolicyAdmitted { policy: _ } => true
-    WorkspacePolicyRefused { reason: _ } => false
+fn admits(roster: std.types.List<gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment>, catalog: std.types.List<gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow>) -> Bool {
+  match gunbc.workspace_allocation_admission.workspace_policy_admit(roster: (gunbc.workspace_allocation_admission.WorkspaceEnrollmentRoster { enrollments: roster }), catalog: catalog) {
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy: _ } => true
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: _ } => false
   }
 }
 
-fn two_owner_policy() -> WorkspaceAuthorizationPolicy? {
-  match workspace_policy_admit(roster: WorkspaceEnrollmentRoster { enrollments: [
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
-    WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "bob-key", ssh_access: WorkspaceSshThroughGateway },
-  ] }, catalog: [alice_row(), bob_row()]) {
-    WorkspacePolicyAdmitted { policy } => Present { value: policy }
-    WorkspacePolicyRefused { reason: _ } => none
+fn two_owner_policy() -> gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy? {
+  match gunbc.workspace_allocation_admission.workspace_policy_admit(roster: (gunbc.workspace_allocation_admission.WorkspaceEnrollmentRoster { enrollments: [
+    (gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway }),
+    (gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "bob-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway }),
+  ] }), catalog: [alice_row(), bob_row()]) {
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => std.optional.Present { value: policy }
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: _ } => none
   }
 }
 
-fn witness_single_owner_policy(owner: PrincipalRef) -> WorkspaceAuthorizationPolicy? {
-  match workspace_policy_admit(roster: WorkspaceEnrollmentRoster { enrollments: [WorkspaceOwnerEnrollment { principal: owner, public_key_ref: "witness-key", ssh_access: WorkspaceSshThroughGateway }] },
+fn witness_single_owner_policy(owner: gunbc.principal_projection.PrincipalRef) -> gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy? {
+  match gunbc.workspace_allocation_admission.workspace_policy_admit(roster: (gunbc.workspace_allocation_admission.WorkspaceEnrollmentRoster { enrollments: [(gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: owner, public_key_ref: "witness-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway })] }),
     catalog: [key_row(reference: "witness-key", material: alice_material, comment: "witness")]) {
-    WorkspacePolicyAdmitted { policy } => Present { value: policy }
-    WorkspacePolicyRefused { reason: _ } => none
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => std.optional.Present { value: policy }
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: _ } => none
   }
 }
 
-fn witness_empty_policy() -> WorkspaceAuthorizationPolicy? {
-  match workspace_policy_admit(roster: WorkspaceEnrollmentRoster { enrollments: [] }, catalog: []) {
-    WorkspacePolicyAdmitted { policy } => Present { value: policy }
-    WorkspacePolicyRefused { reason: _ } => none
+fn witness_empty_policy() -> gunbc.workspace_allocation_admission.WorkspaceAuthorizationPolicy? {
+  match gunbc.workspace_allocation_admission.workspace_policy_admit(roster: (gunbc.workspace_allocation_admission.WorkspaceEnrollmentRoster { enrollments: [] }), catalog: []) {
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => std.optional.Present { value: policy }
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: _ } => none
   }
 }
 
 test fn an_ambiguous_enrollment_roster_is_refused_at_admission() -> Bool {
   let shared_ref = !admits(roster: [
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
-    WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
   ], catalog: [alice_row()])
   let two_refs = !admits(roster: [
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "bob-key", ssh_access: WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "bob-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
   ], catalog: [alice_row(), bob_row()])
   let duplicate_rows = !admits(roster: [
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
   ], catalog: [alice_row()])
-  let dangling_ref = !admits(roster: [WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway }], catalog: [bob_row()])
-  let unused_line = !admits(roster: [WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway }], catalog: [alice_row(), bob_row()])
-  let two_lines = !admits(roster: [WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway }],
+  let dangling_ref = !admits(roster: [gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway }], catalog: [bob_row()])
+  let unused_line = !admits(roster: [gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway }], catalog: [alice_row(), bob_row()])
+  let two_lines = !admits(roster: [gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway }],
     catalog: [alice_row(), key_row(reference: "alice-key", material: bob_material, comment: "other")])
   let shared_bytes = !admits(roster: [
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
-    WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "bob-key", ssh_access: WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "bob-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
   ], catalog: [alice_row(), key_row(reference: "bob-key", material: alice_material, comment: "alice")])
   shared_ref && two_refs && duplicate_rows && dangling_ref && unused_line && two_lines && shared_bytes
 }
 
-fn alice_and_bob_with(bob_key: WorkspacePublicKeyCatalogRow) -> Bool {
+fn alice_and_bob_with(bob_key: gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow) -> Bool {
   admits(roster: [
-    WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: WorkspaceSshThroughGateway },
-    WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "bob-key", ssh_access: WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
+    gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: bob(), public_key_ref: "bob-key", ssh_access: gunbc.workspace_ssh_access.WorkspaceSshThroughGateway },
   ], catalog: [alice_row(), bob_key])
 }
 
@@ -95,7 +84,7 @@ test fn key_identity_ignores_presentation_and_refuses_malformed_material() -> Bo
   let two_keys_in_material = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: "AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER", comment: "bob"))
   let truncated = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: "AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIi", comment: "bob"))
   let not_base64 = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: "AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi!!", comment: "bob"))
-  let rsa = !alice_and_bob_with(bob_key: WorkspacePublicKeyCatalogRow { reference: "bob-key", key: SshPublicKey { algorithm: Rsa, material: bob_material, comment: "bob" } })
+  let rsa = !alice_and_bob_with(bob_key: gunbc.workspace_allocation_admission.WorkspacePublicKeyCatalogRow { reference: "bob-key", key: extdeps.ssh.keys.SshPublicKey { algorithm: extdeps.ssh.keys.Rsa, material: bob_material, comment: "bob" } })
   let record_split = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: bob_material, comment: "bob\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER"))
   let key_length_33 = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: "AAAAC3NzaC1lZDI1NTE5AAAAIURERERERERERERERERERERERERERERERERERERERERE", comment: "bob"))
   let key_length_34 = !alice_and_bob_with(bob_key: key_row(reference: "bob-key", material: "AAAAC3NzaC1lZDI1NTE5AAAAIkRERERERERERERERERERERERERERERERERERERERERE", comment: "bob"))
@@ -108,29 +97,29 @@ test fn key_identity_ignores_presentation_and_refuses_malformed_material() -> Bo
 
 test fn each_owner_guest_receives_its_own_enrolled_key() -> Bool {
   match two_owner_policy() {
-    Absent => false
-    Present { value: policy } =>
-      (match workspace_owner_public_key(policy: policy, owner: alice(), reference: "alice-key") {
-        WorkspacePublicKeyAdmitted { key: k } => (k.line as String) == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER alice"
-        WorkspacePublicKeyNotAdmitted { reason: _ } => false
-      }) && (match workspace_owner_public_key(policy: policy, owner: bob(), reference: "bob-key") {
-        WorkspacePublicKeyAdmitted { key: k } => (k.line as String) == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi bob"
-        WorkspacePublicKeyNotAdmitted { reason: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: policy } =>
+      (match gunbc.runner.workspace_microvm.workspace_owner_public_key(policy: policy, owner: alice(), reference: "alice-key") {
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyAdmitted { key: k } => (k.line as String) == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER alice"
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyNotAdmitted { reason: _ } => false
+      }) && (match gunbc.runner.workspace_microvm.workspace_owner_public_key(policy: policy, owner: bob(), reference: "bob-key") {
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyAdmitted { key: k } => (k.line as String) == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi bob"
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyNotAdmitted { reason: _ } => false
       })
   }
 }
 
 test fn a_stale_or_foreign_key_reference_cannot_reach_another_owners_guest() -> Bool {
   match two_owner_policy() {
-    Absent => false
-    Present { value: policy } => {
-      let stale = match workspace_owner_public_key(policy: policy, owner: bob(), reference: "alice-key") {
-        WorkspacePublicKeyNotAdmitted { reason: _ } => true
-        WorkspacePublicKeyAdmitted { key: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: policy } => {
+      let stale = match gunbc.runner.workspace_microvm.workspace_owner_public_key(policy: policy, owner: bob(), reference: "alice-key") {
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyNotAdmitted { reason: _ } => true
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyAdmitted { key: _ } => false
       }
-      let unenrolled = match workspace_owner_public_key(policy: policy, owner: workspace_operator_principal(), reference: "alice-key") {
-        WorkspacePublicKeyNotAdmitted { reason: _ } => true
-        WorkspacePublicKeyAdmitted { key: _ } => false
+      let unenrolled = match gunbc.runner.workspace_microvm.workspace_owner_public_key(policy: policy, owner: gunbc.workspace_allocation_policy.workspace_operator_principal(), reference: "alice-key") {
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyNotAdmitted { reason: _ } => true
+        gunbc.runner.workspace_microvm.WorkspacePublicKeyAdmitted { key: _ } => false
       }
       stale && unenrolled
     }
@@ -138,20 +127,20 @@ test fn a_stale_or_foreign_key_reference_cannot_reach_another_owners_guest() -> 
 }
 
 test fn installed_policy_resolves_the_operator_enrollment() -> Bool {
-  match workspace_installed_policy() {
-    WorkspacePolicyRefused { reason: _ } => false
-    WorkspacePolicyAdmitted { policy } => match workspace_owner_public_key(policy: policy,
-      owner: workspace_operator_principal(), reference: workspace_operator_public_key_ref) {
-      WorkspacePublicKeyAdmitted { key: k } => (k.reference as String) == (workspace_operator_public_key_ref as String)
-        && (k.line as String) == (ssh_public_key_line(k: workspace_operator_guest_key) as String)
-      WorkspacePublicKeyNotAdmitted { reason: _ } => false
+  match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+    gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason: _ } => false
+    gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => match gunbc.runner.workspace_microvm.workspace_owner_public_key(policy: policy,
+      owner: gunbc.workspace_allocation_policy.workspace_operator_principal(), reference: gunbc.workspace_allocation_policy.workspace_operator_public_key_ref) {
+      gunbc.runner.workspace_microvm.WorkspacePublicKeyAdmitted { key: k } => (k.reference as String) == (gunbc.workspace_allocation_policy.workspace_operator_public_key_ref as String)
+        && (k.line as String) == (extdeps.ssh.keys.ssh_public_key_line(k: gunbc.workspace_allocation_policy.workspace_operator_guest_key) as String)
+      gunbc.runner.workspace_microvm.WorkspacePublicKeyNotAdmitted { reason: _ } => false
     }
   }
 }
 
-fn admits_host_identity_file(path: NonEmptyStr) -> Bool {
-  admits(roster: [WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key",
-    ssh_access: WorkspaceSshFromHost { identity_file: path } }], catalog: [alice_row()])
+fn admits_host_identity_file(path: std.types.NonEmptyStr) -> Bool {
+  admits(roster: [gunbc.workspace_allocation_admission.WorkspaceOwnerEnrollment { principal: alice(), public_key_ref: "alice-key",
+    ssh_access: gunbc.workspace_ssh_access.WorkspaceSshFromHost { identity_file: path } }], catalog: [alice_row()])
 }
 
 test fn host_identity_file_requires_an_absolute_single_line_path() -> Bool {

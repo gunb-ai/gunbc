@@ -1,39 +1,8 @@
 module gunbc.instruments.fabric_ci_calibration_actuator
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.optional { Present, Absent }
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.tools.gnu_coreutils { ln_symbolic_force_command }
-import extdeps.filesystem.filesystem_io { filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import v2.std.compilers.cli_surface {
-  ProcessArgvExpansion,
-  process_argv_expansion,
-  cli_surface_of_literal_words,
-}
-import gunbc.instruments.fabric_ci_evidence {
-  FabricCiCalibrationStep,
-  FabricCiCalibrationExpectStatus,
-  FabricCiCalibrationTransportAssert,
-  FabricCiCalibrationTransportCrossRed,
-  FabricCiCalibrationDiagnosticNotChannel,
-  FabricCiCalibrationAlteredByteRed,
-  FabricCiCalibrationAssertionRed,
-  FabricCiCalibrationWriteFailureRed,
-  FabricCiCalibrationIgnoredWriteRed,
-  FabricCiCalibrationDeleteProjectionArmRed,
-  FabricCiCalibrationFinalAssertion,
-  fabric_ci_calibration_steps,
-  FabricCiEvidenceDecoded,
-  FabricCiEvidenceUndecodable,
-  decode_fabric_ci_evidence_wire,
-}
-import std.host_text { chars }
 
 type FabricCiCalibrationContext {
-  gunbc_bin: NonEmptyStr
+  gunbc_bin: std.types.NonEmptyStr
   source_root: String
   value_root: String
 }
@@ -43,10 +12,10 @@ type FabricCiChildObservation {
   diagnostics: String
 }
 
-fn fabric_ci_env_required(name: NonEmptyStr) -> String? {
-  match shell.Env.Get(name: name).value {
-    Absent => none
-    Present { value: v } => if trim(s: v) == "" { none } else { Present { value: trim(s: v) } }
+fn fabric_ci_env_required(name: std.types.NonEmptyStr) -> String? {
+  match extdeps.shell.shell.Env.Get(name: name).value {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => if trim(s: v) == "" { none } else { std.optional.Present { value: trim(s: v) } }
   }
 }
 
@@ -54,11 +23,11 @@ fn fabric_ci_calibration_entry(context: FabricCiCalibrationContext) -> String {
   concat(context.source_root, "/dag/gunbc/instruments/fabric_ci_evidence.dag")
 }
 
-fn fabric_ci_calibration_argv(words: List<String>) -> ProcessArgvExpansion {
-  process_argv_expansion(surface: cli_surface_of_literal_words(words: words))
+fn fabric_ci_calibration_argv(words: std.types.List<String>) -> v2.std.compilers.cli_surface.ProcessArgvExpansion {
+  v2.std.compilers.cli_surface.process_argv_expansion(surface: v2.std.compilers.cli_surface.cli_surface_of_literal_words(words: words))
 }
 
-fn fabric_ci_calibration_child(context: FabricCiCalibrationContext, function: String, arguments: List<String>) -> FabricCiChildObservation {
+fn fabric_ci_calibration_child(context: FabricCiCalibrationContext, function: String, arguments: std.types.List<String>) -> FabricCiChildObservation {
   let words = concat([
     "run",
     "--source-root", concat(context.source_root, "/dag"),
@@ -66,7 +35,7 @@ fn fabric_ci_calibration_child(context: FabricCiCalibrationContext, function: St
     "--entry", fabric_ci_calibration_entry(context: context),
     "--function", function,
   ], arguments)
-  let observed = shell.Exec.RunArgv(
+  let observed = extdeps.shell.exec.shell.Exec.RunArgv(
     program: context.gunbc_bin,
     arguments: fabric_ci_calibration_argv(words: words),
   )
@@ -74,7 +43,7 @@ fn fabric_ci_calibration_child(context: FabricCiCalibrationContext, function: St
 }
 
 fn fabric_ci_coordinate_is_name(coordinate: String) -> Bool {
-  count(coordinate) > 0 && count(filter(chars(coordinate), cp => !((cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57) || cp == 45))) == 0
+  count(coordinate) > 0 && count(filter(std.host_text.chars(coordinate), cp => !((cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57) || cp == 45))) == 0
 }
 
 type FabricCiValueFileState
@@ -85,14 +54,14 @@ type FabricCiValueFileState
   | ValueFileUnobservable { cause: String }
 
 fn fabric_ci_value_file_state(context: FabricCiCalibrationContext, name: String) -> FabricCiValueFileState {
-  let listed = shell.Find.FilesAndSymlinksWithMode(root: context.value_root as FilePath)
+  let listed = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: context.value_root as std.types.FilePath)
   if listed.success == false {
     ValueFileUnobservable { cause: listed.stderr }
   } else {
     let rows = filter(split(s: listed.stdout, delimiter: "\n"), line => line.contains(join(["\t", name, "\t"], "")))
     match rows.first() {
-      Absent => ValueFileAbsent
-      Present { value: row } => if starts_with(s: row, prefix: "f\t") { ValueFileRegular } else if starts_with(s: row, prefix: "l\t") { ValueFileSymlink } else { ValueFileOther { row: row } }
+      std.optional.Absent => ValueFileAbsent
+      std.optional.Present { value: row } => if starts_with(s: row, prefix: "f\t") { ValueFileRegular } else if starts_with(s: row, prefix: "l\t") { ValueFileSymlink } else { ValueFileOther { row: row } }
     }
   }
 }
@@ -110,14 +79,14 @@ fn fabric_ci_value_file_state_text(state: FabricCiValueFileState) -> String {
 fn fabric_ci_require_absent(state: FabricCiValueFileState, value_path: String) -> String? {
   match state {
     ValueFileAbsent => none
-    _ => Present { value: join(["value file ", value_path, " is ", fabric_ci_value_file_state_text(state: state), ", wanted absent"], "") }
+    _ => std.optional.Present { value: join(["value file ", value_path, " is ", fabric_ci_value_file_state_text(state: state), ", wanted absent"], "") }
   }
 }
 
 fn fabric_ci_require_regular(state: FabricCiValueFileState, value_path: String) -> String? {
   match state {
     ValueFileRegular => none
-    _ => Present { value: join(["value file ", value_path, " is ", fabric_ci_value_file_state_text(state: state), ", wanted a regular file"], "") }
+    _ => std.optional.Present { value: join(["value file ", value_path, " is ", fabric_ci_value_file_state_text(state: state), ", wanted a regular file"], "") }
   }
 }
 
@@ -154,19 +123,19 @@ fn fabric_ci_capture_transport(context: FabricCiCalibrationContext, producer: St
   } else {
     let value_path = join([context.value_root, "/", coordinate, ".wire"], "")
     let name = concat(coordinate, ".wire")
-    let deleted = Filesystem.Delete(path: value_path)
-    let cleared = match filesystem_delete(path: value_path, success: deleted.success, error: deleted.error, error_kind: deleted.error_kind) {
-      FilesystemDeleted { path: _ } => none
-      FilesystemDeleteTargetAbsent { path: _ } => none
-      FilesystemDeleteRefused { path: _, kind: _, error: e } => Present { value: TransportStaleNotCleared { error: e } }
-      FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => Present { value: TransportStaleNotCleared { error: e } }
+    let deleted = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: value_path)
+    let cleared = match extdeps.filesystem.filesystem_io.filesystem_delete(path: value_path, success: deleted.success, error: deleted.error, error_kind: deleted.error_kind) {
+      extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => none
+      extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => none
+      extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: e } => std.optional.Present { value: TransportStaleNotCleared { error: e } }
+      extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => std.optional.Present { value: TransportStaleNotCleared { error: e } }
     }
     let before = fabric_ci_require_absent(state: fabric_ci_value_file_state(context: context, name: name), value_path: value_path)
     match cleared {
-      Present { value: c } => FabricCiTransportRefused { cause: c }
-      Absent => match before {
-        Present { value: r } => FabricCiTransportRefused { cause: TransportPrestateNotAbsent { detail: r } }
-        Absent => fabric_ci_capture_produced(context: context, producer: producer, name: name, value_path: value_path)
+      std.optional.Present { value: c } => FabricCiTransportRefused { cause: c }
+      std.optional.Absent => match before {
+        std.optional.Present { value: r } => FabricCiTransportRefused { cause: TransportPrestateNotAbsent { detail: r } }
+        std.optional.Absent => fabric_ci_capture_produced(context: context, producer: producer, name: name, value_path: value_path)
       }
     }
   }
@@ -181,15 +150,15 @@ fn fabric_ci_capture_produced(context: FabricCiCalibrationContext, producer: Str
     match state {
       ValueFileAbsent => FabricCiTransportRefused { cause: TransportNoValueFile }
       _ => match fabric_ci_require_regular(state: state, value_path: value_path) {
-        Present { value: r } => FabricCiTransportRefused { cause: TransportValueFileState { detail: r } }
-        Absent => {
-          let read = Filesystem.Read(path: value_path)
+        std.optional.Present { value: r } => FabricCiTransportRefused { cause: TransportValueFileState { detail: r } }
+        std.optional.Absent => {
+          let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: value_path)
           if !read.success {
             FabricCiTransportRefused { cause: TransportUnreadable { error: read.error } }
           } else {
-            match decode_fabric_ci_evidence_wire(wire: read.content) {
-              FabricCiEvidenceUndecodable { cause: _ } => FabricCiTransportRefused { cause: TransportUndecodable { path: value_path } }
-              FabricCiEvidenceDecoded { value: _ } => FabricCiTransportCaptured { wire: read.content }
+            match gunbc.instruments.fabric_ci_evidence.decode_fabric_ci_evidence_wire(wire: read.content) {
+              gunbc.instruments.fabric_ci_evidence.FabricCiEvidenceUndecodable { cause: _ } => FabricCiTransportRefused { cause: TransportUndecodable { path: value_path } }
+              gunbc.instruments.fabric_ci_evidence.FabricCiEvidenceDecoded { value: _ } => FabricCiTransportCaptured { wire: read.content }
             }
           }
         }
@@ -211,144 +180,144 @@ fn fabric_ci_without_selector_lines(text: String, selector: String) -> String {
   join(filter(split(s: text, delimiter: "\n"), line => !line.contains(selector)), "\n")
 }
 
-fn fabric_ci_expect_exit(observed: FabricCiChildObservation, expected: Int, label: String) -> ProcessExit {
-  if observed.exit_code == expected { ExitSuccess } else {
-    exit_failure(reason: join(["FCI-EVIDENCE-0 ", label, ": expected exit ", to_string(expected), " observed ", to_string(observed.exit_code), ": ", observed.diagnostics], ""))
+fn fabric_ci_expect_exit(observed: FabricCiChildObservation, expected: Int, label: String) -> std.process.ProcessExit {
+  if observed.exit_code == expected { std.process.ExitSuccess } else {
+    std.process.exit_failure(reason: join(["FCI-EVIDENCE-0 ", label, ": expected exit ", to_string(expected), " observed ", to_string(observed.exit_code), ": ", observed.diagnostics], ""))
   }
 }
 
-fn fabric_ci_expect_red(observed: FabricCiChildObservation, label: String) -> ProcessExit {
+fn fabric_ci_expect_red(observed: FabricCiChildObservation, label: String) -> std.process.ProcessExit {
   if observed.exit_code != 0 {
-    ExitSuccess
-  } else { exit_failure(reason: concat("FCI-EVIDENCE-0 calibration did not go red: ", label)) }
+    std.process.ExitSuccess
+  } else { std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 calibration did not go red: ", label)) }
 }
 
-fn fabric_ci_wire_argument(wire: String) -> List<String> {
+fn fabric_ci_wire_argument(wire: String) -> std.types.List<String> {
   ["--arg", concat("wire=", wire)]
 }
 
-fn fabric_ci_calibration_delete_projection_arm(context: FabricCiCalibrationContext, subject: String, selector: String) -> ProcessExit {
+fn fabric_ci_calibration_delete_projection_arm(context: FabricCiCalibrationContext, subject: String, selector: String) -> std.process.ProcessExit {
   let path = join([context.source_root, "/", subject], "")
-  let original = Filesystem.Read(path: path)
+  let original = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !original.success {
-    exit_failure(reason: concat("FCI-EVIDENCE-0 projection fixture unreadable: ", original.error))
+    std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 projection fixture unreadable: ", original.error))
   } else if fabric_ci_selector_line_count(text: original.content, selector: selector) != 1 {
-    exit_failure(reason: "FCI-EVIDENCE-0 projection selector does not occur exactly once")
+    std.process.exit_failure(reason: "FCI-EVIDENCE-0 projection selector does not occur exactly once")
   } else {
     let mutated = fabric_ci_without_selector_lines(text: original.content, selector: selector)
     let duplicated = concat(concat(original.content, "\n"), selector)
     if fabric_ci_selector_line_count(text: mutated, selector: selector) == 1 || fabric_ci_selector_line_count(text: duplicated, selector: selector) == 1 {
-      exit_failure(reason: "FCI-EVIDENCE-0 projection selector check does not discriminate zero/two matches")
+      std.process.exit_failure(reason: "FCI-EVIDENCE-0 projection selector check does not discriminate zero/two matches")
     } else {
-      let written = Filesystem.Write(path: path, content: mutated)
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: mutated)
       let observed = fabric_ci_calibration_child(context: context, function: "fabric_ci_calibration_assertion_success", arguments: [])
-      let restored = Filesystem.Write(path: path, content: original.content)
-      let readback = Filesystem.Read(path: path)
+      let restored = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: original.content)
+      let readback = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
       if !written.success {
-        exit_failure(reason: concat("FCI-EVIDENCE-0 projection mutation write refused: ", written.error))
+        std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 projection mutation write refused: ", written.error))
       } else if !restored.success || !readback.success || readback.content != original.content {
-        exit_failure(reason: "FCI-EVIDENCE-0 projection fixture NOT restored byte-exact")
+        std.process.exit_failure(reason: "FCI-EVIDENCE-0 projection fixture NOT restored byte-exact")
       } else { fabric_ci_expect_red(observed: observed, label: "delete-projection-arm") }
     }
   }
 }
 
-fn fabric_ci_calibration_step(context: FabricCiCalibrationContext, step: FabricCiCalibrationStep) -> ProcessExit {
+fn fabric_ci_calibration_step(context: FabricCiCalibrationContext, step: gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationStep) -> std.process.ProcessExit {
   match step {
-    FabricCiCalibrationExpectStatus { function, status } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationExpectStatus { function, status } =>
       fabric_ci_expect_exit(observed: fabric_ci_calibration_child(context: context, function: function as String, arguments: []), expected: status, label: function as String)
-    FabricCiCalibrationTransportAssert { producer, coordinate, assertion } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationTransportAssert { producer, coordinate, assertion } =>
       match fabric_ci_capture_transport(context: context, producer: producer as String, coordinate: coordinate as String) {
-        FabricCiTransportRefused { cause } => exit_failure(reason: concat("FCI-EVIDENCE-0 transport capture refused: ", fabric_ci_transport_cause_text(cause: cause)))
+        FabricCiTransportRefused { cause } => std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 transport capture refused: ", fabric_ci_transport_cause_text(cause: cause)))
         FabricCiTransportCaptured { wire } =>
           fabric_ci_expect_exit(observed: fabric_ci_calibration_child(context: context, function: assertion as String, arguments: fabric_ci_wire_argument(wire: wire)), expected: 0, label: assertion as String)
       }
-    FabricCiCalibrationTransportCrossRed { producer, coordinate, wrong_assertion } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationTransportCrossRed { producer, coordinate, wrong_assertion } =>
       match fabric_ci_capture_transport(context: context, producer: producer as String, coordinate: coordinate as String) {
-        FabricCiTransportRefused { cause } => exit_failure(reason: concat("FCI-EVIDENCE-0 transport capture refused: ", fabric_ci_transport_cause_text(cause: cause)))
+        FabricCiTransportRefused { cause } => std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 transport capture refused: ", fabric_ci_transport_cause_text(cause: cause)))
         FabricCiTransportCaptured { wire } =>
           fabric_ci_expect_red(observed: fabric_ci_calibration_child(context: context, function: wrong_assertion as String, arguments: fabric_ci_wire_argument(wire: wire)), label: "transport-cross")
       }
-    FabricCiCalibrationDiagnosticNotChannel { function, coordinate } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationDiagnosticNotChannel { function, coordinate } =>
       match fabric_ci_capture_transport(context: context, producer: function as String, coordinate: coordinate as String) {
-        FabricCiTransportCaptured { wire: _ } => exit_failure(reason: "FCI-EVIDENCE-0 a diagnostic was readable through the value channel")
-        FabricCiTransportRefused { cause: TransportProducerExited { code: _, diagnostics: _ } } => ExitSuccess
-        FabricCiTransportRefused { cause } => exit_failure(reason: concat("FCI-EVIDENCE-0 diagnostic-not-channel red for the wrong cause: ", fabric_ci_transport_cause_text(cause: cause)))
+        FabricCiTransportCaptured { wire: _ } => std.process.exit_failure(reason: "FCI-EVIDENCE-0 a diagnostic was readable through the value channel")
+        FabricCiTransportRefused { cause: TransportProducerExited { code: _, diagnostics: _ } } => std.process.ExitSuccess
+        FabricCiTransportRefused { cause } => std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 diagnostic-not-channel red for the wrong cause: ", fabric_ci_transport_cause_text(cause: cause)))
       }
-    FabricCiCalibrationAlteredByteRed { producer, coordinate, assertion } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationAlteredByteRed { producer, coordinate, assertion } =>
       match fabric_ci_capture_transport(context: context, producer: producer as String, coordinate: coordinate as String) {
-        FabricCiTransportRefused { cause } => exit_failure(reason: concat("FCI-EVIDENCE-0 transport capture refused: ", fabric_ci_transport_cause_text(cause: cause)))
+        FabricCiTransportRefused { cause } => std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 transport capture refused: ", fabric_ci_transport_cause_text(cause: cause)))
         FabricCiTransportCaptured { wire } =>
           fabric_ci_expect_red(observed: fabric_ci_calibration_child(context: context, function: assertion as String, arguments: fabric_ci_wire_argument(wire: fabric_ci_wire_alter_last(wire: wire))), label: "altered-byte")
       }
-    FabricCiCalibrationAssertionRed { function } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationAssertionRed { function } =>
       fabric_ci_expect_red(observed: fabric_ci_calibration_child(context: context, function: function as String, arguments: []), label: function as String)
-    FabricCiCalibrationWriteFailureRed { function, path } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationWriteFailureRed { function, path } =>
       fabric_ci_expect_red(observed: fabric_ci_calibration_child(context: context, function: function as String, arguments: ["--arg", concat("path=", path as String)]), label: "write-failure")
-    FabricCiCalibrationIgnoredWriteRed { function, coordinate } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationIgnoredWriteRed { function, coordinate } =>
       match fabric_ci_capture_transport(context: context, producer: function as String, coordinate: coordinate as String) {
-        FabricCiTransportCaptured { wire: _ } => exit_failure(reason: "FCI-EVIDENCE-0 an ignored write was accepted as a value")
-        FabricCiTransportRefused { cause: TransportNoValueFile } => ExitSuccess
-        FabricCiTransportRefused { cause } => exit_failure(reason: concat("FCI-EVIDENCE-0 ignored-write red for the wrong cause: ", fabric_ci_transport_cause_text(cause: cause)))
+        FabricCiTransportCaptured { wire: _ } => std.process.exit_failure(reason: "FCI-EVIDENCE-0 an ignored write was accepted as a value")
+        FabricCiTransportRefused { cause: TransportNoValueFile } => std.process.ExitSuccess
+        FabricCiTransportRefused { cause } => std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 ignored-write red for the wrong cause: ", fabric_ci_transport_cause_text(cause: cause)))
       }
-    FabricCiCalibrationDeleteProjectionArmRed { subject, selector } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationDeleteProjectionArmRed { subject, selector } =>
       fabric_ci_calibration_delete_projection_arm(context: context, subject: subject as String, selector: selector as String)
-    FabricCiCalibrationFinalAssertion { function } =>
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationFinalAssertion { function } =>
       fabric_ci_expect_exit(observed: fabric_ci_calibration_child(context: context, function: function as String, arguments: []), expected: 0, label: function as String)
   }
 }
 
-fn fabric_ci_symlink_control(context: FabricCiCalibrationContext) -> ProcessExit {
+fn fabric_ci_symlink_control(context: FabricCiCalibrationContext) -> std.process.ProcessExit {
   let name = "symlink-control.wire"
   let link = join([context.value_root, "/", name], "")
-  let plant = ln_symbolic_force_command(target: "/nonexistent-symlink-target", link_name: link)
-  let planted = shell.Exec.RunArgv(program: plant.program.invocation, arguments: fabric_ci_calibration_argv(words: plant.arguments))
+  let plant = extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: "/nonexistent-symlink-target", link_name: link)
+  let planted = extdeps.shell.exec.shell.Exec.RunArgv(program: plant.program.invocation, arguments: fabric_ci_calibration_argv(words: plant.arguments))
   let state = fabric_ci_value_file_state(context: context, name: name)
   let refusal = fabric_ci_require_regular(state: state, value_path: link)
-  let removed = Filesystem.Delete(path: link)
+  let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: link)
   if planted.exit_code != 0 {
-    exit_failure(reason: concat("FCI-EVIDENCE-0 symlink control could not plant: ", planted.stderr))
+    std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 symlink control could not plant: ", planted.stderr))
   } else {
     match state {
       ValueFileSymlink =>
         match refusal {
-          Absent => exit_failure(reason: "FCI-EVIDENCE-0 a symlink value file was accepted as regular")
-          Present { value: _ } => ExitSuccess
+          std.optional.Absent => std.process.exit_failure(reason: "FCI-EVIDENCE-0 a symlink value file was accepted as regular")
+          std.optional.Present { value: _ } => std.process.ExitSuccess
         }
-      _ => exit_failure(reason: concat("FCI-EVIDENCE-0 symlink control did not observe a symlink: ", fabric_ci_value_file_state_text(state: state)))
+      _ => std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 symlink control did not observe a symlink: ", fabric_ci_value_file_state_text(state: state)))
     }
   }
 }
 
-fn fabric_ci_calibration_run_steps(context: FabricCiCalibrationContext, steps: List<FabricCiCalibrationStep>) -> ProcessExit {
+fn fabric_ci_calibration_run_steps(context: FabricCiCalibrationContext, steps: std.types.List<gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationStep>) -> std.process.ProcessExit {
   match steps.first() {
-    Absent => ExitSuccess
-    Present { value: step } =>
+    std.optional.Absent => std.process.ExitSuccess
+    std.optional.Present { value: step } =>
       match fabric_ci_calibration_step(context: context, step: step) {
-        ExitSuccess => fabric_ci_calibration_run_steps(context: context, steps: steps.skip(n: 1))
+        std.process.ExitSuccess => fabric_ci_calibration_run_steps(context: context, steps: steps.skip(n: 1))
         ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
       }
   }
 }
 
-fn fabric_ci_calibration_run_all(context: FabricCiCalibrationContext) -> ProcessExit {
+fn fabric_ci_calibration_run_all(context: FabricCiCalibrationContext) -> std.process.ProcessExit {
   match fabric_ci_symlink_control(context: context) {
     ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-    ExitSuccess => fabric_ci_calibration_run_steps(context: context, steps: fabric_ci_calibration_steps())
+    std.process.ExitSuccess => fabric_ci_calibration_run_steps(context: context, steps: gunbc.instruments.fabric_ci_evidence.fabric_ci_calibration_steps())
   }
 }
 
-fn fabric_ci_calibration_run() -> ProcessExit {
+fn fabric_ci_calibration_run() -> std.process.ProcessExit {
   match fabric_ci_env_required(name: "FABRIC_CI_GUNBC_BIN") {
-    Absent => exit_failure(reason: "CalibrationRefused: FABRIC_CI_GUNBC_BIN unset")
-    Present { value: gunbc_bin } =>
+    std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_GUNBC_BIN unset")
+    std.optional.Present { value: gunbc_bin } =>
       match fabric_ci_env_required(name: "FABRIC_CI_SOURCE_ROOT") {
-        Absent => exit_failure(reason: "CalibrationRefused: FABRIC_CI_SOURCE_ROOT unset")
-        Present { value: source_root } =>
+        std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_SOURCE_ROOT unset")
+        std.optional.Present { value: source_root } =>
           match fabric_ci_env_required(name: "FABRIC_CI_VALUE_ROOT") {
-            Absent => exit_failure(reason: "CalibrationRefused: FABRIC_CI_VALUE_ROOT unset")
-            Present { value: value_root } =>
-              fabric_ci_calibration_run_all(FabricCiCalibrationContext { gunbc_bin: gunbc_bin as NonEmptyStr, source_root: source_root, value_root: value_root })
+            std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_VALUE_ROOT unset")
+            std.optional.Present { value: value_root } =>
+              fabric_ci_calibration_run_all(FabricCiCalibrationContext { gunbc_bin: gunbc_bin as std.types.NonEmptyStr, source_root: source_root, value_root: value_root })
           }
       }
   }

@@ -1,36 +1,28 @@
 module extdeps.tools.ldd
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { NonEmptyStr, List }
-import std.algebra { Cons, Empty, list_append, trim }
-import std.content_hash { content_hash_validate_lower_hex_syntax }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/ldd.1.html"
   }
 }
 
-fn ldd_program() -> ProgramIdentity = uncataloged_program(invocation: "ldd")
+fn ldd_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ldd")
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.ldd",
       decl_name: "ldd_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn ldd_command(binary: String) -> ArgvCommand {
-  argv_command(program: ldd_program(), arguments: [binary])
+fn ldd_command(binary: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ldd_program(), arguments: [binary])
 }
 
 type LddLine
@@ -40,48 +32,48 @@ type LddLine
 
 type LddReading
   = LddAllResolved
-  | LddUnresolved { sonames: List<String> }
+  | LddUnresolved { sonames: std.types.List<String> }
   | LddUnreadable { reason: String }
 
-fn ldd_words_of(line: String) -> List<String> {
-  fold(split(trim(s: line), " "), init: [], f: (acc, w) => if w == "" { acc } else { list_append(left: acc, right: [w]) })
+fn ldd_words_of(line: String) -> std.types.List<String> {
+  fold(split(std.algebra.trim(s: line), " "), init: [], f: (acc, w) => if w == "" { acc } else { std.algebra.list_append(left: acc, right: [w]) })
 }
 
 fn ldd_address_word(w: String) -> Bool {
   let inner = replace(s: replace(s: w, from: "(0x", to: ""), from: ")", to: "")
-  inner != "" && w == concat(concat("(0x", inner), ")") && content_hash_validate_lower_hex_syntax(text: inner)
+  inner != "" && w == concat(concat("(0x", inner), ")") && std.content_hash.content_hash_validate_lower_hex_syntax(text: inner)
 }
 
 fn ldd_line_of(line: String) -> LddLine {
   match ldd_words_of(line: line) {
-    Cons { head: a, tail: Cons { head: b, tail: Cons { head: c, tail: Cons { head: d, tail: Empty } } } } =>
+    std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: std.algebra.Cons { head: c, tail: std.algebra.Cons { head: d, tail: std.algebra.Empty } } } } =>
       if b == "=>" && c == "not" && d == "found" {
         LddLineMissing { soname: a }
       } else if b == "=>" && ldd_address_word(w: d) {
         LddLineResolved
       } else {
-        LddLineUnrecognized { line: trim(s: line) }
+        LddLineUnrecognized { line: std.algebra.trim(s: line) }
       }
-    Cons { head: _, tail: Cons { head: addr, tail: Empty } } =>
-      if ldd_address_word(w: addr) { LddLineResolved } else { LddLineUnrecognized { line: trim(s: line) } }
-    _ => LddLineUnrecognized { line: trim(s: line) }
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: addr, tail: std.algebra.Empty } } =>
+      if ldd_address_word(w: addr) { LddLineResolved } else { LddLineUnrecognized { line: std.algebra.trim(s: line) } }
+    _ => LddLineUnrecognized { line: std.algebra.trim(s: line) }
   }
 }
 
 fn ldd_reading_of(output: String) -> LddReading {
-  let lines = fold(split(output, "\n"), init: [], f: (acc, l) => if trim(s: l) == "" { acc } else { list_append(left: acc, right: [l]) })
+  let lines = fold(split(output, "\n"), init: [], f: (acc, l) => if std.algebra.trim(s: l) == "" { acc } else { std.algebra.list_append(left: acc, right: [l]) })
   let classified = map(lines, l => ldd_line_of(line: l))
-  let unrecognized = fold(classified, init: [], f: (acc, c) => match c { LddLineUnrecognized { line: l } => list_append(left: acc, right: [l])  _ => acc })
-  let missing = fold(classified, init: [], f: (acc, c) => match c { LddLineMissing { soname: so } => list_append(left: acc, right: [so])  _ => acc })
+  let unrecognized = fold(classified, init: [], f: (acc, c) => match c { LddLineUnrecognized { line: l } => std.algebra.list_append(left: acc, right: [l])  _ => acc })
+  let missing = fold(classified, init: [], f: (acc, c) => match c { LddLineMissing { soname: so } => std.algebra.list_append(left: acc, right: [so])  _ => acc })
   match lines {
-    Empty => LddUnreadable { reason: "ldd printed nothing" }
-    Cons { head: _, tail: _ } =>
+    std.algebra.Empty => LddUnreadable { reason: "ldd printed nothing" }
+    std.algebra.Cons { head: _, tail: _ } =>
       match unrecognized {
-        Cons { head: l, tail: _ } => LddUnreadable { reason: concat("ldd printed a line that is neither a resolved nor an unresolved dependency: ", l) }
-        Empty =>
+        std.algebra.Cons { head: l, tail: _ } => LddUnreadable { reason: concat("ldd printed a line that is neither a resolved nor an unresolved dependency: ", l) }
+        std.algebra.Empty =>
           match missing {
-            Empty => LddAllResolved
-            Cons { head: _, tail: _ } => LddUnresolved { sonames: missing }
+            std.algebra.Empty => LddAllResolved
+            std.algebra.Cons { head: _, tail: _ } => LddUnresolved { sonames: missing }
           }
       }
   }

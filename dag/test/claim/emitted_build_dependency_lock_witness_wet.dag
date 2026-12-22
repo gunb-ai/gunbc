@@ -1,20 +1,13 @@
 module test.claim.emitted_build_dependency_lock_witness_wet
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.algebra { fold_list, for_all, string_contains }
-import std.host_text { string_split_on }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.repo.repo_self_emitted_build { repo_self_emitted_crate_build_command }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data subject_fixture: String = "src/v2/test/fixture/native_test_realization_literal_probe.dag"
 
 data red_removed_package: String = "psm"
 
-data demanded_carried_packages: List<String> = ["libc", "serde_json", "stacker", "im"]
+data demanded_carried_packages: std.types.List<String> = ["libc", "serde_json", "stacker", "im"]
 
 data base_authority_path: String = "emitted-lock-authorities/base.Cargo.lock"
 
@@ -25,15 +18,15 @@ data scratch_red: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/red
 data scratch_missing: String = "/tmp/gunbc-emitted-build-dependency-lock-witness/missing"
 
 fn sh_success(command: String) -> Bool {
-  shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: command as NonEmptyStr).success
+  extdeps.shell.shell.Sh.ReparseWith(shell: "sh" as std.types.NonEmptyStr, command: command as std.types.NonEmptyStr).success
 }
 
 fn sh_stdout(command: String) -> String {
-  shell.Sh.ReparseWith(shell: "sh" as NonEmptyStr, command: command as NonEmptyStr).stdout
+  extdeps.shell.shell.Sh.ReparseWith(shell: "sh" as std.types.NonEmptyStr, command: command as std.types.NonEmptyStr).stdout
 }
 
-fn first_nonempty(parts: List<String>) -> String {
-  fold_list(
+fn first_nonempty(parts: std.types.List<String>) -> String {
+  std.algebra.fold_list(
     xs: parts,
     empty: "",
     cons: fn(acc, part) {
@@ -47,7 +40,7 @@ fn first_nonempty(parts: List<String>) -> String {
 }
 
 fn checkout_root() -> String {
-  first_nonempty(parts: string_split_on(s: sh_stdout("pwd"), delimiter: "\n"))
+  first_nonempty(parts: std.host_text.string_split_on(s: sh_stdout("pwd"), delimiter: "\n"))
 }
 
 fn gunbc_binary() -> String {
@@ -55,7 +48,7 @@ fn gunbc_binary() -> String {
 }
 
 fn base_authority_text() -> String {
-  let read = Filesystem.Read(path: base_authority_path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: base_authority_path)
   if read.success {
     read.content
   } else {
@@ -68,13 +61,13 @@ fn package_declaration(name: String) -> String {
 }
 
 fn declares_package(lock: String, name: String) -> Bool {
-  string_contains(s: lock, pattern: package_declaration(name: name))
+  std.algebra.string_contains(s: lock, pattern: package_declaration(name: name))
 }
 
 fn remove_committed_package_block(lock: String, name: String) -> String {
-  let parts = string_split_on(s: lock, delimiter: "[[package]]")
+  let parts = std.host_text.string_split_on(s: lock, delimiter: "[[package]]")
   let header = first_nonempty(parts: parts)
-  fold_list(
+  std.algebra.fold_list(
     xs: parts,
     empty: header,
     cons: fn(acc, part) {
@@ -82,7 +75,7 @@ fn remove_committed_package_block(lock: String, name: String) -> String {
         acc
       } else if part == header {
         acc
-      } else if string_contains(s: part, pattern: package_declaration(name: name)) {
+      } else if std.algebra.string_contains(s: part, pattern: package_declaration(name: name)) {
         acc
       } else {
         join([acc, "[[package]]", part], "")
@@ -113,7 +106,7 @@ fn scratch_init(scratch: String) -> Bool {
 
 fn prepare_scratch(scratch: String, authority: String) -> Bool {
   scratch_init(scratch: scratch)
-    && Filesystem.Write(
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(
       path: join([scratch, "/emitted-lock-authorities/base.Cargo.lock"], ""),
       content: authority
     )
@@ -136,28 +129,28 @@ fn compile_command(scratch: String) -> String {
 }
 
 fn build_command(scratch: String) -> String {
-  join(["cd ", scratch, "/out && ", repo_self_emitted_crate_build_command(cargo: "cargo")], "")
+  join(["cd ", scratch, "/out && ", gunbc.repo.repo_self_emitted_build.repo_self_emitted_crate_build_command(cargo: "cargo")], "")
 }
 
 fn tracked_tree_is_clean() -> Bool {
-  first_nonempty(parts: string_split_on(s: sh_stdout("git status --porcelain"), delimiter: "\n")) == ""
+  first_nonempty(parts: std.host_text.string_split_on(s: sh_stdout("git status --porcelain"), delimiter: "\n")) == ""
 }
 
-fn emitted_lock_carries(scratch: String, packages: List<String>) -> Bool {
-  let read = Filesystem.Read(path: join([scratch, "/out/Cargo.lock"], ""))
+fn emitted_lock_carries(scratch: String, packages: std.types.List<String>) -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([scratch, "/out/Cargo.lock"], ""))
   read.success
-    && string_contains(s: read.content, pattern: "[[package]]")
-    && for_all(xs: packages, predicate: fn(name) { declares_package(lock: read.content, name: name) })
+    && std.algebra.string_contains(s: read.content, pattern: "[[package]]")
+    && std.algebra.for_all(xs: packages, predicate: fn(name) { declares_package(lock: read.content, name: name) })
 }
 
-fn compile_refuses(scratch: String, needles: List<String>) -> Bool {
-  let door = shell.Sh.ReparseWith(
-    shell: "sh" as NonEmptyStr,
-    command: compile_command(scratch: scratch) as NonEmptyStr
+fn compile_refuses(scratch: String, needles: std.types.List<String>) -> Bool {
+  let door = extdeps.shell.shell.Sh.ReparseWith(
+    shell: "sh" as std.types.NonEmptyStr,
+    command: compile_command(scratch: scratch) as std.types.NonEmptyStr
   )
   let observed = join([door.stdout, "\n", door.stderr], "")
   !door.success
-    && for_all(xs: needles, predicate: fn(needle) { string_contains(s: observed, pattern: needle) })
+    && std.algebra.for_all(xs: needles, predicate: fn(needle) { std.algebra.string_contains(s: observed, pattern: needle) })
 }
 
 test fn the_emitted_crate_builds_from_the_projected_committed_lock() -> Bool {

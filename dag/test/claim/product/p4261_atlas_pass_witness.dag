@@ -1,122 +1,71 @@
 module test.claim.product.p4261_atlas_pass_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { count_where }
-import v2.std.text { string_eq }
-import std.optional { Absent, Present }
-import product.electrical.connectivity { ComponentInstanceIdentity, component_identity_eq, component_local_label }
-import product.electrical.identification {
-  marking_text,
-  BodySeenMarkingUnread,
-  ComponentIdentification,
-  FootprintUnpopulated,
-  IdentifiedByMarking,
-  InstalledComponent,
-  MarkingCandidate,
-  observation_relied_on,
-  MarkingReading,
-  MarkingSharedByMakers,
-  MarkingUnresolved,
-  RatingPrintedOnBody,
-  ResistanceCodeRead,
-  ObservedPresence,
-  observed_presence,
-  GlyphSpan,
-  Transcribed,
-}
-import extdeps.nvidia.p4261.population {
-  PopulatedPart,
-  PopulationClaim,
-  PartRow,
-  p4261_e1_positions,
-  p4261_k1_positions,
-  p4261_position_at,
-}
-import extdeps.external_authority { TranscribedUncited }
-import extdeps.electronic_component.diodes_pi3ch480 { pi3ch480_qex }
-import extdeps.electronic_component.types { designator_eq, designator_of, designator_text }
-import product.p4261.carrier { CarrierLayoutObservation, DesignatorReading }
 
-import product.p4261.e1_position_receipts {
-  HeldReceipt,
-  LabelSighting,
-  PositionReceipt,
-  ReceiptBasis,
-  e1_held_receipts,
-  e1_position_receipts,
-}
-import product.p4261.e1_candidate_source { same_candidate }
-import product.p4261.e1_b { p4261_e1_layout }
-import product.p4261.e1_body_sightings { BodySighting, e1_body_sightings }
-import product.p4261.e1_photographs { e1_photographs }
-import product.electrical.photograph { CitationVerdict, Checkable, Broken, citation_verdict, cite, photograph_in_store, same_boxed_frame, store_file_name }
-import product.electrical.continuity { OperatorPhotograph }
-import gunbc.fleet.fleet_asset_identity { p4261_e1_b }
 
-fn is_position(d: NonEmptyStr) -> Bool {
-  match p4261_position_at(positions: p4261_e1_positions, verbatim: d) {
-    Present { value: _ } => true
-    Absent { } => false
+fn is_position(d: std.types.NonEmptyStr) -> Bool {
+  match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: d) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent { } => false
   }
 }
 
-fn claim_of(d: NonEmptyStr) -> PopulatedPart? {
-  match p4261_position_at(positions: p4261_e1_positions, verbatim: d) {
-    Present { value: p } => p.population
-    Absent { } => Absent { }
+fn claim_of(d: std.types.NonEmptyStr) -> extdeps.nvidia.p4261.population.PopulatedPart? {
+  match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: d) {
+    std.optional.Present { value: p } => p.population
+    std.optional.Absent { } => std.optional.Absent { }
   }
 }
 
-fn component_rows(d: NonEmptyStr) -> List<InstalledComponent> {
-  let who = ComponentInstanceIdentity { design: p4261_e1_layout.design, local_identity: d }
-  filter(p4261_e1_layout.components, c => component_identity_eq(a: c.component, b: who))
+fn component_rows(d: std.types.NonEmptyStr) -> std.types.List<product.electrical.identification.InstalledComponent> {
+  let who = product.electrical.connectivity.ComponentInstanceIdentity { design: product.p4261.e1_b.p4261_e1_layout.design, local_identity: d }
+  filter(product.p4261.e1_b.p4261_e1_layout.components, c => product.electrical.connectivity.component_identity_eq(a: c.component, b: who))
 }
 
-fn identified_as(d: NonEmptyStr, row_name: NonEmptyStr) -> Bool {
+fn identified_as(d: std.types.NonEmptyStr, row_name: std.types.NonEmptyStr) -> Bool {
   any(component_rows(d), c => match c.identification {
-    IdentifiedByMarking { row, observation: _ } => (row.ordering_code as String) == (row_name as String)
+    product.electrical.identification.IdentifiedByMarking { row, observation: _ } => (row.ordering_code as String) == (row_name as String)
     _ => false
   })
 }
 
-fn stated_empty(d: NonEmptyStr) -> Bool {
+fn stated_empty(d: std.types.NonEmptyStr) -> Bool {
   any(component_rows(d), c => match c.identification {
-    FootprintUnpopulated { evidence: _ } => true
+    product.electrical.identification.FootprintUnpopulated { evidence: _ } => true
     _ => false
   })
 }
 
-fn presence_is_stated(i: ComponentIdentification) -> Bool {
-  match observed_presence(i: i) {
+fn presence_is_stated(i: product.electrical.identification.ComponentIdentification) -> Bool {
+  match product.electrical.identification.observed_presence(i: i) {
     PartPresent => true
     _ => false
   }
 }
 
-fn body_seen_rows() -> List<InstalledComponent> {
-  filter(p4261_e1_layout.components, c => match c.identification {
-    BodySeenMarkingUnread { evidence: _ } => true
+fn body_seen_rows() -> std.types.List<product.electrical.identification.InstalledComponent> {
+  filter(product.p4261.e1_b.p4261_e1_layout.components, c => match c.identification {
+    product.electrical.identification.BodySeenMarkingUnread { evidence: _ } => true
     _ => false
   })
 }
 
-fn named_without_being_seen() -> List<InstalledComponent> {
-  filter(p4261_e1_layout.components, c => match c.identification {
-    MarkingUnresolved { marking: Absent, discriminator: _ } => true
+fn named_without_being_seen() -> std.types.List<product.electrical.identification.InstalledComponent> {
+  filter(product.p4261.e1_b.p4261_e1_layout.components, c => match c.identification {
+    product.electrical.identification.MarkingUnresolved { marking: std.optional.Absent, discriminator: _ } => true
     _ => false
   })
 }
 
 
-fn held_unresolved(d: NonEmptyStr) -> Bool {
-  any(p4261_e1_layout.unresolved, u => match u.identity {
+fn held_unresolved(d: std.types.NonEmptyStr) -> Bool {
+  any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
     ReadDesignator { designator: v } => (v as String) == (d as String)
     Candidate { source: _ } => false
     Unlabelled { } => false
   })
 }
 
-fn no_row_at_all(d: NonEmptyStr) -> Bool {
+fn no_row_at_all(d: std.types.NonEmptyStr) -> Bool {
   count(component_rows(d)) == 0 && !is_position(d)
 }
 
@@ -135,36 +84,36 @@ test fn the_buffers_and_the_flash_landed_on_the_right_spellings() -> Bool {
     && identified_as("U3_2", "MT25QU01GBBB8E12-0SIT")
     && !identified_as("U1_2", "PCA9617ADP")
     && !identified_as("U22", "MT25QU01GBBB8E12-0SIT")
-    && match claim_of("U1_2") { Absent { } => true, Present { value: _ } => false }
+    && match claim_of("U1_2") { std.optional.Absent { } => true, std.optional.Present { value: _ } => false }
 }
 
 test fn a_candidate_never_became_an_identification() -> Bool {
   any(component_rows("U501"), c => match c.identification {
-    MarkingCandidate { row: _, marking: _, discriminator: _ } => true
+    product.electrical.identification.MarkingCandidate { row: _, marking: _, discriminator: _ } => true
     _ => false
   })
     && any(component_rows("U50"), c => match c.identification {
-      MarkingCandidate { row: _, marking: _, discriminator: _ } => true
+      product.electrical.identification.MarkingCandidate { row: _, marking: _, discriminator: _ } => true
       _ => false
     })
     && !identified_as("U501", "PI6C49X0208ZHIEX")
     && !identified_as("U50", "LSF0108PWR")
     && !identified_as("U58_P2", "MPQ8633")
-    && match claim_of("U501") { Absent { } => true, Present { value: _ } => false }
-    && match claim_of("U50") { Absent { } => true, Present { value: _ } => false }
-    && match claim_of("U58_P2") { Absent { } => true, Present { value: _ } => false }
+    && match claim_of("U501") { std.optional.Absent { } => true, std.optional.Present { value: _ } => false }
+    && match claim_of("U50") { std.optional.Absent { } => true, std.optional.Present { value: _ } => false }
+    && match claim_of("U58_P2") { std.optional.Absent { } => true, std.optional.Present { value: _ } => false }
 }
 
 test fn a_printed_frequency_is_not_an_identification() -> Bool {
   any(component_rows("Y1"), c => match c.identification {
-    MarkingUnresolved { marking, discriminator: _ } => match marking {
-      Present { value: m } => (marking_text(r: m)).contains("27.000")
-      Absent => false
+    product.electrical.identification.MarkingUnresolved { marking, discriminator: _ } => match marking {
+      std.optional.Present { value: m } => (product.electrical.identification.marking_text(r: m)).contains("27.000")
+      std.optional.Absent => false
     }
     _ => false
   })
     && !identified_as("Y1", "anything")
-    && match claim_of("Y1") { Absent { } => true, Present { value: _ } => false }
+    && match claim_of("Y1") { std.optional.Absent { } => true, std.optional.Present { value: _ } => false }
 }
 
 test fn what_the_pass_refused_to_mint_is_absent() -> Bool {
@@ -177,14 +126,14 @@ test fn what_the_pass_refused_to_mint_is_absent() -> Bool {
     && !is_position("D17") && !is_position("Q12")
     && !is_position("U?") && !is_position("?")
     && is_position("U1_TSE") && is_position("U1_TSW")
-    && count(filter(p4261_e1_layout.designator_readings, r =>
+    && count(filter(product.p4261.e1_b.p4261_e1_layout.designator_readings, r =>
       (r.designator as String) == "J3"
         && match r.evidence {
-          OperatorPhotograph { citation } =>
-            match citation_verdict(standing: cite(store: e1_photographs, citation: citation)) {
-              Checkable { } => true
+          product.electrical.continuity.OperatorPhotograph { citation } =>
+            match product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation)) {
+              product.electrical.photograph.Checkable { } => true
               Gap { } => false
-              Broken { } => false
+              product.electrical.photograph.Broken { } => false
             }
           _ => false
         })) == 1
@@ -198,18 +147,18 @@ test fn what_was_refused_is_held_with_an_obligation() -> Bool {
 }
 
 test fn every_held_receipt_is_recorded_on_the_board() -> Bool {
-  e1_held_receipts.all(r => match r {
+  product.p4261.e1_position_receipts.e1_held_receipts.all(r => match r {
     HeldExactDesignator { designator: dn, standing: _, authority: _, why: _ } =>
-      any(p4261_e1_layout.unresolved, u => match u.identity {
-        ReadDesignator { designator: d } => designator_eq(a: designator_of(verbatim: d), b: dn)
+      any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
+        ReadDesignator { designator: d } => extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: d), b: dn)
         Candidate { source: _ } => false
         Unlabelled { } => false
       })
     DesignatorCandidate { source: k, atlas_row: _, proposed_name: _, standing: _, receipt_read: _,
                           partly_legible_in: _, obligation: _, why: _ } =>
-      1 == count(filter(p4261_e1_layout.unresolved, u =>
+      1 == count(filter(product.p4261.e1_b.p4261_e1_layout.unresolved, u =>
         match u.identity {
-          Candidate { source: c } => same_candidate(a: c, b: k)
+          Candidate { source: c } => product.p4261.e1_candidate_source.same_candidate(a: c, b: k)
           ReadDesignator { designator: _ } => false
           Unlabelled { } => false
         }))
@@ -218,7 +167,7 @@ test fn every_held_receipt_is_recorded_on_the_board() -> Bool {
 
 test fn an_empty_footprint_claims_nothing_about_the_design() -> Bool {
   let empties = ["U2_P5", "U3_P5", "D1_P5", "U2_P1", "F302", "U3_P1", "U523"]
-  all(empties, d => stated_empty(d) && match claim_of(d) { Absent { } => true, Present { value: _ } => false })
+  all(empties, d => stated_empty(d) && match claim_of(d) { std.optional.Absent { } => true, std.optional.Present { value: _ } => false })
 }
 
 test fn an_alteration_is_not_recorded_as_an_observed_empty() -> Bool {
@@ -226,59 +175,59 @@ test fn an_alteration_is_not_recorded_as_an_observed_empty() -> Bool {
 }
 
 test fn the_ambiguous_sighting_mints_no_second_position() -> Bool {
-  let rows = p4261_e1_layout.ambiguous_designators
+  let rows = product.p4261.e1_b.p4261_e1_layout.ambiguous_designators
   count(rows) == 1 && is_position("U3") && is_position("U3_2")
     && match rows.first() {
-      Present { value: r } =>
-        (designator_text(designator: designator_of(verbatim: r.verbatim)) as String) == "U3"
+      std.optional.Present { value: r } =>
+        (extdeps.electronic_component.types.designator_text(designator: extdeps.electronic_component.types.designator_of(verbatim: r.verbatim)) as String) == "U3"
           && (r.candidate as String) == "U3_2"
           && (r.conflict as String).contains("bottom")
-      Absent { } => false
+      std.optional.Absent { } => false
     }
 }
 
-fn verdict_of(r: DesignatorReading) -> CitationVerdict {
+fn verdict_of(r: product.p4261.carrier.DesignatorReading) -> product.electrical.photograph.CitationVerdict {
   match r.evidence {
-    OperatorPhotograph { citation } =>
-      citation_verdict(standing: cite(store: e1_photographs, citation: citation))
-    _ => Broken { }
+    product.electrical.continuity.OperatorPhotograph { citation } =>
+      product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation))
+    _ => product.electrical.photograph.Broken { }
   }
 }
 
 test fn every_reading_cites_a_frame_or_names_a_gap() -> Bool {
-  all(p4261_e1_layout.designator_readings, r => match verdict_of(r) { Broken { } => false, _ => true })
-    && any(p4261_e1_layout.designator_readings, r => match verdict_of(r) { Checkable { } => true, _ => false })
-    && count(filter(p4261_e1_layout.designator_readings, r => (r.designator as String) == "U12")) == 1
-    && count(filter(p4261_e1_layout.designator_readings, r => (r.designator as String) == "U1_2")) == 1
-    && count(filter(p4261_e1_layout.designator_readings, r => (r.designator as String) == "U2_2")) == 1
+  all(product.p4261.e1_b.p4261_e1_layout.designator_readings, r => match verdict_of(r) { product.electrical.photograph.Broken { } => false, _ => true })
+    && any(product.p4261.e1_b.p4261_e1_layout.designator_readings, r => match verdict_of(r) { product.electrical.photograph.Checkable { } => true, _ => false })
+    && count(filter(product.p4261.e1_b.p4261_e1_layout.designator_readings, r => (r.designator as String) == "U12")) == 1
+    && count(filter(product.p4261.e1_b.p4261_e1_layout.designator_readings, r => (r.designator as String) == "U1_2")) == 1
+    && count(filter(product.p4261.e1_b.p4261_e1_layout.designator_readings, r => (r.designator as String) == "U2_2")) == 1
 }
 
 test fn the_positions_are_the_receipts_and_nothing_else() -> Bool {
-  p4261_e1_positions.all(p =>
-    any(e1_position_receipts, r => designator_eq(a: p.position.designator, b: r.designator)))
-    && e1_position_receipts.all(r => match p4261_position_at(positions: p4261_e1_positions, verbatim: designator_text(r.designator)) {
-      Present { value: _ } => true
-      Absent { } => false
+  extdeps.nvidia.p4261.population.p4261_e1_positions.all(p =>
+    any(product.p4261.e1_position_receipts.e1_position_receipts, r => extdeps.electronic_component.types.designator_eq(a: p.position.designator, b: r.designator)))
+    && product.p4261.e1_position_receipts.e1_position_receipts.all(r => match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: extdeps.electronic_component.types.designator_text(r.designator)) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent { } => false
     })
 }
 
 test fn what_the_receipts_held_is_not_on_the_design_list() -> Bool {
-  e1_held_receipts.all(r => match r {
+  product.p4261.e1_position_receipts.e1_held_receipts.all(r => match r {
     HeldExactDesignator { designator: dn, standing: _, authority: _, why: _ } =>
-      match p4261_position_at(positions: p4261_e1_positions, verbatim: designator_text(dn)) {
-        Present { value: _ } => false
-        Absent { } => true
+      match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: extdeps.electronic_component.types.designator_text(dn)) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent { } => true
       }
     DesignatorCandidate { source: _, atlas_row: _, proposed_name: n, standing: _, receipt_read: _,
                           partly_legible_in: _, obligation: _, why: _ } =>
-      match p4261_position_at(positions: p4261_e1_positions, verbatim: n) {
-        Present { value: _ } => false
-        Absent { } => true
+      match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: n) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent { } => true
       }
   })
 }
 
-fn names_its_confirmed_frames(r: PositionReceipt, frames: List<NonEmptyStr>) -> Bool {
+fn names_its_confirmed_frames(r: product.p4261.e1_position_receipts.PositionReceipt, frames: std.types.List<std.types.NonEmptyStr>) -> Bool {
   match r.rests_on {
     RuleRead { } => false
     NamedException { why: _, authority: a } =>
@@ -286,22 +235,22 @@ fn names_its_confirmed_frames(r: PositionReceipt, frames: List<NonEmptyStr>) -> 
         FromStoredFrames { read_by: _, read_on: _, frames: _ } => false
         FromReceipt { basis: b } =>
           match b {
-            Absent { } => false
-            Present { value: v } => frames.all(f => (v as String).contains(f as String))
+            std.optional.Absent { } => false
+            std.optional.Present { value: v } => frames.all(f => (v as String).contains(f as String))
           }
       }
   }
 }
 
-fn receipts_of(d: NonEmptyStr) -> List<PositionReceipt> {
-  filter(e1_position_receipts, r => designator_eq(a: r.designator, b: designator_of(verbatim: d)))
+fn receipts_of(d: std.types.NonEmptyStr) -> std.types.List<product.p4261.e1_position_receipts.PositionReceipt> {
+  filter(product.p4261.e1_position_receipts.e1_position_receipts, r => extdeps.electronic_component.types.designator_eq(a: r.designator, b: extdeps.electronic_component.types.designator_of(verbatim: d)))
 }
 
 test fn per_photo_confirmed_exceptions_name_their_frames() -> Bool {
   let u483 = receipts_of(d: "U483")
   let y360 = receipts_of(d: "Y360")
-  let absent_u483 = PositionReceipt { designator: designator_of(verbatim: "U483"), standing: "uncertain",
-    rests_on: NamedException { why: "control", authority: FromReceipt { basis: Absent { } } } }
+  let absent_u483 = product.p4261.e1_position_receipts.PositionReceipt { designator: extdeps.electronic_component.types.designator_of(verbatim: "U483"), standing: "uncertain",
+    rests_on: NamedException { why: "control", authority: FromReceipt { basis: std.optional.Absent { } } } }
   count(u483) == 1 && all(u483, r => names_its_confirmed_frames(r: r, frames: ["p004"]))
     && count(y360) == 1 && all(y360, r => names_its_confirmed_frames(r: r, frames: ["p004", "p025", "p038", "p039"]))
     && !names_its_confirmed_frames(r: absent_u483, frames: ["p004"])
@@ -309,14 +258,14 @@ test fn per_photo_confirmed_exceptions_name_their_frames() -> Bool {
 }
 
 test fn every_named_exception_reaches_the_board() -> Bool {
-  filter(e1_position_receipts, r => match r.rests_on {
+  filter(product.p4261.e1_position_receipts.e1_position_receipts, r => match r.rests_on {
     NamedException { why: _, authority: _ } => true
     RuleRead { } => false
   }).all(r =>
-    any(p4261_e1_layout.designator_readings, d =>
-      designator_eq(a: designator_of(verbatim: d.designator), b: r.designator))
-      || any(p4261_e1_layout.unresolved, u => match u.identity {
-        ReadDesignator { designator: d } => designator_eq(a: designator_of(verbatim: d), b: r.designator)
+    any(product.p4261.e1_b.p4261_e1_layout.designator_readings, d =>
+      extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: d.designator), b: r.designator))
+      || any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
+        ReadDesignator { designator: d } => extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: d), b: r.designator)
         Candidate { source: _ } => false
         Unlabelled { } => false
       }))
@@ -324,16 +273,16 @@ test fn every_named_exception_reaches_the_board() -> Bool {
 
 
 test fn the_held_arms_carry_only_what_they_may() -> Bool {
-  e1_held_receipts.all(h => match h {
+  product.p4261.e1_position_receipts.e1_held_receipts.all(h => match h {
     HeldExactDesignator { designator: dn, standing: _, authority: a, why: _ } =>
-      authority_is_checkable(name: designator_text(dn), authority: a, on_the_board: UnresolvedRows { })
+      authority_is_checkable(name: extdeps.electronic_component.types.designator_text(dn), authority: a, on_the_board: UnresolvedRows { })
     DesignatorCandidate { source: _, atlas_row: _, proposed_name: n, standing: _, receipt_read: _,
                           partly_legible_in: _, obligation: _, why: _ } =>
       held_is_checkable(h)
-        && !any(p4261_e1_layout.designator_readings, d =>
-          string_eq(a: d.designator as String, b: n as String))
-        && !any(p4261_e1_layout.unresolved, u => match u.identity {
-          ReadDesignator { designator: v } => string_eq(a: v as String, b: n as String)
+        && !any(product.p4261.e1_b.p4261_e1_layout.designator_readings, d =>
+          v2.std.text.string_eq(a: d.designator as String, b: n as String))
+        && !any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
+          ReadDesignator { designator: v } => v2.std.text.string_eq(a: v as String, b: n as String)
           Candidate { source: _ } => false
           Unlabelled { } => false
         })
@@ -341,26 +290,26 @@ test fn the_held_arms_carry_only_what_they_may() -> Bool {
 }
 
 test fn no_board_row_names_a_designator_the_receipts_never_saw() -> Bool {
-  p4261_e1_layout.unresolved.all(u => match u.identity {
+  product.p4261.e1_b.p4261_e1_layout.unresolved.all(u => match u.identity {
     ReadDesignator { designator: d } =>
-      any(e1_position_receipts, r => designator_eq(a: designator_of(verbatim: d), b: r.designator))
-        || any(e1_held_receipts, h => match h {
+      any(product.p4261.e1_position_receipts.e1_position_receipts, r => extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: d), b: r.designator))
+        || any(product.p4261.e1_position_receipts.e1_held_receipts, h => match h {
           HeldExactDesignator { designator: dn, standing: _, authority: _, why: _ } =>
-            designator_eq(a: designator_of(verbatim: d), b: dn)
+            extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: d), b: dn)
           DesignatorCandidate { source: _, atlas_row: _, proposed_name: _, standing: _, receipt_read: _,
                                 partly_legible_in: _, obligation: _, why: _ } => false
         })
     Candidate { source: _ } => true
     Unlabelled { } => true
   })
-    && any(e1_position_receipts, r => designator_eq(a: designator_of(verbatim: "U3"), b: r.designator))
-    && any(e1_position_receipts, r => designator_eq(a: designator_of(verbatim: "U3_2"), b: r.designator))
-    && e1_held_receipts.all(h => match h {
+    && any(product.p4261.e1_position_receipts.e1_position_receipts, r => extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: "U3"), b: r.designator))
+    && any(product.p4261.e1_position_receipts.e1_position_receipts, r => extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: "U3_2"), b: r.designator))
+    && product.p4261.e1_position_receipts.e1_held_receipts.all(h => match h {
       HeldExactDesignator { designator: _, standing: _, authority: _, why: _ } => true
       DesignatorCandidate { source: _, atlas_row: _, proposed_name: n, standing: _, receipt_read: _,
                             partly_legible_in: _, obligation: _, why: _ } =>
-        !any(p4261_e1_layout.unresolved, u => match u.identity {
-          ReadDesignator { designator: d } => string_eq(a: d as String, b: n as String)
+        !any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
+          ReadDesignator { designator: d } => v2.std.text.string_eq(a: d as String, b: n as String)
           Candidate { source: _ } => false
           Unlabelled { } => false
         })
@@ -368,54 +317,54 @@ test fn no_board_row_names_a_designator_the_receipts_never_saw() -> Bool {
 }
 
 test fn every_body_sighting_is_at_a_position_the_authority_admitted() -> Bool {
-  e1_body_sightings.all(s => match p4261_position_at(positions: p4261_e1_positions, verbatim: s.designator) {
-    Present { value: _ } => true
-    Absent { } => false
+  product.p4261.e1_body_sightings.e1_body_sightings.all(s => match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: s.designator) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent { } => false
   })
 }
 
 test fn the_pass_row_counts_are_a_change_detector() -> Bool {
-  count(p4261_e1_layout.components) == 279
-    && count(filter(p4261_e1_positions, p => match p.population { Present { value: _ } => true Absent { } => false })) == 49
-    && count(e1_held_receipts) == 23
-    && count(p4261_k1_positions) == 13
+  count(product.p4261.e1_b.p4261_e1_layout.components) == 279
+    && count(filter(extdeps.nvidia.p4261.population.p4261_e1_positions, p => match p.population { std.optional.Present { value: _ } => true std.optional.Absent { } => false })) == 49
+    && count(product.p4261.e1_position_receipts.e1_held_receipts) == 23
+    && count(extdeps.nvidia.p4261.population.p4261_k1_positions) == 13
 }
 
 test fn every_position_is_read_exactly_once_and_nothing_else_is() -> Bool {
-  p4261_e1_positions.all(p =>
-    count(filter(p4261_e1_layout.designator_readings,
-      r => designator_eq(a: designator_of(verbatim: r.designator), b: p.position.designator))) == 1)
-    && p4261_e1_layout.designator_readings.all(r => is_position(r.designator))
+  extdeps.nvidia.p4261.population.p4261_e1_positions.all(p =>
+    count(filter(product.p4261.e1_b.p4261_e1_layout.designator_readings,
+      r => extdeps.electronic_component.types.designator_eq(a: extdeps.electronic_component.types.designator_of(verbatim: r.designator), b: p.position.designator))) == 1)
+    && product.p4261.e1_b.p4261_e1_layout.designator_readings.all(r => is_position(r.designator))
 }
 
 test fn no_component_instance_is_recorded_twice() -> Bool {
-  p4261_e1_layout.components.all(c =>
-    count(filter(p4261_e1_layout.components, d =>
-      component_identity_eq(a: c.component, b: d.component))) == 1)
+  product.p4261.e1_b.p4261_e1_layout.components.all(c =>
+    count(filter(product.p4261.e1_b.p4261_e1_layout.components, d =>
+      product.electrical.connectivity.component_identity_eq(a: c.component, b: d.component))) == 1)
 }
 
 
-fn pi3ch480_positions() -> List<NonEmptyStr> {
+fn pi3ch480_positions() -> std.types.List<std.types.NonEmptyStr> {
   ["U66", "U67", "U535", "U536"]
 }
 
-fn claim_obligation(d: NonEmptyStr) -> NonEmptyStr? {
-  match p4261_position_at(positions: p4261_e1_positions, verbatim: d) {
-    Present { value: p } => match p.population {
-      Present { value: PopulationClaim { standing: TranscribedUncited { read_obligation: o } } } => Present { value: o }
-      _ => Absent { }
+fn claim_obligation(d: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_e1_positions, verbatim: d) {
+    std.optional.Present { value: p } => match p.population {
+      std.optional.Present { value: extdeps.nvidia.p4261.population.PopulationClaim { standing: extdeps.external_authority.TranscribedUncited { read_obligation: o } } } => std.optional.Present { value: o }
+      _ => std.optional.Absent { }
     }
-    Absent { } => Absent { }
+    std.optional.Absent { } => std.optional.Absent { }
   }
 }
 
-fn print_is_an_observing_receipt(d: NonEmptyStr) -> Bool {
-  count_where(component_rows(d), c => match c.identification {
-    IdentifiedByMarking { row: _, observation } => match observation_relied_on(o: observation) {
-      MarkingReading { content: Transcribed { leading: _, first: GlyphSpan { preceded_by: _, span: t, sighting: Present { value: _ } }, rest: rest, followed_by: _ }, evidence: OperatorPhotograph { citation } } =>
+fn print_is_an_observing_receipt(d: std.types.NonEmptyStr) -> Bool {
+  std.algebra.count_where(component_rows(d), c => match c.identification {
+    product.electrical.identification.IdentifiedByMarking { row: _, observation } => match product.electrical.identification.observation_relied_on(o: observation) {
+      product.electrical.identification.MarkingReading { content: product.electrical.identification.Transcribed { leading: _, first: product.electrical.identification.GlyphSpan { preceded_by: _, span: t, sighting: std.optional.Present { value: _ } }, rest: rest, followed_by: _ }, evidence: product.electrical.continuity.OperatorPhotograph { citation } } =>
       (t as String).contains("PI3CH") && count(rest) == 0
-        && match citation_verdict(standing: cite(store: e1_photographs, citation: citation)) {
-             Checkable { } => true
+        && match product.electrical.photograph.citation_verdict(standing: product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: citation)) {
+             product.electrical.photograph.Checkable { } => true
              _ => false
            }
       _ => false
@@ -425,23 +374,23 @@ fn print_is_an_observing_receipt(d: NonEmptyStr) -> Bool {
 }
 
 test fn a_read_vendor_table_leaves_the_comparison_downstream() -> Bool {
-  match pi3ch480_qex.top_marking {
-    Present { value: _ } => true
-    Absent { } => false
+  match extdeps.electronic_component.diodes_pi3ch480.pi3ch480_qex.top_marking {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent { } => false
   }
     && all(pi3ch480_positions(), d => match claim_obligation(d: d) {
-         Present { value: o } => (o as String).contains("compared with that published mark")
-         Absent { } => false
+         std.optional.Present { value: o } => (o as String).contains("compared with that published mark")
+         std.optional.Absent { } => false
        })
     && all(pi3ch480_positions(), d => print_is_an_observing_receipt(d: d))
 }
 
 test fn the_bodies_sighted_without_a_marking_read_state_presence_and_name_no_part() -> Bool {
-  count(body_seen_rows()) == count(e1_body_sightings)
-    && count(e1_body_sightings) == 66
+  count(body_seen_rows()) == count(product.p4261.e1_body_sightings.e1_body_sightings)
+    && count(product.p4261.e1_body_sightings.e1_body_sightings) == 66
     && body_seen_rows().all(c => presence_is_stated(i: c.identification)
       && match c.identification {
-        BodySeenMarkingUnread { evidence: _ } => true
+        product.electrical.identification.BodySeenMarkingUnread { evidence: _ } => true
         _ => false
       })
 }
@@ -452,21 +401,21 @@ test fn a_part_named_without_being_seen_still_reads_presence_unobserved() -> Boo
 }
 
 test fn no_body_row_is_a_second_claim_about_an_instance() -> Bool {
-  e1_body_sightings.all(s =>
-    count(filter(p4261_e1_layout.components, c => component_local_label(c.component) == s.designator)) == 1)
+  product.p4261.e1_body_sightings.e1_body_sightings.all(s =>
+    count(filter(product.p4261.e1_b.p4261_e1_layout.components, c => product.electrical.connectivity.component_local_label(c.component) == s.designator)) == 1)
 }
 
 test fn what_the_body_rule_refused_is_held_with_the_frames_to_compare() -> Bool {
   held_unresolved("D1_P1")
     && held_unresolved("U3_P3")
-    && any(p4261_e1_layout.unresolved, u => match u.identity {
+    && any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
          ReadDesignator { designator: v } => v == "D1_P1"
            && u.obligation.contains("2026-11-02_45.jpg")
            && u.obligation.contains("sd080.JPG")
          Candidate { source: _ } => false
          Unlabelled { } => false
        })
-    && any(p4261_e1_layout.unresolved, u => match u.identity {
+    && any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
          ReadDesignator { designator: v } => v == "U3_P3"
            && u.obligation.contains("2026-11-02_41.jpg")
            && u.obligation.contains("sd010.JPG")
@@ -475,28 +424,28 @@ test fn what_the_body_rule_refused_is_held_with_the_frames_to_compare() -> Bool 
        })
 }
 test fn a_stored_frame_authority_is_checkable_against_the_board() -> Bool {
-  e1_position_receipts.all(rec => position_is_checkable(rec))
-    && e1_held_receipts.all(h => held_is_checkable(h))
-    && count(filter(e1_held_receipts, h => is_unread_candidate(h))) == 1
-    && any(e1_held_receipts, h => unread_candidate_holds_a_frame(h))
+  product.p4261.e1_position_receipts.e1_position_receipts.all(rec => position_is_checkable(rec))
+    && product.p4261.e1_position_receipts.e1_held_receipts.all(h => held_is_checkable(h))
+    && count(filter(product.p4261.e1_position_receipts.e1_held_receipts, h => is_unread_candidate(h))) == 1
+    && any(product.p4261.e1_position_receipts.e1_held_receipts, h => unread_candidate_holds_a_frame(h))
 }
 
-fn frame_is_held(s: LabelSighting) -> Bool {
+fn frame_is_held(s: product.p4261.e1_position_receipts.LabelSighting) -> Bool {
   match s.citation {
     InStore { content: content, region: _ } =>
-      match photograph_in_store(store: e1_photographs, content: content) {
-        Present { value: p } =>
-          string_eq(a: store_file_name(s: p.store) as String, b: s.file_name as String)
-        Absent { } => false
+      match product.electrical.photograph.photograph_in_store(store: product.p4261.e1_photographs.e1_photographs, content: content) {
+        std.optional.Present { value: p } =>
+          v2.std.text.string_eq(a: product.electrical.photograph.store_file_name(s: p.store) as String, b: s.file_name as String)
+        std.optional.Absent { } => false
       }
     BytesNotInStore { taken_on: _, locator: _, obligation: _ } => false
   }
 }
 
-fn sighting_states_a_region(s: LabelSighting) -> Bool {
+fn sighting_states_a_region(s: product.p4261.e1_position_receipts.LabelSighting) -> Bool {
   match s.citation {
-    InStore { content: _, region: Present { value: _ } } => true
-    InStore { content: _, region: Absent { } } => false
+    InStore { content: _, region: std.optional.Present { value: _ } } => true
+    InStore { content: _, region: std.optional.Absent { } } => false
     BytesNotInStore { taken_on: _, locator: _, obligation: _ } => false
   }
 }
@@ -505,29 +454,29 @@ type BoardReadingTable =
   | DesignatorReadings { }
   | UnresolvedRows { }
 
-fn cites_this_label(citation: PhotographCitation, s: LabelSighting) -> Bool {
-  same_boxed_frame(a: citation, b: s.citation)
+fn cites_this_label(citation: PhotographCitation, s: product.p4261.e1_position_receipts.LabelSighting) -> Bool {
+  product.electrical.photograph.same_boxed_frame(a: citation, b: s.citation)
 }
 
-fn board_reads_those_frames(name: NonEmptyStr, frames: List<LabelSighting>,
+fn board_reads_those_frames(name: std.types.NonEmptyStr, frames: std.types.List<product.p4261.e1_position_receipts.LabelSighting>,
                             on_the_board: BoardReadingTable) -> Bool {
   match on_the_board {
     DesignatorReadings { } =>
-      any(p4261_e1_layout.designator_readings, d =>
-        string_eq(a: d.designator as String, b: name as String)
+      any(product.p4261.e1_b.p4261_e1_layout.designator_readings, d =>
+        v2.std.text.string_eq(a: d.designator as String, b: name as String)
         && any(frames, s =>
           match d.evidence {
-            OperatorPhotograph { citation: c } => cites_this_label(citation: c, s: s)
+            product.electrical.continuity.OperatorPhotograph { citation: c } => cites_this_label(citation: c, s: s)
             SellerListingPhotograph { } => false
             OperatorStatement { } => false
           }))
     UnresolvedRows { } =>
-      any(p4261_e1_layout.unresolved, u => match u.identity {
+      any(product.p4261.e1_b.p4261_e1_layout.unresolved, u => match u.identity {
         ReadDesignator { designator: v } =>
-          string_eq(a: v as String, b: name as String)
+          v2.std.text.string_eq(a: v as String, b: name as String)
           && any(frames, s =>
             match u.evidence {
-              OperatorPhotograph { citation: c } => cites_this_label(citation: c, s: s)
+              product.electrical.continuity.OperatorPhotograph { citation: c } => cites_this_label(citation: c, s: s)
               SellerListingPhotograph { } => false
               OperatorStatement { } => false
             })
@@ -537,7 +486,7 @@ fn board_reads_those_frames(name: NonEmptyStr, frames: List<LabelSighting>,
   }
 }
 
-fn authority_is_checkable(name: NonEmptyStr, authority: DesignatorAuthority,
+fn authority_is_checkable(name: std.types.NonEmptyStr, authority: DesignatorAuthority,
                           on_the_board: BoardReadingTable) -> Bool {
   match authority {
     FromReceipt { basis: _ } => true
@@ -549,26 +498,26 @@ fn authority_is_checkable(name: NonEmptyStr, authority: DesignatorAuthority,
   }
 }
 
-fn position_is_checkable(rec: PositionReceipt) -> Bool {
+fn position_is_checkable(rec: product.p4261.e1_position_receipts.PositionReceipt) -> Bool {
   match rec.rests_on {
     RuleRead { } => true
     NamedException { why: _, authority: a } =>
-      authority_is_checkable(name: designator_text(rec.designator), authority: a,
+      authority_is_checkable(name: extdeps.electronic_component.types.designator_text(rec.designator), authority: a,
                              on_the_board: DesignatorReadings { })
   }
 }
 
-fn held_is_checkable(held: HeldReceipt) -> Bool {
+fn held_is_checkable(held: product.p4261.e1_position_receipts.HeldReceipt) -> Bool {
   match held {
     HeldExactDesignator { designator: dn, standing: _, authority: a, why: _ } =>
-      authority_is_checkable(name: designator_text(dn), authority: a, on_the_board: UnresolvedRows { })
+      authority_is_checkable(name: extdeps.electronic_component.types.designator_text(dn), authority: a, on_the_board: UnresolvedRows { })
     DesignatorCandidate { source: _, atlas_row: _, proposed_name: _, standing: _, receipt_read: _,
                           partly_legible_in: frames, obligation: _, why: _ } =>
       frames.all(s => frame_is_held(s))
   }
 }
 
-fn is_unread_candidate(held: HeldReceipt) -> Bool {
+fn is_unread_candidate(held: product.p4261.e1_position_receipts.HeldReceipt) -> Bool {
   match held {
     HeldExactDesignator { } => false
     DesignatorCandidate {
@@ -579,12 +528,12 @@ fn is_unread_candidate(held: HeldReceipt) -> Bool {
         PartlyRead { } => false
         NotRead { } =>
           match k { C3_F1 { } => true, _ => false }
-          && string_eq(a: n as String, b: "C3_F1")
+          && v2.std.text.string_eq(a: n as String, b: "C3_F1")
       }
   }
 }
 
-fn unread_candidate_holds_a_frame(held: HeldReceipt) -> Bool {
+fn unread_candidate_holds_a_frame(held: product.p4261.e1_position_receipts.HeldReceipt) -> Bool {
   match held {
     HeldExactDesignator { } => false
     DesignatorCandidate {

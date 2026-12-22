@@ -1,258 +1,220 @@
 module test.claim.offline_local_recipe_witness
 
-import gunbc.offline_local_recipe {
-  OfflineLocalRecipeRow,
-  OfflineRecipeDefectRow,
-  RecipeSubject,
-  RecipeEntry,
-  RecipeHome,
-  RecipeSelection,
-  RecipeFunctions,
-  RecipeCallerChosen,
-  RecipeConsumerDefect,
-  RecipeUnrunnable,
-  RecipeVerdictUncollected,
-  recipe_row_well_formed,
-  recipes_well_formed_in,
-  recipes_all_offline_classified_in,
-  defects_all_have_recipes_in,
-  offline_local_recipes_well_formed,
-  offline_local_recipes_all_offline_classified,
-  every_policy_owns_a_recipe,
-  every_recipe_names_a_declared_policy,
-  offline_recipe_consumer_defects_well_formed,
-  every_defect_row_has_a_recipe,
-  RecipeArgv,
-  RecipeArgvBuilt,
-  RecipeArgvNothingChosen,
-  RecipeArgvRefused,
-  recipe_argv,
-  recipe_argv_for_entry,
-  argv_names_the_entry,
-  offline_recipe_defect_rows_well_formed_in,
-  policy_is_declared
-}
-import gunbc.ci.ci_layer_roots { WitnessExclusionRow }
-import std.witness_admission { OfflineLocalRecipe, DiscoverySelection }
-import std.execution_mode { Wet, Hermetic }
-import std.dissolution { unbound_dissolution }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, NonEmptyStr, List, Bool }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_recipe(path: NonEmptyStr) -> OfflineLocalRecipeRow {
-  OfflineLocalRecipeRow {
+fn probe_recipe(path: std.types.NonEmptyStr) -> gunbc.offline_local_recipe.OfflineLocalRecipeRow {
+  gunbc.offline_local_recipe.OfflineLocalRecipeRow {
     policy: "probe_policy",
-    subject: RecipeEntry { path: path },
-    selection: RecipeCallerChosen,
-    mode: Wet
+    subject: gunbc.offline_local_recipe.RecipeEntry { path: path },
+    selection: gunbc.offline_local_recipe.RecipeCallerChosen,
+    mode: std.execution_mode.Wet
   }
 }
 
-fn probe_exclusion_row(pattern: NonEmptyStr) -> WitnessExclusionRow {
-  WitnessExclusionRow {
+fn probe_exclusion_row(pattern: std.types.NonEmptyStr) -> gunbc.ci.ci_layer_roots.WitnessExclusionRow {
+  gunbc.ci.ci_layer_roots.WitnessExclusionRow {
     pattern: pattern,
-    classification: OfflineLocalRecipe,
+    classification: std.witness_admission.OfflineLocalRecipe,
     reason: "probe fixture",
-    dissolution: unbound_dissolution(description: "probe fixture")
+    dissolution: std.dissolution.unbound_dissolution(description: "probe fixture")
   }
 }
 
-fn probe_subject_path() -> NonEmptyStr {
+fn probe_subject_path() -> std.types.NonEmptyStr {
   "src/v2/test/claim/probe/offline_probe_test.dag"
 }
 
 test fn recipe_subject_outside_the_offline_frontier_refuses() -> Bool {
-  !recipes_all_offline_classified_in(
+  !gunbc.offline_local_recipe.recipes_all_offline_classified_in(
     recipes: [probe_recipe(path: probe_subject_path())],
     rows: [probe_exclusion_row(pattern: "some/unrelated/prefix/")]
   )
 }
 
 test fn recipe_subject_inside_the_offline_frontier_admits() -> Bool {
-  recipes_all_offline_classified_in(
+  gunbc.offline_local_recipe.recipes_all_offline_classified_in(
     recipes: [probe_recipe(path: probe_subject_path())],
     rows: [probe_exclusion_row(pattern: "test/claim/probe/")]
   )
 }
 
 test fn a_matching_row_of_another_cadence_does_not_cover_the_recipe() -> Bool {
-  !recipes_all_offline_classified_in(
+  !gunbc.offline_local_recipe.recipes_all_offline_classified_in(
     recipes: [probe_recipe(path: probe_subject_path())],
     rows: [
-      WitnessExclusionRow {
+      gunbc.ci.ci_layer_roots.WitnessExclusionRow {
         pattern: "test/claim/probe/",
-        classification: DiscoverySelection,
+        classification: std.witness_admission.DiscoverySelection,
         reason: "probe fixture",
-        dissolution: unbound_dissolution(description: "probe fixture")
+        dissolution: std.dissolution.unbound_dissolution(description: "probe fixture")
       }
     ]
   )
 }
 
 test fn recipe_functions_selection_naming_nothing_refuses() -> Bool {
-  !recipe_row_well_formed(
-    row: OfflineLocalRecipeRow {
+  !gunbc.offline_local_recipe.recipe_row_well_formed(
+    row: gunbc.offline_local_recipe.OfflineLocalRecipeRow {
       policy: "probe_policy",
-      subject: RecipeEntry { path: probe_subject_path() },
-      selection: RecipeFunctions { names: [] },
-      mode: Hermetic
+      subject: gunbc.offline_local_recipe.RecipeEntry { path: probe_subject_path() },
+      selection: gunbc.offline_local_recipe.RecipeFunctions { names: [] },
+      mode: std.execution_mode.Hermetic
     }
   )
 }
 
 test fn recipe_functions_selection_naming_a_function_admits() -> Bool {
-  recipe_row_well_formed(
-    row: OfflineLocalRecipeRow {
+  gunbc.offline_local_recipe.recipe_row_well_formed(
+    row: gunbc.offline_local_recipe.OfflineLocalRecipeRow {
       policy: "probe_policy",
-      subject: RecipeEntry { path: probe_subject_path() },
-      selection: RecipeFunctions { names: ["probe_holds"] },
-      mode: Hermetic
+      subject: gunbc.offline_local_recipe.RecipeEntry { path: probe_subject_path() },
+      selection: gunbc.offline_local_recipe.RecipeFunctions { names: ["probe_holds"] },
+      mode: std.execution_mode.Hermetic
     }
   )
 }
 
-fn probe_defect_row(entry: NonEmptyStr) -> OfflineRecipeDefectRow {
-  OfflineRecipeDefectRow {
+fn probe_defect_row(entry: std.types.NonEmptyStr) -> gunbc.offline_local_recipe.OfflineRecipeDefectRow {
+  gunbc.offline_local_recipe.OfflineRecipeDefectRow {
     policy: "probe_policy",
     entry: entry,
-    defect: RecipeVerdictUncollected { function: "probe_holds", detail: "probe fixture" },
+    defect: gunbc.offline_local_recipe.RecipeVerdictUncollected { function: "probe_holds", detail: "probe fixture" },
     measured_at_commit: "0000000000",
-    dissolution: unbound_dissolution(description: "probe fixture")
+    dissolution: std.dissolution.unbound_dissolution(description: "probe fixture")
   }
 }
 
 test fn defect_row_about_a_subject_no_recipe_carries_refuses() -> Bool {
-  !defects_all_have_recipes_in(
+  !gunbc.offline_local_recipe.defects_all_have_recipes_in(
     defects: [probe_defect_row(entry: probe_subject_path())],
     recipes: [probe_recipe(path: "src/v2/test/claim/probe/other_test.dag")]
   )
 }
 
 test fn defect_row_about_a_carried_subject_admits() -> Bool {
-  defects_all_have_recipes_in(
+  gunbc.offline_local_recipe.defects_all_have_recipes_in(
     defects: [probe_defect_row(entry: probe_subject_path())],
     recipes: [probe_recipe(path: probe_subject_path())]
   )
 }
 
 test fn defect_row_joins_through_a_home_prefix() -> Bool {
-  defects_all_have_recipes_in(
+  gunbc.offline_local_recipe.defects_all_have_recipes_in(
     defects: [probe_defect_row(entry: "dag/test/claim/long/some_resident_test.dag")],
     recipes: [
-      OfflineLocalRecipeRow {
+      gunbc.offline_local_recipe.OfflineLocalRecipeRow {
         policy: "probe_policy",
-        subject: RecipeHome { path_prefix: "dag/test/claim/long/" },
-        selection: RecipeCallerChosen,
-        mode: Hermetic
+        subject: gunbc.offline_local_recipe.RecipeHome { path_prefix: "dag/test/claim/long/" },
+        selection: gunbc.offline_local_recipe.RecipeCallerChosen,
+        mode: std.execution_mode.Hermetic
       }
     ]
   )
 }
 
 test fn every_live_recipe_row_is_well_formed() -> Bool {
-  offline_local_recipes_well_formed()
+  gunbc.offline_local_recipe.offline_local_recipes_well_formed()
 }
 
 test fn every_live_recipe_subject_is_offline_classified() -> Bool {
-  offline_local_recipes_all_offline_classified()
+  gunbc.offline_local_recipe.offline_local_recipes_all_offline_classified()
 }
 
 test fn every_policy_owns_a_recipe_and_every_recipe_a_policy() -> Bool {
-  every_policy_owns_a_recipe() && every_recipe_names_a_declared_policy()
+  gunbc.offline_local_recipe.every_policy_owns_a_recipe() && gunbc.offline_local_recipe.every_recipe_names_a_declared_policy()
 }
 
 test fn every_measured_defect_row_is_well_formed_and_joined() -> Bool {
-  offline_recipe_consumer_defects_well_formed() && every_defect_row_has_a_recipe()
+  gunbc.offline_local_recipe.offline_recipe_consumer_defects_well_formed() && gunbc.offline_local_recipe.every_defect_row_has_a_recipe()
 }
 
-fn has_word(argv: List<String>, word: String) -> Bool {
+fn has_word(argv: std.types.List<String>, word: String) -> Bool {
   fold(argv, init: false, f: fn(found, w) { found || (w == word) })
 }
 
-fn recipe_words(state: RecipeArgv) -> List<String> {
+fn recipe_words(state: gunbc.offline_local_recipe.RecipeArgv) -> std.types.List<String> {
   match state {
-    RecipeArgvBuilt { argv: argv } => argv
-    RecipeArgvNothingChosen { subject: _, reason: _ } => []
-    RecipeArgvRefused { subject: _, operand: _, reason: _ } => []
+    gunbc.offline_local_recipe.RecipeArgvBuilt { argv: argv } => argv
+    gunbc.offline_local_recipe.RecipeArgvNothingChosen { subject: _, reason: _ } => []
+    gunbc.offline_local_recipe.RecipeArgvRefused { subject: _, operand: _, reason: _ } => []
   }
 }
 
 test fn entry_recipe_argv_names_its_entry_and_its_mode() -> Bool {
-  let wet = recipe_argv(
-    row: OfflineLocalRecipeRow {
+  let wet = gunbc.offline_local_recipe.recipe_argv(
+    row: gunbc.offline_local_recipe.OfflineLocalRecipeRow {
       policy: "probe_policy",
-      subject: RecipeEntry { path: probe_subject_path() },
-      selection: RecipeFunctions { names: ["probe_holds"] },
-      mode: Wet
+      subject: gunbc.offline_local_recipe.RecipeEntry { path: probe_subject_path() },
+      selection: gunbc.offline_local_recipe.RecipeFunctions { names: ["probe_holds"] },
+      mode: std.execution_mode.Wet
     }
   )
-  let hermetic = recipe_argv(
-    row: OfflineLocalRecipeRow {
+  let hermetic = gunbc.offline_local_recipe.recipe_argv(
+    row: gunbc.offline_local_recipe.OfflineLocalRecipeRow {
       policy: "probe_policy",
-      subject: RecipeEntry { path: probe_subject_path() },
-      selection: RecipeFunctions { names: ["probe_holds"] },
-      mode: Hermetic
+      subject: gunbc.offline_local_recipe.RecipeEntry { path: probe_subject_path() },
+      selection: gunbc.offline_local_recipe.RecipeFunctions { names: ["probe_holds"] },
+      mode: std.execution_mode.Hermetic
     }
   )
   match wet {
-    RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
-    RecipeArgvNothingChosen { subject: _, reason: _ } => false
-    RecipeArgvBuilt { argv: wet_argv } => match hermetic {
-      RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
-      RecipeArgvNothingChosen { subject: _, reason: _ } => false
-      RecipeArgvBuilt { argv: hermetic_argv } => argv_names_the_entry(argv: wet_argv, entry: probe_subject_path())
+    gunbc.offline_local_recipe.RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
+    gunbc.offline_local_recipe.RecipeArgvNothingChosen { subject: _, reason: _ } => false
+    gunbc.offline_local_recipe.RecipeArgvBuilt { argv: wet_argv } => match hermetic {
+      gunbc.offline_local_recipe.RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
+      gunbc.offline_local_recipe.RecipeArgvNothingChosen { subject: _, reason: _ } => false
+      gunbc.offline_local_recipe.RecipeArgvBuilt { argv: hermetic_argv } => gunbc.offline_local_recipe.argv_names_the_entry(argv: wet_argv, entry: probe_subject_path())
         && has_word(argv: wet_argv, word: "--wet")
         && has_word(argv: wet_argv, word: "probe_holds")
         && has_word(argv: wet_argv, word: "gunbc")
         && has_word(argv: wet_argv, word: "test")
-        && argv_names_the_entry(argv: hermetic_argv, entry: probe_subject_path())
+        && gunbc.offline_local_recipe.argv_names_the_entry(argv: hermetic_argv, entry: probe_subject_path())
         && !has_word(argv: hermetic_argv, word: "--wet")
     }
   }
 }
 
 test fn home_recipe_renders_no_argv_until_a_resident_is_chosen() -> Bool {
-  let home = OfflineLocalRecipeRow {
+  let home = gunbc.offline_local_recipe.OfflineLocalRecipeRow {
     policy: "probe_policy",
-    subject: RecipeHome { path_prefix: "dag/test/claim/long/" },
-    selection: RecipeCallerChosen,
-    mode: Hermetic
+    subject: gunbc.offline_local_recipe.RecipeHome { path_prefix: "dag/test/claim/long/" },
+    selection: gunbc.offline_local_recipe.RecipeCallerChosen,
+    mode: std.execution_mode.Hermetic
   }
-  match recipe_argv(row: home) {
-    RecipeArgvBuilt { argv: _ } => false
-    RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
-    RecipeArgvNothingChosen { subject: _, reason: _ } => argv_names_the_entry(
-      argv: recipe_words(state: recipe_argv_for_entry(row: home, entry: "dag/test/claim/long/some_resident_test.dag")),
+  match gunbc.offline_local_recipe.recipe_argv(row: home) {
+    gunbc.offline_local_recipe.RecipeArgvBuilt { argv: _ } => false
+    gunbc.offline_local_recipe.RecipeArgvRefused { subject: _, operand: _, reason: _ } => false
+    gunbc.offline_local_recipe.RecipeArgvNothingChosen { subject: _, reason: _ } => gunbc.offline_local_recipe.argv_names_the_entry(
+      argv: recipe_words(state: gunbc.offline_local_recipe.recipe_argv_for_entry(row: home, entry: "dag/test/claim/long/some_resident_test.dag")),
       entry: "dag/test/claim/long/some_resident_test.dag"
     )
   }
 }
 
 test fn defect_row_naming_an_undeclared_policy_refuses() -> Bool {
-  !offline_recipe_defect_rows_well_formed_in(
+  !gunbc.offline_local_recipe.offline_recipe_defect_rows_well_formed_in(
     rows: [
-      OfflineRecipeDefectRow {
+      gunbc.offline_local_recipe.OfflineRecipeDefectRow {
         policy: "no_such_policy_note",
         entry: "dag/test/claim/probe_test.dag",
-        defect: RecipeUnrunnable { detail: "probe fixture" },
+        defect: gunbc.offline_local_recipe.RecipeUnrunnable { detail: "probe fixture" },
         measured_at_commit: "0000000000",
-        dissolution: unbound_dissolution(description: "probe fixture")
+        dissolution: std.dissolution.unbound_dissolution(description: "probe fixture")
       }
     ]
   )
 }
 
 test fn defect_row_naming_a_declared_policy_admits() -> Bool {
-  offline_recipe_defect_rows_well_formed_in(
+  gunbc.offline_local_recipe.offline_recipe_defect_rows_well_formed_in(
     rows: [
-      OfflineRecipeDefectRow {
+      gunbc.offline_local_recipe.OfflineRecipeDefectRow {
         policy: "wet_integration_offline_note",
         entry: "dag/test/claim/probe_test.dag",
-        defect: RecipeUnrunnable { detail: "probe fixture" },
+        defect: gunbc.offline_local_recipe.RecipeUnrunnable { detail: "probe fixture" },
         measured_at_commit: "0000000000",
-        dissolution: unbound_dissolution(description: "probe fixture")
+        dissolution: std.dissolution.unbound_dissolution(description: "probe fixture")
       }
     ]
   )

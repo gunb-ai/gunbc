@@ -1,71 +1,55 @@
 module gunbc.machine_intake.mtcollins1_dimm_connector_observation
 
-import std.types { NonEmptyStr, List }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_eq }
-import std.measure { RackUnit, rack_unit }
-import extdeps.publication { SpecificationDocumentDate }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsDimmPopulationRow, mt_collins_population_16_dimms,
-}
-import extdeps.ampere.mt_collins_getting_started_guide.dimm_layout {
-  MtCollinsDimmDiagramLegend, additional_two_dpc_diagram_legend,
-}
-import gunbc.mt_collins_dimm_physical_identity {
-  MtCollinsDimmPopulationIdentity, population_diagram_identity,
-  PopulationDiagramResolved, PopulationDiagramRefused,
-  PopulationCountDisagrees, PopulationConnectorRepeated,
-}
 
-data observed_unit: DeclarationRef = DeclarationRef {
+data observed_unit: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.machine_intake.mtcollins1_access_observation",
   decl_name: "mtcollins1_access_observation",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 type MtCollinsDimmOperatorObservation {
-  unit: DeclarationRef
-  chassis_height: RackUnit
-  observed_on: SpecificationDocumentDate
-  observer: NonEmptyStr
-  relay_message: NonEmptyStr
-  method: NonEmptyStr
-  physical_colour: NonEmptyStr
-  colour_population: MtCollinsDimmPopulationRow
-  silkscreen_report: NonEmptyStr
+  unit: std.decl_ref.DeclarationRef
+  chassis_height: std.measure.RackUnit
+  observed_on: extdeps.publication.SpecificationDocumentDate
+  observer: std.types.NonEmptyStr
+  relay_message: std.types.NonEmptyStr
+  method: std.types.NonEmptyStr
+  physical_colour: std.types.NonEmptyStr
+  colour_population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow
+  silkscreen_report: std.types.NonEmptyStr
 }
 
 data mtcollins1_blue_connector_observation: MtCollinsDimmOperatorObservation = MtCollinsDimmOperatorObservation {
   unit: observed_unit,
-  chassis_height: rack_unit(count: 1),
-  observed_on: SpecificationDocumentDate { year: 2026, month: 9, day: 11 },
+  chassis_height: std.measure.rack_unit(count: 1),
+  observed_on: extdeps.publication.SpecificationDocumentDate { year: 2026, month: 9, day: 11 },
   observer: "operator",
   relay_message: "msg_ecd92656-ea35-4746-9e3f-f67d12706ec5 (eager-owl-205 to wise-heron-626)",
   method: "Operator report of by-eye inspection of Foxconn Mt. Collins unit 1 (1U chassis), relayed in the session dashboard. No photograph supplied to this session and no independent inspection performed here.",
   physical_colour: "blue",
-  colour_population: mt_collins_population_16_dimms,
+  colour_population: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_16_dimms,
   silkscreen_report: "Operator found zero useful slot-identification information in the silkscreen; colour was the distinguishable rack-facing identifier. This reports what the operator could identify, not a universal claim that the board has no printed markings.",
 }
 
 type MtCollinsColourMeaningDivergence
   = PhysicalColourDiffersFromDiagramRole {
       observation: MtCollinsDimmOperatorObservation,
-      observed_population_diagram: MtCollinsDimmPopulationIdentity,
-      same_colour_diagram_role: MtCollinsDimmDiagramLegend,
+      observed_population_diagram: gunbc.mt_collins_dimm_physical_identity.MtCollinsDimmPopulationIdentity,
+      same_colour_diagram_role: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmDiagramLegend,
     }
-  | ColourMeaningComparisonUnresolved { basis: NonEmptyStr }
+  | ColourMeaningComparisonUnresolved { basis: std.types.NonEmptyStr }
 
 type MtCollinsUnitColourEvidence
   = UnitColourEvidence { divergence: MtCollinsColourMeaningDivergence }
-  | NoColourObservationForUnit { requested_unit: DeclarationRef }
+  | NoColourObservationForUnit { requested_unit: std.decl_ref.DeclarationRef }
 
 fn mtcollins1_colour_meaning_divergence() -> MtCollinsColourMeaningDivergence {
   let observation = mtcollins1_blue_connector_observation
-  let diagram = population_diagram_identity(population: observation.colour_population)
+  let diagram = gunbc.mt_collins_dimm_physical_identity.population_diagram_identity(population: observation.colour_population)
   match diagram {
-    PopulationDiagramResolved { population: _, slots: slots, orientation: _, physical_gaps: _, photographed_colours: _, user_guide_citation: _, mirror_read: _ } => {
-      let same_colour_role = additional_two_dpc_diagram_legend
-      if length(xs: slots) > 0
+    gunbc.mt_collins_dimm_physical_identity.PopulationDiagramResolved { population: _, slots: slots, orientation: _, physical_gaps: _, photographed_colours: _, user_guide_citation: _, mirror_read: _ } => {
+      let same_colour_role = extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.additional_two_dpc_diagram_legend
+      if std.algebra.length(xs: slots) > 0
         && observation.physical_colour == same_colour_role.drawing_colour
         && fold(slots, init: true, f: (acc, slot) => acc && slot.legend.slot_number != same_colour_role.slot_number) {
         PhysicalColourDiffersFromDiagramRole {
@@ -77,14 +61,14 @@ fn mtcollins1_colour_meaning_divergence() -> MtCollinsColourMeaningDivergence {
         ColourMeaningComparisonUnresolved { basis: "The scoped report and source legend no longer establish the recorded difference; re-read before presenting a colour translation." }
       }
     }
-    PopulationDiagramRefused { unresolved: _ } => ColourMeaningComparisonUnresolved { basis: "Reported connectors did not resolve against the source layout and pair table." }
-    PopulationCountDisagrees { declared: _, listed: _ } => ColourMeaningComparisonUnresolved { basis: "Reported population count and connector membership disagree." }
-    PopulationConnectorRepeated { connectors: _ } => ColourMeaningComparisonUnresolved { basis: "Reported connector membership contains duplicates." }
+    gunbc.mt_collins_dimm_physical_identity.PopulationDiagramRefused { unresolved: _ } => ColourMeaningComparisonUnresolved { basis: "Reported connectors did not resolve against the source layout and pair table." }
+    gunbc.mt_collins_dimm_physical_identity.PopulationCountDisagrees { declared: _, listed: _ } => ColourMeaningComparisonUnresolved { basis: "Reported population count and connector membership disagree." }
+    gunbc.mt_collins_dimm_physical_identity.PopulationConnectorRepeated { connectors: _ } => ColourMeaningComparisonUnresolved { basis: "Reported connector membership contains duplicates." }
   }
 }
 
-fn colour_evidence_for_unit(unit: DeclarationRef) -> MtCollinsUnitColourEvidence {
-  if declaration_ref_eq(a: unit, b: observed_unit) {
+fn colour_evidence_for_unit(unit: std.decl_ref.DeclarationRef) -> MtCollinsUnitColourEvidence {
+  if std.decl_ref.declaration_ref_eq(a: unit, b: observed_unit) {
     UnitColourEvidence { divergence: mtcollins1_colour_meaning_divergence() }
   } else {
     NoColourObservationForUnit { requested_unit: unit }

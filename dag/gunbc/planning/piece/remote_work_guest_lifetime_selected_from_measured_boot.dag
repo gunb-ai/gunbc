@@ -1,25 +1,23 @@
 module gunbc.planning.piece.remote_work_guest_lifetime_selected_from_measured_boot
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, approval, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.remote_work_guest_cold_boot_measured_on_a_door_host { remote_work_guest_cold_boot_measured_on_a_door_host }
 
-data remote_work_guest_lifetime_module: NewModule = new_module(path: "gunbc.compute.remote_work_guest_lifetime")
+data remote_work_guest_lifetime_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.compute.remote_work_guest_lifetime")
 
-data remote_work_guest_lifetime_witness_module: NewModule = new_module(path: "test.claim.compute.remote_work_guest_lifetime_witness")
+data remote_work_guest_lifetime_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.remote_work_guest_lifetime_witness")
 
-data remote_work_guest_lifetime_selected_from_measured_boot: Piece = Piece {
-  id: pid(s: "remote-work-guest-lifetime-selected-from-measured-boot"),
-  identity: minted(s: "rn_7SEXZZ0P3RFVTVZAPZKZQZTAQT"),
-  owner: FleetOwner,
+data remote_work_guest_lifetime_selected_from_measured_boot: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "remote-work-guest-lifetime-selected-from-measured-boot"),
+  identity: gunbc.planning.piece.minted(s: "rn_7SEXZZ0P3RFVTVZAPZKZQZTAQT"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "Guest per request or per seat re-imaged per lease, selected on measured boot",
   produces: [
-    creates(module_path: remote_work_guest_lifetime_module),
-    creates(module_path: remote_work_guest_lifetime_witness_module),
+    gunbc.planning.piece.creates(module_path: remote_work_guest_lifetime_module),
+    gunbc.planning.piece.creates(module_path: remote_work_guest_lifetime_witness_module),
   ],
   delivers: [],
-  needs: [remote_work_guest_cold_boot_measured_on_a_door_host.id],
+  needs: [gunbc.planning.piece.remote_work_guest_cold_boot_measured_on_a_door_host.remote_work_guest_cold_boot_measured_on_a_door_host.id],
   checks: [
-    owed_tests(module_path: remote_work_guest_lifetime_witness_module),
-    approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"),
+    gunbc.planning.piece.owed_tests(module_path: remote_work_guest_lifetime_witness_module),
+    gunbc.planning.piece.approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal"),
   ],
 }

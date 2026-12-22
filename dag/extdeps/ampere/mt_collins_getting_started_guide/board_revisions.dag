@@ -1,30 +1,24 @@
 module extdeps.ampere.mt_collins_getting_started_guide.board_revisions
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import v2.std.text { string_eq }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope }
-import extdeps.ampere.mt_collins_getting_started_guide.subject { mt_collins_gsg_authority, mt_collins_gsg_model_scope }
 
-data extdeps_external_authority_anchor: ExternalAuthority = mt_collins_gsg_authority
-data extdeps_model_scope: ExternalModelScope = mt_collins_gsg_model_scope
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_authority
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_model_scope
 
 type MtCollinsBuildPhase = MtCollinsDvt | MtCollinsPvt | MtCollinsMp
 
 type MtCollinsGuideTable {
-  number: Nat
-  page: Nat
+  number: std.nat.Nat
+  page: std.nat.Nat
 }
 
 data motherboard_revision_table: MtCollinsGuideTable = MtCollinsGuideTable { number: 15, page: 36 }
 
 type MtCollinsMotherboardRevisionRow {
   phase: MtCollinsBuildPhase
-  motherboard_revision: NonEmptyStr
+  motherboard_revision: std.types.NonEmptyStr
 }
 
-data motherboard_revision_rows: List<MtCollinsMotherboardRevisionRow> = [
+data motherboard_revision_rows: std.types.List<MtCollinsMotherboardRevisionRow> = [
   MtCollinsMotherboardRevisionRow { phase: MtCollinsDvt, motherboard_revision: "BX" },
   MtCollinsMotherboardRevisionRow { phase: MtCollinsDvt, motherboard_revision: "DX" },
   MtCollinsMotherboardRevisionRow { phase: MtCollinsDvt, motherboard_revision: "EX" },
@@ -34,9 +28,9 @@ data motherboard_revision_rows: List<MtCollinsMotherboardRevisionRow> = [
 ]
 
 fn build_phase_of_revision(revision: String) -> MtCollinsBuildPhase? {
-  match first(filter(motherboard_revision_rows, r => string_eq(a: r.motherboard_revision as String, b: revision))) {
-    Present { value: r } => Present { value: r.phase }
-    Absent => Absent
+  match first(filter(motherboard_revision_rows, r => v2.std.text.string_eq(a: r.motherboard_revision as String, b: revision))) {
+    std.optional.Present { value: r } => std.optional.Present { value: r.phase }
+    std.optional.Absent => std.optional.Absent
   }
 }
 

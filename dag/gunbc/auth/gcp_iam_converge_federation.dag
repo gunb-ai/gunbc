@@ -1,49 +1,44 @@
 module gunbc.auth.gcp_iam_converge_federation
 
-import std.types { List, Map, NonEmptyStr, String }
-import std.optional { Present }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, WifPool, WifProvider, wif_provider_resource, wif_pool_resource }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_id, fleet_secrets_project_number, github_wif_issuer_uri, federated_service_account_member }
-import gunbc.auth.oidc_claim_pins { OidcClaimPin, claim_pins_attribute_condition, fleet_converge_job_claim_pins }
 
-data gcp_iam_converge_environment: NonEmptyStr = "gcp-iam-converge"
+data gcp_iam_converge_environment: std.types.NonEmptyStr = "gcp-iam-converge"
 
-data gcp_iam_observe_wif_pool_id: NonEmptyStr = "github-gcp-iam-converge"
+data gcp_iam_observe_wif_pool_id: std.types.NonEmptyStr = "github-gcp-iam-converge"
 
-data gcp_iam_observe_wif_pool_display_name: NonEmptyStr = "GCP IAM converge (observe job)"
+data gcp_iam_observe_wif_pool_display_name: std.types.NonEmptyStr = "GCP IAM converge (observe job)"
 
-data gcp_iam_observe_wif_provider_id: NonEmptyStr = "github-gcp-iam-converge-oidc"
+data gcp_iam_observe_wif_provider_id: std.types.NonEmptyStr = "github-gcp-iam-converge-oidc"
 
-fn gcp_iam_observe_claim_pins() -> List<OidcClaimPin> {
-  fleet_converge_job_claim_pins(environment: gcp_iam_converge_environment)
+fn gcp_iam_observe_claim_pins() -> std.types.List<gunbc.auth.oidc_claim_pins.OidcClaimPin> {
+  gunbc.auth.oidc_claim_pins.fleet_converge_job_claim_pins(environment: gcp_iam_converge_environment)
 }
 
 fn gcp_iam_observe_wif_attribute_condition() -> String {
-  claim_pins_attribute_condition(pins: gcp_iam_observe_claim_pins())
+  gunbc.auth.oidc_claim_pins.claim_pins_attribute_condition(pins: gcp_iam_observe_claim_pins())
 }
 
-data gcp_iam_observe_wif_attribute_mapping: Map<String, String> = {
+data gcp_iam_observe_wif_attribute_mapping: std.types.Map<String, String> = {
   "google.subject": "assertion.sub",
   "attribute.repository_id": "assertion.repository_id",
   "attribute.workflow_ref": "assertion.workflow_ref"
 }
 
-data gcp_iam_observe_wif_provider: WifProvider = WifProvider {
+data gcp_iam_observe_wif_provider: extdeps.cloud.gcp.gcp.WifProvider = extdeps.cloud.gcp.gcp.WifProvider {
   name: gcp_iam_observe_wif_provider_id
   pool: gcp_iam_observe_wif_pool_id
-  issuer_uri: github_wif_issuer_uri
-  attribute_mapping: Present { value: gcp_iam_observe_wif_attribute_mapping }
-  attribute_condition: Present { value: gcp_iam_observe_wif_attribute_condition() }
+  issuer_uri: gunbc.auth.github_gcp_federation.github_wif_issuer_uri
+  attribute_mapping: std.optional.Present { value: gcp_iam_observe_wif_attribute_mapping }
+  attribute_condition: std.optional.Present { value: gcp_iam_observe_wif_attribute_condition() }
 }
 
 fn gcp_iam_observe_wif_provider_resource() -> String {
-  wif_provider_resource(project_number: fleet_secrets_project_number, provider: gcp_iam_observe_wif_provider)
+  extdeps.cloud.gcp.gcp.wif_provider_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, provider: gcp_iam_observe_wif_provider)
 }
 
 fn gcp_iam_observe_wif_principal_set() -> String {
   join([
     "principalSet://iam.googleapis.com/",
-    wif_pool_resource(project_number: fleet_secrets_project_number, pool_id: gcp_iam_observe_wif_pool_id as String),
+    extdeps.cloud.gcp.gcp.wif_pool_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, pool_id: gcp_iam_observe_wif_pool_id as String),
     "/*"
   ], "")
 }

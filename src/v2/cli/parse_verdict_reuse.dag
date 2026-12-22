@@ -1,45 +1,15 @@
 module v2.cli.parse_verdict_reuse
 
-import std.types { Bool, Char, Int, List, Map, String }
-import std.algebra { FreeMonoid, Empty, FreeSemigroup, empty_map, fold_list, list_head, list_map, map_insert, map_lookup }
-import std.optional { Absent, Optional, Present }
-import std.integer { int_to_decimal_string }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
-import v2.std.text { string_split }
-import v2.std.read_set {
-  ReadSetDigestAccepts, DigestAcceptsRecorded, DigestAcceptsAbsent, DigestAcceptsUnreadable,
-  read_set_path_is_normal,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import gunbc.parse_verdict_schema {
-  Reused,
-  MissIdentityAbsent,
-  MissIdentityMismatch,
-  MissEntryAbsent,
-  MissDeclaredRefused,
-  MissDigestUnseen,
-  ParseVerdictStanding,
-  parse_verdict_restore_identity_basename,
-  parse_verdict_restore_receipts_basename,
-  parse_verdict_restore_cache_key_basename,
-  parse_verdict_reuse_counts_prefix,
-}
 
 type ParseVerdictBase {
-  source: Optional<String>
-  i_base: Optional<String>
-  receipt_lines: ReadSetDigestAccepts
+  source: std.optional.Optional<String>
+  i_base: std.optional.Optional<String>
+  receipt_lines: v2.std.read_set.ReadSetDigestAccepts
 }
 
-data parse_verdict_line_delimiter: Char = 10
+data parse_verdict_line_delimiter: std.types.Char = 10
 
-data parse_verdict_field_delimiter: Char = 9
+data parse_verdict_field_delimiter: std.types.Char = 9
 
 type ParseVerdictReceiptEntry {
   path: String
@@ -52,44 +22,44 @@ type ReceiptLineParse
   | NotReceipt
   | Malformed
 
-type ReceiptFoldState { corrupt: Optional<String>, accepts: Map<String, String>, current_compiler: String }
+type ReceiptFoldState { corrupt: std.optional.Optional<String>, accepts: std.types.Map<String, String>, current_compiler: String }
 
-fn parse_verdict_line_scalars(text: String) -> FreeMonoid<FreeMonoid<Char>> {
-  string_split(
-    source: unicode_scalar_unfold(s: text),
-    delimiter: FreeSemigroup { head: parse_verdict_line_delimiter, tail: Empty }
+fn parse_verdict_line_scalars(text: String) -> std.algebra.FreeMonoid<std.algebra.FreeMonoid<std.types.Char>> {
+  v2.std.text.string_split(
+    source: std.coercion.unicode_scalar_unfold(s: text),
+    delimiter: std.algebra.FreeSemigroup { head: parse_verdict_line_delimiter, tail: std.algebra.Empty }
   )
 }
 
-fn parse_verdict_receipt_lines(text: String, current_compiler: String) -> ReadSetDigestAccepts {
-  let final = fold_list(
+fn parse_verdict_receipt_lines(text: String, current_compiler: String) -> v2.std.read_set.ReadSetDigestAccepts {
+  let final = std.algebra.fold_list(
     xs: parse_verdict_line_scalars(text: text),
-    empty: ReceiptFoldState { corrupt: Absent, accepts: empty_map(), current_compiler: current_compiler },
+    empty: ReceiptFoldState { corrupt: std.optional.Absent, accepts: std.algebra.empty_map(), current_compiler: current_compiler },
     cons: fn(state, raw) {
       match state.corrupt {
-        Present { value: _ } => state
-        Absent => parse_verdict_receipt_consume(state: state, line: unicode_scalar_fold(xs: raw))
+        std.optional.Present { value: _ } => state
+        std.optional.Absent => parse_verdict_receipt_consume(state: state, line: std.coercion.unicode_scalar_fold(xs: raw))
       }
     }
   )
   match final.corrupt {
-    Present { value: offending } => DigestAcceptsUnreadable { line: offending }
-    Absent => DigestAcceptsRecorded { accepts: final.accepts }
+    std.optional.Present { value: offending } => v2.std.read_set.DigestAcceptsUnreadable { line: offending }
+    std.optional.Absent => v2.std.read_set.DigestAcceptsRecorded { accepts: final.accepts }
   }
 }
 
 fn parse_verdict_receipt_consume(state: ReceiptFoldState, line: String) -> ReceiptFoldState {
   match parse_verdict_receipt_line(line: line) {
     NotReceipt => state
-    Malformed => ReceiptFoldState { corrupt: Present { value: line }, accepts: state.accepts, current_compiler: state.current_compiler }
+    Malformed => ReceiptFoldState { corrupt: std.optional.Present { value: line }, accepts: state.accepts, current_compiler: state.current_compiler }
     Entry { entry: e } =>
       if e.compiler != state.current_compiler { state }
       else {
-        match map_lookup(m: state.accepts, key: e.path) {
-          Present { value: sealed } =>
-            if sealed != e.digest { ReceiptFoldState { corrupt: Present { value: line }, accepts: state.accepts, current_compiler: state.current_compiler } }
+        match std.algebra.map_lookup(m: state.accepts, key: e.path) {
+          std.optional.Present { value: sealed } =>
+            if sealed != e.digest { ReceiptFoldState { corrupt: std.optional.Present { value: line }, accepts: state.accepts, current_compiler: state.current_compiler } }
             else { state }
-          Absent => ReceiptFoldState { corrupt: Absent, accepts: map_insert(m: state.accepts, key: e.path, value: e.digest), current_compiler: state.current_compiler }
+          std.optional.Absent => ReceiptFoldState { corrupt: std.optional.Absent, accepts: std.algebra.map_insert(m: state.accepts, key: e.path, value: e.digest), current_compiler: state.current_compiler }
         }
       }
   }
@@ -99,53 +69,53 @@ fn parse_verdict_receipt_line(line: String) -> ReceiptLineParse {
   if line == "" { NotReceipt }
   else {
     match parse_verdict_field(line: line, index: 0) {
-      Present { value: family } =>
+      std.optional.Present { value: family } =>
         if family != parse_verdict_request_family { NotReceipt }
         else {
           match parse_verdict_field(line: line, index: 4) {
-            Present { value: status } =>
+            std.optional.Present { value: status } =>
               if status != parse_verdict_receipt_accepted { NotReceipt }
               else {
                 match parse_verdict_field(line: line, index: 1) {
-                  Present { value: path } =>
+                  std.optional.Present { value: path } =>
                     match parse_verdict_field(line: line, index: 2) {
-                      Present { value: digest } =>
+                      std.optional.Present { value: digest } =>
                         match parse_verdict_field(line: line, index: 3) {
-                          Present { value: compiler } =>
+                          std.optional.Present { value: compiler } =>
                             match parse_verdict_field(line: line, index: 5) {
-                              Present { value: _ } => Malformed
-                              Absent =>
-                                if path == "" || digest == "" || compiler == "" || read_set_path_is_normal(path: path) == false { Malformed }
+                              std.optional.Present { value: _ } => Malformed
+                              std.optional.Absent =>
+                                if path == "" || digest == "" || compiler == "" || v2.std.read_set.read_set_path_is_normal(path: path) == false { Malformed }
                                 else { Entry { entry: ParseVerdictReceiptEntry { path: path, digest: digest, compiler: compiler } } }
                             }
-                          Absent => Malformed
+                          std.optional.Absent => Malformed
                         }
-                      Absent => Malformed
+                      std.optional.Absent => Malformed
                     }
-                  Absent => Malformed
+                  std.optional.Absent => Malformed
                 }
               }
-            Absent => Malformed
+            std.optional.Absent => Malformed
           }
         }
-      Absent => NotReceipt
+      std.optional.Absent => NotReceipt
     }
   }
 }
 
-type ParseVerdictFieldCursor { position: Int, found: Optional<String> }
+type ParseVerdictFieldCursor { position: Int, found: std.optional.Optional<String> }
 
-fn parse_verdict_field_scalars(line: String) -> FreeMonoid<FreeMonoid<Char>> {
-  string_split(source: unicode_scalar_unfold(s: line), delimiter: FreeSemigroup { head: parse_verdict_field_delimiter, tail: Empty })
+fn parse_verdict_field_scalars(line: String) -> std.algebra.FreeMonoid<std.algebra.FreeMonoid<std.types.Char>> {
+  v2.std.text.string_split(source: std.coercion.unicode_scalar_unfold(s: line), delimiter: std.algebra.FreeSemigroup { head: parse_verdict_field_delimiter, tail: std.algebra.Empty })
 }
 
-fn parse_verdict_field(line: String, index: Int) -> Optional<String> {
-  let cursor = fold_list(
+fn parse_verdict_field(line: String, index: Int) -> std.optional.Optional<String> {
+  let cursor = std.algebra.fold_list(
     xs: parse_verdict_field_scalars(line: line),
-    empty: ParseVerdictFieldCursor { position: 0, found: Absent },
+    empty: ParseVerdictFieldCursor { position: 0, found: std.optional.Absent },
     cons: fn(state, value) {
       if state.position == index {
-        ParseVerdictFieldCursor { position: state.position + 1, found: Present { value: unicode_scalar_fold(xs: value) } }
+        ParseVerdictFieldCursor { position: state.position + 1, found: std.optional.Present { value: std.coercion.unicode_scalar_fold(xs: value) } }
       } else {
         ParseVerdictFieldCursor { position: state.position + 1, found: state.found }
       }
@@ -155,45 +125,45 @@ fn parse_verdict_field(line: String, index: Int) -> Optional<String> {
 }
 
 fn parse_verdict_base_from(
-  source: Optional<String>,
-  identity: FilesystemReadOutcome,
-  receipts: FilesystemReadOutcome,
+  source: std.optional.Optional<String>,
+  identity: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
+  receipts: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
   current_compiler: String
 ) -> ParseVerdictBase {
   ParseVerdictBase {
     source: source,
     i_base: match identity {
-      FilesystemReadSucceeded { content: c } => Present { value: c }
-      FilesystemReadRefused { error: _ } => Absent
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => std.optional.Present { value: c }
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => std.optional.Absent
     },
     receipt_lines: match receipts {
-      FilesystemReadSucceeded { content: c } => parse_verdict_receipt_lines(text: c, current_compiler: current_compiler)
-      FilesystemReadRefused { error: _ } => DigestAcceptsAbsent
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => parse_verdict_receipt_lines(text: c, current_compiler: current_compiler)
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => v2.std.read_set.DigestAcceptsAbsent
     }
   }
 }
 
 fn parse_verdict_restored_path(dir: String, basename: String) -> String { join([dir, "/", basename], "") }
 
-fn parse_verdict_restored_source_from(record: FilesystemReadOutcome) -> Optional<String> {
+fn parse_verdict_restored_source_from(record: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.optional.Optional<String> {
   match record {
-    FilesystemReadSucceeded { content: c } =>
-      match list_head(xs: parse_verdict_line_scalars(text: c)) {
-        Present { value: line } => if unicode_scalar_fold(xs: line) == "" { Absent } else { Present { value: unicode_scalar_fold(xs: line) } }
-        Absent => Absent
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } =>
+      match std.algebra.list_head(xs: parse_verdict_line_scalars(text: c)) {
+        std.optional.Present { value: line } => if std.coercion.unicode_scalar_fold(xs: line) == "" { std.optional.Absent } else { std.optional.Present { value: std.coercion.unicode_scalar_fold(xs: line) } }
+        std.optional.Absent => std.optional.Absent
       }
-    FilesystemReadRefused { error: _ } => Absent
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => std.optional.Absent
   }
 }
 
 fn parse_verdict_base_read(dir: String, current_compiler: String) -> ParseVerdictBase {
-  let record = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_cache_key_basename))
-  let identity = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_identity_basename))
-  let receipts = Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: parse_verdict_restore_receipts_basename))
+  let record = extdeps.filesystem.filesystem_io.Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: gunbc.parse_verdict_schema.parse_verdict_restore_cache_key_basename))
+  let identity = extdeps.filesystem.filesystem_io.Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: gunbc.parse_verdict_schema.parse_verdict_restore_identity_basename))
+  let receipts = extdeps.filesystem.filesystem_io.Filesystem.Read(path: parse_verdict_restored_path(dir: dir, basename: gunbc.parse_verdict_schema.parse_verdict_restore_receipts_basename))
   parse_verdict_base_from(
-    source: parse_verdict_restored_source_from(record: filesystem_read_outcome(content: record.content, success: record.success, error: record.error)),
-    identity: filesystem_read_outcome(content: identity.content, success: identity.success, error: identity.error),
-    receipts: filesystem_read_outcome(content: receipts.content, success: receipts.success, error: receipts.error),
+    source: parse_verdict_restored_source_from(record: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: record.content, success: record.success, error: record.error)),
+    identity: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: identity.content, success: identity.success, error: identity.error),
+    receipts: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: receipts.content, success: receipts.success, error: receipts.error),
     current_compiler: current_compiler
   )
 }
@@ -211,11 +181,11 @@ type ParseVerdictReuseCounts {
 
 data parse_verdict_reuse_source_none: String = "none"
 
-fn parse_verdict_reuse_counts_zero(source: Optional<String>) -> ParseVerdictReuseCounts {
+fn parse_verdict_reuse_counts_zero(source: std.optional.Optional<String>) -> ParseVerdictReuseCounts {
   ParseVerdictReuseCounts {
     source: match source {
-      Present { value: key } => key
-      Absent => parse_verdict_reuse_source_none
+      std.optional.Present { value: key } => key
+      std.optional.Absent => parse_verdict_reuse_source_none
     },
     reused: 0,
     miss_identity_absent: 0,
@@ -227,9 +197,9 @@ fn parse_verdict_reuse_counts_zero(source: Optional<String>) -> ParseVerdictReus
   }
 }
 
-fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: ParseVerdictStanding) -> ParseVerdictReuseCounts {
+fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: gunbc.parse_verdict_schema.ParseVerdictStanding) -> ParseVerdictReuseCounts {
   match standing {
-    Reused => ParseVerdictReuseCounts {
+    gunbc.parse_verdict_schema.Reused => ParseVerdictReuseCounts {
       source: counts.source,
       reused: counts.reused + 1,
       miss_identity_absent: counts.miss_identity_absent,
@@ -239,7 +209,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused,
       digests_computed: counts.digests_computed
     }
-    MissIdentityAbsent => ParseVerdictReuseCounts {
+    gunbc.parse_verdict_schema.MissIdentityAbsent => ParseVerdictReuseCounts {
       source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent + 1,
@@ -249,7 +219,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused,
       digests_computed: counts.digests_computed
     }
-    MissIdentityMismatch => ParseVerdictReuseCounts {
+    gunbc.parse_verdict_schema.MissIdentityMismatch => ParseVerdictReuseCounts {
       source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
@@ -259,7 +229,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused,
       digests_computed: counts.digests_computed
     }
-    MissEntryAbsent => ParseVerdictReuseCounts {
+    gunbc.parse_verdict_schema.MissEntryAbsent => ParseVerdictReuseCounts {
       source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
@@ -269,7 +239,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused,
       digests_computed: counts.digests_computed
     }
-    MissDigestUnseen => ParseVerdictReuseCounts {
+    gunbc.parse_verdict_schema.MissDigestUnseen => ParseVerdictReuseCounts {
       source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
@@ -279,7 +249,7 @@ fn parse_verdict_reuse_counts_add(counts: ParseVerdictReuseCounts, standing: Par
       miss_declared_refused: counts.miss_declared_refused,
       digests_computed: counts.digests_computed
     }
-    MissDeclaredRefused => ParseVerdictReuseCounts {
+    gunbc.parse_verdict_schema.MissDeclaredRefused => ParseVerdictReuseCounts {
       source: counts.source,
       reused: counts.reused,
       miss_identity_absent: counts.miss_identity_absent,
@@ -310,39 +280,39 @@ type ParseVerdictReuseCountsField {
   value: String
 }
 
-fn parse_verdict_reuse_counts_fields(counts: ParseVerdictReuseCounts) -> List<ParseVerdictReuseCountsField> {
+fn parse_verdict_reuse_counts_fields(counts: ParseVerdictReuseCounts) -> std.types.List<ParseVerdictReuseCountsField> {
   [
     ParseVerdictReuseCountsField { label: "source", value: counts.source },
-    ParseVerdictReuseCountsField { label: "reused", value: int_to_decimal_string(value: counts.reused) },
-    ParseVerdictReuseCountsField { label: "miss_identity_absent", value: int_to_decimal_string(value: counts.miss_identity_absent) },
-    ParseVerdictReuseCountsField { label: "miss_identity_mismatch", value: int_to_decimal_string(value: counts.miss_identity_mismatch) },
-    ParseVerdictReuseCountsField { label: "miss_entry_absent", value: int_to_decimal_string(value: counts.miss_entry_absent) },
-    ParseVerdictReuseCountsField { label: "miss_digest_unseen", value: int_to_decimal_string(value: counts.miss_digest_unseen) },
-    ParseVerdictReuseCountsField { label: "miss_declared_refused", value: int_to_decimal_string(value: counts.miss_declared_refused) },
-    ParseVerdictReuseCountsField { label: "digests_computed", value: int_to_decimal_string(value: counts.digests_computed) }
+    ParseVerdictReuseCountsField { label: "reused", value: std.integer.int_to_decimal_string(value: counts.reused) },
+    ParseVerdictReuseCountsField { label: "miss_identity_absent", value: std.integer.int_to_decimal_string(value: counts.miss_identity_absent) },
+    ParseVerdictReuseCountsField { label: "miss_identity_mismatch", value: std.integer.int_to_decimal_string(value: counts.miss_identity_mismatch) },
+    ParseVerdictReuseCountsField { label: "miss_entry_absent", value: std.integer.int_to_decimal_string(value: counts.miss_entry_absent) },
+    ParseVerdictReuseCountsField { label: "miss_digest_unseen", value: std.integer.int_to_decimal_string(value: counts.miss_digest_unseen) },
+    ParseVerdictReuseCountsField { label: "miss_declared_refused", value: std.integer.int_to_decimal_string(value: counts.miss_declared_refused) },
+    ParseVerdictReuseCountsField { label: "digests_computed", value: std.integer.int_to_decimal_string(value: counts.digests_computed) }
   ]
 }
 
-fn parse_verdict_reuse_counts_field_names() -> List<String> {
-  list_map(xs: parse_verdict_reuse_counts_probe_fields(), f: fn(field) { field.label })
+fn parse_verdict_reuse_counts_field_names() -> std.types.List<String> {
+  std.algebra.list_map(xs: parse_verdict_reuse_counts_probe_fields(), f: fn(field) { field.label })
 }
 
-fn parse_verdict_reuse_counts_probe_fields() -> List<ParseVerdictReuseCountsField> {
-  parse_verdict_reuse_counts_fields(counts: parse_verdict_reuse_counts_zero(source: Absent))
+fn parse_verdict_reuse_counts_probe_fields() -> std.types.List<ParseVerdictReuseCountsField> {
+  parse_verdict_reuse_counts_fields(counts: parse_verdict_reuse_counts_zero(source: std.optional.Absent))
 }
 
 fn parse_verdict_reuse_counts_probe_text() -> String {
-  parse_verdict_reuse_counts_text(counts: parse_verdict_reuse_counts_zero(source: Absent))
+  parse_verdict_reuse_counts_text(counts: parse_verdict_reuse_counts_zero(source: std.optional.Absent))
 }
 
-fn parse_verdict_reuse_counts_probe_field_texts() -> List<String> {
-  parse_verdict_reuse_counts_field_texts(counts: parse_verdict_reuse_counts_zero(source: Absent))
+fn parse_verdict_reuse_counts_probe_field_texts() -> std.types.List<String> {
+  parse_verdict_reuse_counts_field_texts(counts: parse_verdict_reuse_counts_zero(source: std.optional.Absent))
 }
 
 fn parse_verdict_reuse_counts_text(counts: ParseVerdictReuseCounts) -> String {
   join(
     [
-      parse_verdict_reuse_counts_prefix,
+      gunbc.parse_verdict_schema.parse_verdict_reuse_counts_prefix,
       " ",
       join(parse_verdict_reuse_counts_field_texts(counts: counts), " ")
     ],
@@ -350,8 +320,8 @@ fn parse_verdict_reuse_counts_text(counts: ParseVerdictReuseCounts) -> String {
   )
 }
 
-fn parse_verdict_reuse_counts_field_texts(counts: ParseVerdictReuseCounts) -> List<String> {
-  list_map(
+fn parse_verdict_reuse_counts_field_texts(counts: ParseVerdictReuseCounts) -> std.types.List<String> {
+  std.algebra.list_map(
     xs: parse_verdict_reuse_counts_fields(counts: counts),
     f: fn(field) { join([field.label, "=", field.value], "") }
   )

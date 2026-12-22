@@ -1,87 +1,74 @@
 module v2.std.execution_envelope
 
-import std.types { String, List }
-import std.effect_grant {
-  Grant, Envelope, NamespacePosition,
-  Read, Write,
-  RealTransport,
-  LifecycleByConstruction, LifecycleByConvention,
-}
-import std.effect_axes {
-  region_substrate_closure_root, region_repo_root, region_frame_scratch_root,
-  envelope_live_tree_intersects,
-}
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree, SubstrateInputsOnly }
 
-data hermetic_frame: Frame = Frame { name: "hermetic-preset", kind: SharedStateFrame }
-data wet_frame: Frame = Frame { name: "wet-preset", kind: SharedStateFrame }
-data record_frame: Frame = Frame { name: "record-preset", kind: SharedStateFrame }
+data hermetic_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "hermetic-preset", kind: std.materialization_ladder.SharedStateFrame }
+data wet_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "wet-preset", kind: std.materialization_ladder.SharedStateFrame }
+data record_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "record-preset", kind: std.materialization_ladder.SharedStateFrame }
 
-fn hermetic_envelope() -> Envelope {
-  Envelope {
+fn hermetic_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: hermetic_frame,
     grants: [
-      Grant {
-        verb: Read,
-        root: region_substrate_closure_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConstruction
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
+        root: std.effect_axes.region_substrate_closure_root,
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConstruction
       },
-      Grant {
-        verb: Write,
-        root: region_frame_scratch_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConstruction
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
+        root: std.effect_axes.region_frame_scratch_root,
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConstruction
       },
     ]
   }
 }
 
-fn wet_envelope() -> Envelope {
-  Envelope {
+fn wet_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: wet_frame,
     grants: [
-      Grant {
-        verb: Read,
-        root: region_repo_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
+        root: std.effect_axes.region_repo_root,
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
-      Grant {
-        verb: Write,
-        root: region_repo_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
+        root: std.effect_axes.region_repo_root,
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
     ]
   }
 }
 
-fn record_envelope() -> Envelope {
-  Envelope {
+fn record_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: record_frame,
     grants: [
-      Grant {
-        verb: Read,
-        root: region_repo_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
+        root: std.effect_axes.region_repo_root,
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
-      Grant {
-        verb: Write,
-        root: region_repo_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
+        root: std.effect_axes.region_repo_root,
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
     ]
   }
 }
 
-fn derive_live_tree_disposition(env: Envelope) -> LiveTreeDisposition {
-  if envelope_live_tree_intersects(env: env) {
-    ReadsLiveTree
+fn derive_live_tree_disposition(env: std.effect_grant.Envelope) -> std.live_tree.LiveTreeDisposition {
+  if std.effect_axes.envelope_live_tree_intersects(env: env) {
+    std.live_tree.ReadsLiveTree
   } else {
-    SubstrateInputsOnly
+    std.live_tree.SubstrateInputsOnly
   }
 }

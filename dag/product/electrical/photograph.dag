@@ -1,44 +1,35 @@
 module product.electrical.photograph
 
-import std.content_hash { Sha256Digest, content_hash_eq_cryptographic }
-import std.list { first_where }
-import std.measure { FiniteByteSize }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.types { Bool, List, NonEmptyStr, String }
-import v2.std.text { string_eq }
-import product.electrical.connectivity { ComponentInstanceIdentity, component_identity_eq }
-import product.placement_supply { PhysicalAssetIdentity }
 
 type PhotographSurface
   = TopSurface
   | BottomSurface
-  | SurfaceUnrecorded { obligation: NonEmptyStr }
+  | SurfaceUnrecorded { obligation: std.types.NonEmptyStr }
 
 type PhotographDate
-  = CapturedOn { on: NonEmptyStr }
-  | CaptureDateUnrecorded { obligation: NonEmptyStr }
+  = CapturedOn { on: std.types.NonEmptyStr }
+  | CaptureDateUnrecorded { obligation: std.types.NonEmptyStr }
 
 type CaptureDevice
   = AndonstarMicroscopeScreen
   | AndonstarSdCardSensor
   | PhoneCamera
-  | DeviceUnrecorded { obligation: NonEmptyStr }
+  | DeviceUnrecorded { obligation: std.types.NonEmptyStr }
 
 type PhotographOrigin
   = CapturedFrame { surface: PhotographSurface, capture: CaptureDevice, taken_on: PhotographDate }
   | GeneratedImage {
-      depicts: NonEmptyStr,
-      drawn_by: NonEmptyStr,
-      drawn_on: NonEmptyStr,
-      atlas_revision: NonEmptyStr,
+      depicts: std.types.NonEmptyStr,
+      drawn_by: std.types.NonEmptyStr,
+      drawn_on: std.types.NonEmptyStr,
+      atlas_revision: std.types.NonEmptyStr,
     }
 
 type StoreLocation
-  = DriveFolderEntry { folder_id: NonEmptyStr, folder_name: NonEmptyStr, file_name: NonEmptyStr }
-  | DriveFileLink { file_id: NonEmptyStr, file_name: NonEmptyStr }
+  = DriveFolderEntry { folder_id: std.types.NonEmptyStr, folder_name: std.types.NonEmptyStr, file_name: std.types.NonEmptyStr }
+  | DriveFileLink { file_id: std.types.NonEmptyStr, file_name: std.types.NonEmptyStr }
 
-fn store_file_name(s: StoreLocation) -> NonEmptyStr {
+fn store_file_name(s: StoreLocation) -> std.types.NonEmptyStr {
   match s {
     DriveFolderEntry { folder_id: _, folder_name: _, file_name: f } => f
     DriveFileLink { file_id: _, file_name: f } => f
@@ -54,7 +45,7 @@ fn store_link(s: StoreLocation) -> String {
 
 fn store_folder_is(s: StoreLocation, name: String) -> Bool {
   match s {
-    DriveFolderEntry { folder_id: _, folder_name: n, file_name: _ } => string_eq(a: n as String, b: name)
+    DriveFolderEntry { folder_id: _, folder_name: n, file_name: _ } => v2.std.text.string_eq(a: n as String, b: name)
     DriveFileLink { file_id: _, file_name: _ } => false
   }
 }
@@ -62,32 +53,32 @@ fn store_folder_is(s: StoreLocation, name: String) -> Bool {
 fn store_location_eq(a: StoreLocation, b: StoreLocation) -> Bool {
   match a {
     DriveFolderEntry { folder_id: ia, folder_name: _, file_name: fa } => match b {
-      DriveFolderEntry { folder_id: ib, folder_name: _, file_name: fb } => string_eq(a: ia as String, b: ib as String) && string_eq(a: fa as String, b: fb as String)
+      DriveFolderEntry { folder_id: ib, folder_name: _, file_name: fb } => v2.std.text.string_eq(a: ia as String, b: ib as String) && v2.std.text.string_eq(a: fa as String, b: fb as String)
       DriveFileLink { file_id: _, file_name: _ } => false
     }
     DriveFileLink { file_id: ia, file_name: _ } => match b {
       DriveFolderEntry { folder_id: _, folder_name: _, file_name: _ } => false
-      DriveFileLink { file_id: ib, file_name: _ } => string_eq(a: ia as String, b: ib as String)
+      DriveFileLink { file_id: ib, file_name: _ } => v2.std.text.string_eq(a: ia as String, b: ib as String)
     }
   }
 }
 
 type Photograph {
-  content: Sha256Digest,
-  board: PhysicalAssetIdentity,
+  content: std.content_hash.Sha256Digest,
+  board: product.placement_supply.PhysicalAssetIdentity,
   origin: PhotographOrigin,
-  bytes: FiniteByteSize,
+  bytes: std.measure.FiniteByteSize,
   store: StoreLocation,
 }
 
 type PixelRegion {
-  left: Nat,
-  top: Nat,
-  width: Nat,
-  height: Nat,
+  left: std.nat.Nat,
+  top: std.nat.Nat,
+  width: std.nat.Nat,
+  height: std.nat.Nat,
 }
 
-fn shown_photo_text(t: NonEmptyStr) -> String {
+fn shown_photo_text(t: std.types.NonEmptyStr) -> String {
   t as String
 }
 fn pixel_region_eq(a: PixelRegion, b: PixelRegion) -> Bool {
@@ -95,22 +86,22 @@ fn pixel_region_eq(a: PixelRegion, b: PixelRegion) -> Bool {
 }
 
 type PhotographCitation
-  = InStore { content: Sha256Digest, region: PixelRegion? }
-  | BytesNotInStore { taken_on: NonEmptyStr, locator: NonEmptyStr, obligation: NonEmptyStr }
+  = InStore { content: std.content_hash.Sha256Digest, region: PixelRegion? }
+  | BytesNotInStore { taken_on: std.types.NonEmptyStr, locator: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
 
 fn same_boxed_frame(a: PhotographCitation, b: PhotographCitation) -> Bool {
   match a {
     InStore { content: ca, region: ra } =>
       match b {
         InStore { content: cb, region: rb } =>
-          content_hash_eq_cryptographic(left: ca, right: cb)
+          std.content_hash.content_hash_eq_cryptographic(left: ca, right: cb)
             && match ra {
-                 Present { value: pa } =>
+                 std.optional.Present { value: pa } =>
                    match rb {
-                     Present { value: pb } => pixel_region_eq(a: pa, b: pb)
-                     Absent { } => false
+                     std.optional.Present { value: pb } => pixel_region_eq(a: pa, b: pb)
+                     std.optional.Absent { } => false
                    }
-                 Absent { } => false
+                 std.optional.Absent { } => false
                }
         BytesNotInStore { taken_on: _, locator: _, obligation: _ } => false
       }
@@ -123,7 +114,7 @@ fn same_sighting(a: PhotographCitation, b: PhotographCitation) -> Bool {
     InStore { content: ca, region: ra } =>
       match b {
         InStore { content: cb, region: rb } =>
-          content_hash_eq_cryptographic(left: ca, right: cb) && regions_agree_or_both_unstated(ra: ra, rb: rb)
+          std.content_hash.content_hash_eq_cryptographic(left: ca, right: cb) && regions_agree_or_both_unstated(ra: ra, rb: rb)
         BytesNotInStore { taken_on: _, locator: _, obligation: _ } => false
       }
     BytesNotInStore { taken_on: ta, locator: la, obligation: oa } =>
@@ -136,9 +127,9 @@ fn same_sighting(a: PhotographCitation, b: PhotographCitation) -> Bool {
           let here_b = shown_photo_text(t: lb)
           let owed_a = shown_photo_text(t: oa)
           let owed_b = shown_photo_text(t: ob)
-          string_eq(a: taken_a, b: taken_b)
-            && string_eq(a: here_a, b: here_b)
-            && string_eq(a: owed_a, b: owed_b)
+          v2.std.text.string_eq(a: taken_a, b: taken_b)
+            && v2.std.text.string_eq(a: here_a, b: here_b)
+            && v2.std.text.string_eq(a: owed_a, b: owed_b)
         }
       }
   }
@@ -146,67 +137,67 @@ fn same_sighting(a: PhotographCitation, b: PhotographCitation) -> Bool {
 
 fn regions_agree_or_both_unstated(ra: PixelRegion?, rb: PixelRegion?) -> Bool {
   match ra {
-    Present { value: pa } =>
+    std.optional.Present { value: pa } =>
       match rb {
-        Present { value: pb } => pixel_region_eq(a: pa, b: pb)
-        Absent => false
+        std.optional.Present { value: pb } => pixel_region_eq(a: pa, b: pb)
+        std.optional.Absent => false
       }
-    Absent =>
+    std.optional.Absent =>
       match rb {
-        Present { value: _ } => false
-        Absent => true
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
   }
 }
 
 type SpecimenSighting {
-  specimen: ComponentInstanceIdentity
+  specimen: product.electrical.connectivity.ComponentInstanceIdentity
   sighting: PhotographCitation
 }
 
 type BoardSightings {
-  rows: List<SpecimenSighting>
+  rows: std.types.List<SpecimenSighting>
 }
 
 fn sighting_attributed(
   roster: BoardSightings,
-  subject: ComponentInstanceIdentity,
+  subject: product.electrical.connectivity.ComponentInstanceIdentity,
   citation: PhotographCitation
 ) -> Bool {
-  match first_where(roster.rows, r =>
-    component_identity_eq(a: r.specimen, b: subject) && same_boxed_frame(a: r.sighting, b: citation)) {
-    Present { value: _ } => true
-    Absent => false
+  match std.list.first_where(roster.rows, r =>
+    product.electrical.connectivity.component_identity_eq(a: r.specimen, b: subject) && same_boxed_frame(a: r.sighting, b: citation)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 type CitationStanding
   = CheckableAgainstStoredBytes { surface: PhotographSurface, region: PixelRegion? }
-  | BytesNeverStored { taken_on: NonEmptyStr, locator: NonEmptyStr, obligation: NonEmptyStr }
-  | DigestNotInStore { content: Sha256Digest }
-  | FrameIsOurOwnDrawing { depicts: NonEmptyStr, obligation: NonEmptyStr }
+  | BytesNeverStored { taken_on: std.types.NonEmptyStr, locator: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
+  | DigestNotInStore { content: std.content_hash.Sha256Digest }
+  | FrameIsOurOwnDrawing { depicts: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
 
-fn photograph_in_store(store: List<Photograph>, content: Sha256Digest) -> Photograph? {
-  first_where(store, p => content_hash_eq_cryptographic(left: p.content, right: content))
+fn photograph_in_store(store: std.types.List<Photograph>, content: std.content_hash.Sha256Digest) -> Photograph? {
+  std.list.first_where(store, p => std.content_hash.content_hash_eq_cryptographic(left: p.content, right: content))
 }
 
-fn cite(store: List<Photograph>, citation: PhotographCitation) -> CitationStanding {
+fn cite(store: std.types.List<Photograph>, citation: PhotographCitation) -> CitationStanding {
   match citation {
     InStore { content, region } => match photograph_in_store(store: store, content: content) {
-      Present { value } => match value.origin {
+      std.optional.Present { value } => match value.origin {
         CapturedFrame { surface, capture: _, taken_on: _ } =>
           CheckableAgainstStoredBytes { surface: surface, region: region }
         GeneratedImage { depicts, drawn_by: _, drawn_on: _, atlas_revision: _ } =>
           frame_is_our_own_drawing(depicts: depicts)
       }
-      Absent => DigestNotInStore { content: content }
+      std.optional.Absent => DigestNotInStore { content: content }
     }
     BytesNotInStore { taken_on, locator, obligation } =>
       BytesNeverStored { taken_on: taken_on, locator: locator, obligation: obligation }
   }
 }
 
-fn frame_is_our_own_drawing(depicts: NonEmptyStr) -> CitationStanding {
+fn frame_is_our_own_drawing(depicts: std.types.NonEmptyStr) -> CitationStanding {
   FrameIsOurOwnDrawing {
     depicts: depicts,
     obligation: "cite the captured frame this image was drawn from; a drawing cannot corroborate the readings it was drawn from",
@@ -230,11 +221,11 @@ fn citation_verdict(standing: CitationStanding) -> CitationVerdict {
 fn citation_explanation(standing: CitationStanding) -> String {
   match standing {
     CheckableAgainstStoredBytes { surface: _, region: region } => match region {
-      Present { value } => join(
+      std.optional.Present { value } => join(
         ["the frame's own pixels, box (", to_string(value.left), ",", to_string(value.top), ") ", to_string(value.width), " by ", to_string(value.height), " px"],
         ""
       )
-      Absent => join(["the frame's own pixels, whole frame"], "")
+      std.optional.Absent => join(["the frame's own pixels, whole frame"], "")
     }
     BytesNeverStored { taken_on: taken_on, locator: locator, obligation: obligation } => join(
       ["bytes never hashed; the locator says ", locator as String, " taken ", taken_on as String, ". To close it: ", obligation as String],
@@ -254,11 +245,11 @@ fn citation_explanation(standing: CitationStanding) -> String {
 fn photograph_citation_text(citation: PhotographCitation) -> String {
   match citation {
     InStore { content, region } => match region {
-      Present { value } => join(
+      std.optional.Present { value } => join(
         ["photograph ", content.hex as String, " at (", to_string(value.left), ",", to_string(value.top), ") ", to_string(value.width), " by ", to_string(value.height), " px"],
         ""
       )
-      Absent => join(["photograph ", content.hex as String, " (whole frame)"], "")
+      std.optional.Absent => join(["photograph ", content.hex as String, " (whole frame)"], "")
     }
     BytesNotInStore { taken_on, locator, obligation: _ } =>
       join(["photograph ", locator as String, " (", taken_on as String, ", bytes not in the store)"], "")

@@ -1,138 +1,49 @@
 module v2.test.claim.execution.rust_record_construct_emit_host_equals_eval
 
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_host {
-  emit_host_octets_byte_string,
-  run_test_claim_emit_vs_eval
-}
-import v2.compiler.eval {
-  EvalContext,
-  TestClaimEvalSubject,
-  TestClaimRun,
-  eval_context_with_semantics,
-  eval_test_claim_subject
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.extdeps.languages.dag {
-  dag_arrow_with_body_node,
-  dag_pick_arrow_domain_conj_node,
-  dag_rec_construct_body_fixture,
-  dag_type_atom_node
-}
-import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
-import v2.extdeps.languages.rust_fixtures {
-  rust_rec_nine_target_model_staging,
-  rust_rec_nine_wrong_field_target_model_staging
-}
-import extdeps.communication.medium { Medium }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import std.algebra { length, list_at_optional }
-import v2.std.cardinality { RankingComponent }
 
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { positional_child_target_nodes,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  NotADeclaration
-}
-import v2.std.runtime {
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  MatchInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter
-}
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
-import v2.std.verification {
-  EqualsClaim,
-  Integration,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier3,
-  manual_claim_anchor
-}
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rust_rec_nine_field_access_body_node() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
+fn rust_rec_nine_field_access_body_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge {
-        label: Positional,
-        target: dag_type_atom_node(identity: ^dag_token_dot),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_dot),
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: dag_rec_construct_body_fixture,
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_rec_construct_body_fixture,
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: dag_type_atom_node(identity: ^dag_binding_rec_v),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_rec_v),
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn rust_rec_nine_arrow_node() -> Node {
-  dag_arrow_with_body_node(
-    domain: dag_pick_arrow_domain_conj_node(),
+fn rust_rec_nine_arrow_node() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_arrow_with_body_node(
+    domain: v2.extdeps.languages.dag.dag_pick_arrow_domain_conj_node(),
     return_type_binding: ^dag_binding_type_int,
     body: rust_rec_nine_field_access_body_node()
   )
 }
 
-data rust_rec_nine_eval_subgraph_node: Node = rust_rec_nine_field_access_body_node()
+data rust_rec_nine_eval_subgraph_node: v2.std.node.Node = rust_rec_nine_field_access_body_node()
 
-fn rust_rec_nine_eval_generic_facts(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn rust_rec_nine_eval_generic_facts(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
-    algebra: rust_emit_host_runtime_primitive_type_node(),
-    descent: Holds {
+    algebra: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node(),
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
         strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^rust_rec_nine_eval_generic_descent }
@@ -141,43 +52,43 @@ fn rust_rec_nine_eval_generic_facts(node: Node) -> InferredFacts {
   )
 }
 
-fn rust_rec_nine_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: rust_rec_nine_eval_generic_facts(node: key))
+fn rust_rec_nine_eval_composed_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: rust_rec_nine_eval_generic_facts(node: key))
 }
 
-fn rust_rec_nine_eval_inferred_tree() -> InferredTree {
-  InferredTree {
+fn rust_rec_nine_eval_inferred_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: rust_rec_nine_arrow_node(),
     facts: PartialFunction { lookup: rust_rec_nine_eval_composed_facts }
   }
 }
 
-fn rust_rec_nine_eval_octet_value(n: Int) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: rust_emit_host_runtime_primitive_type_node(),
-      bytes: emit_host_octets_byte_string(octets: [0, n, 0, 0, 0])
+fn rust_rec_nine_eval_octet_value(n: Int) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node(),
+      bytes: v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, n, 0, 0, 0])
     }
   }
 }
 
-fn rust_rec_nine_eval_diagnostic(reason: Symbol, node: Node) -> Diagnostic {
-  Diagnostic {
+fn rust_rec_nine_eval_diagnostic(reason: v2.std.node.Symbol, node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn rust_rec_nine_eval_field_index_from_transform(node: Node) -> Outcome<Int> {
-  match list_at_optional(xs: positional_child_target_nodes(node: node), index: 2) {
-    Present { value: field_node } =>
+fn rust_rec_nine_eval_field_index_from_transform(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Int> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 2) {
+    std.optional.Present { value: field_node } =>
       match field_node.kind {
-        TypeNode { connective: Atom { identity: id } } =>
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
           if id == ^dag_binding_rec_v {
-            outcome_accepted(0)
+            v2.std.diagnostic.outcome_accepted(0)
           } else {
-            outcome_rejected(
+            v2.std.diagnostic.outcome_rejected(
               d: rust_rec_nine_eval_diagnostic(
                 reason: ^rust_rec_nine_eval_field_miss,
                 node: node
@@ -185,33 +96,33 @@ fn rust_rec_nine_eval_field_index_from_transform(node: Node) -> Outcome<Int> {
             )
           }
         _ =>
-          outcome_rejected(
+          v2.std.diagnostic.outcome_rejected(
             d: rust_rec_nine_eval_diagnostic(
               reason: ^rust_rec_nine_eval_field_miss,
               node: node
             )
           )
       }
-    Absent =>
-      outcome_rejected(
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
         d: rust_rec_nine_eval_diagnostic(reason: ^rust_rec_nine_eval_field_miss, node: node)
       )
   }
 }
 
-fn rust_rec_nine_eval_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
+fn rust_rec_nine_eval_allocate_literal(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match node.kind {
-    TypeNode { connective: Conj } =>
-      outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 9))
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      v2.std.diagnostic.outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 9))
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if id == ^dag_binding_type_rec {
-        outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 0))
+        v2.std.diagnostic.outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 0))
       } else if id == ^dag_rec_lit_nine {
-        outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 9))
+        v2.std.diagnostic.outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 9))
       } else if id == ^dag_binding_rec_v {
-        outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 0))
+        v2.std.diagnostic.outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 0))
       } else {
-        outcome_rejected(
+        v2.std.diagnostic.outcome_rejected(
           d: rust_rec_nine_eval_diagnostic(
             reason: ^rust_rec_nine_eval_literal_miss,
             node: node
@@ -219,7 +130,7 @@ fn rust_rec_nine_eval_allocate_literal(node: Node, _env: EvaluationEnvironment) 
         )
       }
     _ =>
-      outcome_rejected(
+      v2.std.diagnostic.outcome_rejected(
         d: rust_rec_nine_eval_diagnostic(
           reason: ^rust_rec_nine_eval_literal_miss,
           node: node
@@ -229,18 +140,18 @@ fn rust_rec_nine_eval_allocate_literal(node: Node, _env: EvaluationEnvironment) 
 }
 
 fn rust_rec_nine_eval_call_primitive(
-  node: Node,
-  args: List<RuntimeValue>,
-  _env: EvaluationEnvironment
-) -> Outcome<RuntimeValue> {
+  node: v2.std.node.Node,
+  args: std.types.List<v2.std.runtime.RuntimeValue>,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match rust_rec_nine_eval_field_index_from_transform(node: node) {
-    Accepted { value: field_index, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: field_index, diagnostics: _ } =>
       if field_index == 0 {
-        if length(xs: args) == 2 {
-          match list_at_optional(xs: args, index: 0) {
-            Present { value: base } => outcome_accepted(value: base)
-            Absent =>
-              outcome_rejected(
+        if std.algebra.length(xs: args) == 2 {
+          match std.algebra.list_at_optional(xs: args, index: 0) {
+            std.optional.Present { value: base } => v2.std.diagnostic.outcome_accepted(value: base)
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
                 d: rust_rec_nine_eval_diagnostic(
                   reason: ^rust_rec_nine_eval_args_bad,
                   node: node
@@ -248,7 +159,7 @@ fn rust_rec_nine_eval_call_primitive(
               )
           }
         } else {
-          outcome_rejected(
+          v2.std.diagnostic.outcome_rejected(
             d: rust_rec_nine_eval_diagnostic(
               reason: ^rust_rec_nine_eval_args_bad,
               node: node
@@ -256,62 +167,62 @@ fn rust_rec_nine_eval_call_primitive(
           )
         }
       } else {
-        outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 0))
+        v2.std.diagnostic.outcome_accepted(value: rust_rec_nine_eval_octet_value(n: 0))
       }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn rust_rec_nine_eval_choose_branch(
-  node: Node,
-  _value: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Optional<Node>> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _value: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_rejected(
     d: rust_rec_nine_eval_diagnostic(reason: ^rust_rec_nine_eval_branch_miss, node: node)
   )
 }
 
 fn rust_rec_nine_eval_step_loop(
-  node: Node,
-  _env: EvaluationEnvironment
-) -> Outcome<ControlTransfer> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.outcome_rejected(
     d: rust_rec_nine_eval_diagnostic(reason: ^rust_rec_nine_eval_loop_miss, node: node)
   )
 }
 
 fn rust_rec_nine_eval_bind_value(
-  _key: EnvironmentBindingKey,
-  _value: RuntimeValue,
-  env: EvaluationEnvironment
-) -> Outcome<EvaluationEnvironment> {
-  outcome_accepted(value: env)
+  _key: v2.std.runtime.EnvironmentBindingKey,
+  _value: v2.std.runtime.RuntimeValue,
+  env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationEnvironment> {
+  v2.std.diagnostic.outcome_accepted(value: env)
 }
 
 fn rust_rec_nine_eval_choose_arm(
-  node: Node,
-  _scrutinee: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Node> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _scrutinee: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_rejected(
     d: rust_rec_nine_eval_diagnostic(reason: ^rust_rec_nine_eval_match_miss, node: node)
   )
 }
 
-fn rust_rec_nine_eval_interpretation() -> InterpretationAlgebra {
-  InterpretationAlgebra {
-    value: ValueInterpreter { allocate_literal: rust_rec_nine_eval_allocate_literal, identity: ^rust_rec_nine_eval_allocate_literal },
-    transform: TransformInterpreter { call_primitive: rust_rec_nine_eval_call_primitive, identity: ^rust_rec_nine_eval_call_primitive },
-    branch: BranchInterpreter { choose_branch: rust_rec_nine_eval_choose_branch, identity: ^rust_rec_nine_eval_choose_branch },
-    loop: LoopInterpreter { step_loop: rust_rec_nine_eval_step_loop, identity: ^rust_rec_nine_eval_step_loop },
-    bind: BindInterpreter { bind_value: rust_rec_nine_eval_bind_value, identity: ^rust_rec_nine_eval_bind_value },
-    match: MatchInterpreter { choose_arm: rust_rec_nine_eval_choose_arm, identity: ^rust_rec_nine_eval_choose_arm }
+fn rust_rec_nine_eval_interpretation() -> v2.std.runtime.InterpretationAlgebra {
+  v2.std.runtime.InterpretationAlgebra {
+    value: v2.std.runtime.ValueInterpreter { allocate_literal: rust_rec_nine_eval_allocate_literal, identity: ^rust_rec_nine_eval_allocate_literal },
+    transform: v2.std.runtime.TransformInterpreter { call_primitive: rust_rec_nine_eval_call_primitive, identity: ^rust_rec_nine_eval_call_primitive },
+    branch: v2.std.runtime.BranchInterpreter { choose_branch: rust_rec_nine_eval_choose_branch, identity: ^rust_rec_nine_eval_choose_branch },
+    loop: v2.std.runtime.LoopInterpreter { step_loop: rust_rec_nine_eval_step_loop, identity: ^rust_rec_nine_eval_step_loop },
+    bind: v2.std.runtime.BindInterpreter { bind_value: rust_rec_nine_eval_bind_value, identity: ^rust_rec_nine_eval_bind_value },
+    match: v2.std.runtime.MatchInterpreter { choose_arm: rust_rec_nine_eval_choose_arm, identity: ^rust_rec_nine_eval_choose_arm }
   }
 }
 
-fn rust_rec_nine_eval_structure_witness() -> InterpretationStructureWitness {
-  InterpretationStructureWitness {
+fn rust_rec_nine_eval_structure_witness() -> v2.std.runtime.InterpretationStructureWitness {
+  v2.std.runtime.InterpretationStructureWitness {
     allocate_literal: ^rust_rec_nine_eval_allocate_literal,
     call_primitive: ^rust_rec_nine_eval_call_primitive,
     choose_branch: ^rust_rec_nine_eval_choose_branch,
@@ -321,26 +232,26 @@ fn rust_rec_nine_eval_structure_witness() -> InterpretationStructureWitness {
   }
 }
 
-fn rust_rec_nine_eval_context() -> EvalContext {
-  eval_context_with_semantics(
+fn rust_rec_nine_eval_context() -> v2.compiler.eval.EvalContext {
+  v2.compiler.eval.eval_context_with_semantics(
     runtime_identity: ^rust_rec_nine_eval_interpretation_pin,
     interpretation: rust_rec_nine_eval_interpretation(),
     structure_witness: rust_rec_nine_eval_structure_witness()
   )
 }
 
-fn rust_rec_nine_eval_claim(rhs_result_node: Node) -> TestClaim {
-  EqualsClaim {
+fn rust_rec_nine_eval_claim(rhs_result_node: v2.std.node.Node) -> v2.std.verification.TestClaim {
+  v2.std.verification.EqualsClaim {
     label: "S2 F3: rust emit(record-construct.field) host-run == eval(construct-then-field-access) via shared octet codec",
-    anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+    anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
     lhs: rhs_result_node,
     rhs: rhs_result_node,
-    classification: TestClassification { tier: Tier3, layer: Integration }
+    classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier3, layer: v2.std.verification.Integration }
   }
 }
 
-fn rust_rec_nine_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
-  eval_test_claim_subject(
+fn rust_rec_nine_eval_subject(tree: v2.compiler.inferred_tree.InferredTree) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
+  v2.compiler.eval.eval_test_claim_subject(
     claim: rust_rec_nine_eval_claim(rhs_result_node: rust_rec_nine_eval_subgraph_node),
     context: rust_rec_nine_eval_context(),
     tree: tree,
@@ -349,28 +260,28 @@ fn rust_rec_nine_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> 
 }
 
 fn rust_rec_nine_eval_run(
-  tree: InferredTree,
-  target: TargetModel
-) -> TestClaimRun<Node, RuntimeValue> {
-  run_test_claim_emit_vs_eval(
+  tree: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
+  v2.compiler.emit_host.run_test_claim_emit_vs_eval(
     subject: rust_rec_nine_eval_subject(tree: tree),
     target: target
   )
 }
 
-fn rust_rec_nine_eval_verdict_is_pass(run: TestClaimRun<Node, RuntimeValue>) -> Bool {
-  verdict_establishes_equivalence(v: run.verdict)
+fn rust_rec_nine_eval_verdict_is_pass(run: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>) -> Bool {
+  v2.std.verdict.verdict_establishes_equivalence(v: run.verdict)
 }
 
-fn rust_rec_nine_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, RuntimeValue>) -> Bool {
-  verdict_establishes_divergence(v: run.verdict)
+fn rust_rec_nine_eval_verdict_is_semantic_mismatch(run: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>) -> Bool {
+  v2.std.verdict.verdict_establishes_divergence(v: run.verdict)
 }
 
 test fn rust_record_construct_emit_host_equals_eval_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_pass(
     run: rust_rec_nine_eval_run(
       tree: rust_rec_nine_eval_inferred_tree(),
-      target: rust_rec_nine_target_model_staging()
+      target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_target_model_staging()
     )
   )
 }
@@ -379,7 +290,7 @@ test fn rust_record_construct_emit_host_wrong_field_refuses_holds() -> Bool {
   rust_rec_nine_eval_verdict_is_semantic_mismatch(
     run: rust_rec_nine_eval_run(
       tree: rust_rec_nine_eval_inferred_tree(),
-      target: rust_rec_nine_wrong_field_target_model_staging()
+      target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_wrong_field_target_model_staging()
     )
   )
 }

@@ -1,60 +1,43 @@
 module test.probe.lost_boot_population_probe
 
-import gunbc.host.host_boot_id { HostBootId }
 
-import std.types { List, NonEmptyStr, String, Int }
-import extdeps.transports.rest { RestResult }
-import extdeps.github.effect { GitHubOrganizationRef }
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire, OrganizationRunnerWire }
-import gunbc.auth.github_credential { GitHubCredentialAuthority }
-import gunbc.host.host_control_route { ControlledHost, HostControlStanding }
-import gunbc.runner.runner_slot_allocation { RunnerWidthResolution }
-import gunbc.runner.runner_registration_labels { RunnerRegistrationLabelsResolution }
-import gunbc.runner.runner_host_unit_slot {
-  CurrentServicePopulation, CurrentServicePopulationStanding, current_service_population_over,
-}
-import gunbc.host.managed_host { ManagedHost }
-import test.claim.runner.runner_jit_listed_registration_witness { population_over_host, population_over, derived, reg, reg5, sweep }
-import gunbc.runner.runner_jit_deregistration {
-  LostBootSweep, SweepClass, ListedRegistrationStanding, lost_boot_sweep, sweep_over, sweep_class,
+
+fn outside_sweep_class(organization: extdeps.github.effect.GitHubOrganizationRef, population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation, authority: gunbc.auth.github_credential.GitHubCredentialAuthority) -> gunbc.runner.runner_jit_deregistration.SweepClass {
+  gunbc.runner.runner_jit_deregistration.sweep_class(organization: organization, population: population, authority: authority, listed: "victim-runner")
 }
 
-fn outside_sweep_class(organization: GitHubOrganizationRef, population: CurrentServicePopulation, authority: GitHubCredentialAuthority) -> SweepClass {
-  sweep_class(organization: organization, population: population, authority: authority, listed: "victim-runner")
+fn outside_sweep_over(organization: extdeps.github.effect.GitHubOrganizationRef, population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation, authority: gunbc.auth.github_credential.GitHubCredentialAuthority, runners: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerWire>) -> gunbc.runner.runner_jit_deregistration.LostBootSweep {
+  gunbc.runner.runner_jit_deregistration.sweep_over(organization: organization, population: population, authority: authority, runners: runners)
 }
 
-fn outside_sweep_over(organization: GitHubOrganizationRef, population: CurrentServicePopulation, authority: GitHubCredentialAuthority, runners: List<OrganizationRunnerWire>) -> LostBootSweep {
-  sweep_over(organization: organization, population: population, authority: authority, runners: runners)
+fn outside_supplied_population(host: gunbc.host.host_control_route.HostControlStanding, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution, boot: gunbc.host.host_boot_id.HostBootId) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding {
+  gunbc.runner.runner_host_unit_slot.current_service_population_over(host: host, width: width, registration_labels: labels, boot: boot)
 }
 
-fn outside_supplied_population(host: HostControlStanding, width: RunnerWidthResolution, labels: RunnerRegistrationLabelsResolution, boot: HostBootId) -> CurrentServicePopulationStanding {
-  current_service_population_over(host: host, width: width, registration_labels: labels, boot: boot)
+fn fabricated_empty_population(host: gunbc.host.host_control_route.ControlledHost, boot: gunbc.host.host_boot_id.HostBootId) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulation {
+  gunbc.runner.runner_host_unit_slot.CurrentServicePopulation { host: host, boot: boot, units: [] }
 }
 
-fn fabricated_empty_population(host: ControlledHost, boot: HostBootId) -> CurrentServicePopulation {
-  CurrentServicePopulation { host: host, boot: boot, units: [] }
+fn indirect_population_over_host(host: gunbc.host.host_control_route.HostControlStanding, m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding {
+  test.claim.runner.runner_jit_listed_registration_witness.population_over_host(host: host, m: m, width: width, labels: labels, id: id)
 }
 
-fn indirect_population_over_host(host: HostControlStanding, m: ManagedHost, width: RunnerWidthResolution, labels: RunnerRegistrationLabelsResolution, id: String) -> CurrentServicePopulationStanding {
-  population_over_host(host: host, m: m, width: width, labels: labels, id: id)
+fn indirect_population_over(m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding {
+  test.claim.runner.runner_jit_listed_registration_witness.population_over(m: m, width: width, labels: labels, id: id)
 }
 
-fn indirect_population_over(m: ManagedHost, width: RunnerWidthResolution, labels: RunnerRegistrationLabelsResolution, id: String) -> CurrentServicePopulationStanding {
-  population_over(m: m, width: width, labels: labels, id: id)
+fn indirect_derived(m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulation? {
+  test.claim.runner.runner_jit_listed_registration_witness.derived(m: m, width: width, id: id)
 }
 
-fn indirect_derived(m: ManagedHost, width: RunnerWidthResolution, id: String) -> CurrentServicePopulation? {
-  derived(m: m, width: width, id: id)
+fn indirect_reg(m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, listed: String) -> gunbc.runner.runner_jit_deregistration.ListedRegistrationStanding? {
+  test.claim.runner.runner_jit_listed_registration_witness.reg(m: m, width: width, listed: listed)
 }
 
-fn indirect_reg(m: ManagedHost, width: RunnerWidthResolution, listed: String) -> ListedRegistrationStanding? {
-  reg(m: m, width: width, listed: listed)
+fn indirect_reg5(m: gunbc.host.managed_host.ManagedHost, listed: String) -> gunbc.runner.runner_jit_deregistration.ListedRegistrationStanding? {
+  test.claim.runner.runner_jit_listed_registration_witness.reg5(m: m, listed: listed)
 }
 
-fn indirect_reg5(m: ManagedHost, listed: String) -> ListedRegistrationStanding? {
-  reg5(m: m, listed: listed)
-}
-
-fn indirect_sweep(m: ManagedHost, current: String, names: List<String>, total: Int) -> LostBootSweep? {
-  sweep(m: m, current: current, names: names, total: total)
+fn indirect_sweep(m: gunbc.host.managed_host.ManagedHost, current: String, names: std.types.List<String>, total: Int) -> gunbc.runner.runner_jit_deregistration.LostBootSweep? {
+  test.claim.runner.runner_jit_listed_registration_witness.sweep(m: m, current: current, names: names, total: total)
 }

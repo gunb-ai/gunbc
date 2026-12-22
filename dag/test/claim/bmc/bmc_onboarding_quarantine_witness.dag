@@ -1,20 +1,7 @@
 module test.claim.bmc.bmc_onboarding_quarantine_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { Cons, contains, list_map }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.decl_index { qualified_name_from_module }
-import v2.std.fn_index { atom_identities_in_subtree }
-import v2.std.node { Node, symbol_lexeme }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.diagnostic { Accepted, Rejected }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn quarantine_onboarding_home() -> String {
   "gunbc.bmc.bmc_onboarding"
@@ -28,7 +15,7 @@ fn quarantine_fixture_home() -> String {
   "test.fixture.onboarding_quarantine.machine_intake_probe"
 }
 
-fn quarantine_named_homes() -> List<String> {
+fn quarantine_named_homes() -> std.types.List<String> {
   [ quarantine_onboarding_home(), quarantine_intake_home(), quarantine_fixture_home() ]
 }
 
@@ -36,56 +23,56 @@ type OnboardingQuarantineDeclaration {
   home: String
   qualified: String
   name: String
-  lexemes: List<String>
+  lexemes: std.types.List<String>
 }
 
 type OnboardingQuarantineHome {
   home: String
   read: Bool
   cause: String
-  declarations: List<OnboardingQuarantineDeclaration>
+  declarations: std.types.List<OnboardingQuarantineDeclaration>
 }
 
 type OnboardingQuarantineFinding {
   declaration: String
-  onboarding_hits: List<String>
-  intake_hits: List<String>
+  onboarding_hits: std.types.List<String>
+  intake_hits: std.types.List<String>
 }
 
 type OnboardingQuarantineWall {
-  onboarding_vocabulary: List<String>
-  intake_vocabulary: List<String>
-  shared_spellings: List<String>
+  onboarding_vocabulary: std.types.List<String>
+  intake_vocabulary: std.types.List<String>
+  shared_spellings: std.types.List<String>
   declarations_examined: Int
-  intake_consumers_of_onboarding: List<OnboardingQuarantineFinding>
-  bridging_declarations: List<OnboardingQuarantineFinding>
+  intake_consumers_of_onboarding: std.types.List<OnboardingQuarantineFinding>
+  bridging_declarations: std.types.List<OnboardingQuarantineFinding>
 }
 
 fn quarantine_string_eq(a: String, b: String) -> Bool {
   a == b
 }
 
-fn quarantine_lexemes(node: Node) -> List<String> {
-  list_map(atom_identities_in_subtree(node: node), f: fn(sym) { symbol_lexeme(sym: sym) })
+fn quarantine_lexemes(node: v2.std.node.Node) -> std.types.List<String> {
+  std.algebra.list_map(v2.std.fn_index.atom_identities_in_subtree(node: node), f: fn(sym) { v2.std.node.symbol_lexeme(sym: sym) })
 }
 
 fn quarantine_observe_home(
   home: String,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules,
 ) -> OnboardingQuarantineHome {
-  match home_module_read(home: home, prepared: prepared, lex: lex) {
-    HomeModuleParsed { home: read_home, file: _, root: root, imported: _, bindings: _ } =>
+  match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.HomeModuleParsed { home: read_home, file: _, root: root, imported: _, bindings: _ } =>
       OnboardingQuarantineHome {
         home: read_home,
         read: true,
         cause: "",
-        declarations: fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, binding) {
-          let name = symbol_lexeme(sym: binding.name)
-          Cons {
+        declarations: fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f: fn(acc, binding) {
+          let name = v2.std.node.symbol_lexeme(sym: binding.name)
+          std.algebra.Cons {
             head: OnboardingQuarantineDeclaration {
               home: read_home,
-              qualified: qualified_name_from_module(module_name: read_home, name: name),
+              qualified: v2.std.decl_index.qualified_name_from_module(module_name: read_home, name: name),
               name: name,
               lexemes: quarantine_lexemes(node: binding.declaration),
             },
@@ -93,47 +80,47 @@ fn quarantine_observe_home(
           }
         }),
       }
-    HomeModuleUnread { home: refused_home, file: _, cause: cause } =>
+    v2.compiler.module_file_read.HomeModuleUnread { home: refused_home, file: _, cause: cause } =>
       OnboardingQuarantineHome { home: refused_home, read: false, cause: cause, declarations: [] }
   }
 }
 
-fn quarantine_acquire(prepared: PreparedGrammar, lex: PreparedLexRules) -> List<OnboardingQuarantineHome> {
+fn quarantine_acquire(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.List<OnboardingQuarantineHome> {
   fold(quarantine_named_homes(), init: [], f: fn(acc, home) {
-    Cons { head: quarantine_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+    std.algebra.Cons { head: quarantine_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
-fn quarantine_home_of(homes: List<OnboardingQuarantineHome>, home: String) -> OnboardingQuarantineHome {
+fn quarantine_home_of(homes: std.types.List<OnboardingQuarantineHome>, home: String) -> OnboardingQuarantineHome {
   match homes.filter(candidate => candidate.home == home).first() {
-    Present { value: found } => found
-    Absent => OnboardingQuarantineHome { home: home, read: false, cause: "home was not acquired", declarations: [] }
+    std.optional.Present { value: found } => found
+    std.optional.Absent => OnboardingQuarantineHome { home: home, read: false, cause: "home was not acquired", declarations: [] }
   }
 }
 
-fn quarantine_declarations_of(homes: List<OnboardingQuarantineHome>, home: String) -> List<OnboardingQuarantineDeclaration> {
+fn quarantine_declarations_of(homes: std.types.List<OnboardingQuarantineHome>, home: String) -> std.types.List<OnboardingQuarantineDeclaration> {
   quarantine_home_of(homes: homes, home: home).declarations
 }
 
-fn quarantine_vocabulary_of(homes: List<OnboardingQuarantineHome>, home: String) -> List<String> {
+fn quarantine_vocabulary_of(homes: std.types.List<OnboardingQuarantineHome>, home: String) -> std.types.List<String> {
   fold(quarantine_declarations_of(homes: homes, home: home), init: [], f: fn(acc, declaration) {
-    if contains(xs: acc, item: declaration.name, eq: quarantine_string_eq) {
+    if std.algebra.contains(xs: acc, item: declaration.name, eq: quarantine_string_eq) {
       acc
     } else {
-      Cons { head: declaration.name, tail: acc }
+      std.algebra.Cons { head: declaration.name, tail: acc }
     }
   })
 }
 
-fn quarantine_shared_spellings(a: List<String>, b: List<String>) -> List<String> {
-  a.filter(spelling => contains(xs: b, item: spelling, eq: quarantine_string_eq))
+fn quarantine_shared_spellings(a: std.types.List<String>, b: std.types.List<String>) -> std.types.List<String> {
+  a.filter(spelling => std.algebra.contains(xs: b, item: spelling, eq: quarantine_string_eq))
 }
 
-fn quarantine_hits(lexemes: List<String>, vocabulary: List<String>) -> List<String> {
+fn quarantine_hits(lexemes: std.types.List<String>, vocabulary: std.types.List<String>) -> std.types.List<String> {
   fold(lexemes, init: [], f: fn(acc, lexeme) {
-    if contains(xs: vocabulary, item: lexeme, eq: quarantine_string_eq)
-      && !contains(xs: acc, item: lexeme, eq: quarantine_string_eq) {
-      Cons { head: lexeme, tail: acc }
+    if std.algebra.contains(xs: vocabulary, item: lexeme, eq: quarantine_string_eq)
+      && !std.algebra.contains(xs: acc, item: lexeme, eq: quarantine_string_eq) {
+      std.algebra.Cons { head: lexeme, tail: acc }
     } else {
       acc
     }
@@ -142,8 +129,8 @@ fn quarantine_hits(lexemes: List<String>, vocabulary: List<String>) -> List<Stri
 
 fn quarantine_finding_of(
   declaration: OnboardingQuarantineDeclaration,
-  onboarding_vocabulary: List<String>,
-  intake_vocabulary: List<String>,
+  onboarding_vocabulary: std.types.List<String>,
+  intake_vocabulary: std.types.List<String>,
 ) -> OnboardingQuarantineFinding {
   let onboarding_hits = quarantine_hits(lexemes: declaration.lexemes, vocabulary: onboarding_vocabulary)
   let intake_hits = if onboarding_hits.length() > 0 {
@@ -159,12 +146,12 @@ fn quarantine_finding_of(
 }
 
 fn quarantine_findings(
-  examined: List<OnboardingQuarantineDeclaration>,
-  onboarding_vocabulary: List<String>,
-  intake_vocabulary: List<String>,
-) -> List<OnboardingQuarantineFinding> {
+  examined: std.types.List<OnboardingQuarantineDeclaration>,
+  onboarding_vocabulary: std.types.List<String>,
+  intake_vocabulary: std.types.List<String>,
+) -> std.types.List<OnboardingQuarantineFinding> {
   fold(examined, init: [], f: fn(acc, declaration) {
-    Cons {
+    std.algebra.Cons {
       head: quarantine_finding_of(
         declaration: declaration,
         onboarding_vocabulary: onboarding_vocabulary,
@@ -176,10 +163,10 @@ fn quarantine_findings(
 }
 
 fn quarantine_wall_over(
-  homes: List<OnboardingQuarantineHome>,
+  homes: std.types.List<OnboardingQuarantineHome>,
   onboarding_home: String,
   intake_home: String,
-  examined: List<OnboardingQuarantineDeclaration>,
+  examined: std.types.List<OnboardingQuarantineDeclaration>,
 ) -> OnboardingQuarantineWall {
   let onboarding_vocabulary = quarantine_vocabulary_of(homes: homes, home: onboarding_home)
   let intake_vocabulary = quarantine_vocabulary_of(homes: homes, home: intake_home)
@@ -199,7 +186,7 @@ fn quarantine_wall_over(
 }
 
 fn quarantine_wall(
-  homes: List<OnboardingQuarantineHome>,
+  homes: std.types.List<OnboardingQuarantineHome>,
   onboarding_home: String,
   intake_home: String,
   examined_home: String,
@@ -212,43 +199,43 @@ fn quarantine_wall(
   )
 }
 
-fn quarantine_live_population(homes: List<OnboardingQuarantineHome>) -> List<OnboardingQuarantineDeclaration> {
+fn quarantine_live_population(homes: std.types.List<OnboardingQuarantineHome>) -> std.types.List<OnboardingQuarantineDeclaration> {
   fold([ quarantine_intake_home(), quarantine_onboarding_home() ], init: [], f: fn(acc, home) {
     fold(quarantine_declarations_of(homes: homes, home: home), init: acc, f: fn(inner, declaration) {
-      Cons { head: declaration, tail: inner }
+      std.algebra.Cons { head: declaration, tail: inner }
     })
   })
 }
 
-fn quarantine_all_open(homes: List<OnboardingQuarantineHome>) -> Bool {
+fn quarantine_all_open(homes: std.types.List<OnboardingQuarantineHome>) -> Bool {
   homes.all(home => home.read && home.declarations.length() > 0)
 }
 
-fn quarantine_finding_named(findings: List<OnboardingQuarantineFinding>, declaration: String) -> Bool {
+fn quarantine_finding_named(findings: std.types.List<OnboardingQuarantineFinding>, declaration: String) -> Bool {
   findings.any(f => f.declaration == declaration)
 }
 
 fn quarantine_finding_hits(
-  findings: List<OnboardingQuarantineFinding>,
+  findings: std.types.List<OnboardingQuarantineFinding>,
   declaration: String,
   want: String,
 ) -> Bool {
-  findings.any(f => f.declaration == declaration && contains(xs: f.onboarding_hits, item: want, eq: quarantine_string_eq))
+  findings.any(f => f.declaration == declaration && std.algebra.contains(xs: f.onboarding_hits, item: want, eq: quarantine_string_eq))
 }
 
 fn quarantine_finding_intake_hits(
-  findings: List<OnboardingQuarantineFinding>,
+  findings: std.types.List<OnboardingQuarantineFinding>,
   declaration: String,
   want: String,
 ) -> Bool {
-  findings.any(f => f.declaration == declaration && contains(xs: f.intake_hits, item: want, eq: quarantine_string_eq))
+  findings.any(f => f.declaration == declaration && std.algebra.contains(xs: f.intake_hits, item: want, eq: quarantine_string_eq))
 }
 
 test fn parse_grain_onboarding_quarantine_wall_holds_over_the_named_live_homes() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let homes = quarantine_acquire(prepared: prepared, lex: lex)
       let onboarding = quarantine_onboarding_home()
       let intake = quarantine_intake_home()
@@ -284,17 +271,17 @@ test fn parse_grain_onboarding_quarantine_wall_holds_over_the_named_live_homes()
 fn quarantine_supplied_declaration(
   home: String,
   name: String,
-  lexemes: List<String>,
+  lexemes: std.types.List<String>,
 ) -> OnboardingQuarantineDeclaration {
   OnboardingQuarantineDeclaration {
     home: home,
-    qualified: qualified_name_from_module(module_name: home, name: name),
+    qualified: v2.std.decl_index.qualified_name_from_module(module_name: home, name: name),
     name: name,
     lexemes: lexemes,
   }
 }
 
-fn quarantine_supplied_open(home: String, declarations: List<OnboardingQuarantineDeclaration>) -> OnboardingQuarantineHome {
+fn quarantine_supplied_open(home: String, declarations: std.types.List<OnboardingQuarantineDeclaration>) -> OnboardingQuarantineHome {
   OnboardingQuarantineHome { home: home, read: true, cause: "", declarations: declarations }
 }
 
@@ -302,7 +289,7 @@ fn quarantine_supplied_refused(home: String, cause: String) -> OnboardingQuarant
   OnboardingQuarantineHome { home: home, read: false, cause: cause, declarations: [] }
 }
 
-fn quarantine_fixture_replica() -> List<OnboardingQuarantineHome> {
+fn quarantine_fixture_replica() -> std.types.List<OnboardingQuarantineHome> {
   let onboarding = quarantine_onboarding_home()
   let intake = quarantine_intake_home()
   let fixture = quarantine_fixture_home()

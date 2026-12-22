@@ -1,17 +1,7 @@
 module test.claim.repository_bootstrap_wet_witness
 
-import std.types { String, Bool, FilePath, GitRef }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.live_deploy.repository_convergence { repository_converge_wet }
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.git
-import gunbc.git_workdir_free_route { run_git_argv_workdir_free, git_workdir_free_succeeded }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { trim }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type BootstrapScratch {
   root: String
@@ -21,28 +11,28 @@ type BootstrapScratch {
 }
 
 fn bootstrap_scratch(populated: Bool) -> BootstrapScratch? {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let root = dir.path as String
   let source = concat(root, "/source")
   let repo = concat(root, "/repo")
-  let init = run_git_argv_workdir_free(
-    argv: shape_git_init_in_parent_args(parent: root, leaf: "source"),
+  let init = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_init_in_parent_args(parent: root, leaf: "source"),
   )
-  let email = git.Core.ConfigLocalSetInRepo(repo: source as FilePath, key: "user.email", value: "witness@example.invalid")
-  let name = git.Core.ConfigLocalSetInRepo(repo: source as FilePath, key: "user.name", value: "witness")
-  let wrote = Filesystem.Write(path: concat(source, "/tracked"), content: "candidate-bytes")
-  let added = git.Core.AddAllInRepo(repo: source as FilePath)
-  let committed = git.Core.CommitInRepo(repo: source as FilePath, message: "candidate")
-  let head = git.Core.RevParseInRepo(repo: source as FilePath, target: "HEAD" as GitRef)
-  let made = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", repo])
-  let stray = if populated { Filesystem.Write(path: concat(repo, "/stray-file"), content: "stray").success } else { true }
-  if dir.success && git_workdir_free_succeeded(run: init) && email.success && name.success && wrote.success && added.exit_code == 0 && committed.exit_code == 0 && head.exit_code == 0 && made.exit_code == 0 && stray {
-    Present { value: BootstrapScratch { root: root, repo: repo, source: source, candidate: trim(s: head.revision) } }
+  let email = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: source as std.types.FilePath, key: "user.email", value: "witness@example.invalid")
+  let name = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: source as std.types.FilePath, key: "user.name", value: "witness")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(source, "/tracked"), content: "candidate-bytes")
+  let added = extdeps.git.git.Core.AddAllInRepo(repo: source as std.types.FilePath)
+  let committed = extdeps.git.git.Core.CommitInRepo(repo: source as std.types.FilePath, message: "candidate")
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: source as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+  let made = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", repo])
+  let stray = if populated { extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(repo, "/stray-file"), content: "stray").success } else { true }
+  if dir.success && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: init) && email.success && name.success && wrote.success && added.exit_code == 0 && committed.exit_code == 0 && head.exit_code == 0 && made.exit_code == 0 && stray {
+    Present { value: BootstrapScratch { root: root, repo: repo, source: source, candidate: std.algebra.trim(s: head.revision) } }
   } else { none }
 }
 
-fn run_bootstrap(s: BootstrapScratch) -> ProcessExit {
-  repository_converge_wet(
+fn run_bootstrap(s: BootstrapScratch) -> std.process.ProcessExit {
+  gunbc.live_deploy.repository_convergence.repository_converge_wet(
     repo: s.repo,
     remote: s.source,
     base_ref: "refs/remotes/origin/main",
@@ -51,7 +41,7 @@ fn run_bootstrap(s: BootstrapScratch) -> ProcessExit {
 }
 
 fn remove_scratch(s: BootstrapScratch) -> Bool {
-  shell.Remove.RecursiveForce(path: s.root as FilePath).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: s.root as std.types.FilePath).success
 }
 
 test fn an_empty_root_is_bootstrapped_to_the_candidate_and_reads_back_as_that_revision() -> Bool {
@@ -59,14 +49,14 @@ test fn an_empty_root_is_bootstrapped_to_the_candidate_and_reads_back_as_that_re
     Absent => false
     Present { value: s } => {
       let outcome = run_bootstrap(s: s)
-      let head = git.Core.RevParseInRepo(repo: s.repo as FilePath, target: "HEAD" as GitRef)
-      let diff = run_git_argv_workdir_free(
-        argv: shape_git_diff_quiet_head_in_repo_args(repo: s.repo),
+      let head = extdeps.git.git.Core.RevParseInRepo(repo: s.repo as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+      let diff = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+        argv: extdeps.git.shape_git_diff_quiet_head_in_repo_args(repo: s.repo),
       )
-      let tracked = Filesystem.Read(path: concat(s.repo, "/tracked"))
-      let read_back = head.exit_code == 0 && trim(s: head.revision) == s.candidate && git_workdir_free_succeeded(run: diff) && tracked.success && tracked.content == "candidate-bytes"
+      let tracked = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(s.repo, "/tracked"))
+      let read_back = head.exit_code == 0 && std.algebra.trim(s: head.revision) == s.candidate && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: diff) && tracked.success && tracked.content == "candidate-bytes"
       let cleaned = remove_scratch(s: s)
-      match outcome { ExitSuccess => read_back && cleaned  ExitFailure { reason: _ } => false }
+      match outcome { std.process.ExitSuccess => read_back && cleaned  std.process.ExitFailure { reason: _ } => false }
     }
   }
 }
@@ -76,11 +66,11 @@ test fn a_root_holding_content_without_a_repository_still_refuses_and_is_not_ini
     Absent => false
     Present { value: s } => {
       let outcome = run_bootstrap(s: s)
-      let stray = Filesystem.Read(path: concat(s.repo, "/stray-file"))
-      let no_git = shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", concat(s.repo, "/.git")])
+      let stray = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(s.repo, "/stray-file"))
+      let no_git = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", concat(s.repo, "/.git")])
       let untouched = stray.success && stray.content == "stray" && no_git.exit_code == 0
       let cleaned = remove_scratch(s: s)
-      match outcome { ExitFailure { reason: _ } => untouched && cleaned  ExitSuccess => false }
+      match outcome { std.process.ExitFailure { reason: _ } => untouched && cleaned  std.process.ExitSuccess => false }
     }
   }
 }
