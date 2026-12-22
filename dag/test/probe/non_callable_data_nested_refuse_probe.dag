@@ -1,7 +1,9 @@
 module probe_ncd_nested_refuse
 
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+
 data flags: List<Bool> = [true, false]
 
-fn j2_nested_refused_at_inner(x: Bool) -> Bool {
-  return any(flags(), y => y) && x
+fn j2_nested_refused_at_inner(x: Bool) -> ProcessExit {
+  return if any(flags(), y => y) && x { ExitSuccess } else { ExitFailure }
 }

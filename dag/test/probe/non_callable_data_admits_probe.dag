@@ -1,5 +1,7 @@
 module probe_ncd_admits
 
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+
 data gate: fn(Int) -> Bool = x => x > 3
 
 data flags: List<Bool> = [true, false]
@@ -8,22 +10,22 @@ fn nullary_fn() -> Bool {
   return true
 }
 
-fn j3_method_on_data() -> Bool {
-  return flags.any(x => x)
+fn j3_method_on_data() -> ProcessExit {
+  return if flags.any(y => y) { ExitSuccess } else { ExitFailure }
 }
 
-fn j4_free_any_on_data() -> Bool {
-  return any(flags, x => x)
+fn j4_free_any_on_data() -> ProcessExit {
+  return if any(flags, y => y) { ExitSuccess } else { ExitFailure }
 }
 
-fn j5_callable_in_data_applied() -> Bool {
-  return gate(4)
+fn j5_callable_in_data_applied() -> ProcessExit {
+  return if gate(4) { ExitSuccess } else { ExitFailure }
 }
 
-fn j5b_qualified_callable_in_data_applied() -> Bool {
-  return probe_ncd_admits.gate(4)
+fn j5b_qualified_callable_in_data_applied() -> ProcessExit {
+  return if probe_ncd_admits.gate(4) { ExitSuccess } else { ExitFailure }
 }
 
-fn j6_nullary_fn_applied() -> Bool {
-  return nullary_fn()
+fn j6_nullary_fn_applied() -> ProcessExit {
+  return if nullary_fn() { ExitSuccess } else { ExitFailure }
 }
