@@ -29,7 +29,7 @@ data fixture_supplied_relative: String = "test/claim/fe_inputs_supplied_unparsea
 
 data fixture_supplied_content: String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> Int {\n"
 
-data fixture_roster_root: String = "dag/test/fixtures_fe_input"
+data fixture_roster_root: String = "test_fe_fixture"
 
 data fixture_fe_row_alpha: String = "gunbc.rung_drop.fe_alpha_row"
 
@@ -96,7 +96,7 @@ test fn parse_consumer_reparse_after_release_is_counted_and_equal_holds() -> Boo
 }
 
 fn fe_walk(f: fn(PopulationParse) -> Bool) -> Bool {
-  with_env_at(root: fixture_roster_root, fn(env) {
+  with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
       let names = [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
       let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
@@ -116,7 +116,7 @@ test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() ->
 }
 
 test fn nothing_resides_after_the_walk_releases_the_roster_and_its_inputs_holds() -> Bool {
-  with_env_at(root: fixture_roster_root, fn(env) {
+  with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
       let names = [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
       let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
