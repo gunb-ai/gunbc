@@ -5801,7 +5801,7 @@ pub fn equality_operand_walk(
                                                                     name.clone(),
                                                                     identity.clone(),
                                                                     scope.clone(),
-                                                                    visited.clone(),
+                                                                    visited2.clone(),
                                                                     depth.clone(),
                                                                     at_root.clone(),
                                                                 )
@@ -5910,47 +5910,40 @@ pub fn equality_leaf_walk(
             || (resolved_identity.clone() != ident_key.clone()))
             || ((resolved.children.clone().len() as i64) != (peeled.children.clone().len() as i64)))
         {
-            {
-                let expanded = if (ident_key.clone() == "::".to_string()) {
-                    visited.clone()
-                } else {
-                    v1_rt::rc_map_insert(visited.clone(), ident_key.clone(), true)
-                };
-                if (resolved_identity.clone() == ident_key.clone()) {
+            if (resolved_identity.clone() == ident_key.clone()) {
+                equality_resolved_declaration_structure(
+                    resolved.clone(),
+                    peeled.clone(),
+                    name.clone(),
+                    ident_key.clone(),
+                    scope.clone(),
+                    visited.clone(),
+                    depth.clone(),
+                    at_root.clone(),
+                )
+            } else {
+                if (((resolved.connective.clone() == Connective::Conj)
+                    || (resolved.connective.clone() == Connective::Disj))
+                    && equality_reference_applies_arguments(peeled.clone()))
+                {
                     equality_resolved_declaration_structure(
                         resolved.clone(),
                         peeled.clone(),
                         name.clone(),
-                        ident_key.clone(),
+                        resolved_identity.clone(),
                         scope.clone(),
-                        expanded.clone(),
+                        visited.clone(),
                         depth.clone(),
                         at_root.clone(),
                     )
                 } else {
-                    if (((resolved.connective.clone() == Connective::Conj)
-                        || (resolved.connective.clone() == Connective::Disj))
-                        && equality_reference_applies_arguments(peeled.clone()))
-                    {
-                        equality_resolved_declaration_structure(
-                            resolved.clone(),
-                            peeled.clone(),
-                            name.clone(),
-                            resolved_identity.clone(),
-                            scope.clone(),
-                            expanded.clone(),
-                            depth.clone(),
-                            at_root.clone(),
-                        )
-                    } else {
-                        equality_operand_walk(
-                            resolved.clone(),
-                            scope.clone(),
-                            expanded.clone(),
-                            v1_rt::int_add(depth.clone(), 1),
-                            at_root.clone(),
-                        )
-                    }
+                    equality_operand_walk(
+                        resolved.clone(),
+                        scope.clone(),
+                        visited.clone(),
+                        v1_rt::int_add(depth.clone(), 1),
+                        at_root.clone(),
+                    )
                 }
             }
         } else {
