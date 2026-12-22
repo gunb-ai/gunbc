@@ -5,7 +5,7 @@ import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_mtcollins1, operator_host_mtjade1,
-  operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12,
+  operator_host_5b57b9, operator_host_6967b0, operator_host_f1a125, operator_host_8d4987,
 }
 import gunbc.spark.fabric_switch_observed { FabricGroup, FabricGroupB, fabric_group_hosts }
 import gunbc.auth.standing_operator_grant {
@@ -36,7 +36,7 @@ import std.decl_ref { decl_ref }
 import std.human_intervention { DeviceOnce, EveryProvision }
 
 fn group_b_hosts() -> List<HostIdentity> {
-  [operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12]
+  [operator_host_5b57b9, operator_host_6967b0, operator_host_f1a125, operator_host_8d4987]
 }
 
 fn w_fabric_group_grant() -> StandingOperatorGrant {
@@ -125,11 +125,11 @@ test fn w_a_fabric_group_grant_covers_exactly_its_hosts_and_effects() -> Bool {
   standing_grant_scope_matches(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: group_b_hosts() })
     && standing_grant_covers(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: group_b_hosts() }, effect: StandingD0ReleaseToFleet)
     && standing_grant_covers(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: group_b_hosts() }, effect: StandingArmLaunch)
-    && standing_grant_covers(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: [operator_host_srv11] }, effect: StandingHostEffectRecover)
+    && standing_grant_covers(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: [operator_host_f1a125] }, effect: StandingHostEffectRecover)
     && !standing_grant_covers(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: [] as List<HostIdentity> }, effect: StandingArmLaunch)
     && !standing_grant_covers(g: g, scope: StandingGrantFabricGroup { group: FabricGroupB {}, hosts: [operator_host_mtjade1] }, effect: StandingArmLaunch)
     && !standing_grant_covers(g: g, scope: StandingGrantHost { host: operator_host_mtjade1 }, effect: StandingD0ReleaseToFleet)
-    && !standing_grant_scope_matches(g: g, scope: StandingGrantHost { host: operator_host_srv9 })
+    && !standing_grant_scope_matches(g: g, scope: StandingGrantHost { host: operator_host_5b57b9 })
 }
 
 test fn w_mtcollins1_is_not_covered() -> Bool {

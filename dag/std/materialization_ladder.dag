@@ -1,23 +1,24 @@
 module std.materialization_ladder
 
+import std.retention {
+  Retention,
+  CapacityPolicy,
+  ReleasedAtOwnerScopeExit,
+  ReleasedNever,
+  RetentionRefusalReason,
+  RetentionUnbounded,
+  RetentionUnobserved,
+  RetentionAdmitted,
+  RetentionRefused,
+  retention_admission,
+  retention_is_admitted,
+}
 import std.types { Bool, Int, List, String }
 import std.realization {
   Materialization, Recompute, Memoize, Share,
   Placement, LocalInProcess, LocalFilesystem, RemoteNetwork
 }
 import std.disposition { Disposition, Terminal }
-import std.cache_interface {
-  ProviderRetention,
-  CapacityPolicy,
-  ReleasedAtProviderScopeExit,
-  ReleasedNever,
-  ReleasedManually,
-  ReleasedAfterInterval,
-  ReleasedAfterIdle,
-  CapacityUnbounded,
-  CapacityBounded,
-  CapacityUnobserved,
-}
 import std.optional { Absent, Present }
 import std.algebra { is_prefix_of }
 
@@ -78,7 +79,7 @@ type CacheProvider {
   scope: List<Frame>
   coverage: CacheCoverage
   tier: ProviderTier
-  retention: ProviderRetention
+  retention: Retention
 }
 
 type ProviderAddressing
@@ -132,12 +133,12 @@ fn addressing_spans_isolation(a: ProviderAddressing) -> Bool {
   }
 }
 
-fn scope_released_retention(capacity: CapacityPolicy) -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedAtProviderScopeExit, capacity: capacity }
+fn scope_released_retention(capacity: CapacityPolicy) -> Retention {
+  Retention { release_policy: ReleasedAtOwnerScopeExit, capacity: capacity }
 }
 
-fn persistent_retention(capacity: CapacityPolicy) -> ProviderRetention {
-  ProviderRetention { release_policy: ReleasedNever, capacity: capacity }
+fn persistent_retention(capacity: CapacityPolicy) -> Retention {
+  Retention { release_policy: ReleasedNever, capacity: capacity }
 }
 
 fn provider_row(
@@ -145,7 +146,7 @@ fn provider_row(
   scope: List<Frame>,
   coverage: CacheCoverage,
   tier: ProviderTier,
-  retention: ProviderRetention
+  retention: Retention
 ) -> CacheProvider {
   CacheProvider { id: id, scope: scope, coverage: coverage, tier: tier, retention: retention }
 }
@@ -392,40 +393,9 @@ fn group_has_nature_conflict(group: List<FrameDemand>) -> Bool {
   group |> fold(init: false, f: (acc, d) => acc || !nature_eq(a: d.nature, b: head_nature))
 }
 
-type RetentionRefusalReason = RetentionUnbounded | RetentionUnobserved
-
-type RetentionAdmission
-  = RetentionAdmitted
-  | RetentionRefused { reason: RetentionRefusalReason }
-
 type RefusedProvider {
   provider_id: String
   reason: RetentionRefusalReason
-}
-
-fn retention_admission(r: ProviderRetention) -> RetentionAdmission {
-  match r.release_policy {
-    ReleasedAtProviderScopeExit => RetentionAdmitted
-    ReleasedNever => capacity_admission(c: r.capacity)
-    ReleasedManually => capacity_admission(c: r.capacity)
-    ReleasedAfterInterval { after_write: _ } => capacity_admission(c: r.capacity)
-    ReleasedAfterIdle { idle: _ } => capacity_admission(c: r.capacity)
-  }
-}
-
-fn capacity_admission(c: CapacityPolicy) -> RetentionAdmission {
-  match c {
-    CapacityUnbounded => RetentionRefused { reason: RetentionUnbounded }
-    CapacityBounded { limit: _, at_capacity: _ } => RetentionAdmitted
-    CapacityUnobserved => RetentionRefused { reason: RetentionUnobserved }
-  }
-}
-
-fn retention_is_admitted(r: ProviderRetention) -> Bool {
-  match retention_admission(r: r) {
-    RetentionAdmitted => true
-    RetentionRefused { reason: _ } => false
-  }
 }
 
 fn provider_refusals(ps: List<CacheProvider>) -> List<RefusedProvider> {
