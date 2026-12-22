@@ -370,7 +370,7 @@ type BlockInferState {
   typed_stmts: List<Node>
 }
 
-type CallableSettledProduct {
+type SettledProductPair {
   settled: SettledType
   owner: Node
 }
@@ -4657,30 +4657,25 @@ fn declared_realizes_as_kernel_numeric(
   }
 }
 
-fn settled_product_declaration(n: Node, env: TypeEnv) -> DeclarationRef? {
+fn settled_product_with_declaration(n: Node, env: TypeEnv) -> SettledProductPair? {
   if n.declaration == none && n.connective != Conj { return none }
   match settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
     Present { value: settled } =>
       let head = settled.head
       match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
         Present { value: decl } =>
-          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) { Present { value: head } } else { none }
+          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) {
+            Present { value: SettledProductPair { settled: settled, owner: decl } }
+          } else { none }
         Absent => none
       }
     Absent => none
   }
 }
 
-fn callable_settled_product(n: Node, env: TypeEnv) -> CallableSettledProduct? {
-  match settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
-    Present { value: settled } =>
-      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(settled.head.module_path as String, ".", settled.head.decl_name as String)) {
-        Present { value: decl } =>
-          if is_product_type(n: decl) && !is_where_refinement_type(ty: decl) {
-            Present { value: CallableSettledProduct { settled: settled, owner: decl } }
-          } else { none }
-        Absent => none
-      }
+fn settled_product_declaration(n: Node, env: TypeEnv) -> DeclarationRef? {
+  match settled_product_with_declaration(n: n, env: env) {
+    Present { value: pair } => Present { value: pair.settled.head }
     Absent => none
   }
 }
@@ -5835,10 +5830,10 @@ fn callable_component_ground_mismatch(
       } else if actual_scalar {
         settled_product_declaration(n: formal_part, env: env) != none
       } else {
-        match callable_settled_product(n: formal_part, env: env) {
+        match settled_product_with_declaration(n: formal_part, env: env) {
           Absent => false
           Present { value: declared } =>
-            match callable_settled_product(n: instantiated, env: env) {
+            match settled_product_with_declaration(n: instantiated, env: env) {
               Absent => false
               Present { value: produced } =>
                 !declaration_ref_eq(a: declared.settled.head, b: produced.settled.head)
@@ -5964,6 +5959,25 @@ fn callable_applied_position_is_name_shadowed_alias(left: Node, right: Node, env
   }
 }
 
+fn callable_settled_instantiation_args_disagree(
+  left_settled: SettledType,
+  right_settled: SettledType,
+  owner: Node,
+  env: TypeEnv,
+  source_indices: Map<String, NewlineIndex>
+) -> Bool {
+  let left_count = left_settled.args |> count
+  if left_count == 0 || left_count != (right_settled.args |> count) { false }
+  else { left_settled.args |> enumerate |> any(pair =>
+    match list_at_optional(xs: right_settled.args, index: pair.first) {
+      Present { value: other } =>
+        callable_applied_position_pair_disagrees(
+          left: pair.second, right: other, owner: owner, env: env,
+          source_indices: source_indices)
+      Absent => false
+    }) }
+}
+
 fn callable_applied_argument_nesting_disagrees(
   left: Node,
   right: Node,
@@ -5980,27 +5994,37 @@ fn callable_applied_argument_nesting_disagrees(
       match right_reference {
         Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
         Present { value: right_head } =>
-          if !declaration_ref_eq(a: left_head, b: right_head) {
-            callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+          if declaration_ref_eq(a: left_head, b: right_head) {
+            match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
+              Absent => false
+              Present { value: left_settled } =>
+                match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
+                  Absent => false
+                  Present { value: right_settled } =>
+                    callable_settled_instantiation_args_disagree(
+                      left_settled: left_settled, right_settled: right_settled, owner: owner, env: env,
+                      source_indices: source_indices)
+                }
+            }
           }
-          else { match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
-            Absent => false
-            Present { value: left_settled } =>
-              match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
-                Absent => false
-                Present { value: right_settled } =>
-                  let left_count = left_settled.args |> count
-                  if left_count == 0 || left_count != (right_settled.args |> count) { false }
-                  else { left_settled.args |> enumerate |> any(pair =>
-                    match list_at_optional(xs: right_settled.args, index: pair.first) {
-                      Present { value: other } =>
-                        callable_applied_position_pair_disagrees(
-                          left: pair.second, right: other, owner: owner, env: env,
-                          source_indices: source_indices)
-                      Absent => false
-                    }) }
-              }
-          } }
+          else {
+            match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
+              Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+              Present { value: left_settled } =>
+                match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
+                  Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+                  Present { value: right_settled } =>
+                    if !declaration_ref_eq(a: left_settled.head, b: right_settled.head) {
+                      callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+                    }
+                    else {
+                      callable_settled_instantiation_args_disagree(
+                        left_settled: left_settled, right_settled: right_settled, owner: owner, env: env,
+                        source_indices: source_indices)
+                    }
+                }
+            }
+          }
       }
   }
 }

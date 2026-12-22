@@ -18,7 +18,7 @@ data one_applied_callable_argument_mismatch_refused_by_two_authorities: Integrat
       decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_applied_arguments_disagree"),
     ],
   },
-  question: "Which authority decides that an applied callable argument names the wrong instantiation? The callable leaf compares each applied position against the owner's binder and refuses as a type mismatch; the declared-type obligation separately refuses the same argument as not inhabiting its declared type at the generic type argument. One wrong instantiation then produces two located blocking refusals, and the witness row both_sides_aliased_refuses_one_type_mismatch pins one. Should the callable leaf own the refusal and the obligation decline for that position, or the reverse, so one fact yields one diagnostic?",
+  question: "Which authority decides that a direct-call argument passed through an alias names the wrong instantiation? The callable leaf compares each applied position against the owner's binder and refuses as a type mismatch; the declared-type obligation separately refuses the same argument as not inhabiting its declared type at the generic type argument. On the direct-call fixture the witness row both_sides_aliased_refuses_one_type_mismatch pins, the run reports two located blocking refusals while the row pins one. The callback path holds at exactly one blocking refusal from the callable leaf alone, so the fork lives on the direct-call route. Should the callable leaf own the refusal and the obligation decline for that position, or the reverse, so one fact yields one diagnostic?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "948ce622b3d62588fb691c38ba2f0b02c6eedf87",
@@ -29,7 +29,7 @@ data one_applied_callable_argument_mismatch_refused_by_two_authorities: Integrat
           CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_applied_arguments_disagree") },
         ],
       },
-      account: "With the applied-argument comparison at the callable leaf, the both-sides-aliased callback fixture (one wrong instantiation in a callback formal applied through an alias on both sides) reports two blocking rows: a type mismatch naming the produced instantiation and a DeclaredTypeNotInhabited row for the generic type argument. The witness expectation stays at one refusal; the row is red and left red here, because collapsing the fork decides which authority owns the fact, which is the call-boundary question, not the evidence-preservation change.",
+      account: "The fork is observed on the direct-call route: the both-sides-aliased fixture take(x: b) (a BoolInner argument at a parameter typed IntInner, aliases on both sides) reports two blocking rows in the witness lane: a type mismatch naming the produced instantiation and a DeclaredTypeNotInhabited row for the generic type argument. The callback rows in the function-value witness hold at exactly one blocking refusal from the callable leaf, so no second authority fires there. The direct-call witness expectation stays at one refusal; the row is red on parent and candidate alike and left red here, because collapsing the fork decides which authority owns the fact, which is the call-boundary question, not the evidence-preservation change.",
     },
     tail: [],
   },
@@ -39,7 +39,7 @@ data one_applied_callable_argument_mismatch_refused_by_two_authorities: Integrat
       PreservedObligation {
         holder: decl_ref(module_path: "v1.compiler.infer", decl_name: "callable_component_ground_mismatch"),
         control: Absent,
-        statement: "a callback or function-value argument naming the wrong instantiation still refuses as a blocking diagnostic until the fork is collapsed, whichever authority survives",
+        statement: "a callback or function-value argument naming the wrong instantiation still refuses as exactly one blocking diagnostic from the callable leaf until the fork is collapsed, and a direct-call argument naming the wrong instantiation still refuses as a blocking diagnostic, whichever authority survives",
       },
     ],
     next: climbs_when(capability: "one authority decides an applied callable argument mismatch, the both_sides_aliased_refuses_one_type_mismatch row pins exactly one blocking refusal on that fixture, and the surviving authority keeps the produced instantiation and location in the subject"),
