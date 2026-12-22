@@ -3167,7 +3167,9 @@ mod tests {
         let not_runnable = super::CompileDiagnosticCensus::NotRunnable(
             "compile_dag_diagnostic_census: the compile panicked".to_string(),
         );
-        let pin = CensusPredicate::ExactBlocking { rows: Vec::new() };
+        let pin = CensusPredicate::ExactBlocking {
+            rows: rc_rows(Vec::new()),
+        };
         let sum = CensusPredicate::Count {
             selector: Rc::new(CensusSelector::AllBlocking),
             cmp: CensusCmp::CountAtLeast,
@@ -3398,10 +3400,7 @@ mod tests {
         let sig = super::ResolvedRustFnSignature {
             owner_module: "m".to_string(),
             declaration_name: "f".to_string(),
-            ordered_parameter_names: Rc::new(im::Vector::from(vec![
-                "x".to_string(),
-                "y".to_string(),
-            ])),
+            ordered_parameter_names: vec!["x".to_string(), "y".to_string()],
         };
         let obs = Observation {
             census: super::CompileDiagnosticCensus::Observed(Vec::new()),
