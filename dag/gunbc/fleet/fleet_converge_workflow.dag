@@ -8027,27 +8027,8 @@ data fleet_converge_hostname_converge_readopt_step_if: String = serialize_expres
   },
 )
 
-data fleet_converge_hostname_converge_peer_runner_expression_body: String = serialize_expression(
-  expression: FunctionCall {
-    function: FromJSON,
-    args: [
-      FunctionCall {
-        function: Format,
-        args: [
-          StringLiteral { value: "[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]" },
-          ContextAccess {
-            context: Github,
-            path: ["event", "inputs", hostname_converge_peer_input_name as String],
-          },
-        ],
-      },
-    ],
-  },
-)
-data fleet_converge_hostname_converge_peer_runner_expression: String = join(["${{ ", fleet_converge_hostname_converge_peer_runner_expression_body, " }}"], "")
-
 fn fleet_converge_hostname_converge_runner_spec() -> RunnerSpec {
-  RunsOnExpression { expression: fleet_converge_hostname_converge_peer_runner_expression }
+  fleet_converge_host_pinned_runner_spec()
 }
 
 fn fleet_converge_hostname_converge_step_env() -> List<YamlKeyValue> {
