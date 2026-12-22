@@ -21,6 +21,15 @@ import gunbc.planning.piece.one_standard_library { one_standard_library }
 import gunbc.planning.piece.import_grammar_and_lines_deleted { import_grammar_and_lines_deleted }
 import gunbc.planning.piece.universe_ingest_replaces_file_acquisition { universe_ingest_replaces_file_acquisition }
 import gunbc.planning.piece.native_production_admission { native_production_admission }
+import gunbc.planning.piece.native_artifact_reuse_through_request_key { native_artifact_reuse_through_request_key }
+import gunbc.planning.piece.v1_emitter_delete { v1_emitter_delete }
+import gunbc.planning.piece.v1_interpreter_delete { v1_interpreter_delete }
+import gunbc.planning.piece.seed_loader_and_caches_deleted { seed_loader_and_caches_deleted }
+import gunbc.planning.piece.seed_cargo_tests_end_with_their_subject { seed_cargo_tests_end_with_their_subject }
+import gunbc.planning.piece.seed_witness_binaries_deleted { seed_witness_binaries_deleted }
+import gunbc.planning.piece.seed_host_rust_replaced { seed_host_rust_replaced }
+import gunbc.planning.piece.v1_zero_hand_maintained_rust { v1_zero_hand_maintained_rust }
+import gunbc.planning.result.old_compiler_deleted { old_compiler_deleted }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -94,6 +103,38 @@ test fn header_removal_needs_ingest_and_library_consolidation_stays_at_admission
     && !set_contains(grammar, one_standard_library.id)
     && set_contains(production, import_grammar_and_lines_deleted.id)
     && set_contains(production, one_standard_library.id)
+}
+
+fn seed_deletion_ends() -> List<Piece> {
+  [v1_emitter_delete, v1_interpreter_delete, seed_loader_and_caches_deleted, seed_cargo_tests_end_with_their_subject, seed_witness_binaries_deleted, seed_host_rust_replaced, v1_zero_hand_maintained_rust]
+}
+
+fn missing_seed_deletion_ends(given: Plan) -> List<Piece> {
+  let index = plan_index(given: given)
+  fold(deliverers(plan: given, result: old_compiler_deleted.id), init: seed_deletion_ends(), f: (left, deliverer) => {
+    let reached = reached_from(index: index, piece: deliverer.id)
+    filter(left, p => !set_contains(reached, p.id))
+  })
+}
+
+fn without_need(given: Plan, piece: Piece, need: Piece) -> Plan {
+  Plan { pieces: map(given.pieces, p => if (p.id as String) == (piece.id as String) {
+    Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: filter(p.needs, n => (n as String) != (need.id as String)), checks: p.checks }
+  } else { p }) }
+}
+
+test fn the_old_compilers_deletion_reaches_every_kind_of_seed_file() -> Bool {
+  count(missing_seed_deletion_ends(given: plan)) == 0
+}
+
+test fn a_kind_of_seed_file_dropped_from_the_deletion_is_named() -> Bool {
+  let dropped = without_need(given: plan, piece: seed_host_rust_replaced, need: seed_witness_binaries_deleted)
+  map(missing_seed_deletion_ends(given: dropped), p => p.id as String) == [seed_witness_binaries_deleted.id as String]
+}
+
+test fn seed_caches_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
+  let needed = reached_from(index: plan_index(given: plan), piece: seed_loader_and_caches_deleted.id)
+  set_contains(needed, native_artifact_reuse_through_request_key.id) && set_contains(needed, v1_interpreter_delete.id)
 }
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
