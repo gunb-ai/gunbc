@@ -165,6 +165,12 @@ test fn a_deletion_end_sharing_its_test_is_named() -> Bool {
   ends_without_a_test_of_their_own(given: Plan { pieces: concat(seed_deletion_ends(), [seed_host_rust_replaced]) }) == [seed_host_rust_replaced.id as String]
 }
 
+test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_serves() -> Bool {
+  let without = without_need(given: plan, piece: v1_interpreter_delete, need: native_gunbc_runs_tests_and_serves)
+  set_contains(reached_from(index: plan_index(given: plan), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
+    && !set_contains(reached_from(index: plan_index(given: without), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
+}
+
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
   let plan = Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }
   count(pieces_left(plan: plan, piece: pid(s: "a"), done: [])) == 2
