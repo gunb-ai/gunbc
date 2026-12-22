@@ -26,7 +26,7 @@ import extdeps.ssh.session { openssh_unresolved_hostname }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
-import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_word, declared_operation_of_word }
+import gunbc.compute.declared_operation_key { DeclaredOperationKey, declared_operation_word, declared_operation_of_word }
 import gunbc.compute.work_request {
   WorkOperation, CompileEntry, RunClaims, RunDeclared,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
@@ -64,7 +64,7 @@ import product.fabric.work {
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, isolation_profile_contains }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -117,6 +117,8 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
 }
 
 data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+
+data remote_work_isolation_bar: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }
 
 fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
   if word == (remote_build_isolation_shared_os_word as String) {

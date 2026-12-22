@@ -553,6 +553,23 @@ fn unresolved_type_application(n: Node, env: TypeEnv) -> Bool {
     && lookup_type_by_name(env: env, name: name) == none
 }
 
+fn type_reference_ident_span_spells_name(env: TypeEnv, name: String, span: SourceSpan) -> Bool {
+  if span.end <= span.start { false } else {
+    match map_get(env.source_indices, span.file) {
+      Present { value: index } => v1.std.core.source_text_at(index: index, span: span) == name
+      Absent => false
+    }
+  }
+}
+
+fn type_reference_report_span(env: TypeEnv, n: Node, name: String) -> SourceSpan {
+  match n.ident_span {
+    Present { value: span } =>
+      if type_reference_ident_span_spells_name(env: env, name: name, span: span) { span } else { n.span }
+    Absent => n.span
+  }
+}
+
 fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, masked: Bool, binders: List<Node>) -> NodeResolveResult {
   if depth > 100 {
     return NodeResolveResult {
@@ -732,7 +749,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
     } else {
       NodeResolveResult {
         resolved: n,
-        diagnostics: [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: authored_name(env: env, node: n), span: n.span), module_name: module_name)]
+        diagnostics: [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: authored_name(env: env, node: n), span: type_reference_report_span(env: env, n: n, name: authored_name(env: env, node: n))), module_name: module_name)]
       }
     }
   } else {
@@ -808,7 +825,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
             && v1.std.core.resolved_reference_is_kernel_name(node: final_resolved, name: qualified_last_segment(name: type_name)) == false {
             match type_ref_measure_binding_authority(env: env, name: type_name) {
               TypeRefMeasureBound => []
-              TypeRefMeasureUnbound => [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: type_name, span: n.span), module_name: module_name)]
+              TypeRefMeasureUnbound => [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: type_name, span: type_reference_report_span(env: env, n: n, name: type_name)), module_name: module_name)]
               TypeRefMeasureDisagreesWithProduction => [make_error_node(diagnostic: TypeRefMeasureBindingDisagreement { name: type_name, production_route: "v1.compiler.infer_env lookup_qualified_module_projection (exact symbol_index hit on the qualified name)", span: n.span }, module_name: module_name)]
             }
           } else { [] }
@@ -835,7 +852,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
                 } else {
                   NodeResolveResult {
                     resolved: n,
-                    diagnostics: [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: authored_name(env: env, node: n), span: n.span), module_name: module_name)]
+                    diagnostics: [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: authored_name(env: env, node: n), span: type_reference_report_span(env: env, n: n, name: authored_name(env: env, node: n))), module_name: module_name)]
                   }
                 }
               UnitVariantPhantomEvidenceUnavailable =>

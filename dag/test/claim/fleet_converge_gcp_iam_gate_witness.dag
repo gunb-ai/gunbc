@@ -13,6 +13,10 @@ import gunbc.fleet.fleet_converge_workflow {
 }
 import gunbc.auth.gcp_iam_bootstrap_delta_run { gcp_iam_bootstrap_delta_approved_output }
 import v2.std.diagnostic { outcome_accepted_value }
+import extdeps.github.actions { RunStep, UsesStep }
+import gunbc.fleet.fleet_converge_workflow {
+  fleet_converge_bmc_secret_versions_read_step, fleet_converge_bmc_secret_versions_receipt_upload_step, fleet_converge_bmc_secret_versions_read_step_id,
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -107,4 +111,22 @@ test fn a_converge_gate_admitting_an_unlanded_apply_is_refused() -> Bool {
     && !admits_only_a_landed_or_absent_apply(gate: converge_gate_with(not_cancelled: true, apply_results: ["success", "skipped", "failure"]))
     && !admits_only_a_landed_or_absent_apply(gate: converge_gate_with(not_cancelled: false, apply_results: ["success", "skipped"]))
     && !admits_only_a_landed_or_absent_apply(gate: neq_failure)
+}
+
+test fn the_versions_receipt_uploads_only_when_the_read_reports_one_and_the_read_stays_blocking() -> Bool {
+  match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
+    Absent => false
+    Present { value: read } =>
+      (match read {
+        RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: c, timeout_minutes: _ } => c == none
+        _ => false
+      })
+        && match fleet_converge_bmc_secret_versions_receipt_upload_step() {
+          UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: Present { value: uif }, continue_on_error: uc, timeout_minutes: _ } =>
+            uc == none
+              && string_contains(s: uif, pattern: "gcp_iam_converge")
+              && string_contains(s: uif, pattern: join(["steps.", fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.receipt == 'present'"], ""))
+          _ => false
+        }
+  }
 }

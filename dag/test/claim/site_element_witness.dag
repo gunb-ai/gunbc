@@ -27,8 +27,7 @@ import gunbc.roadmap.roadmap_lineage { LineageCyclic }
 import gunbc.roadmap.roadmap_hierarchy_view {
   NodePresentation, NodeStatus, NodeStatusDerived, NodeStatusAccepted, NodeStatusWithheld, NodeStatusUnavailable, node_status_derived,
   NodeChain, NodeChainRooted, NodeChainRefused,
-  NodeRelation, RelationRow, RelationKind, RelationParent, RelationSubIssues, RelationBlockedBy, RelationBlocking,
-  RowChildrenNotCarried, RowChildrenExpandable,
+  NodeRelation, RelationRow, RelationKind, RelationBlockedBy, RelationBlocking,
 }
 import gunbc.design.material { BuildRule, StaticRule, ResponseRule, AmbientRule, MediaRule, CssDecl, serialize_rules, serialize_decls, decl }
 import gunbc.design.palette { Swatch, grade_pairing, grade_rank, TextAa }
@@ -55,7 +54,7 @@ import gunbc.site.element.button { Button, ButtonSmall, ButtonRegular, button, b
 import gunbc.site.element.chip { Chip, chip, chip_rules }
 import gunbc.site.element.priority_mark { PriorityMark, priority_mark, priority_mark_rules, priority_mark_forms, priority_mark_form_decls }
 import gunbc.site.element.node_row {
-  NodeRow, NodeRowFlat, NodeRowInTree, NodeRowDensityTable, NodeRowDensityGrid,
+  NodeRow, NodeRowDensityTable, NodeRowDensityGrid,
   node_row, node_row_header, node_row_rules,
 }
 import gunbc.site.element.relation_table { RelationTable, relation_table, relation_table_rules }
@@ -175,7 +174,7 @@ fn fx_node(slug: String, status: NodeStatus, priority: RoadmapPriority) -> NodeP
     slug: slug,
     title: join(["Title of ", slug], ""),
     status: status,
-    priority: DerivedPriority { priority: priority, source: "", reason: "fixture" },
+    priority: DerivedPriority { priority: priority, reason: "fixture" },
     route: issue_page_path(node_id: slug),
   }
 }
@@ -202,9 +201,9 @@ test fn chip_and_priority_mark_rules_draw_the_measured_marks() -> Bool {
 }
 
 test fn node_row_renders_title_priority_slug_and_status_from_the_presentation() -> Bool {
-  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-parent", status: node_status_derived(status: DisplayActive), priority: PriorityP1), place: NodeRowFlat, density: NodeRowDensityTable }))
+  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-parent", status: node_status_derived(status: DisplayActive), priority: PriorityP1), density: NodeRowDensityTable }))
   row == join([
-    "<tr class=\"el-node-row\" data-node-density=\"table\" data-node-state=\"open\" data-node-depth=\"0\">",
+    "<tr class=\"el-node-row\" data-node-density=\"table\" data-node-state=\"open\">",
     "<td class=\"el-node-row-cell\" data-node-column=\"title\"><div class=\"el-node-row-lead\"><a class=\"el-node-row-link\" href=\"/issue/fx-parent\">Title of fx-parent</a></div></td>",
     "<td class=\"el-node-row-cell\" data-node-column=\"priority\"><span class=\"el-priority-mark\" data-priority-form=\"ringed\" title=\"P1 · fixture\">P1</span></td>",
     "<td class=\"el-node-row-cell\" data-node-column=\"id\"><span class=\"el-chip\">fx-parent</span></td>",
@@ -213,30 +212,15 @@ test fn node_row_renders_title_priority_slug_and_status_from_the_presentation() 
   ], "")
 }
 
-test fn node_row_in_a_tree_shows_its_depth_and_links_the_count_it_refers_to() -> Bool {
-  let with_children = html(node: node_row(input: NodeRow { node: fx_derived(slug: "fx-branch", status: DisplayReady), place: NodeRowInTree { depth: 2, children: RowChildrenExpandable { count: 3 } }, density: NodeRowDensityTable }))
-  let one_child = html(node: node_row(input: NodeRow { node: fx_derived(slug: "fx-one", status: DisplayReady), place: NodeRowInTree { depth: 0, children: RowChildrenExpandable { count: 1 } }, density: NodeRowDensityTable }))
-  let leaf = html(node: node_row(input: NodeRow { node: fx_derived(slug: "fx-leaf", status: DisplayReady), place: NodeRowInTree { depth: 0, children: RowChildrenExpandable { count: 0 } }, density: NodeRowDensityTable }))
-  has(s: with_children, pattern: "data-node-depth=\"2\"")
-    && count(split(s: with_children, delimiter: "<span class=\"el-node-row-indent\" aria-hidden=\"true\"></span>")) == 3
-    && has(s: with_children, pattern: "<a class=\"el-node-row-link\" href=\"/issue/fx-branch\">Title of fx-branch</a><a class=\"el-node-row-children\" href=\"/issue/fx-branch\" data-node-children=\"3\">3 sub-issues</a></div>")
-    && has(s: one_child, pattern: "<a class=\"el-node-row-children\" href=\"/issue/fx-one\" data-node-children=\"1\">1 sub-issue</a>")
-    && has(s: leaf, pattern: "<div class=\"el-node-row-lead\"><a class=\"el-node-row-link\" href=\"/issue/fx-leaf\">Title of fx-leaf</a></div>")
-    && !has(s: leaf, pattern: "el-node-row-indent")
-    && !has(s: leaf, pattern: "el-node-row-children")
-    && !has(s: with_children, pattern: "<svg")
-    && !has(s: with_children, pattern: "<button")
-}
-
 test fn node_row_says_an_underived_status_is_unavailable() -> Bool {
-  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-gone", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
+  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-gone", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2), density: NodeRowDensityTable }))
   has(s: row, pattern: "<td class=\"el-node-row-cell\" data-node-column=\"status\"><span class=\"el-node-row-status-unavailable\" title=\"no authority establishes a status\" aria-label=\"Status unavailable: no authority establishes a status\">Status unavailable</span></td>")
     && !has(s: row, pattern: "el-status-chip")
     && has(s: row, pattern: "data-node-state=\"open\"")
 }
 
 fn row_state(status: NodeStatus) -> String {
-  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-any", status: status, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
+  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-any", status: status, priority: PriorityP2), density: NodeRowDensityTable }))
   if has(s: row, pattern: "data-node-state=\"closed\"") && !has(s: row, pattern: "data-node-state=\"open\"") { "closed" }
   else if has(s: row, pattern: "data-node-state=\"open\"") && !has(s: row, pattern: "data-node-state=\"closed\"") { "open" }
   else { "neither" }
@@ -268,25 +252,20 @@ test fn node_row_header_and_rules_draw_the_table_density() -> Bool {
     && has(s: css, pattern: ".el-node-row[data-node-density=\"grid\"] { --el-node-row-height: var(--h-grid-row) }")
     && has(s: html(node: node_row_header(density: NodeRowDensityGrid)), pattern: "<tr class=\"el-node-row-head\" data-node-density=\"grid\">")
     && has(s: css, pattern: ".el-node-row-cell { height: var(--el-node-row-height); padding: var(--space-0) var(--space-4); border-bottom: var(--border-1) solid var(--issue-border); vertical-align: middle; text-align: left; white-space: nowrap; font-family: var(--font-sans); font-size: var(--text-13);")
-    && has(s: css, pattern: ".el-node-row-indent { flex: none; width: var(--space-24) }")
-    && has(s: css, pattern: ".el-node-row-children { font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-16); font-weight: 500; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal; flex: none; color: var(--issue-action-ink); text-decoration: none; white-space: nowrap }")
+    && !has(s: css, pattern: ".el-node-row-indent")
+    && !has(s: css, pattern: ".el-node-row-children")
 }
 
 fn fx_relation(kind: RelationKind, nodes: List<NodePresentation>, undeclared: List<String>) -> NodeRelation {
   NodeRelation {
     kind: kind,
-    rows: map(nodes, n => RelationRow { node: n, children: match kind {
-      RelationSubIssues => RowChildrenExpandable { count: 0 }
-      RelationParent => RowChildrenNotCarried
-      RelationBlockedBy => RowChildrenNotCarried
-      RelationBlocking => RowChildrenNotCarried
-    } }),
+    rows: map(nodes, n => RelationRow { node: n }),
     undeclared: undeclared,
   }
 }
 
 fn table_html(relation: NodeRelation) -> String {
-  html(node: relation_table(input: RelationTable { relation: relation, depth: 0 }))
+  html(node: relation_table(input: RelationTable { relation: relation }))
 }
 
 fn row_count(table: String) -> Int {
@@ -294,30 +273,20 @@ fn row_count(table: String) -> Int {
 }
 
 test fn relation_table_heading_counts_the_rows_it_shows() -> Bool {
-  let parent = table_html(relation: fx_relation(kind: RelationParent, nodes: [fx_derived(slug: "fx-parent", status: DisplayActive)], undeclared: []))
+  let blocking = table_html(relation: fx_relation(kind: RelationBlocking, nodes: [fx_derived(slug: "fx-dependent", status: DisplayActive)], undeclared: []))
   let blocked = table_html(relation: fx_relation(kind: RelationBlockedBy, nodes: [fx_derived(slug: "fx-a", status: DisplayBlocked), fx_derived(slug: "fx-b", status: DisplayDone)], undeclared: []))
-  has(s: parent, pattern: "<section class=\"el-relation-table\" data-relation-kind=\"parent\"><h3 class=\"el-section-heading\">Parent (1)</h3><table class=\"el-relation-table-rows\"><thead><tr class=\"el-node-row-head\"")
-    && row_count(table: parent) == 1
+  has(s: blocking, pattern: "<section class=\"el-relation-table\" data-relation-kind=\"blocking\"><h3 class=\"el-section-heading\">Blocking (1)</h3><table class=\"el-relation-table-rows\"><thead><tr class=\"el-node-row-head\"")
+    && row_count(table: blocking) == 1
     && has(s: blocked, pattern: "<h3 class=\"el-section-heading\">Blocked by (2)</h3>")
     && row_count(table: blocked) == 2
-    && has(s: blocked, pattern: "data-node-state=\"closed\" data-node-depth=\"0\"><td class=\"el-node-row-cell\" data-node-column=\"title\"><div class=\"el-node-row-lead\"><a class=\"el-node-row-link\" href=\"/issue/fx-b\">")
-}
-
-test fn relation_table_sub_issues_read_closed_over_total_only_when_every_status_is_derived() -> Bool {
-  let derived = [fx_derived(slug: "fx-a", status: DisplayReady), fx_derived(slug: "fx-b", status: DisplayDone), fx_derived(slug: "fx-c", status: DisplayRetired)]
-  let all_derived = table_html(relation: fx_relation(kind: RelationSubIssues, nodes: derived, undeclared: []))
-  let one_unavailable = table_html(relation: fx_relation(kind: RelationSubIssues, nodes: concat(derived, [fx_node(slug: "fx-d", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2)]), undeclared: []))
-  has(s: all_derived, pattern: "<h3 class=\"el-section-heading\">Sub-issues (2/3)</h3>")
-    && row_count(table: all_derived) == 3
-    && has(s: one_unavailable, pattern: "<h3 class=\"el-section-heading\">Sub-issues (4)</h3>")
-    && row_count(table: one_unavailable) == 4
+    && has(s: blocked, pattern: "data-node-state=\"closed\"><td class=\"el-node-row-cell\" data-node-column=\"title\"><div class=\"el-node-row-lead\"><a class=\"el-node-row-link\" href=\"/issue/fx-b\">")
 }
 
 test fn relation_table_states_an_empty_relation_and_names_an_undeclared_id() -> Bool {
-  let empty = table_html(relation: fx_relation(kind: RelationParent, nodes: [], undeclared: []))
+  let empty = table_html(relation: fx_relation(kind: RelationBlockedBy, nodes: [], undeclared: []))
   let empty_blocking = table_html(relation: fx_relation(kind: RelationBlocking, nodes: [], undeclared: []))
   let undeclared = table_html(relation: fx_relation(kind: RelationBlockedBy, nodes: [], undeclared: ["fx-missing"]))
-  empty == "<section class=\"el-relation-table\" data-relation-kind=\"parent\"><h3 class=\"el-section-heading\">Parent (0)</h3><p class=\"el-relation-table-empty\">No parent</p></section>"
+  empty == "<section class=\"el-relation-table\" data-relation-kind=\"blocked-by\"><h3 class=\"el-section-heading\">Blocked by (0)</h3><p class=\"el-relation-table-empty\">Not blocked by any issue</p></section>"
     && has(s: empty_blocking, pattern: "<p class=\"el-relation-table-empty\">Not blocking any issue</p>")
     && has(s: undeclared, pattern: "<tr class=\"el-relation-table-undeclared\"><td class=\"el-relation-table-undeclared-cell\" colspan=\"4\"><div class=\"el-relation-table-undeclared-note\"><span class=\"el-chip\">fx-missing</span><span>Blocked by names no declared node</span></div></td></tr>")
     && row_count(table: undeclared) == 0
@@ -383,7 +352,7 @@ test fn node_chain_folds_the_middle_and_keeps_the_first_and_the_last_two() -> Bo
 
 test fn node_chain_renders_a_refused_lineage_as_its_reason_and_no_level() -> Bool {
   html(node: node_chain(chain: NodeChainRefused { refusal: LineageCyclic { node_id: "fx-loop" } }))
-    == "<nav class=\"el-node-chain\" aria-label=\"Issue hierarchy\" data-chain-state=\"refused\"><span class=\"el-node-chain-refused\">project path unavailable: the parent walk revisits fx-loop; project nesting is cyclic</span></nav>"
+    == "<nav class=\"el-node-chain\" aria-label=\"Issue hierarchy\" data-chain-state=\"refused\"><span class=\"el-node-chain-refused\">project path unavailable: the parent walk revisits fx-loop; the closes chain is cyclic</span></nav>"
 }
 
 test fn node_chain_rules_draw_one_chip() -> Bool {
@@ -686,9 +655,9 @@ test fn every_priority_mark_has_the_same_geometry() -> Bool {
 }
 
 test fn accepted_and_withheld_draw_their_own_chips() -> Bool {
-  let accepted = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-acc", status: NodeStatusAccepted, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
-  let withheld = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-wh", status: NodeStatusWithheld, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
-  let unknown = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-un", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2), place: NodeRowFlat, density: NodeRowDensityTable }))
+  let accepted = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-acc", status: NodeStatusAccepted, priority: PriorityP2), density: NodeRowDensityTable }))
+  let withheld = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-wh", status: NodeStatusWithheld, priority: PriorityP2), density: NodeRowDensityTable }))
+  let unknown = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-un", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2), density: NodeRowDensityTable }))
   has(s: accepted, pattern: "<span class=\"el-status-chip\" data-status-form=\"filled\">Accepted</span>") && has(s: accepted, pattern: "data-node-state=\"closed\"")
     && has(s: withheld, pattern: "<span class=\"el-status-chip\" data-status-form=\"quiet\">Withheld</span>") && has(s: withheld, pattern: "data-node-state=\"open\"")
     && !has(s: accepted, pattern: "unavailable") && !has(s: withheld, pattern: "unavailable")
@@ -733,7 +702,7 @@ fn coarse_rules(rules: List<BuildRule>) -> List<BuildRule> {
 
 data touch_target_selectors: List<String> = [
   ".el-button", ".el-button[data-button-size=\"small\"]",
-  ".el-node-row-children", ".el-node-row-link",
+  ".el-node-row-link",
   ".el-node-chain-link", ".el-node-chain-fold-count",
   ".el-build-meter",
   ".el-field-list-summary", ".el-field-list-action", ".el-field-list-link",

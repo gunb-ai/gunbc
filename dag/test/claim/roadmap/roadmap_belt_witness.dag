@@ -22,7 +22,13 @@ import gunbc.roadmap.roadmap_belt {
   belt_reconcile_status_json,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchLiveSession, dispatch_provider_instance_for_kind }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  DispatchLiveSession, dispatch_provider_instance_for_kind,
+  dispatch_tmux_session_name, dispatch_tmux_session_scope_for_process_fingerprint, dispatch_live_session_row_for_scope,
+  dispatch_session_entries_addressed, DispatchSessionEntriesAddressed, DispatchSessionEntriesRefused,
+}
+import gunbc.dispatch_selection { dispatch_codex_process_fingerprint }
+import extdeps.tmux { TmuxLsEntry }
 import gunbc.worker_lifecycle { worker_observation_without_provider_probe }
 import std.upsert_decision {
   ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused
@@ -31,9 +37,13 @@ import std.types { String, Int, List, Bool }
 
 fn roadmap_belt_nid(s: String) -> RoadmapNodeId { s }
 
+fn belt_fixture_identity(id: String) -> MintedIdentity {
+  "rnfx_BELT_{id}" as MintedIdentity
+}
+
 fn ready_node(id: String) -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_P2E65A1P1148Z5Y175QT" as MintedIdentity,
+    identity: belt_fixture_identity(id: id),
     node: roadmap_belt_nid(s: id),
     line: DerivableLine { prs: [1], title: id, description: "" },
     carriers: [],
@@ -52,8 +62,8 @@ fn cap(n: Int) -> BeltCapacity { BeltCapacity { max_concurrent: n } }
 
 fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSession {
   DispatchLiveSession {
-    session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+    session_name: dispatch_tmux_session_name(node_id: belt_fixture_identity(id: node_id)),
+    node_id: belt_fixture_identity(id: node_id),
     windows: 1,
     lease_verdict: verdict,
     worker: worker_observation_without_provider_probe(
@@ -63,11 +73,11 @@ fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSes
 }
 
 fn spawns_node(r: BeltReconcile, id: String) -> Bool {
-  any(belt_member_ids(ms: r.upserts), x => x == id)
+  any(belt_member_ids(ms: r.upserts), x => x == belt_fixture_identity(id: id) as String)
 }
 
 fn tears_down_node(r: BeltReconcile, id: String) -> Bool {
-  any(belt_member_ids(ms: r.teardowns), x => x == id)
+  any(belt_member_ids(ms: r.teardowns), x => x == belt_fixture_identity(id: id) as String)
 }
 
 test fn witness_reconcile_spawns_ready_missing_session() -> Bool {
@@ -150,4 +160,23 @@ test fn witness_reconcile_status_json_shape() -> Bool {
     && string_contains(s: j, pattern: "refusal_count")
     && string_contains(s: j, pattern: "upserts")
     && !string_contains(s: j, pattern: "deferred")
+}
+
+test fn witness_reconcile_pairs_a_ready_item_with_the_session_its_launch_named() -> Bool {
+  let node = ready_node(id: "a")
+  let entry = TmuxLsEntry { session_name: dispatch_tmux_session_name(node_id: node.identity), windows: 1 }
+  match dispatch_session_entries_addressed(entries: [entry]) {
+    DispatchSessionEntriesRefused { detail: _ } => false
+    DispatchSessionEntriesAddressed { sessions } => {
+      let live = sessions |> map(s => dispatch_live_session_row_for_scope(
+        session: s,
+        scope: dispatch_tmux_session_scope_for_process_fingerprint(node_id: s.node_id, process_fingerprint: dispatch_codex_process_fingerprint),
+        instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+      ))
+      let r = belt_reconcile(state: AutomaticReady, frontier: SpawnFrontier { ready: [node], upcoming: [] }, live: live, cap: cap(n: 3))
+      belt_reconcile_upsert_count(r: r) == 0
+        && belt_reconcile_teardown_count(r: r) == 0
+        && belt_reconcile_refusal_count(r: r) == 0
+    }
+  }
 }

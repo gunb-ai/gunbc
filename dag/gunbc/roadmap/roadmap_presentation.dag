@@ -1,6 +1,6 @@
 module gunbc.roadmap.roadmap_presentation
 
-import gunbc.roadmap.roadmap_nesting { RoadmapMembership, roadmap_memberships }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_issue_status {
   IssueDisplayStatus, DisplayReady, DisplayAssigned, DisplayActive, DisplayReview, DisplayBlocked,
   DisplayReturned, DisplayDone, DisplayRetired, DisplayUnknown,
@@ -11,7 +11,6 @@ import gunbc.roadmap.roadmap_readiness {
   ReadinessGap, NodeReadiness, ReadyToDispatch, NotReady, node_readiness, readiness_text, readiness_reason_text,
   readiness_is_dispatchable, readiness_gap_blockers, readiness_text_with_retired, readiness_reason_text_with_retired,
 }
-import gunbc.roadmap.roadmap_project { node_project_membership_in, MembershipMember, RoadmapMembershipIndex, membership_index, project_member_ids_in }
 
 import gunbc.roadmap.roadmap_event_log {
   RoadmapNodeStanding, IssueAssignmentProjection, RoadmapStandings, StandingsUnobserved, NodeStandingRow,
@@ -284,6 +283,7 @@ type DisclosureView
 
 type WorkRowView {
   node_id: String
+  identity: MintedIdentity
   headline: String
   summary: String?
   lifecycle: WorkLifecycle
@@ -913,6 +913,7 @@ fn work_row_view_in(
   }
   WorkRowView {
     node_id: rn.node as String,
+    identity: roadmap_node_minted_identity(rn: rn),
     headline: row_headline(line: rn.line),
     summary: row_summary(line: rn.line),
     lifecycle: lifecycle,
@@ -1010,35 +1011,9 @@ fn activity_line_class_of_activity(a: ActivityView) -> ActivityLineClass {
   }
 }
 
-fn row_activity_erred(row: WorkRowView) -> Bool {
-  match row.activity {
-    NoActiveWork => false
-    ActiveWork { summary: _, obligations: _, remaining_obligation_count: _, current_activity: _, attention, evidence: _ } =>
-      match attention {
-        ActivityRoutine => false
-        ActivityAnomalous => true
-      }
-    ActiveWorkRefused { summary: _, located_reason: _, evidence: _, obligations: _ } => true
-    LegacySupersedableAttempt { summary: _, located_reason: _, attempt_key: _, evidence: _ } => false
-    CompletedWork { outcome: _, evidence: _, obligations: _ } => false
-    ActivityUnobservable { reason: _ } => false
-  }
-}
-
-fn project_subtree_errored(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    any(project_task_rows(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships), r =>
-      row_activity_erred(row: r)
-        || project_subtree_errored(rows: rows, edges: edges, members: members, node_id: r.node_id, fuel: fuel - 1, memberships: memberships))
-  }
-}
-
 type TaskBarFill
   = BarFillNone
   | BarFillStages
-  | BarFillProject
   | BarFillClosed
 
 fn row_filter_band_key(view: WorkRowView) -> String {
@@ -1417,27 +1392,6 @@ type WorkFamilyView {
   rows: List<WorkRowView>
 }
 
-type ProjectTreeEntry
-  = ProjectLeaf { row: WorkRowView }
-  | ProjectNested { project: ProjectTreeView }
-
-type ProjectTreeView {
-  row: WorkRowView
-  chain: List<WorkRowView>
-  depth: Int
-  closed_count: Int
-  total_count: Int
-  auto_open: Bool
-  subtree_error: Bool
-  entries: List<ProjectTreeEntry>
-  linked: List<WorkRowView>
-}
-
-type ProjectChainWalk {
-  end: WorkRowView
-  chain: List<WorkRowView>
-}
-
 fn work_lifecycle_is_closed(l: WorkLifecycle) -> Bool {
   match l {
     OpenLifecycle => false
@@ -1446,188 +1400,9 @@ fn work_lifecycle_is_closed(l: WorkLifecycle) -> Bool {
   }
 }
 
-fn row_is_closed(row: WorkRowView) -> Bool {
-  work_lifecycle_is_closed(l: row.lifecycle)
-}
-
-fn row_key_is_banded(key: String) -> Bool {
-  key == "ready" || key == "not-ready" || key == "done"
-}
-
-fn row_is_banded(row: WorkRowView) -> Bool {
-  !row_is_active_work(row: row) && row_key_is_banded(key: work_scheduling_key(s: row.scheduling))
-}
-
-fn row_is_rendered(row: WorkRowView) -> Bool {
-  row_is_active_work(row: row) || row_is_banded(row: row)
-}
-
-fn row_is_family_member(members: List<WorkFamilyMemberFact>, node_id: String) -> Bool {
-  match family_member_for(members: members, node_id: node_id) {
-    Present { value: _ } => true
-    Absent => false
-  }
-}
-
-fn project_task_rows(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, memberships: RoadmapMembershipIndex) -> List<WorkRowView> {
-  flat_map(project_member_ids_in(arc: node_id, index: memberships), id =>
-    if node_project_membership_in(node_id: id, index: memberships) != MembershipMember { arc: node_id } { [] }
-    else { filter(rows, r => r.node_id == id && row_is_rendered(row: r) && !row_is_family_member(members: members, node_id: id)) })
-}
-
-fn row_display_parent_id(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, memberships: RoadmapMembershipIndex) -> String? {
-  match node_project_membership_in(node_id: node_id, index: memberships) {
-    MembershipMember { arc } => if any(rows, r => r.node_id == arc && row_is_rendered(row: r) && !row_is_family_member(members: members, node_id: arc)) { Present { value: arc } } else { none }
-    MembershipStandalone => none
-    MembershipAmbiguous { arcs: _ } => none
-  }
-}
-
-fn row_nest_chain_reaches_top(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships) {
-      Absent => true
-      Present { value: p } =>
-        row_nest_chain_reaches_top(rows: rows, edges: edges, members: members, node_id: p, fuel: fuel - 1, memberships: memberships)
-    }
-  }
-}
-
-fn row_is_nested(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, memberships: RoadmapMembershipIndex) -> Bool {
-  match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships) {
-    Absent => false
-    Present { value: _ } =>
-      row_nest_chain_reaches_top(rows: rows, edges: edges, members: members, node_id: node_id, fuel: count(rows), memberships: memberships)
-  }
-}
-
-fn row_is_project(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, row: WorkRowView, memberships: RoadmapMembershipIndex) -> Bool {
-  row_is_rendered(row: row)
-    && !row_is_family_member(members: members, node_id: row.node_id)
-    && count(project_task_rows(rows: rows, edges: edges, members: members, node_id: row.node_id, memberships: memberships)) > 0
-}
-
-fn row_pulses(row: WorkRowView) -> Bool {
-  if row_is_active_work(row: row) {
-    true
-  } else {
-    match row.standing {
-      Absent => false
-      Present { value: s } => match s {
-        NodeOpen => false
-        NodeClaimed { by: _, since: _ } => true
-        NodeInProgress { by: _, last_note: _ } => true
-        NodeBlocked { by: _, reason: _ } => true
-        NodeHandedBack { by: _, reason: _ } => true
-        NodeRetired { by: _, reason: _ } => false
-        NodeAccepted { by: _, receipt: _ } => false
-        NodeReadyForReview { by: _, pr: _, head: _ } => true
-        NodeForked { heads: _ } => true
-        NodeHistoryIncomplete { missing_parents: _ } => true
-      }
-    }
-  }
-}
-
-fn project_subtree_pulses(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    any(project_task_rows(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships), r =>
-      row_pulses(row: r)
-        || project_subtree_pulses(rows: rows, edges: edges, members: members, node_id: r.node_id, fuel: fuel - 1, memberships: memberships))
-  }
-}
-
-fn project_chain_walk(row: WorkRowView, rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, fuel: Int, memberships: RoadmapMembershipIndex) -> ProjectChainWalk {
-  if fuel <= 0 {
-    ProjectChainWalk { end: row, chain: [] }
-  } else {
-    let disp = project_task_rows(rows: rows, edges: edges, members: members, node_id: row.node_id, memberships: memberships)
-    if count(disp) == 1 {
-      match disp.first() {
-        Absent => ProjectChainWalk { end: row, chain: [] }
-        Present { value: c } =>
-          if row_is_project(rows: rows, edges: edges, members: members, row: c, memberships: memberships)
-            && (match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: c.node_id, memberships: memberships) {
-              Present { value: p } => p == row.node_id
-              Absent => false
-            }) {
-            let rest = project_chain_walk(row: c, rows: rows, edges: edges, members: members, fuel: fuel - 1, memberships: memberships)
-            ProjectChainWalk { end: rest.end, chain: concat([c], rest.chain) }
-          } else {
-            ProjectChainWalk { end: row, chain: [] }
-          }
-      }
-    } else {
-      ProjectChainWalk { end: row, chain: [] }
-    }
-  }
-}
-
-fn project_tree_view(row: WorkRowView, rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, depth: Int, fuel: Int, memberships: RoadmapMembershipIndex) -> ProjectTreeView {
-  let walk = project_chain_walk(row: row, rows: rows, edges: edges, members: members, fuel: fuel, memberships: memberships)
-  let end = walk.end
-  let tasks = project_task_rows(rows: rows, edges: edges, members: members, node_id: end.node_id, memberships: memberships)
-  let nested = if fuel <= 0 {
-    []
-  } else {
-    tasks |> filter(t =>
-      row_is_rendered(row: t)
-        && (match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: t.node_id, memberships: memberships) {
-          Present { value: p } => p == end.node_id
-          Absent => false
-        }))
-  }
-  let linked = filter(rows, r => any(edges, e => e.child as String == end.node_id && e.parent as String == r.node_id)
-    && !any(tasks, t => t.node_id == r.node_id))
-  ProjectTreeView {
-    row: row,
-    chain: walk.chain,
-    depth: depth,
-    closed_count: count(tasks |> filter(t => row_is_closed(row: t))),
-    total_count: count(tasks),
-    auto_open: project_subtree_pulses(rows: rows, edges: edges, members: members, node_id: row.node_id, fuel: count(rows), memberships: memberships),
-    subtree_error: row_activity_erred(row: row)
-      || project_subtree_errored(rows: rows, edges: edges, members: members, node_id: row.node_id, fuel: count(rows), memberships: memberships),
-    linked: linked,
-    entries: map(nested, t =>
-      if row_is_project(rows: rows, edges: edges, members: members, row: t, memberships: memberships) {
-        ProjectNested { project: project_tree_view(row: t, rows: rows, edges: edges, members: members, depth: depth + 1, fuel: fuel - 1, memberships: memberships) }
-      } else {
-        ProjectLeaf { row: t }
-      }),
-  }
-}
-
-fn project_tree_statuses(view: ProjectTreeView) -> List<String> {
-  concat(
-    [ work_lifecycle_key(l: view.row.lifecycle) ],
-    concat(
-      map(view.chain, r => work_lifecycle_key(l: r.lifecycle)),
-      flat_map(view.entries, e => match e {
-        ProjectLeaf { row } => [ work_lifecycle_key(l: row.lifecycle) ]
-        ProjectNested { project } => project_tree_statuses(view: project)
-      })))
-}
-
-fn project_tree_row_ids(view: ProjectTreeView) -> List<String> {
-  concat(
-    [ view.row.node_id ],
-    concat(
-      map(view.chain, r => r.node_id),
-      flat_map(view.entries, e => match e {
-        ProjectLeaf { row } => [ row.node_id ]
-        ProjectNested { project } => project_tree_row_ids(view: project)
-      })))
-}
-
 type WorkBandEntry
   = BandRow { row: WorkRowView }
   | BandFamily { family: WorkFamilyView }
-  | BandProject { project: ProjectTreeView }
 
 type DailyWorkspaceView {
   program: ProgramProgressView?
@@ -1644,22 +1419,10 @@ type IssueTableRow {
   view: WorkRowView
 }
 
-fn project_flat_rows(view: ProjectTreeView) -> List<IssueTableRow> {
-  concat(
-    [ IssueTableRow { view: view.row } ],
-    concat(
-      map(view.chain, r => IssueTableRow { view: r }),
-      flat_map(view.entries, e => match e {
-        ProjectLeaf { row } => [ IssueTableRow { view: row } ]
-        ProjectNested { project } => project_flat_rows(view: project)
-      })))
-}
-
 fn band_entry_flat_rows(e: WorkBandEntry) -> List<IssueTableRow> {
   match e {
     BandRow { row } => [ IssueTableRow { view: row } ]
     BandFamily { family } => map(family.rows, r => IssueTableRow { view: r })
-    BandProject { project } => project_flat_rows(view: project)
   }
 }
 
@@ -1788,38 +1551,12 @@ fn row_is_active_work(row: WorkRowView) -> Bool {
   }
 }
 
-fn project_subtree_active(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    any(project_task_rows(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships), r =>
-      row_is_active_work(row: r)
-        || project_subtree_active(rows: rows, edges: edges, members: members, node_id: r.node_id, fuel: fuel - 1, memberships: memberships))
-  }
+fn rows_for_active_band(rows: List<WorkRowView>) -> List<WorkRowView> {
+  rows |> filter(r => row_is_active_work(row: r))
 }
 
-fn row_subtree_active(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, row: WorkRowView, memberships: RoadmapMembershipIndex) -> Bool {
-  row_is_active_work(row: row)
-    || project_subtree_active(rows: rows, edges: edges, members: members, node_id: row.node_id, fuel: count(rows), memberships: memberships)
-}
-
-fn row_is_active_root(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, row: WorkRowView, memberships: RoadmapMembershipIndex) -> Bool {
-  !row_is_family_member(members: members, node_id: row.node_id)
-    && !row_is_nested(rows: rows, edges: edges, members: members, node_id: row.node_id, memberships: memberships)
-    && row_subtree_active(rows: rows, edges: edges, members: members, row: row, memberships: memberships)
-}
-
-fn rows_for_active_band(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, memberships: RoadmapMembershipIndex) -> List<WorkRowView> {
-  rows |> filter(r =>
-    (row_is_family_member(members: members, node_id: r.node_id) && row_is_active_work(row: r))
-      || row_is_active_root(rows: rows, edges: edges, members: members, row: r, memberships: memberships))
-}
-
-fn rows_for_scheduling_band(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, key: String, memberships: RoadmapMembershipIndex) -> List<WorkRowView> {
-  rows |> filter(r =>
-    work_scheduling_key(s: r.scheduling) == key
-      && !(row_is_family_member(members: members, node_id: r.node_id) && row_is_active_work(row: r))
-      && !row_is_active_root(rows: rows, edges: edges, members: members, row: r, memberships: memberships))
+fn rows_for_scheduling_band(rows: List<WorkRowView>, key: String) -> List<WorkRowView> {
+  rows |> filter(r => work_scheduling_key(s: r.scheduling) == key && !row_is_active_work(row: r))
 }
 
 fn family_member_for(members: List<WorkFamilyMemberFact>, node_id: String) -> WorkFamilyMemberFact? {
@@ -1832,6 +1569,7 @@ fn family_member_for(members: List<WorkFamilyMemberFact>, node_id: String) -> Wo
 fn family_subject_row(row: WorkRowView, subject: String) -> WorkRowView {
   WorkRowView {
     node_id: row.node_id,
+    identity: row.identity,
     headline: subject,
     summary: row.summary,
     lifecycle: row.lifecycle,
@@ -1860,27 +1598,15 @@ fn family_band_rows(rows: List<WorkRowView>, members: List<WorkFamilyMemberFact>
 
 fn band_entries(
   rows: List<WorkRowView>,
-  all_rows: List<WorkRowView>,
-  edges: List<RoadmapEdge>,
   families: List<WorkFamilyDecl>,
   members: List<WorkFamilyMemberFact>,
- memberships: RoadmapMembershipIndex) -> List<WorkBandEntry> {
+) -> List<WorkBandEntry> {
   let grouped = fold(rows, init: BandEntriesAcc { entries: [], emitted_family_ids: [] }, f: (acc, r) =>
     match family_member_for(members: members, node_id: r.node_id) {
       Absent =>
-        if row_is_nested(rows: all_rows, edges: edges, members: members, node_id: r.node_id, memberships: memberships) {
-          acc
-        } else if row_is_project(rows: all_rows, edges: edges, members: members, row: r, memberships: memberships) {
-          BandEntriesAcc {
-            entries: append(acc.entries, items: [BandProject { project: project_tree_view(
-              row: r, rows: all_rows, edges: edges, members: members, depth: 1, fuel: count(all_rows), memberships: memberships) }]),
-            emitted_family_ids: acc.emitted_family_ids,
-          }
-        } else {
-          BandEntriesAcc {
-            entries: append(acc.entries, items: [BandRow { row: r }]),
-            emitted_family_ids: acc.emitted_family_ids,
-          }
+        BandEntriesAcc {
+          entries: append(acc.entries, items: [BandRow { row: r }]),
+          emitted_family_ids: acc.emitted_family_ids,
         }
       Present { value: m } =>
         if acc.emitted_family_ids |> any(fid => fid == m.family_id) {
@@ -1951,47 +1677,25 @@ fn row_has_work_in_flight(row: WorkRowView) -> Bool {
   activity_live || assigned || standing_moved
 }
 
-fn row_is_shown(row: WorkRowView, memberships: List<RoadmapMembership>) -> Bool {
-  row_is_shown_in(row: row, index: membership_index(memberships: memberships))
-}
-
-fn row_is_shown_in(row: WorkRowView, index: RoadmapMembershipIndex) -> Bool {
+fn row_is_shown(row: WorkRowView) -> Bool {
   match row.scheduling {
-    SchedulingNotReady { missing: _ } =>
-      count(project_member_ids_in(arc: row.node_id, index: index)) > 0
-        || row_has_work_in_flight(row: row)
+    SchedulingNotReady { missing: _ } => row_has_work_in_flight(row: row)
     SchedulingReady => true
   }
 }
 
 fn daily_workspace_view(
   rows: List<WorkRowView>,
-  edges: List<RoadmapEdge>,
   program: ProgramProgressView?,
   observation: ObservationImpactView,
   families: List<WorkFamilyDecl>,
   members: List<WorkFamilyMemberFact>,
-  memberships: List<RoadmapMembership> = roadmap_memberships(),
   hidden_not_ready: Int = 0,
 ) -> DailyWorkspaceView {
-  daily_workspace_view_in(rows: rows, edges: edges, program: program, observation: observation, families: families, members: members, memberships: membership_index(memberships: memberships), hidden_not_ready: hidden_not_ready)
-}
-
-fn daily_workspace_view_in(
-  rows: List<WorkRowView>,
-  edges: List<RoadmapEdge>,
-  program: ProgramProgressView?,
-  observation: ObservationImpactView,
-  families: List<WorkFamilyDecl>,
-  members: List<WorkFamilyMemberFact>,
-  memberships: RoadmapMembershipIndex,
-  hidden_not_ready: Int,
-) -> DailyWorkspaceView {
-  let shown = rows
-  let active_entries = band_entries(rows: rows_for_active_band(rows: shown, edges: edges, members: members, memberships: memberships), all_rows: shown, edges: edges, families: [], members: [], memberships: memberships)
-  let ready_entries = band_entries(rows: rows_for_scheduling_band(rows: shown, edges: edges, members: members, key: "ready", memberships: memberships), all_rows: shown, edges: edges, families: families, members: members, memberships: memberships)
-  let not_ready_entries = band_entries(rows: rows_for_scheduling_band(rows: shown, edges: edges, members: members, key: "not-ready", memberships: memberships), all_rows: shown, edges: edges, families: families, members: members, memberships: memberships)
-  let done_entries = band_entries(rows: rows_for_scheduling_band(rows: shown, edges: edges, members: members, key: "done", memberships: memberships), all_rows: shown, edges: edges, families: families, members: members, memberships: memberships)
+  let active_entries = band_entries(rows: rows_for_active_band(rows: rows), families: [], members: [])
+  let ready_entries = band_entries(rows: rows_for_scheduling_band(rows: rows, key: "ready"), families: families, members: members)
+  let not_ready_entries = band_entries(rows: rows_for_scheduling_band(rows: rows, key: "not-ready"), families: families, members: members)
+  let done_entries = band_entries(rows: rows_for_scheduling_band(rows: rows, key: "done"), families: families, members: members)
   DailyWorkspaceView {
     program: program,
     observation: observation,
@@ -2012,7 +1716,7 @@ fn hidden_not_ready_summary(ws: DailyWorkspaceView) -> String {
   if ws.hidden_not_ready == 0 {
     ""
   } else {
-    join([to_string(ws.hidden_not_ready), " not-ready node(s) without members or work in flight are hidden; each one's issue page names what it is missing."], "")
+    join([to_string(ws.hidden_not_ready), " not-ready node(s) without work in flight are hidden; each one's issue page names what it is missing."], "")
   }
 }
 

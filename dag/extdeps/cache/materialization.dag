@@ -1,12 +1,7 @@
 module extdeps.cache.materialization
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-
-import std.types { Bool, Int, List, String }
-import std.cache_identity { CacheInterfaceId }
-import std.cache_interface {
-  ProviderRetention,
+import std.retention {
+  Retention,
   CapacityPolicy,
   CapacityUnbounded,
   CapacityBounded,
@@ -17,19 +12,25 @@ import std.cache_interface {
   ExactLimit,
   RuntimeDerivedLimit,
   EffectiveLimitUnobserved,
-  retention_growth_is_bounded,
-  retention_has_capacity_bound,
-  retention_has_exact_byte_bound,
+  RetentionAdmission,
+  RetentionAdmitted,
+  RetentionRefused,
+  RetentionUnbounded,
+  RetentionUnobserved,
+  retention_admission,
+  capacity_admission,
+}
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+
+import std.types { Bool, Int, List, String }
+import std.cache_identity { CacheInterfaceId }
+import std.cache_interface {
   PersistenceLocality,
   InProcess,
   PerRunnerFilesystem,
   PerHostFilesystem,
   CrossHostNetwork,
-  ReleasedAtProviderScopeExit,
-  ReleasedManually,
-  ReleasedAfterInterval,
-  ReleasedAfterIdle,
-  ReleasedNever,
 }
 import std.materialization_ladder {
   CacheProvider, CacheCoverage, Frame,
@@ -92,7 +93,7 @@ fn catalog_tier(p: CacheInterfaceCatalogPlacement, keying: CacheKeying) -> Provi
   }
 }
 
-fn catalog_retention(facts: CacheInterfaceCatalogFacts) -> ProviderRetention {
+fn catalog_retention(facts: CacheInterfaceCatalogFacts) -> Retention {
   facts.placement.retention
 }
 
@@ -147,29 +148,21 @@ type RoleAdmission
   = RoleAdmitted
   | RoleRefused { reason: CatalogProjectionRefusalReason }
 
-fn role_admits(role: CatalogProviderRole, r: ProviderRetention) -> RoleAdmission {
+fn role_admits(role: CatalogProviderRole, r: Retention) -> RoleAdmission {
   match role {
-    GrowthBoundedRole => growth_admission(r: r)
-    CapacityBoundedRole => capacity_admission(c: r.capacity)
+    GrowthBoundedRole => role_admission(a: retention_admission(r: r))
+    CapacityBoundedRole => role_admission(a: capacity_admission(c: r.capacity))
     ExactByteBudgetRole => exact_byte_admission(c: r.capacity)
   }
 }
 
-fn growth_admission(r: ProviderRetention) -> RoleAdmission {
-  match r.release_policy {
-    ReleasedAtProviderScopeExit => RoleAdmitted
-    ReleasedNever => capacity_admission(c: r.capacity)
-    ReleasedManually => capacity_admission(c: r.capacity)
-    ReleasedAfterInterval { after_write: _ } => capacity_admission(c: r.capacity)
-    ReleasedAfterIdle { idle: _ } => capacity_admission(c: r.capacity)
-  }
-}
-
-fn capacity_admission(c: CapacityPolicy) -> RoleAdmission {
-  match c {
-    CapacityUnbounded => RoleRefused { reason: CapacityUnboundedForRole }
-    CapacityUnobserved => RoleRefused { reason: CapacityUnobservedForRole }
-    CapacityBounded { limit: _, at_capacity: _ } => RoleAdmitted
+fn role_admission(a: RetentionAdmission) -> RoleAdmission {
+  match a {
+    RetentionAdmitted => RoleAdmitted
+    RetentionRefused { reason: why } => match why {
+      RetentionUnbounded => RoleRefused { reason: CapacityUnboundedForRole }
+      RetentionUnobserved => RoleRefused { reason: CapacityUnobservedForRole }
+    }
   }
 }
 

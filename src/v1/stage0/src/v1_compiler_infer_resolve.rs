@@ -961,73 +961,20 @@ pub fn resolve_paramless_generic_use_decl(
 pub fn resolve_generic_use_decl(env: Rc<TypeEnv>, n: Rc<Node>) -> Rc<Node> {
     {
         let brand = crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone());
-        if v1_rt::contains(brand.clone(), ".".to_string()) {
-            match (*crate::v1_compiler_infer_env::read_full_path_type(
-                env.symbol_index.entries.clone(),
-                brand.clone(),
-            ))
-            .clone()
-            {
-                crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: decl, .. } => {
-                    if ((decl.params.clone().len() as i64) > 0) {
-                        decl.clone()
-                    } else {
-                        resolve_paramless_generic_use_decl(
-                            env.clone(),
-                            n.clone(),
-                            decl.clone(),
-                            brand.clone(),
-                        )
-                    }
+        match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
+            Some(decl) => {
+                if ((decl.params.clone().len() as i64) > 0) {
+                    decl.clone()
+                } else {
+                    resolve_paramless_generic_use_decl(env.clone(), n.clone(), decl.clone(), brand)
                 }
-                crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundArm { owner, .. } => {
-                    if ((owner.params.clone().len() as i64) > 0) {
-                        owner.clone()
-                    } else {
-                        resolve_paramless_generic_use_decl(
-                            env.clone(),
-                            n.clone(),
-                            owner.clone(),
-                            brand.clone(),
-                        )
-                    }
-                }
-                crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { decl, .. } => {
-                    if ((decl.params.clone().len() as i64) > 0) {
-                        decl.clone()
-                    } else {
-                        resolve_paramless_generic_use_decl(
-                            env.clone(),
-                            n.clone(),
-                            decl.clone(),
-                            brand.clone(),
-                        )
-                    }
-                }
-                crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing {
-                    qualified_name: _,
-                    ..
-                } => n.clone(),
             }
-        } else {
-            resolve_generic_use_decl_by_name(env.clone(), n.clone(), brand.clone())
-        }
-    }
-}
-
-pub fn resolve_generic_use_decl_by_name(env: Rc<TypeEnv>, n: Rc<Node>, brand: String) -> Rc<Node> {
-    match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
-        Some(decl) => {
-            if ((decl.params.clone().len() as i64) > 0) {
-                decl.clone()
-            } else {
-                resolve_paramless_generic_use_decl(env.clone(), n.clone(), decl.clone(), brand)
-            }
-        }
-        std::option::Option::None => {
-            match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), n.name.clone()) {
-                Some(decl) => decl.clone(),
-                std::option::Option::None => n.clone(),
+            std::option::Option::None => {
+                match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), n.name.clone())
+                {
+                    Some(decl) => decl.clone(),
+                    std::option::Option::None => n.clone(),
+                }
             }
         }
     }
@@ -1232,6 +1179,36 @@ pub fn unresolved_type_application(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
                 == std::option::Option::None))
             && (crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name.clone())
                 == std::option::Option::None))
+    }
+}
+
+pub fn type_reference_ident_span_spells_name(
+    env: Rc<TypeEnv>,
+    name: String,
+    span: Rc<SourceSpan>,
+) -> bool {
+    if (span.end.clone() <= span.start.clone()) {
+        false
+    } else {
+        match v1_rt::map_get(&env.source_indices.clone(), span.file.clone()) {
+            Some(index) => {
+                (crate::v1_std_core::source_text_at(index.clone(), span.clone()) == name.clone())
+            }
+            std::option::Option::None => false,
+        }
+    }
+}
+
+pub fn type_reference_report_span(env: Rc<TypeEnv>, n: Rc<Node>, name: String) -> Rc<SourceSpan> {
+    match n.ident_span.clone() {
+        Some(span) => {
+            if type_reference_ident_span_spells_name(env, name, span.clone()) {
+                span.clone()
+            } else {
+                n.span.clone()
+            }
+        }
+        std::option::Option::None => n.span.clone(),
     }
 }
 
@@ -1947,30 +1924,27 @@ Rc::new(NodeResolveResult {
                     }
                 } else {
                     if unresolved_type_application(n.clone(), env.clone()) {
-                        if v1_rt::contains(
-                            crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()),
-                            ".".to_string(),
-                        ) {
-                            Rc::new(NodeResolveResult {
-                                resolved: n.clone(),
-                                diagnostics: Rc::new(vec![]),
-                            })
-                        } else {
-                            Rc::new(NodeResolveResult {
-                                resolved: n.clone(),
-                                diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(
-                                    crate::v1_compiler_infer_env::bare_name_miss_diagnostic(
+                        Rc::new(NodeResolveResult {
+                            resolved: n.clone(),
+                            diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(
+                                crate::v1_compiler_infer_env::bare_name_miss_diagnostic(
+                                    env.clone(),
+                                    crate::v1_compiler_infer_env::authored_name(
                                         env.clone(),
+                                        n.clone(),
+                                    ),
+                                    type_reference_report_span(
+                                        env.clone(),
+                                        n.clone(),
                                         crate::v1_compiler_infer_env::authored_name(
                                             env.clone(),
                                             n.clone(),
                                         ),
-                                        n.span.clone(),
                                     ),
-                                    module_name.clone(),
-                                )]),
-                            })
-                        }
+                                ),
+                                module_name.clone(),
+                            )]),
+                        })
                     } else {
                         {
                             let is_map = crate::v1_compiler_infer_types::node_is_keyed_collection(
@@ -2341,7 +2315,7 @@ let final_resolved = qualified_reference_with_declaration(if is_optional.clone()
 let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::v1_std_core::resolved_reference_is_kernel_name(final_resolved.clone(), crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                             match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
     crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureBound => Rc::new(vec![]),
-    crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), n.span.clone()), module_name.clone())]),
+    crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), type_reference_report_span(env.clone(), n.clone(), type_name.clone())), module_name.clone())]),
     crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureDisagreesWithProduction => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeRefMeasureBindingDisagreement {
     name: type_name.clone(),
     production_route: "v1.compiler.infer_env lookup_qualified_module_projection (exact symbol_index hit on the qualified name)".to_string(),
@@ -2395,17 +2369,10 @@ if (((is_width_nat_type_literal(n.clone()) || crate::std_types::is_kernel_type(c
     resolved: phantom.clone(),
     diagnostics: Rc::new(vec![]),
 }),
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => if v1_rt::contains(crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), ".".to_string()) {
-                                                                Rc::new(NodeResolveResult {
+    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => Rc::new(NodeResolveResult {
     resolved: n.clone(),
-    diagnostics: Rc::new(vec![]),
-})
-                                                            } else {
-                                                                Rc::new(NodeResolveResult {
-    resolved: n.clone(),
-    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), n.span.clone()), module_name.clone())]),
-})
-                                                            },
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), type_reference_report_span(env.clone(), n.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()))), module_name.clone())]),
+}),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Rc::new(NodeResolveResult {
     resolved: n.clone(),
     diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable {
@@ -2445,74 +2412,19 @@ pub fn missing_generic_args_diagnostics(
     {
         {
             let type_name = crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone());
-            if v1_rt::contains(type_name.clone(), ".".to_string()) {
-                match (*crate::v1_compiler_infer_env::read_full_path_type(
-                    env.symbol_index.entries.clone(),
-                    type_name.clone(),
-                ))
-                .clone()
-                {
-                    crate::v1_compiler_infer_env::FullPathTypeRead::FptFound {
-                        decl: d, ..
-                    } => {
-                        if ((d.params.clone().len() as i64) > 0) {
-                            Rc::new(vec![crate::v1_std_core::make_error_node(
-                                Rc::new(CompilerDiagnostic::ArityMismatch {
-                                    name: type_name.clone(),
-                                    expected: (d.params.clone().len() as i64),
-                                    got: 0,
-                                    span: n.span.clone(),
-                                }),
-                                module_name.clone(),
-                            )])
-                        } else {
-                            Rc::new(vec![])
-                        }
-                    }
-                    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundArm {
-                        owner, ..
-                    } => {
-                        if ((owner.params.clone().len() as i64) > 0) {
-                            Rc::new(vec![crate::v1_std_core::make_error_node(
-                                Rc::new(CompilerDiagnostic::ArityMismatch {
-                                    name: type_name.clone(),
-                                    expected: (owner.params.clone().len() as i64),
-                                    got: 0,
-                                    span: n.span.clone(),
-                                }),
-                                module_name.clone(),
-                            )])
-                        } else {
-                            Rc::new(vec![])
-                        }
-                    }
-                    crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther { .. } => {
-                        Rc::new(vec![])
-                    }
-                    crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing {
-                        qualified_name: _,
-                        ..
-                    } => Rc::new(vec![]),
-                }
-            } else {
-                {
-                    let decl =
-                        match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone())
-                        {
-                            Some(d) => d.clone(),
-                            std::option::Option::None => n.clone(),
-                        };
-                    Rc::new(vec![crate::v1_std_core::make_error_node(
-                        Rc::new(CompilerDiagnostic::ArityMismatch {
-                            name: type_name.clone(),
-                            expected: (decl.params.clone().len() as i64),
-                            got: 0,
-                            span: n.span.clone(),
-                        }),
-                        module_name.clone(),
-                    )])
-                }
-            }
+            let decl = match crate::v1_compiler_infer_env::lookup_type_for(env.clone(), n.clone()) {
+                Some(d) => d.clone(),
+                std::option::Option::None => n.clone(),
+            };
+            Rc::new(vec![crate::v1_std_core::make_error_node(
+                Rc::new(CompilerDiagnostic::ArityMismatch {
+                    name: type_name.clone(),
+                    expected: (decl.params.clone().len() as i64),
+                    got: 0,
+                    span: n.span.clone(),
+                }),
+                module_name,
+            )])
         }
     } else {
         Rc::new(vec![])
@@ -4357,13 +4269,11 @@ pub fn qualified_reference_with_declaration(
     {
         n.clone()
     } else {
-        match (*crate::v1_compiler_infer_env::read_full_path_type(
-            env.symbol_index.entries.clone(),
+        match crate::v1_compiler_infer_env::symbol_index_lookup(
+            env.symbol_index.clone(),
             type_name.clone(),
-        ))
-        .clone()
-        {
-            crate::v1_compiler_infer_env::FullPathTypeRead::FptFound { decl: selected, .. } => {
+        ) {
+            Some(selected) => {
                 match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
                     selected.clone(),
                     env.source_indices.clone(),
@@ -4373,31 +4283,7 @@ pub fn qualified_reference_with_declaration(
                     std::option::Option::None => n.clone(),
                 }
             }
-            crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundArm {
-                owner: selected, ..
-            } => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
-                selected.clone(),
-                env.source_indices.clone(),
-                env.clone(),
-            ) {
-                Some(d) => node_with_declaration(n.clone(), d.clone()),
-                std::option::Option::None => n.clone(),
-            },
-            crate::v1_compiler_infer_env::FullPathTypeRead::FptFoundOther {
-                decl: selected,
-                ..
-            } => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
-                selected.clone(),
-                env.source_indices.clone(),
-                env.clone(),
-            ) {
-                Some(d) => node_with_declaration(n.clone(), d.clone()),
-                std::option::Option::None => n.clone(),
-            },
-            crate::v1_compiler_infer_env::FullPathTypeRead::FptMissing {
-                qualified_name: _,
-                ..
-            } => n.clone(),
+            std::option::Option::None => n.clone(),
         }
     }
 }

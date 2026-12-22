@@ -1,5 +1,5 @@
 module test.claim.cassette_provisional_mechanicals_witness
-import std.types {Bool}
+import std.types {Bool,Int,List,String}
 import std.measure {micrometer,micrometer_count}
 import product.printed_chassis.cassette_profiles {mt_collins_profile,mt_jade_profile,altra_profile,gh200_p4261_profile}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutlineKnown,BoardOutlinePending}
@@ -8,17 +8,20 @@ import product.printed_chassis.tray {tray_join_size}
 import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
 import product.printed_chassis.board_mechanical_reference {jade_image_mount_reading,jade_raster_calibration,CandidateMountPixel,image_from_left_um,image_from_front_um,placement_admitted,mounting_reference_json,MountingReferencePending,ImageLocationReference,StandardLocationReference}
 import product.printed_chassis.platform_projects_review {platform_projects_review}
-import extdeps.portwell.aptsa_627211_b4 {collins_datasheet_mechanicals}
+import product.printed_chassis.cassette_profiles {collins_survey_solution}
+import product.printed_chassis.mt_collins_board_survey {collins_board_survey_standing,CollinsSurveySolved,CollinsSurveyRefused}
 import extdeps.external_authority {CitedToAuthority,TranscribedUncited}
 import extdeps.boards.types {HoleCorrespondenceInferred,HolePositionEstimatedFromImage,HolePhysicallyConfirmedPresent,standoff_placement,StandoffAdmitted,StandoffProhibited}
 import extdeps.languages.json.emit {serialize_json,JsonValue,JsonArray,JsonObject,JsonNull,JsonBool,JsonNumber,JsonString}
-import extdeps.languages.json.parse {json_field,json_field_string,json_field_bool,FieldRead,FieldAbsent,FieldMalformed}
+import extdeps.languages.json.parse {json_field,json_field_string,json_field_bool,json_field_int,FieldRead,FieldAbsent,FieldMalformed}
 
-test fn collins_outline_joins_upstream_dimensions_and_evidence() -> Bool {
- let r=collins_datasheet_mechanicals
+test fn collins_outline_is_the_measured_envelope_with_observed_evidence() -> Bool {
  match mt_collins_profile.outline {
  BoardOutlinePending=>false
- BoardOutlineKnown {width:w,depth:d,standing:s}=>w==r.second_board_dimension && d==r.first_board_dimension && s==r.standing && micrometer_count(m:w)<micrometer_count(m:r.chassis_width) && micrometer_count(m:d)>micrometer_count(m:r.chassis_width)
+ BoardOutlineKnown {width:w,depth:d,standing:s}=>match collins_survey_solution {
+ CollinsSurveyRefused {cause:_}=>false
+ CollinsSurveySolved {edges:_,holes:_,outline:_,envelope:e}=>w==e.width && d==e.depth && s==collins_board_survey_standing()
+ }
  }
 }
 test fn unverified_image_position_refuses_while_known_correspondence_admits() -> Bool {
@@ -38,8 +41,8 @@ test fn renamed_profile_retains_its_mounting_reference() -> Bool {
 fn kind_is(v:JsonValue,wanted:String) -> Bool {
  match json_field_string(obj:v,key:"kind") {FieldRead {value:s}=>s==wanted FieldAbsent=>false FieldMalformed {cause:_}=>false}
 }
-test fn reference_emitter_distinguishes_altra_jade_and_unresolved_profiles() -> Bool {
- kind_is(v:mounting_reference_json(reference:altra_profile.mounting),wanted:"standard-location-correspondence") && kind_is(v:mounting_reference_json(reference:mt_jade_profile.mounting),wanted:"image-derived-candidates") && kind_is(v:mounting_reference_json(reference:mt_collins_profile.mounting),wanted:"pending") && kind_is(v:mounting_reference_json(reference:gh200_p4261_profile.mounting),wanted:"pending")
+test fn reference_emitter_distinguishes_altra_jade_collins_and_unresolved_profiles() -> Bool {
+ kind_is(v:mounting_reference_json(reference:altra_profile.mounting),wanted:"standard-location-correspondence") && kind_is(v:mounting_reference_json(reference:mt_jade_profile.mounting),wanted:"image-derived-candidates") && kind_is(v:mounting_reference_json(reference:mt_collins_profile.mounting),wanted:"measured-survey") && kind_is(v:mounting_reference_json(reference:gh200_p4261_profile.mounting),wanted:"pending")
 }
 fn has_reference(v:JsonValue) -> Bool {
  match json_field(obj:v,key:"mounting_reference") {FieldRead {value:m}=>match json_field_string(obj:m,key:"kind") {FieldRead {value:_}=>true FieldAbsent=>false FieldMalformed {cause:_}=>false} FieldAbsent=>false FieldMalformed {cause:_}=>false}
@@ -71,4 +74,34 @@ test fn review_cannot_silently_promote_image_candidates_to_standoffs() -> Bool {
  FieldRead {value:v}=>match v {JsonArray {elements:e}=>count(e)>0 && all(e,p=>refuses_in_wire(v:p)) JsonObject {members:_}=>false JsonNull=>false JsonBool {value:_}=>false JsonNumber {lexeme:_}=>false JsonString {value:_}=>false}
  FieldAbsent=>false FieldMalformed {cause:_}=>false
  }
+}
+
+fn string_field_starts(v:JsonValue,key:String,prefix:String) -> Bool {
+ match json_field_string(obj:v,key:key) {FieldRead {value:x}=>starts_with(s:x,prefix:prefix) FieldAbsent=>false FieldMalformed {cause:_}=>false}
+}
+fn int_field_is(v:JsonValue,key:String,n:Int) -> Bool {
+ match json_field_int(obj:v,key:key) {FieldRead {value:x}=>x==n FieldAbsent=>false FieldMalformed {cause:_}=>false}
+}
+fn array_field(v:JsonValue,key:String) -> List<JsonValue> {
+ match json_field(obj:v,key:key) {FieldRead {value:a}=>match a {JsonArray {elements:e}=>e JsonObject {members:_}=>[] JsonNull=>[] JsonBool {value:_}=>[] JsonNumber {lexeme:_}=>[] JsonString {value:_}=>[]} FieldAbsent=>[] FieldMalformed {cause:_}=>[]}
+}
+test fn collins_review_json_keeps_every_qualification_of_the_survey() -> Bool {
+ let v=mounting_reference_json(reference:mt_collins_profile.mounting)
+ let points=array_field(v:v,key:"points")
+ let published=array_field(v:v,key:"published_extents")
+ let provenance=match json_field(obj:v,key:"provenance") {FieldRead {value:p}=>string_field_starts(v:p,key:"agent",prefix:"operator") && string_field_starts(v:p,key:"activity",prefix:"manual-tape-ruler-and-micrometer-measurement") && string_field_starts(v:p,key:"entity",prefix:"operator-conversation/mt-collins-board-survey-2026-12-21") FieldAbsent=>false FieldMalformed {cause:_}=>false}
+ provenance && string_field_starts(v:v,key:"fastening",prefix:"undetermined")
+  && string_field_starts(v:v,key:"resolution",prefix:"assumed")
+  && count(array_field(v:v,key:"standard_features"))==6 && all(array_field(v:v,key:"standard_features"),f=>string_field_starts(v:f,key:"standing",prefix:"inferred by the assistant at the operator's request") && string_field_starts(v:f,key:"label_assignment",prefix:"which label sits nearest the cutout floor was read from a photograph") && string_field_starts(v:f,key:"placement",prefix:"each column is placed at the reference offset outside its own surveyed wall"))
+  && count(array_field(v:v,key:"standard_spacing_checks"))==5
+  && count(array_field(v:v,key:"centre_readings"))==1 && all(array_field(v:v,key:"centre_readings"),c=>int_field_is(v:c,key:"distance_hundredths_mm",n:13000) && int_field_is(v:c,key:"cross_offset_bound_um",n:3000) && string_field_is(v:c,key:"from",want:"MH1") && string_field_is(v:c,key:"to",want:"MH8") && string_field_is(v:c,key:"projected_axis",want:"X") && number_lexemes(vs:array_field(v:c,key:"projected_along_axis_nm"))==["129925768","130005000"])
+  && string_field_starts(v:v,key:"coverage",prefix:"keyhole pads only")
+  && count(points)==10 && all(points,p=>string_field_starts(v:p,key:"pair_assignment",prefix:"which reading belongs to which edge was inferred"))
+  && count(published)==1 && all(published,p=>int_field_is(v:p,key:"width_minus_envelope_um",n:-4475) && int_field_is(v:p,key:"depth_minus_envelope_um",n:-469))
+}
+fn number_lexemes(vs:List<JsonValue>) -> List<String> {
+ flat_map(vs,x=>match x {JsonNumber {lexeme:l}=>[l] JsonArray {elements:_}=>[] JsonObject {members:_}=>[] JsonNull=>[] JsonBool {value:_}=>[] JsonString {value:_}=>[]})
+}
+fn string_field_is(v:JsonValue,key:String,want:String) -> Bool {
+ match json_field_string(obj:v,key:key) {FieldRead {value:x}=>x==want FieldAbsent=>false FieldMalformed {cause:_}=>false}
 }
