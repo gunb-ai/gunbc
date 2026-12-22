@@ -1,33 +1,27 @@
 module product.printing.slicer_acquisition
-import std.types { String, NonEmptyStr }
-import gunbc.artifact_acquisition { AcquisitionSubject, AcquisitionSource, ContentDigestSha256, SourceUrl, AcquisitionAlreadyPresent, AcquisitionFetched, AcquisitionRefused, acquire_artifact, acquisition_refusal_text }
-import gunbc.url_file_acquisition { url_file_acquisition_handler }
-import extdeps.printing.orca_slicer { orca_slicer_linux_aarch64_appimage_sha256, orca_slicer_linux_aarch64_appimage_url }
-import gunbc.host_state_root { HostStateTree }
-import product.printing.cad_runtime_store { print_runtime_path }
 
-fn orca_archive_path(tree: HostStateTree) -> String {
-  join([print_runtime_path(tree: tree), "/bin/orca-", orca_slicer_linux_aarch64_appimage_sha256 as String, ".AppImage"], "")
+fn orca_archive_path(tree: gunbc.host_state_root.HostStateTree) -> String {
+  join([product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/bin/orca-", extdeps.printing.orca_slicer.orca_slicer_linux_aarch64_appimage_sha256 as String, ".AppImage"], "")
 }
 
-fn orca_archive_subject(tree: HostStateTree) -> AcquisitionSubject {
+fn orca_archive_subject(tree: gunbc.host_state_root.HostStateTree) -> gunbc.artifact_acquisition.AcquisitionSubject {
   let path = orca_archive_path(tree: tree)
-  AcquisitionSubject {
+  gunbc.artifact_acquisition.AcquisitionSubject {
     identity: "orca-slicer-linux-aarch64-appimage",
-    key: ContentDigestSha256 { hex: orca_slicer_linux_aarch64_appimage_sha256 },
-    install_path: path as NonEmptyStr,
-    staging_path: Present { value: concat(path, ".part") as NonEmptyStr },
-    parent_directory: concat(print_runtime_path(tree: tree), "/bin") as NonEmptyStr,
-    sources: [AcquisitionSource { identity: "github.com/SoftFever/OrcaSlicer", locator: SourceUrl { url: orca_slicer_linux_aarch64_appimage_url } }],
+    key: gunbc.artifact_acquisition.ContentDigestSha256 { hex: extdeps.printing.orca_slicer.orca_slicer_linux_aarch64_appimage_sha256 },
+    install_path: path as std.types.NonEmptyStr,
+    staging_path: Present { value: concat(path, ".part") as std.types.NonEmptyStr },
+    parent_directory: concat(product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/bin") as std.types.NonEmptyStr,
+    sources: [gunbc.artifact_acquisition.AcquisitionSource { identity: "github.com/SoftFever/OrcaSlicer", locator: gunbc.artifact_acquisition.SourceUrl { url: extdeps.printing.orca_slicer.orca_slicer_linux_aarch64_appimage_url } }],
   }
 }
 
 type SlicerArchive = SlicerArchiveReady { path: String } | SlicerArchiveRefused { cause: String }
 
-fn acquire_orca_archive(tree: HostStateTree) -> SlicerArchive {
-  match acquire_artifact(subject: orca_archive_subject(tree: tree), handler: url_file_acquisition_handler) {
-    AcquisitionRefused { cause: c } => SlicerArchiveRefused { cause: concat("Cannot acquire the pinned Orca archive: ", acquisition_refusal_text(cause: c)) }
-    AcquisitionAlreadyPresent { identity: _, install_path: _ } => SlicerArchiveReady { path: orca_archive_path(tree: tree) }
-    AcquisitionFetched { identity: _, install_path: _, source: _ } => SlicerArchiveReady { path: orca_archive_path(tree: tree) }
+fn acquire_orca_archive(tree: gunbc.host_state_root.HostStateTree) -> SlicerArchive {
+  match gunbc.artifact_acquisition.acquire_artifact(subject: orca_archive_subject(tree: tree), handler: gunbc.url_file_acquisition.url_file_acquisition_handler) {
+    gunbc.artifact_acquisition.AcquisitionRefused { cause: c } => SlicerArchiveRefused { cause: concat("Cannot acquire the pinned Orca archive: ", gunbc.artifact_acquisition.acquisition_refusal_text(cause: c)) }
+    gunbc.artifact_acquisition.AcquisitionAlreadyPresent { identity: _, install_path: _ } => SlicerArchiveReady { path: orca_archive_path(tree: tree) }
+    gunbc.artifact_acquisition.AcquisitionFetched { identity: _, install_path: _, source: _ } => SlicerArchiveReady { path: orca_archive_path(tree: tree) }
   }
 }

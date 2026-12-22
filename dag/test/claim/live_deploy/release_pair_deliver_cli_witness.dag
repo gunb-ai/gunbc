@@ -1,182 +1,143 @@
 module test.claim.live_deploy.release_pair_deliver_cli_witness
 
-import std.types { String, NonEmptyStr, CommitSha, List }
-import extdeps.git.object_store { git_object_id_from_untagged_hex, git_object_id_wire_hex }
-import std.content_hash { Fnv1a64Structural }
-import gunbc.live_deploy.release_binding {
-  ReleaseBoundToTree,
-  ReleaseMixed,
-  ReleaseBindingUnobserved,
-}
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, RevisionNotInstalled }
-import std.optional { Optional, Present, Absent }
-import std.algebra { string_contains }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused, ProcessRan, ProcessNotSpawned, process_observation }
-import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import gunbc.live_deploy.release_pair_delivery {
-  PackFetch, PackPresent, PackAbsent, PackVerify, VerifiedOn, Refused,
-  release_pair_incoming_serve_source, release_pair_source_dir,
-  release_pair_converged_noop, release_pair_already_at_head_reason, PlanWaits,
-}
-import gunbc.live_deploy.release_pair_deliver_cli {
-  release_pair_recovery_candidate_from_pack_verdict, DeliverRecoveryCandidate, RecoveryTarget, NoRecovery,
-  release_pair_decode_head, release_pair_pack_fetch, release_pair_pack_verify,
-  release_pair_deliver_serving, ServingMapped, ServingRefused, release_pair_serving_poison_reason,
-  release_pair_source_head_verdict, SourceHeadObserved, SourceHeadRefused,
-  release_pair_source_head_mismatch_reason, release_pair_source_head_unobservable_reason,
-  release_pair_source_placement_decision, PlacementCloneMissing, PlacementReuse, PlacementPresentAtOtherHead, PlacementAdd,
-  release_pair_delivery_clone_missing_prefix, release_pair_source_placed_at_other_head_prefix,
-  release_pair_delivery_clone_present, release_pair_source_fetch_verdict, release_pair_source_add_verdict, ActionPlaced, ActionRefused,
-  ReleasePairRunLookup, RunLookupFound, RunLookupNoBuiltAncestor, RunLookupDiscoveryRefused,
-  release_pair_run_discovery_refused_reason, release_pair_run_list_malformed_reason,
-  release_pair_decode_ancestry, release_pair_decode_built_runs, release_pair_select_built_ancestor,
-  ReleasePairAncestry, AncestryObserved, AncestryRefused, ReleasePairBuiltRuns, BuiltRunsObserved, BuiltRunsRefused,
-  release_pair_ancestry_unobserved_reason, release_pair_ancestry_not_at_head_reason,
-  release_pair_decode_build_job, BuildJobSucceeded, BuildJobNotSucceeded, BuildJobUnobservable,
-  release_pair_fetch_refused_reason, release_pair_manifest_unreadable_reason, release_pair_manifest_member_missing_reason,
-  release_pair_digest_unreadable_reason, release_pair_verdict_refused_reason, release_pair_verdict_not_run_reason,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedTreeObserved, DeployedTreeUnobservable, DeployedScopeMatchesCommit, TreeCommandFailed,
-}
 
-data head_hex: NonEmptyStr = "0123456789abcdef0123456789abcdef01234567"
-data other_head_hex: NonEmptyStr = "9923456789abcdef0123456789abcdef01234567"
-data sha_hex: NonEmptyStr = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+data head_hex: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef01234567"
+data other_head_hex: std.types.NonEmptyStr = "9923456789abcdef0123456789abcdef01234567"
+data sha_hex: std.types.NonEmptyStr = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 data pack_dir_str: String = "/opt/gunbc/releases/incoming-release-bins/0123456789abcdef0123456789abcdef01234567"
 data member_src_str: String = "/opt/gunbc/releases/incoming-release-bins/0123456789abcdef0123456789abcdef01234567/target/release/gunbc"
 data source_dir_str: String = "/opt/gunbc/releases/releases/0123456789abcdef0123456789abcdef01234567/source"
 data real_manifest_gunbc_hex: String = "1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189"
 data real_manifest_head: String = "8b5209edd60854beb07539c609895c819da2ba8b3c6d81f3d8a5b4b3ff5275a6  claim_executor\n1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189  gunbc\n632e3c6ab7608f4b6b61963783bcff10ff3888e9410004666a61a907dd4a394b  claim_batch\n"
 
-fn manifest_read(text: String) -> FilesystemReadOutcome { FilesystemReadSucceeded { content: text } }
+fn manifest_read(text: String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome { extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } }
 
-fn fetch_absent_reason(f: PackFetch) -> String {
+fn fetch_absent_reason(f: gunbc.live_deploy.release_pair_delivery.PackFetch) -> String {
   match f {
-    PackAbsent { reason } => reason as String
-    PackPresent { sha256: _, pack_dir: _, binary_source: _ } => "present"
+    gunbc.live_deploy.release_pair_delivery.PackAbsent { reason } => reason as String
+    gunbc.live_deploy.release_pair_delivery.PackPresent { sha256: _, pack_dir: _, binary_source: _ } => "present"
   }
 }
 
-fn verify_reason(v: PackVerify) -> String {
+fn verify_reason(v: gunbc.live_deploy.release_pair_delivery.PackVerify) -> String {
   match v {
-    Refused { reason } => reason as String
-    VerifiedOn { pack_dir: _, source_dir: _ } => "verified"
+    gunbc.live_deploy.release_pair_delivery.Refused { reason } => reason as String
+    gunbc.live_deploy.release_pair_delivery.VerifiedOn { pack_dir: _, source_dir: _ } => "verified"
   }
 }
 
-fn consumer_refused(name: String) -> PackVerify {
-  release_pair_pack_verify(
-    verify_run: ProcessRan { observation: process_observation(exit_code: 1, stdout: join(["release-bins: checking\n::error title=release-bins ", name, "::the consumer's message\n"], ""), stderr: "") },
+fn consumer_refused(name: String) -> gunbc.live_deploy.release_pair_delivery.PackVerify {
+  gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_verify(
+    verify_run: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 1, stdout: join(["release-bins: checking\n::error title=release-bins ", name, "::the consumer's message\n"], ""), stderr: "") },
     pack_dir: pack_dir_str,
     source_dir: source_dir_str,
   )
 }
 
 test fn witness_decode_head_present_names_the_head() -> Bool {
-  match release_pair_decode_head(ProcessOutputPresent { text: head_hex as String }) {
-    Present { value: v } => (v as String) == (head_hex as String)
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_head((extdeps.shell.exec.ProcessOutputPresent { text: head_hex as String })) {
+    std.optional.Present { value: v } => (v as String) == (head_hex as String)
     none => false
   }
 }
 
 test fn witness_decode_head_refused_is_none() -> Bool {
-  match release_pair_decode_head(ProcessRefused { exit_code: 128, stderr: "fatal: not a git repository" }) {
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_head((extdeps.shell.exec.ProcessRefused { exit_code: 128, stderr: "fatal: not a git repository" })) {
     none => true
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn witness_built_runs_refused_is_discovery_refused() -> Bool {
-  let refused = match release_pair_decode_built_runs(outcome: ProcessRefused { exit_code: 1, stderr: "gh: auth expired" }) {
-    BuiltRunsRefused { reason } => (reason as String) == (release_pair_run_discovery_refused_reason as String)
-    BuiltRunsObserved { runs: _ } => false
+  let refused = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_built_runs(outcome: (extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "gh: auth expired" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsRefused { reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_run_discovery_refused_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsObserved { runs: _ } => false
   }
-  let empty = match release_pair_decode_built_runs(outcome: ProcessOutputAbsent) {
-    BuiltRunsObserved { runs } => length(xs: runs) == 0
-    BuiltRunsRefused { reason: _ } => false
+  let empty = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_built_runs(outcome: extdeps.shell.exec.ProcessOutputAbsent) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsObserved { runs } => length(xs: runs) == 0
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsRefused { reason: _ } => false
   }
   refused && empty
 }
 
 test fn witness_ancestry_unobserved_refuses() -> Bool {
-  let refused = match release_pair_decode_ancestry(outcome: ProcessRefused { exit_code: 1, stderr: "gh: 502" }) {
-    AncestryRefused { reason } => (reason as String) == (release_pair_ancestry_unobserved_reason as String)
-    AncestryObserved { shas: _ } => false
+  let refused = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_ancestry(outcome: (extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "gh: 502" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.AncestryRefused { reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_ancestry_unobserved_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.AncestryObserved { shas: _ } => false
   }
-  let empty = match release_pair_decode_ancestry(outcome: ProcessOutputPresent { text: "\n" }) {
-    AncestryRefused { reason: _ } => true
-    AncestryObserved { shas: _ } => false
+  let empty = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_ancestry(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "\n" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.AncestryRefused { reason: _ } => true
+    gunbc.live_deploy.release_pair_deliver_cli.AncestryObserved { shas: _ } => false
   }
   refused && empty
 }
 
 test fn witness_pack_fetch_binds_the_manifest_digest_of_the_serve_member() -> Bool {
-  match release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: real_manifest_head), pack_dir: pack_dir_str, member_src: member_src_str) {
-    PackPresent { sha256: d, pack_dir: pd, binary_source: bs } =>
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_fetch(fetch_outcome: extdeps.shell.exec.ProcessOutputAbsent, manifest_read: manifest_read(text: real_manifest_head), pack_dir: pack_dir_str, member_src: member_src_str) {
+    gunbc.live_deploy.release_pair_delivery.PackPresent { sha256: d, pack_dir: pd, binary_source: bs } =>
       (d as String) == real_manifest_gunbc_hex && (pd as String) == pack_dir_str && (bs as String) == member_src_str
-    PackAbsent { reason: _ } => false
+    gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: _ } => false
   }
 }
 
 test fn witness_recovery_candidate_from_pack_verdict_arms() -> Bool {
-  let bound = release_pair_recovery_candidate_from_pack_verdict(
-    head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
+  let bound = gunbc.live_deploy.release_pair_deliver_cli.release_pair_recovery_candidate_from_pack_verdict(
+    head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha,
     member: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc",
-    verdict: PackPresent {
-      sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as NonEmptyStr,
-      pack_dir: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as NonEmptyStr,
-      binary_source: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as NonEmptyStr,
+    verdict: gunbc.live_deploy.release_pair_delivery.PackPresent {
+      sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as std.types.NonEmptyStr,
+      pack_dir: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.NonEmptyStr,
+      binary_source: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as std.types.NonEmptyStr,
     },
   )
-  let unbound = release_pair_recovery_candidate_from_pack_verdict(
-    head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
+  let unbound = gunbc.live_deploy.release_pair_deliver_cli.release_pair_recovery_candidate_from_pack_verdict(
+    head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha,
     member: "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc",
-    verdict: PackAbsent { reason: "manifest names another revision" as NonEmptyStr },
+    verdict: gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: "manifest names another revision" as std.types.NonEmptyStr },
   )
   (match bound {
-    RecoveryTarget { head: h, expected_digest: d, pack_member: m } =>
+    gunbc.live_deploy.release_pair_deliver_cli.RecoveryTarget { head: h, expected_digest: d, pack_member: m } =>
       (h as String) == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         && (d as String) == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         && m == "/srv/base/packs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc"
-    NoRecovery { reason: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.NoRecovery { reason: _ } => false
   })
     && (match unbound {
-      NoRecovery { reason: r } => string_contains(s: r, pattern: "does not bind")
-      RecoveryTarget { head: _, expected_digest: _, pack_member: _ } => false
+      gunbc.live_deploy.release_pair_deliver_cli.NoRecovery { reason: r } => std.algebra.string_contains(s: r, pattern: "does not bind")
+      gunbc.live_deploy.release_pair_deliver_cli.RecoveryTarget { head: _, expected_digest: _, pack_member: _ } => false
     })
 }
 
 test fn witness_pack_fetch_refused_is_absent() -> Bool {
-  fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessRefused { exit_code: 1, stderr: "gh run download failed" }, manifest_read: manifest_read(text: real_manifest_head), pack_dir: pack_dir_str, member_src: member_src_str))
-    == (release_pair_fetch_refused_reason as String)
+  fetch_absent_reason(f: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_fetch(fetch_outcome: extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "gh run download failed" }, manifest_read: manifest_read(text: real_manifest_head), pack_dir: pack_dir_str, member_src: member_src_str))
+    == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_fetch_refused_reason as String)
 }
 
 test fn witness_pack_fetch_manifest_unreadable_refuses() -> Bool {
-  fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: FilesystemReadRefused { error: "No such file or directory" }, pack_dir: pack_dir_str, member_src: member_src_str))
-    == (release_pair_manifest_unreadable_reason as String)
+  fetch_absent_reason(f: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_fetch(fetch_outcome: extdeps.shell.exec.ProcessOutputAbsent, manifest_read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory" }, pack_dir: pack_dir_str, member_src: member_src_str))
+    == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_manifest_unreadable_reason as String)
 }
 
 test fn witness_pack_fetch_manifest_without_the_serve_member_refuses() -> Bool {
-  let only_old_name = fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: "1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189  gunbc_serve\n"), pack_dir: pack_dir_str, member_src: member_src_str))
-  let twice = fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: join([real_manifest_head, real_manifest_gunbc_hex, "  gunbc\n"], "")), pack_dir: pack_dir_str, member_src: member_src_str))
-  only_old_name == (release_pair_manifest_member_missing_reason as String) && twice == (release_pair_manifest_member_missing_reason as String)
+  let only_old_name = fetch_absent_reason(f: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_fetch(fetch_outcome: extdeps.shell.exec.ProcessOutputAbsent, manifest_read: manifest_read(text: "1747a6e72995d9560efa1214481119806e4dacf03da26d896f8c9c6847538189  gunbc_serve\n"), pack_dir: pack_dir_str, member_src: member_src_str))
+  let twice = fetch_absent_reason(f: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_fetch(fetch_outcome: extdeps.shell.exec.ProcessOutputAbsent, manifest_read: manifest_read(text: join([real_manifest_head, real_manifest_gunbc_hex, "  gunbc\n"], "")), pack_dir: pack_dir_str, member_src: member_src_str))
+  only_old_name == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_manifest_member_missing_reason as String) && twice == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_manifest_member_missing_reason as String)
 }
 
 test fn witness_pack_fetch_rejects_non_hex_digest() -> Bool {
-  fetch_absent_reason(f: release_pair_pack_fetch(fetch_outcome: ProcessOutputAbsent, manifest_read: manifest_read(text: "not-a-digest  gunbc\n"), pack_dir: pack_dir_str, member_src: member_src_str))
-    == (release_pair_digest_unreadable_reason as String)
+  fetch_absent_reason(f: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_fetch(fetch_outcome: extdeps.shell.exec.ProcessOutputAbsent, manifest_read: manifest_read(text: "not-a-digest  gunbc\n"), pack_dir: pack_dir_str, member_src: member_src_str))
+    == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_digest_unreadable_reason as String)
 }
 
 test fn witness_the_serve_member_is_the_promoted_compiler_binary() -> Bool {
-  release_pair_incoming_serve_source(base_root: "/opt/gunbc/releases", revision: head_hex as String) == member_src_str
-    && release_pair_source_dir(base_root: "/opt/gunbc/releases", revision: head_hex as CommitSha) == source_dir_str
+  gunbc.live_deploy.release_pair_delivery.release_pair_incoming_serve_source(base_root: "/opt/gunbc/releases", revision: head_hex as String) == member_src_str
+    && gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: "/opt/gunbc/releases", revision: head_hex as std.types.CommitSha) == source_dir_str
 }
 
 test fn witness_pack_verify_clean_is_verified_on() -> Bool {
-  match release_pair_pack_verify(verify_run: ProcessRan { observation: process_observation(exit_code: 0, stdout: "release-bins: lab pack verified and promoted\n", stderr: "") }, pack_dir: pack_dir_str, source_dir: source_dir_str) {
-    VerifiedOn { pack_dir: p, source_dir: sd } => (p as String) == pack_dir_str && (sd as String) == source_dir_str
-    Refused { reason: _ } => false
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_verify(verify_run: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "release-bins: lab pack verified and promoted\n", stderr: "") }), pack_dir: pack_dir_str, source_dir: source_dir_str) {
+    gunbc.live_deploy.release_pair_delivery.VerifiedOn { pack_dir: p, source_dir: sd } => (p as String) == pack_dir_str && (sd as String) == source_dir_str
+    gunbc.live_deploy.release_pair_delivery.Refused { reason: _ } => false
   }
 }
 
@@ -184,65 +145,65 @@ test fn witness_pack_verify_carries_the_consumers_refusal_name() -> Bool {
   let tampered = verify_reason(v: consumer_refused(name: "MemberDigestMismatch"))
   let other_tree = verify_reason(v: consumer_refused(name: "ConsumerSourceTreeMismatch"))
   let missing = verify_reason(v: consumer_refused(name: "PackListingNotRoster"))
-  string_contains(s: tampered, pattern: "MemberDigestMismatch")
-    && string_contains(s: other_tree, pattern: "ConsumerSourceTreeMismatch")
-    && string_contains(s: missing, pattern: "PackListingNotRoster")
+  std.algebra.string_contains(s: tampered, pattern: "MemberDigestMismatch")
+    && std.algebra.string_contains(s: other_tree, pattern: "ConsumerSourceTreeMismatch")
+    && std.algebra.string_contains(s: missing, pattern: "PackListingNotRoster")
     && tampered != other_tree && other_tree != missing && tampered != missing
 }
 
 test fn witness_pack_verify_unnamed_or_unstarted_is_refused() -> Bool {
-  let unnamed = verify_reason(v: release_pair_pack_verify(verify_run: ProcessRan { observation: process_observation(exit_code: 2, stdout: "", stderr: "bash: syntax error") }, pack_dir: pack_dir_str, source_dir: source_dir_str))
-  let unstarted = verify_reason(v: release_pair_pack_verify(verify_run: ProcessNotSpawned { program: "bash" as NonEmptyStr, cause: "not found" as NonEmptyStr }, pack_dir: pack_dir_str, source_dir: source_dir_str))
-  unnamed == (release_pair_verdict_refused_reason as String) && unstarted == (release_pair_verdict_not_run_reason as String)
+  let unnamed = verify_reason(v: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_verify(verify_run: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 2, stdout: "", stderr: "bash: syntax error") }, pack_dir: pack_dir_str, source_dir: source_dir_str))
+  let unstarted = verify_reason(v: gunbc.live_deploy.release_pair_deliver_cli.release_pair_pack_verify(verify_run: extdeps.shell.exec.ProcessNotSpawned { program: "bash" as std.types.NonEmptyStr, cause: "not found" as std.types.NonEmptyStr }, pack_dir: pack_dir_str, source_dir: source_dir_str))
+  unnamed == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_verdict_refused_reason as String) && unstarted == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_verdict_not_run_reason as String)
 }
 
-fn srv_surface() -> Fnv1a64Structural { Fnv1a64Structural { digest: "0123456789abcdef" as NonEmptyStr } }
+fn srv_surface() -> std.content_hash.Fnv1a64Structural { std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" as std.types.NonEmptyStr } }
 
 test fn witness_serving_bound_carries_tree_revision_hex() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_deliver_serving(ReleaseBoundToTree { revision: r, surface: srv_surface() }) {
-        ServingMapped { binding: RevisionBoundAtEmission { revision: c } } => (c as String) == (head_hex as String)
-        ServingMapped { binding: RevisionNotInstalled } => false
-        ServingRefused { reason: _ } => false
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_serving((gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: srv_surface() })) {
+        gunbc.live_deploy.release_pair_deliver_cli.ServingMapped { binding: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: c } } => (c as String) == (head_hex as String)
+        gunbc.live_deploy.release_pair_deliver_cli.ServingMapped { binding: gunbc.live_deploy.release_locus.RevisionNotInstalled } => false
+        gunbc.live_deploy.release_pair_deliver_cli.ServingRefused { reason: _ } => false
       }
   }
 }
 
 test fn witness_serving_unobserved_is_poison() -> Bool {
-  match release_pair_deliver_serving(ReleaseBindingUnobserved { cause: "no deployed tree" }) {
-    ServingRefused { reason: why } => (why as String) == (release_pair_serving_poison_reason as String)
-    ServingMapped { binding: _ } => false
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_serving((gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "no deployed tree" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.ServingRefused { reason: why } => (why as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_serving_poison_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.ServingMapped { binding: _ } => false
   }
 }
 
 test fn witness_serving_mixed_is_poison() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_deliver_serving(ReleaseMixed { tree_revision: r, process_revision: "deadbeef" as CommitSha }) {
-        ServingRefused { reason: _ } => true
-        ServingMapped { binding: _ } => false
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_serving((gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: r, process_revision: "deadbeef" as std.types.CommitSha })) {
+        gunbc.live_deploy.release_pair_deliver_cli.ServingRefused { reason: _ } => true
+        gunbc.live_deploy.release_pair_deliver_cli.ServingMapped { binding: _ } => false
       }
   }
 }
 
 test fn witness_built_runs_split_run_id_and_head_sha() -> Bool {
-  let ok = match release_pair_decode_built_runs(outcome: ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678" }) {
-    BuiltRunsObserved { runs } => match first(l: runs) {
-      Present { value: r } => (r.run_id as String) == "44015305678" && (r.head_sha as String) == "1234567890abcdef1234567890abcdef12345678"
-      Absent => false
+  let ok = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_built_runs(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsObserved { runs } => match first(l: runs) {
+      std.optional.Present { value: r } => (r.run_id as String) == "44015305678" && (r.head_sha as String) == "1234567890abcdef1234567890abcdef12345678"
+      std.optional.Absent => false
     }
-    BuiltRunsRefused { reason: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsRefused { reason: _ } => false
   }
-  let no_tab = match release_pair_decode_built_runs(outcome: ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678\n44015305679" }) {
-    BuiltRunsRefused { reason } => (reason as String) == (release_pair_run_list_malformed_reason as String)
-    BuiltRunsObserved { runs: _ } => false
+  let no_tab = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_built_runs(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678\n44015305679" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsRefused { reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_run_list_malformed_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsObserved { runs: _ } => false
   }
-  let three_fields = match release_pair_decode_built_runs(outcome: ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678\textra" }) {
-    BuiltRunsRefused { reason } => (reason as String) == (release_pair_run_list_malformed_reason as String)
-    BuiltRunsObserved { runs: _ } => false
+  let three_fields = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_built_runs(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "44015305678\t1234567890abcdef1234567890abcdef12345678\textra" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsRefused { reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_run_list_malformed_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.BuiltRunsObserved { runs: _ } => false
   }
   if ok { if no_tab { three_fields } else { false } } else { false }
 }
@@ -253,251 +214,251 @@ data anc_p2: String = "3333333333333333333333333333333333333333"
 data anc_p3: String = "4444444444444444444444444444444444444444"
 data anc_stranger: String = "5555555555555555555555555555555555555555"
 
-fn anc_listing() -> ReleasePairAncestry {
-  release_pair_decode_ancestry(outcome: ProcessOutputPresent { text: join([anc_head, anc_p1, anc_p2, anc_p3], "\n") })
+fn anc_listing() -> gunbc.live_deploy.release_pair_deliver_cli.ReleasePairAncestry {
+  gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_ancestry(outcome: extdeps.shell.exec.ProcessOutputPresent { text: join([anc_head, anc_p1, anc_p2, anc_p3], "\n") })
 }
 
-fn anc_built(lines: List<String>) -> ReleasePairBuiltRuns {
-  release_pair_decode_built_runs(outcome: ProcessOutputPresent { text: join(lines, "\n") })
+fn anc_built(lines: std.types.List<String>) -> gunbc.live_deploy.release_pair_deliver_cli.ReleasePairBuiltRuns {
+  gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_built_runs(outcome: extdeps.shell.exec.ProcessOutputPresent { text: join(lines, "\n") })
 }
 
-fn anc_chosen(lookup: ReleasePairRunLookup) -> String {
+fn anc_chosen(lookup: gunbc.live_deploy.release_pair_deliver_cli.ReleasePairRunLookup) -> String {
   match lookup {
-    RunLookupFound { run } => join([run.run_id as String, "@", run.head_sha as String], "")
-    RunLookupNoBuiltAncestor => "none"
-    RunLookupDiscoveryRefused { reason: _ } => "refused"
+    gunbc.live_deploy.release_pair_deliver_cli.RunLookupFound { run } => join([run.run_id as String, "@", run.head_sha as String], "")
+    gunbc.live_deploy.release_pair_deliver_cli.RunLookupNoBuiltAncestor => "none"
+    gunbc.live_deploy.release_pair_deliver_cli.RunLookupDiscoveryRefused { reason: _ } => "refused"
   }
 }
 
 test fn witness_head_without_a_run_delivers_the_newest_built_ancestor() -> Bool {
   let built = anc_built(lines: [join(["903\t", anc_p3], ""), join(["902\t", anc_p2], "")])
-  anc_chosen(lookup: release_pair_select_built_ancestor(head: anc_head as NonEmptyStr, ancestry: anc_listing(), built: built))
+  anc_chosen(lookup: gunbc.live_deploy.release_pair_deliver_cli.release_pair_select_built_ancestor(head: anc_head as std.types.NonEmptyStr, ancestry: anc_listing(), built: built))
     == join(["902@", anc_p2], "")
 }
 
 test fn witness_no_built_ancestor_waits() -> Bool {
-  anc_chosen(lookup: release_pair_select_built_ancestor(head: anc_head as NonEmptyStr, ancestry: anc_listing(), built: anc_built(lines: [])))
+  anc_chosen(lookup: gunbc.live_deploy.release_pair_deliver_cli.release_pair_select_built_ancestor(head: anc_head as std.types.NonEmptyStr, ancestry: anc_listing(), built: anc_built(lines: [])))
     == "none"
 }
 
 test fn witness_a_non_ancestor_is_never_delivered() -> Bool {
-  let stranger_only = anc_chosen(lookup: release_pair_select_built_ancestor(
-    head: anc_head as NonEmptyStr,
+  let stranger_only = anc_chosen(lookup: gunbc.live_deploy.release_pair_deliver_cli.release_pair_select_built_ancestor(
+    head: anc_head as std.types.NonEmptyStr,
     ancestry: anc_listing(),
     built: anc_built(lines: [join(["905\t", anc_stranger], "")]),
   ))
-  let wrong_tip = match release_pair_select_built_ancestor(
-    head: anc_stranger as NonEmptyStr,
+  let wrong_tip = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_select_built_ancestor(
+    head: anc_stranger as std.types.NonEmptyStr,
     ancestry: anc_listing(),
     built: anc_built(lines: [join(["902\t", anc_p2], "")]),
   ) {
-    RunLookupDiscoveryRefused { reason } => (reason as String) == (release_pair_ancestry_not_at_head_reason as String)
-    RunLookupFound { run: _ } => false
-    RunLookupNoBuiltAncestor => false
+    gunbc.live_deploy.release_pair_deliver_cli.RunLookupDiscoveryRefused { reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_ancestry_not_at_head_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.RunLookupFound { run: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.RunLookupNoBuiltAncestor => false
   }
   stranger_only == "none" && wrong_tip
 }
 
 test fn witness_a_built_head_is_delivered() -> Bool {
   let built = anc_built(lines: [join(["902\t", anc_p2], ""), join(["901\t", anc_head], "")])
-  anc_chosen(lookup: release_pair_select_built_ancestor(head: anc_head as NonEmptyStr, ancestry: anc_listing(), built: built))
+  anc_chosen(lookup: gunbc.live_deploy.release_pair_deliver_cli.release_pair_select_built_ancestor(head: anc_head as std.types.NonEmptyStr, ancestry: anc_listing(), built: built))
     == join(["901@", anc_head], "")
 }
 
 test fn witness_only_a_successful_build_job_admits() -> Bool {
-  let ok = match release_pair_decode_build_job(outcome: ProcessOutputPresent { text: "success\n" }) {
-    BuildJobSucceeded => true
-    BuildJobNotSucceeded => false
-    BuildJobUnobservable => false
+  let ok = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_build_job(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "success\n" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobSucceeded => true
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobNotSucceeded => false
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobUnobservable => false
   }
-  let cancelled = match release_pair_decode_build_job(outcome: ProcessOutputPresent { text: "cancelled" }) {
-    BuildJobNotSucceeded => true
-    BuildJobSucceeded => false
-    BuildJobUnobservable => false
+  let cancelled = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_build_job(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "cancelled" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobNotSucceeded => true
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobSucceeded => false
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobUnobservable => false
   }
-  let failed = match release_pair_decode_build_job(outcome: ProcessOutputPresent { text: "failure" }) {
-    BuildJobNotSucceeded => true
-    BuildJobSucceeded => false
-    BuildJobUnobservable => false
+  let failed = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_build_job(outcome: (extdeps.shell.exec.ProcessOutputPresent { text: "failure" })) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobNotSucceeded => true
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobSucceeded => false
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobUnobservable => false
   }
-  let missing = match release_pair_decode_build_job(outcome: ProcessOutputAbsent) {
-    BuildJobUnobservable => true
-    BuildJobSucceeded => false
-    BuildJobNotSucceeded => false
+  let missing = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_decode_build_job(outcome: extdeps.shell.exec.ProcessOutputAbsent) {
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobUnobservable => true
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobSucceeded => false
+    gunbc.live_deploy.release_pair_deliver_cli.BuildJobNotSucceeded => false
   }
   ok && cancelled && failed && missing
 }
 
 
 test fn witness_converged_pair_short_circuits_to_waits() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_deliver_serving(ReleaseBoundToTree { revision: r, surface: srv_surface() }) {
-        ServingMapped { binding: serving } =>
-          match release_pair_converged_noop(serving: serving, head: head_hex, reason: release_pair_already_at_head_reason) {
-            Present { value: noop } => match noop {
-              PlanWaits { kept: _, reason: _ } => true
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_serving((gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: srv_surface() })) {
+        gunbc.live_deploy.release_pair_deliver_cli.ServingMapped { binding: serving } =>
+          match gunbc.live_deploy.release_pair_delivery.release_pair_converged_noop(serving: serving, head: head_hex, reason: gunbc.live_deploy.release_pair_delivery.release_pair_already_at_head_reason) {
+            std.optional.Present { value: noop } => match noop {
+              gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => true
               _ => false
             }
             none => false
           }
-        ServingRefused { reason: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.ServingRefused { reason: _ } => false
       }
   }
 }
 
 test fn witness_diverged_or_uninstalled_pair_must_fetch() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: a } =>
-      match git_object_id_from_untagged_hex(hex: other_head_hex as String) {
-        Absent => false
-        Present { value: b } =>
-          match release_pair_deliver_serving(ReleaseBoundToTree { revision: b, surface: srv_surface() }) {
-            ServingMapped { binding: serving } =>
-              let diverged_proceeds = match release_pair_converged_noop(serving: serving, head: head_hex, reason: release_pair_already_at_head_reason) {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: other_head_hex as String) {
+        std.optional.Absent => false
+        std.optional.Present { value: b } =>
+          match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_serving((gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: b, surface: srv_surface() })) {
+            gunbc.live_deploy.release_pair_deliver_cli.ServingMapped { binding: serving } =>
+              let diverged_proceeds = match gunbc.live_deploy.release_pair_delivery.release_pair_converged_noop(serving: serving, head: head_hex, reason: gunbc.live_deploy.release_pair_delivery.release_pair_already_at_head_reason) {
                 none => true
-                Present { value: _ } => false
+                std.optional.Present { value: _ } => false
               }
-              let uninstalled_proceeds = match release_pair_converged_noop(serving: RevisionNotInstalled, head: head_hex, reason: release_pair_already_at_head_reason) {
+              let uninstalled_proceeds = match gunbc.live_deploy.release_pair_delivery.release_pair_converged_noop(serving: gunbc.live_deploy.release_locus.RevisionNotInstalled, head: head_hex, reason: gunbc.live_deploy.release_pair_delivery.release_pair_already_at_head_reason) {
                 none => true
-                Present { value: _ } => false
+                std.optional.Present { value: _ } => false
               }
               diverged_proceeds && uninstalled_proceeds
-            ServingRefused { reason: _ } => false
+            gunbc.live_deploy.release_pair_deliver_cli.ServingRefused { reason: _ } => false
           }
       }
   }
 }
 
 test fn witness_source_head_matches_requested() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_source_head_verdict(
-        observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_head_verdict(
+        observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
+        requested: head_hex as std.types.CommitSha,
       ) {
-        SourceHeadObserved { revision: src } => (src as String) == (head_hex as String)
-        SourceHeadRefused { reason: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.SourceHeadObserved { revision: src } => (src as String) == (head_hex as String)
+        gunbc.live_deploy.release_pair_deliver_cli.SourceHeadRefused { reason: _ } => false
       }
   }
 }
 
 test fn witness_source_head_mismatch_refuses() -> Bool {
-  match git_object_id_from_untagged_hex(hex: other_head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_source_head_verdict(
-        observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: other_head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_head_verdict(
+        observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
+        requested: head_hex as std.types.CommitSha,
       ) {
-        SourceHeadRefused { reason: reason } => (reason as String) == (release_pair_source_head_mismatch_reason as String)
-        SourceHeadObserved { revision: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.SourceHeadRefused { reason: reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_head_mismatch_reason as String)
+        gunbc.live_deploy.release_pair_deliver_cli.SourceHeadObserved { revision: _ } => false
       }
   }
 }
 
 test fn witness_source_head_unobservable_refuses() -> Bool {
-  match release_pair_source_head_verdict(
-    observed: DeployedTreeUnobservable { cause: TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" } },
-    requested: head_hex as CommitSha,
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_head_verdict(
+    observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: (gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" }) }),
+    requested: head_hex as std.types.CommitSha,
   ) {
-    SourceHeadRefused { reason: reason } => (reason as String) == (release_pair_source_head_unobservable_reason as String)
-    SourceHeadObserved { revision: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.SourceHeadRefused { reason: reason } => (reason as String) == (gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_head_unobservable_reason as String)
+    gunbc.live_deploy.release_pair_deliver_cli.SourceHeadObserved { revision: _ } => false
   }
 }
 
 test fn witness_delivery_clone_missing_refuses() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_source_placement_decision(
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placement_decision(
         clone_present: false,
         clone_path: "/srv/pair/delivery-repo",
-        pre_observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+        pre_observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
+        requested: head_hex as std.types.CommitSha,
       ) {
-        PlacementCloneMissing { reason: reason } =>
-          (reason as String) == (join([release_pair_delivery_clone_missing_prefix as String, "/srv/pair/delivery-repo"], "") as String)
-        PlacementReuse { revision: _ } => false
-        PlacementPresentAtOtherHead { reason: _ } => false
-        PlacementAdd => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementCloneMissing { reason: reason } =>
+          (reason as String) == (join([gunbc.live_deploy.release_pair_deliver_cli.release_pair_delivery_clone_missing_prefix as String, "/srv/pair/delivery-repo"], "") as String)
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementReuse { revision: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementPresentAtOtherHead { reason: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementAdd => false
       }
   }
 }
 
 test fn witness_source_placement_present_match_reuses() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_source_placement_decision(
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placement_decision(
         clone_present: true,
         clone_path: "/srv/pair/delivery-repo",
-        pre_observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+        pre_observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
+        requested: head_hex as std.types.CommitSha,
       ) {
-        PlacementReuse { revision: src } => (src as String) == (head_hex as String)
-        PlacementCloneMissing { reason: _ } => false
-        PlacementPresentAtOtherHead { reason: _ } => false
-        PlacementAdd => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementReuse { revision: src } => (src as String) == (head_hex as String)
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementCloneMissing { reason: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementPresentAtOtherHead { reason: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementAdd => false
       }
   }
 }
 
 test fn witness_source_placement_present_other_head_refuses() -> Bool {
-  match git_object_id_from_untagged_hex(hex: other_head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      match release_pair_source_placement_decision(
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: other_head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placement_decision(
         clone_present: true,
         clone_path: "/srv/pair/delivery-repo",
-        pre_observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+        pre_observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
+        requested: head_hex as std.types.CommitSha,
       ) {
-        PlacementPresentAtOtherHead { reason: reason } =>
-          (reason as String) == (join([release_pair_source_placed_at_other_head_prefix as String, other_head_hex as String, ", not ", head_hex as String], "") as String)
-        PlacementReuse { revision: _ } => false
-        PlacementCloneMissing { reason: _ } => false
-        PlacementAdd => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementPresentAtOtherHead { reason: reason } =>
+          (reason as String) == (join([gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placed_at_other_head_prefix as String, other_head_hex as String, ", not ", head_hex as String], "") as String)
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementReuse { revision: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementCloneMissing { reason: _ } => false
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementAdd => false
       }
   }
 }
 
 test fn witness_source_placement_absent_adds() -> Bool {
-  match release_pair_source_placement_decision(
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placement_decision(
     clone_present: true,
     clone_path: "/srv/pair/delivery-repo",
-    pre_observed: DeployedTreeUnobservable { cause: TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" } },
-    requested: head_hex as CommitSha,
+    pre_observed: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: (gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "fatal: not a git repository" }) }),
+    requested: head_hex as std.types.CommitSha,
   ) {
-    PlacementAdd => true
-    PlacementReuse { revision: _ } => false
-    PlacementPresentAtOtherHead { reason: _ } => false
-    PlacementCloneMissing { reason: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.PlacementAdd => true
+    gunbc.live_deploy.release_pair_deliver_cli.PlacementReuse { revision: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.PlacementPresentAtOtherHead { reason: _ } => false
+    gunbc.live_deploy.release_pair_deliver_cli.PlacementCloneMissing { reason: _ } => false
   }
 }
 
 test fn witness_source_placement_rerun_is_idempotent() -> Bool {
-  match git_object_id_from_untagged_hex(hex: head_hex as String) {
-    Absent => false
-    Present { value: r } =>
-      let first = release_pair_source_placement_decision(
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_hex as String) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      let first = gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placement_decision(
         clone_present: true,
         clone_path: "/srv/pair/delivery-repo",
-        pre_observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+        pre_observed: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit },
+        requested: head_hex as std.types.CommitSha,
       )
-      let second = release_pair_source_placement_decision(
+      let second = gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_placement_decision(
         clone_present: true,
         clone_path: "/srv/pair/delivery-repo",
-        pre_observed: DeployedTreeObserved { revision: r, tree: r, content: DeployedScopeMatchesCommit },
-        requested: head_hex as CommitSha,
+        pre_observed: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: r, tree: r, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit },
+        requested: head_hex as std.types.CommitSha,
       )
       match first {
-        PlacementReuse { revision: a } => match second {
-          PlacementReuse { revision: b } => (a as String) == (b as String)
+        gunbc.live_deploy.release_pair_deliver_cli.PlacementReuse { revision: a } => match second {
+          gunbc.live_deploy.release_pair_deliver_cli.PlacementReuse { revision: b } => (a as String) == (b as String)
           _ => false
         }
         _ => false
@@ -506,54 +467,54 @@ test fn witness_source_placement_rerun_is_idempotent() -> Bool {
 }
 
 test fn witness_delivery_clone_present_requires_output() -> Bool {
-  let present = release_pair_delivery_clone_present(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: head_hex as String, stderr: "") })
-  let absent_is_present = release_pair_delivery_clone_present(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "", stderr: "") })
-  let refused_is_present = release_pair_delivery_clone_present(outcome: ProcessRan { observation: process_observation(exit_code: 128, stdout: "", stderr: "fatal: not a git repository") })
-  let not_spawned_is_present = release_pair_delivery_clone_present(outcome: ProcessNotSpawned { program: "git" as NonEmptyStr, cause: "git route wall: refusing ambient-repository mutation" as NonEmptyStr })
+  let present = gunbc.live_deploy.release_pair_deliver_cli.release_pair_delivery_clone_present(outcome: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: head_hex as String, stderr: "") })
+  let absent_is_present = gunbc.live_deploy.release_pair_deliver_cli.release_pair_delivery_clone_present(outcome: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "", stderr: "") })
+  let refused_is_present = gunbc.live_deploy.release_pair_deliver_cli.release_pair_delivery_clone_present(outcome: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 128, stdout: "", stderr: "fatal: not a git repository") })
+  let not_spawned_is_present = gunbc.live_deploy.release_pair_deliver_cli.release_pair_delivery_clone_present(outcome: extdeps.shell.exec.ProcessNotSpawned { program: "git" as std.types.NonEmptyStr, cause: "git route wall: refusing ambient-repository mutation" as std.types.NonEmptyStr })
   present && (!absent_is_present) && (!refused_is_present) && (!not_spawned_is_present)
 }
 
 test fn witness_source_fetch_refused_reason_is_own() -> Bool {
-  let refused = match release_pair_source_fetch_verdict(
-    outcome: ProcessRan { observation: process_observation(exit_code: 128, stdout: "", stderr: "fatal: couldn't find remote ref") },
+  let refused = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_fetch_verdict(
+    outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 128, stdout: "", stderr: "fatal: couldn't find remote ref") }),
     rev: head_hex as String,
   ) {
-    ActionRefused { reason: r } => (r as String) == (join(["fetch of ", head_hex as String, " refused: ", "fatal: couldn't find remote ref"], "") as String)
-    ActionPlaced => false
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: r } => (r as String) == (join(["fetch of ", head_hex as String, " refused: ", "fatal: couldn't find remote ref"], "") as String)
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => false
   }
-  let ok_present = match release_pair_source_fetch_verdict(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "ok", stderr: "") }, rev: head_hex as String) {
-    ActionPlaced => true
-    ActionRefused { reason: _ } => false
+  let ok_present = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_fetch_verdict(outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "ok", stderr: "") }), rev: head_hex as String) {
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => true
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: _ } => false
   }
-  let ok_absent = match release_pair_source_fetch_verdict(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "", stderr: "") }, rev: head_hex as String) {
-    ActionPlaced => true
-    ActionRefused { reason: _ } => false
+  let ok_absent = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_fetch_verdict(outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "", stderr: "") }), rev: head_hex as String) {
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => true
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: _ } => false
   }
-  let not_spawned_refuses = match release_pair_source_fetch_verdict(outcome: ProcessNotSpawned { program: "git" as NonEmptyStr, cause: "git route wall" as NonEmptyStr }, rev: head_hex as String) {
-    ActionRefused { reason: r } => string_contains(s: r as String, pattern: "not spawned")
-    ActionPlaced => false
+  let not_spawned_refuses = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_fetch_verdict(outcome: (extdeps.shell.exec.ProcessNotSpawned { program: "git" as std.types.NonEmptyStr, cause: "git route wall" as std.types.NonEmptyStr }), rev: head_hex as String) {
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: r } => std.algebra.string_contains(s: r as String, pattern: "not spawned")
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => false
   }
   refused && ok_present && ok_absent && not_spawned_refuses
 }
 
 test fn witness_source_add_refused_reason_is_own() -> Bool {
-  let refused = match release_pair_source_add_verdict(
-    outcome: ProcessRan { observation: process_observation(exit_code: 128, stdout: "", stderr: "fatal: already registered") },
+  let refused = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_add_verdict(
+    outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 128, stdout: "", stderr: "fatal: already registered") }),
   ) {
-    ActionRefused { reason: r } => (r as String) == (join(["worktree add refused: ", "fatal: already registered"], "") as String)
-    ActionPlaced => false
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: r } => (r as String) == (join(["worktree add refused: ", "fatal: already registered"], "") as String)
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => false
   }
-  let ok_present = match release_pair_source_add_verdict(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "ok", stderr: "") }) {
-    ActionPlaced => true
-    ActionRefused { reason: _ } => false
+  let ok_present = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_add_verdict(outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "ok", stderr: "") })) {
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => true
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: _ } => false
   }
-  let ok_absent = match release_pair_source_add_verdict(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "", stderr: "") }) {
-    ActionPlaced => true
-    ActionRefused { reason: _ } => false
+  let ok_absent = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_add_verdict(outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "", stderr: "") })) {
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => true
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: _ } => false
   }
-  let not_spawned_refuses = match release_pair_source_add_verdict(outcome: ProcessNotSpawned { program: "git" as NonEmptyStr, cause: "git route wall" as NonEmptyStr }) {
-    ActionRefused { reason: r } => string_contains(s: r as String, pattern: "not spawned")
-    ActionPlaced => false
+  let not_spawned_refuses = match gunbc.live_deploy.release_pair_deliver_cli.release_pair_source_add_verdict(outcome: (extdeps.shell.exec.ProcessNotSpawned { program: "git" as std.types.NonEmptyStr, cause: "git route wall" as std.types.NonEmptyStr })) {
+    gunbc.live_deploy.release_pair_deliver_cli.ActionRefused { reason: r } => std.algebra.string_contains(s: r as String, pattern: "not spawned")
+    gunbc.live_deploy.release_pair_deliver_cli.ActionPlaced => false
   }
   refused && ok_present && ok_absent && not_spawned_refuses
 }

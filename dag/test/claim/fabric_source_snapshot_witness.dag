@@ -1,63 +1,41 @@
 module test.claim.fabric_source_snapshot_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import gunbc.fabric.fabric_source_snapshot {
-  SourceComposition,
-  PublicOnlyComposition,
-  PublicAndPrivateComposition,
-  source_composition_wire,
-  source_composition_roots,
-  snapshot_path_inside_composition,
-  RelativeSourcePath,
-  RelativePathAdmission,
-  RelativePathAdmitted,
-  RelativePathRefused,
-  admit_relative_source_path,
-  TrustedOwners,
-  LevelObservation,
-  LevelObserved,
-  LevelUnobservable,
-  level_is_safe,
-  base_is_admissible,
-  snapshot_inclusion_relative_path,
-  SnapshotInclusion,
-}
 
 test fn composition_wire_separates_the_two_arms() -> Bool {
-  let public_only = source_composition_wire(
-    composition: PublicOnlyComposition { public_root: "public" as NonEmptyStr },
+  let public_only = gunbc.fabric.fabric_source_snapshot.source_composition_wire(
+    composition: gunbc.fabric.fabric_source_snapshot.PublicOnlyComposition { public_root: "public" as std.types.NonEmptyStr },
   )
-  let with_private = source_composition_wire(
-    composition: PublicAndPrivateComposition {
-      public_root: "public" as NonEmptyStr,
-      private_root: "dag" as NonEmptyStr,
+  let with_private = gunbc.fabric.fabric_source_snapshot.source_composition_wire(
+    composition: gunbc.fabric.fabric_source_snapshot.PublicAndPrivateComposition {
+      public_root: "public" as std.types.NonEmptyStr,
+      private_root: "dag" as std.types.NonEmptyStr,
     },
   )
   (public_only as String) != (with_private as String)
 }
 
 test fn composition_wire_carries_the_public_root() -> Bool {
-  let here = source_composition_wire(
-    composition: PublicOnlyComposition { public_root: "public" as NonEmptyStr },
+  let here = gunbc.fabric.fabric_source_snapshot.source_composition_wire(
+    composition: gunbc.fabric.fabric_source_snapshot.PublicOnlyComposition { public_root: "public" as std.types.NonEmptyStr },
   )
-  let elsewhere = source_composition_wire(
-    composition: PublicOnlyComposition { public_root: "pinned" as NonEmptyStr },
+  let elsewhere = gunbc.fabric.fabric_source_snapshot.source_composition_wire(
+    composition: gunbc.fabric.fabric_source_snapshot.PublicOnlyComposition { public_root: "pinned" as std.types.NonEmptyStr },
   )
   (here as String) != (elsewhere as String)
 }
 
 fn path_is_refused(text: String) -> Bool {
-  match admit_relative_source_path(text: text) {
-    RelativePathRefused { text: _, cause: _ } => true
-    RelativePathAdmitted { path: _ } => false
+  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: text) {
+    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => true
+    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: _ } => false
   }
 }
 
-fn inside(composition: SourceComposition, text: String) -> Bool {
-  match admit_relative_source_path(text: text) {
-    RelativePathRefused { text: _, cause: _ } => false
-    RelativePathAdmitted { path: p } =>
-      snapshot_path_inside_composition(composition: composition, path: p)
+fn inside(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, text: String) -> Bool {
+  match gunbc.fabric.fabric_source_snapshot.admit_relative_source_path(text: text) {
+    gunbc.fabric.fabric_source_snapshot.RelativePathRefused { text: _, cause: _ } => false
+    gunbc.fabric.fabric_source_snapshot.RelativePathAdmitted { path: p } =>
+      gunbc.fabric.fabric_source_snapshot.snapshot_path_inside_composition(composition: composition, path: p)
   }
 }
 
@@ -83,9 +61,9 @@ test fn an_ordinary_relative_path_is_admitted() -> Bool {
 }
 
 test fn a_prefix_that_is_not_a_root_is_outside() -> Bool {
-  let composition = PublicAndPrivateComposition {
-    public_root: "public" as NonEmptyStr,
-    private_root: "dag" as NonEmptyStr,
+  let composition = gunbc.fabric.fabric_source_snapshot.PublicAndPrivateComposition {
+    public_root: "public" as std.types.NonEmptyStr,
+    private_root: "dag" as std.types.NonEmptyStr,
   }
   inside(composition: composition, text: "public/dag/gunbc/x.dag")
     && inside(composition: composition, text: "dag/test/claim/x.dag")
@@ -94,59 +72,59 @@ test fn a_prefix_that_is_not_a_root_is_outside() -> Bool {
 }
 
 test fn a_public_only_composition_excludes_the_private_root() -> Bool {
-  let composition = PublicOnlyComposition { public_root: "public" as NonEmptyStr }
+  let composition = gunbc.fabric.fabric_source_snapshot.PublicOnlyComposition { public_root: "public" as std.types.NonEmptyStr }
   !inside(composition: composition, text: "dag/test/claim/x.dag")
-    && (length(source_composition_roots(composition: composition)) == 1)
+    && (length(gunbc.fabric.fabric_source_snapshot.source_composition_roots(composition: composition)) == 1)
 }
 
 test fn an_inclusion_lands_where_it_was_declared_to() -> Bool {
-  let inclusion = SnapshotInclusion {
-    source_path: "/tmp/scratch/probe.dag" as NonEmptyStr,
-    directory: "public/dag/gunbc" as NonEmptyStr,
-    name: "snapshot_public_probe.dag" as NonEmptyStr,
+  let inclusion = gunbc.fabric.fabric_source_snapshot.SnapshotInclusion {
+    source_path: "/tmp/scratch/probe.dag" as std.types.NonEmptyStr,
+    directory: "public/dag/gunbc" as std.types.NonEmptyStr,
+    name: "snapshot_public_probe.dag" as std.types.NonEmptyStr,
   }
-  snapshot_inclusion_relative_path(inclusion: inclusion)
+  gunbc.fabric.fabric_source_snapshot.snapshot_inclusion_relative_path(inclusion: inclusion)
     == "public/dag/gunbc/snapshot_public_probe.dag"
 }
 
-fn observed(owner: String, mode: String, sticky: Bool) -> LevelObservation {
-  LevelObserved { owner: owner, mode: mode, sticky: sticky }
+fn observed(owner: String, mode: String, sticky: Bool) -> gunbc.fabric.fabric_source_snapshot.LevelObservation {
+  gunbc.fabric.fabric_source_snapshot.LevelObserved { owner: owner, mode: mode, sticky: sticky }
 }
 
-fn trusted_as(me: String) -> TrustedOwners {
-  TrustedOwners { me: me as NonEmptyStr }
+fn trusted_as(me: String) -> gunbc.fabric.fabric_source_snapshot.TrustedOwners {
+  gunbc.fabric.fabric_source_snapshot.TrustedOwners { me: me as std.types.NonEmptyStr }
 }
 
 test fn a_sticky_directory_owned_by_another_principal_is_unsafe() -> Bool {
   let me = trusted_as(me: "builder")
-  !level_is_safe(observed: observed(owner: "mallory", mode: "1777", sticky: true), trusted: me)
-    && level_is_safe(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
-    && level_is_safe(observed: observed(owner: "builder", mode: "1777", sticky: true), trusted: me)
+  !gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "mallory", mode: "1777", sticky: true), trusted: me)
+    && gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
+    && gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "builder", mode: "1777", sticky: true), trusted: me)
 }
 
 test fn a_world_writable_level_is_unsafe_even_when_owned() -> Bool {
   let me = trusted_as(me: "builder")
-  !level_is_safe(observed: observed(owner: "builder", mode: "777", sticky: false), trusted: me)
-    && level_is_safe(observed: observed(owner: "builder", mode: "700", sticky: false), trusted: me)
-    && level_is_safe(observed: observed(owner: "root", mode: "755", sticky: false), trusted: me)
+  !gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "builder", mode: "777", sticky: false), trusted: me)
+    && gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "builder", mode: "700", sticky: false), trusted: me)
+    && gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "root", mode: "755", sticky: false), trusted: me)
 }
 
 test fn an_unobservable_level_is_unsafe() -> Bool {
-  !level_is_safe(
-    observed: LevelUnobservable { detail: "owner unreadable" },
+  !gunbc.fabric.fabric_source_snapshot.level_is_safe(
+    observed: gunbc.fabric.fabric_source_snapshot.LevelUnobservable { detail: "owner unreadable" },
     trusted: trusted_as(me: "builder"),
   )
 }
 
 test fn a_base_owned_by_another_principal_is_inadmissible() -> Bool {
   let me = trusted_as(me: "builder")
-  !base_is_admissible(observed: observed(owner: "mallory", mode: "700", sticky: false), trusted: me)
-    && base_is_admissible(observed: observed(owner: "builder", mode: "700", sticky: false), trusted: me)
+  !gunbc.fabric.fabric_source_snapshot.base_is_admissible(observed: observed(owner: "mallory", mode: "700", sticky: false), trusted: me)
+    && gunbc.fabric.fabric_source_snapshot.base_is_admissible(observed: observed(owner: "builder", mode: "700", sticky: false), trusted: me)
 }
 
 test fn the_base_rule_is_stricter_than_the_ancestry_rule() -> Bool {
   let me = trusted_as(me: "builder")
-  level_is_safe(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
-    && !base_is_admissible(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
-    && !base_is_admissible(observed: observed(owner: "builder", mode: "755", sticky: false), trusted: me)
+  gunbc.fabric.fabric_source_snapshot.level_is_safe(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
+    && !gunbc.fabric.fabric_source_snapshot.base_is_admissible(observed: observed(owner: "root", mode: "1777", sticky: true), trusted: me)
+    && !gunbc.fabric.fabric_source_snapshot.base_is_admissible(observed: observed(owner: "builder", mode: "755", sticky: false), trusted: me)
 }

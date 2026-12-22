@@ -1,33 +1,5 @@
 module gunbc.fabric.fabric_blob_shell
 
-import gunbc.auth.secret_manager_shell_fetch { gunbc_ci_sm_max_time }
-import std.types { String, NonEmptyStr, List, Bool }
-import v2.std.node { Node }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { Outcome }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_word_lit, bash_build_word_var, bash_build_word_concat_from_nodes, bash_build_word_cmdsubst, bash_build_pipe,
-  bash_build_assign, bash_build_command_with_words, bash_build_command_from_lits,
-  bash_build_if, bash_build_test_bracket, bash_build_stmt_list_from_nodes,
-  bash_build_or_else, bash_build_subshell_from_stmts, bash_build_with_redir_to_file, bash_build_exit,
-}
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.cloudflare.r2 { R2S3Endpoint, r2_s3_endpoint_host, r2_s3_endpoint_url, r2_s3_sigv4_region }
-import extdeps.tools.curl { curl_sigv4_s3_upload_command, curl_sigv4_s3_download_command, ReportStatus }
-import extdeps.object_storage { PutIfAbsent }
-import extdeps.exec.command { argv_words }
-import std.types { FilePath }
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountAllocated, CloudflareAccountUnallocated, fleet_cloudflare_account_standing,
-  R2OriginAllocated, R2OriginUnallocated,
-  OriginCredentialStanding, OriginCredentialPinned, OriginCredentialUnminted, OriginCredentialMintEntryUnbuilt,
-  FabricCacheBlobs, bucket_purpose_origin_standing,
-}
-import gunbc.fabric.fabric_blob_placement { fabric_cache_blob_prefix, fabric_cache_object_bound }
-import std.measure { measure_count, second_count }
-import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_statement, gunbc_ci_auth_header_file_args }
 
 data fabric_blob_key_env: String = "FABRIC_BLOB_KEY_HEX"
 data fabric_blob_access_token_env: String = "WIF_ACCESS_TOKEN"
@@ -35,96 +7,96 @@ data fabric_blob_work_dir: String = "fabric-blob"
 
 type FabricBlobShellTarget
   = FabricBlobShellReady {
-      endpoint: R2S3Endpoint
-      bucket: NonEmptyStr
-      read_key_id: NonEmptyStr
-      read_token: SecretRef
-      write_key_id: NonEmptyStr
-      write_token: SecretRef
+      endpoint: extdeps.cloudflare.r2.R2S3Endpoint
+      bucket: std.types.NonEmptyStr
+      read_key_id: std.types.NonEmptyStr
+      read_token: extdeps.cloud.gcp.secret_ref.SecretRef
+      write_key_id: std.types.NonEmptyStr
+      write_token: extdeps.cloud.gcp.secret_ref.SecretRef
     }
-  | FabricBlobShellUnreachable { cause: NonEmptyStr }
+  | FabricBlobShellUnreachable { cause: std.types.NonEmptyStr }
 
-fn standing_cause(direction: String, c: OriginCredentialStanding) -> NonEmptyStr {
+fn standing_cause(direction: String, c: gunbc.cloudflare.r2_origin.OriginCredentialStanding) -> std.types.NonEmptyStr {
   match c {
-    OriginCredentialPinned { access_key_id: _, token_value: _ } => concat("the cache ", direction) as NonEmptyStr
-    OriginCredentialUnminted { mint_entry: e } =>
-      join(["THE FABRIC CACHE ", direction, " CREDENTIAL IS NOT MINTED: run ", e.module_path as String, " ", e.decl_name as String, " and pin the stored version"], "") as NonEmptyStr
-    OriginCredentialMintEntryUnbuilt { secret_id: s } =>
-      join(["THE FABRIC CACHE ", direction, " CREDENTIAL HAS NO MINT ENTRY: nothing mints ", s as String], "") as NonEmptyStr
+    gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: _ } => concat("the cache ", direction) as std.types.NonEmptyStr
+    gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: e } =>
+      join(["THE FABRIC CACHE ", direction, " CREDENTIAL IS NOT MINTED: run ", e.module_path as String, " ", e.decl_name as String, " and pin the stored version"], "") as std.types.NonEmptyStr
+    gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: s } =>
+      join(["THE FABRIC CACHE ", direction, " CREDENTIAL HAS NO MINT ENTRY: nothing mints ", s as String], "") as std.types.NonEmptyStr
   }
 }
 
 fn fabric_blob_shell_target() -> FabricBlobShellTarget {
-  match fleet_cloudflare_account_standing() {
-    CloudflareAccountUnallocated { company: _, intervention: i } =>
-      FabricBlobShellUnreachable { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", i.instruction as String) as NonEmptyStr }
-    CloudflareAccountAllocated { company: _, account_id: account_id } =>
-      match bucket_purpose_origin_standing(purpose: FabricCacheBlobs {}) {
-        R2OriginUnallocated { purpose: _ } => FabricBlobShellUnreachable { cause: "NO BUCKET ALLOCATED FOR THE FABRIC CACHE" }
-        R2OriginAllocated { bucket: b } =>
+  match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
+    gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: i } =>
+      FabricBlobShellUnreachable { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", i.instruction as String) as std.types.NonEmptyStr }
+    gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: _, account_id: account_id } =>
+      match gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: (gunbc.cloudflare.r2_origin.FabricCacheBlobs {})) {
+        gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => FabricBlobShellUnreachable { cause: "NO BUCKET ALLOCATED FOR THE FABRIC CACHE" }
+        gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: b } =>
           match b.read_credential {
-            OriginCredentialPinned { access_key_id: rk, token_value: rt } =>
+            gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: rk, token_value: rt } =>
               match b.write_credential {
-                OriginCredentialPinned { access_key_id: wk, token_value: wt } =>
+                gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: wk, token_value: wt } =>
                   FabricBlobShellReady {
-                    endpoint: R2S3Endpoint { account_id: account_id as String, jurisdiction: b.jurisdiction },
+                    endpoint: extdeps.cloudflare.r2.R2S3Endpoint { account_id: account_id as String, jurisdiction: b.jurisdiction },
                     bucket: b.bucket_name,
                     read_key_id: rk, read_token: rt,
                     write_key_id: wk, write_token: wt,
                   }
-                OriginCredentialUnminted { mint_entry: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "WRITE", c: b.write_credential) }
-                OriginCredentialMintEntryUnbuilt { secret_id: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "WRITE", c: b.write_credential) }
+                gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "WRITE", c: b.write_credential) }
+                gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "WRITE", c: b.write_credential) }
               }
-            OriginCredentialUnminted { mint_entry: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "READ", c: b.read_credential) }
-            OriginCredentialMintEntryUnbuilt { secret_id: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "READ", c: b.read_credential) }
+            gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "READ", c: b.read_credential) }
+            gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => FabricBlobShellUnreachable { cause: standing_cause(direction: "READ", c: b.read_credential) }
           }
       }
   }
 }
 
-fn lit(t: String) -> Node { bash_build_word_lit(text: t) }
-fn var(n: String) -> Node { bash_build_word_var(name: n) }
-fn words(ws: List<Node>) -> Node { bash_build_word_concat_from_nodes(parts: ws) }
-fn cmd(ws: List<Node>) -> Node { bash_build_command_with_words(words: ws) }
-fn work(file: String) -> Node { words(ws: [var(n: "FABRIC_BLOB_DIR"), lit(t: join(["/", file], ""))]) }
+fn lit(t: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_lit(text: t) }
+fn var(n: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_var(name: n) }
+fn words(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: ws) }
+fn cmd(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_command_with_words(words: ws) }
+fn work(file: String) -> v2.std.node.Node { words(ws: [var(n: "FABRIC_BLOB_DIR"), lit(t: join(["/", file], ""))]) }
 
-fn refuse(name: String, message: String) -> Node {
-  bash_build_subshell_from_stmts(stmts: [
+fn refuse(name: String, message: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
     cmd(ws: [lit(t: "echo"), lit(t: join(["::error title=fabric-blob ", name, "::", message], ""))]),
-    bash_build_exit(code: "1"),
+    v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
   ])
 }
 
-fn or_refuse(check: Node, name: String, message: String) -> Node {
-  bash_build_or_else(left: check, right: refuse(name: name, message: message))
+fn or_refuse(check: v2.std.node.Node, name: String, message: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(left: check, right: refuse(name: name, message: message))
 }
 
-fn test_words(ws: List<Node>) -> Node { bash_build_test_bracket(words: ws, spelling: BracketQuoted) }
+fn test_words(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_test_bracket(words: ws, spelling: v2.extdeps.languages.bash_build.BracketQuoted) }
 
-fn assign_sub(name: String, body: Node) -> Node {
-  bash_build_assign(name: name, value: bash_build_word_cmdsubst(body: body))
+fn assign_sub(name: String, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_assign(name: name, value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: body))
 }
 
-fn value_matches(value: Node, pattern: String) -> Node {
-  bash_build_pipe(
+fn value_matches(value: v2.std.node.Node, pattern: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_pipe(
     left: cmd(ws: [lit(t: "printf"), lit(t: "%s"), value]),
     right: cmd(ws: [lit(t: "grep"), lit(t: "-qxE"), lit(t: pattern)]),
   )
 }
 
-fn argv_node(argv: List<String>, holes: List<FabricBlobHole>) -> Node {
+fn argv_node(argv: std.types.List<String>, holes: std.types.List<FabricBlobHole>) -> v2.std.node.Node {
   cmd(ws: map(argv, w => hole_or_lit(word: w, holes: holes)))
 }
 
 type FabricBlobHole {
   placeholder: String
-  value: Node
+  value: v2.std.node.Node
 }
 
-fn hole_or_lit(word: String, holes: List<FabricBlobHole>) -> Node {
+fn hole_or_lit(word: String, holes: std.types.List<FabricBlobHole>) -> v2.std.node.Node {
   match first(filter(holes, h => h.placeholder == word)) {
-    Present { value: h } => h.value
-    Absent => lit(t: word)
+    std.optional.Present { value: h } => h.value
+    std.optional.Absent => lit(t: word)
   }
 }
 
@@ -132,79 +104,79 @@ data url_hole: String = "@FABRIC_BLOB_URL@"
 data path_hole: String = "@FABRIC_BLOB_PATH@"
 data netrc_hole: String = "@FABRIC_BLOB_NETRC@"
 
-fn object_url_node(target: FabricBlobShellTarget) -> Node {
+fn object_url_node(target: FabricBlobShellTarget) -> v2.std.node.Node {
   match target {
     FabricBlobShellReady { endpoint: e, bucket: b, read_key_id: _, read_token: _, write_key_id: _, write_token: _ } =>
-      words(ws: [lit(t: join([r2_s3_endpoint_url(endpoint: e), "/", b as String, "/", fabric_cache_blob_prefix as String], "")), var(n: fabric_blob_key_env)])
+      words(ws: [lit(t: join([extdeps.cloudflare.r2.r2_s3_endpoint_url(endpoint: e), "/", b as String, "/", gunbc.fabric.fabric_blob_placement.fabric_cache_blob_prefix as String], "")), var(n: fabric_blob_key_env)])
     FabricBlobShellUnreachable { cause: _ } => lit(t: "")
   }
 }
 
-fn secret_access_url(ref: SecretRef) -> String {
+fn secret_access_url(ref: extdeps.cloud.gcp.secret_ref.SecretRef) -> String {
   join(["https://secretmanager.googleapis.com/v1/projects/", ref.project as String, "/secrets/", ref.secret as String, "/versions/", ref.version as String, ":access"], "")
 }
 
-fn credential_statements(netrc_file: String, host: String, key_id: NonEmptyStr, token: SecretRef) -> List<Node> {
+fn credential_statements(netrc_file: String, host: String, key_id: std.types.NonEmptyStr, token: extdeps.cloud.gcp.secret_ref.SecretRef) -> std.types.List<v2.std.node.Node> {
   [
-    gunbc_ci_auth_header_file_write_statement(header_path: work(file: "auth-header"), token_env: fabric_blob_access_token_env),
-    assign_sub(name: "SM_CODE", body: bash_build_subshell_from_stmts(stmts: [cmd(ws: concat(concat([lit(t: "curl"), lit(t: "-sS"), lit(t: "--max-time"), lit(t: to_string(second_count(s: gunbc_ci_sm_max_time))), lit(t: "-o"), work(file: "sm.json"), lit(t: "-w"), lit(t: "%\{http_code\}")], gunbc_ci_auth_header_file_args(header_path: work(file: "auth-header"))), [lit(t: secret_access_url(ref: token))]))])),
+    gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_write_statement(header_path: work(file: "auth-header"), token_env: fabric_blob_access_token_env),
+    assign_sub(name: "SM_CODE", body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [cmd(ws: concat(concat([lit(t: "curl"), lit(t: "-sS"), lit(t: "--max-time"), lit(t: to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))), lit(t: "-o"), work(file: "sm.json"), lit(t: "-w"), lit(t: "%\{http_code\}")], gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_args(header_path: work(file: "auth-header"))), [lit(t: secret_access_url(ref: token))]))])),
     or_refuse(check: test_words(ws: [var(n: "SM_CODE"), lit(t: "="), lit(t: "200")]), name: "CredentialUnreadable", message: join(["Secret Manager did not return ", token.secret as String, " version ", token.version as String, "; nothing was transferred"], "")),
-    bash_build_with_redir_to_file(
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
       inner: cmd(ws: [lit(t: "jq"), lit(t: "-er"), lit(t: ".payload.data"), work(file: "sm.json")]),
       path: work(file: "token.b64"),
     ),
-    bash_build_with_redir_to_file(inner: cmd(ws: [lit(t: "base64"), lit(t: "-d"), work(file: "token.b64")]), path: work(file: "token")),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: cmd(ws: [lit(t: "base64"), lit(t: "-d"), work(file: "token.b64")]), path: work(file: "token")),
     cmd(ws: [lit(t: "rm"), lit(t: "-f"), work(file: "sm.json"), work(file: "token.b64"), work(file: "auth-header")]),
     or_refuse(check: test_words(ws: [lit(t: "-s"), work(file: "token")]), name: "CredentialEmpty", message: "the token payload was empty; nothing was transferred"),
-    bash_build_with_redir_to_file(inner: cmd(ws: [lit(t: "sha256sum"), work(file: "token")]), path: work(file: "token.sha")),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: cmd(ws: [lit(t: "sha256sum"), work(file: "token")]), path: work(file: "token.sha")),
     cmd(ws: [lit(t: "rm"), lit(t: "-f"), work(file: "token")]),
     assign_sub(name: "S3_SECRET", body: cmd(ws: [lit(t: "cut"), lit(t: "-d"), lit(t: " "), lit(t: "-f"), lit(t: "1"), work(file: "token.sha")])),
     cmd(ws: [lit(t: "rm"), lit(t: "-f"), work(file: "token.sha")]),
-    bash_build_with_redir_to_file(
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
       inner: cmd(ws: [lit(t: "printf"), lit(t: "machine %s login %s password %s\\n"), lit(t: host), lit(t: key_id as String), var(n: "S3_SECRET")]),
       path: work(file: netrc_file),
     ),
-    bash_build_assign(name: "S3_SECRET", value: lit(t: "")),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "S3_SECRET", value: lit(t: "")),
   ]
 }
 
-fn bracket_open() -> List<Node> {
+fn bracket_open() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_command_from_lits(lits: ["umask", "077"]),
+    v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["umask", "077"]),
     or_refuse(
       check: value_matches(value: var(n: fabric_blob_key_env), pattern: "[0-9a-f]{64}"),
       name: "AddressMalformed", message: "the blob address is not 64 lower-hex characters; nothing was transferred",
     ),
-    assign_sub(name: "FABRIC_BLOB_DIR", body: bash_build_subshell_from_stmts(stmts: [bash_build_command_from_lits(lits: ["mktemp", "-d"])])),
+    assign_sub(name: "FABRIC_BLOB_DIR", body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["mktemp", "-d"])])),
     cmd(ws: [lit(t: "trap"), words(ws: [lit(t: "rm -rf -- \""), var(n: "FABRIC_BLOB_DIR"), lit(t: "\"")]), lit(t: "EXIT")]),
   ]
 }
 
-fn fabric_blob_get_statements(target: FabricBlobShellTarget) -> List<Node> {
+fn fabric_blob_get_statements(target: FabricBlobShellTarget) -> std.types.List<v2.std.node.Node> {
   match target {
     FabricBlobShellUnreachable { cause: c } => [refuse(name: "CacheUnreachable", message: c as String)]
     FabricBlobShellReady { endpoint: e, bucket: _, read_key_id: rk, read_token: rt, write_key_id: _, write_token: _ } => {
-      let download = argv_words(command: curl_sigv4_s3_download_command(url: url_hole, destination: path_hole, netrc_path: netrc_hole as FilePath, sigv4_region: r2_s3_sigv4_region, report: ReportStatus))
-      concat(concat(bracket_open(), credential_statements(netrc_file: "read.netrc", host: r2_s3_endpoint_host(endpoint: e), key_id: rk, token: rt)), [
-        assign_sub(name: "GET_CODE", body: bash_build_subshell_from_stmts(stmts: [bash_build_or_else(
+      let download = extdeps.exec.command.argv_words(command: extdeps.tools.curl.curl_sigv4_s3_download_command(url: url_hole, destination: path_hole, netrc_path: netrc_hole as std.types.FilePath, sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region, report: extdeps.tools.curl.ReportStatus))
+      concat(concat(bracket_open(), credential_statements(netrc_file: "read.netrc", host: extdeps.cloudflare.r2.r2_s3_endpoint_host(endpoint: e), key_id: rk, token: rt)), [
+        assign_sub(name: "GET_CODE", body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_or_else(
             left: argv_node(argv: download, holes: [
               FabricBlobHole { placeholder: url_hole, value: object_url_node(target: target) },
               FabricBlobHole { placeholder: path_hole, value: var(n: "FABRIC_BLOB_OUT") },
               FabricBlobHole { placeholder: netrc_hole, value: work(file: "read.netrc") },
             ]),
-            right: bash_build_command_from_lits(lits: ["true"]),
+            right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
           ),
         ])),
-        bash_build_if(
+        v2.extdeps.languages.bash_build.bash_build_if(
           cond: test_words(ws: [var(n: "GET_CODE"), lit(t: "="), lit(t: "200")]),
-          body: bash_build_stmt_list_from_nodes(stmts: [append_output(line: "standing=present")]),
+          body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [append_output(line: "standing=present")]),
         ),
-        bash_build_if(
+        v2.extdeps.languages.bash_build.bash_build_if(
           cond: test_words(ws: [var(n: "GET_CODE"), lit(t: "="), lit(t: "404")]),
-          body: bash_build_stmt_list_from_nodes(stmts: [append_output(line: "standing=absent")]),
+          body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [append_output(line: "standing=absent")]),
         ),
         or_refuse(
-          check: bash_build_or_else(
+          check: v2.extdeps.languages.bash_build.bash_build_or_else(
             left: test_words(ws: [var(n: "GET_CODE"), lit(t: "="), lit(t: "200")]),
             right: test_words(ws: [var(n: "GET_CODE"), lit(t: "="), lit(t: "404")]),
           ),
@@ -215,9 +187,9 @@ fn fabric_blob_get_statements(target: FabricBlobShellTarget) -> List<Node> {
   }
 }
 
-fn append_output(line: String) -> Node {
-  bash_build_with_redir_to_file(
-    inner: bash_build_pipe(
+fn append_output(line: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: v2.extdeps.languages.bash_build.bash_build_pipe(
       left: cmd(ws: [lit(t: "echo"), lit(t: line)]),
       right: cmd(ws: [lit(t: "tee"), lit(t: "-a"), var(n: "GITHUB_OUTPUT")]),
     ),
@@ -225,50 +197,50 @@ fn append_output(line: String) -> Node {
   )
 }
 
-fn fabric_blob_put_statements(target: FabricBlobShellTarget) -> List<Node> {
+fn fabric_blob_put_statements(target: FabricBlobShellTarget) -> std.types.List<v2.std.node.Node> {
   match target {
     FabricBlobShellUnreachable { cause: c } => [refuse(name: "CacheUnreachable", message: c as String)]
     FabricBlobShellReady { endpoint: e, bucket: _, read_key_id: rk, read_token: rt, write_key_id: wk, write_token: wt } => {
-      let upload = argv_words(command: curl_sigv4_s3_upload_command(url: url_hole, local_path: path_hole, netrc_path: netrc_hole as FilePath, sigv4_region: r2_s3_sigv4_region, precondition: PutIfAbsent, report: ReportStatus))
-      let download = argv_words(command: curl_sigv4_s3_download_command(url: url_hole, destination: path_hole, netrc_path: netrc_hole as FilePath, sigv4_region: r2_s3_sigv4_region, report: ReportStatus))
-      let host = r2_s3_endpoint_host(endpoint: e)
+      let upload = extdeps.exec.command.argv_words(command: extdeps.tools.curl.curl_sigv4_s3_upload_command(url: url_hole, local_path: path_hole, netrc_path: netrc_hole as std.types.FilePath, sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region, precondition: extdeps.object_storage.PutIfAbsent, report: extdeps.tools.curl.ReportStatus))
+      let download = extdeps.exec.command.argv_words(command: extdeps.tools.curl.curl_sigv4_s3_download_command(url: url_hole, destination: path_hole, netrc_path: netrc_hole as std.types.FilePath, sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region, report: extdeps.tools.curl.ReportStatus))
+      let host = extdeps.cloudflare.r2.r2_s3_endpoint_host(endpoint: e)
       concat(concat(concat(bracket_open(), [
-        assign_sub(name: "OFFERED_SIZE", body: bash_build_subshell_from_stmts(stmts: [cmd(ws: [lit(t: "stat"), lit(t: "-c"), lit(t: "%s"), lit(t: "--"), var(n: "FABRIC_BLOB_IN")])])),
+        assign_sub(name: "OFFERED_SIZE", body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [cmd(ws: [lit(t: "stat"), lit(t: "-c"), lit(t: "%s"), lit(t: "--"), var(n: "FABRIC_BLOB_IN")])])),
         or_refuse(
-          check: test_words(ws: [var(n: "OFFERED_SIZE"), lit(t: "-le"), lit(t: to_string(measure_count(m: fabric_cache_object_bound())))]),
+          check: test_words(ws: [var(n: "OFFERED_SIZE"), lit(t: "-le"), lit(t: to_string(std.measure.measure_count(m: gunbc.fabric.fabric_blob_placement.fabric_cache_object_bound())))]),
           name: "ObjectTooLarge", message: "the pack exceeds the cache placement's whole-object bound; nothing was uploaded",
         ),
       ]), concat(
         credential_statements(netrc_file: "write.netrc", host: host, key_id: wk, token: wt),
         credential_statements(netrc_file: "read.netrc", host: host, key_id: rk, token: rt),
       )), [
-        assign_sub(name: "PUT_CODE", body: bash_build_subshell_from_stmts(stmts: [bash_build_or_else(
+        assign_sub(name: "PUT_CODE", body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_or_else(
             left: argv_node(argv: upload, holes: [
               FabricBlobHole { placeholder: url_hole, value: object_url_node(target: target) },
               FabricBlobHole { placeholder: path_hole, value: var(n: "FABRIC_BLOB_IN") },
               FabricBlobHole { placeholder: netrc_hole, value: work(file: "write.netrc") },
             ]),
-            right: bash_build_command_from_lits(lits: ["true"]),
+            right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
           ),
         ])),
-        bash_build_if(
+        v2.extdeps.languages.bash_build.bash_build_if(
           cond: test_words(ws: [var(n: "PUT_CODE"), lit(t: "="), lit(t: "200")]),
-          body: bash_build_stmt_list_from_nodes(stmts: [append_output(line: "publication=stored")]),
+          body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [append_output(line: "publication=stored")]),
         ),
-        bash_build_if(
+        v2.extdeps.languages.bash_build.bash_build_if(
           cond: test_words(ws: [var(n: "PUT_CODE"), lit(t: "!="), lit(t: "200")]),
-          body: bash_build_stmt_list_from_nodes(stmts: [
+          body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [
             or_refuse(
               check: value_matches(value: var(n: "PUT_CODE"), pattern: "412|5[0-9][0-9]|000"),
               name: "CachePublishRefused", message: "the cache refused the create-only PUT before committing; nothing was published",
             ),
-            assign_sub(name: "READ_CODE", body: bash_build_subshell_from_stmts(stmts: [bash_build_or_else(
+            assign_sub(name: "READ_CODE", body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_or_else(
                 left: argv_node(argv: download, holes: [
                   FabricBlobHole { placeholder: url_hole, value: object_url_node(target: target) },
                   FabricBlobHole { placeholder: path_hole, value: work(file: "occupant") },
                   FabricBlobHole { placeholder: netrc_hole, value: work(file: "read.netrc") },
                 ]),
-                right: bash_build_command_from_lits(lits: ["true"]),
+                right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
               ),
             ])),
             or_refuse(
@@ -287,12 +259,12 @@ fn fabric_blob_put_statements(target: FabricBlobShellTarget) -> List<Node> {
   }
 }
 
-fn fabric_blob_get_script() -> Outcome<String> {
-  bash_emit_stmts(statements: fabric_blob_get_statements(target: fabric_blob_shell_target()), set_e: true)
+fn fabric_blob_get_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: fabric_blob_get_statements(target: fabric_blob_shell_target()), set_e: true)
 }
 
-fn fabric_blob_put_script() -> Outcome<String> {
-  bash_emit_stmts(statements: fabric_blob_put_statements(target: fabric_blob_shell_target()), set_e: true)
+fn fabric_blob_put_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: fabric_blob_put_statements(target: fabric_blob_shell_target()), set_e: true)
 }
 
 fn fabric_blob_shell_emittable() -> Bool {

@@ -1,6 +1,5 @@
 module gunbc.fleet.fleet_converge_terminal
 
-import std.types { Bool, Int, List, String }
 
 type FleetConvergeOwedWork {
   withheld_row_count: Int
@@ -146,7 +145,7 @@ fn fleet_converge_apply_terminal_of_wire(text: String) -> FleetConvergeApplyTerm
   }
 }
 
-fn owed_work_shape(segments: List<String>) -> FleetConvergeOwedWork? {
+fn owed_work_shape(segments: std.types.List<String>) -> FleetConvergeOwedWork? {
   match keyed_int(segments: segments, index: 1, key: "withheld=") {
     Absent => Absent
     Present { value: withheld } => match keyed_int(segments: segments, index: 2, key: "plan-only=") {
@@ -178,11 +177,11 @@ fn owed_work_shape(segments: List<String>) -> FleetConvergeOwedWork? {
   }
 }
 
-fn opens_with_owed_key(segments: List<String>) -> Bool {
+fn opens_with_owed_key(segments: std.types.List<String>) -> Bool {
   starts_with(s: segment_at(segments: segments, index: 1), prefix: "withheld=")
 }
 
-fn keyed_int(segments: List<String>, index: Int, key: String) -> Int? {
+fn keyed_int(segments: std.types.List<String>, index: Int, key: String) -> Int? {
   let segment = segment_at(segments: segments, index: index)
   if !starts_with(s: segment, prefix: key) {
     Absent
@@ -193,13 +192,13 @@ fn keyed_int(segments: List<String>, index: Int, key: String) -> Int? {
   }
 }
 
-fn segment_at(segments: List<String>, index: Int) -> String {
+fn segment_at(segments: std.types.List<String>, index: Int) -> String {
   match get(xs: segments, index: index) {
     Absent => ""
     Present { value: v } => v
   }
 }
 
-fn detail_from(segments: List<String>, counts_consumed: Int) -> String {
+fn detail_from(segments: std.types.List<String>, counts_consumed: Int) -> String {
   join(segments |> skip(n: counts_consumed), "|")
 }

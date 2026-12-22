@@ -1,370 +1,319 @@
 module v2.test.claim.compiler.branch_slot_readers
 
 
-import std.optional { optional_absent }
-import std.algebra { Cons, Empty, PartialFunction }
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Absent, Optional, Present, optional_present }
-import v2.compiler.eval { empty_evaluation_environment, eval_with_context, inputs_root_only }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes, claim_resolved_tree_without_declarations }
-import v2.compiler.target_serialize { translate_project_transform_in_arrow_scope }
-import v2.extdeps.languages.dag { dag_int_literal_fixture_one, dag_int_literal_fixture_two, dag_type_atom_node, dag_value_expression_projection }
-import v2.extdeps.languages.typescript { ts_binding_spellings, ts_fn_add_lex_rules, ts_source_text_authority }
-import v2.program { program_bool_type, program_bool_value, program_choose_branch, program_i64_type, program_int_one_value, program_termination_proof, program_context_with_effect_io, program_kw_false, program_kw_true, program_literal_one, program_literal_two }
-import v2.std.arrow_signature { declared_signature }
-import v2.std.compilers.body_lowering { lower_branch }
-import v2.std.compilers.lexing { ModeledLexRules }
-import v2.std.compilers.target_model {
-  PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired,
-  TargetModel,
-  TargetValueExpression,
-  target_model_emit_transforms_empty,
-  target_operator_realizations_catalog_node,
-  target_project_arrow_body_to_value_expression,
-  value_expr_projection_bundle_node
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected, node_locus }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.node {
-  Arrow,
-  ArrowBodyEdge,
-  Atom,
-  Authored,
-  ComputationNode,
-  Branch,
-  Conj,
-  Edge,
-  Node,
-  NotADeclaration,
-  Positional,
-  Symbol,
-  TypeNode,
-  content_hash,
-  core_edge,
-  node_synthetic
-}
-import v2.std.node_query { binder_edge }
-import v2.std.witness { Holds }
-import v2.std.runtime { EvaluationEnvironment, RuntimeValue, RuntimeValuesEqual, runtime_value_equality }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn bsr_node_is(found: Optional<Node>, expected: Node) -> Bool {
+fn bsr_node_is(found: std.optional.Optional<v2.std.node.Node>, expected: v2.std.node.Node) -> Bool {
   match found {
-    Present { value: n } => content_hash(n: n) == content_hash(n: expected)
-    Absent => false
+    std.optional.Present { value: n } => v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: expected)
+    std.optional.Absent => false
   }
 }
 
-fn bsr_chosen_is(chosen: Outcome<Optional<Node>>, expected: Node) -> Bool {
+fn bsr_chosen_is(chosen: v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>>, expected: v2.std.node.Node) -> Bool {
   match chosen {
-    Accepted { value: found, diagnostics: _ } => bsr_node_is(found: found, expected: expected)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: found, diagnostics: _ } => bsr_node_is(found: found, expected: expected)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bsr_a_true_condition_chooses_the_then_arm_and_a_false_one_the_else_arm() -> Bool {
-  let b = lower_branch(condition: program_kw_true(), then_arm: program_literal_one(), else_arm: program_literal_two())
-  bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: true), _env: bsr_env()), expected: program_literal_one())
-    && bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: false), _env: bsr_env()), expected: program_literal_two())
+  let b = v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())
+  bsr_chosen_is(chosen: v2.program.program_choose_branch(node: b, condition: v2.program.program_bool_value(is_true: true), _env: bsr_env()), expected: v2.program.program_literal_one())
+    && bsr_chosen_is(chosen: v2.program.program_choose_branch(node: b, condition: v2.program.program_bool_value(is_true: false), _env: bsr_env()), expected: v2.program.program_literal_two())
 }
 
 test fn bsr_a_condition_equal_to_the_else_arm_still_chooses_by_slot() -> Bool {
-  let b = lower_branch(condition: program_kw_false(), then_arm: program_literal_one(), else_arm: program_kw_false())
-  bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: false), _env: bsr_env()), expected: program_kw_false())
-    && bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: true), _env: bsr_env()), expected: program_literal_one())
+  let b = v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_kw_false())
+  bsr_chosen_is(chosen: v2.program.program_choose_branch(node: b, condition: v2.program.program_bool_value(is_true: false), _env: bsr_env()), expected: v2.program.program_kw_false())
+    && bsr_chosen_is(chosen: v2.program.program_choose_branch(node: b, condition: v2.program.program_bool_value(is_true: true), _env: bsr_env()), expected: v2.program.program_literal_one())
 }
 
 test fn bsr_a_condition_equal_to_the_then_arm_still_chooses_by_slot() -> Bool {
-  let b = lower_branch(condition: program_kw_true(), then_arm: program_kw_true(), else_arm: program_literal_two())
-  bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: true), _env: bsr_env()), expected: program_kw_true())
-    && bsr_chosen_is(chosen: program_choose_branch(node: b, condition: program_bool_value(is_true: false), _env: bsr_env()), expected: program_literal_two())
+  let b = v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_literal_two())
+  bsr_chosen_is(chosen: v2.program.program_choose_branch(node: b, condition: v2.program.program_bool_value(is_true: true), _env: bsr_env()), expected: v2.program.program_kw_true())
+    && bsr_chosen_is(chosen: v2.program.program_choose_branch(node: b, condition: v2.program.program_bool_value(is_true: false), _env: bsr_env()), expected: v2.program.program_literal_two())
 }
 
 test fn bsr_a_branch_with_a_fourth_positional_child_is_refused() -> Bool {
-  let four = node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+  let four = v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: program_kw_true(), declaration: NotADeclaration },
-      Edge { label: Positional, target: program_literal_one(), declaration: NotADeclaration },
-      Edge { label: Positional, target: program_literal_two(), declaration: NotADeclaration },
-      Edge { label: Positional, target: program_literal_two(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_kw_true(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_literal_one(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_literal_two(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_literal_two(), declaration: v2.std.node.NotADeclaration }
     ]
   )
-  match program_choose_branch(node: four, condition: program_bool_value(is_true: true), _env: bsr_env()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match v2.program.program_choose_branch(node: four, condition: v2.program.program_bool_value(is_true: true), _env: bsr_env()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn bsr_reason_is(chosen: Outcome<Optional<Node>>, reason: Symbol) -> Bool {
+fn bsr_reason_is(chosen: v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>>, reason: v2.std.node.Symbol) -> Bool {
   match chosen {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
   }
 }
 
 test fn bsr_a_two_positional_branch_with_a_non_bool_condition_refuses_with_the_condition_reason() -> Bool {
-  bsr_reason_is(chosen: program_choose_branch(node: bsr_branch_two_positional(), condition: program_literal_one_value(), _env: bsr_env()), reason: ^program_branch_condition_rejected)
+  bsr_reason_is(chosen: v2.program.program_choose_branch(node: bsr_branch_two_positional(), condition: program_literal_one_value(), _env: bsr_env()), reason: ^program_branch_condition_rejected)
 }
 
 test fn bsr_a_two_positional_branch_with_a_true_condition_takes_the_then_arm() -> Bool {
-  bsr_chosen_is(chosen: program_choose_branch(node: bsr_branch_two_positional(), condition: program_bool_value(is_true: true), _env: bsr_env()), expected: program_literal_one())
+  bsr_chosen_is(chosen: v2.program.program_choose_branch(node: bsr_branch_two_positional(), condition: v2.program.program_bool_value(is_true: true), _env: bsr_env()), expected: v2.program.program_literal_one())
 }
 
 test fn bsr_a_two_positional_branch_with_a_false_condition_answers_no_continuation() -> Bool {
-  match program_choose_branch(node: bsr_branch_two_positional(), condition: program_bool_value(is_true: false), _env: bsr_env()) {
-    Accepted { value: Absent, diagnostics: _ } => true
+  match v2.program.program_choose_branch(node: bsr_branch_two_positional(), condition: v2.program.program_bool_value(is_true: false), _env: bsr_env()) {
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => true
     _ => false
   }
 }
 
-fn bsr_branch_two_positional() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+fn bsr_branch_two_positional() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: program_kw_true(), declaration: NotADeclaration },
-      Edge { label: Positional, target: program_literal_one(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_kw_true(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_literal_one(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
 test fn bsr_three_positionals_plus_a_labeled_child_is_refused() -> Bool {
-  let extra = node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+  let extra = v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: program_kw_true(), declaration: NotADeclaration },
-      Edge { label: Positional, target: program_literal_one(), declaration: NotADeclaration },
-      Edge { label: Positional, target: program_literal_two(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^bsr_extra }, target: program_literal_two(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_kw_true(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_literal_one(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_literal_two(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^bsr_extra }, target: v2.program.program_literal_two(), declaration: v2.std.node.NotADeclaration }
     ]
   )
-  bsr_reason_is(chosen: program_choose_branch(node: extra, condition: program_bool_value(is_true: true), _env: bsr_env()), reason: ^program_branch_shape_rejected)
+  bsr_reason_is(chosen: v2.program.program_choose_branch(node: extra, condition: v2.program.program_bool_value(is_true: true), _env: bsr_env()), reason: ^program_branch_shape_rejected)
 }
 
-fn program_literal_one_value() -> RuntimeValue {
-  program_int_one_value()
+fn program_literal_one_value() -> v2.std.runtime.RuntimeValue {
+  v2.program.program_int_one_value()
 }
 
-fn bsr_env() -> EvaluationEnvironment {
-  empty_evaluation_environment()
+fn bsr_env() -> v2.std.runtime.EvaluationEnvironment {
+  v2.compiler.eval.empty_evaluation_environment()
 }
 
-fn bsr_facts_int(node: Node) -> Optional<InferredFacts> {
-  optional_present(value: bsr_facts_of(node: node, algebra: program_i64_type()))
+fn bsr_facts_int(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: bsr_facts_of(node: node, algebra: v2.program.program_i64_type()))
 }
 
-fn bsr_facts_bool(node: Node) -> Optional<InferredFacts> {
-  optional_present(value: bsr_facts_of(node: node, algebra: program_bool_type()))
+fn bsr_facts_bool(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: bsr_facts_of(node: node, algebra: v2.program.program_bool_type()))
 }
 
-fn bsr_facts_of(node: Node, algebra: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(resolved: node, algebra: algebra, descent: Holds { value: program_termination_proof() })
+fn bsr_facts_of(node: v2.std.node.Node, algebra: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(resolved: node, algebra: algebra, descent: v2.std.witness.Holds { value: v2.program.program_termination_proof() })
 }
 
-fn bsr_eval_with(root: Node, facts: fn(Node) -> Optional<InferredFacts>) -> Outcome<RuntimeValue> {
-  eval_with_context(
-    tree: InferredTree { root: root, facts: PartialFunction { lookup: facts } },
-    context: program_context_with_effect_io(),
-    inputs: inputs_root_only(root: root)
+fn bsr_eval_with(root: v2.std.node.Node, facts: fn(v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts>) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval_with_context(
+    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: std.algebra.PartialFunction { lookup: facts } },
+    context: v2.program.program_context_with_effect_io(),
+    inputs: v2.compiler.eval.inputs_root_only(root: root)
   )
 }
 
-fn bsr_eval_int(root: Node) -> Outcome<RuntimeValue> {
+fn bsr_eval_int(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   bsr_eval_with(root: root, facts: bsr_facts_int)
 }
 
-fn bsr_eval_bool(root: Node) -> Outcome<RuntimeValue> {
+fn bsr_eval_bool(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   bsr_eval_with(root: root, facts: bsr_facts_bool)
 }
 
-fn bsr_same_value(a: Outcome<RuntimeValue>, b: Outcome<RuntimeValue>) -> Bool {
+fn bsr_same_value(a: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, b: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>) -> Bool {
   match a {
-    Accepted { value: x, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: x, diagnostics: _ } =>
       match b {
-        Accepted { value: y, diagnostics: _ } =>
-          match runtime_value_equality(a: x, b: y) {
-            RuntimeValuesEqual => true
+        v2.std.diagnostic.Accepted { value: y, diagnostics: _ } =>
+          match v2.std.runtime.runtime_value_equality(a: x, b: y) {
+            v2.std.runtime.RuntimeValuesEqual => true
             _ => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bsr_eval_of_a_true_branch_is_the_then_arm_and_of_a_false_branch_the_else_arm() -> Bool {
   bsr_same_value(
-    a: bsr_eval_int(root: lower_branch(condition: program_kw_true(), then_arm: program_literal_one(), else_arm: program_literal_two())),
-    b: bsr_eval_int(root: program_literal_one())
+    a: bsr_eval_int(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())),
+    b: bsr_eval_int(root: v2.program.program_literal_one())
   )
     && bsr_same_value(
-      a: bsr_eval_int(root: lower_branch(condition: program_kw_false(), then_arm: program_literal_one(), else_arm: program_literal_two())),
-      b: bsr_eval_int(root: program_literal_two())
+      a: bsr_eval_int(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())),
+      b: bsr_eval_int(root: v2.program.program_literal_two())
     )
-    && !bsr_same_value(a: bsr_eval_int(root: program_literal_one()), b: bsr_eval_int(root: program_literal_two()))
+    && !bsr_same_value(a: bsr_eval_int(root: v2.program.program_literal_one()), b: bsr_eval_int(root: v2.program.program_literal_two()))
 }
 
 test fn bsr_eval_with_the_condition_equal_to_the_else_arm_reads_each_slot_once() -> Bool {
   bsr_same_value(
-    a: bsr_eval_bool(root: lower_branch(condition: program_kw_false(), then_arm: program_kw_true(), else_arm: program_kw_false())),
-    b: bsr_eval_bool(root: program_kw_false())
+    a: bsr_eval_bool(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false())),
+    b: bsr_eval_bool(root: v2.program.program_kw_false())
   )
-    && !bsr_same_value(a: bsr_eval_bool(root: program_kw_true()), b: bsr_eval_bool(root: program_kw_false()))
+    && !bsr_same_value(a: bsr_eval_bool(root: v2.program.program_kw_true()), b: bsr_eval_bool(root: v2.program.program_kw_false()))
 }
 
 test fn bsr_eval_with_the_condition_equal_to_the_then_arm_reads_each_slot_once() -> Bool {
   bsr_same_value(
-    a: bsr_eval_bool(root: lower_branch(condition: program_kw_true(), then_arm: program_kw_true(), else_arm: program_kw_false())),
-    b: bsr_eval_bool(root: program_kw_true())
+    a: bsr_eval_bool(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false())),
+    b: bsr_eval_bool(root: v2.program.program_kw_true())
   )
 }
 
-fn bsr_infer_rejection_locus_is(root: Node, expected: Node) -> Bool {
-  match infer_and_discharge(tree: bsr_resolved(root: root)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.at == node_locus(node: expected)
+fn bsr_infer_rejection_locus_is(root: v2.std.node.Node, expected: v2.std.node.Node) -> Bool {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: bsr_resolved(root: root)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.at == v2.std.diagnostic.node_locus(node: expected)
   }
 }
 
-fn bsr_resolved(root: Node) -> ResolvedTree {
-  claim_resolved_tree_without_declarations(root: root)
+fn bsr_resolved(root: v2.std.node.Node) -> v2.compiler.resolve.ResolvedTree {
+  v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)
 }
 
-fn bsr_infers(root: Node) -> Bool {
-  match infer_and_discharge(tree: bsr_resolved(root: root)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+fn bsr_infers(root: v2.std.node.Node) -> Bool {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: bsr_resolved(root: root)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bsr_infer_admits_a_bool_condition_with_agreeing_arms() -> Bool {
-  bsr_infers(root: lower_branch(condition: program_kw_true(), then_arm: dag_int_literal_fixture_one(), else_arm: dag_int_literal_fixture_two()))
+  bsr_infers(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), else_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_two()))
 }
 
 test fn bsr_infer_refuses_an_int_in_the_condition_slot() -> Bool {
-  !bsr_infers(root: lower_branch(condition: dag_int_literal_fixture_one(), then_arm: program_kw_true(), else_arm: program_kw_false()))
+  !bsr_infers(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false()))
 }
 
 test fn bsr_infer_locates_an_arm_mismatch_at_the_then_arm() -> Bool {
   bsr_infer_rejection_locus_is(
-    root: lower_branch(condition: program_kw_true(), then_arm: dag_int_literal_fixture_one(), else_arm: program_kw_false()),
-    expected: dag_int_literal_fixture_one()
+    root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), else_arm: v2.program.program_kw_false()),
+    expected: v2.extdeps.languages.dag.dag_int_literal_fixture_one()
   )
 }
 
 test fn bsr_infer_with_the_condition_equal_to_the_else_arm_locates_at_the_then_arm() -> Bool {
   bsr_infer_rejection_locus_is(
-    root: lower_branch(condition: program_kw_true(), then_arm: dag_int_literal_fixture_one(), else_arm: program_kw_true()),
-    expected: dag_int_literal_fixture_one()
+    root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), else_arm: v2.program.program_kw_true()),
+    expected: v2.extdeps.languages.dag.dag_int_literal_fixture_one()
   )
 }
 
-fn bsr_atom(id: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
+fn bsr_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
 }
 
-fn bsr_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn bsr_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn bsr_fn(body: Node) -> Node {
-  let signature = declared_signature(
-    params: [binder_edge(name: ^bsr_x, type_node: bsr_atom(id: ^fold_call_type_int))],
+fn bsr_fn(body: v2.std.node.Node) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(
+    params: [v2.std.node_query.binder_edge(name: ^bsr_x, type_node: bsr_atom(id: ^fold_call_type_int))],
     source: bsr_atom(id: ^fold_call_type_int)
   )
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
-      Edge { label: Positional, target: bsr_atom(id: ^fold_call_type_int), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bsr_atom(id: ^fold_call_type_int), declaration: v2.std.node.NotADeclaration },
       signature.order,
-      core_edge(marker: ArrowBodyEdge, target: body)
+      v2.std.node.core_edge(marker: v2.std.node.ArrowBodyEdge, target: body)
     ]
   )
 }
 
-fn bsr_target_model() -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: node_synthetic(
-      kind: TypeNode { connective: Conj },
+fn bsr_target_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         bsr_named(
           name: ^target_model_edge_value_expression_projection,
-          target: value_expr_projection_bundle_node(projection: dag_value_expression_projection())
+          target: v2.std.compilers.target_model.value_expr_projection_bundle_node(projection: v2.extdeps.languages.dag.dag_value_expression_projection())
         ),
         bsr_named(
           name: ^target_model_edge_operator_realizations,
-          target: target_operator_realizations_catalog_node(rows: [])
+          target: v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [])
         )
       ]
     ),
-    lex: ModeledLexRules { root: ts_fn_add_lex_rules() },
-    binding_spellings: ts_binding_spellings(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
-    authority_source_text: ts_source_text_authority(),
-    runtime_row: target_emit_host_runtime_row_unconfigured
+    lex: v2.std.compilers.lexing.ModeledLexRules { root: v2.extdeps.languages.typescript.ts_fn_add_lex_rules() },
+    binding_spellings: v2.extdeps.languages.typescript.ts_binding_spellings(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+    authority_source_text: v2.extdeps.languages.typescript.ts_source_text_authority(),
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
   }
 }
 
-fn bsr_project(body: Node) -> Outcome<TargetValueExpression> {
-  target_project_arrow_body_to_value_expression(
+fn bsr_project(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
     arrow: bsr_fn(body: body),
     target: bsr_target_model(),
-    source_bool_form: dag_value_expression_projection().bool_literal_form,
-    handle_transform: fn(a, b, t) { translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: optional_absent()) }
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(a, b, t) { v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: std.optional.optional_absent()) }
   )
 }
 
-fn bsr_field(wire: Node, name: Symbol) -> Optional<Node> {
+fn bsr_field(wire: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   bsr_field_in(edges: wire.children, name: name)
 }
 
-fn bsr_field_in(edges: List<Edge>, name: Symbol) -> Optional<Node> {
+fn bsr_field_in(edges: std.types.List<v2.std.node.Edge>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match edges {
-    Empty => Absent
-    Cons { head: e, tail: rest } => bsr_field_edge(e: e, rest: rest, name: name)
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: e, tail: rest } => bsr_field_edge(e: e, rest: rest, name: name)
   }
 }
 
-fn bsr_field_edge(e: Edge, rest: List<Edge>, name: Symbol) -> Optional<Node> {
+fn bsr_field_edge(e: v2.std.node.Edge, rest: std.types.List<v2.std.node.Edge>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match e.label {
-    Authored { name: n } =>
-      if n == name { optional_present(value: e.target) } else { bsr_field_in(edges: rest, name: name) }
+    v2.std.node.Authored { name: n } =>
+      if n == name { std.optional.optional_present(value: e.target) } else { bsr_field_in(edges: rest, name: name) }
     _ => bsr_field_in(edges: rest, name: name)
   }
 }
 
-fn bsr_projected_node(body: Node) -> Optional<Node> {
+fn bsr_projected_node(body: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match bsr_project(body: body) {
-    Accepted { value: e, diagnostics: _ } => optional_present(value: e.node)
-    Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Accepted { value: e, diagnostics: _ } => std.optional.optional_present(value: e.node)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn bsr_conditional_slots_hold(cond: Node, then_arm: Node, else_arm: Node) -> Bool {
-  match bsr_projected_node(body: lower_branch(condition: cond, then_arm: then_arm, else_arm: else_arm)) {
-    Absent => false
-    Present { value: wire } =>
+fn bsr_conditional_slots_hold(cond: v2.std.node.Node, then_arm: v2.std.node.Node, else_arm: v2.std.node.Node) -> Bool {
+  match bsr_projected_node(body: v2.std.compilers.body_lowering.lower_branch(condition: cond, then_arm: then_arm, else_arm: else_arm)) {
+    std.optional.Absent => false
+    std.optional.Present { value: wire } =>
       bsr_node_is(found: bsr_field(wire: wire, name: ^target_value_expr_field_branch_condition), expected: bsr_expected(body: cond))
         && bsr_node_is(found: bsr_field(wire: wire, name: ^target_value_expr_field_branch_then_arm), expected: bsr_expected(body: then_arm))
         && bsr_node_is(found: bsr_field(wire: wire, name: ^target_value_expr_field_branch_else_arm), expected: bsr_expected(body: else_arm))
-        && !(content_hash(n: bsr_expected(body: then_arm)) == content_hash(n: bsr_expected(body: else_arm)))
+        && !(v2.std.node.content_hash(n: bsr_expected(body: then_arm)) == v2.std.node.content_hash(n: bsr_expected(body: else_arm)))
   }
 }
 
-fn bsr_expected(body: Node) -> Node {
+fn bsr_expected(body: v2.std.node.Node) -> v2.std.node.Node {
   match bsr_projected_node(body: body) {
-    Present { value: n } => n
-    Absent => body
+    std.optional.Present { value: n } => n
+    std.optional.Absent => body
   }
 }
 
@@ -381,35 +330,35 @@ test fn bsr_target_with_the_condition_equal_to_the_then_arm_keeps_each_slot() ->
 }
 
 test fn bsr_target_refuses_a_non_bool_literal_in_the_condition_slot() -> Bool {
-  match bsr_project(body: lower_branch(condition: bsr_atom(id: ^bsr_x), then_arm: bsr_atom(id: ^dag_token_kw_true), else_arm: bsr_atom(id: ^dag_token_kw_false))) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match bsr_project(body: v2.std.compilers.body_lowering.lower_branch(condition: bsr_atom(id: ^bsr_x), then_arm: bsr_atom(id: ^dag_token_kw_true), else_arm: bsr_atom(id: ^dag_token_kw_false))) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn bsr_branch_two_positional_value() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+fn bsr_branch_two_positional_value() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: program_kw_true(), declaration: NotADeclaration },
-      Edge { label: Positional, target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_kw_true(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn bsr_branch_one_positional_value() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Branch },
+fn bsr_branch_one_positional_value() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: program_kw_true(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.program.program_kw_true(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn bsr_target_reason_is(o: Outcome<TargetValueExpression>, reason: Symbol) -> Bool {
+fn bsr_target_reason_is(o: v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
   }
 }
 
@@ -421,17 +370,17 @@ test fn bsr_target_refuses_a_one_positional_branch_with_the_shape_reason() -> Bo
   bsr_target_reason_is(o: bsr_project(body: bsr_branch_one_positional_value()), reason: ^target_value_expr_reason_transform_shape_invalid)
 }
 
-fn bsr_infer_reason_is(root: Node, reason: Symbol) -> Bool {
-  match infer_and_discharge(tree: bsr_resolved(root: root)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == reason
+fn bsr_infer_reason_is(root: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: bsr_resolved(root: root)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
   }
 }
 
-fn bsr_infer_accepts(root: Node) -> Bool {
-  match infer_and_discharge(tree: bsr_resolved(root: root)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+fn bsr_infer_accepts(root: v2.std.node.Node) -> Bool {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: bsr_resolved(root: root)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

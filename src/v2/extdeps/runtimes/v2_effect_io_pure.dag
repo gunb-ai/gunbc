@@ -1,43 +1,5 @@
 module v2.extdeps.runtimes.v2_effect_io_pure
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, empty_map, map_insert }
-import std.optional { Absent, Present }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus,
-  node_locus,
-  outcome_rejected
-}
-import v2.std.model_core { EffectSignature, PrimitiveOperationRef }
-import v2.std.node { Atom, Node, Symbol, TypeNode, Hash, content_hash }
-import v2.std.runtime {
-  EffectHandler,
-  EffectHandlerBinding,
-  EffectReceipt,
-  EffectReceiptLog,
-  OperationCall,
-  OperationCallKind,
-  EvaluationEnvironment,
-  EvaluationFrame,
-  ReadResource,
-  RuntimeValue,
-  RuntimeValueNodeProjected,
-  RuntimeValueNodeUnrepresentable,
-  WriteResource,
-  effect_handler_for_kind,
-  runtime_value_node_projection,
-  runtime_value_equality,
-}
-import v2.std.witness { Holds, Violates, Witness, list_nth, map_get_checked }
 
 type EffectIoResourceBackend
   = FileResourceBackend
@@ -46,121 +8,121 @@ type EffectIoResourceBackend
 
 type EffectIoResourceLocator {
   backend: EffectIoResourceBackend
-  identity: Hash
+  identity: v2.std.node.Hash
 }
 
 type EffectIoFixtureStore {
   backend: EffectIoResourceBackend
-  entries: Map<Hash, RuntimeValue>
+  entries: std.types.Map<v2.std.node.Hash, v2.std.runtime.RuntimeValue>
 }
 
 type EffectIoPureHandlerBundle {
   fixture_store: EffectIoFixtureStore
-  handlers: EffectHandlerBinding
+  handlers: v2.std.runtime.EffectHandlerBinding
 }
 
 type V4EffectIoPureRuntime {
-  bundle_identity: Symbol
+  bundle_identity: v2.std.node.Symbol
   declared_backend: EffectIoResourceBackend
   fixture_store: EffectIoFixtureStore
-  handlers: EffectHandlerBinding
+  handlers: v2.std.runtime.EffectHandlerBinding
 }
 
-fn effect_io_pure_unit_type_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^effect_io_pure_unit_type } },
+fn effect_io_pure_unit_type_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^effect_io_pure_unit_type } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn effect_io_pure_operation_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^effect_io_pure_operation } },
+fn effect_io_pure_operation_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^effect_io_pure_operation } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn effect_io_pure_effect_signature_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^effect_io_pure_effect_signature } },
+fn effect_io_pure_effect_signature_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^effect_io_pure_effect_signature } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn effect_io_pure_operation_ref() -> PrimitiveOperationRef {
-  PrimitiveOperationRef {
+fn effect_io_pure_operation_ref() -> v2.std.model_core.PrimitiveOperationRef {
+  v2.std.model_core.PrimitiveOperationRef {
     operation: effect_io_pure_operation_node(),
-    effect_signature: EffectSignature {
+    effect_signature: v2.std.model_core.EffectSignature {
       signature: effect_io_pure_effect_signature_node()
     }
   }
 }
 
-fn effect_io_pure_empty_environment() -> EvaluationEnvironment {
-  EvaluationEnvironment {
-    bindings: empty_map()
+fn effect_io_pure_empty_environment() -> v2.std.runtime.EvaluationEnvironment {
+  v2.std.runtime.EvaluationEnvironment {
+    bindings: std.algebra.empty_map()
   }
 }
 
-fn effect_io_pure_empty_frame() -> EvaluationFrame {
-  EvaluationFrame {
+fn effect_io_pure_empty_frame() -> v2.std.runtime.EvaluationFrame {
+  v2.std.runtime.EvaluationFrame {
     current: effect_io_pure_unit_type_node(),
     environment: effect_io_pure_empty_environment()
   }
 }
 
-fn effect_io_pure_args_absent_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn effect_io_pure_args_absent_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^effect_io_pure_args_absent,
-    at: node_locus(node: effect_io_pure_operation_node()),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: effect_io_pure_operation_node()),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn effect_io_pure_locator_from_args(
   backend: EffectIoResourceBackend,
-  args: List<RuntimeValue>
-) -> Witness<EffectIoResourceLocator> {
-  match list_nth(xs: args, wanted: 0, absent: effect_io_pure_args_absent_diagnostic()) {
-    Holds { value: locator_value } =>
+  args: std.types.List<v2.std.runtime.RuntimeValue>
+) -> v2.std.witness.Witness<EffectIoResourceLocator> {
+  match v2.std.witness.list_nth(xs: args, wanted: 0, absent: effect_io_pure_args_absent_diagnostic()) {
+    v2.std.witness.Holds { value: locator_value } =>
       match effect_io_pure_locator_identity(value: locator_value) {
-        Holds { value: digest } =>
-          Holds {
+        v2.std.witness.Holds { value: digest } =>
+          v2.std.witness.Holds {
             value: EffectIoResourceLocator {
               backend: backend,
               identity: digest
             }
           }
-        Violates { diagnostic: d } => Violates { diagnostic: d }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn effect_io_pure_locator_unrepresentable_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn effect_io_pure_locator_unrepresentable_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^effect_io_pure_locator_unrepresentable,
-    at: node_locus(node: effect_io_pure_operation_node()),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: effect_io_pure_operation_node()),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn effect_io_pure_locator_identity(value: RuntimeValue) -> Witness<Hash> {
-  match runtime_value_node_projection(value: value) {
-    RuntimeValueNodeProjected { node: reified } =>
-      Holds { value: content_hash(n: reified) }
-    RuntimeValueNodeUnrepresentable =>
-      Violates { diagnostic: effect_io_pure_locator_unrepresentable_diagnostic() }
+fn effect_io_pure_locator_identity(value: v2.std.runtime.RuntimeValue) -> v2.std.witness.Witness<v2.std.node.Hash> {
+  match v2.std.runtime.runtime_value_node_projection(value: value) {
+    v2.std.runtime.RuntimeValueNodeProjected { node: reified } =>
+      v2.std.witness.Holds { value: v2.std.node.content_hash(n: reified) }
+    v2.std.runtime.RuntimeValueNodeUnrepresentable =>
+      v2.std.witness.Violates { diagnostic: effect_io_pure_locator_unrepresentable_diagnostic() }
   }
 }
 
-fn effect_io_pure_write_payload_from_args(args: List<RuntimeValue>) -> Witness<RuntimeValue> {
-  match list_nth(xs: args, wanted: 1, absent: effect_io_pure_args_absent_diagnostic()) {
-    Holds { value: payload } => Holds { value: payload }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+fn effect_io_pure_write_payload_from_args(args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.witness.Witness<v2.std.runtime.RuntimeValue> {
+  match v2.std.witness.list_nth(xs: args, wanted: 1, absent: effect_io_pure_args_absent_diagnostic()) {
+    v2.std.witness.Holds { value: payload } => v2.std.witness.Holds { value: payload }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
@@ -193,30 +155,30 @@ fn effect_io_pure_backends_match(
 fn effect_io_pure_store_lookup(
   store: EffectIoFixtureStore,
   locator: EffectIoResourceLocator
-) -> Outcome<RuntimeValue> {
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   if effect_io_pure_backends_match(left: locator.backend, right: store.backend) {
-    match map_get_checked(m: store.entries, key: locator.identity) {
-      Accepted { value: opt, diagnostics: d } =>
+    match v2.std.witness.map_get_checked(m: store.entries, key: locator.identity) {
+      v2.std.diagnostic.Accepted { value: opt, diagnostics: d } =>
         match opt {
-          Present { value: payload } =>
-            Accepted { value: payload, diagnostics: d }
-          Absent =>
-            outcome_rejected(
-              d: Diagnostic {
+          std.optional.Present { value: payload } =>
+            v2.std.diagnostic.Accepted { value: payload, diagnostics: d }
+          std.optional.Absent =>
+            v2.std.diagnostic.outcome_rejected(
+              d: v2.std.diagnostic.Diagnostic {
                 reason: ^effect_io_pure_resource_absent,
-                at: node_locus(node: effect_io_pure_operation_node()),
-                correction: Unavailable { reason: ExternalContractUnknown }
+                at: v2.std.diagnostic.node_locus(node: effect_io_pure_operation_node()),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
               }
             )
         }
-      Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+      v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
     }
   } else {
-    outcome_rejected(
-      d: Diagnostic {
+    v2.std.diagnostic.outcome_rejected(
+      d: v2.std.diagnostic.Diagnostic {
         reason: ^effect_io_pure_backend_mismatch,
-        at: node_locus(node: effect_io_pure_operation_node()),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: effect_io_pure_operation_node()),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     )
   }
@@ -224,58 +186,58 @@ fn effect_io_pure_store_lookup(
 
 fn effect_io_pure_handle_read(
   store: EffectIoFixtureStore,
-  request: OperationCall
-) -> Outcome<RuntimeValue> {
+  request: v2.std.runtime.OperationCall
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match effect_io_pure_locator_from_args(backend: store.backend, args: request.arguments) {
-    Holds { value: locator } => effect_io_pure_store_lookup(store: store, locator: locator)
-    Violates { diagnostic: d } => Rejected { diagnostics: diagnostics_singleton(d: d) }
+    v2.std.witness.Holds { value: locator } => effect_io_pure_store_lookup(store: store, locator: locator)
+    v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
   }
 }
 
 fn effect_io_pure_handle_write(
   store: EffectIoFixtureStore,
-  request: OperationCall
-) -> Outcome<RuntimeValue> {
+  request: v2.std.runtime.OperationCall
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match effect_io_pure_locator_from_args(backend: store.backend, args: request.arguments) {
-    Holds { value: locator } =>
+    v2.std.witness.Holds { value: locator } =>
       match effect_io_pure_write_payload_from_args(args: request.arguments) {
-        Holds { value: payload } =>
+        v2.std.witness.Holds { value: payload } =>
           if effect_io_pure_backends_match(left: locator.backend, right: store.backend) {
-            Accepted { value: payload, diagnostics: None }
+            v2.std.diagnostic.Accepted { value: payload, diagnostics: v2.std.diagnostic.None }
           } else {
-            outcome_rejected(
-              d: Diagnostic {
+            v2.std.diagnostic.outcome_rejected(
+              d: v2.std.diagnostic.Diagnostic {
                 reason: ^effect_io_pure_backend_mismatch,
-                at: node_locus(node: effect_io_pure_operation_node()),
-                correction: Unavailable { reason: ExternalContractUnknown }
+                at: v2.std.diagnostic.node_locus(node: effect_io_pure_operation_node()),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
               }
             )
           }
-        Violates { diagnostic: d } => Rejected { diagnostics: diagnostics_singleton(d: d) }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
       }
-    Violates { diagnostic: d } => Rejected { diagnostics: diagnostics_singleton(d: d) }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
   }
 }
 
 fn effect_io_pure_invoke_handler(
-  handler: EffectHandler,
-  request: OperationCall
-) -> Outcome<RuntimeValue> {
+  handler: v2.std.runtime.EffectHandler,
+  request: v2.std.runtime.OperationCall
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match handler {
-    EffectHandler { handle: h } => h(request)
+    v2.std.runtime.EffectHandler { handle: h } => h(request)
   }
 }
 
 fn effect_io_pure_handler_binding(store: EffectIoFixtureStore) -> EffectIoPureHandlerBundle {
   EffectIoPureHandlerBundle {
     fixture_store: store,
-    handlers: EffectHandlerBinding {
-      read_resource: EffectHandler {
+    handlers: v2.std.runtime.EffectHandlerBinding {
+      read_resource: v2.std.runtime.EffectHandler {
         handle: fn(request) {
           effect_io_pure_handle_read(store: store, request: request)
         }
       },
-      write_resource: EffectHandler {
+      write_resource: v2.std.runtime.EffectHandler {
         handle: fn(request) {
           effect_io_pure_handle_write(store: store, request: request)
         }
@@ -286,7 +248,7 @@ fn effect_io_pure_handler_binding(store: EffectIoFixtureStore) -> EffectIoPureHa
 
 fn effect_io_pure_fixture_store(
   backend: EffectIoResourceBackend,
-  entries: Map<Hash, RuntimeValue>
+  entries: std.types.Map<v2.std.node.Hash, v2.std.runtime.RuntimeValue>
 ) -> EffectIoFixtureStore {
   EffectIoFixtureStore {
     backend: backend,
@@ -295,14 +257,14 @@ fn effect_io_pure_fixture_store(
 }
 
 fn effect_io_pure_empty_fixture_store(backend: EffectIoResourceBackend) -> EffectIoFixtureStore {
-  effect_io_pure_fixture_store(backend: backend, entries: empty_map())
+  effect_io_pure_fixture_store(backend: backend, entries: std.algebra.empty_map())
 }
 
 fn effect_io_pure_request(
-  kind: OperationCallKind,
-  args: List<RuntimeValue>
-) -> OperationCall {
-  OperationCall {
+  kind: v2.std.runtime.OperationCallKind,
+  args: std.types.List<v2.std.runtime.RuntimeValue>
+) -> v2.std.runtime.OperationCall {
+  v2.std.runtime.OperationCall {
     kind: kind,
     operation: effect_io_pure_operation_ref(),
     arguments: args,
@@ -310,22 +272,22 @@ fn effect_io_pure_request(
   }
 }
 
-fn effect_io_pure_read_request(args: List<RuntimeValue>) -> OperationCall {
-  effect_io_pure_request(kind: ReadResource, args: args)
+fn effect_io_pure_read_request(args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.runtime.OperationCall {
+  effect_io_pure_request(kind: v2.std.runtime.ReadResource, args: args)
 }
 
-fn effect_io_pure_write_request(args: List<RuntimeValue>) -> OperationCall {
-  effect_io_pure_request(kind: WriteResource, args: args)
+fn effect_io_pure_write_request(args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.runtime.OperationCall {
+  effect_io_pure_request(kind: v2.std.runtime.WriteResource, args: args)
 }
 
 fn effect_io_pure_append_receipt(
-  log: EffectReceiptLog,
-  request: OperationCall,
-  result: Outcome<RuntimeValue>
-) -> EffectReceiptLog {
-  EffectReceiptLog {
-    entries: Cons {
-      head: EffectReceipt { request: request, result: result },
+  log: v2.std.runtime.EffectReceiptLog,
+  request: v2.std.runtime.OperationCall,
+  result: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>
+) -> v2.std.runtime.EffectReceiptLog {
+  v2.std.runtime.EffectReceiptLog {
+    entries: std.algebra.Cons {
+      head: v2.std.runtime.EffectReceipt { request: request, result: result },
       tail: log.entries
     }
   }
@@ -354,59 +316,59 @@ fn effect_io_pure_runtime_from_backend(backend: EffectIoResourceBackend) -> V4Ef
 fn effect_io_pure_apply_write(
   store: EffectIoFixtureStore,
   locator: EffectIoResourceLocator,
-  payload: RuntimeValue
+  payload: v2.std.runtime.RuntimeValue
 ) -> EffectIoFixtureStore {
   EffectIoFixtureStore {
     backend: store.backend,
-    entries: map_insert(m: store.entries, key: locator.identity, value: payload)
+    entries: std.algebra.map_insert(m: store.entries, key: locator.identity, value: payload)
   }
 }
 
 fn effect_io_pure_read_write_roundtrip(
   backend: EffectIoResourceBackend,
-  payload: RuntimeValue,
-  locator_arg: RuntimeValue
-) -> Witness<Bool> {
+  payload: v2.std.runtime.RuntimeValue,
+  locator_arg: v2.std.runtime.RuntimeValue
+) -> v2.std.witness.Witness<Bool> {
   match effect_io_pure_locator_from_args(
     backend: backend,
-    args: Cons { head: locator_arg, tail: Empty }
+    args: (std.algebra.Cons { head: locator_arg, tail: std.algebra.Empty })
   ) {
-    Holds { value: locator } =>
+    v2.std.witness.Holds { value: locator } =>
       effect_io_pure_roundtrip_through_store(
         backend: backend,
         locator: locator,
         payload: payload,
         locator_arg: locator_arg
       )
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn effect_io_pure_equality_undecided_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn effect_io_pure_equality_undecided_diagnostic(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: invariant_port_locus(
+    at: v2.std.diagnostic.invariant_port_locus(
       port: ^effect_io_pure_roundtrip_equality,
       invariant: ^runtime_value_equality_decides
     ),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn effect_io_pure_roundtrip_through_store(
   backend: EffectIoResourceBackend,
   locator: EffectIoResourceLocator,
-  payload: RuntimeValue,
-  locator_arg: RuntimeValue
-) -> Witness<Bool> {
+  payload: v2.std.runtime.RuntimeValue,
+  locator_arg: v2.std.runtime.RuntimeValue
+) -> v2.std.witness.Witness<Bool> {
   let store0 = effect_io_pure_empty_fixture_store(backend: backend)
   let bundle0 = effect_io_pure_handler_binding(store: store0)
-  let write_args = Cons { head: locator_arg, tail: Cons { head: payload, tail: Empty } }
+  let write_args = std.algebra.Cons { head: locator_arg, tail: std.algebra.Cons { head: payload, tail: std.algebra.Empty } }
   let write_request = effect_io_pure_write_request(args: write_args)
-  let write_handler = effect_handler_for_kind(binding: bundle0.handlers, kind: WriteResource)
+  let write_handler = v2.std.runtime.effect_handler_for_kind(binding: bundle0.handlers, kind: v2.std.runtime.WriteResource)
   match effect_io_pure_invoke_handler(handler: write_handler, request: write_request) {
-    Accepted { value: written, diagnostics: None } =>
-      match runtime_value_equality(a: written, b: payload) {
+    v2.std.diagnostic.Accepted { value: written, diagnostics: v2.std.diagnostic.None } =>
+      match v2.std.runtime.runtime_value_equality(a: written, b: payload) {
         RuntimeValuesEqual =>
           let store1 = effect_io_pure_apply_write(
             store: store0,
@@ -414,25 +376,25 @@ fn effect_io_pure_roundtrip_through_store(
             payload: written
           )
           let bundle1 = effect_io_pure_handler_binding(store: store1)
-          let read_args = Cons { head: locator_arg, tail: Empty }
+          let read_args = std.algebra.Cons { head: locator_arg, tail: std.algebra.Empty }
           let read_request = effect_io_pure_read_request(args: read_args)
-          let read_handler = effect_handler_for_kind(binding: bundle1.handlers, kind: ReadResource)
+          let read_handler = v2.std.runtime.effect_handler_for_kind(binding: bundle1.handlers, kind: v2.std.runtime.ReadResource)
           match effect_io_pure_invoke_handler(handler: read_handler, request: read_request) {
-            Accepted { value: read_back, diagnostics: None } =>
-              match runtime_value_equality(a: read_back, b: written) {
-                RuntimeValuesEqual => Holds { value: true }
-                RuntimeValuesDiffer => Holds { value: false }
+            v2.std.diagnostic.Accepted { value: read_back, diagnostics: v2.std.diagnostic.None } =>
+              match v2.std.runtime.runtime_value_equality(a: read_back, b: written) {
+                RuntimeValuesEqual => v2.std.witness.Holds { value: true }
+                RuntimeValuesDiffer => v2.std.witness.Holds { value: false }
                 RuntimeValueEqualityUnavailable { reason: r } =>
-                  Violates { diagnostic: effect_io_pure_equality_undecided_diagnostic(reason: r) }
+                  v2.std.witness.Violates { diagnostic: effect_io_pure_equality_undecided_diagnostic(reason: r) }
               }
-            Accepted { value: _, diagnostics: _ } => Holds { value: false }
-            Rejected { diagnostics: _ } => Holds { value: false }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.witness.Holds { value: false }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.witness.Holds { value: false }
           }
-        RuntimeValuesDiffer => Holds { value: false }
+        RuntimeValuesDiffer => v2.std.witness.Holds { value: false }
         RuntimeValueEqualityUnavailable { reason: r } =>
-          Violates { diagnostic: effect_io_pure_equality_undecided_diagnostic(reason: r) }
+          v2.std.witness.Violates { diagnostic: effect_io_pure_equality_undecided_diagnostic(reason: r) }
       }
-    Accepted { value: _, diagnostics: _ } => Holds { value: false }
-    Rejected { diagnostics: _ } => Holds { value: false }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.witness.Holds { value: false }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.witness.Holds { value: false }
   }
 }

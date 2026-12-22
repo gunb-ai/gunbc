@@ -1,127 +1,103 @@
 module test.claim.roadmap.roadmap_belt_exit_drain_wet_witness
 
-import std.optional { Present, Absent }
-import extdeps.shell
-import std.types { Bool, String, List, NonEmptyStr }
-import gunbc.host.host_layout { attempt_exit_stall_record_path, attempt_exit_stalled_dir, }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptObligationRole, attempt_exit_record_observe, AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable, AttemptWorkerRole,
-  SpoolListed, SpoolListingUnreadable,
-}
-import gunbc.roadmap.roadmap_belt_obligation { BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, belt_instance_obligation_unit_name, LaunchObligation }
-import gunbc.roadmap.spool_stall { SpoolStallStep, SpoolStallMove, SpoolStallClaim, SpoolStallListRequests, spool_stall_step_text, spool_stall_step_of_text, SpoolStallRead, spool_stall_read_at, SpoolStallNone, SpoolStallHeld, spool_stall_record_at, SpoolStallEntry, SpoolStallUnreadable }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_exit_drain_at, belt_exit_drain_moving_at, belt_exit_entry_move_at, BeltExitDrain, BeltExitDrained, BeltExitDrainRefused, BeltExitEntryHanded, BeltExitEntryRefused, BeltExitEntryUnmovable, BeltExitEntryClaimed, BeltExitEntryWithheld, belt_exit_drain_failures,
-  belt_exit_stall_failures, belt_exit_stall_release_at, belt_exit_stall_analyze_at, BeltExitStallObserved, BeltExitStallUnobserved, BeltExitStallReleased, BeltExitStallStillUnmovable, BeltExitStallNotHeld,
-  belt_exit_stall_clear_target, belt_exit_stall_clear_admission, belt_exit_stall_clear_at, BeltExitClearTarget, BeltExitClearAdmission, BeltExitClearTargeted, BeltExitClearTargetRefused, BeltExitClearAdmitted, BeltExitClearRefused, BeltExitCleared, BeltExitClearFailed, BeltExitClearOutcome, belt_exit_stall_whoami,
-  belt_exit_entries_settle_at, belt_exit_entries_claim_at, BeltExitClaimed, BeltExitClaimRefused, belt_exec, ExecOk, ExecFailed, ExecRefused,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  host_exec_argv, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitObservation, AttemptUnitStartRecorded, attempt_worker_unit_observation_of, worker_process_from_attempt_unit,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
-import gunbc.worker_lifecycle { WorkerProcessExited }
-import gunbc.systemd_unit_names { belt_attempt_obligation_unit_name }
-import gunbc.roadmap.roadmap_spawn_mode { WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, AutomaticAttemptWork, WithheldByMode, Paused }
 
-import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleWithheld, SpoolListed, SpoolListingUnreadable, spool_open, spool_role_path, spool_queue_list, SpoolKind }
 
 fn fresh_spool(tag: String) -> String {
-  let root = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_exit_spool_", tag, ".XXXXXX"], "")).path
-  let made = belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["-p", spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleHandedOff), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleClaimed), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleDone), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleRefused), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleWithheld)]), workdir: "/")
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_exit_spool_", tag, ".XXXXXX"], "")).path
+  let made = gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "mkdir", args: ["-p", spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RolePending), spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleHandedOff), spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleClaimed), spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleDone), spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleRefused), spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleWithheld)]), workdir: "/")
   root
 }
 
 fn record(root: String, name: String) -> Bool {
-  match belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["--", join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), "/", name], "")]), workdir: "/") {
-    ExecOk { stdout: _ } => true
-    ExecFailed { program: _, exit_code: _, stderr: _ } => false
-    ExecRefused { program: _, reason: _ } => false
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "mkdir", args: ["--", join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RolePending), "/", name], "")]), workdir: "/") {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => false
   }
 }
 
 fn plant_previous_boot(root: String, name: String) -> Bool {
-  match belt_exec(cmd: host_exec_argv(program: "sh", args: ["-c", "printf previous-boot > \"$1\"", "sh", join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleClaimed), "/", name, "/claim-boot-id"], "")]), workdir: "/") {
-    ExecOk { stdout: _ } => true
-    ExecFailed { program: _, exit_code: _, stderr: _ } => false
-    ExecRefused { program: _, reason: _ } => false
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "sh", args: ["-c", "printf previous-boot > \"$1\"", "sh", join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleClaimed), "/", name, "/claim-boot-id"], "")]), workdir: "/") {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => false
   }
 }
 
-fn names_in(root: String, stage_is_queued: Bool) -> List<String> {
-  match spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: if stage_is_queued { RoleHandedOff } else { RolePending }) {
-    SpoolListed { names } => names
-    SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
+fn names_in(root: String, stage_is_queued: Bool) -> std.types.List<String> {
+  match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root), role: if stage_is_queued { gunbc.spool_queue.RoleHandedOff } else { gunbc.spool_queue.RolePending }) {
+    gunbc.spool_queue.SpoolListed { names } => names
+    gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
   }
 }
 
-fn names_at(root: String, stage: SpoolRole) -> List<String> {
-  match spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: stage) {
-    SpoolListed { names } => names
-    SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
+fn names_at(root: String, stage: gunbc.spool_queue.SpoolRole) -> std.types.List<String> {
+  match gunbc.spool_queue.spool_queue_list(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root), role: stage) {
+    gunbc.spool_queue.SpoolListed { names } => names
+    gunbc.spool_queue.SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
   }
 }
 
-fn claimed_of(root: String) -> List<String> {
-  match belt_exit_entries_claim_at(root: root, node_id: "wet-node", attempt_key: "feedfacefeedface") {
-    BeltExitClaimed { entries } => entries
-    BeltExitClaimRefused { reason: _ } => ["<refused>"]
+fn claimed_of(root: String) -> std.types.List<String> {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_claim_at(root: root, node_id: "wet-node", attempt_key: "feedfacefeedface") {
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitClaimed { entries } => entries
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitClaimRefused { reason: _ } => ["<refused>"]
   }
 }
 
-fn held(node_id: String, attempt_key: String) -> BeltObligationEnqueue {
-  BeltObligationHeld { unit: belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key) }
+fn held(node_id: String, attempt_key: String) -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue {
+  gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit: gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key) }
 }
 
-fn sweep_started_for_attempt(drained: BeltExitDrain) -> Bool {
+fn sweep_started_for_attempt(drained: gunbc.roadmap.roadmap_belt_actuate.BeltExitDrain) -> Bool {
   match drained {
-    BeltExitDrained { entries, launch: _ } =>
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch: _ } =>
       any(entries, e => match e {
-        BeltExitEntryHanded { entry: _, enqueue: BeltObligationStarted { unit } } => (unit as String) == (belt_attempt_obligation_unit_name(node_id: "wet-node", attempt_key: "feedfacefeedface") as String)
+        gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryHanded { entry: _, enqueue: gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit } } => (unit as String) == (gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: "wet-node", attempt_key: "feedfacefeedface") as String)
         _ => false
       })
-    BeltExitDrainRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
 }
 
-fn passed() -> WorkGateVerdict {
-  WorkPassed
+fn passed() -> gunbc.roadmap.roadmap_spawn_mode.WorkGateVerdict {
+  gunbc.roadmap.roadmap_spawn_mode.WorkPassed
 }
 
-fn paused(node_id: String, attempt_key: String) -> WorkGateVerdict {
-  WorkWithheldBy { withheld: WorkWithheld { work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr }, cause: WithheldByMode { mode: Paused } } }
+fn paused(node_id: String, attempt_key: String) -> gunbc.roadmap.roadmap_spawn_mode.WorkGateVerdict {
+  gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld { work: gunbc.roadmap.roadmap_spawn_mode.AutomaticAttemptWork { node_id: node_id as std.types.NonEmptyStr, attempt_key: attempt_key as std.types.NonEmptyStr }, cause: gunbc.roadmap.roadmap_spawn_mode.WithheldByMode { mode: gunbc.roadmap.roadmap_spawn_mode.Paused } } }
 }
 
-fn withheld_entries(drained: BeltExitDrain) -> List<String> {
+fn withheld_entries(drained: gunbc.roadmap.roadmap_belt_actuate.BeltExitDrain) -> std.types.List<String> {
   match drained {
-    BeltExitDrained { entries, launch: _ } => entries |> flat_map(e => match e { BeltExitEntryWithheld { entry, reason: _ } => [entry] _ => [] as List<String> })
-    BeltExitDrainRefused { reason: _ } => ["<refused>"]
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch: _ } => entries |> flat_map(e => match e { gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryWithheld { entry, reason: _ } => [entry] _ => [] as std.types.List<String> })
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => ["<refused>"]
   }
 }
 
-fn drained_nothing_else(drained: BeltExitDrain) -> Bool {
+fn drained_nothing_else(drained: gunbc.roadmap.roadmap_belt_actuate.BeltExitDrain) -> Bool {
   match drained {
-    BeltExitDrained { entries, launch } =>
-      (match launch { Absent => true _ => false })
-        && !any(entries, e => match e { BeltExitEntryWithheld { entry: _, reason: _ } => false _ => true })
-    BeltExitDrainRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch } =>
+      (match launch { std.optional.Absent => true _ => false })
+        && !any(entries, e => match e { gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryWithheld { entry: _, reason: _ } => false _ => true })
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
 }
 
-fn gone() -> AttemptUnitObservation {
-  AttemptUnitAbsent
+fn gone() -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation {
+  gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent
 }
 
-fn live() -> AttemptUnitObservation {
-  AttemptUnitActive
+fn live() -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation {
+  gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive
 }
 
-fn handed(node_id: String, attempt_key: String) -> BeltObligationEnqueue {
-  BeltObligationStarted { unit: belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key) }
+fn handed(node_id: String, attempt_key: String) -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue {
+  gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key) }
 }
 
-fn launched() -> BeltObligationEnqueue {
-  BeltObligationStarted { unit: belt_instance_obligation_unit_name(instance_id: "witness", kind: LaunchObligation) }
+fn launched() -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue {
+  gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_unit_name(instance_id: "witness", kind: gunbc.roadmap.roadmap_belt_obligation.LaunchObligation) }
 }
 
 data worker_exit: String = "wet-node+feedfacefeedface+worker+0123456789abcdef0123456789abcdef+success+exited+0"
@@ -130,17 +106,17 @@ data reviewer_exit: String = "wet-node+feedfacefeedface+review.conformance-leasi
 test fn a_recorded_worker_exit_is_handed_to_its_attempt_and_leaves_the_inbox() -> Bool {
   let root = fresh_spool(tag: "worker")
   let wrote = record(root: root, name: worker_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let handed_to_attempt = match drained {
-    BeltExitDrained { entries, launch } =>
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch } =>
       count(entries) == 2
-        && any(entries, e => match e { BeltExitEntryClaimed { entry } => entry == worker_exit _ => false })
+        && any(entries, e => match e { gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryClaimed { entry } => entry == worker_exit _ => false })
         && any(entries, e => match e {
-          BeltExitEntryHanded { entry, enqueue: BeltObligationStarted { unit } } => entry == worker_exit && (unit as String) == (belt_attempt_obligation_unit_name(node_id: "wet-node", attempt_key: "feedfacefeedface") as String)
+          gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryHanded { entry, enqueue: gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit } } => entry == worker_exit && (unit as String) == (gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: "wet-node", attempt_key: "feedfacefeedface") as String)
           _ => false
         })
-        && (match launch { Present { value: BeltObligationStarted { unit: _ } } => true _ => false })
-    BeltExitDrainRefused { reason: _ } => false
+        && (match launch { std.optional.Present { value: gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: _ } } => true _ => false })
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
   wrote && handed_to_attempt && count(names_in(root: root, stage_is_queued: false)) == 0 && names_in(root: root, stage_is_queued: true) == [worker_exit]
 }
@@ -148,13 +124,13 @@ test fn a_recorded_worker_exit_is_handed_to_its_attempt_and_leaves_the_inbox() -
 test fn a_reviewer_exit_queues_no_launch_and_a_malformed_entry_is_refused() -> Bool {
   let root = fresh_spool(tag: "reviewer")
   let wrote = record(root: root, name: reviewer_exit) && record(root: root, name: "not-a-record")
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let shape = match drained {
-    BeltExitDrained { entries, launch } =>
-      (match launch { Absent => true _ => false })
-        && any(entries, e => match e { BeltExitEntryRefused { entry, reason: _ } => entry == "not-a-record" _ => false })
-        && any(entries, e => match e { BeltExitEntryHanded { entry, enqueue: _ } => entry == reviewer_exit _ => false })
-    BeltExitDrainRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch } =>
+      (match launch { std.optional.Absent => true _ => false })
+        && any(entries, e => match e { gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryRefused { entry, reason: _ } => entry == "not-a-record" _ => false })
+        && any(entries, e => match e { gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryHanded { entry, enqueue: _ } => entry == reviewer_exit _ => false })
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
   wrote && shape && count(names_in(root: root, stage_is_queued: false)) == 0
 }
@@ -162,88 +138,88 @@ test fn a_reviewer_exit_queues_no_launch_and_a_malformed_entry_is_refused() -> B
 test fn a_collected_workers_exit_is_read_from_the_spool_alone() -> Bool {
   let root = fresh_spool(tag: "collected")
   let wrote = record(root: root, name: worker_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
-  let unsettled = belt_exit_entries_settle_at(root: root, claimed: claimed_of(root: root))
-  let unit = "gunbc-attempt-wet-node-feedfacefeedface.service" as NonEmptyStr
-  let verdict = worker_process_from_attempt_unit(
-    observation: attempt_worker_unit_observation_of(
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let unsettled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: claimed_of(root: root))
+  let unit = "gunbc-attempt-wet-node-feedfacefeedface.service" as std.types.NonEmptyStr
+  let verdict = gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(
+    observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(
       unit: unit,
-      loaded: AttemptUnitAbsent,
-      record: attempt_exit_record_observe(instance_root: root, node_id: "wet-node", attempt_key: "feedfacefeedface", role: AttemptWorkerRole),
-      start: AttemptUnitStartRecorded,
+      loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent,
+      record: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_observe(instance_root: root, node_id: "wet-node", attempt_key: "feedfacefeedface", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole),
+      start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded,
     ),
     unit: unit,
   )
   wrote && count(unsettled) == 0 && count(names_in(root: root, stage_is_queued: true)) == 0
-    && (match verdict { WorkerProcessExited { exit_code, last_command: _ } => exit_code == 0 _ => false })
+    && (match verdict { gunbc.worker_lifecycle.WorkerProcessExited { exit_code, last_command: _ } => exit_code == 0 _ => false })
 }
 
 test fn an_exit_after_the_final_observation_stays_queued_until_a_later_runs_claim_settles_it() -> Bool {
   let root = fresh_spool(tag: "cut-a")
   let first = record(root: root, name: worker_exit)
-  let d1 = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let d1 = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let claim = claimed_of(root: root)
   let second = record(root: root, name: reviewer_exit)
-  let d2 = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
-  let unsettled = belt_exit_entries_settle_at(root: root, claimed: claim)
+  let d2 = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
+  let unsettled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: claim)
   let after_first_run = claim == [worker_exit]
-    && names_at(root: root, stage: RoleDone) == [worker_exit]
-    && names_at(root: root, stage: RoleHandedOff) == [reviewer_exit]
-    && count(names_at(root: root, stage: RoleClaimed)) == 0
+    && names_at(root: root, stage: gunbc.spool_queue.RoleDone) == [worker_exit]
+    && names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [reviewer_exit]
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleClaimed)) == 0
   let next_claim = claimed_of(root: root)
-  let unsettled_next = belt_exit_entries_settle_at(root: root, claimed: next_claim)
+  let unsettled_next = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: next_claim)
   first && second && count(unsettled) == 0 && after_first_run && next_claim == [reviewer_exit] && count(unsettled_next) == 0
-    && count(names_at(root: root, stage: RoleHandedOff)) == 0 && count(names_at(root: root, stage: RoleDone)) == 2
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RoleDone)) == 2
 }
 
 test fn an_exit_after_settlement_is_swept_to_a_new_run_once_the_unit_is_gone() -> Bool {
   let root = fresh_spool(tag: "cut-b")
   let first = record(root: root, name: worker_exit)
-  let d1 = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
-  let unsettled = belt_exit_entries_settle_at(root: root, claimed: claimed_of(root: root))
+  let d1 = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let unsettled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: claimed_of(root: root))
   let late = record(root: root, name: reviewer_exit)
-  let while_held = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
-  let still_queued = names_at(root: root, stage: RoleHandedOff) == [reviewer_exit] && !(names_at(root: root, stage: RoleDone) == [worker_exit, reviewer_exit])
-  let unit_gone = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let while_held = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let still_queued = names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [reviewer_exit] && !(names_at(root: root, stage: gunbc.spool_queue.RoleDone) == [worker_exit, reviewer_exit])
+  let unit_gone = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let new_run_claim = claimed_of(root: root)
-  let settled = belt_exit_entries_settle_at(root: root, claimed: new_run_claim)
+  let settled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: new_run_claim)
   first && late && count(unsettled) == 0 && still_queued && sweep_started_for_attempt(drained: unit_gone)
-    && new_run_claim == [reviewer_exit] && count(settled) == 0 && count(names_at(root: root, stage: RoleHandedOff)) == 0
-    && count(names_at(root: root, stage: RoleDone)) == 2
+    && new_run_claim == [reviewer_exit] && count(settled) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleDone)) == 2
 }
 
 test fn a_queued_exit_needs_no_new_event_to_reach_done_under_a_runs_claim() -> Bool {
   let root = fresh_spool(tag: "cut-c")
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
-  let sweep_only = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let handed_once = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let sweep_only = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let adopted = claimed_of(root: root)
-  let settled = belt_exit_entries_settle_at(root: root, claimed: adopted)
+  let settled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: adopted)
   first && sweep_started_for_attempt(drained: sweep_only) && adopted == [worker_exit]
-    && count(settled) == 0 && count(names_at(root: root, stage: RoleHandedOff)) == 0 && names_at(root: root, stage: RoleDone) == [worker_exit]
+    && count(settled) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0 && names_at(root: root, stage: gunbc.spool_queue.RoleDone) == [worker_exit]
 }
 
 test fn a_lone_orphaned_claim_is_recovered_by_the_drain_alone() -> Bool {
   let root = fresh_spool(tag: "orphan-a")
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let handed_once = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let dead_run_claim = claimed_of(root: root)
   let planted = plant_previous_boot(root: root, name: worker_exit)
-  let stranded = names_at(root: root, stage: RoleClaimed) == [worker_exit] && count(names_at(root: root, stage: RolePending)) == 0 && count(names_at(root: root, stage: RoleHandedOff)) == 0
-  let boot = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let stranded = names_at(root: root, stage: gunbc.spool_queue.RoleClaimed) == [worker_exit] && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0
+  let boot = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let adopted = claimed_of(root: root)
-  let settled = belt_exit_entries_settle_at(root: root, claimed: adopted)
+  let settled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: adopted)
   first && planted && dead_run_claim == [worker_exit] && stranded && sweep_started_for_attempt(drained: boot) && adopted == [worker_exit]
-    && count(settled) == 0 && count(names_at(root: root, stage: RoleClaimed)) == 0 && names_at(root: root, stage: RoleDone) == [worker_exit]
+    && count(settled) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RoleClaimed)) == 0 && names_at(root: root, stage: gunbc.spool_queue.RoleDone) == [worker_exit]
 }
 
 test fn a_claim_held_by_a_live_unit_is_not_reclaimed() -> Bool {
   let root = fresh_spool(tag: "orphan-live")
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let handed_once = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let claimed = claimed_of(root: root)
-  let again = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
-  first && claimed == [worker_exit] && names_at(root: root, stage: RoleClaimed) == [worker_exit] && count(names_at(root: root, stage: RoleHandedOff)) == 0
+  let again = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
+  first && claimed == [worker_exit] && names_at(root: root, stage: gunbc.spool_queue.RoleClaimed) == [worker_exit] && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0
 }
 
 data obligation_exit: String = "wet-node+feedfacefeedface+obligation+0123456789abcdef0123456789abcdef+timeout+killed+TERM"
@@ -251,63 +227,63 @@ data settled_obligation_exit: String = "wet-node+feedfacefeedface+obligation+012
 
 test fn a_claimant_killed_at_its_run_bound_is_rescued_by_its_stop_hook_entry() -> Bool {
   let root = fresh_spool(tag: "orphan-b")
-  let inst = srv1_lab_dashboard_instance()
-  let hook_renders = match attempt_exit_hook(instance_root: root, node_id: "wet-node", attempt_key: "feedfacefeedface", role: AttemptObligationRole, record_owner: inst.directory_owner) {
-    AttemptExitHookRendered { exec_line } => string_contains(s: exec_line as String, pattern: "+obligation+") && string_contains(s: exec_line as String, pattern: spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending))
-    AttemptExitHookRefused { reason: _ } => false
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let hook_renders = match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_hook(instance_root: root, node_id: "wet-node", attempt_key: "feedfacefeedface", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptObligationRole, record_owner: inst.directory_owner) {
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRendered { exec_line } => string_contains(s: exec_line as String, pattern: "+obligation+") && string_contains(s: exec_line as String, pattern: spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RolePending))
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRefused { reason: _ } => false
   }
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let handed_once = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let dead_run_claim = claimed_of(root: root)
   let planted = plant_previous_boot(root: root, name: worker_exit)
   let hook = record(root: root, name: obligation_exit)
-  let while_stopping = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
-  let kept = names_at(root: root, stage: RolePending) == [obligation_exit] && names_at(root: root, stage: RoleClaimed) == [worker_exit]
-  let after_exit = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let while_stopping = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
+  let kept = names_at(root: root, stage: gunbc.spool_queue.RolePending) == [obligation_exit] && names_at(root: root, stage: gunbc.spool_queue.RoleClaimed) == [worker_exit]
+  let after_exit = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let adopted = claimed_of(root: root)
-  let settled = belt_exit_entries_settle_at(root: root, claimed: adopted)
+  let settled = gunbc.roadmap.roadmap_belt_actuate.belt_exit_entries_settle_at(root: root, claimed: adopted)
   hook_renders && first && planted && hook && dead_run_claim == [worker_exit] && kept && sweep_started_for_attempt(drained: after_exit) && adopted == [worker_exit]
-    && count(settled) == 0 && count(names_at(root: root, stage: RolePending)) == 0 && count(names_at(root: root, stage: RoleClaimed)) == 0
-    && any(names_at(root: root, stage: RoleDone), e => e == worker_exit) && any(names_at(root: root, stage: RoleDone), e => e == obligation_exit)
+    && count(settled) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0 && count(names_at(root: root, stage: gunbc.spool_queue.RoleClaimed)) == 0
+    && any(names_at(root: root, stage: gunbc.spool_queue.RoleDone), e => e == worker_exit) && any(names_at(root: root, stage: gunbc.spool_queue.RoleDone), e => e == obligation_exit)
 }
 
 test fn a_settled_runs_hook_entry_is_consumed_and_starts_nothing() -> Bool {
   let root = fresh_spool(tag: "orphan-settled")
   let hook = record(root: root, name: settled_obligation_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let quiet = match drained {
-    BeltExitDrained { entries, launch } => count(entries) == 0 && launch == none
-    BeltExitDrainRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch } => count(entries) == 0 && launch == none
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
-  hook && quiet && count(names_at(root: root, stage: RolePending)) == 0 && names_at(root: root, stage: RoleDone) == [settled_obligation_exit]
+  hook && quiet && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0 && names_at(root: root, stage: gunbc.spool_queue.RoleDone) == [settled_obligation_exit]
 }
 
 test fn a_killed_obligations_consumed_exit_owes_the_launch() -> Bool {
   let root = fresh_spool(tag: "orphan-killed")
   let hook = record(root: root, name: obligation_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let owed = match drained {
-    BeltExitDrained { entries, launch } => count(entries) == 1 && launch != none
-    BeltExitDrainRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch } => count(entries) == 1 && launch != none
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
-  hook && owed && names_at(root: root, stage: RoleDone) == [obligation_exit]
+  hook && owed && names_at(root: root, stage: gunbc.spool_queue.RoleDone) == [obligation_exit]
 }
 
-fn counting_enqueue(root: String, node_id: String, attempt_key: String) -> BeltObligationEnqueue {
-  let marked = shell.Mktemp.DirWithTemplate(template: join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleDone), "/call.XXXXXX"], "")).path
+fn counting_enqueue(root: String, node_id: String, attempt_key: String) -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue {
+  let marked = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleDone), "/call.XXXXXX"], "")).path
   handed(node_id: node_id, attempt_key: attempt_key)
 }
 
-fn refusing_move_of(entry: String, root: String, name: String, from: SpoolRole, to: SpoolRole) -> String? {
-  if name == entry { Present { value: "mv exited 1: mv: cannot move: Permission denied" } } else { belt_exit_entry_move_at(root: root, entry: name, from: from, to: to) }
+fn refusing_move_of(entry: String, root: String, name: String, from: gunbc.spool_queue.SpoolRole, to: gunbc.spool_queue.SpoolRole) -> String? {
+  if name == entry { std.optional.Present { value: "mv exited 1: mv: cannot move: Permission denied" } } else { gunbc.roadmap.roadmap_belt_actuate.belt_exit_entry_move_at(root: root, entry: name, from: from, to: to) }
 }
 
 fn calls_recorded(root: String) -> Int {
-  count(names_at(root: root, stage: RoleDone))
+  count(names_at(root: root, stage: gunbc.spool_queue.RoleDone))
 }
 
-fn unmovable_pass(root: String) -> BeltExitDrain {
-  belt_exit_drain_moving_at(
+fn unmovable_pass(root: String) -> gunbc.roadmap.roadmap_belt_actuate.BeltExitDrain {
+  gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_moving_at(
     root: root,
     enqueue: (n, k) => counting_enqueue(root: root, node_id: n, attempt_key: k),
     launch: fn() { counting_launch(root: root) },
@@ -317,18 +293,18 @@ fn unmovable_pass(root: String) -> BeltExitDrain {
   )
 }
 
-fn counting_launch(root: String) -> BeltObligationEnqueue {
-  let marked = shell.Mktemp.DirWithTemplate(template: join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleDone), "/call.XXXXXX"], "")).path
+fn counting_launch(root: String) -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue {
+  let marked = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleDone), "/call.XXXXXX"], "")).path
   launched()
 }
 
-fn is_unmovable(d: BeltExitDrain) -> Bool {
+fn is_unmovable(d: gunbc.roadmap.roadmap_belt_actuate.BeltExitDrain) -> Bool {
   match d {
-    BeltExitDrained { entries, launch } =>
-      any(entries, e => match e { BeltExitEntryUnmovable { entry, step: _, cause: _ } => entry == worker_exit _ => false })
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrained { entries, launch } =>
+      any(entries, e => match e { gunbc.roadmap.roadmap_belt_actuate.BeltExitEntryUnmovable { entry, step: _, cause: _ } => entry == worker_exit _ => false })
         && launch == none
-        && count(belt_exit_drain_failures(d: d)) == 1
-    BeltExitDrainRefused { reason: _ } => false
+        && count(gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_failures(d: d)) == 1
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitDrainRefused { reason: _ } => false
   }
 }
 
@@ -352,16 +328,16 @@ test fn an_unmovable_entry_does_not_hold_a_movable_sibling() -> Bool {
   let root = fresh_spool(tag: "sibling")
   let wrote = record(root: root, name: worker_exit) && record(root: root, name: reviewer_exit)
   let pass = unmovable_pass(root: root)
-  wrote && calls_recorded(root: root) == 1 && names_at(root: root, stage: RoleHandedOff) == [reviewer_exit] && names_in(root: root, stage_is_queued: false) == [worker_exit]
+  wrote && calls_recorded(root: root) == 1 && names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [reviewer_exit] && names_in(root: root, stage_is_queued: false) == [worker_exit]
 }
 
 test fn a_pass_that_claimed_nothing_behind_an_unmovable_entry_records_the_stall() -> Bool {
   let root = fresh_spool(tag: "stall")
   let wrote = record(root: root, name: worker_exit)
   let pass = unmovable_pass(root: root)
-  let reported = belt_exit_stall_failures(root: root, d: pass)
-  wrote && count(reported) == 1 && match spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: root)) {
-    SpoolStallHeld { entries } => count(entries) == 1 && (entries |> map(e => e.entry)) == [worker_exit]
+  let reported = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: pass)
+  wrote && count(reported) == 1 && match gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root)) {
+    gunbc.roadmap.spool_stall.SpoolStallHeld { entries } => count(entries) == 1 && (entries |> map(e => e.entry)) == [worker_exit]
     _ => false
   }
 }
@@ -372,30 +348,30 @@ test fn a_pass_that_claimed_something_or_nothing_unmovable_records_no_stall() ->
   let pass = unmovable_pass(root: root)
   let clean_root = fresh_spool(tag: "clean")
   let clean_wrote = record(root: clean_root, name: reviewer_exit)
-  let clean = belt_exit_drain_moving_at(
+  let clean = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_moving_at(
     root: clean_root,
     enqueue: (n, k) => counting_enqueue(root: clean_root, node_id: n, attempt_key: k),
     launch: fn() { counting_launch(root: clean_root) },
     observe: (n, k) => gone(),
     attempt_gate: (n, k) => passed(),
-    move: (r, e, from, to) => belt_exit_entry_move_at(root: r, entry: e, from: from, to: to),
+    move: (r, e, from, to) => gunbc.roadmap.roadmap_belt_actuate.belt_exit_entry_move_at(root: r, entry: e, from: from, to: to),
   )
   wrote && clean_wrote
-    && count(belt_exit_stall_failures(root: root, d: pass)) == 0
-    && count(belt_exit_stall_failures(root: clean_root, d: clean)) == 0
-    && spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: root)) == SpoolStallNone
-    && spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: clean_root)) == SpoolStallNone
+    && count(gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: pass)) == 0
+    && count(gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: clean_root, d: clean)) == 0
+    && gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root)) == gunbc.roadmap.spool_stall.SpoolStallNone
+    && gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: clean_root)) == gunbc.roadmap.spool_stall.SpoolStallNone
 }
 
 test fn the_stall_record_is_create_only() -> Bool {
   let root = fresh_spool(tag: "createonly")
   let wrote = record(root: root, name: worker_exit)
   let p1 = unmovable_pass(root: root)
-  let r1 = belt_exit_stall_failures(root: root, d: p1)
+  let r1 = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: p1)
   let p2 = unmovable_pass(root: root)
-  let r2 = belt_exit_stall_failures(root: root, d: p2)
-  wrote && count(r1) == 1 && count(r2) == 1 && match spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: root)) {
-    SpoolStallHeld { entries } => count(entries) == 1
+  let r2 = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: p2)
+  wrote && count(r1) == 1 && count(r2) == 1 && match gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root)) {
+    gunbc.roadmap.spool_stall.SpoolStallHeld { entries } => count(entries) == 1
     _ => false
   }
 }
@@ -404,24 +380,24 @@ test fn release_refuses_while_an_entry_is_unmovable_then_clears_the_record_and_h
   let root = fresh_spool(tag: "release")
   let wrote = record(root: root, name: worker_exit)
   let pass = unmovable_pass(root: root)
-  let recorded = belt_exit_stall_failures(root: root, d: pass)
-  let still = belt_exit_stall_release_at(root: root, move: (r, e, from, to) => refusing_move_of(entry: worker_exit, root: r, name: e, from: from, to: to))
-  let held_after = match spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: root)) { SpoolStallHeld { entries: _ } => true _ => false }
-  let freed = belt_exit_stall_release_at(root: root, move: belt_exit_entry_move_at)
+  let recorded = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: pass)
+  let still = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_release_at(root: root, move: (r, e, from, to) => refusing_move_of(entry: worker_exit, root: r, name: e, from: from, to: to))
+  let held_after = match gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root)) { gunbc.roadmap.spool_stall.SpoolStallHeld { entries: _ } => true _ => false }
+  let freed = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_release_at(root: root, move: gunbc.roadmap.roadmap_belt_actuate.belt_exit_entry_move_at)
   wrote && count(recorded) == 1 && held_after
-    && match still { BeltExitStallStillUnmovable { entries } => count(entries) == 1 _ => false }
-    && match freed { BeltExitStallReleased { reclaimed: _ } => true _ => false }
-    && spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: root)) == SpoolStallNone
-    && names_at(root: root, stage: RoleHandedOff) == [worker_exit]
+    && match still { gunbc.roadmap.roadmap_belt_actuate.BeltExitStallStillUnmovable { entries } => count(entries) == 1 _ => false }
+    && match freed { gunbc.roadmap.roadmap_belt_actuate.BeltExitStallReleased { reclaimed: _ } => true _ => false }
+    && gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root)) == gunbc.roadmap.spool_stall.SpoolStallNone
+    && names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [worker_exit]
     && count(names_in(root: root, stage_is_queued: false)) == 0
 }
 
 test fn analyze_does_not_call_an_entry_foreign_when_the_principal_is_unread() -> Bool {
   let root = fresh_spool(tag: "analyze")
   let wrote = record(root: root, name: worker_exit)
-  let recorded = belt_exit_stall_failures(root: root, d: unmovable_pass(root: root))
-  let unread = belt_exit_stall_analyze_at(root: root, whoami: BeltExitStallUnobserved { reason: "id -un refused" })
-  let other = belt_exit_stall_analyze_at(root: root, whoami: BeltExitStallObserved { value: "nobody-else" })
+  let recorded = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: unmovable_pass(root: root))
+  let unread = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_analyze_at(root: root, whoami: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallUnobserved { reason: "id -un refused" })
+  let other = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_analyze_at(root: root, whoami: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "nobody-else" })
   wrote && count(recorded) == 1
     && any(unread, l => string_contains(s: l, pattern: "owner unknown")) && !any(unread, l => string_contains(s: l, pattern: "foreign-owned"))
     && any(other, l => string_contains(s: l, pattern: "foreign-owned"))
@@ -430,91 +406,91 @@ test fn analyze_does_not_call_an_entry_foreign_when_the_principal_is_unread() ->
 test fn the_stall_record_round_trips_any_cause_and_a_corrupt_record_is_unreadable() -> Bool {
   let root = fresh_spool(tag: "json")
   let cause = "mv exited 1:\nmv: \"x\" :: Permission denied"
-  let wrote = spool_stall_record_at(stalled_dir: attempt_exit_stalled_dir(instance_root: root), record_path: attempt_exit_stall_record_path(instance_root: root), unmovable: [SpoolStallEntry { entry: worker_exit, step: SpoolStallClaim, cause: cause }])
-  let round_trips = match spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: root)) {
-    SpoolStallHeld { entries } => count(entries) == 1 && (entries |> map(e => e.cause)) == [cause] && (entries |> map(e => e.step)) == [SpoolStallClaim]
+  let wrote = gunbc.roadmap.spool_stall.spool_stall_record_at(stalled_dir: gunbc.host.host_layout.attempt_exit_stalled_dir(instance_root: root), record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root), unmovable: [gunbc.roadmap.spool_stall.SpoolStallEntry { entry: worker_exit, step: gunbc.roadmap.spool_stall.SpoolStallClaim, cause: cause }])
+  let round_trips = match gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: root)) {
+    gunbc.roadmap.spool_stall.SpoolStallHeld { entries } => count(entries) == 1 && (entries |> map(e => e.cause)) == [cause] && (entries |> map(e => e.step)) == [gunbc.roadmap.spool_stall.SpoolStallClaim]
     _ => false
   }
   let bad_root = fresh_spool(tag: "badjson")
-  let made = belt_exec(cmd: host_exec_argv(program: "/bin/sh", args: ["-c", join(["mkdir -p $(dirname ", attempt_exit_stall_record_path(instance_root: bad_root), ") && printf 'unmovable :: x' > ", attempt_exit_stall_record_path(instance_root: bad_root)], "")]), workdir: "/")
-  let unreadable = match spool_stall_read_at(record_path: attempt_exit_stall_record_path(instance_root: bad_root)) { SpoolStallUnreadable { reason: _ } => true _ => false }
+  let made = gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "/bin/sh", args: ["-c", join(["mkdir -p $(dirname ", gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: bad_root), ") && printf 'unmovable :: x' > ", gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: bad_root)], "")]), workdir: "/")
+  let unreadable = match gunbc.roadmap.spool_stall.spool_stall_read_at(record_path: gunbc.host.host_layout.attempt_exit_stall_record_path(instance_root: bad_root)) { gunbc.roadmap.spool_stall.SpoolStallUnreadable { reason: _ } => true _ => false }
   round_trips && unreadable
 }
 
 data clear_entry: String = "n+a+worker+inv+exit-code+exited+200"
 
-fn held_inbox() -> SpoolStallRead {
-  SpoolStallHeld { entries: [SpoolStallEntry { entry: clear_entry, step: SpoolStallMove { from: RolePending, to: RoleHandedOff }, cause: "mv: Permission denied" }] }
+fn held_inbox() -> gunbc.roadmap.spool_stall.SpoolStallRead {
+  gunbc.roadmap.spool_stall.SpoolStallHeld { entries: [gunbc.roadmap.spool_stall.SpoolStallEntry { entry: clear_entry, step: gunbc.roadmap.spool_stall.SpoolStallMove { from: gunbc.spool_queue.RolePending, to: gunbc.spool_queue.RoleHandedOff }, cause: "mv: Permission denied" }] }
 }
 
-fn target_refused(t: BeltExitClearTarget) -> Bool {
-  match t { BeltExitClearTargetRefused { reason: _ } => true _ => false }
+fn target_refused(t: gunbc.roadmap.roadmap_belt_actuate.BeltExitClearTarget) -> Bool {
+  match t { gunbc.roadmap.roadmap_belt_actuate.BeltExitClearTargetRefused { reason: _ } => true _ => false }
 }
 
-fn admission_refused(a: BeltExitClearAdmission) -> Bool {
-  match a { BeltExitClearRefused { reason: _ } => true _ => false }
+fn admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.BeltExitClearAdmission) -> Bool {
+  match a { gunbc.roadmap.roadmap_belt_actuate.BeltExitClearRefused { reason: _ } => true _ => false }
 }
 
-fn clear_failed(o: BeltExitClearOutcome) -> Bool {
-  match o { BeltExitClearFailed { reason: _ } => true _ => false }
+fn clear_failed(o: gunbc.roadmap.roadmap_belt_actuate.BeltExitClearOutcome) -> Bool {
+  match o { gunbc.roadmap.roadmap_belt_actuate.BeltExitClearFailed { reason: _ } => true _ => false }
 }
 
-fn clear_done(o: BeltExitClearOutcome) -> Bool {
-  match o { BeltExitCleared { to_path: _ } => true _ => false }
+fn clear_done(o: gunbc.roadmap.roadmap_belt_actuate.BeltExitClearOutcome) -> Bool {
+  match o { gunbc.roadmap.roadmap_belt_actuate.BeltExitCleared { to_path: _ } => true _ => false }
 }
 
 test fn the_clear_target_is_only_an_entry_named_in_the_current_stall_record_with_its_move() -> Bool {
   let root = "/srv/inst"
-  let located = match belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: clear_entry) {
-    BeltExitClearTargeted { from_path, to_path } =>
-      from_path == join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), "/", clear_entry], "")
-        && to_path == join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleHandedOff), "/", clear_entry], "")
-    BeltExitClearTargetRefused { reason: _ } => false
+  let located = match gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: clear_entry) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitClearTargeted { from_path, to_path } =>
+      from_path == join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RolePending), "/", clear_entry], "")
+        && to_path == join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RoleHandedOff), "/", clear_entry], "")
+    gunbc.roadmap.roadmap_belt_actuate.BeltExitClearTargetRefused { reason: _ } => false
   }
   located
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: "someone-else"))
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: "../../etc"))
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: ".."))
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: ""))
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: SpoolStallNone, entry: clear_entry))
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: SpoolStallUnreadable { reason: "corrupt" }, entry: clear_entry))
-    && target_refused(t: belt_exit_stall_clear_target(root: root, held: SpoolStallHeld { entries: [SpoolStallEntry { entry: clear_entry, step: SpoolStallListRequests, cause: "x" }] }, entry: clear_entry))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: "someone-else"))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: "../../etc"))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: ".."))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: held_inbox(), entry: ""))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: gunbc.roadmap.spool_stall.SpoolStallNone, entry: clear_entry))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: gunbc.roadmap.spool_stall.SpoolStallUnreadable { reason: "corrupt" }, entry: clear_entry))
+    && target_refused(t: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_target(root: root, held: gunbc.roadmap.spool_stall.SpoolStallHeld { entries: [gunbc.roadmap.spool_stall.SpoolStallEntry { entry: clear_entry, step: gunbc.roadmap.spool_stall.SpoolStallListRequests, cause: "x" }] }, entry: clear_entry))
 }
 
 test fn the_clear_admits_only_an_empty_plain_directory_the_drain_principal_does_not_own() -> Bool {
-  let me = BeltExitStallObserved { value: "gunbc" }
-  let root_dir = BeltExitStallObserved { value: "directory|root|755" }
-  let empty = BeltExitStallObserved { value: "" }
-  let admitted = match belt_exit_stall_clear_admission(stat: root_dir, whoami: me, contents: empty) { BeltExitClearAdmitted => true _ => false }
+  let me = gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "gunbc" }
+  let root_dir = gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "directory|root|755" }
+  let empty = gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "" }
+  let admitted = match gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: root_dir, whoami: me, contents: empty) { gunbc.roadmap.roadmap_belt_actuate.BeltExitClearAdmitted => true _ => false }
   admitted
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: root_dir, whoami: me, contents: BeltExitStallObserved { value: "/x/child" }))
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: root_dir, whoami: me, contents: BeltExitStallUnobserved { reason: "find refused" }))
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: BeltExitStallObserved { value: "directory|gunbc|755" }, whoami: me, contents: empty))
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: BeltExitStallObserved { value: "symbolic link|root|777" }, whoami: me, contents: empty))
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: BeltExitStallObserved { value: "regular file|root|644" }, whoami: me, contents: empty))
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: BeltExitStallUnobserved { reason: "gone" }, whoami: me, contents: empty))
-    && admission_refused(a: belt_exit_stall_clear_admission(stat: root_dir, whoami: BeltExitStallUnobserved { reason: "id refused" }, contents: empty))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: root_dir, whoami: me, contents: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "/x/child" }))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: root_dir, whoami: me, contents: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallUnobserved { reason: "find refused" }))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "directory|gunbc|755" }, whoami: me, contents: empty))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "symbolic link|root|777" }, whoami: me, contents: empty))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "regular file|root|644" }, whoami: me, contents: empty))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallUnobserved { reason: "gone" }, whoami: me, contents: empty))
+    && admission_refused(a: gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_admission(stat: root_dir, whoami: gunbc.roadmap.roadmap_belt_actuate.BeltExitStallUnobserved { reason: "id refused" }, contents: empty))
 }
 
 test fn the_real_clear_re_materializes_the_entry_in_queued_idempotently_and_refuses_the_rest() -> Bool {
   let root = fresh_spool(tag: "clear")
   let wrote = record(root: root, name: worker_exit)
-  let recorded = belt_exit_stall_failures(root: root, d: unmovable_pass(root: root))
-  let other = BeltExitStallObserved { value: "nobody-else" }
-  let report = belt_exit_stall_analyze_at(root: root, whoami: other)
-  let inbox_entry = join([spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), "/", worker_exit], "")
-  let filled = belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["--", join([inbox_entry, "/child"], "")]), workdir: "/")
-  let refused_full = belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
-  let untouched = names_at(root: root, stage: RolePending) == [worker_exit] && count(names_at(root: root, stage: RoleHandedOff)) == 0
-  let emptied = belt_exec(cmd: host_exec_argv(program: "rmdir", args: ["--", join([inbox_entry, "/child"], "")]), workdir: "/")
-  let refused_absent = belt_exit_stall_clear_at(root: root, entry: "not-recorded", whoami: other)
-  let first = belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
-  let landed = names_at(root: root, stage: RoleHandedOff) == [worker_exit] && count(names_at(root: root, stage: RolePending)) == 0
-  let reborn = belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["--", inbox_entry]), workdir: "/")
-  let rerun = belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
-  let idempotent = names_at(root: root, stage: RoleHandedOff) == [worker_exit] && count(names_at(root: root, stage: RolePending)) == 0
-  let swapped = belt_exec(cmd: host_exec_argv(program: "ln", args: ["-s", "/tmp", inbox_entry]), workdir: "/")
-  let linked = belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
+  let recorded = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_failures(root: root, d: unmovable_pass(root: root))
+  let other = gunbc.roadmap.roadmap_belt_actuate.BeltExitStallObserved { value: "nobody-else" }
+  let report = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_analyze_at(root: root, whoami: other)
+  let inbox_entry = join([spool_witness_dir(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: root, role: gunbc.spool_queue.RolePending), "/", worker_exit], "")
+  let filled = gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "mkdir", args: ["--", join([inbox_entry, "/child"], "")]), workdir: "/")
+  let refused_full = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
+  let untouched = names_at(root: root, stage: gunbc.spool_queue.RolePending) == [worker_exit] && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0
+  let emptied = gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "rmdir", args: ["--", join([inbox_entry, "/child"], "")]), workdir: "/")
+  let refused_absent = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_at(root: root, entry: "not-recorded", whoami: other)
+  let first = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
+  let landed = names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [worker_exit] && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0
+  let reborn = gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "mkdir", args: ["--", inbox_entry]), workdir: "/")
+  let rerun = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
+  let idempotent = names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [worker_exit] && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0
+  let swapped = gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "ln", args: ["-s", "/tmp", inbox_entry]), workdir: "/")
+  let linked = gunbc.roadmap.roadmap_belt_actuate.belt_exit_stall_clear_at(root: root, entry: worker_exit, whoami: other)
   wrote && count(recorded) == 1
     && clear_failed(o: refused_full) && untouched
     && clear_failed(o: refused_absent)
@@ -525,70 +501,70 @@ test fn the_real_clear_re_materializes_the_entry_in_queued_idempotently_and_refu
 }
 
 test fn a_recorded_step_decodes_once_to_a_typed_step_and_an_unknown_spelling_is_refused() -> Bool {
-  let moved = match spool_stall_step_of_text(text: "inbox -> queued") { Present { value: SpoolStallMove { from, to } } => from == RolePending && to == RoleHandedOff _ => false }
-  let claim = match spool_stall_step_of_text(text: "claim") { Present { value: SpoolStallClaim } => true _ => false }
-  let listed = match spool_stall_step_of_text(text: "list-requests") { Present { value: SpoolStallListRequests } => true _ => false }
-  let renders = spool_stall_step_text(step: SpoolStallMove { from: RoleClaimed, to: RoleHandedOff }) == "running -> queued"
-  let refused = match spool_stall_step_of_text(text: "inbox => queued") { Absent => true _ => false }
-  moved && claim && listed && renders && refused && match spool_stall_step_of_text(text: "somewhere else") { Absent => true _ => false }
+  let moved = match gunbc.roadmap.spool_stall.spool_stall_step_of_text(text: "inbox -> queued") { std.optional.Present { value: gunbc.roadmap.spool_stall.SpoolStallMove { from, to } } => from == gunbc.spool_queue.RolePending && to == gunbc.spool_queue.RoleHandedOff _ => false }
+  let claim = match gunbc.roadmap.spool_stall.spool_stall_step_of_text(text: "claim") { std.optional.Present { value: gunbc.roadmap.spool_stall.SpoolStallClaim } => true _ => false }
+  let listed = match gunbc.roadmap.spool_stall.spool_stall_step_of_text(text: "list-requests") { std.optional.Present { value: gunbc.roadmap.spool_stall.SpoolStallListRequests } => true _ => false }
+  let renders = gunbc.roadmap.spool_stall.spool_stall_step_text(step: gunbc.roadmap.spool_stall.SpoolStallMove { from: gunbc.spool_queue.RoleClaimed, to: gunbc.spool_queue.RoleHandedOff }) == "running -> queued"
+  let refused = match gunbc.roadmap.spool_stall.spool_stall_step_of_text(text: "inbox => queued") { std.optional.Absent => true _ => false }
+  moved && claim && listed && renders && refused && match gunbc.roadmap.spool_stall.spool_stall_step_of_text(text: "somewhere else") { std.optional.Absent => true _ => false }
 }
 
-fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) -> String {
-  match spool_role_path(store: spool_open(kind: kind, instance_root: instance_root), role: role) {
-    Present { value: d } => d
-    Absent => "<the spool declares no directory for this role>"
+fn spool_witness_dir(kind: gunbc.spool_queue.SpoolKind, instance_root: String, role: gunbc.spool_queue.SpoolRole) -> String {
+  match gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: kind, instance_root: instance_root), role: role) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "<the spool declares no directory for this role>"
   }
 }
 
 test fn a_withheld_drain_moves_the_inbox_to_withheld_and_starts_nothing() -> Bool {
   let root = fresh_spool(tag: "withheld_inbox")
   let wrote = record(root: root, name: worker_exit) && record(root: root, name: reviewer_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
   wrote
     && count(withheld_entries(drained: drained)) == 2
     && drained_nothing_else(drained: drained)
-    && count(names_at(root: root, stage: RolePending)) == 0
-    && count(names_at(root: root, stage: RoleHandedOff)) == 0
-    && count(names_at(root: root, stage: RoleDone)) == 0
-    && count(names_at(root: root, stage: RoleWithheld)) == 2
+    && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleDone)) == 0
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleWithheld)) == 2
 }
 
 test fn a_withheld_sweep_moves_an_old_queued_record_to_withheld() -> Bool {
   let root = fresh_spool(tag: "withheld_queued")
   let wrote = record(root: root, name: reviewer_exit)
-  let first = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
-  let was_queued = names_at(root: root, stage: RoleHandedOff) == [reviewer_exit]
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  let first = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let was_queued = names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff) == [reviewer_exit]
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
   wrote && was_queued
     && withheld_entries(drained: drained) == [reviewer_exit]
     && drained_nothing_else(drained: drained)
-    && count(names_at(root: root, stage: RoleHandedOff)) == 0
-    && names_at(root: root, stage: RoleWithheld) == [reviewer_exit]
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleHandedOff)) == 0
+    && names_at(root: root, stage: gunbc.spool_queue.RoleWithheld) == [reviewer_exit]
 }
 
 test fn a_withheld_drain_moves_an_orphaned_claim_to_withheld_not_the_inbox() -> Bool {
   let root = fresh_spool(tag: "withheld_running")
   let wrote = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let handed_once = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let dead_run_claim = claimed_of(root: root)
   let planted = plant_previous_boot(root: root, name: worker_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
   wrote && dead_run_claim == [worker_exit] && planted
     && withheld_entries(drained: drained) == [worker_exit]
     && drained_nothing_else(drained: drained)
-    && count(names_at(root: root, stage: RoleClaimed)) == 0
-    && count(names_at(root: root, stage: RolePending)) == 0
-    && names_at(root: root, stage: RoleWithheld) == [worker_exit]
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleClaimed)) == 0
+    && count(names_at(root: root, stage: gunbc.spool_queue.RolePending)) == 0
+    && names_at(root: root, stage: gunbc.spool_queue.RoleWithheld) == [worker_exit]
 }
 
 test fn a_withheld_drain_leaves_a_live_claim_where_it_is() -> Bool {
   let root = fresh_spool(tag: "withheld_live")
   let wrote = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let handed_once = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let claim = claimed_of(root: root)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  let drained = gunbc.roadmap.roadmap_belt_actuate.belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
   wrote && claim == [worker_exit]
     && count(withheld_entries(drained: drained)) == 0
-    && names_at(root: root, stage: RoleClaimed) == [worker_exit]
-    && count(names_at(root: root, stage: RoleWithheld)) == 0
+    && names_at(root: root, stage: gunbc.spool_queue.RoleClaimed) == [worker_exit]
+    && count(names_at(root: root, stage: gunbc.spool_queue.RoleWithheld)) == 0
 }

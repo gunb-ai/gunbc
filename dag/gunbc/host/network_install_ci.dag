@@ -1,125 +1,40 @@
 module gunbc.host.network_install_ci
 
-import gunbc.hostname_allocation { registered_host_handle }
-import std.types { EpochMs, Int, List, Milliseconds, NonEmptyStr, PathSegment, String }
-import std.optional { Optional, Present, Absent }
-import std.durable_fence { Fence }
-import std.algebra { length }
-import std.list { first_where }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemWriteRefused, FilesystemWritten, filesystem_write_outcome,
-}
-import product.host_identity { HostIdentity }
-import extdeps.toolchain.types { Architecture }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding }
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.network.mac { Eui48Address, MacParsed, MacParseFailed, render_mac_address }
-import extdeps.storage.device_identification { device_identification_token_text }
-import gunbc.actions_run_binding {
-  ActionsVariableAbsent, ActionsVariablePresent, actions_variable_read, actions_run_attempt_label_of_run,
-  fleet_converge_arrival_subject_env_name, fleet_converge_expected_host_env_name,
-}
-import gunbc.clock_read { ObserverClockObserved, ObserverClockUnreadable, observer_clock_read, observer_instant_millis }
-import gunbc.machine_intake.arrival_subject { ArrivalConvergePopulationRow, arrival_converge_population, arrival_population_row_in }
-import gunbc.machine_intake.bmc_secure { BmcSecureStanding }
-import gunbc.machine_intake.bmc_write_controller {
-  ByPerWriteApproval, ByStandingGrant, PerWriteApprovalOnly, StandingGrantOrPerWriteApproval, BmcWriteControllerRow,
-  BmcWriteRoute, WritesAdmitted, WritesHeld, bmc_write_controller_row, discharge_admits,
-}
-import gunbc.machine_intake.subject { UnitKey }
-import gunbc.host.megarac_managed_host { megarac_operation_evidence }
-import gunbc.machine_intake.arrival_converge { intake_attempt_of_run }
-import gunbc.auth.managed_accessor_credential {
-  with_managed_accessor_credential, managed_accessor_credential_refusal,
-  ManagedAccessorCredentialCompleted, ManagedAccessorCredentialRefused, ManagedAccessorCredentialStage,
-  PairAbsent, PinUncited, TokenUnavailable, CredentialReadRefused, BracketResidue,
-}
-import gunbc.host.host_capability_row { HostCapabilityRowNoCurrentRelease, HostCapabilityRowResolved, HostCapabilityRowUnobserved, host_capability_row }
-import gunbc.host.bmc_release_capability_catalog {
-  MegaRacReleaseCapabilityAmbiguous, MegaRacReleaseCapabilityKnown, MegaRacReleaseCapabilityLookup,
-  MegaRacReleaseCapabilityUncatalogued,
-}
-import gunbc.host.managed_host {
-  BmcControlStanding, ManagedHost, ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, managed_host_binding_for, managed_hosts,
-}
-import gunbc.host.network_install {
-  DiskContentsReport, NetworkInstallBindingEvidence, NetworkInstallCompletion, NetworkInstallHoldReading, NetworkInstallReleaseAuthority,
-  NetworkInstallHoldRequest, NetworkInstallInstallQuery, NetworkInstallJournalQuery, NetworkInstallRunPorts,
-  NetworkInstallRunOutcome, NetworkInstallOsObservation, InstalledOsObserved, InstalledOsNotObserved,
-  InstalledOsUnreadable, network_install_run_and_release, network_install_run_completed,
-  network_install_request_for, network_install_client_for, NetworkInstallRunRelease,
-  network_install_run_receipt, network_install_receipt_lines, NetworkInstallRunReceipt,
-}
-import gunbc.host.network_install_host_reader {
-  network_install_host_evidence, network_install_host_legs, network_install_host_readings,
-  network_install_host_readings_unauthorized,
-}
-import gunbc.runner.runner_host_file_converge { FleetHostFileSubject, administrator_ssh_target }
-import gunbc.host.network_install_store {
-  NetworkInstallJournalReading, NetworkInstallHoldReading, NetworkInstallStore,
-  network_install_store, network_install_store_binding_stage, network_install_store_binding_withdraw,
-  network_install_store_hold_acquire, network_install_store_hold_read, network_install_store_hold_release,
-  network_install_store_journal_commit, network_install_store_journal_read, network_install_hold_slot_key,
-}
-import gunbc.provisioning.install_target_disk { InstallTargetDisk, InstallTargetDiskAdmitted, InstallTargetDiskWithheld, TargetDiskReading, DiskReported, admit_install_target_disk }
-import gunbc.provisioning.network_install_receipt { NetworkInstallReadings, NetworkInstallSubject }
-import gunbc.provisioning.provisioning_arm { AttemptBinding }
-import gunbc.fleet.convergence_fold { ConvergenceRunId }
-import gunbc.fleet.fleet_host_identity { operator_host_021171 }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext, SshTarget }
-import gunbc.fleet.fleet_ssh_locus {
-  FleetSshContextPreparation, FleetSshContextReady, FleetSshContextRefused, prepare_fleet_ssh_agent_context,
-}
-import gunbc.fleet.machine_target_disk_observations { site_pxe_edge_disk_identity_admission_window, target_disk_reading_for }
-import gunbc.fleet.site_pxe_edge_converge {
-  SiteEdgeChainAudience, InstallBoundClients, SitePxeEdgeChainPin, SitePxeEdgeChainPinned, SitePxeEdgeChainUnpinned,
-  RequestBound, RequestClientUnparseable, RequestWithheld, SitePxeEdgeInstallBinding, SitePxeEdgeInstallRequest,
-  SitePxeEdgePinnedChain, SitePxeEdgeSubjectAdmitted, SitePxeEdgeSubjectRefused, site_pxe_edge_binding_mac,
-  site_pxe_edge_chain_pins, site_pxe_edge_host, site_pxe_edge_request_admission, site_pxe_edge_subject,
-}
-import gunbc.fleet.fleet_intent { host_021171_baseboard }
-import extdeps.shell
-import gunbc.network_boot_delivery { ControlledNetworkTrustObservation }
-import product.placement_supply { SiteIdentity }
-import gunbc.fleet.fleet_physical_inventory { operator_site }
 
 data network_install_ci_receipt_path: String = "network-install-ci-receipt.txt"
 data network_install_ci_attempt_prefix: String = "network-install"
 
 type NetworkInstallCiPlan {
-  host: HostIdentity
-  executor: HostIdentity
-  dispatch_id: NonEmptyStr
-  dispatch_owner: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  executor: product.host_identity.HostIdentity
+  dispatch_id: std.types.NonEmptyStr
+  dispatch_owner: std.types.NonEmptyStr
   password_file_raw: String
-  install_subject: NetworkInstallSubject
-  expected_serial: NonEmptyStr
-  client_mac: Eui48Address
-  request: SitePxeEdgeInstallRequest?
-  population: List<ArrivalConvergePopulationRow>
-  managed: List<HostIdentity>
-  intended_controller: BmcControllerEndpoint
-  observed: BmcAccessObservationStanding
-  secured: BmcSecureStanding
-  board: BoardAuthorityRef?
-  route: BmcWriteRoute
-  capability_row: BmcFirmwareReleaseCapabilityRow
-  qualification: RunnerThroughputAssessment<HostIdentity>?
-  reading: TargetDiskReading
-  decided_at: EpochMs
-  window: Milliseconds
-  contents_report: DiskContentsReport
-  os_observation: NetworkInstallOsObservation
-  edge_target: SshTarget
-  edge_context: FleetSshExecutionContext
+  install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject
+  expected_serial: std.types.NonEmptyStr
+  client_mac: extdeps.network.mac.Eui48Address
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>
+  managed: std.types.List<product.host_identity.HostIdentity>
+  intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding
+  board: extdeps.board_authority.BoardAuthorityRef?
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
+  qualification: RunnerThroughputAssessment<product.host_identity.HostIdentity>?
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading
+  decided_at: std.types.EpochMs
+  window: std.types.Milliseconds
+  contents_report: gunbc.host.network_install.DiskContentsReport
+  os_observation: gunbc.host.network_install.NetworkInstallOsObservation
+  edge_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget
+  edge_context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext
 }
 
 type NetworkInstallCiMissing {
-  input: NonEmptyStr
-  cause: NonEmptyStr
+  input: std.types.NonEmptyStr
+  cause: std.types.NonEmptyStr
 }
 
 type NetworkInstallCiEdgeView
@@ -127,19 +42,19 @@ type NetworkInstallCiEdgeView
   | CiEdgeRefused { cause: String }
 
 type NetworkInstallCiEdgeEffects {
-  context: Optional<FleetSshExecutionContext>,
-  view: Optional<NetworkInstallCiEdgeView>,
+  context: std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext>,
+  view: std.optional.Optional<NetworkInstallCiEdgeView>,
 }
 
 type NetworkInstallCiResolution
   = NetworkInstallCiReady { plan: NetworkInstallCiPlan }
-  | NetworkInstallCiIncomplete { missing: List<NetworkInstallCiMissing> }
+  | NetworkInstallCiIncomplete { missing: std.types.List<NetworkInstallCiMissing> }
 
 type NetworkInstallCiRouting
-  = NetworkInstallCiRouted { lookup: HostIdentity, executor: HostIdentity }
+  = NetworkInstallCiRouted { lookup: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity }
   | NetworkInstallCiConflated { refusal: String }
 
-fn network_install_ci_identity_route(host: HostIdentity, install_unit: HostIdentity) -> NetworkInstallCiRouting {
+fn network_install_ci_identity_route(host: product.host_identity.HostIdentity, install_unit: product.host_identity.HostIdentity) -> NetworkInstallCiRouting {
   if (host as String) == (install_unit as String) {
     NetworkInstallCiConflated {
       refusal: network_install_ci_conflation_refusal(host: host, install_unit: install_unit),
@@ -149,23 +64,23 @@ fn network_install_ci_identity_route(host: HostIdentity, install_unit: HostIdent
   }
 }
 
-fn network_install_ci_run() -> ProcessExit {
-  match observer_clock_read() {
-    ObserverClockUnreadable { detail: detail } =>
-      exit_failure(reason: network_install_ci_clock_refusal(detail: detail))
-    ObserverClockObserved { instant: instant } => {
-      let decided_at = observer_instant_millis(instant: instant)
-      match actions_variable_read(name: fleet_converge_expected_host_env_name) {
-        ActionsVariableAbsent { variable: variable, detail: detail } =>
-          exit_failure(reason: network_install_ci_subject_refusal(variable: variable, detail: detail))
-        ActionsVariablePresent { value: raw_host } =>
-          match actions_variable_read(name: fleet_converge_arrival_subject_env_name) {
-            ActionsVariableAbsent { variable: variable, detail: detail } =>
-              exit_failure(reason: network_install_ci_unit_refusal(variable: variable, detail: detail))
-            ActionsVariablePresent { value: raw_install_unit } =>
-              match actions_run_attempt_label_of_run(prefix: network_install_ci_attempt_prefix) {
-                Absent =>
-                  exit_failure(
+fn network_install_ci_run() -> std.process.ProcessExit {
+  match gunbc.clock_read.observer_clock_read() {
+    gunbc.clock_read.ObserverClockUnreadable { detail: detail } =>
+      std.process.exit_failure(reason: network_install_ci_clock_refusal(detail: detail))
+    gunbc.clock_read.ObserverClockObserved { instant: instant } => {
+      let decided_at = gunbc.clock_read.observer_instant_millis(instant: instant)
+      match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+        gunbc.actions_run_binding.ActionsVariableAbsent { variable: variable, detail: detail } =>
+          std.process.exit_failure(reason: network_install_ci_subject_refusal(variable: variable, detail: detail))
+        gunbc.actions_run_binding.ActionsVariablePresent { value: raw_host } =>
+          match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name) {
+            gunbc.actions_run_binding.ActionsVariableAbsent { variable: variable, detail: detail } =>
+              std.process.exit_failure(reason: network_install_ci_unit_refusal(variable: variable, detail: detail))
+            gunbc.actions_run_binding.ActionsVariablePresent { value: raw_install_unit } =>
+              match gunbc.actions_run_binding.actions_run_attempt_label_of_run(prefix: network_install_ci_attempt_prefix) {
+                std.optional.Absent =>
+                  std.process.exit_failure(
                     reason: concat(
                       "network-install: the dispatch id is unreadable from the workflow environment; ",
                   concat(
@@ -174,13 +89,13 @@ fn network_install_ci_run() -> ProcessExit {
                     )
                   )
                 )
-                Present { value: dispatch_id } =>
-                  match registered_host_handle(raw: raw_host) {
-                    Absent => exit_failure(reason: "network-install: unregistered executor handle")
-                    Present { value: executor } =>
-                      match registered_host_handle(raw: raw_install_unit) {
-                        Absent => exit_failure(reason: "network-install: unregistered install unit handle")
-                        Present { value: unit } =>
+                std.optional.Present { value: dispatch_id } =>
+                  match gunbc.hostname_allocation.registered_host_handle(raw: raw_host) {
+                    std.optional.Absent => std.process.exit_failure(reason: "network-install: unregistered executor handle")
+                    std.optional.Present { value: executor } =>
+                      match gunbc.hostname_allocation.registered_host_handle(raw: raw_install_unit) {
+                        std.optional.Absent => std.process.exit_failure(reason: "network-install: unregistered install unit handle")
+                        std.optional.Present { value: unit } =>
                           network_install_ci_dispatch(
                             host: executor,
                             install_unit: unit,
@@ -196,11 +111,11 @@ fn network_install_ci_run() -> ProcessExit {
   }
 }
 
-fn network_install_ci_clock_refusal(detail: NonEmptyStr) -> String {
+fn network_install_ci_clock_refusal(detail: std.types.NonEmptyStr) -> String {
   concat("network-install: the observer clock is unreadable (", concat(detail as String, "); no instant is fabricated and nothing runs."))
 }
 
-fn network_install_ci_subject_refusal(variable: NonEmptyStr, detail: NonEmptyStr) -> String {
+fn network_install_ci_subject_refusal(variable: std.types.NonEmptyStr, detail: std.types.NonEmptyStr) -> String {
   concat(
     "network-install: the dispatch subject is unreadable (",
     concat(
@@ -210,7 +125,7 @@ fn network_install_ci_subject_refusal(variable: NonEmptyStr, detail: NonEmptyStr
   )
 }
 
-fn network_install_ci_unit_refusal(variable: NonEmptyStr, detail: NonEmptyStr) -> String {
+fn network_install_ci_unit_refusal(variable: std.types.NonEmptyStr, detail: std.types.NonEmptyStr) -> String {
   concat(
     "network-install: the install unit is unreadable (",
     concat(
@@ -226,7 +141,7 @@ fn network_install_ci_unit_refusal(variable: NonEmptyStr, detail: NonEmptyStr) -
   )
 }
 
-fn network_install_ci_conflation_refusal(host: HostIdentity, install_unit: HostIdentity) -> String {
+fn network_install_ci_conflation_refusal(host: product.host_identity.HostIdentity, install_unit: product.host_identity.HostIdentity) -> String {
   concat(
     "network-install: the dispatch conflates executor and unit (host: ",
     concat(
@@ -242,9 +157,9 @@ fn network_install_ci_conflation_refusal(host: HostIdentity, install_unit: HostI
   )
 }
 
-fn network_install_ci_dispatch(host: HostIdentity, install_unit: HostIdentity, dispatch_id: NonEmptyStr, decided_at: EpochMs) -> ProcessExit {
+fn network_install_ci_dispatch(host: product.host_identity.HostIdentity, install_unit: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs) -> std.process.ProcessExit {
   match network_install_ci_identity_route(host: host, install_unit: install_unit) {
-    NetworkInstallCiConflated { refusal: refusal } => exit_failure(reason: refusal)
+    NetworkInstallCiConflated { refusal: refusal } => std.process.exit_failure(reason: refusal)
     NetworkInstallCiRouted { lookup: lookup, executor: executor } =>
       network_install_ci_credential_then_body(
         host: lookup, executor: executor, dispatch_id: dispatch_id, decided_at: decided_at
@@ -252,62 +167,62 @@ fn network_install_ci_dispatch(host: HostIdentity, install_unit: HostIdentity, d
   }
 }
 
-fn network_install_ci_credential_then_body(host: HostIdentity, executor: HostIdentity, dispatch_id: NonEmptyStr, decided_at: EpochMs) -> ProcessExit {
-  match with_managed_accessor_credential(
+fn network_install_ci_credential_then_body(host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs) -> std.process.ProcessExit {
+  match gunbc.auth.managed_accessor_credential.with_managed_accessor_credential(
     host: host,
-    file_name: "network-install-bmc-password" as PathSegment,
+    file_name: "network-install-bmc-password" as std.types.PathSegment,
     use: fn(bundle) {
       network_install_ci_dispatch_body(
         host: host, executor: executor, dispatch_id: dispatch_id, decided_at: decided_at,
-        password_file: Present { value: bundle.credential_file },
+        password_file: (std.optional.Present { value: bundle.credential_file }),
       )
     },
   ) {
-    ManagedAccessorCredentialCompleted { value: outcome } => outcome
-    ManagedAccessorCredentialRefused { stage: stage } =>
-      exit_failure(reason: network_install_ci_credential_refusal(unit: host, stage: stage))
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: outcome } => outcome
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefused { stage: stage } =>
+      std.process.exit_failure(reason: network_install_ci_credential_refusal(unit: host, stage: stage))
   }
 }
 
-fn network_install_ci_credential_refusal(unit: HostIdentity, stage: ManagedAccessorCredentialStage) -> String {
-  managed_accessor_credential_refusal(
-    lane: "network-install" as NonEmptyStr,
+fn network_install_ci_credential_refusal(unit: product.host_identity.HostIdentity, stage: gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialStage) -> String {
+  gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
+    lane: "network-install" as std.types.NonEmptyStr,
     host: unit,
     stage: stage,
-    consequence: "the credential is not written and no install is dispatched" as NonEmptyStr,
+    consequence: "the credential is not written and no install is dispatched" as std.types.NonEmptyStr,
   )
 }
 
-fn network_install_ci_credential_pair_refusal(unit: HostIdentity) -> String {
-  network_install_ci_credential_refusal(unit: unit, stage: PairAbsent)
+fn network_install_ci_credential_pair_refusal(unit: product.host_identity.HostIdentity) -> String {
+  network_install_ci_credential_refusal(unit: unit, stage: gunbc.auth.managed_accessor_credential.PairAbsent)
 }
 
-fn network_install_ci_credential_pin_refusal(unit: HostIdentity) -> String {
+fn network_install_ci_credential_pin_refusal(unit: product.host_identity.HostIdentity) -> String {
   network_install_ci_credential_refusal(
     unit: unit,
-    stage: PinUncited { obligation: "set accessor_version on the pair from the cited live version-list read (gunbc.secret_provision)" as NonEmptyStr },
+    stage: gunbc.auth.managed_accessor_credential.PinUncited { obligation: "set accessor_version on the pair from the cited live version-list read (gunbc.secret_provision)" as std.types.NonEmptyStr },
   )
 }
 
-fn network_install_ci_credential_token_refusal(unit: HostIdentity, cause: NonEmptyStr) -> String {
-  network_install_ci_credential_refusal(unit: unit, stage: TokenUnavailable { cause: cause })
+fn network_install_ci_credential_token_refusal(unit: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr) -> String {
+  network_install_ci_credential_refusal(unit: unit, stage: gunbc.auth.managed_accessor_credential.TokenUnavailable { cause: cause })
 }
 
-fn network_install_ci_credential_fetch_refusal(unit: HostIdentity) -> String {
+fn network_install_ci_credential_fetch_refusal(unit: product.host_identity.HostIdentity) -> String {
   network_install_ci_credential_refusal(
     unit: unit,
-    stage: CredentialReadRefused { detail: "the accessor needs a secret access upsert before it can be read" as NonEmptyStr },
+    stage: gunbc.auth.managed_accessor_credential.CredentialReadRefused { detail: "the accessor needs a secret access upsert before it can be read" as std.types.NonEmptyStr },
   )
 }
 
-fn network_install_ci_credential_bracket_refusal(unit: HostIdentity) -> String {
+fn network_install_ci_credential_bracket_refusal(unit: product.host_identity.HostIdentity) -> String {
   network_install_ci_credential_refusal(
     unit: unit,
-    stage: BracketResidue { cause: "the credential file left residue after teardown" as NonEmptyStr },
+    stage: gunbc.auth.managed_accessor_credential.BracketResidue { cause: "the credential file left residue after teardown" as std.types.NonEmptyStr },
   )
 }
 
-fn network_install_ci_dispatch_body(host: HostIdentity, executor: HostIdentity, dispatch_id: NonEmptyStr, decided_at: EpochMs, password_file: Optional<String>) -> ProcessExit {
+fn network_install_ci_dispatch_body(host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>) -> std.process.ProcessExit {
   let edge_effects = network_install_ci_edge_effects(dispatch_id: dispatch_id)
   match network_install_ci_resolve(
     host: host, executor: executor, dispatch_id: dispatch_id, decided_at: decided_at,
@@ -324,8 +239,8 @@ fn network_install_ci_dispatch_body(host: HostIdentity, executor: HostIdentity, 
   }
 }
 
-fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> ProcessExit {
-  match network_install_run_and_release(
+fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> std.process.ProcessExit {
+  match gunbc.host.network_install.network_install_run_and_release(
     ports: network_install_ci_ports(plan: plan),
     host: plan.host,
     install_subject: plan.install_subject,
@@ -365,40 +280,40 @@ fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> ProcessExit {
   }
 }
 
-fn network_install_ci_outcome(plan: NetworkInstallCiPlan, verdict: String, outcome: NetworkInstallRunOutcome) -> ProcessExit {
+fn network_install_ci_outcome(plan: NetworkInstallCiPlan, verdict: String, outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> std.process.ProcessExit {
   network_install_ci_write(
     body: network_install_ci_run_receipt(plan: plan, verdict: verdict, outcome: outcome),
     host: plan.host,
-    succeeded: network_install_run_completed(outcome: outcome)
+    succeeded: gunbc.host.network_install.network_install_run_completed(outcome: outcome)
   )
 }
 
 type NetworkInstallUnitBinding {
-  host: HostIdentity
-  unit: UnitKey
+  host: product.host_identity.HostIdentity
+  unit: gunbc.machine_intake.subject.UnitKey
 }
 
-data network_install_unit_bindings: List<NetworkInstallUnitBinding> = []
+data network_install_unit_bindings: std.types.List<NetworkInstallUnitBinding> = []
 
-data network_install_controlled_network_trust: List<ControlledNetworkTrustObservation> = []
+data network_install_controlled_network_trust: std.types.List<gunbc.network_boot_delivery.ControlledNetworkTrustObservation> = []
 
 type NetworkInstallDiskContentsRow {
-  host: HostIdentity
-  disk: NonEmptyStr
-  report: DiskContentsReport
+  host: product.host_identity.HostIdentity
+  disk: std.types.NonEmptyStr
+  report: gunbc.host.network_install.DiskContentsReport
 }
 
-data network_install_disk_contents: List<NetworkInstallDiskContentsRow> = []
+data network_install_disk_contents: std.types.List<NetworkInstallDiskContentsRow> = []
 
 fn network_install_ci_missing(
-  host: HostIdentity, dispatch_id: NonEmptyStr, decided_at: EpochMs, password_file: Optional<String>,
-  edge_view: Optional<NetworkInstallCiEdgeView>,
-) -> List<NetworkInstallCiMissing> {
+  host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
+  edge_view: std.optional.Optional<NetworkInstallCiEdgeView>,
+) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "arrival population row",
     source: "gunbc.machine_intake.arrival_subject arrival_converge_population",
     remedy: "the live arrival run commits the unit's row; until it does, the unit is not in the population and no hold key exists for it",
-    standing: arrival_population_row_in(population: arrival_converge_population, wire: host as NonEmptyStr)
+    standing: gunbc.machine_intake.arrival_subject.arrival_population_row_in(population: gunbc.machine_intake.arrival_subject.arrival_converge_population, wire: host as std.types.NonEmptyStr)
   )
     + network_install_ci_managed_missing(host: host)
     + network_install_ci_controller_missing(host: host)
@@ -415,7 +330,7 @@ fn network_install_ci_missing(
     + network_install_ci_edge_missing()
 }
 
-fn network_install_ci_managed_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_managed_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "managed-host row carrying the BmcAccessObservationStanding and the BmcSecureStanding",
     source: "gunbc.host.managed_host managed_host_binding_for",
@@ -424,14 +339,14 @@ fn network_install_ci_managed_missing(host: HostIdentity) -> List<NetworkInstall
   )
 }
 
-fn network_install_ci_controller_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
-  match bmc_write_controller_row(host: host) {
-    Absent =>
+fn network_install_ci_controller_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
+  match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host) {
+    std.optional.Absent =>
       [ NetworkInstallCiMissing {
           input: "write-controller row",
           cause: "no committed row in gunbc.machine_intake.bmc_write_controller names a controller for this host; the endpoint, board and route all come from that row",
         } ]
-    Present { value: row } =>
+    std.optional.Present { value: row } =>
       network_install_ci_dropped(
         input: "baseboard authority on the write-controller row",
         source: "gunbc.machine_intake.bmc_write_controller row.board",
@@ -447,7 +362,7 @@ fn network_install_ci_controller_missing(host: HostIdentity) -> List<NetworkInst
   }
 }
 
-fn network_install_ci_capability_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_capability_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "firmware release capability row",
     source: "gunbc.host.host_capability_row host_capability_row, over the committed MegaRac operation evidence",
@@ -456,7 +371,7 @@ fn network_install_ci_capability_missing(host: HostIdentity) -> List<NetworkInst
   )
 }
 
-fn network_install_ci_disk_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_disk_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "dated target-disk reading with a serial",
     source: "gunbc.fleet.machine_target_disk_observations target_disk_reading_for",
@@ -465,7 +380,7 @@ fn network_install_ci_disk_missing(host: HostIdentity) -> List<NetworkInstallCiM
   )
 }
 
-fn network_install_ci_contents_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_contents_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "disk-contents report for the target disk",
     source: "network_install_disk_contents, over the artifact the target-disk row names",
@@ -474,16 +389,16 @@ fn network_install_ci_contents_missing(host: HostIdentity) -> List<NetworkInstal
   )
 }
 
-fn network_install_ci_client_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_client_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "install-client NIC row",
     source: "gunbc.host.network_install network_install_client_for",
     remedy: "the bound client MAC and boot architecture must be committed exactly once for the host",
-    standing: network_install_client_for(host: host)
+    standing: gunbc.host.network_install.network_install_client_for(host: host)
   )
 }
 
-fn network_install_ci_unit_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_unit_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "bound unit key",
     source: "network_install_unit_bindings",
@@ -492,7 +407,7 @@ fn network_install_ci_unit_missing(host: HostIdentity) -> List<NetworkInstallCiM
   )
 }
 
-fn network_install_ci_trust_missing() -> List<NetworkInstallCiMissing> {
+fn network_install_ci_trust_missing() -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "controlled-network trust observation for the boot site",
     source: "network_install_controlled_network_trust",
@@ -501,7 +416,7 @@ fn network_install_ci_trust_missing() -> List<NetworkInstallCiMissing> {
   )
 }
 
-fn network_install_ci_password_missing(password_file: Optional<String>) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_password_missing(password_file: std.optional.Optional<String>) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "BMC password file (a path, never the secret)",
     source: "the managed accessor credential bracket (gunbc.auth.managed_accessor_credential)",
@@ -510,7 +425,7 @@ fn network_install_ci_password_missing(password_file: Optional<String>) -> List<
   )
 }
 
-fn network_install_ci_edge_missing() -> List<NetworkInstallCiMissing> {
+fn network_install_ci_edge_missing() -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "the PXE edge ssh target",
     source: "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_subject",
@@ -519,12 +434,12 @@ fn network_install_ci_edge_missing() -> List<NetworkInstallCiMissing> {
   )
 }
 
-fn network_install_ci_dropped<T>(input: String, source: String, remedy: String, standing: Optional<T>) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_dropped<T>(input: String, source: String, remedy: String, standing: std.optional.Optional<T>) -> std.types.List<NetworkInstallCiMissing> {
   match standing {
-    Present { value: _ } => []
-    Absent =>
+    std.optional.Present { value: _ } => []
+    std.optional.Absent =>
       [ NetworkInstallCiMissing {
-          input: input as NonEmptyStr,
+          input: input as std.types.NonEmptyStr,
           cause: concat(
             "committed row absent in ",
             concat(source, concat("; ", concat(remedy, ".")))
@@ -534,14 +449,14 @@ fn network_install_ci_dropped<T>(input: String, source: String, remedy: String, 
 }
 
 fn network_install_ci_resolve(
-  host: HostIdentity, executor: HostIdentity, dispatch_id: NonEmptyStr, decided_at: EpochMs, password_file: Optional<String>,
-  edge_context: Optional<FleetSshExecutionContext>, edge_view: Optional<NetworkInstallCiEdgeView>,
+  host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
+  edge_context: std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext>, edge_view: std.optional.Optional<NetworkInstallCiEdgeView>,
 ) -> NetworkInstallCiResolution {
   let missing = network_install_ci_missing(
     host: host, dispatch_id: dispatch_id, decided_at: decided_at, password_file: password_file,
     edge_view: edge_view,
   )
-  if length(xs: missing) > 0 {
+  if std.algebra.length(xs: missing) > 0 {
     NetworkInstallCiIncomplete { missing: missing }
   } else {
     network_install_ci_build(
@@ -552,54 +467,54 @@ fn network_install_ci_resolve(
 }
 
 fn network_install_ci_build(
-  host: HostIdentity, executor: HostIdentity, dispatch_id: NonEmptyStr, decided_at: EpochMs, password_file: Optional<String>,
-  edge_context: Optional<FleetSshExecutionContext>,
+  host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
+  edge_context: std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext>,
 ) -> NetworkInstallCiResolution {
   match network_install_ci_managed_row(host: host) {
-    Absent => network_install_ci_vanished(input: "managed-host row")
-    Present { value: managed_row } =>
-      match bmc_write_controller_row(host: host) {
-        Absent => network_install_ci_vanished(input: "write-controller row")
-        Present { value: controller_row } =>
+    std.optional.Absent => network_install_ci_vanished(input: "managed-host row")
+    std.optional.Present { value: managed_row } =>
+      match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: host) {
+        std.optional.Absent => network_install_ci_vanished(input: "write-controller row")
+        std.optional.Present { value: controller_row } =>
           match network_install_ci_route(row: controller_row) {
-            Absent => network_install_ci_vanished(input: "write route")
-            Present { value: route } =>
+            std.optional.Absent => network_install_ci_vanished(input: "write route")
+            std.optional.Present { value: route } =>
               match network_install_ci_capability_row(host: host) {
-                Absent => network_install_ci_vanished(input: "firmware release capability row")
-                Present { value: capability_row } =>
+                std.optional.Absent => network_install_ci_vanished(input: "firmware release capability row")
+                std.optional.Present { value: capability_row } =>
                   match network_install_ci_reported_serial(host: host) {
-                    Absent => network_install_ci_vanished(input: "target-disk reading serial")
-                    Present { value: expected_serial } =>
+                    std.optional.Absent => network_install_ci_vanished(input: "target-disk reading serial")
+                    std.optional.Present { value: expected_serial } =>
                       match network_install_ci_contents_row(host: host) {
-                        Absent => network_install_ci_vanished(input: "disk-contents report")
-                        Present { value: contents_report } =>
-                          match network_install_client_for(host: host) {
-                            Absent => network_install_ci_vanished(input: "install-client NIC row")
-                            Present { value: client_row } =>
-                              match network_install_request_for(host: host) {
-                                Absent => network_install_ci_vanished(input: "derived install request")
-                                Present { value: request } =>
+                        std.optional.Absent => network_install_ci_vanished(input: "disk-contents report")
+                        std.optional.Present { value: contents_report } =>
+                          match gunbc.host.network_install.network_install_client_for(host: host) {
+                            std.optional.Absent => network_install_ci_vanished(input: "install-client NIC row")
+                            std.optional.Present { value: client_row } =>
+                              match gunbc.host.network_install.network_install_request_for(host: host) {
+                                std.optional.Absent => network_install_ci_vanished(input: "derived install request")
+                                std.optional.Present { value: request } =>
                                   match network_install_ci_unit_row(host: host) {
-                                    Absent => network_install_ci_vanished(input: "bound unit key")
-                                    Present { value: unit_row } =>
+                                    std.optional.Absent => network_install_ci_vanished(input: "bound unit key")
+                                    std.optional.Present { value: unit_row } =>
                                       match network_install_ci_trust_row() {
-                                        Absent => network_install_ci_vanished(input: "controlled-network trust observation")
-                                        Present { value: ground } =>
+                                        std.optional.Absent => network_install_ci_vanished(input: "controlled-network trust observation")
+                                        std.optional.Present { value: ground } =>
                                           match password_file {
-                                            Absent => network_install_ci_vanished(input: "BMC password file")
-                                            Present { value: password_file_raw } =>
+                                            std.optional.Absent => network_install_ci_vanished(input: "BMC password file")
+                                            std.optional.Present { value: password_file_raw } =>
                                               match network_install_ci_edge_target() {
-                                                Absent => network_install_ci_vanished(input: "PXE edge ssh target")
-                                                Present { value: edge_target } =>
+                                                std.optional.Absent => network_install_ci_vanished(input: "PXE edge ssh target")
+                                                std.optional.Present { value: edge_target } =>
                                                   match edge_context {
-                                                    Absent => network_install_ci_vanished(input: "PXE edge ssh execution context")
-                                                    Present { value: edge_context } =>
+                                                    std.optional.Absent => network_install_ci_vanished(input: "PXE edge ssh execution context")
+                                                    std.optional.Present { value: edge_context } =>
                                                       match network_install_ci_chain(architecture: client_row.architecture) {
-                                                        Absent => network_install_ci_vanished(input: "pinned boot chain for the client architecture")
-                                                        Present { value: chain } =>
+                                                        std.optional.Absent => network_install_ci_vanished(input: "pinned boot chain for the client architecture")
+                                                        std.optional.Present { value: chain } =>
                                                           match network_install_ci_binding(request: request, decided_at: decided_at) {
-                                                            Absent => network_install_ci_vanished(input: "admitted install binding")
-                                                            Present { value: binding } =>
+                                                            std.optional.Absent => network_install_ci_vanished(input: "admitted install binding")
+                                                            std.optional.Present { value: binding } =>
                                                                   NetworkInstallCiReady {
                                                                     plan: NetworkInstallCiPlan {
                                                                       host: host,
@@ -607,10 +522,10 @@ fn network_install_ci_build(
                                                                       dispatch_id: dispatch_id,
                                                                       dispatch_owner: network_install_ci_owner(host: host, dispatch_id: dispatch_id),
                                                                       password_file_raw: password_file_raw,
-                                                                      install_subject: NetworkInstallSubject {
-                                                                        attempt: AttemptBinding {
+                                                                      install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject {
+                                                                        attempt: gunbc.provisioning.provisioning_arm.AttemptBinding {
                                                                           unit: unit_row.unit,
-                                                                          attempt: intake_attempt_of_run(run: dispatch_id as ConvergenceRunId),
+                                                                          attempt: gunbc.machine_intake.arrival_converge.intake_attempt_of_run(run: dispatch_id as gunbc.fleet.convergence_fold.ConvergenceRunId),
                                                                         },
                                                                         chain: chain,
                                                                         binding: binding,
@@ -618,9 +533,9 @@ fn network_install_ci_build(
                                                                         ground: ground,
                                                                       },
                                                                       expected_serial: expected_serial,
-                                                                      client_mac: site_pxe_edge_binding_mac(binding: binding),
-                                                                      request: Present { value: request },
-                                                                      population: arrival_converge_population,
+                                                                      client_mac: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: binding),
+                                                                      request: std.optional.Present { value: request },
+                                                                      population: gunbc.machine_intake.arrival_subject.arrival_converge_population,
                                                                       managed: network_install_ci_managed_list(),
                                                                       intended_controller: controller_row.endpoint,
                                                                       observed: managed_row.access,
@@ -628,10 +543,10 @@ fn network_install_ci_build(
                                                                       board: controller_row.board,
                                                                       route: route,
                                                                       capability_row: capability_row,
-                                                                      qualification: Absent,
-                                                                      reading: target_disk_reading_for(host: host),
+                                                                      qualification: std.optional.Absent,
+                                                                      reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
                                                                       decided_at: decided_at,
-                                                                      window: site_pxe_edge_disk_identity_admission_window,
+                                                                      window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
                                                                       contents_report: contents_report.report,
                                                                       os_observation: network_install_ci_os_observation(host: host),
                                                                       edge_target: edge_target,
@@ -655,10 +570,10 @@ fn network_install_ci_build(
   }
 }
 
-fn network_install_ci_chain_missing(host: HostIdentity) -> List<NetworkInstallCiMissing> {
-  match network_install_client_for(host: host) {
-    Absent => []
-    Present { value: row } =>
+fn network_install_ci_chain_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
+  match gunbc.host.network_install.network_install_client_for(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: row } =>
       network_install_ci_dropped(
         input: "pinned boot chain for the client's architecture",
         source: "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_chain_pins",
@@ -668,10 +583,10 @@ fn network_install_ci_chain_missing(host: HostIdentity) -> List<NetworkInstallCi
   }
 }
 
-fn network_install_ci_binding_missing(host: HostIdentity, decided_at: EpochMs) -> List<NetworkInstallCiMissing> {
-  match network_install_request_for(host: host) {
-    Absent => []
-    Present { value: request } =>
+fn network_install_ci_binding_missing(host: product.host_identity.HostIdentity, decided_at: std.types.EpochMs) -> std.types.List<NetworkInstallCiMissing> {
+  match gunbc.host.network_install.network_install_request_for(host: host) {
+    std.optional.Absent => []
+    std.optional.Present { value: request } =>
       network_install_ci_dropped(
         input: "admitted install binding (the seed rendered from this host's dated disk reading)",
         source: "gunbc.fleet.site_pxe_edge_converge site_pxe_edge_request_admission",
@@ -681,24 +596,24 @@ fn network_install_ci_binding_missing(host: HostIdentity, decided_at: EpochMs) -
   }
 }
 
-fn network_install_ci_context_missing(edge_view: Optional<NetworkInstallCiEdgeView>) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_context_missing(edge_view: std.optional.Optional<NetworkInstallCiEdgeView>) -> std.types.List<NetworkInstallCiMissing> {
   match edge_view {
-    Absent => network_install_ci_dropped(
+    std.optional.Absent => network_install_ci_dropped(
       input: "the edge ssh execution context",
       source: "gunbc.fleet.fleet_ssh_locus prepare_fleet_ssh_agent_context",
       remedy: "the agent context is prepared once for the attempt; a refusal (no key, no agent) means the edge legs could not run",
       standing: edge_view
     ),
-    Present { value: view } => network_install_ci_edge_arm_missing(view: view)
+    std.optional.Present { value: view } => network_install_ci_edge_arm_missing(view: view)
   }
 }
 
-fn network_install_ci_edge_arm_missing(view: NetworkInstallCiEdgeView) -> List<NetworkInstallCiMissing> {
+fn network_install_ci_edge_arm_missing(view: NetworkInstallCiEdgeView) -> std.types.List<NetworkInstallCiMissing> {
   match view {
     CiEdgeReady => []
     CiEdgeRefused { cause: cause } =>
       [ NetworkInstallCiMissing {
-          input: "the edge ssh execution context" as NonEmptyStr,
+          input: "the edge ssh execution context" as std.types.NonEmptyStr,
           cause: concat(
             "gunbc.fleet.fleet_ssh_locus prepare_fleet_ssh_agent_context refused: ",
             concat(cause, "; the edge legs cannot run without an agent context")
@@ -707,9 +622,9 @@ fn network_install_ci_edge_arm_missing(view: NetworkInstallCiEdgeView) -> List<N
   }
 }
 
-fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> NetworkInstallRunPorts {
-  let store = network_install_store()
-  NetworkInstallRunPorts {
+fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> gunbc.host.network_install.NetworkInstallRunPorts {
+  let store = gunbc.host.network_install_store.network_install_store()
+  gunbc.host.network_install.NetworkInstallRunPorts {
     read_journal: query => network_install_ci_read_journal(store: store, query: query),
     read_hold: unit => network_install_ci_read_hold(store: store, host: unit),
     acquire_hold: request => network_install_ci_acquire_hold(store: store, request: request),
@@ -721,36 +636,36 @@ fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> NetworkInstallRunPort
   }
 }
 
-fn network_install_ci_slot(host: HostIdentity) -> NonEmptyStr {
-  network_install_hold_slot_key(subject_wire: host as NonEmptyStr)
+fn network_install_ci_slot(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  gunbc.host.network_install_store.network_install_hold_slot_key(subject_wire: host as std.types.NonEmptyStr)
 }
 
-fn network_install_ci_read_journal(store: NetworkInstallStore, query: NetworkInstallJournalQuery) -> NetworkInstallJournalReading {
-  network_install_store_journal_read(store: store, query: query)
+fn network_install_ci_read_journal(store: gunbc.host.network_install_store.NetworkInstallStore, query: gunbc.host.network_install.NetworkInstallJournalQuery) -> gunbc.host.network_install.NetworkInstallJournalReading {
+  gunbc.host.network_install_store.network_install_store_journal_read(store: store, query: query)
 }
 
-fn network_install_ci_read_hold(store: NetworkInstallStore, host: HostIdentity) -> NetworkInstallHoldReading {
-  network_install_store_hold_read(store: store, slot: network_install_ci_slot(host: host))
+fn network_install_ci_read_hold(store: gunbc.host.network_install_store.NetworkInstallStore, host: product.host_identity.HostIdentity) -> gunbc.host.network_install.NetworkInstallHoldReading {
+  gunbc.host.network_install_store.network_install_store_hold_read(store: store, slot: network_install_ci_slot(host: host))
 }
 
-fn network_install_ci_acquire_hold(store: NetworkInstallStore, request: NetworkInstallHoldRequest) -> NetworkInstallHoldReading {
-  network_install_store_hold_acquire(store: store, request: request, slot: network_install_ci_slot(host: request.host))
+fn network_install_ci_acquire_hold(store: gunbc.host.network_install_store.NetworkInstallStore, request: gunbc.host.network_install.NetworkInstallHoldRequest) -> gunbc.host.network_install.NetworkInstallHoldReading {
+  gunbc.host.network_install_store.network_install_store_hold_acquire(store: store, request: request, slot: network_install_ci_slot(host: request.host))
 }
 
-fn network_install_ci_release_hold(store: NetworkInstallStore, host: HostIdentity, owner: NonEmptyStr, authority: NetworkInstallReleaseAuthority) -> Bool {
-  network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner, authority: authority)
+fn network_install_ci_release_hold(store: gunbc.host.network_install_store.NetworkInstallStore, host: product.host_identity.HostIdentity, owner: std.types.NonEmptyStr, authority: gunbc.host.network_install.NetworkInstallReleaseAuthority) -> Bool {
+  gunbc.host.network_install_store.network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner, authority: authority)
 }
 
-fn network_install_ci_commit_completion(store: NetworkInstallStore, completion: NetworkInstallCompletion) -> Bool {
-  network_install_store_journal_commit(store: store, completion: completion)
+fn network_install_ci_commit_completion(store: gunbc.host.network_install_store.NetworkInstallStore, completion: gunbc.host.network_install.NetworkInstallCompletion) -> Bool {
+  gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: completion)
 }
 
 fn network_install_ci_stage(
-  store: NetworkInstallStore,
+  store: gunbc.host.network_install_store.NetworkInstallStore,
   plan: NetworkInstallCiPlan,
-  request: SitePxeEdgeInstallRequest
-) -> NetworkInstallBindingEvidence {
-  network_install_store_binding_stage(
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+  gunbc.host.network_install_store.network_install_store_binding_stage(
     target: plan.edge_target,
     context: plan.edge_context,
     decided_at: plan.decided_at,
@@ -760,11 +675,11 @@ fn network_install_ci_stage(
 }
 
 fn network_install_ci_withdraw(
-  store: NetworkInstallStore,
+  store: gunbc.host.network_install_store.NetworkInstallStore,
   plan: NetworkInstallCiPlan,
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
 ) -> Bool {
-  network_install_store_binding_withdraw(
+  gunbc.host.network_install_store.network_install_store_binding_withdraw(
     target: plan.edge_target,
     context: plan.edge_context,
     decided_at: plan.decided_at,
@@ -772,44 +687,44 @@ fn network_install_ci_withdraw(
   )
 }
 
-fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: NetworkInstallInstallQuery) -> NetworkInstallReadings {
+fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: gunbc.host.network_install.NetworkInstallInstallQuery) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings {
   match network_install_ci_reader_subject(host: plan.host) {
-    Absent => network_install_host_readings_unauthorized(decided_at: query.decided_at)
-    Present { value: subject } => match admit_install_target_disk(reading: plan.reading, decided_at: plan.decided_at, window: plan.window) {
-    InstallTargetDiskAdmitted { target: target } =>
-      network_install_host_readings(
+    std.optional.Absent => gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: query.decided_at)
+    std.optional.Present { value: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: plan.reading, decided_at: plan.decided_at, window: plan.window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } =>
+      gunbc.host.network_install_host_reader.network_install_host_readings(
         target: target,
         client: plan.client_mac,
         decided_at: query.decided_at,
-        evidence: network_install_host_evidence(
-          legs: network_install_host_legs(subject: subject, context: plan.edge_context)
+        evidence: gunbc.host.network_install_host_reader.network_install_host_evidence(
+          legs: gunbc.host.network_install_host_reader.network_install_host_legs(subject: subject, context: plan.edge_context)
         )
       )
-    InstallTargetDiskWithheld { host: _, cause: _ } =>
-      network_install_host_readings_unauthorized(decided_at: query.decided_at)
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } =>
+      gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: query.decided_at)
     }
   }
 }
 
-fn network_install_ci_mac_text(mac: Eui48Address) -> NonEmptyStr {
-  render_mac_address(addr: mac)
+fn network_install_ci_mac_text(mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
+  extdeps.network.mac.render_mac_address(addr: mac)
 }
 
-fn network_install_ci_write(body: String, host: HostIdentity, succeeded: Bool) -> ProcessExit {
-  let written = Filesystem.Write(path: network_install_ci_receipt_path, content: body)
-  match filesystem_write_outcome(
+fn network_install_ci_write(body: String, host: product.host_identity.HostIdentity, succeeded: Bool) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: network_install_ci_receipt_path, content: body)
+  match extdeps.filesystem.filesystem_io.filesystem_write_outcome(
     path: network_install_ci_receipt_path,
     success: written.success,
     error: written.error
   ) {
-    FilesystemWritten { path: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } =>
       if succeeded {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: concat("network-install: ", concat(host as String, " did not complete; the receipt names the verdict")))
+        std.process.exit_failure(reason: concat("network-install: ", concat(host as String, " did not complete; the receipt names the verdict")))
       }
-    FilesystemWriteRefused { path: path, error: error } =>
-      exit_failure(
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: path, error: error } =>
+      std.process.exit_failure(
         reason: concat(
           "network-install: the receipt could not be written to ",
           concat(path, concat(": ", error))
@@ -818,7 +733,7 @@ fn network_install_ci_write(body: String, host: HostIdentity, succeeded: Bool) -
   }
 }
 
-fn network_install_ci_incomplete_receipt(host: HostIdentity, executor: HostIdentity, dispatch_id: NonEmptyStr, missing: List<NetworkInstallCiMissing>) -> String {
+fn network_install_ci_incomplete_receipt(host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, missing: std.types.List<NetworkInstallCiMissing>) -> String {
   let head = concat(
     "network-install CI: NOT DISPATCHED\nhost: ",
     concat(
@@ -847,7 +762,7 @@ fn network_install_ci_incomplete_receipt(host: HostIdentity, executor: HostIdent
   )
 }
 
-fn network_install_ci_missing_text(missing: List<NetworkInstallCiMissing>) -> String {
+fn network_install_ci_missing_text(missing: std.types.List<NetworkInstallCiMissing>) -> String {
   fold(xs: missing, init: "", f: (acc, item) => network_install_ci_missing_line(acc: acc, item: item))
 }
 
@@ -858,11 +773,11 @@ fn network_install_ci_missing_line(acc: String, item: NetworkInstallCiMissing) -
   )
 }
 
-fn network_install_ci_receipt_body(receipt: NetworkInstallRunReceipt) -> String {
-  fold(xs: network_install_receipt_lines(receipt: receipt), init: "", f: (acc, line) => concat(acc, concat(line, "\n")))
+fn network_install_ci_receipt_body(receipt: gunbc.host.network_install.NetworkInstallRunReceipt) -> String {
+  fold(xs: gunbc.host.network_install.network_install_receipt_lines(receipt: receipt), init: "", f: (acc, line) => concat(acc, concat(line, "\n")))
 }
 
-fn network_install_ci_run_receipt(plan: NetworkInstallCiPlan, verdict: String, outcome: NetworkInstallRunOutcome) -> String {
+fn network_install_ci_run_receipt(plan: NetworkInstallCiPlan, verdict: String, outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> String {
   let head = concat(
     "network-install CI: RUN COMPLETED\nhost: ",
     concat(
@@ -888,132 +803,132 @@ fn network_install_ci_run_receipt(plan: NetworkInstallCiPlan, verdict: String, o
       )
     )
   )
-  concat(head, network_install_ci_receipt_body(receipt: network_install_run_receipt(outcome: outcome)))
+  concat(head, network_install_ci_receipt_body(receipt: gunbc.host.network_install.network_install_run_receipt(outcome: outcome)))
 }
 
-fn network_install_ci_managed_row(host: HostIdentity) -> Optional<ManagedHost> {
-  match managed_host_binding_for(host: host as NonEmptyStr) {
-    ManagedHostFound { host: row, control: _ } => Present { value: row }
-    ManagedHostFoundUnderDeclaredDrop {
+fn network_install_ci_managed_row(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.host.managed_host.ManagedHost> {
+  match gunbc.host.managed_host.managed_host_binding_for(host: host as std.types.NonEmptyStr) {
+    gunbc.host.managed_host.ManagedHostFound { host: row, control: _ } => std.optional.Present { value: row }
+    gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop {
       host: row, control: _, drop: _, standing_subject: _, current_subject: _
     } =>
-      Present { value: row }
-    ManagedHostNotManaged { host: _ } => Absent
+      std.optional.Present { value: row }
+    ManagedHostNotManaged { host: _ } => std.optional.Absent
   }
 }
 
-fn network_install_ci_managed_list() -> List<HostIdentity> {
-  map(managed_hosts(), row => row.host)
+fn network_install_ci_managed_list() -> std.types.List<product.host_identity.HostIdentity> {
+  map(gunbc.host.managed_host.managed_hosts(), row => row.host)
 }
 
-fn network_install_ci_route(row: BmcWriteControllerRow) -> Optional<BmcWriteRoute> {
+fn network_install_ci_route(row: gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow) -> std.optional.Optional<gunbc.machine_intake.bmc_write_controller.BmcWriteRoute> {
   match row.admission {
-    WritesAdmitted { discharge: discharge } =>
-      if discharge_admits(discharge: discharge, route: ByStandingGrant) {
-        Present { value: ByStandingGrant }
-      } else if discharge_admits(discharge: discharge, route: ByPerWriteApproval) {
-        Present { value: ByPerWriteApproval }
+    gunbc.machine_intake.bmc_write_controller.WritesAdmitted { discharge: discharge } =>
+      if gunbc.machine_intake.bmc_write_controller.discharge_admits(discharge: discharge, route: gunbc.machine_intake.bmc_write_controller.ByStandingGrant) {
+        std.optional.Present { value: gunbc.machine_intake.bmc_write_controller.ByStandingGrant }
+      } else if gunbc.machine_intake.bmc_write_controller.discharge_admits(discharge: discharge, route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval) {
+        std.optional.Present { value: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval }
       } else {
-        Absent
+        std.optional.Absent
       }
-    WritesHeld { reason: _, until: _, discharge_on_release: _ } => Absent
+    gunbc.machine_intake.bmc_write_controller.WritesHeld { reason: _, until: _, discharge_on_release: _ } => std.optional.Absent
   }
 }
 
-fn network_install_ci_capability_row(host: HostIdentity) -> Optional<BmcFirmwareReleaseCapabilityRow> {
+fn network_install_ci_capability_row(host: product.host_identity.HostIdentity) -> std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow> {
   match network_install_ci_managed_row(host: host) {
-    Absent => Absent
-    Present { value: row } => match host_capability_row(evidence: megarac_operation_evidence(), access: row.access) {
-      HostCapabilityRowUnobserved { endpoint: _ } => Absent
-      HostCapabilityRowNoCurrentRelease { endpoint: _ } => Absent
-      HostCapabilityRowResolved { lookup: lookup } => match lookup {
-        MegaRacReleaseCapabilityKnown { row: capability } => Present { value: capability }
-        MegaRacReleaseCapabilityUncatalogued { firmware: _ } => Absent
-        MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => match gunbc.host.host_capability_row.host_capability_row(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), access: row.access) {
+      gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => std.optional.Absent
+      gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => std.optional.Absent
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: lookup } => match lookup {
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: capability } => std.optional.Present { value: capability }
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } => std.optional.Absent
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } => std.optional.Absent
       }
     }
   }
 }
 
-fn network_install_ci_pin_architecture(pin: SitePxeEdgeChainPin) -> Architecture {
+fn network_install_ci_pin_architecture(pin: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin) -> extdeps.toolchain.types.Architecture {
   match pin {
-    SitePxeEdgeChainPinned { chain: chain } => chain.architecture
-    SitePxeEdgeChainUnpinned { architecture: architecture, audience: _, obligation: _ } => architecture
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => chain.architecture
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: architecture, audience: _, obligation: _ } => architecture
   }
 }
 
-fn network_install_ci_pin_audience(pin: SitePxeEdgeChainPin) -> SiteEdgeChainAudience {
+fn network_install_ci_pin_audience(pin: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin) -> gunbc.site_pxe_edge.SiteEdgeChainAudience {
   match pin {
-    SitePxeEdgeChainPinned { chain: chain } => chain.audience
-    SitePxeEdgeChainUnpinned { architecture: _, audience: audience, obligation: _ } => audience
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => chain.audience
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: audience, obligation: _ } => audience
   }
 }
 
-fn network_install_ci_chain(architecture: Architecture) -> Optional<SitePxeEdgePinnedChain> {
-  match first_where(
-    site_pxe_edge_chain_pins,
+fn network_install_ci_chain(architecture: extdeps.toolchain.types.Architecture) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain> {
+  match std.list.first_where(
+    gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
     pin => network_install_ci_pin_architecture(pin: pin) == architecture
-      && network_install_ci_pin_audience(pin: pin) == InstallBoundClients,
+      && network_install_ci_pin_audience(pin: pin) == gunbc.site_pxe_edge.InstallBoundClients,
   ) {
-    Absent => Absent
-    Present { value: pin } => match pin {
-      SitePxeEdgeChainPinned { chain: chain } => Present { value: chain }
-      SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: pin } => match pin {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } => std.optional.Present { value: chain }
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => std.optional.Absent
     }
   }
 }
 
 fn network_install_ci_binding(
-  request: SitePxeEdgeInstallRequest, decided_at: EpochMs
-) -> Optional<SitePxeEdgeInstallBinding> {
-  match site_pxe_edge_request_admission(request: request, decided_at: decided_at) {
-    RequestBound { binding: binding } => Present { value: binding }
-    RequestClientUnparseable { error: _ } => Absent
-    RequestWithheld { standing: _ } => Absent
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest, decided_at: std.types.EpochMs
+) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding> {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: request, decided_at: decided_at) {
+    gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } => std.optional.Present { value: binding }
+    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => std.optional.Absent
+    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => std.optional.Absent
   }
 }
 
-fn network_install_ci_contents_row(host: HostIdentity) -> Optional<NetworkInstallDiskContentsRow> {
-  first_where(network_install_disk_contents, row => row.host == host)
+fn network_install_ci_contents_row(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallDiskContentsRow> {
+  std.list.first_where(network_install_disk_contents, row => row.host == host)
 }
 
-fn network_install_ci_unit_row(host: HostIdentity) -> Optional<NetworkInstallUnitBinding> {
-  first_where(network_install_unit_bindings, row => row.host == host)
+fn network_install_ci_unit_row(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallUnitBinding> {
+  std.list.first_where(network_install_unit_bindings, row => row.host == host)
 }
 
-fn network_install_ci_trust_row() -> Optional<ControlledNetworkTrustObservation> {
-  first_where(network_install_controlled_network_trust, row => row.site == operator_site)
+fn network_install_ci_trust_row() -> std.optional.Optional<gunbc.network_boot_delivery.ControlledNetworkTrustObservation> {
+  std.list.first_where(network_install_controlled_network_trust, row => row.site == gunbc.fleet.fleet_physical_inventory.operator_site)
 }
 
-fn network_install_ci_edge_target() -> Optional<SshTarget> {
-  match site_pxe_edge_subject(host: site_pxe_edge_host) {
-    SitePxeEdgeSubjectAdmitted { target: target } => Present { value: target }
-    SitePxeEdgeSubjectRefused { cause: _ } => Absent
+fn network_install_ci_edge_target() -> std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.SshTarget> {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: target } => std.optional.Present { value: target }
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: _ } => std.optional.Absent
   }
 }
 
-fn network_install_ci_edge_view(outcome: FleetSshContextPreparation) -> NetworkInstallCiEdgeEffects {
+fn network_install_ci_edge_view(outcome: gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation) -> NetworkInstallCiEdgeEffects {
   match outcome {
-    FleetSshContextReady { context: context, receipt: _ } =>
-      NetworkInstallCiEdgeEffects { context: Present { value: context }, view: Present { value: CiEdgeReady } }
-    FleetSshContextRefused { cause: cause } =>
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+      NetworkInstallCiEdgeEffects { context: std.optional.Present { value: context }, view: std.optional.Present { value: CiEdgeReady } }
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause } =>
       NetworkInstallCiEdgeEffects {
-        context: Absent,
-        view: Present { value: CiEdgeRefused { cause: cause } },
+        context: std.optional.Absent,
+        view: std.optional.Present { value: CiEdgeRefused { cause: cause } },
       }
   }
 }
 
-fn network_install_ci_edge_effects(dispatch_id: NonEmptyStr) -> NetworkInstallCiEdgeEffects {
-  network_install_ci_edge_view(outcome: prepare_fleet_ssh_agent_context(attempt_raw: dispatch_id as String))
+fn network_install_ci_edge_effects(dispatch_id: std.types.NonEmptyStr) -> NetworkInstallCiEdgeEffects {
+  network_install_ci_edge_view(outcome: gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: dispatch_id as String))
 }
 
-fn network_install_ci_owner(host: HostIdentity, dispatch_id: NonEmptyStr) -> NonEmptyStr {
-  join(["network-install/", host as String, "/", dispatch_id as String], "") as NonEmptyStr
+fn network_install_ci_owner(host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["network-install/", host as String, "/", dispatch_id as String], "") as std.types.NonEmptyStr
 }
 
-fn network_install_ci_os_observation(host: HostIdentity) -> NetworkInstallOsObservation {
-  InstalledOsUnreadable {
+fn network_install_ci_os_observation(host: product.host_identity.HostIdentity) -> gunbc.host.network_install.NetworkInstallOsObservation {
+  gunbc.host.network_install.InstalledOsUnreadable {
     detail: join([
       "gunbc.host.network_install_ci reads no operating system on ", host as String,
       ": the observation comes from the reader over the unit's own remote legs, which has not run for this dispatch",
@@ -1021,34 +936,34 @@ fn network_install_ci_os_observation(host: HostIdentity) -> NetworkInstallOsObse
   }
 }
 
-fn network_install_ci_reader_subject(host: HostIdentity) -> Optional<FleetHostFileSubject> {
-  match administrator_ssh_target(host: host) {
-    SshTargetResolved { target: target } => Present { value: FleetHostFileSubject { host: host, target: target } }
-    SshTargetRefused { endpoint: _, refusal: _ } => Absent
+fn network_install_ci_reader_subject(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.runner.runner_host_file_converge.FleetHostFileSubject> {
+  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
+    SshTargetResolved { target: target } => std.optional.Present { value: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: host, target: target } }
+    SshTargetRefused { endpoint: _, refusal: _ } => std.optional.Absent
   }
 }
 
-fn network_install_ci_vanished(input: NonEmptyStr) -> NetworkInstallCiResolution {
+fn network_install_ci_vanished(input: std.types.NonEmptyStr) -> NetworkInstallCiResolution {
   NetworkInstallCiIncomplete {
     missing: [NetworkInstallCiMissing {
       input: input,
       cause: join([
         "resolved during the accounting pass and absent when the plan was built: the ledger moved under this run",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }]
   }
 }
 
-fn network_install_ci_wet() -> ProcessExit {
+fn network_install_ci_wet() -> std.process.ProcessExit {
   network_install_ci_run()
 }
 
-fn network_install_ci_reported_serial(host: HostIdentity) -> Optional<NonEmptyStr> {
-  match target_disk_reading_for(host: host) {
-    DiskReported {
+fn network_install_ci_reported_serial(host: product.host_identity.HostIdentity) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host) {
+    gunbc.provisioning.install_target_disk.DiskReported {
       host: _, device: _, reported_serial: reported_serial, reported_model: _, source: _, captured_in: _, read_at: _
     } => reported_serial
-    NoDiskReported { host: _, source: _, captured_in: _, report: _ } => Absent
-    NotRead { host: _, why: _ } => Absent
+    NoDiskReported { host: _, source: _, captured_in: _, report: _ } => std.optional.Absent
+    NotRead { host: _, why: _ } => std.optional.Absent
   }
 }

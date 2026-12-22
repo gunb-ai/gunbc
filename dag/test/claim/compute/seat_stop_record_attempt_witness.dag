@@ -1,23 +1,5 @@
 module test.claim.compute.seat_stop_record_attempt_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.algebra { string_contains, list_at_optional }
-import std.optional { Optional, Present, Absent }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.spool_queue { SpoolListing, SpoolListed }
-import gunbc.compute.host_capacity { compute_attempt_exit_spool_open, PartitionedSpoolStore, SpoolOpenReady, SpoolOpenUidUnreadable, SpoolOpenUidRoot }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  compute_attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused,
-  attempt_exit_entry_decode, AttemptExitEntryDecoded, AttemptExitEntryMalformed,
-  ComputeAttemptExit, RoadmapAttemptExit, ComputeExitAttemptNamed, ComputeExitAttemptUnnamed,
-}
-import gunbc.systemd_unit_names { compute_unit_name }
-import gunbc.compute.work_provider_local {
-  compute_seat_stop_record_from_listing,
-  SeatStopRecord, SeatStopRecordFound, SeatStopRecordNone, SeatStopRecordUnreadable,
-  SeatStopRecordWriterUnsubstituted, SeatStopRecordNoUid, SeatStopRecordNotConsulted,
-}
 
 data receipt_identity: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae"
 data receipt_first_attempt: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#1"
@@ -27,20 +9,20 @@ data receipt_unnamed_second: String = "900ed7cf5d2578a29b5928193396397d3b3d75ada
 data named_first: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#1+77ddd9141b4a48409ee230096d1ed632+exit-code+exited+1"
 data named_second: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#2+d1b44bfeb7814f8b81214637ab8b5746+exit-code+exited+1"
 
-fn read_first(names: List<String>) -> SeatStopRecord {
-  compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_first_attempt, listing: SpoolListed { names: names })
+fn read_first(names: std.types.List<String>) -> gunbc.compute.work_provider_local.SeatStopRecord {
+  gunbc.compute.work_provider_local.compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_first_attempt, listing: gunbc.spool_queue.SpoolListed { names: names })
 }
 
-fn found_under(r: SeatStopRecord, invocation: String) -> Bool {
+fn found_under(r: gunbc.compute.work_provider_local.SeatStopRecord, invocation: String) -> Bool {
   match r {
-    SeatStopRecordFound { invocation_id, end } => invocation_id == invocation && end == "exit(1)"
+    gunbc.compute.work_provider_local.SeatStopRecordFound { invocation_id, end } => invocation_id == invocation && end == "exit(1)"
     _ => false
   }
 }
 
-fn unreadable_saying(r: SeatStopRecord, a: String, b: String) -> Bool {
+fn unreadable_saying(r: gunbc.compute.work_provider_local.SeatStopRecord, a: String, b: String) -> Bool {
   match r {
-    SeatStopRecordUnreadable { cause } => string_contains(s: cause, pattern: a) && string_contains(s: cause, pattern: b)
+    gunbc.compute.work_provider_local.SeatStopRecordUnreadable { cause } => std.algebra.string_contains(s: cause, pattern: a) && std.algebra.string_contains(s: cause, pattern: b)
     _ => false
   }
 }
@@ -49,13 +31,13 @@ test fn two_attempts_of_one_identity_each_find_their_own_end() -> Bool {
   let names = [named_first, named_second]
   found_under(r: read_first(names: names), invocation: "77ddd9141b4a48409ee230096d1ed632")
     && found_under(
-      r: compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: SpoolListed { names: names }),
+      r: gunbc.compute.work_provider_local.compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: gunbc.spool_queue.SpoolListed { names: names }),
       invocation: "d1b44bfeb7814f8b81214637ab8b5746")
 }
 
 test fn another_attempts_named_record_is_not_this_attempts_end() -> Bool {
   match read_first(names: [named_second]) {
-    SeatStopRecordNone => true
+    gunbc.compute.work_provider_local.SeatStopRecordNone => true
     _ => false
   }
 }
@@ -65,8 +47,8 @@ test fn one_named_record_is_the_attempts_end() -> Bool {
 }
 
 test fn no_record_for_the_attempt_is_none() -> Bool {
-  match read_first(names: [] as List<String>) {
-    SeatStopRecordNone => true
+  match read_first(names: [] as std.types.List<String>) {
+    gunbc.compute.work_provider_local.SeatStopRecordNone => true
     _ => false
   }
 }
@@ -91,26 +73,26 @@ test fn a_named_record_outranks_unnamed_records_of_the_identity() -> Bool {
 }
 
 test fn a_named_record_decodes_to_its_attempt_and_the_identitys_unit() -> Bool {
-  match attempt_exit_entry_decode(entry_name: named_first) {
-    AttemptExitEntryDecoded { record } =>
-      (record.unit as String) == (compute_unit_name(identity_hex: receipt_identity) as String)
+  match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: named_first) {
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryDecoded { record } =>
+      (record.unit as String) == (gunbc.systemd_unit_names.compute_unit_name(identity_hex: receipt_identity) as String)
         && (match record.subject {
-             ComputeAttemptExit { identity, attempt: ComputeExitAttemptNamed { reference } } => identity == receipt_identity && reference == receipt_first_attempt
+             gunbc.roadmap.roadmap_attempt_exit_spool.ComputeAttemptExit { identity, attempt: gunbc.roadmap.roadmap_attempt_exit_spool.ComputeExitAttemptNamed { reference } } => identity == receipt_identity && reference == receipt_first_attempt
              _ => false
            })
-    AttemptExitEntryMalformed { entry_name: _, reason: _ } => false
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { entry_name: _, reason: _ } => false
   }
 }
 
-fn hook_owner() -> PosixOwnerNames {
-  PosixOwnerNames { user: "svc" as NonEmptyStr, group: "grp" as NonEmptyStr }
+fn hook_owner() -> extdeps.posix.identity.PosixOwnerNames {
+  extdeps.posix.identity.PosixOwnerNames { user: "svc" as std.types.NonEmptyStr, group: "grp" as std.types.NonEmptyStr }
 }
 
-fn sealed_store() -> Optional<PartitionedSpoolStore> {
-  match compute_attempt_exit_spool_open(instance: srv1_live_dashboard_instance()) {
-    SpoolOpenReady { store } => Present { value: store }
-    SpoolOpenUidUnreadable => Absent
-    SpoolOpenUidRoot => Absent
+fn sealed_store() -> std.optional.Optional<gunbc.compute.host_capacity.PartitionedSpoolStore> {
+  match gunbc.compute.host_capacity.compute_attempt_exit_spool_open(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) {
+    gunbc.compute.host_capacity.SpoolOpenReady { store } => std.optional.Present { value: store }
+    gunbc.compute.host_capacity.SpoolOpenUidUnreadable => std.optional.Absent
+    gunbc.compute.host_capacity.SpoolOpenUidRoot => std.optional.Absent
   }
 }
 
@@ -124,23 +106,23 @@ fn hook_operand_with_environment(line: String) -> String {
     .replace(from: "$SERVICE_RESULT", to: "exit-code")
     .replace(from: "$EXIT_CODE", to: "exited")
     .replace(from: "$EXIT_STATUS", to: "1")
-  match list_at_optional(xs: expanded.split(sep: "\""), index: 3) {
-    Present { value: operand } => operand
-    Absent => ""
+  match std.algebra.list_at_optional(xs: expanded.split(sep: "\""), index: 3) {
+    std.optional.Present { value: operand } => operand
+    std.optional.Absent => ""
   }
 }
 
 test fn the_real_hook_names_the_attempt_and_the_reader_finds_it() -> Bool {
   match sealed_store() {
-    Absent => false
-    Present { value: store } => match compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: receipt_first_attempt, record_owner: hook_owner()) {
-      AttemptExitHookRefused { reason: _ } => false
-      AttemptExitHookRendered { exec_line } => {
+    std.optional.Absent => false
+    std.optional.Present { value: store } => match gunbc.roadmap.roadmap_attempt_exit_spool.compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: receipt_first_attempt, record_owner: hook_owner()) {
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRefused { reason: _ } => false
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRendered { exec_line } => {
         let name = basename_of(path: hook_operand_with_environment(line: exec_line as String))
         name == named_first
           && found_under(r: read_first(names: [name]), invocation: "77ddd9141b4a48409ee230096d1ed632")
-          && (match compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: SpoolListed { names: [name] }) {
-               SeatStopRecordNone => true
+          && (match gunbc.compute.work_provider_local.compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: (gunbc.spool_queue.SpoolListed { names: [name] })) {
+               gunbc.compute.work_provider_local.SeatStopRecordNone => true
                _ => false
              })
       }
@@ -150,10 +132,10 @@ test fn the_real_hook_names_the_attempt_and_the_reader_finds_it() -> Bool {
 
 test fn the_hook_refuses_a_reference_carrying_the_separator() -> Bool {
   match sealed_store() {
-    Absent => false
-    Present { value: store } => match compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: "900ed7cf#1+forged", record_owner: hook_owner()) {
-      AttemptExitHookRefused { reason } => string_contains(s: reason, pattern: "separator")
-      AttemptExitHookRendered { exec_line: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: store } => match gunbc.roadmap.roadmap_attempt_exit_spool.compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: "900ed7cf#1+forged", record_owner: hook_owner()) {
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRefused { reason } => std.algebra.string_contains(s: reason, pattern: "separator")
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitHookRendered { exec_line: _ } => false
     }
   }
 }

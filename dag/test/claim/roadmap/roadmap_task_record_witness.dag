@@ -1,23 +1,18 @@
 module test.claim.roadmap.roadmap_task_record_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { Bool, String, NonEmptyStr, FilePath, List }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, Pointer, Dispatchable, PrsMerged, AdmittedRoot }
-import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified, gunbc_claims_execution_contract }
 
-fn sample_ticket() -> TicketFields {
-  TicketFields { headline: "Create tasks at runtime", produces: [], needs: [], checks: [] }
+fn sample_ticket() -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: "Create tasks at runtime", produces: [], needs: [], checks: [] }
 }
 
-fn sample_task() -> RoadmapNode {
-  RoadmapNode {
-    identity: "task-0001" as MintedIdentity, node: "runtime-task-one" as RoadmapNodeId,
-    line: TicketLine { ticket: sample_ticket() },
-    carriers: [Pointer { label: "plan", path: "docs/plans/x.md" }],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: gunbc_claims_execution_contract(entry: "dag/test/claim/x_test.dag" as FilePath, functions: ["a" as NonEmptyStr, "b" as NonEmptyStr]),
+fn sample_task() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "task-0001" as gunbc.planning.piece.MintedIdentity, node: "runtime-task-one" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: sample_ticket() },
+    carriers: [gunbc.roadmap.roadmap_model.Pointer { label: "plan", path: "docs/plans/x.md" }],
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.gunbc_claims_execution_contract(entry: "dag/test/claim/x_test.dag" as std.types.FilePath, functions: ["a" as std.types.NonEmptyStr, "b" as std.types.NonEmptyStr]),
     owner: "briansrls",
-    parent: Present { value: AdmittedRoot },
+    parent: Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot },
   }
 }

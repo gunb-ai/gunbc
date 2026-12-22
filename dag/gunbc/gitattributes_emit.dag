@@ -1,16 +1,5 @@
 module gunbc.gitattributes_emit
 
-import gunbc.generated_projection_paths {
-  GeneratedProjectionMergeRow,
-  GeneratedProjectionMergeSetting,
-  GeneratedProjectionMergeRowsAccepted,
-  GeneratedProjectionMergeRowsRefused,
-  MergeAttributeUnspecified,
-  MergeGeneratedArtifact,
-  deterministic_generated_projection_merge_rows
-}
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { GitattributesArtifact }
 
 type GitattributesGenerationOutcome
   = GitattributesGenerated { content: String }
@@ -22,14 +11,14 @@ data generated_projection_merge_attribute: String = "merge=generated-artifact"
 
 data generated_projection_merge_attribute_unset: String = "!merge"
 
-fn merge_attribute_token(setting: GeneratedProjectionMergeSetting) -> String {
+fn merge_attribute_token(setting: gunbc.generated_projection_paths.GeneratedProjectionMergeSetting) -> String {
   match setting {
-    MergeGeneratedArtifact => generated_projection_merge_attribute
-    MergeAttributeUnspecified => generated_projection_merge_attribute_unset
+    gunbc.generated_projection_paths.MergeGeneratedArtifact => generated_projection_merge_attribute
+    gunbc.generated_projection_paths.MergeAttributeUnspecified => generated_projection_merge_attribute_unset
   }
 }
 
-fn merge_policy_line(row: GeneratedProjectionMergeRow) -> String {
+fn merge_policy_line(row: gunbc.generated_projection_paths.GeneratedProjectionMergeRow) -> String {
   concat(concat(row.pattern, " "), merge_attribute_token(setting: row.setting))
 }
 
@@ -58,9 +47,9 @@ fn generated_projection_merge_policy_lines() -> GitattributesGenerationOutcome {
     "# acquires the driver.",
     ""
   ]
-  match deterministic_generated_projection_merge_rows() {
-    GeneratedProjectionMergeRowsRefused { cause: _ } => GitattributesGenerationRefused
-    GeneratedProjectionMergeRowsAccepted { rows } => GitattributesGenerated {
+  match gunbc.generated_projection_paths.deterministic_generated_projection_merge_rows() {
+    gunbc.generated_projection_paths.GeneratedProjectionMergeRowsRefused { cause: _ } => GitattributesGenerationRefused
+    gunbc.generated_projection_paths.GeneratedProjectionMergeRowsAccepted { rows } => GitattributesGenerated {
       content: join_lines(lines: concat(header, map(rows, row => merge_policy_line(row: row))))
     }
   }
@@ -91,16 +80,16 @@ fn gitattributes_drifted(committed: String) -> Bool {
   }
 }
 
-fn gitattributes_artifact_generated() -> ArtifactGenerationOutcome {
+fn gitattributes_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_gitattributes() {
-      GitattributesGenerated { content } => ArtifactGenerated { content: content }
-      GitattributesGenerationRefused => ArtifactGenerationRefused { reason: "generated projection path population refused" }
+      GitattributesGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      GitattributesGenerationRefused => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "generated projection path population refused" }
     }
 }
 
-data gitattributes_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: GitattributesArtifact,
+data gitattributes_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.GitattributesArtifact,
   generate: gitattributes_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

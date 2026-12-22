@@ -1,64 +1,26 @@
 module test.claim.review_sheet_legacy_extent_producer_witness
 
-import extdeps.google.drive { DriveFile, DriveFileList, google_sheet_mime_type }
-import std.types { Bool, NonEmptyStr, String, List }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureMayApply, EnsureObserveOnly }
-import gunbc.review_sheet_drive_converge {
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SheetDuplicated,
-  SheetSearchIncomplete,
-  SheetPageIncomplete,
-  SheetSearchUnreadable,
-  SpreadsheetCreatePlan,
-  spreadsheet_from_file_list,
-  review_sheet_marker_query,
-  review_sheet_search_query,
-  review_sheet_current_marker_field,
-  review_sheet_superseded_marker_field,
-}
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  LegacyExtentEvidence,
-  LegacyExtentAbsentByOperator,
-  LegacySearchObserved,
-  LegacyExtentUnresolved,
-  LegacySearchVisibilityBasis,
-  PositiveFindEstablishesVisibility,
-  SearchVisibilityUnresolved,
-  review_sheet_identity_standing_disposition,
-}
-import gunbc.review_sheet_identity_converge {
-  review_sheet_identity_subject,
-  ensure_review_spreadsheet_on_identity,
-}
-import gunbc.review_sheet_legacy_extent_producer {
-  legacy_search_visibility_basis,
-  legacy_search_evidence,
-}
 
-fn w_drive() -> NonEmptyStr { "drive-1" as NonEmptyStr }
+fn w_drive() -> std.types.NonEmptyStr { "drive-1" as std.types.NonEmptyStr }
 
-fn w_marker() -> NonEmptyStr { "ci-prospect-sheet" as NonEmptyStr }
+fn w_marker() -> std.types.NonEmptyStr { "ci-prospect-sheet" as std.types.NonEmptyStr }
 
-fn w_subject() -> ReviewSheetIdentitySubject {
-  review_sheet_identity_subject(drive_id: w_drive(), marker_value: w_marker())
+fn w_subject() -> gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+  gunbc.review_sheet_identity_converge.review_sheet_identity_subject(drive_id: w_drive(), marker_value: w_marker())
 }
 
 fn review_spreadsheet_identity_decision(
-  policy: EnsurePolicy,
-  current: ReviewSpreadsheetObservation,
-  legacy: LegacyExtentEvidence,
-  drive_id: NonEmptyStr,
-  sheet_name: NonEmptyStr,
-  marker_value: NonEmptyStr,
-) -> UpsertDecision<SpreadsheetCreatePlan> {
-  ensure_review_spreadsheet_on_identity(
+  policy: gunbc.ensure.EnsurePolicy,
+  current: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
+  legacy: gunbc.review_sheet_identity.LegacyExtentEvidence,
+  drive_id: std.types.NonEmptyStr,
+  sheet_name: std.types.NonEmptyStr,
+  marker_value: std.types.NonEmptyStr,
+) -> std.upsert_decision.UpsertDecision<gunbc.review_sheet_drive_converge.SpreadsheetCreatePlan> {
+  gunbc.review_sheet_identity_converge.ensure_review_spreadsheet_on_identity(
     policy: policy,
-    disposition: review_sheet_identity_standing_disposition(
-      subject: review_sheet_identity_subject(drive_id: drive_id, marker_value: marker_value),
+    disposition: gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
+      subject: gunbc.review_sheet_identity_converge.review_sheet_identity_subject(drive_id: drive_id, marker_value: marker_value),
       current: current,
       legacy: legacy,
     ),
@@ -69,179 +31,179 @@ fn review_spreadsheet_identity_decision(
 }
 
 test fn the_superseded_query_differs_from_the_current_one_only_in_the_field() -> Bool {
-  let current = review_sheet_search_query(marker_value: w_marker())
-  let superseded = review_sheet_marker_query(
-    marker_field: review_sheet_superseded_marker_field,
+  let current = gunbc.review_sheet_drive_converge.review_sheet_search_query(marker_value: w_marker())
+  let superseded = gunbc.review_sheet_drive_converge.review_sheet_marker_query(
+    marker_field: gunbc.review_sheet_drive_converge.review_sheet_superseded_marker_field,
     marker_value: w_marker(),
   )
-  current == join([review_sheet_current_marker_field as String, " has { key='gunbcReviewSheet' and value='ci-prospect-sheet' } and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"], "")
-    && superseded == join([review_sheet_superseded_marker_field as String, " has { key='gunbcReviewSheet' and value='ci-prospect-sheet' } and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"], "")
-    && (review_sheet_current_marker_field as String) != (review_sheet_superseded_marker_field as String)
+  current == join([gunbc.review_sheet_drive_converge.review_sheet_current_marker_field as String, " has { key='gunbcReviewSheet' and value='ci-prospect-sheet' } and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"], "")
+    && superseded == join([gunbc.review_sheet_drive_converge.review_sheet_superseded_marker_field as String, " has { key='gunbcReviewSheet' and value='ci-prospect-sheet' } and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"], "")
+    && (gunbc.review_sheet_drive_converge.review_sheet_current_marker_field as String) != (gunbc.review_sheet_drive_converge.review_sheet_superseded_marker_field as String)
 }
 
 test fn a_clean_empty_superseded_search_never_establishes_visibility() -> Bool {
-  match legacy_search_visibility_basis(o: SheetAbsent) {
-    SearchVisibilityUnresolved { cause: c } =>
+  match gunbc.review_sheet_legacy_extent_producer.legacy_search_visibility_basis(o: gunbc.review_sheet_drive_converge.SheetAbsent) {
+    gunbc.review_sheet_identity.SearchVisibilityUnresolved { cause: c } =>
       string_contains(s: c as String, pattern: "private to the requesting application")
-    PositiveFindEstablishesVisibility => false
+    gunbc.review_sheet_identity.PositiveFindEstablishesVisibility => false
   }
 }
 
 test fn a_superseded_find_establishes_visibility_for_that_observation() -> Bool {
-  match legacy_search_visibility_basis(o: SheetObservedOne { file_id: "legacy-A" as NonEmptyStr }) {
-    PositiveFindEstablishesVisibility => true
-    SearchVisibilityUnresolved { cause: _ } => false
+  match gunbc.review_sheet_legacy_extent_producer.legacy_search_visibility_basis(o: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "legacy-A" as std.types.NonEmptyStr })) {
+    gunbc.review_sheet_identity.PositiveFindEstablishesVisibility => true
+    gunbc.review_sheet_identity.SearchVisibilityUnresolved { cause: _ } => false
   }
 }
 
 test fn an_unreadable_superseded_search_leaves_visibility_unresolved() -> Bool {
-  match legacy_search_visibility_basis(
-    o: SheetSearchUnreadable { reason: "files.list refused with status 403" as NonEmptyStr },
+  match gunbc.review_sheet_legacy_extent_producer.legacy_search_visibility_basis(
+    o: (gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: "files.list refused with status 403" as std.types.NonEmptyStr }),
   ) {
-    SearchVisibilityUnresolved { cause: c } => string_contains(s: c as String, pattern: "403")
-    PositiveFindEstablishesVisibility => false
+    gunbc.review_sheet_identity.SearchVisibilityUnresolved { cause: c } => string_contains(s: c as String, pattern: "403")
+    gunbc.review_sheet_identity.PositiveFindEstablishesVisibility => false
   }
 }
 
 test fn a_superseded_only_find_refuses_the_create_and_names_the_file() -> Bool {
   match review_spreadsheet_identity_decision(
-    policy: EnsureMayApply,
-    current: SheetAbsent,
-    legacy: legacy_search_evidence(
+    policy: gunbc.ensure.EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: gunbc.review_sheet_legacy_extent_producer.legacy_search_evidence(
       subject: w_subject(),
-      observed: SheetObservedOne { file_id: "legacy-A" as NonEmptyStr },
+      observed: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "legacy-A" as std.types.NonEmptyStr }),
     ),
     drive_id: w_drive(),
-    sheet_name: "CI prospect sheet" as NonEmptyStr,
+    sheet_name: "CI prospect sheet" as std.types.NonEmptyStr,
     marker_value: w_marker(),
   ) {
-    Refuse { reason: r } =>
+    std.upsert_decision.Refuse { reason: r } =>
       string_contains(s: r as String, pattern: "legacy-A")
         && string_contains(s: r as String, pattern: "would mint the duplicate again")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 test fn two_lineages_refuse_and_name_both_sides() -> Bool {
   match review_spreadsheet_identity_decision(
-    policy: EnsureMayApply,
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    legacy: legacy_search_evidence(
+    policy: gunbc.ensure.EnsureMayApply,
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    legacy: gunbc.review_sheet_legacy_extent_producer.legacy_search_evidence(
       subject: w_subject(),
-      observed: SheetObservedOne { file_id: "legacy-B" as NonEmptyStr },
+      observed: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "legacy-B" as std.types.NonEmptyStr }),
     ),
     drive_id: w_drive(),
-    sheet_name: "CI prospect sheet" as NonEmptyStr,
+    sheet_name: "CI prospect sheet" as std.types.NonEmptyStr,
     marker_value: w_marker(),
   ) {
-    Refuse { reason: r } =>
+    std.upsert_decision.Refuse { reason: r } =>
       string_contains(s: r as String, pattern: "current-A")
         && string_contains(s: r as String, pattern: "legacy-B")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
 
-fn w_operator_absence() -> LegacyExtentEvidence {
-  LegacyExtentAbsentByOperator {
+fn w_operator_absence() -> gunbc.review_sheet_identity.LegacyExtentEvidence {
+  gunbc.review_sheet_identity.LegacyExtentAbsentByOperator {
     subject: w_subject(),
-    basis: "fixture: an operator declared this drive holds no superseded-marked review sheet" as NonEmptyStr,
+    basis: "fixture: an operator declared this drive holds no superseded-marked review sheet" as std.types.NonEmptyStr,
   }
 }
 
-fn w_file(id: String) -> DriveFile {
-  DriveFile {
+fn w_file(id: String) -> extdeps.google.drive.DriveFile {
+  extdeps.google.drive.DriveFile {
     id: id,
     name: "CI prospect sheet",
-    mimeType: google_sheet_mime_type as String,
+    mimeType: extdeps.google.drive.google_sheet_mime_type as String,
     properties: none
   }
 }
 
-fn decision_over_current_list(list: DriveFileList) -> UpsertDecision<SpreadsheetCreatePlan> {
+fn decision_over_current_list(list: extdeps.google.drive.DriveFileList) -> std.upsert_decision.UpsertDecision<gunbc.review_sheet_drive_converge.SpreadsheetCreatePlan> {
   review_spreadsheet_identity_decision(
-    policy: EnsureMayApply,
-    current: spreadsheet_from_file_list(list: list),
+    policy: gunbc.ensure.EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.spreadsheet_from_file_list(list: list),
     legacy: w_operator_absence(),
     drive_id: w_drive(),
-    sheet_name: "CI prospect sheet" as NonEmptyStr,
+    sheet_name: "CI prospect sheet" as std.types.NonEmptyStr,
     marker_value: w_marker(),
   )
 }
 
 test fn incomplete_search_refuses_rather_than_creating() -> Bool {
   match decision_over_current_list(
-    list: DriveFileList {
+    list: (extdeps.google.drive.DriveFileList {
       files: Present { value: [] },
       incompleteSearch: Present { value: true },
       nextPageToken: none
-    }
+    })
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "exactly-one is not established")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "exactly-one is not established")
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
 test fn complete_search_with_no_files_creates() -> Bool {
   match decision_over_current_list(
-    list: DriveFileList {
+    list: (extdeps.google.drive.DriveFileList {
       files: Present { value: [] },
       incompleteSearch: Present { value: false },
       nextPageToken: none
-    }
+    })
   ) {
-    Apply { plan: p } =>
+    std.upsert_decision.Apply { plan: p } =>
       (p.marker_property_value as String) == "ci-prospect-sheet"
         && (p.drive_id as String) == (w_drive() as String)
-    Noop => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn exactly_one_match_adopts_without_writing() -> Bool {
   match decision_over_current_list(
-    list: DriveFileList {
+    list: (extdeps.google.drive.DriveFileList {
       files: Present { value: [w_file(id: "sheet-one")] },
       incompleteSearch: Present { value: false },
       nextPageToken: none
-    }
+    })
   ) {
-    Noop => true
-    Apply { plan: _ } => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Noop => true
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn duplicate_matches_refuse_and_name_both() -> Bool {
   match decision_over_current_list(
-    list: DriveFileList {
+    list: (extdeps.google.drive.DriveFileList {
       files: Present { value: [w_file(id: "sheet-one"), w_file(id: "sheet-two")] },
       incompleteSearch: Present { value: false },
       nextPageToken: none
-    }
+    })
   ) {
-    Refuse { reason: r } =>
+    std.upsert_decision.Refuse { reason: r } =>
       string_contains(s: r as String, pattern: "sheet-one")
         && string_contains(s: r as String, pattern: "sheet-two")
         && string_contains(s: r as String, pattern: "settled empty")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
 test fn a_partial_file_page_refuses_rather_than_adopting() -> Bool {
   match decision_over_current_list(
-    list: DriveFileList {
+    list: (extdeps.google.drive.DriveFileList {
       files: Present { value: [w_file(id: "sheet-one")] },
       incompleteSearch: Present { value: false },
       nextPageToken: Present { value: "PAGE2" }
-    }
+    })
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "one page of several")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "one page of several")
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }

@@ -1,34 +1,7 @@
 module gunbc.repo.repo_self_build
 
-import std.types { String, List, NonEmptyStr }
-import gunbc.stage0.stage0_crate_partition_emit { generated_partition_crate_rows_as_declared }
-import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial, repo_self_warning_denial_rustflags }
-import extdeps.rust.cargo_build { cargo_clippy_command }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import v2.std.node { Node }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_and_then,
-  bash_build_assign,
-  bash_build_command_from_lits,
-  bash_build_exit,
-  bash_build_if,
-  bash_build_if_else,
-  bash_build_or_else,
-  bash_build_stmt_list_from_nodes,
-  bash_build_subshell_from_stmts,
-  bash_build_test_bracket,
-  bash_build_word_cmdsubst,
-  bash_build_word_concat_from_nodes,
-  bash_build_word_lit,
-  bash_build_word_var,
-  bash_build_if_else_from_stmts,
-}
-import gunbc.shell_command_text { shell_command_text_refused_with_cause }
 
-data repo_self_build_package: NonEmptyStr = "v1-compiler"
+data repo_self_build_package: std.types.NonEmptyStr = "v1-compiler"
 
 data repo_self_build_profile_flag: String = "--release"
 
@@ -36,7 +9,7 @@ fn repo_self_build_bin_flag(bin: String) -> String {
   join(["--bin ", bin], "")
 }
 
-fn repo_self_build_bin_selector(bins: List<String>) -> String {
+fn repo_self_build_bin_selector(bins: std.types.List<String>) -> String {
   join(bins |> map(b => repo_self_build_bin_flag(bin: b)), " ")
 }
 
@@ -69,7 +42,7 @@ fn repo_self_test_typecheck_command() -> String {
   )
 }
 
-fn repo_self_targeted_test_command(package: String, filters: List<String>) -> String {
+fn repo_self_targeted_test_command(package: String, filters: std.types.List<String>) -> String {
   join(concat(["cargo test", repo_self_build_profile_flag, "-p", package, "--lib", "--"], filters), " ")
 }
 
@@ -80,17 +53,17 @@ fn repo_self_slice_cost_control_command() -> String {
 }
 
 fn repo_self_clippy_command() -> String {
-  join(argv_words(command: repo_self_clippy_argv(realization: [])), " ")
+  join(extdeps.exec.command.argv_words(command: repo_self_clippy_argv(realization: [])), " ")
 }
 
-fn repo_self_clippy_argv(realization: List<String>) -> ArgvCommand {
-  cargo_clippy_command(extra_args: concat(repo_self_clippy_targets, realization), lint_args: repo_self_warning_denial)
+fn repo_self_clippy_argv(realization: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.rust.cargo_build.cargo_clippy_command(extra_args: concat(repo_self_clippy_targets, realization), lint_args: gunbc.repo.repo_self_warning_policy.repo_self_warning_denial)
 }
 
-data repo_self_clippy_targets: List<String> = ["--all-targets"]
+data repo_self_clippy_targets: std.types.List<String> = ["--all-targets"]
 
-fn repo_self_build_partition_crate_packages() -> List<String> {
-  generated_partition_crate_rows_as_declared() |> map(row => row.package_name)
+fn repo_self_build_partition_crate_packages() -> std.types.List<String> {
+  gunbc.stage0.stage0_crate_partition_emit.generated_partition_crate_rows_as_declared() |> map(row => row.package_name)
 }
 
 type SeedBuildRemap {
@@ -98,7 +71,7 @@ type SeedBuildRemap {
   stable: String
 }
 
-data repo_self_seed_build_remaps: List<SeedBuildRemap> = [
+data repo_self_seed_build_remaps: std.types.List<SeedBuildRemap> = [
   SeedBuildRemap { variable: "GUNBC_SEED_CHECKOUT", stable: "/build/checkout" },
   SeedBuildRemap { variable: "GUNBC_SEED_TARGET", stable: "/build/target" },
   SeedBuildRemap { variable: "GUNBC_SEED_CARGO_HOME", stable: "/build/cargo-home" },
@@ -106,7 +79,7 @@ data repo_self_seed_build_remaps: List<SeedBuildRemap> = [
 ]
 
 
-fn repo_self_build_env_stmts() -> List<Node> {
+fn repo_self_build_env_stmts() -> std.types.List<v2.std.node.Node> {
   concat(
     [
       assign_cmd(name: "GUNBC_SEED_CHECKOUT", argv: ["git", "rev-parse", "--show-toplevel"]),
@@ -117,12 +90,12 @@ fn repo_self_build_env_stmts() -> List<Node> {
         why: "the checkout root read back empty, so a remap prefix would name nothing and the seed binary would keep absolute paths baked in; refusing to build"
       ),
       default_from(name: "GUNBC_SEED_TARGET", source: "CARGO_TARGET_DIR", fallback: [
-        bash_build_word_var(name: "GUNBC_SEED_CHECKOUT"),
-        bash_build_word_lit(text: "/target"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_SEED_CHECKOUT"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/target"),
       ]),
       default_from(name: "GUNBC_SEED_CARGO_HOME", source: "CARGO_HOME", fallback: [
-        bash_build_word_var(name: "HOME"),
-        bash_build_word_lit(text: "/.cargo"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "HOME"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/.cargo"),
       ]),
       assign_cmd(name: "GUNBC_SEED_SYSROOT", argv: ["rustc", "--print", "sysroot"]),
       refuse_when_empty(
@@ -131,9 +104,9 @@ fn repo_self_build_env_stmts() -> List<Node> {
         code: "SysrootUnread",
         why: "the rustc sysroot read back empty, so the sysroot remap would name nothing; refusing to build"
       ),
-      bash_build_assign(
+      v2.extdeps.languages.bash_build.bash_build_assign(
         name: "RUSTFLAGS",
-        value: bash_build_word_concat_from_nodes(parts: rustflags_segments())
+        value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: rustflags_segments())
       ),
       command(argv: ["export", "RUSTFLAGS"]),
       command(argv: ["export", "GUNBC_SEED_CHECKOUT"]),
@@ -147,78 +120,78 @@ fn repo_self_build_env_stmts() -> List<Node> {
   )
 }
 
-fn rustflags_segments() -> List<Node> {
-  let denial = repo_self_warning_denial_rustflags()
+fn rustflags_segments() -> std.types.List<v2.std.node.Node> {
+  let denial = gunbc.repo.repo_self_warning_policy.repo_self_warning_denial_rustflags()
   concat(
-    [bash_build_word_lit(text: join([" ", denial], ""))],
+    [v2.extdeps.languages.bash_build.bash_build_word_lit(text: join([" ", denial], ""))],
     (repo_self_seed_build_remaps |> map(remap => remap_segments(remap: remap)))
   )
 }
 
-fn remap_segments(remap: SeedBuildRemap) -> Node {
-  bash_build_word_concat_from_nodes(parts: [
-    bash_build_word_lit(text: " --remap-path-prefix="),
-    bash_build_word_var(name: remap.variable),
-    bash_build_word_lit(text: join(["=", remap.stable], "")),
+fn remap_segments(remap: SeedBuildRemap) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " --remap-path-prefix="),
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: remap.variable),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: join(["=", remap.stable], "")),
   ])
 }
 
-fn command(argv: List<String>) -> Node {
-  bash_build_command_from_lits(lits: argv)
+fn command(argv: std.types.List<String>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: argv)
 }
 
-fn assign_cmd(name: String, argv: List<String>) -> Node {
-  bash_build_assign(name: name, value: bash_build_word_cmdsubst(body: command(argv: argv)))
+fn assign_cmd(name: String, argv: std.types.List<String>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_assign(name: name, value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: command(argv: argv)))
 }
 
-fn refuse_when_empty(name: String, title: String, code: String, why: String) -> Node {
-  bash_build_or_else(
+fn refuse_when_empty(name: String, title: String, code: String, why: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(
     left: non_empty_test(name: name),
-    right: bash_build_subshell_from_stmts(stmts: [
+    right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
       command(argv: ["echo", join(["::error title=", title, " ", code, "::", why], "")]),
-      bash_build_exit(code: "1"),
+      v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
     ])
   )
 }
 
-fn non_empty_test(name: String) -> Node {
-  bash_build_test_bracket(words: [
-    bash_build_word_lit(text: "-n"),
-    bash_build_word_var(name: name),
-  ], spelling: BracketQuoted)
+fn non_empty_test(name: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: name),
+  ], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
 }
 
-fn default_from(name: String, source: String, fallback: List<Node>) -> Node {
-  bash_build_if_else_from_stmts(
+fn default_from(name: String, source: String, fallback: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
     cond: non_empty_test(name: source),
-    then_stmts: [bash_build_assign(name: name, value: bash_build_word_var(name: source))],
-    else_stmts: [bash_build_assign(
+    then_stmts: [v2.extdeps.languages.bash_build.bash_build_assign(name: name, value: v2.extdeps.languages.bash_build.bash_build_word_var(name: source))],
+    else_stmts: [v2.extdeps.languages.bash_build.bash_build_assign(
       name: name,
-      value: bash_build_word_concat_from_nodes(parts: fallback)
+      value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: fallback)
     )]
   )
 }
 
-fn tracked_tree_dirty_assign_stmt() -> Node {
+fn tracked_tree_dirty_assign_stmt() -> v2.std.node.Node {
   assign_cmd(
     name: "GUNBC_SEED_WORKTREE_DIRTY",
     argv: ["git", "status", "--porcelain=1", "--untracked-files=no"]
   )
 }
 
-fn tracked_tree_identity_stmt() -> Node {
-  bash_build_if(
-    cond: bash_build_and_then(
-      left: bash_build_test_bracket(words: [
-        bash_build_word_lit(text: "-z"),
-        bash_build_word_var(name: "GUNBC_MATERIALIZED_TREE_IDENTITY"),
-      ], spelling: BracketQuoted),
-      right: bash_build_test_bracket(words: [
-        bash_build_word_lit(text: "-z"),
-        bash_build_word_var(name: "GUNBC_SEED_WORKTREE_DIRTY"),
-      ], spelling: BracketQuoted)
+fn tracked_tree_identity_stmt() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if(
+    cond: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_MATERIALIZED_TREE_IDENTITY"),
+      ], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+      right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_SEED_WORKTREE_DIRTY"),
+      ], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
     ),
-    body: bash_build_stmt_list_from_nodes(stmts: [
+    body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [
       assign_cmd(name: "GUNBC_SEED_OBJECT_FORMAT", argv: ["git", "rev-parse", "--show-object-format"]),
       refuse_when_empty(
         name: "GUNBC_SEED_OBJECT_FORMAT",
@@ -226,13 +199,13 @@ fn tracked_tree_identity_stmt() -> Node {
         code: "ObjectFormatUnread",
         why: "the git object format read back empty, so the pinned identity would be malformed; refusing to build"
       ),
-      bash_build_assign(
+      v2.extdeps.languages.bash_build.bash_build_assign(
         name: "GUNBC_MATERIALIZED_TREE_IDENTITY",
-        value: bash_build_word_concat_from_nodes(parts: [
-          bash_build_word_lit(text: "tree:"),
-          bash_build_word_var(name: "GUNBC_SEED_OBJECT_FORMAT"),
-          bash_build_word_lit(text: ":"),
-          bash_build_word_cmdsubst(body: command(argv: ["git", "rev-parse", "HEAD^\{tree\}"])),
+        value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "tree:"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_SEED_OBJECT_FORMAT"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: ":"),
+          v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: command(argv: ["git", "rev-parse", "HEAD^\{tree\}"])),
         ])
       ),
       command(argv: ["export", "GUNBC_MATERIALIZED_TREE_IDENTITY"]),
@@ -241,9 +214,9 @@ fn tracked_tree_identity_stmt() -> Node {
 }
 
 fn repo_self_build_env_preamble() -> String {
-  match bash_emit_stmts(statements: repo_self_build_env_stmts(), set_e: false) {
-    Accepted { value: text, diagnostics: _ } => text
-    Rejected { diagnostics: ds } => shell_command_text_refused_with_cause(diagnostics: ds)
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: repo_self_build_env_stmts(), set_e: false) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text
+    v2.std.diagnostic.Rejected { diagnostics: ds } => gunbc.shell_command_text.shell_command_text_refused_with_cause(diagnostics: ds)
   }
 }
 
@@ -251,7 +224,7 @@ fn repo_self_seed_build_step_run(command: String) -> String {
   join([repo_self_build_env_preamble(), command, ""], "\n")
 }
 
-fn repo_self_build_packages_command(packages: List<String>) -> String {
+fn repo_self_build_packages_command(packages: std.types.List<String>) -> String {
   join(
     ["cargo build", repo_self_build_profile_flag]
       |> concat(packages |> map(p => join(["-p", p], " "))),
@@ -263,7 +236,7 @@ fn repo_self_build_partition_crates_command() -> String {
   repo_self_build_packages_command(packages: repo_self_build_partition_crate_packages())
 }
 
-fn repo_self_build_command(bins: List<String>) -> String {
+fn repo_self_build_command(bins: std.types.List<String>) -> String {
   if bins |> count == 0 {
     repo_self_build_package_command()
   } else {

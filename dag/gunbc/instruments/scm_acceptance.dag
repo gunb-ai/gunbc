@@ -1,47 +1,14 @@
 module gunbc.instruments.scm_acceptance
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import gunbc.cli_invoke {
-  NamedArgument,
-  NamedArgumentAdmitted,
-  NamedArgumentNameEmpty,
-  NamedArgumentNameHoldsSeparator,
-  admit_named_argument,
-  gunbc_run_transport_argv_with_arguments,
-}
-import gunbc.instruments.scm_acceptance_binary {
-  ScmAcceptanceBinary,
-  ScmAcceptanceBinaryAcquisition,
-  ScmAcceptanceBinaryReady,
-  ScmAcceptanceBinaryBuildRefused,
-  ScmAcceptanceBinarySelectionRefused,
-  ScmAcceptanceBinaryDigestRefused,
-  ScmAcceptanceBinaryRetentionRefused,
-  ScmAcceptanceBinaryNotRunnableHere,
-  scm_acceptance_binary_standing,
-  ScmBinaryHolds,
-  ScmBinaryMoved,
-  ScmBinaryUnobservable,
-  release_scm_acceptance_binary,
-  acquire_scm_acceptance_binary,
-  scm_acceptance_binary_executable,
-  cargo_selection_detail,
-}
-import std.types { Bool, Int, List, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
 
 data scm_acceptance_entry: String = "dag/gunbc/instruments/scm_write_spine_canary.dag"
 
-fn scm_acceptance_source_roots() -> List<String> {
+fn scm_acceptance_source_roots() -> std.types.List<String> {
   ["dag", "src/v2"]
 }
 
 type ScmStep
-  = InvokeStep { label: String, function: String, arguments: List<ScmArgument> }
+  = InvokeStep { label: String, function: String, arguments: std.types.List<ScmArgument> }
   | WriteFixtureStep { label: String, path: String, content: String }
   | MakeDirectoryStep { label: String, path: String }
 
@@ -76,7 +43,7 @@ fn scm_step_fold(root: String, bin_path: String, acc: ScmStepAcc, step: ScmStep)
     Absent =>
       match step {
         MakeDirectoryStep { label: label, path: path } =>
-          let made = shell.Mkdir.Parents(path: path)
+          let made = extdeps.shell.shell.Mkdir.Parents(path: path)
           if made.success {
             ScmStepAcc { steps: acc.steps + 1, failure: none }
           } else {
@@ -92,7 +59,7 @@ fn scm_step_fold(root: String, bin_path: String, acc: ScmStepAcc, step: ScmStep)
             }
           }
         WriteFixtureStep { label: label, path: path, content: content } =>
-          let written = Filesystem.Write(path: path, content: content)
+          let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
           if written.success {
             ScmStepAcc { steps: acc.steps + 1, failure: none }
           } else {
@@ -114,10 +81,10 @@ fn scm_step_fold(root: String, bin_path: String, acc: ScmStepAcc, step: ScmStep)
                 },
               }
             Absent =>
-              let ran = gunbc.WitnessBin.Run(
+              let ran = extdeps.gunbc.gunbc.WitnessBin.Run(
                 workdir: root,
                 bin_path: bin_path,
-                args: gunbc_run_transport_argv_with_arguments(
+                args: gunbc.cli_invoke.gunbc_run_transport_argv_with_arguments(
                   source_roots: scm_acceptance_source_roots(),
                   entry: scm_acceptance_entry,
                   function: function,
@@ -149,24 +116,24 @@ fn scm_named(name: String, value: String) -> ScmArgument {
   ScmArgument { name: name, value: value }
 }
 
-type ScmArgumentProjection { admitted: List<NamedArgument>, refusal: String? }
+type ScmArgumentProjection { admitted: std.types.List<gunbc.cli_invoke.NamedArgument>, refusal: String? }
 
 fn scm_argument_projection_step(acc: ScmArgumentProjection, argument: ScmArgument) -> ScmArgumentProjection {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match admit_named_argument(name: argument.name, value: argument.value) {
-        NamedArgumentAdmitted { argument: admitted } =>
+      match gunbc.cli_invoke.admit_named_argument(name: argument.name, value: argument.value) {
+        gunbc.cli_invoke.NamedArgumentAdmitted { argument: admitted } =>
           ScmArgumentProjection {
             admitted: concat(acc.admitted, [admitted]),
             refusal: none,
           }
-        NamedArgumentNameEmpty =>
+        gunbc.cli_invoke.NamedArgumentNameEmpty =>
           ScmArgumentProjection {
             admitted: acc.admitted,
             refusal: Present { value: "a named argument has an empty name" },
           }
-        NamedArgumentNameHoldsSeparator { name: n } =>
+        gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name: n } =>
           ScmArgumentProjection {
             admitted: acc.admitted,
             refusal: Present {
@@ -177,7 +144,7 @@ fn scm_argument_projection_step(acc: ScmArgumentProjection, argument: ScmArgumen
   }
 }
 
-fn scm_project_arguments(arguments: List<ScmArgument>) -> ScmArgumentProjection {
+fn scm_project_arguments(arguments: std.types.List<ScmArgument>) -> ScmArgumentProjection {
   fold(
     arguments,
     init: ScmArgumentProjection { admitted: [], refusal: none },
@@ -188,8 +155,8 @@ fn scm_project_arguments(arguments: List<ScmArgument>) -> ScmArgumentProjection 
 type PreparedScmScenario sole_constructor {
   scenario: ScmScenario,
   workspace: String,
-  steps: List<ScmStep>,
-  binary: ScmAcceptanceBinary
+  steps: std.types.List<ScmStep>,
+  binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary
 }
 
 type ScmScenarioPreparation
@@ -198,9 +165,9 @@ type ScmScenarioPreparation
 
 fn prepare_scm_scenario(
   scenario: ScmScenario,
-  binary: ScmAcceptanceBinary
+  binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary
 ) -> ScmScenarioPreparation {
-  let workspace = shell.Mktemp.Dir()
+  let workspace = extdeps.shell.shell.Mktemp.Dir()
   if workspace.success {
     let root = trim(s: workspace.path as String)
     ScmScenarioPrepared {
@@ -223,7 +190,7 @@ type ScmScenarioExecution sole_constructor {
 }
 
 fn execute_prepared_scenario(prepared: PreparedScmScenario) -> ScmScenarioExecution {
-  let root = git.Inspect.Toplevel()
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
   ScmScenarioExecution {
       scenario: prepared.scenario,
       workspace: prepared.workspace,
@@ -233,7 +200,7 @@ fn execute_prepared_scenario(prepared: PreparedScmScenario) -> ScmScenarioExecut
         f: (acc, s) =>
           scm_step_fold(
             root: root.path,
-            bin_path: scm_acceptance_binary_executable(binary: prepared.binary),
+            bin_path: gunbc.instruments.scm_acceptance_binary.scm_acceptance_binary_executable(binary: prepared.binary),
             acc: acc,
             step: s,
           ),
@@ -243,7 +210,7 @@ fn execute_prepared_scenario(prepared: PreparedScmScenario) -> ScmScenarioExecut
 
 fn finalize_scm_scenario(execution: ScmScenarioExecution) -> ScmAcceptanceOutcome {
   let name = scm_scenario_name(scenario: execution.scenario)
-  let cleaned = shell.Remove.RecursiveForce(path: execution.workspace)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: execution.workspace)
   match execution.result.failure {
     Present { value: f } =>
       ScmAcceptanceStepFailed {
@@ -267,7 +234,7 @@ fn finalize_scm_scenario(execution: ScmScenarioExecution) -> ScmAcceptanceOutcom
 }
 
 
-fn scm_publication_scenario_steps(workspace: String) -> List<ScmStep> {
+fn scm_publication_scenario_steps(workspace: String) -> std.types.List<ScmStep> {
   let store = concat(workspace, "/store")
   let tree = concat(workspace, "/wt")
   [
@@ -438,7 +405,7 @@ fn scm_publication_scenario_steps(workspace: String) -> List<ScmStep> {
   ]
 }
 
-fn scm_merge_scenario_steps(workspace: String) -> List<ScmStep> {
+fn scm_merge_scenario_steps(workspace: String) -> std.types.List<ScmStep> {
   let store = concat(workspace, "/store")
   let tree = concat(workspace, "/wt")
   [
@@ -560,7 +527,7 @@ fn scm_merge_scenario_steps(workspace: String) -> List<ScmStep> {
   ]
 }
 
-fn scm_conflict_scenario_steps(workspace: String) -> List<ScmStep> {
+fn scm_conflict_scenario_steps(workspace: String) -> std.types.List<ScmStep> {
   let store = concat(workspace, "/store")
   let tree = concat(workspace, "/wt")
   [
@@ -695,7 +662,7 @@ fn scm_scenario_name(scenario: ScmScenario) -> String {
   }
 }
 
-fn scm_scenario_steps(scenario: ScmScenario, workspace: String) -> List<ScmStep> {
+fn scm_scenario_steps(scenario: ScmScenario, workspace: String) -> std.types.List<ScmStep> {
   match scenario {
     PublicationScenario => scm_publication_scenario_steps(workspace: workspace)
     MergeScenario => scm_merge_scenario_steps(workspace: workspace)
@@ -705,7 +672,7 @@ fn scm_scenario_steps(scenario: ScmScenario, workspace: String) -> List<ScmStep>
 
 fn scm_scenario_in_fresh_workspace(
   scenario: ScmScenario,
-  binary: ScmAcceptanceBinary
+  binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary
 ) -> ScmAcceptanceOutcome {
   match prepare_scm_scenario(scenario: scenario, binary: binary) {
     ScmScenarioWorkspaceUnavailable =>
@@ -714,9 +681,9 @@ fn scm_scenario_in_fresh_workspace(
         detail: "a temporary workspace could not be created",
       }
     ScmScenarioPrepared { prepared: prepared } =>
-      match scm_acceptance_binary_standing(binary: binary) {
-        ScmBinaryMoved { expected_hex: e, observed_hex: o } =>
-          let cleaned = shell.Remove.RecursiveForce(path: prepared.workspace)
+      match gunbc.instruments.scm_acceptance_binary.scm_acceptance_binary_standing(binary: binary) {
+        gunbc.instruments.scm_acceptance_binary.ScmBinaryMoved { expected_hex: e, observed_hex: o } =>
+          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: prepared.workspace)
           ScmAcceptanceBinaryUnusable {
             scenario: scm_scenario_name(scenario: scenario),
             detail: concat(
@@ -724,54 +691,54 @@ fn scm_scenario_in_fresh_workspace(
               concat(", now ", o),
             ),
           }
-        ScmBinaryUnobservable { cause: c } =>
-          let cleaned = shell.Remove.RecursiveForce(path: prepared.workspace)
+        gunbc.instruments.scm_acceptance_binary.ScmBinaryUnobservable { cause: c } =>
+          let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: prepared.workspace)
           ScmAcceptanceBinaryUnusable {
             scenario: scm_scenario_name(scenario: scenario),
             detail: concat("the retained acceptance binary could not be observed before this scenario: ", c),
           }
-        ScmBinaryHolds =>
+        gunbc.instruments.scm_acceptance_binary.ScmBinaryHolds =>
           finalize_scm_scenario(execution: execute_prepared_scenario(prepared: prepared))
       }
   }
 }
 
-fn scm_acceptance_exit(outcome: ScmAcceptanceOutcome) -> ProcessExit {
+fn scm_acceptance_exit(outcome: ScmAcceptanceOutcome) -> std.process.ProcessExit {
   match outcome {
-    ScmAcceptancePassed { receipt: _ } => ExitSuccess
+    ScmAcceptancePassed { receipt: _ } => std.process.ExitSuccess
     ScmAcceptanceStepFailed { scenario: s, step: step, detail: detail, exit_code: code } =>
-      exit_failure(
+      std.process.exit_failure(
         reason: concat(
           concat(concat(concat("scenario ", s), " failed at step: "), step),
           concat(concat(" (exit ", to_string(value: code)), concat(") ", detail)),
         ),
       )
     ScmAcceptanceWorkspaceRefused { scenario: s, detail: detail } =>
-      exit_failure(reason: concat(concat(concat("scenario ", s), " workspace refused: "), detail))
+      std.process.exit_failure(reason: concat(concat(concat("scenario ", s), " workspace refused: "), detail))
     ScmAcceptanceBinaryUnusable { scenario: s, detail: d } =>
-      exit_failure(reason: concat(concat("scenario ", s), concat(": ", d)))
+      std.process.exit_failure(reason: concat(concat("scenario ", s), concat(": ", d)))
   }
 }
 
-type ScmPopulationReceipt sole_constructor { scenarios: List<ScmScenario> }
+type ScmPopulationReceipt sole_constructor { scenarios: std.types.List<ScmScenario> }
 
 type ScmPopulationOutcome
   = ScmPopulationPassed { receipt: ScmPopulationReceipt }
   | ScmPopulationScenarioFailed { outcome: ScmAcceptanceOutcome }
-  | ScmPopulationRosterUnjoined { executed: List<ScmScenario> }
+  | ScmPopulationRosterUnjoined { executed: std.types.List<ScmScenario> }
 
-fn scm_scenario_roster() -> List<ScmScenario> {
+fn scm_scenario_roster() -> std.types.List<ScmScenario> {
   [PublicationScenario, MergeScenario, ConflictScenario]
 }
 
 type ScmPopulationProgress
-  = ScmPopulationRunning { passed: List<ScmScenario> }
+  = ScmPopulationRunning { passed: std.types.List<ScmScenario> }
   | ScmPopulationStopped { outcome: ScmAcceptanceOutcome }
 
 fn scm_population_step(
   progress: ScmPopulationProgress,
   scenario: ScmScenario,
-  binary: ScmAcceptanceBinary
+  binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary
 ) -> ScmPopulationProgress {
   match progress {
     ScmPopulationStopped { outcome: o } => ScmPopulationStopped { outcome: o }
@@ -784,7 +751,7 @@ fn scm_population_step(
   }
 }
 
-fn run_scm_population(binary: ScmAcceptanceBinary) -> ScmPopulationOutcome {
+fn run_scm_population(binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> ScmPopulationOutcome {
   let roster = scm_scenario_roster()
   let progress = fold(roster, init: ScmPopulationRunning { passed: [] }, f: (acc, scenario) =>
     scm_population_step(progress: acc, scenario: scenario, binary: binary))
@@ -800,72 +767,72 @@ fn run_scm_population(binary: ScmAcceptanceBinary) -> ScmPopulationOutcome {
 }
 
 type ScmPopulationExecution sole_constructor {
-  binary: ScmAcceptanceBinary,
+  binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary,
   result: ScmPopulationOutcome
 }
 
-fn execute_scm_population(binary: ScmAcceptanceBinary) -> ScmPopulationExecution {
+fn execute_scm_population(binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> ScmPopulationExecution {
   ScmPopulationExecution { binary: binary, result: run_scm_population(binary: binary) }
 }
 
-fn finalize_scm_population(execution: ScmPopulationExecution) -> ProcessExit {
-  let released = release_scm_acceptance_binary(binary: execution.binary)
+fn finalize_scm_population(execution: ScmPopulationExecution) -> std.process.ProcessExit {
+  let released = gunbc.instruments.scm_acceptance_binary.release_scm_acceptance_binary(binary: execution.binary)
   match execution.result {
     ScmPopulationScenarioFailed { outcome: outcome } => scm_acceptance_exit(outcome: outcome)
     ScmPopulationRosterUnjoined { executed: _ } =>
-      exit_failure(reason: "the acceptance population did not execute exactly its roster")
+      std.process.exit_failure(reason: "the acceptance population did not execute exactly its roster")
     ScmPopulationPassed { receipt: _ } =>
       if released {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(
+        std.process.exit_failure(
           reason: "the acceptance population passed but its retained artifact directory could not be removed",
         )
       }
   }
 }
 
-fn scm_acceptance_acquisition_exit(acquisition: ScmAcceptanceBinaryAcquisition) -> ProcessExit {
+fn scm_acceptance_acquisition_exit(acquisition: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryAcquisition) -> std.process.ProcessExit {
   match acquisition {
-    ScmAcceptanceBinaryBuildRefused { target_name: t, stderr: e } =>
-      exit_failure(
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryBuildRefused { target_name: t, stderr: e } =>
+      std.process.exit_failure(
         reason: concat(
           concat("acceptance refused: the acceptance binary did not build (", t),
           concat("): ", e),
         )
       )
-    ScmAcceptanceBinarySelectionRefused { selection: sel } =>
-      exit_failure(
-        reason: concat("acceptance refused: ", cargo_selection_detail(selection: sel))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinarySelectionRefused { selection: sel } =>
+      std.process.exit_failure(
+        reason: concat("acceptance refused: ", gunbc.instruments.scm_acceptance_binary.cargo_selection_detail(selection: sel))
       )
-    ScmAcceptanceBinaryDigestRefused { detail: d } =>
-      exit_failure(reason: concat("acceptance refused: ", d))
-    ScmAcceptanceBinaryRetentionRefused { detail: d } =>
-      exit_failure(reason: concat("acceptance refused: ", d))
-    ScmAcceptanceBinaryNotRunnableHere { detail: d } =>
-      exit_failure(reason: concat("acceptance refused: ", d))
-    ScmAcceptanceBinaryReady { binary: binary } =>
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryDigestRefused { detail: d } =>
+      std.process.exit_failure(reason: concat("acceptance refused: ", d))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryRetentionRefused { detail: d } =>
+      std.process.exit_failure(reason: concat("acceptance refused: ", d))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryNotRunnableHere { detail: d } =>
+      std.process.exit_failure(reason: concat("acceptance refused: ", d))
+    gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinaryReady { binary: binary } =>
       finalize_scm_population(execution: execute_scm_population(binary: binary))
   }
 }
 
-fn scm_acceptance() -> ProcessExit {
-  scm_acceptance_acquisition_exit(acquisition: acquire_scm_acceptance_binary())
+fn scm_acceptance() -> std.process.ProcessExit {
+  scm_acceptance_acquisition_exit(acquisition: gunbc.instruments.scm_acceptance_binary.acquire_scm_acceptance_binary())
 }
 
-fn scm_acceptance_publication(binary: ScmAcceptanceBinary) -> ProcessExit {
+fn scm_acceptance_publication(binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> std.process.ProcessExit {
   scm_acceptance_exit(
     outcome: scm_scenario_in_fresh_workspace(scenario: PublicationScenario, binary: binary)
   )
 }
 
-fn scm_acceptance_merge(binary: ScmAcceptanceBinary) -> ProcessExit {
+fn scm_acceptance_merge(binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> std.process.ProcessExit {
   scm_acceptance_exit(
     outcome: scm_scenario_in_fresh_workspace(scenario: MergeScenario, binary: binary)
   )
 }
 
-fn scm_acceptance_conflict(binary: ScmAcceptanceBinary) -> ProcessExit {
+fn scm_acceptance_conflict(binary: gunbc.instruments.scm_acceptance_binary.ScmAcceptanceBinary) -> std.process.ProcessExit {
   scm_acceptance_exit(
     outcome: scm_scenario_in_fresh_workspace(scenario: ConflictScenario, binary: binary)
   )

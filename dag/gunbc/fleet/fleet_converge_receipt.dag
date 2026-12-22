@@ -1,36 +1,15 @@
 module gunbc.fleet.fleet_converge_receipt
 
-import gunbc.fleet.fleet_converge_terminal { FleetConvergeApplyTerminal, FullyApplied, PartiallyApplied, fleet_converge_apply_terminal_wire, fleet_converge_apply_terminal_of_wire }
 
-import std.types { String, Bool, NonEmptyStr, Int, List }
-import std.algebra { trim, list_map, fold_list }
-import std.optional { Optional, Present, Absent }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, JsonArray, JsonNull, JsonBool, JsonNumber, JsonObject, json_kv, json_string, json_object, json_array, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberLookup, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_file_path, fleet_converge_plan_receipt_file_name }
 
-import gunbc.actions_run_binding {
-  ActionsRunBinding,
-  actions_run_binding_json,
-  actions_run_binding_of_member,
-  ActionsRunBindingDecoded, ActionsRunBindingUnreadable,
-  json_required_string_member,
-  JsonStringMemberFound, JsonStringMemberRefused,
-  actions_run_binding_identity_text,
-}
 
 data fleet_converge_plan_receipt_schema: String = "fleet-converge-plan-receipt/v1"
 data fleet_converge_plan_receipt_schema_v2: String = "fleet-converge-plan-receipt/v2"
 data fleet_converge_apply_receipt_schema: String = "fleet-converge-apply-receipt/v1"
 
 fn fleet_converge_plan_receipt_path(dir: String) -> String {
-  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_receipt_file_name)
+  gunbc.fleet.fleet_plan_artifact_location.fleet_converge_plan_artifact_file_path(dir: dir, file_name: gunbc.fleet.fleet_plan_artifact_location.fleet_converge_plan_receipt_file_name)
 }
 data fleet_converge_apply_receipt_dir: String = "/tmp/fleet-converge-apply"
 data fleet_converge_apply_receipt_path: String = "/tmp/fleet-converge-apply/apply_receipt.json"
@@ -38,7 +17,7 @@ data fleet_converge_apply_receipt_path: String = "/tmp/fleet-converge-apply/appl
 data fleet_converge_plan_run_id_env_name: String = "FLEET_CONVERGE_PLAN_RUN_ID"
 
 type FleetConvergePlanReceipt {
-  run: ActionsRunBinding
+  run: gunbc.actions_run_binding.ActionsRunBinding
   observed_host: String
   scope_wire: String
   member_set_fingerprint_hex: String
@@ -50,18 +29,18 @@ type FleetConvergePlanReceipt {
   lease_resource_fingerprint: String
   lease_owner_fingerprint: String
   lease_generation: Int
-  apply_terminal: FleetConvergeApplyTerminal
-  source_closure: Optional<FleetConvergePlanSourceClosure>
+  apply_terminal: gunbc.fleet.fleet_converge_terminal.FleetConvergeApplyTerminal
+  source_closure: std.optional.Optional<FleetConvergePlanSourceClosure>
 }
 
 type FleetConvergePlanSourceClosure {
-  paths: List<String>
+  paths: std.types.List<String>
   entry_path: String
-  pool_roots: List<String>
+  pool_roots: std.types.List<String>
 }
 
 type FleetConvergeApplyReceipt {
-  run: ActionsRunBinding
+  run: gunbc.actions_run_binding.ActionsRunBinding
   plan_run_id: String
   plan_receipt_identity: String
   plan_artifact_hash: String
@@ -69,25 +48,25 @@ type FleetConvergeApplyReceipt {
   prior_generation: Int
   planned_generation: Int
   expected_revision_admitted: String
-  terminal: FleetConvergeApplyTerminal
+  terminal: gunbc.fleet.fleet_converge_terminal.FleetConvergeApplyTerminal
   locked_apply_exit_code: Int
 }
 
 fn fleet_converge_plan_receipt_identity_text(r: FleetConvergePlanReceipt) -> String {
   join([
-    actions_run_binding_identity_text(binding: r.run), "|",
+    gunbc.actions_run_binding.actions_run_binding_identity_text(binding: r.run), "|",
     r.observed_host, "|", r.scope_wire, "|", r.member_set_fingerprint_hex, "|",
     r.plan_artifact_hash, "|", r.observed_baseline_hex, "|",
     to_string(r.prior_generation), "|", to_string(r.planned_generation), "|", r.lease_key, "|",
     r.lease_resource_fingerprint, "|", r.lease_owner_fingerprint, "|", to_string(r.lease_generation), "|",
-    fleet_converge_apply_terminal_wire(terminal: r.apply_terminal),
+    gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: r.apply_terminal),
   ], "")
 }
 
 fn fleet_converge_plan_receipt_carries_closure(r: FleetConvergePlanReceipt) -> Bool {
   match r.source_closure {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
@@ -101,8 +80,8 @@ fn fleet_converge_plan_receipt_schema_of(r: FleetConvergePlanReceipt) -> String 
 
 fn fleet_converge_plan_receipt_closure_identity_suffix(r: FleetConvergePlanReceipt) -> String {
   match r.source_closure {
-    Absent => ""
-    Present { value: c } => join([
+    std.optional.Absent => ""
+    std.optional.Present { value: c } => join([
       "|closure_entry=", c.entry_path,
       "|closure_roots=", join(c.pool_roots, ","),
       "|closure=", join(c.paths, ","),
@@ -112,81 +91,81 @@ fn fleet_converge_plan_receipt_closure_identity_suffix(r: FleetConvergePlanRecei
 
 fn fleet_converge_plan_receipt_identity_hex(r: FleetConvergePlanReceipt) -> String {
   if fleet_converge_plan_receipt_carries_closure(r) {
-    content_hash_tagged_structural(
-      tag: "fleet-converge-plan-receipt-v2" as NonEmptyStr,
-      payload: content_hash_atom(
-        value: join([fleet_converge_plan_receipt_identity_text(r: r), fleet_converge_plan_receipt_closure_identity_suffix(r: r)], "") as NonEmptyStr,
+    std.content_hash.content_hash_tagged_structural(
+      tag: "fleet-converge-plan-receipt-v2" as std.types.NonEmptyStr,
+      payload: std.content_hash.content_hash_atom(
+        value: join([fleet_converge_plan_receipt_identity_text(r: r), fleet_converge_plan_receipt_closure_identity_suffix(r: r)], "") as std.types.NonEmptyStr,
       ),
     ).digest as String
   } else {
-    content_hash_tagged_structural(
-      tag: "fleet-converge-plan-receipt-v1" as NonEmptyStr,
-      payload: content_hash_atom(value: fleet_converge_plan_receipt_identity_text(r: r) as NonEmptyStr),
+    std.content_hash.content_hash_tagged_structural(
+      tag: "fleet-converge-plan-receipt-v1" as std.types.NonEmptyStr,
+      payload: std.content_hash.content_hash_atom(value: fleet_converge_plan_receipt_identity_text(r: r) as std.types.NonEmptyStr),
     ).digest as String
   }
 }
 
 fn fleet_converge_apply_receipt_identity_text(r: FleetConvergeApplyReceipt) -> String {
   join([
-    actions_run_binding_identity_text(binding: r.run), "|",
+    gunbc.actions_run_binding.actions_run_binding_identity_text(binding: r.run), "|",
     r.plan_run_id, "|", r.plan_receipt_identity, "|", r.plan_artifact_hash, "|", r.observed_host, "|",
     to_string(r.prior_generation), "|", to_string(r.planned_generation), "|", r.expected_revision_admitted, "|",
-    fleet_converge_apply_terminal_wire(terminal: r.terminal), "|", to_string(r.locked_apply_exit_code),
+    gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: r.terminal), "|", to_string(r.locked_apply_exit_code),
   ], "")
 }
 
 fn fleet_converge_apply_receipt_identity_hex(r: FleetConvergeApplyReceipt) -> String {
-  content_hash_tagged_structural(
-    tag: "fleet-converge-apply-receipt-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: fleet_converge_apply_receipt_identity_text(r: r) as NonEmptyStr),
+  std.content_hash.content_hash_tagged_structural(
+    tag: "fleet-converge-apply-receipt-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: fleet_converge_apply_receipt_identity_text(r: r) as std.types.NonEmptyStr),
   ).digest as String
 }
 
-fn fleet_converge_plan_receipt_json(r: FleetConvergePlanReceipt) -> JsonValue {
-  json_object(members: concat([
-    json_kv(key: "schema", value: json_string(s: fleet_converge_plan_receipt_schema_of(r: r))),
-    json_kv(key: "run", value: actions_run_binding_json(binding: r.run)),
-    json_kv(key: "observed_host", value: json_string(s: r.observed_host)),
-    json_kv(key: "scope_wire", value: json_string(s: r.scope_wire)),
-    json_kv(key: "member_set_fingerprint_hex", value: json_string(s: r.member_set_fingerprint_hex)),
-    json_kv(key: "plan_artifact_hash", value: json_string(s: r.plan_artifact_hash)),
-    json_kv(key: "observed_baseline_hex", value: json_string(s: r.observed_baseline_hex)),
-    json_kv(key: "prior_generation", value: json_string(s: to_string(r.prior_generation))),
-    json_kv(key: "planned_generation", value: json_string(s: to_string(r.planned_generation))),
-    json_kv(key: "lease_key", value: json_string(s: r.lease_key)),
-    json_kv(key: "lease_resource_fingerprint", value: json_string(s: r.lease_resource_fingerprint)),
-    json_kv(key: "lease_owner_fingerprint", value: json_string(s: r.lease_owner_fingerprint)),
-    json_kv(key: "lease_generation", value: json_string(s: to_string(r.lease_generation))),
-    json_kv(key: "apply_terminal", value: json_string(s: fleet_converge_apply_terminal_wire(terminal: r.apply_terminal))),
-    json_kv(key: "receipt_identity", value: json_string(s: fleet_converge_plan_receipt_identity_hex(r: r))),
+fn fleet_converge_plan_receipt_json(r: FleetConvergePlanReceipt) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: fleet_converge_plan_receipt_schema_of(r: r))),
+    extdeps.languages.json.emit.json_kv(key: "run", value: gunbc.actions_run_binding.actions_run_binding_json(binding: r.run)),
+    extdeps.languages.json.emit.json_kv(key: "observed_host", value: extdeps.languages.json.emit.json_string(s: r.observed_host)),
+    extdeps.languages.json.emit.json_kv(key: "scope_wire", value: extdeps.languages.json.emit.json_string(s: r.scope_wire)),
+    extdeps.languages.json.emit.json_kv(key: "member_set_fingerprint_hex", value: extdeps.languages.json.emit.json_string(s: r.member_set_fingerprint_hex)),
+    extdeps.languages.json.emit.json_kv(key: "plan_artifact_hash", value: extdeps.languages.json.emit.json_string(s: r.plan_artifact_hash)),
+    extdeps.languages.json.emit.json_kv(key: "observed_baseline_hex", value: extdeps.languages.json.emit.json_string(s: r.observed_baseline_hex)),
+    extdeps.languages.json.emit.json_kv(key: "prior_generation", value: extdeps.languages.json.emit.json_string(s: to_string(r.prior_generation))),
+    extdeps.languages.json.emit.json_kv(key: "planned_generation", value: extdeps.languages.json.emit.json_string(s: to_string(r.planned_generation))),
+    extdeps.languages.json.emit.json_kv(key: "lease_key", value: extdeps.languages.json.emit.json_string(s: r.lease_key)),
+    extdeps.languages.json.emit.json_kv(key: "lease_resource_fingerprint", value: extdeps.languages.json.emit.json_string(s: r.lease_resource_fingerprint)),
+    extdeps.languages.json.emit.json_kv(key: "lease_owner_fingerprint", value: extdeps.languages.json.emit.json_string(s: r.lease_owner_fingerprint)),
+    extdeps.languages.json.emit.json_kv(key: "lease_generation", value: extdeps.languages.json.emit.json_string(s: to_string(r.lease_generation))),
+    extdeps.languages.json.emit.json_kv(key: "apply_terminal", value: extdeps.languages.json.emit.json_string(s: gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: r.apply_terminal))),
+    extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: fleet_converge_plan_receipt_identity_hex(r: r))),
   ], closure_members(r)))
 }
 
-fn closure_members(r: FleetConvergePlanReceipt) -> List<JsonKeyValue> {
+fn closure_members(r: FleetConvergePlanReceipt) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match r.source_closure {
-    Absent => []
-    Present { value: c } => [
-      json_kv(key: "source_closure", value: json_array(elements: list_map(xs: c.paths, f: fn(s) { json_string(s: s) }))),
-      json_kv(key: "source_closure_entry_path", value: json_string(s: c.entry_path)),
-      json_kv(key: "source_closure_pool_roots", value: json_array(elements: list_map(xs: c.pool_roots, f: fn(s) { json_string(s: s) }))),
+    std.optional.Absent => []
+    std.optional.Present { value: c } => [
+      extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: std.algebra.list_map(xs: c.paths, f: fn(s) { extdeps.languages.json.emit.json_string(s: s) }))),
+      extdeps.languages.json.emit.json_kv(key: "source_closure_entry_path", value: extdeps.languages.json.emit.json_string(s: c.entry_path)),
+      extdeps.languages.json.emit.json_kv(key: "source_closure_pool_roots", value: extdeps.languages.json.emit.json_array(elements: std.algebra.list_map(xs: c.pool_roots, f: fn(s) { extdeps.languages.json.emit.json_string(s: s) }))),
     ]
   }
 }
 
-fn fleet_converge_apply_receipt_json(r: FleetConvergeApplyReceipt) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: fleet_converge_apply_receipt_schema)),
-    json_kv(key: "run", value: actions_run_binding_json(binding: r.run)),
-    json_kv(key: "plan_run_id", value: json_string(s: r.plan_run_id)),
-    json_kv(key: "plan_receipt_identity", value: json_string(s: r.plan_receipt_identity)),
-    json_kv(key: "plan_artifact_hash", value: json_string(s: r.plan_artifact_hash)),
-    json_kv(key: "observed_host", value: json_string(s: r.observed_host)),
-    json_kv(key: "prior_generation", value: json_string(s: to_string(r.prior_generation))),
-    json_kv(key: "planned_generation", value: json_string(s: to_string(r.planned_generation))),
-    json_kv(key: "expected_revision_admitted", value: json_string(s: r.expected_revision_admitted)),
-    json_kv(key: "terminal", value: json_string(s: fleet_converge_apply_terminal_wire(terminal: r.terminal))),
-    json_kv(key: "locked_apply_exit_code", value: json_string(s: to_string(r.locked_apply_exit_code))),
-    json_kv(key: "receipt_identity", value: json_string(s: fleet_converge_apply_receipt_identity_hex(r: r))),
+fn fleet_converge_apply_receipt_json(r: FleetConvergeApplyReceipt) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: fleet_converge_apply_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "run", value: gunbc.actions_run_binding.actions_run_binding_json(binding: r.run)),
+    extdeps.languages.json.emit.json_kv(key: "plan_run_id", value: extdeps.languages.json.emit.json_string(s: r.plan_run_id)),
+    extdeps.languages.json.emit.json_kv(key: "plan_receipt_identity", value: extdeps.languages.json.emit.json_string(s: r.plan_receipt_identity)),
+    extdeps.languages.json.emit.json_kv(key: "plan_artifact_hash", value: extdeps.languages.json.emit.json_string(s: r.plan_artifact_hash)),
+    extdeps.languages.json.emit.json_kv(key: "observed_host", value: extdeps.languages.json.emit.json_string(s: r.observed_host)),
+    extdeps.languages.json.emit.json_kv(key: "prior_generation", value: extdeps.languages.json.emit.json_string(s: to_string(r.prior_generation))),
+    extdeps.languages.json.emit.json_kv(key: "planned_generation", value: extdeps.languages.json.emit.json_string(s: to_string(r.planned_generation))),
+    extdeps.languages.json.emit.json_kv(key: "expected_revision_admitted", value: extdeps.languages.json.emit.json_string(s: r.expected_revision_admitted)),
+    extdeps.languages.json.emit.json_kv(key: "terminal", value: extdeps.languages.json.emit.json_string(s: gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: r.terminal))),
+    extdeps.languages.json.emit.json_kv(key: "locked_apply_exit_code", value: extdeps.languages.json.emit.json_string(s: to_string(r.locked_apply_exit_code))),
+    extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: fleet_converge_apply_receipt_identity_hex(r: r))),
   ])
 }
 
@@ -194,13 +173,13 @@ type ReceiptIntMember
   = ReceiptIntFound { value: Int }
   | ReceiptIntRefused { reason: String }
 
-fn receipt_int_member(doc: JsonValue, key: String) -> ReceiptIntMember {
-  match json_required_string_member(doc: doc, key: key) {
-    JsonStringMemberRefused { reason: r } => ReceiptIntRefused { reason: r }
-    JsonStringMemberFound { value: text } =>
-      match parse_int(s: trim(s: text)) {
-        Absent => ReceiptIntRefused { reason: join([key, " is not a decimal integer"], "") }
-        Present { value: n } =>
+fn receipt_int_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ReceiptIntMember {
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: key) {
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => ReceiptIntRefused { reason: r }
+    gunbc.actions_run_binding.JsonStringMemberFound { value: text } =>
+      match parse_int(s: std.algebra.trim(s: text)) {
+        std.optional.Absent => ReceiptIntRefused { reason: join([key, " is not a decimal integer"], "") }
+        std.optional.Present { value: n } =>
           if n < 0 { ReceiptIntRefused { reason: join([key, " is negative"], "") } } else { ReceiptIntFound { value: n } }
       }
   }
@@ -211,58 +190,58 @@ type FleetConvergePlanReceiptDecode
   | FleetConvergePlanReceiptUnreadable { reason: String }
 
 fn fleet_converge_plan_receipt_decode(raw: String) -> FleetConvergePlanReceiptDecode {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: gap } =>
-      FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_required_string_member(doc: doc, key: "schema") {
-        JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-        JsonStringMemberFound { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
           if schema != fleet_converge_plan_receipt_schema && schema != fleet_converge_plan_receipt_schema_v2 {
             FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt schema is not ", fleet_converge_plan_receipt_schema, " nor ", fleet_converge_plan_receipt_schema_v2, ": ", schema], "") }
           } else {
-            match actions_run_binding_of_member(doc: doc, key: "run") {
-              ActionsRunBindingUnreadable { reason: r } => FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt run: ", r], "") }
-              ActionsRunBindingDecoded { binding: run } =>
-                match json_required_string_member(doc: doc, key: "observed_host") {
-                  JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                  JsonStringMemberFound { value: observed_host } =>
-                    match json_required_string_member(doc: doc, key: "scope_wire") {
-                      JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                      JsonStringMemberFound { value: scope_wire } =>
-                        match json_required_string_member(doc: doc, key: "member_set_fingerprint_hex") {
-                          JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                          JsonStringMemberFound { value: member_fp } =>
-                            match json_required_string_member(doc: doc, key: "plan_artifact_hash") {
-                              JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                              JsonStringMemberFound { value: plan_hash } =>
-                                match json_required_string_member(doc: doc, key: "observed_baseline_hex") {
-                                  JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                                  JsonStringMemberFound { value: baseline } =>
+            match gunbc.actions_run_binding.actions_run_binding_of_member(doc: doc, key: "run") {
+              gunbc.actions_run_binding.ActionsRunBindingUnreadable { reason: r } => FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt run: ", r], "") }
+              gunbc.actions_run_binding.ActionsRunBindingDecoded { binding: run } =>
+                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "observed_host") {
+                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                  gunbc.actions_run_binding.JsonStringMemberFound { value: observed_host } =>
+                    match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "scope_wire") {
+                      gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                      gunbc.actions_run_binding.JsonStringMemberFound { value: scope_wire } =>
+                        match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "member_set_fingerprint_hex") {
+                          gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                          gunbc.actions_run_binding.JsonStringMemberFound { value: member_fp } =>
+                            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "plan_artifact_hash") {
+                              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                              gunbc.actions_run_binding.JsonStringMemberFound { value: plan_hash } =>
+                                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "observed_baseline_hex") {
+                                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                                  gunbc.actions_run_binding.JsonStringMemberFound { value: baseline } =>
                                     match receipt_int_member(doc: doc, key: "prior_generation") {
                                       ReceiptIntRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
                                       ReceiptIntFound { value: prior } =>
                                         match receipt_int_member(doc: doc, key: "planned_generation") {
                                           ReceiptIntRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
                                           ReceiptIntFound { value: planned } =>
-                                            match json_required_string_member(doc: doc, key: "lease_key") {
-                                              JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                                              JsonStringMemberFound { value: lease_key } =>
-                                                match json_required_string_member(doc: doc, key: "lease_resource_fingerprint") {
-                                                  JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                                                  JsonStringMemberFound { value: lease_rfp } =>
-                                                match json_required_string_member(doc: doc, key: "lease_owner_fingerprint") {
-                                                  JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                                                  JsonStringMemberFound { value: lease_ofp } =>
+                                            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "lease_key") {
+                                              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                                              gunbc.actions_run_binding.JsonStringMemberFound { value: lease_key } =>
+                                                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "lease_resource_fingerprint") {
+                                                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                                                  gunbc.actions_run_binding.JsonStringMemberFound { value: lease_rfp } =>
+                                                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "lease_owner_fingerprint") {
+                                                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                                                  gunbc.actions_run_binding.JsonStringMemberFound { value: lease_ofp } =>
                                                 match receipt_int_member(doc: doc, key: "lease_generation") {
                                                   ReceiptIntRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
                                                   ReceiptIntFound { value: lease_gen } =>
-                                                match json_required_string_member(doc: doc, key: "apply_terminal") {
-                                                  JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-                                                  JsonStringMemberFound { value: terminal_wire } =>
-                                                match fleet_converge_apply_terminal_of_wire(text: terminal_wire) {
-                                                  Absent => FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt apply_terminal wire is unknown: ", terminal_wire], "") }
-                                                  Present { value: planned_terminal } =>
+                                                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "apply_terminal") {
+                                                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+                                                  gunbc.actions_run_binding.JsonStringMemberFound { value: terminal_wire } =>
+                                                match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: terminal_wire) {
+                                                  std.optional.Absent => FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt apply_terminal wire is unknown: ", terminal_wire], "") }
+                                                  std.optional.Present { value: planned_terminal } =>
                                                 match decode_plan_receipt_closure(doc: doc, schema: schema) {
                                                   PlanReceiptClosureRefused { reason: why } => FleetConvergePlanReceiptUnreadable { reason: why }
                                                   PlanReceiptClosureOk { members: closure_members_read } => finish_fleet_converge_plan_receipt_decode(
@@ -307,31 +286,31 @@ type FleetConvergeApplyReceiptDecode
   | FleetConvergeApplyReceiptUnreadable { reason: String }
 
 fn fleet_converge_apply_receipt_decode(raw: String) -> FleetConvergeApplyReceiptDecode {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: gap } =>
-      FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_required_string_member(doc: doc, key: "schema") {
-        JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-        JsonStringMemberFound { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
           if schema != fleet_converge_apply_receipt_schema {
             FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt schema is not ", fleet_converge_apply_receipt_schema, ": ", schema], "") }
           } else {
-            match actions_run_binding_of_member(doc: doc, key: "run") {
-              ActionsRunBindingUnreadable { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt run: ", r], "") }
-              ActionsRunBindingDecoded { binding: run } =>
-                match json_required_string_member(doc: doc, key: "plan_run_id") {
-                  JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                  JsonStringMemberFound { value: plan_run_id } =>
-                    match json_required_string_member(doc: doc, key: "plan_receipt_identity") {
-                      JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                      JsonStringMemberFound { value: plan_receipt_identity } =>
-                        match json_required_string_member(doc: doc, key: "plan_artifact_hash") {
-                          JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                          JsonStringMemberFound { value: plan_hash } =>
-                            match json_required_string_member(doc: doc, key: "observed_host") {
-                              JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                              JsonStringMemberFound { value: observed_host } =>
+            match gunbc.actions_run_binding.actions_run_binding_of_member(doc: doc, key: "run") {
+              gunbc.actions_run_binding.ActionsRunBindingUnreadable { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt run: ", r], "") }
+              gunbc.actions_run_binding.ActionsRunBindingDecoded { binding: run } =>
+                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "plan_run_id") {
+                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                  gunbc.actions_run_binding.JsonStringMemberFound { value: plan_run_id } =>
+                    match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "plan_receipt_identity") {
+                      gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                      gunbc.actions_run_binding.JsonStringMemberFound { value: plan_receipt_identity } =>
+                        match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "plan_artifact_hash") {
+                          gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                          gunbc.actions_run_binding.JsonStringMemberFound { value: plan_hash } =>
+                            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "observed_host") {
+                              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                              gunbc.actions_run_binding.JsonStringMemberFound { value: observed_host } =>
                                 match receipt_int_member(doc: doc, key: "prior_generation") {
                                   ReceiptIntRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
                                   ReceiptIntFound { value: prior } =>
@@ -341,15 +320,15 @@ fn fleet_converge_apply_receipt_decode(raw: String) -> FleetConvergeApplyReceipt
                                         match receipt_int_member(doc: doc, key: "locked_apply_exit_code") {
                                           ReceiptIntRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
                                           ReceiptIntFound { value: exit_code } =>
-                                            match json_required_string_member(doc: doc, key: "expected_revision_admitted") {
-                                              JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                                              JsonStringMemberFound { value: expected_admitted } =>
-                                            match json_required_string_member(doc: doc, key: "terminal") {
-                                              JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                                              JsonStringMemberFound { value: terminal_wire } =>
-                                            match fleet_converge_apply_terminal_of_wire(text: terminal_wire) {
-                                              Absent => FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt terminal wire is unknown: ", terminal_wire], "") }
-                                              Present { value: terminal } => {
+                                            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "expected_revision_admitted") {
+                                              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                                              gunbc.actions_run_binding.JsonStringMemberFound { value: expected_admitted } =>
+                                            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "terminal") {
+                                              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                                              gunbc.actions_run_binding.JsonStringMemberFound { value: terminal_wire } =>
+                                            match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: terminal_wire) {
+                                              std.optional.Absent => FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt terminal wire is unknown: ", terminal_wire], "") }
+                                              std.optional.Present { value: terminal } => {
                                             let receipt = FleetConvergeApplyReceipt {
                                               run: run,
                                               plan_run_id: plan_run_id,
@@ -362,9 +341,9 @@ fn fleet_converge_apply_receipt_decode(raw: String) -> FleetConvergeApplyReceipt
                                               terminal: terminal,
                                               locked_apply_exit_code: exit_code,
                                             }
-                                            match json_required_string_member(doc: doc, key: "receipt_identity") {
-                                              JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
-                                              JsonStringMemberFound { value: claimed } =>
+                                            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "receipt_identity") {
+                                              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergeApplyReceiptUnreadable { reason: r }
+                                              gunbc.actions_run_binding.JsonStringMemberFound { value: claimed } =>
                                                 if claimed != fleet_converge_apply_receipt_identity_hex(r: receipt) {
                                                   FleetConvergeApplyReceiptUnreadable { reason: "apply receipt identity does not match its members" }
                                                 } else {
@@ -397,7 +376,7 @@ type FleetConvergePlanBindingAdmission
 
 fn admit_apply_plan_binding(
   plan: FleetConvergePlanReceipt,
-  apply_run: ActionsRunBinding,
+  apply_run: gunbc.actions_run_binding.ActionsRunBinding,
   plan_run_id_input: String,
   plan_hash_on_disk: String,
 ) -> FleetConvergePlanBindingAdmission {
@@ -434,17 +413,17 @@ type FleetConvergeReceiptWrite
 
 fn write_fleet_converge_plan_receipt(dir: String, r: FleetConvergePlanReceipt) -> FleetConvergeReceiptWrite {
   let path = fleet_converge_plan_receipt_path(dir: dir)
-  let w = Filesystem.Write(path: path, content: serialize_json(v: fleet_converge_plan_receipt_json(r: r)))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: extdeps.languages.json.emit.serialize_json(v: fleet_converge_plan_receipt_json(r: r)))
   if w.success { ReceiptWritten { path: path } } else { ReceiptWriteRefused { path: path, error: w.error } }
 }
 
 fn write_fleet_converge_apply_receipt(r: FleetConvergeApplyReceipt) -> FleetConvergeReceiptWrite {
-  let w = Filesystem.Write(path: fleet_converge_apply_receipt_path, content: serialize_json(v: fleet_converge_apply_receipt_json(r: r)))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fleet_converge_apply_receipt_path, content: extdeps.languages.json.emit.serialize_json(v: fleet_converge_apply_receipt_json(r: r)))
   if w.success { ReceiptWritten { path: fleet_converge_apply_receipt_path } } else { ReceiptWriteRefused { path: fleet_converge_apply_receipt_path, error: w.error } }
 }
 
 fn read_fleet_converge_plan_receipt_at(path: String) -> FleetConvergePlanReceiptDecode {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     FleetConvergePlanReceiptUnreadable { reason: join(["plan receipt could not be read at ", path, ": ", read.error], "") }
   } else {
@@ -453,7 +432,7 @@ fn read_fleet_converge_plan_receipt_at(path: String) -> FleetConvergePlanReceipt
 }
 
 fn read_fleet_converge_apply_receipt_at(path: String) -> FleetConvergeApplyReceiptDecode {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     FleetConvergeApplyReceiptUnreadable { reason: join(["apply receipt could not be read at ", path, ": ", read.error], "") }
   } else {
@@ -468,73 +447,73 @@ type ReceiptStringMember
   | StringMemberPresent { value: String }
   | StringMemberRefused { reason: String }
 
-fn receipt_string_member(doc: JsonValue, key: String) -> ReceiptStringMember {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => StringMemberPresent { value: s }
-    JsonMemberFound { value: other } =>
+fn receipt_string_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ReceiptStringMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => StringMemberPresent { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: other } =>
       StringMemberRefused { reason: join(["plan receipt member ", key, " is present but is a ", json_value_kind(value: other), ", not a JSON string"], "") }
-    JsonMemberAbsent => StringMemberAbsent
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => StringMemberAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       StringMemberRefused { reason: join(["plan receipt member ", key, " appears ", to_string(n), " times"], "") }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       StringMemberRefused { reason: join(["plan receipt member ", key, " cannot be read: the document is not a JSON object"], "") }
   }
 }
 
 type ReceiptStringArrayMember
   = StringArrayMemberAbsent
-  | StringArrayMemberPresent { values: List<String> }
+  | StringArrayMemberPresent { values: std.types.List<String> }
   | StringArrayMemberRefused { reason: String }
 
-fn receipt_string_array_member(doc: JsonValue, key: String) -> ReceiptStringArrayMember {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonArray { elements: elements } } =>
+fn receipt_string_array_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ReceiptStringArrayMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: elements } } =>
       match first_non_string_element_kind(elements: elements) {
-        Present { value: kind } =>
+        std.optional.Present { value: kind } =>
           StringArrayMemberRefused { reason: join(["plan receipt member ", key, " is an array holding a ", kind, "; every element must be a JSON string"], "") }
-        Absent => StringArrayMemberPresent { values: string_elements(elements: elements) }
+        std.optional.Absent => StringArrayMemberPresent { values: string_elements(elements: elements) }
       }
-    JsonMemberFound { value: other } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: other } =>
       StringArrayMemberRefused { reason: join(["plan receipt member ", key, " is present but is a ", json_value_kind(value: other), ", not a JSON array"], "") }
-    JsonMemberAbsent => StringArrayMemberAbsent
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => StringArrayMemberAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       StringArrayMemberRefused { reason: join(["plan receipt member ", key, " appears ", to_string(n), " times"], "") }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       StringArrayMemberRefused { reason: join(["plan receipt member ", key, " cannot be read: the document is not a JSON object"], "") }
   }
 }
 
-fn json_value_kind(value: JsonValue) -> String {
+fn json_value_kind(value: extdeps.languages.json.emit.JsonValue) -> String {
   match value {
-    JsonString { value: _ } => "string"
-    JsonNull => "null"
-    JsonBool { value: _ } => "boolean"
-    JsonNumber { lexeme: _ } => "number"
-    JsonArray { elements: _ } => "array"
-    JsonObject { members: _ } => "object"
+    extdeps.languages.json.emit.JsonString { value: _ } => "string"
+    extdeps.languages.json.emit.JsonNull => "null"
+    extdeps.languages.json.emit.JsonBool { value: _ } => "boolean"
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => "number"
+    extdeps.languages.json.emit.JsonArray { elements: _ } => "array"
+    extdeps.languages.json.emit.JsonObject { members: _ } => "object"
   }
 }
 
-fn first_non_string_element_kind(elements: List<JsonValue>) -> Optional<String> {
-  fold_list(
+fn first_non_string_element_kind(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.optional.Optional<String> {
+  std.algebra.fold_list(
     xs: elements,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, e) {
       match acc {
-        Present { value: seen } => Present { value: seen }
-        Absent => match e {
-          JsonString { value: _ } => Absent
-          other => Present { value: json_value_kind(value: other) }
+        std.optional.Present { value: seen } => std.optional.Present { value: seen }
+        std.optional.Absent => match e {
+          extdeps.languages.json.emit.JsonString { value: _ } => std.optional.Absent
+          other => std.optional.Present { value: json_value_kind(value: other) }
         }
       }
     },
   )
 }
 
-fn string_elements(elements: List<JsonValue>) -> List<String> {
-  list_map(xs: elements, f: fn(e) {
+fn string_elements(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<String> {
+  std.algebra.list_map(xs: elements, f: fn(e) {
     match e {
-      JsonString { value: s } => s
+      extdeps.languages.json.emit.JsonString { value: s } => s
       other => ""
     }
   })
@@ -548,7 +527,7 @@ type PlanReceiptClosureDecode
   = PlanReceiptClosureOk { members: PlanReceiptClosureMembers }
   | PlanReceiptClosureRefused { reason: String }
 
-fn decode_plan_receipt_closure(doc: JsonValue, schema: String) -> PlanReceiptClosureDecode {
+fn decode_plan_receipt_closure(doc: extdeps.languages.json.emit.JsonValue, schema: String) -> PlanReceiptClosureDecode {
   match receipt_string_array_member(doc: doc, key: "source_closure") {
     StringArrayMemberRefused { reason: r } => PlanReceiptClosureRefused { reason: r }
     StringArrayMemberAbsent =>
@@ -595,7 +574,7 @@ fn decode_plan_receipt_closure(doc: JsonValue, schema: String) -> PlanReceiptClo
 }
 
 fn finish_fleet_converge_plan_receipt_decode(
-  run: ActionsRunBinding,
+  run: gunbc.actions_run_binding.ActionsRunBinding,
   observed_host: String,
   scope_wire: String,
   member_set_fingerprint_hex: String,
@@ -607,9 +586,9 @@ fn finish_fleet_converge_plan_receipt_decode(
   lease_resource_fingerprint: String,
   lease_owner_fingerprint: String,
   lease_generation: Int,
-  apply_terminal: FleetConvergeApplyTerminal,
+  apply_terminal: gunbc.fleet.fleet_converge_terminal.FleetConvergeApplyTerminal,
   members: PlanReceiptClosureMembers,
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
 ) -> FleetConvergePlanReceiptDecode {
   let receipt = FleetConvergePlanReceipt {
     run: run,
@@ -626,13 +605,13 @@ fn finish_fleet_converge_plan_receipt_decode(
     lease_generation: lease_generation,
     apply_terminal: apply_terminal,
     source_closure: match members {
-      MembersRecorded { closure: c } => Present { value: c }
-      MembersAbsent => Absent
+      MembersRecorded { closure: c } => std.optional.Present { value: c }
+      MembersAbsent => std.optional.Absent
     },
   }
-  match json_required_string_member(doc: doc, key: "receipt_identity") {
-    JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
-    JsonStringMemberFound { value: claimed } =>
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "receipt_identity") {
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => FleetConvergePlanReceiptUnreadable { reason: r }
+    gunbc.actions_run_binding.JsonStringMemberFound { value: claimed } =>
       if claimed != fleet_converge_plan_receipt_identity_hex(r: receipt) {
         FleetConvergePlanReceiptUnreadable { reason: "plan receipt identity does not match its members" }
       } else {

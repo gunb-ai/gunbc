@@ -1,88 +1,85 @@
 module gunbc.target_syntax_transcription
 
-import std.types { List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type TargetLanguage = TargetSwift | TargetTypeScript
 
 type TranscriptionDebt
-  = DebtRecordedAt { record: DeclarationRef }
-  | DebtRecordedHere { dissolution: DissolutionCondition }
+  = DebtRecordedAt { record: std.decl_ref.DeclarationRef }
+  | DebtRecordedHere { dissolution: std.dissolution.DissolutionCondition }
 
 type TargetSyntaxDebt
   = TranscribedTree {
-      builder: DeclarationRef
+      builder: std.decl_ref.DeclarationRef
       target: TargetLanguage
-      emits: NonEmptyStr
+      emits: std.types.NonEmptyStr
       debt: TranscriptionDebt
     }
   | HandWrittenSource {
-      path: NonEmptyStr
+      path: std.types.NonEmptyStr
       target: TargetLanguage
       debt: TranscriptionDebt
     }
 
-data typescript_browser_client_dissolution: DissolutionCondition = unbound_dissolution(
+data typescript_browser_client_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "DISSOLVES WHEN (a) the browser surfaces these clients use -- DOM query, attribute and class edits, event listeners, timers, fetch, localStorage, Web Audio -- are modelled as extdeps (the WHATWG and W3C specifications, one module each, cited), SUFFICIENT FOR a client's behaviour to be written as ordinary .dag over them, and (b) the v2 emit route prints such a module to TypeScript through v2.std.compilers.target_model and the typescript grammar rows, SUFFICIENT FOR the served script to be produced from that module with the client no longer importing extdeps.languages.typescript constructors",
 )
 
-data typescript_node_server_dissolution: DissolutionCondition = unbound_dissolution(
+data typescript_node_server_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "DISSOLVES WHEN Node.js's http and fs surfaces are modelled as extdeps and the v2 emit route prints a module written over them to TypeScript, SUFFICIENT FOR emit_node_http_static_server_program's program to be produced from an ordinary .dag description of the static server",
 )
 
-data swift_model_printer_dissolution: DissolutionCondition = unbound_dissolution(
+data swift_model_printer_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "DISSOLVES WHEN the v2 emit route prints a module's coproducts, records and total functions to Swift through the closure-emit door (the swift_decl rows, gunbc#12218) with statements and switch bodies, SUFFICIENT FOR the printed file to be emitted from the model module itself (gunbc.approve_ios_enrolment_machine, gunbc.approve_ios_operation_errors) so the printer module can be deleted",
 )
 
-data target_syntax_debts: List<TargetSyntaxDebt> = [
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.approve_ios_swift_wire", decl_name: "approve_ios_wire_swift_file"), target: TargetSwift,
-    emits: "apps/approve-ios/Approve/Wire.swift", debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_transcribed_swift_frontier") } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.approve_ios_swift_protocol", decl_name: "approve_ios_protocol_swift_file"), target: TargetSwift,
-    emits: "apps/approve-ios/Approve/Protocol.swift", debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_bodied_member_frontier") } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.approve_ios_swift_protocol_vector_tests", decl_name: "approve_ios_protocol_vector_tests_swift_file"), target: TargetSwift,
-    emits: "apps/approve-ios/ApproveTests/ProtocolVectorTests.swift", debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_transcribed_swift_frontier") } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.approve_ios_swift_enrolment_machine", decl_name: "approve_ios_enrolment_machine_swift_file"), target: TargetSwift,
+data target_syntax_debts: std.types.List<TargetSyntaxDebt> = [
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_swift_wire", decl_name: "approve_ios_wire_swift_file"), target: TargetSwift,
+    emits: "apps/approve-ios/Approve/Wire.swift", debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_transcribed_swift_frontier") } },
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_swift_protocol", decl_name: "approve_ios_protocol_swift_file"), target: TargetSwift,
+    emits: "apps/approve-ios/Approve/Protocol.swift", debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_bodied_member_frontier") } },
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_swift_protocol_vector_tests", decl_name: "approve_ios_protocol_vector_tests_swift_file"), target: TargetSwift,
+    emits: "apps/approve-ios/ApproveTests/ProtocolVectorTests.swift", debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_transcribed_swift_frontier") } },
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_swift_enrolment_machine", decl_name: "approve_ios_enrolment_machine_swift_file"), target: TargetSwift,
     emits: "apps/approve-ios/Approve/EnrolmentMachine.swift and ApproveTests/EnrolmentMachineTests.swift", debt: DebtRecordedHere { dissolution: swift_model_printer_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.approve_ios_swift_operation_errors", decl_name: "approve_ios_operation_errors_swift_file"), target: TargetSwift,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_swift_operation_errors", decl_name: "approve_ios_operation_errors_swift_file"), target: TargetSwift,
     emits: "apps/approve-ios/Approve/OperationErrors.swift and ApproveTests/OperationErrorsTests.swift", debt: DebtRecordedHere { dissolution: swift_model_printer_dissolution } },
 
   HandWrittenSource { path: "apps/approve-ios/Approve/Views.swift", target: TargetSwift,
-    debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_views_retained") } },
+    debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_views_retained") } },
   HandWrittenSource { path: "apps/approve-ios/Approve/Garden.swift", target: TargetSwift,
-    debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_garden_retained") } },
+    debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_garden_retained") } },
   HandWrittenSource { path: "apps/approve-ios/Approve/ApproveApp.swift", target: TargetSwift,
-    debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_app_entry_retained") } },
+    debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_app_entry_retained") } },
   HandWrittenSource { path: "apps/approve-ios/Approve/DeviceKeys.swift", target: TargetSwift,
-    debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_device_keys_retained") } },
+    debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_device_keys_retained") } },
   HandWrittenSource { path: "apps/approve-ios/Approve/AppState.swift", target: TargetSwift,
-    debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_enrolment_state_frontier") } },
+    debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_enrolment_state_frontier") } },
   HandWrittenSource { path: "apps/approve-ios/Approve/EnrolmentState.swift", target: TargetSwift,
-    debt: DebtRecordedAt { record: decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_enrolment_state_frontier") } },
+    debt: DebtRecordedAt { record: std.decl_ref.decl_ref(module_path: "gunbc.approve_ios_app", decl_name: "approve_ios_enrolment_state_frontier") } },
 
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.roadmap.roadmap_component", decl_name: "dispatch_preamble_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_component", decl_name: "dispatch_preamble_statements"), target: TargetTypeScript,
     emits: "the daily workspace's dispatch, dashboard and component scripts", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.roadmap.roadmap_issue_sort", decl_name: "issue_sort_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_issue_sort", decl_name: "issue_sort_bind_statements"), target: TargetTypeScript,
     emits: "the tracker's issue sorting script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.roadmap.roadmap_inline_assignment_client", decl_name: "inline_assignment_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_inline_assignment_client", decl_name: "inline_assignment_bind_statements"), target: TargetTypeScript,
     emits: "the tracker's inline assignment script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.roadmap.roadmap_allocation_client", decl_name: "allocation_render_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_allocation_client", decl_name: "allocation_render_statements"), target: TargetTypeScript,
     emits: "the allocation panel's script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.site.controls", decl_name: "sound_toggle_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.site.controls", decl_name: "sound_toggle_bind_statements"), target: TargetTypeScript,
     emits: "the site controls' script (sound, toggles)", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.site.choice_client", decl_name: "choice_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.site.choice_client", decl_name: "choice_bind_statements"), target: TargetTypeScript,
     emits: "the choice control's script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.site.mention_client", decl_name: "mention_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.site.mention_client", decl_name: "mention_bind_statements"), target: TargetTypeScript,
     emits: "the mention picker's script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.site.build_meter_client", decl_name: "build_meter_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.site.build_meter_client", decl_name: "build_meter_bind_statements"), target: TargetTypeScript,
     emits: "the build meter's script (the workspace workers)", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.site.specimen_meter_client", decl_name: "specimen_meter_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.site.specimen_meter_client", decl_name: "specimen_meter_bind_statements"), target: TargetTypeScript,
     emits: "the specimen meter's script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.site.session_client", decl_name: "session_read_bind_statements"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.site.session_client", decl_name: "session_read_bind_statements"), target: TargetTypeScript,
     emits: "the session read script", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.design.theme_transition", decl_name: "reframe_watcher_program"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.design.theme_transition", decl_name: "reframe_watcher_program"), target: TargetTypeScript,
     emits: "the theme transition's reframe watcher program", debt: DebtRecordedHere { dissolution: typescript_browser_client_dissolution } },
-  TranscribedTree { builder: decl_ref(module_path: "gunbc.node_http_server_emit", decl_name: "emit_node_http_static_server_program"), target: TargetTypeScript,
+  TranscribedTree { builder: std.decl_ref.decl_ref(module_path: "gunbc.node_http_server_emit", decl_name: "emit_node_http_static_server_program"), target: TargetTypeScript,
     emits: "the Node.js static file server program", debt: DebtRecordedHere { dissolution: typescript_node_server_dissolution } },
 ]
 
@@ -93,7 +90,7 @@ fn debt_record(d: TargetSyntaxDebt) -> TranscriptionDebt {
   }
 }
 
-fn debt_declarations(d: TargetSyntaxDebt) -> List<DeclarationRef> {
+fn debt_declarations(d: TargetSyntaxDebt) -> std.types.List<std.decl_ref.DeclarationRef> {
   let recorded = match debt_record(d: d) {
     DebtRecordedAt { record: r } => [r]
     DebtRecordedHere { dissolution: _ } => []

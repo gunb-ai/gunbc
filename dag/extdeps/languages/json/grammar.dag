@@ -1,27 +1,19 @@
 module extdeps.languages.json.grammar
 
-import std.optional { Present, Absent }
-import std.types { String, brand }
-import std.optional { Absent, Present }
-import extdeps.numeric.base16 { base16_is_digit_code_point }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.algebra { collection_concat_shape, list_reverse }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc8259"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.json.grammar",
       decl_name: "JsonNumberParseRest",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -165,7 +157,7 @@ fn json_number_lexeme_unchecked(s: String) -> JsonNumberLexeme {
 
 fn json_number_lexeme(s: String) -> JsonNumberLexeme? {
   if json_number_lexeme_valid(s: s) {
-    Present { value: json_number_lexeme_unchecked(s: s) }
+    std.optional.Present { value: json_number_lexeme_unchecked(s: s) }
   } else {
     none
   }
@@ -203,13 +195,13 @@ fn json_text_parse_ok(end: Int) -> JsonTextParseResult {
 
 fn json_text_whitespace_char(c: String) -> JsonWhitespaceChar? {
   if c == " " {
-    Present { value: JsonWsSpace }
+    std.optional.Present { value: JsonWsSpace }
   } else if c == "\n" {
-    Present { value: JsonWsNewline }
+    std.optional.Present { value: JsonWsNewline }
   } else if c == "\r" {
-    Present { value: JsonWsCarriageReturn }
+    std.optional.Present { value: JsonWsCarriageReturn }
   } else if c == "\t" {
-    Present { value: JsonWsTab }
+    std.optional.Present { value: JsonWsTab }
   } else {
     none
   }
@@ -220,8 +212,8 @@ fn json_text_skip_ws(s: String, i: Int) -> Int {
     i
   } else {
     match json_text_whitespace_char(c: char_at(s: s, pos: i)) {
-      Absent => i
-      Present { value: _ } => json_text_skip_ws(s: s, i: i + 1)
+      std.optional.Absent => i
+      std.optional.Present { value: _ } => json_text_skip_ws(s: s, i: i + 1)
     }
   }
 }
@@ -279,10 +271,10 @@ fn json_text_escape_end(s: String, i: Int) -> Int {
       i + 1
     } else if e == "u" {
       if i + 5 <= s.length()
-        && base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 1)))
-        && base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 2)))
-        && base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 3)))
-        && base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 4))) {
+        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 1)))
+        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 2)))
+        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 3)))
+        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 4))) {
         i + 5
       } else {
         0 - 1
@@ -353,8 +345,8 @@ fn json_text_escape_pieces_valid(pieces: List<String>, literal_next: Bool) -> Bo
 
 fn json_text_escape_set_valid(body: String) -> Bool {
   match json_unescape_checked(s: body) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -362,7 +354,7 @@ fn drop_string_one(xs: List<String>) -> List<String> {
   let result = fold(xs, init: PairAcc { skipped: false, kept: [] }, f: fn(acc, x) {
     if acc.skipped { PairAcc { skipped: true, kept: concat([x], acc.kept) } } else { PairAcc { skipped: true, kept: [] } }
   })
-  list_reverse(xs: result.kept)
+  std.algebra.list_reverse(xs: result.kept)
 }
 
 type PairAcc { skipped: Bool, kept: List<String> }

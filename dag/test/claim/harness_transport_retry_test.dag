@@ -1,38 +1,33 @@
 module test.claim.harness_transport_retry_test
 
-import std.types { Bool, String, List }
-import gunbc.harness.harness_transport_retry_policy {
-  HarnessTransportRetryPolicy, harness_transport_retry_policy_now, transport_retry_delay_seconds, transport_retry_offset_seconds, transport_retry_next_delivery_at, transport_retry_redelivery_due,
-}
-import std.measure { second }
 
 test fn the_schedule_doubles_to_its_cap_and_never_ends_the_request() -> Bool {
-  let p = harness_transport_retry_policy_now
-  map([0, 1, 2, 3, 4, 5, 6], n => transport_retry_delay_seconds(policy: p, re_deliveries: n)) == [15, 30, 60, 120, 240, 300, 300]
-    && transport_retry_offset_seconds(policy: p, session_key: "/state/n-a1/harness-request.json") < 7
-    && !transport_retry_redelivery_due(policy: p, last_delivery_at: 1000, re_deliveries: 0, session_key: "s", at: 1000 + transport_retry_delay_seconds(policy: p, re_deliveries: 0) + transport_retry_offset_seconds(policy: p, session_key: "s") - 1)
-    && transport_retry_redelivery_due(policy: p, last_delivery_at: 1000, re_deliveries: 0, session_key: "s", at: 1000 + transport_retry_delay_seconds(policy: p, re_deliveries: 0) + transport_retry_offset_seconds(policy: p, session_key: "s"))
-    && transport_retry_redelivery_due(policy: p, last_delivery_at: 1000, re_deliveries: 4000, session_key: "s", at: 1000 + 864000)
-    && transport_retry_next_delivery_at(policy: p, last_delivery_at: 1000, re_deliveries: 4000, session_key: "s") == 1000 + 300 + transport_retry_offset_seconds(policy: p, session_key: "s")
+  let p = gunbc.harness.harness_transport_retry_policy.harness_transport_retry_policy_now
+  map([0, 1, 2, 3, 4, 5, 6], n => gunbc.harness.harness_transport_retry_policy.transport_retry_delay_seconds(policy: p, re_deliveries: n)) == [15, 30, 60, 120, 240, 300, 300]
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_offset_seconds(policy: p, session_key: "/state/n-a1/harness-request.json") < 7
+    && !gunbc.harness.harness_transport_retry_policy.transport_retry_redelivery_due(policy: p, last_delivery_at: 1000, re_deliveries: 0, session_key: "s", at: 1000 + gunbc.harness.harness_transport_retry_policy.transport_retry_delay_seconds(policy: p, re_deliveries: 0) + gunbc.harness.harness_transport_retry_policy.transport_retry_offset_seconds(policy: p, session_key: "s") - 1)
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_redelivery_due(policy: p, last_delivery_at: 1000, re_deliveries: 0, session_key: "s", at: 1000 + gunbc.harness.harness_transport_retry_policy.transport_retry_delay_seconds(policy: p, re_deliveries: 0) + gunbc.harness.harness_transport_retry_policy.transport_retry_offset_seconds(policy: p, session_key: "s"))
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_redelivery_due(policy: p, last_delivery_at: 1000, re_deliveries: 4000, session_key: "s", at: 1000 + 864000)
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_next_delivery_at(policy: p, last_delivery_at: 1000, re_deliveries: 4000, session_key: "s") == 1000 + 300 + gunbc.harness.harness_transport_retry_policy.transport_retry_offset_seconds(policy: p, session_key: "s")
 }
 
 test fn the_named_instant_is_the_instant_due_flips() -> Bool {
-  let p = harness_transport_retry_policy_now
-  let at = transport_retry_next_delivery_at(policy: p, last_delivery_at: 500, re_deliveries: 3, session_key: "session-7")
-  !transport_retry_redelivery_due(policy: p, last_delivery_at: 500, re_deliveries: 3, session_key: "session-7", at: at - 1)
-    && transport_retry_redelivery_due(policy: p, last_delivery_at: 500, re_deliveries: 3, session_key: "session-7", at: at)
+  let p = gunbc.harness.harness_transport_retry_policy.harness_transport_retry_policy_now
+  let at = gunbc.harness.harness_transport_retry_policy.transport_retry_next_delivery_at(policy: p, last_delivery_at: 500, re_deliveries: 3, session_key: "session-7")
+  !gunbc.harness.harness_transport_retry_policy.transport_retry_redelivery_due(policy: p, last_delivery_at: 500, re_deliveries: 3, session_key: "session-7", at: at - 1)
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_redelivery_due(policy: p, last_delivery_at: 500, re_deliveries: 3, session_key: "session-7", at: at)
 }
 
 test fn a_different_policy_changes_the_schedule() -> Bool {
-  let patient = HarnessTransportRetryPolicy { first_delay: second(count: 60), max_delay: second(count: 600), offset_spread: second(count: 1) }
-  map([0, 1, 2, 3, 4], n => transport_retry_delay_seconds(policy: patient, re_deliveries: n)) == [60, 120, 240, 480, 600]
-    && transport_retry_offset_seconds(policy: patient, session_key: "anything") == 0
-    && transport_retry_next_delivery_at(policy: patient, last_delivery_at: 0, re_deliveries: 1, session_key: "anything") == 120
+  let patient = gunbc.harness.harness_transport_retry_policy.HarnessTransportRetryPolicy { first_delay: std.measure.second(count: 60), max_delay: std.measure.second(count: 600), offset_spread: std.measure.second(count: 1) }
+  map([0, 1, 2, 3, 4], n => gunbc.harness.harness_transport_retry_policy.transport_retry_delay_seconds(policy: patient, re_deliveries: n)) == [60, 120, 240, 480, 600]
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_offset_seconds(policy: patient, session_key: "anything") == 0
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_next_delivery_at(policy: patient, last_delivery_at: 0, re_deliveries: 1, session_key: "anything") == 120
 }
 
 test fn the_gap_walk_is_bounded_by_the_cap_not_by_the_requests_age() -> Bool {
-  let p = harness_transport_retry_policy_now
-  let flat = HarnessTransportRetryPolicy { first_delay: second(count: 0), max_delay: second(count: 300), offset_spread: second(count: 7) }
-  transport_retry_delay_seconds(policy: p, re_deliveries: 1000000000) == 300
-    && transport_retry_delay_seconds(policy: flat, re_deliveries: 1000000000) == 0
+  let p = gunbc.harness.harness_transport_retry_policy.harness_transport_retry_policy_now
+  let flat = gunbc.harness.harness_transport_retry_policy.HarnessTransportRetryPolicy { first_delay: std.measure.second(count: 0), max_delay: std.measure.second(count: 300), offset_spread: std.measure.second(count: 7) }
+  gunbc.harness.harness_transport_retry_policy.transport_retry_delay_seconds(policy: p, re_deliveries: 1000000000) == 300
+    && gunbc.harness.harness_transport_retry_policy.transport_retry_delay_seconds(policy: flat, re_deliveries: 1000000000) == 0
 }

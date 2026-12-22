@@ -1,46 +1,35 @@
 module gunbc.runner.wet_host_premise_readback
 
-import std.types { Bool, List }
-import std.algebra { list_append, fold_list }
-import v2.workflow.wet_evidence {
-  WetHostPremise, RunnerBrowserToolchainReadyForJobUser, WetPremisedClaim,
-  WetHostPremiseReading, WetHostPremiseMet, WetHostPremiseUnmet, wet_host_premise_name,
-}
-import v2.workflow.local_repo_wet_terminal { local_repo_wet_premise_roster }
-import gunbc.runner.runner_browser_toolchain {
-  RunnerBrowserToolchainResolution, BrowserToolchainReady, BrowserToolchainNotReady, BrowserToolchainUnresolved,
-  runner_browser_toolchain_here_wet, runner_browser_toolchain_standing_text,
-}
 
-fn browser_toolchain_premise_reading(premise: WetHostPremise, resolution: RunnerBrowserToolchainResolution) -> WetHostPremiseReading {
+fn browser_toolchain_premise_reading(premise: v2.workflow.wet_evidence.WetHostPremise, resolution: gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution) -> v2.workflow.wet_evidence.WetHostPremiseReading {
   match resolution {
-    BrowserToolchainReady { location: _, standing: _ } => WetHostPremiseMet { premise: premise }
-    BrowserToolchainNotReady { standing: st } =>
-      WetHostPremiseUnmet { premise: premise, words: concat("the runner browser toolchain is not ready on this host: ", runner_browser_toolchain_standing_text(s: st)) }
-    BrowserToolchainUnresolved { cause: c } =>
-      WetHostPremiseUnmet { premise: premise, words: concat("the runner browser toolchain is unresolved on this host: ", c) }
+    gunbc.runner.runner_browser_toolchain.BrowserToolchainReady { location: _, standing: _ } => v2.workflow.wet_evidence.WetHostPremiseMet { premise: premise }
+    gunbc.runner.runner_browser_toolchain.BrowserToolchainNotReady { standing: st } =>
+      v2.workflow.wet_evidence.WetHostPremiseUnmet { premise: premise, words: concat("the runner browser toolchain is not ready on this host: ", gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_standing_text(s: st)) }
+    gunbc.runner.runner_browser_toolchain.BrowserToolchainUnresolved { cause: c } =>
+      v2.workflow.wet_evidence.WetHostPremiseUnmet { premise: premise, words: concat("the runner browser toolchain is unresolved on this host: ", c) }
   }
 }
 
-fn wet_host_premise_read_wet(premise: WetHostPremise) -> WetHostPremiseReading {
+fn wet_host_premise_read_wet(premise: v2.workflow.wet_evidence.WetHostPremise) -> v2.workflow.wet_evidence.WetHostPremiseReading {
   match premise {
-    RunnerBrowserToolchainReadyForJobUser =>
-      browser_toolchain_premise_reading(premise: premise, resolution: runner_browser_toolchain_here_wet())
+    v2.workflow.wet_evidence.RunnerBrowserToolchainReadyForJobUser =>
+      browser_toolchain_premise_reading(premise: premise, resolution: gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_here_wet())
   }
 }
 
-fn premise_listed(ps: List<WetHostPremise>, p: WetHostPremise) -> Bool {
-  fold_list(xs: ps, empty: false, cons: fn(seen, q) { seen || wet_host_premise_name(premise: q) == wet_host_premise_name(premise: p) })
+fn premise_listed(ps: std.types.List<v2.workflow.wet_evidence.WetHostPremise>, p: v2.workflow.wet_evidence.WetHostPremise) -> Bool {
+  std.algebra.fold_list(xs: ps, empty: false, cons: fn(seen, q) { seen || v2.workflow.wet_evidence.wet_host_premise_name(premise: q) == v2.workflow.wet_evidence.wet_host_premise_name(premise: p) })
 }
 
-fn premise_set(roster: List<WetPremisedClaim>) -> List<WetHostPremise> {
-  fold_list(
+fn premise_set(roster: std.types.List<v2.workflow.wet_evidence.WetPremisedClaim>) -> std.types.List<v2.workflow.wet_evidence.WetHostPremise> {
+  std.algebra.fold_list(
     xs: roster,
     empty: [],
-    cons: fn(acc, c) { if premise_listed(ps: acc, p: c.premise) { acc } else { list_append(left: acc, right: [c.premise]) } }
+    cons: fn(acc, c) { if premise_listed(ps: acc, p: c.premise) { acc } else { std.algebra.list_append(left: acc, right: [c.premise]) } }
   )
 }
 
-fn local_repo_wet_premise_readings_wet() -> List<WetHostPremiseReading> {
-  premise_set(roster: local_repo_wet_premise_roster()) |> map(p => wet_host_premise_read_wet(premise: p))
+fn local_repo_wet_premise_readings_wet() -> std.types.List<v2.workflow.wet_evidence.WetHostPremiseReading> {
+  premise_set(roster: v2.workflow.local_repo_wet_terminal.local_repo_wet_premise_roster()) |> map(p => wet_host_premise_read_wet(premise: p))
 }

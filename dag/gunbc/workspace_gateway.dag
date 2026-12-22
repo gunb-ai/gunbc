@@ -1,23 +1,19 @@
 module gunbc.workspace_gateway
 
-import std.types { String, NonEmptyStr }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_intent_network { fleet_intent_network }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_principal, grounded_posix_principal_name }
 
 type WorkspaceGateway {
-  slot: RunnerSlotIdentity
-  host_account: NonEmptyStr
-  tailnet_name: NonEmptyStr
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  host_account: std.types.NonEmptyStr
+  tailnet_name: std.types.NonEmptyStr
 }
 
-fn workspace_fleet_gateway(slot: RunnerSlotIdentity) -> WorkspaceGateway? {
-  match fleet_intent_network.tailnet_domain {
+fn workspace_fleet_gateway(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> WorkspaceGateway? {
+  match gunbc.fleet.fleet_intent_network.fleet_intent_network.tailnet_domain {
     Absent => none
     Present { value: domain } => Present { value: WorkspaceGateway {
       slot: slot,
-      host_account: grounded_posix_principal_name(p: fleet_posix_operator_principal()),
-      tailnet_name: join([slot.host as String, ".", domain as String], "") as NonEmptyStr,
+      host_account: gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal()),
+      tailnet_name: join([slot.host as String, ".", domain as String], "") as std.types.NonEmptyStr,
     } }
   }
 }

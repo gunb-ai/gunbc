@@ -1,58 +1,51 @@
 module gunbc.runner.runner_guest_network_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.measure { ByteSize, byte_size }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, PrefixLength }
-import extdeps.network.mac { Eui48Address, mac_address }
-import extdeps.toolchain.types { Architecture, Aarch64 }
-import extdeps.linux.neighbour { NeighbourNudState, NudReachable }
 
-data guest_network_attempt: NonEmptyStr = "slice6b-net-05165ea5"
-data guest_network_evidence: FilePath = "artifacts/bmc/mtcollins1-guest-network-userspace.log" as FilePath
-data guest_network_evidence_sha256: Sha256Digest = Sha256Digest {
-  hex: "7e3daec01709ffad7790d77f477ffee3379a3b7c1abb0cb53f9592c9330af8a2" as Sha256DigestHex,
+data guest_network_attempt: std.types.NonEmptyStr = "slice6b-net-05165ea5"
+data guest_network_evidence: std.types.FilePath = "artifacts/bmc/mtcollins1-guest-network-userspace.log" as std.types.FilePath
+data guest_network_evidence_sha256: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "7e3daec01709ffad7790d77f477ffee3379a3b7c1abb0cb53f9592c9330af8a2" as std.content_hash.Sha256DigestHex,
 }
-data guest_network_evidence_byte_count: ByteSize = byte_size(11836)
+data guest_network_evidence_byte_count: std.measure.ByteSize = std.measure.byte_size(11836)
 
 type GuestUserspaceObservation {
-  root_mount: NonEmptyStr
-  init_started: NonEmptyStr
-  init_system: NonEmptyStr
-  guest_architecture: Architecture
-  guest_hostname: NonEmptyStr
+  root_mount: std.types.NonEmptyStr
+  init_started: std.types.NonEmptyStr
+  init_system: std.types.NonEmptyStr
+  guest_architecture: extdeps.toolchain.types.Architecture
+  guest_hostname: std.types.NonEmptyStr
 }
 
 data guest_userspace: GuestUserspaceObservation = GuestUserspaceObservation {
   root_mount: "VFS: Mounted root (squashfs filesystem) readonly on device 254:0",
   init_started: "Run /sbin/init as init process",
   init_system: "systemd 255.4-1ubuntu8.5 running in system mode",
-  guest_architecture: Aarch64,
+  guest_architecture: extdeps.toolchain.types.Aarch64,
   guest_hostname: "ubuntu-fc-uvm",
 }
 
 type GuestReachability {
-  host_address: Ipv4Address
-  guest_address: Ipv4Address
-  prefix_length: PrefixLength
+  host_address: extdeps.network.ipv4.Ipv4Address
+  guest_address: extdeps.network.ipv4.Ipv4Address
+  prefix_length: extdeps.network.ipv4.PrefixLength
   transmitted: Int
   received: Int
-  arp_state: NeighbourNudState
-  resolved_mac: Eui48Address
+  arp_state: extdeps.linux.neighbour.NeighbourNudState
+  resolved_mac: extdeps.network.mac.Eui48Address
 }
 
 data guest_reachability: GuestReachability = GuestReachability {
-  host_address: ipv4_address(octet1: 172, octet2: 16, octet3: 0, octet4: 1),
-  guest_address: ipv4_address(octet1: 172, octet2: 16, octet3: 0, octet4: 2),
+  host_address: extdeps.network.ipv4.ipv4_address(octet1: 172, octet2: 16, octet3: 0, octet4: 1),
+  guest_address: extdeps.network.ipv4.ipv4_address(octet1: 172, octet2: 16, octet3: 0, octet4: 2),
   prefix_length: 30,
   transmitted: 3,
   received: 3,
-  arp_state: NudReachable,
-  resolved_mac: mac_address(octet1: 6, octet2: 0, octet3: 172, octet4: 16, octet5: 0, octet6: 2),
+  arp_state: extdeps.linux.neighbour.NudReachable,
+  resolved_mac: extdeps.network.mac.mac_address(octet1: 6, octet2: 0, octet3: 172, octet4: 16, octet5: 0, octet6: 2),
 }
 
 type DeviceRetirement
-  = ObservedAbsentAfterRetirement { device: NonEmptyStr }
+  = ObservedAbsentAfterRetirement { device: std.types.NonEmptyStr }
   | AssumedGone
 
 data guest_tap_retired: DeviceRetirement = ObservedAbsentAfterRetirement {
@@ -61,10 +54,10 @@ data guest_tap_retired: DeviceRetirement = ObservedAbsentAfterRetirement {
 
 type EarlierClaimCorrection
   = InventedReasonWithdrawn {
-      observation_that_held: NonEmptyStr
-      invented_reason: NonEmptyStr
-      inferred_from: NonEmptyStr
-      later_observation: NonEmptyStr
+      observation_that_held: std.types.NonEmptyStr
+      invented_reason: std.types.NonEmptyStr
+      inferred_from: std.types.NonEmptyStr
+      later_observation: std.types.NonEmptyStr
     }
 
 data corrected_claim: EarlierClaimCorrection = InventedReasonWithdrawn {
@@ -76,11 +69,11 @@ data corrected_claim: EarlierClaimCorrection = InventedReasonWithdrawn {
 
 type ImagePublishDefect
   = PublishedOverALiveReaderPath {
-      reader: NonEmptyStr
+      reader: std.types.NonEmptyStr
       on_disk_digest_matched_built: Bool
-      reader_view: NonEmptyStr
-      repair_that_worked: NonEmptyStr
-      construction_that_would_prevent: NonEmptyStr
+      reader_view: std.types.NonEmptyStr
+      repair_that_worked: std.types.NonEmptyStr
+      construction_that_would_prevent: std.types.NonEmptyStr
     }
 
 data defect_publish_over_live_path: ImagePublishDefect = PublishedOverALiveReaderPath {
@@ -92,7 +85,7 @@ data defect_publish_over_live_path: ImagePublishDefect = PublishedOverALiveReade
 }
 
 type ConfigurationBindingDefect
-  = UseBeforeDefinition { variables: List<NonEmptyStr>, consumer: NonEmptyStr, refusal: NonEmptyStr }
+  = UseBeforeDefinition { variables: std.types.List<std.types.NonEmptyStr>, consumer: std.types.NonEmptyStr, refusal: std.types.NonEmptyStr }
 
 data defect_use_before_definition: ConfigurationBindingDefect = UseBeforeDefinition {
   variables: ["TAP", "GUEST_MAC"],
@@ -101,7 +94,7 @@ data defect_use_before_definition: ConfigurationBindingDefect = UseBeforeDefinit
 }
 
 type InterfaceNameConstruction
-  = TruncatedToKernelLimit { limit_chars: Int, ended_in: NonEmptyStr, functional: Bool }
+  = TruncatedToKernelLimit { limit_chars: Int, ended_in: std.types.NonEmptyStr, functional: Bool }
   | ComposedShort
 
 data defect_truncated_interface_name: InterfaceNameConstruction = TruncatedToKernelLimit {
@@ -110,12 +103,12 @@ data defect_truncated_interface_name: InterfaceNameConstruction = TruncatedToKer
   functional: true,
 }
 
-data guest_network_closed: List<NonEmptyStr> = [
+data guest_network_closed: std.types.List<std.types.NonEmptyStr> = [
   "the guest mounts its squashfs root read-only and runs /sbin/init",
   "the tap is absent from the host after retirement",
 ]
 
-data guest_network_open: List<NonEmptyStr> = [
+data guest_network_open: std.types.List<std.types.NonEmptyStr> = [
   "any guest service listening on a port -- ICMP is answered by the guest kernel and establishes no service",
   "egress policy: the guest has a route to the host and nothing filters it, which is not the default-deny the isolation profile requires",
   "the guest's own process population, which is arbitrary by design and bounded only by its envelope",

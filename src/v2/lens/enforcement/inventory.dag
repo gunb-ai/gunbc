@@ -1,7 +1,4 @@
 module v2.lens.enforcement.inventory
-import std.optional { Absent, Optional, Present }
-import std.algebra { list_head }
-import v2.workflow.witness_admission { witness_consumer_cadence_for_row, witness_row_excluded_from_discovery }
 
 
 type LensExecutionCadence
@@ -254,10 +251,10 @@ fn cadence_scheduling_rows_for_witness(
   ci_enrolled: Bool,
   prepush_enrolled: Bool
 ) -> List<CadenceSchedulingRow> {
-  let primary = witness_consumer_cadence_for_row(
+  let primary = v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: entry,
     function: function,
-    excluded_from_discovery: witness_row_excluded_from_discovery(
+    excluded_from_discovery: v2.workflow.witness_admission.witness_row_excluded_from_discovery(
       entry: entry,
       function: function
     )
@@ -520,9 +517,9 @@ fn inventory_unbound_rows_match_contract_unbound(
 type InventoryRowLookup = InventoryRowFound { value: LensEnforcementInventoryRow } | InventoryRowAbsent
 
 fn find_inventory_row(inventory: List<LensEnforcementInventoryRow>, id: LensIdV0) -> InventoryRowLookup {
-  match list_head(xs: filter(xs: inventory, predicate: fn(row) { lens_id_eq_inventory_row(row: row, id: id) })) {
-    Present { value: row } => InventoryRowFound { value: row }
-    Absent => InventoryRowAbsent
+  match std.algebra.list_head(xs: filter(xs: inventory, predicate: fn(row) { lens_id_eq_inventory_row(row: row, id: id) })) {
+    std.optional.Present { value: row } => InventoryRowFound { value: row }
+    std.optional.Absent => InventoryRowAbsent
   }
 }
 
@@ -612,9 +609,9 @@ fn find_witness_admission_row_for_pattern(
   inventory: List<WitnessAdmissionInventoryRow>,
   pattern: String
 ) -> WitnessAdmissionRowLookup {
-  match list_head(xs: filter(xs: inventory, predicate: fn(row) { witness_admission_row_matches_pattern(row: row, pattern: pattern) })) {
-    Present { value: row } => WitnessAdmissionRowFound { value: row }
-    Absent => WitnessAdmissionRowAbsent
+  match std.algebra.list_head(xs: filter(xs: inventory, predicate: fn(row) { witness_admission_row_matches_pattern(row: row, pattern: pattern) })) {
+    std.optional.Present { value: row } => WitnessAdmissionRowFound { value: row }
+    std.optional.Absent => WitnessAdmissionRowAbsent
   }
 }
 
@@ -666,22 +663,22 @@ fn scheduling_disposition_is_excluded(disposition: SchedulingDisposition) -> Boo
 }
 
 fn cadence_disposition_for_pr_floor(rows: List<CadenceSchedulingRow>) -> SchedulingDisposition {
-  match list_head(xs: filter(xs: rows, predicate: fn(r) { cadence_row_is_pr_floor_discovery(row: r) })) {
-    Present { value: row } => row.disposition
-    Absent => SchedulingExcluded
+  match std.algebra.list_head(xs: filter(xs: rows, predicate: fn(r) { cadence_row_is_pr_floor_discovery(row: r) })) {
+    std.optional.Present { value: row } => row.disposition
+    std.optional.Absent => SchedulingExcluded
   }
 }
 
 fn cadence_disposition_for_main_push(rows: List<CadenceSchedulingRow>) -> SchedulingDisposition {
-  match list_head(xs: filter(xs: rows, predicate: fn(r) { cadence_row_is_main_push_floor(row: r) })) {
-    Present { value: row } => row.disposition
-    Absent => SchedulingExcluded
+  match std.algebra.list_head(xs: filter(xs: rows, predicate: fn(r) { cadence_row_is_main_push_floor(row: r) })) {
+    std.optional.Present { value: row } => row.disposition
+    std.optional.Absent => SchedulingExcluded
   }
 }
 
 fn cadence_disposition_for_offline_recipe(rows: List<CadenceSchedulingRow>) -> SchedulingDisposition {
-  match list_head(xs: filter(xs: rows, predicate: fn(r) { cadence_row_is_offline_local_recipe(row: r) })) {
-    Present { value: row } => row.disposition
-    Absent => SchedulingExcluded
+  match std.algebra.list_head(xs: filter(xs: rows, predicate: fn(r) { cadence_row_is_offline_local_recipe(row: r) })) {
+    std.optional.Present { value: row } => row.disposition
+    std.optional.Absent => SchedulingExcluded
   }
 }

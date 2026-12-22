@@ -1,40 +1,21 @@
 module extdeps.github.workflow_run_event
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonNumber }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
-import extdeps.github.actions { github_event_path_env }
-import extdeps.github.workflow_runs { WorkflowRunConclusion, parse_workflow_run_conclusion }
-import std.types { CommitSha, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/webhooks/webhook-events-and-payloads#workflow_run"
   }
 }
 
 data workflow_run_event_member: String = "workflow_run"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.workflow_run_event",
       decl_name: "workflow_run_event_member",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.workflow_run_event.extdeps_external_authority_anchor,
@@ -44,15 +25,15 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 type WorkflowRunEvent {
   activity: String
 
-  run_id: NonEmptyStr
+  run_id: std.types.NonEmptyStr
   workflow_name: String
-  workflow_id: NonEmptyStr
+  workflow_id: std.types.NonEmptyStr
   workflow_path: String
-  conclusion: WorkflowRunConclusion
-  html_url: NonEmptyStr
-  run_started_at: NonEmptyStr
+  conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion
+  html_url: std.types.NonEmptyStr
+  run_started_at: std.types.NonEmptyStr
 
-  head_sha: CommitSha
+  head_sha: std.types.CommitSha
   head_branch: String
   head_repository_full_name: String
 
@@ -69,22 +50,22 @@ type WorkflowRunEventObservation
   | WorkflowRunEventPayloadReadRefused { path: String, cause: String }
 
 type WorkflowRunEventMember
-  = WorkflowRunEventMemberFound { value: JsonValue }
+  = WorkflowRunEventMemberFound { value: extdeps.languages.json.emit.JsonValue }
   | WorkflowRunEventMemberFailed { observation: WorkflowRunEventObservation }
 
-fn workflow_run_event_member_at(v: JsonValue, key: String) -> WorkflowRunEventMember {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberAbsent =>
+fn workflow_run_event_member_at(v: extdeps.languages.json.emit.JsonValue, key: String) -> WorkflowRunEventMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       WorkflowRunEventMemberFailed { observation: WorkflowRunEventMemberAbsent { member: key } }
-    JsonMemberDuplicated { count: _ } =>
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       WorkflowRunEventMemberFailed {
         observation: WorkflowRunEventMemberMalformed { member: key, detail: "member is duplicated" }
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       WorkflowRunEventMemberFailed {
         observation: WorkflowRunEventMemberMalformed { member: key, detail: "enclosing value is not a JSON object" }
       }
-    JsonMemberFound { value: found } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       WorkflowRunEventMemberFound { value: found }
   }
 }
@@ -93,13 +74,13 @@ type WorkflowRunEventText
   = WorkflowRunEventTextFound { text: String }
   | WorkflowRunEventTextFailed { observation: WorkflowRunEventObservation }
 
-fn workflow_run_event_required_string_at(v: JsonValue, key: String) -> WorkflowRunEventText {
+fn workflow_run_event_required_string_at(v: extdeps.languages.json.emit.JsonValue, key: String) -> WorkflowRunEventText {
   match workflow_run_event_member_at(v: v, key: key) {
     WorkflowRunEventMemberFailed { observation: o } =>
       WorkflowRunEventTextFailed { observation: o }
     WorkflowRunEventMemberFound { value: found } =>
       match found {
-        JsonString { value: s } =>
+        extdeps.languages.json.emit.JsonString { value: s } =>
           if s == "" {
             WorkflowRunEventTextFailed {
               observation: WorkflowRunEventMemberMalformed { member: key, detail: "member is the empty string" }
@@ -107,7 +88,7 @@ fn workflow_run_event_required_string_at(v: JsonValue, key: String) -> WorkflowR
           } else {
             WorkflowRunEventTextFound { text: s }
           }
-        JsonNumber { lexeme: _ } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } =>
           WorkflowRunEventTextFailed {
             observation: WorkflowRunEventMemberMalformed { member: key, detail: "member is a number, expected a string" }
           }
@@ -131,15 +112,15 @@ fn workflow_run_event_required_string_at(v: JsonValue, key: String) -> WorkflowR
   }
 }
 
-fn workflow_run_event_numeric_identity_at(v: JsonValue, key: String) -> WorkflowRunEventText {
+fn workflow_run_event_numeric_identity_at(v: extdeps.languages.json.emit.JsonValue, key: String) -> WorkflowRunEventText {
   match workflow_run_event_member_at(v: v, key: key) {
     WorkflowRunEventMemberFailed { observation: o } =>
       WorkflowRunEventTextFailed { observation: o }
     WorkflowRunEventMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: l } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: l } =>
           WorkflowRunEventTextFound { text: l as String }
-        JsonString { value: s } =>
+        extdeps.languages.json.emit.JsonString { value: s } =>
           if s == "" {
             WorkflowRunEventTextFailed {
               observation: WorkflowRunEventMemberMalformed { member: key, detail: "run id is the empty string" }
@@ -167,7 +148,7 @@ fn workflow_run_event_numeric_identity_at(v: JsonValue, key: String) -> Workflow
   }
 }
 
-fn workflow_run_event_nested_text(v: JsonValue, outer: String, inner: String) -> WorkflowRunEventText {
+fn workflow_run_event_nested_text(v: extdeps.languages.json.emit.JsonValue, outer: String, inner: String) -> WorkflowRunEventText {
   match workflow_run_event_member_at(v: v, key: outer) {
     WorkflowRunEventMemberFailed { observation: o } =>
       WorkflowRunEventTextFailed { observation: o }
@@ -187,7 +168,7 @@ fn workflow_run_event_assemble(
   workflow_name: String,
   workflow_id: String,
   workflow_path: String,
-  conclusion: WorkflowRunConclusion,
+  conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion,
   html_url: String,
   run_started_at: String,
   head_sha: String,
@@ -199,14 +180,14 @@ fn workflow_run_event_assemble(
   WorkflowRunEventObserved {
     event: WorkflowRunEvent {
       activity: activity,
-      run_id: run_id as NonEmptyStr,
+      run_id: run_id as std.types.NonEmptyStr,
       workflow_name: workflow_name,
-      workflow_id: workflow_id as NonEmptyStr,
+      workflow_id: workflow_id as std.types.NonEmptyStr,
       workflow_path: workflow_path,
       conclusion: conclusion,
-      html_url: html_url as NonEmptyStr,
-      run_started_at: run_started_at as NonEmptyStr,
-      head_sha: head_sha as CommitSha,
+      html_url: html_url as std.types.NonEmptyStr,
+      run_started_at: run_started_at as std.types.NonEmptyStr,
+      head_sha: head_sha as std.types.CommitSha,
       head_branch: head_branch,
       head_repository_full_name: head_repository_full_name,
       originating_event: originating_event,
@@ -216,10 +197,10 @@ fn workflow_run_event_assemble(
 }
 
 fn workflow_run_event_from_json(text: String) -> WorkflowRunEventObservation {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
-      WorkflowRunEventMalformed { detail: concat("the GITHUB_EVENT_PATH payload is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      WorkflowRunEventMalformed { detail: concat("the GITHUB_EVENT_PATH payload is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match workflow_run_event_required_string_at(v: doc, key: "action") {
         WorkflowRunEventTextFailed { observation: o } => o
         WorkflowRunEventTextFound { text: activity } =>
@@ -244,7 +225,7 @@ fn workflow_run_event_from_json(text: String) -> WorkflowRunEventObservation {
                       match workflow_run_event_required_string_at(v: run, key: "conclusion") {
                             WorkflowRunEventTextFailed { observation: o } => o
                             WorkflowRunEventTextFound { text: raw_conclusion } =>
-                              match parse_workflow_run_conclusion(raw: raw_conclusion) {
+                              match extdeps.github.workflow_runs.parse_workflow_run_conclusion(raw: raw_conclusion) {
                                 Absent =>
                                   WorkflowRunEventMemberMalformed {
                                     member: "workflow_run.conclusion",
@@ -303,7 +284,7 @@ fn workflow_run_event_from_json(text: String) -> WorkflowRunEventObservation {
 }
 
 fn workflow_run_event_from_event_path(path: String) -> WorkflowRunEventObservation {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
     workflow_run_event_from_json(text: read.content)
   } else {

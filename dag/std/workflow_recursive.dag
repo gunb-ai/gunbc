@@ -1,21 +1,19 @@
 module std.workflow_recursive
 
-import std.types { List }
-import std.reducible { ReduceVerdict, reduce_verdicts_located }
 
 type VerdictTree
-  = Leaf { verdict: ReduceVerdict }
-  | Decomposed { children: List<VerdictTree> }
+  = Leaf { verdict: std.reducible.ReduceVerdict }
+  | Decomposed { children: std.types.List<VerdictTree> }
 
-fn settle_verdict_tree(w: VerdictTree) -> ReduceVerdict {
+fn settle_verdict_tree(w: VerdictTree) -> std.reducible.ReduceVerdict {
   match w {
     Leaf { verdict: v } => v
     Decomposed { children: cs } => settle_verdict_children(cs)
   }
 }
 
-fn settle_verdict_children(cs: List<VerdictTree>) -> ReduceVerdict {
-  reduce_verdicts_located(
+fn settle_verdict_children(cs: std.types.List<VerdictTree>) -> std.reducible.ReduceVerdict {
+  std.reducible.reduce_verdicts_located(
     verdicts: map(
       collection: cs,
       f: fn(w) { settle_verdict_tree(w: w) }
@@ -24,7 +22,7 @@ fn settle_verdict_children(cs: List<VerdictTree>) -> ReduceVerdict {
   )
 }
 
-fn linearize_verdicts(verdicts: List<ReduceVerdict>) -> VerdictTree {
+fn linearize_verdicts(verdicts: std.types.List<std.reducible.ReduceVerdict>) -> VerdictTree {
   Decomposed {
     children: map(
       collection: verdicts,

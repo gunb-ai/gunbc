@@ -1,54 +1,49 @@
 module gunbc.integration_concern.a_resolved_callee_can_lack_its_effect_registry_row
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import std.optional { Absent }
-import gunbc.guarantee_stall { climbs_when }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HomeUnresolved, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
 
-data a_resolved_callee_can_lack_its_effect_registry_row: IntegrationConcern = IntegrationConcern {
+data a_resolved_callee_can_lack_its_effect_registry_row: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "a_resolved_callee_can_lack_its_effect_registry_row",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges"),
     requirement: "every callee an analyzed caller resolves to a declaration has an ItemInfo in the registry the effect join reads, so the caller's effect summary is complete and the join never meets ResolvedCalleeRegistryRowAbsent on a well-formed program",
-    standing: RequirementEstablished {
-      by: CitesDeclaration { declaration: decl_ref(module_path: "std.materialization_object", decl_name: "decode_store_object") },
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.materialization_object", decl_name: "decode_store_object") },
     },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges"),
     tail: [
-      decl_ref(module_path: "v1.compiler.infer", decl_name: "effect_incompleteness_diagnostics"),
-      decl_ref(module_path: "v1.compiler.infer", decl_name: "build_item_info"),
-      decl_ref(module_path: "v1.compiler.infer", decl_name: "typecheck_with_provider_roots"),
-      decl_ref(module_path: "v1.compiler.infer", decl_name: "closure_provider_acquisition_step"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "effect_incompleteness_diagnostics"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_item_info"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "typecheck_with_provider_roots"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "closure_provider_acquisition_step"),
     ],
   },
   question: "What guarantees that a callee an analyzed caller resolved has its ItemInfo in the effect registry? Today a missing row is refused as a blocking InternalError, so nothing is silently accepted, but a caller can be admitted to analysis while its resolved callee's ItemInfo is absent. Is the cause that the analyzed module set is not closed under resolved calls (provider-demand acquisition does not follow a plain resolved call), or that a declaration in a present module is not realized into the registry, and what would establishing complete joins add to the closures of the heal and v2-bootstrap subjects?",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "2b5956d9d4044cdaaa357e5c7eedb07c8383f8b6",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "std.materialization_object", decl_name: "decode_store_object") },
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.materialization_object", decl_name: "decode_store_object") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "std.materialization_provider", decl_name: "observed_evaluation_preimage_from_object") },
-          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges") },
-          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "effect_incompleteness_diagnostics") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.materialization_provider", decl_name: "observed_evaluation_preimage_from_object") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "unjoinable_callee_edges") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "effect_incompleteness_diagnostics") },
         ],
       },
       account: "A heal-repair branch briefly widened the stage0 emit closure, and the effect join refused: decode_store_object resolved a call to observed_evaluation_preimage_from_object, and the registry build_item_info fills had no ItemInfo for that callee, which effect_incompleteness_diagnostics reports as a blocking InternalError. The edge and item keys agree, so the callee's row was absent rather than mismatched. A suspected cause is that the inference pool is filled by provider-demand acquisition, which a plain resolved call does not reach; a declaration not realized within a present module would give the same absence, and the sighting does not distinguish them. Splitting that branch's renderer module removed the observed failure.",
     },
     tail: [],
   },
-  disposition: Triaged {
-    home: HomeUnresolved { question: "the seed's module acquisition, if the analyzed set is not closed under resolved calls, or build_item_info's input, if a present declaration is not realized: which one the sighting's absence came from is not yet established" },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.HomeUnresolved { question: "the seed's module acquisition, if the analyzed set is not closed under resolved calls, or build_item_info's input, if a present declaration is not realized: which one the sighting's absence came from is not yet established" },
     preserve: [
-      PreservedObligation {
-        holder: decl_ref(module_path: "v1.compiler.infer", decl_name: "effect_incompleteness_diagnostics"),
-        control: Absent,
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "effect_incompleteness_diagnostics"),
+        control: std.optional.Absent,
         statement: "a resolved callee with no ItemInfo in the effect registry still refuses as a blocking diagnostic on every route until joins are complete",
       },
     ],
-    next: climbs_when(capability: "the cause of the absent ItemInfo is established, every resolved callee of an analyzed caller has its ItemInfo in the registry, and the closure delta this adds to the heal and v2-bootstrap subjects is derived and admitted within their time and memory budgets"),
+    next: gunbc.guarantee_stall.climbs_when(capability: "the cause of the absent ItemInfo is established, every resolved callee of an analyzed caller has its ItemInfo in the registry, and the closure delta this adds to the heal and v2-bootstrap subjects is derived and admitted within their time and memory budgets"),
   },
 }

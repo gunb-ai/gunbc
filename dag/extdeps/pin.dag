@@ -1,25 +1,10 @@
 module extdeps.pin
 
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref }
 
-import std.types { NonEmptyStr, String, Bool, List, Timestamp }
-import std.content_hash {
-  ContentHash,
-  compare_content_hash,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-}
-import std.integer { PositiveInt }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.version { VersionIdentity, VersionConstraint }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "reproducible-builds.org/docs/definition/"
   }
 }
@@ -29,31 +14,31 @@ data pin_refresh_window_positivity_note: String = "review 44397, carried forward
 type PinSelection
   = ExactPin
   | TrackedChannel {
-      channel: NonEmptyStr
-      refresh_window_days: PositiveInt
+      channel: std.types.NonEmptyStr
+      refresh_window_days: std.integer.PositiveInt
     }
 
 type Pin<Subject> {
   subject: Subject
-  version: VersionIdentity
-  expected_identity: ContentHash
+  version: extdeps.version.VersionIdentity
+  expected_identity: std.content_hash.ContentHash
   selection: PinSelection
 }
 
 type TrackedReferenceResolution<Reference, Evidence> sole_constructor {
   reference: Reference
-  resolved_identity: ContentHash
-  resolved_at: Timestamp
+  resolved_identity: std.content_hash.ContentHash
+  resolved_at: std.types.Timestamp
   first_evidence: Evidence
-  further_evidence: List<Evidence>
+  further_evidence: std.types.List<Evidence>
 }
 
 fn tracked_reference_resolution<Reference, Evidence>(
   reference: Reference,
-  resolved_identity: ContentHash,
-  resolved_at: Timestamp,
+  resolved_identity: std.content_hash.ContentHash,
+  resolved_at: std.types.Timestamp,
   first_evidence: Evidence,
-  further_evidence: List<Evidence>,
+  further_evidence: std.types.List<Evidence>,
 ) -> TrackedReferenceResolution<Reference, Evidence> {
   TrackedReferenceResolution {
     reference: reference,
@@ -66,7 +51,7 @@ fn tracked_reference_resolution<Reference, Evidence>(
 
 fn tracked_reference_resolution_evidence<Reference, Evidence>(
   resolution: TrackedReferenceResolution<Reference, Evidence>,
-) -> List<Evidence> {
+) -> std.types.List<Evidence> {
   concat([resolution.first_evidence], resolution.further_evidence)
 }
 
@@ -81,8 +66,8 @@ type SubjectProjectedPinAdmission<Subject>
 
 fn subject_projected_pin_as_pin<Subject>(
   pin: SubjectProjectedPin<Subject>,
-  expected_identity: ContentHash,
-  version: VersionIdentity,
+  expected_identity: std.content_hash.ContentHash,
+  version: extdeps.version.VersionIdentity,
 ) -> Pin<Subject> {
   Pin {
     subject: pin.subject,
@@ -94,8 +79,8 @@ fn subject_projected_pin_as_pin<Subject>(
 
 fn admit_subject_projected_pin_integrity<Subject>(
   pin: SubjectProjectedPin<Subject>,
-  observed_identity: ContentHash,
-  expected_identity: ContentHash,
+  observed_identity: std.content_hash.ContentHash,
+  expected_identity: std.content_hash.ContentHash,
 ) -> SubjectProjectedPinAdmission<Subject> {
   match pin.selection {
     TrackedChannel { channel: c, refresh_window_days: _ } =>
@@ -104,10 +89,10 @@ fn admit_subject_projected_pin_integrity<Subject>(
         cause: TrackedResolutionUnrecorded { channel: c },
       }
     ExactPin =>
-      match compare_content_hash(left: expected_identity, right: observed_identity) {
-        ContentHashEqual =>
+      match std.content_hash.compare_content_hash(left: expected_identity, right: observed_identity) {
+        std.content_hash.ContentHashEqual =>
           SubjectProjectedPinIntegrityAdmitted { pin: pin }
-        ContentHashDifferent =>
+        std.content_hash.ContentHashDifferent =>
           SubjectProjectedPinRefused {
             subject: pin.subject,
             cause: ObservedIdentityMismatch {
@@ -115,7 +100,7 @@ fn admit_subject_projected_pin_integrity<Subject>(
               observed: observed_identity,
             },
           }
-        ContentHashCrossFamilyIncomparable =>
+        std.content_hash.ContentHashCrossFamilyIncomparable =>
           SubjectProjectedPinRefused {
             subject: pin.subject,
             cause: CrossFamilyIdentityIncomparable {
@@ -136,7 +121,7 @@ fn subject_projected_pin_value_eq<Subject>(
 
 type CurrencyGap
   = AuthoredPinHasNoReviewDate
-  | TrackedPinHasNoResolutionDate { channel: NonEmptyStr }
+  | TrackedPinHasNoResolutionDate { channel: std.types.NonEmptyStr }
 
 fn pin_currency_gap<Subject>(pin: Pin<Subject>) -> CurrencyGap {
   match pin.selection {
@@ -147,12 +132,12 @@ fn pin_currency_gap<Subject>(pin: Pin<Subject>) -> CurrencyGap {
 }
 
 type PinRefusalCause
-  = ConstraintIsNotIdentity { constraint: VersionConstraint }
+  = ConstraintIsNotIdentity { constraint: extdeps.version.VersionConstraint }
   | PinAbsent
-  | TrackedResolutionUnrecorded { channel: NonEmptyStr }
+  | TrackedResolutionUnrecorded { channel: std.types.NonEmptyStr }
   | CitedDigestIdentityUnprojectable
-  | CrossFamilyIdentityIncomparable { expected: ContentHash, observed: ContentHash }
-  | ObservedIdentityMismatch { expected: ContentHash, observed: ContentHash }
+  | CrossFamilyIdentityIncomparable { expected: std.content_hash.ContentHash, observed: std.content_hash.ContentHash }
+  | ObservedIdentityMismatch { expected: std.content_hash.ContentHash, observed: std.content_hash.ContentHash }
 
 type PinAdmission<Subject>
   = PinIntegrityAdmitted { pin: Pin<Subject> }
@@ -160,7 +145,7 @@ type PinAdmission<Subject>
 
 fn admit_pin_integrity<Subject>(
   pin: Pin<Subject>,
-  observed_identity: ContentHash,
+  observed_identity: std.content_hash.ContentHash,
 ) -> PinAdmission<Subject> {
   match pin.selection {
     TrackedChannel { channel: c, refresh_window_days: _ } =>
@@ -169,10 +154,10 @@ fn admit_pin_integrity<Subject>(
         cause: TrackedResolutionUnrecorded { channel: c }
       }
     ExactPin =>
-      match compare_content_hash(left: pin.expected_identity, right: observed_identity) {
-        ContentHashEqual =>
+      match std.content_hash.compare_content_hash(left: pin.expected_identity, right: observed_identity) {
+        std.content_hash.ContentHashEqual =>
           PinIntegrityAdmitted { pin: pin }
-        ContentHashDifferent =>
+        std.content_hash.ContentHashDifferent =>
           PinRefused {
             subject: pin.subject,
             cause: ObservedIdentityMismatch {
@@ -180,7 +165,7 @@ fn admit_pin_integrity<Subject>(
               observed: observed_identity,
             },
           }
-        ContentHashCrossFamilyIncomparable =>
+        std.content_hash.ContentHashCrossFamilyIncomparable =>
           PinRefused {
             subject: pin.subject,
             cause: CrossFamilyIdentityIncomparable {
@@ -194,28 +179,28 @@ fn admit_pin_integrity<Subject>(
 
 fn pin_value_eq<Subject>(a: Pin<Subject>, b: Pin<Subject>) -> Bool {
   (a.version == b.version)
-    && match compare_content_hash(left: a.expected_identity, right: b.expected_identity) {
-      ContentHashEqual => true
-      ContentHashDifferent => false
-      ContentHashCrossFamilyIncomparable => false
+    && match std.content_hash.compare_content_hash(left: a.expected_identity, right: b.expected_identity) {
+      std.content_hash.ContentHashEqual => true
+      std.content_hash.ContentHashDifferent => false
+      std.content_hash.ContentHashCrossFamilyIncomparable => false
     }
     && (a.selection == b.selection)
 }
 
-data pin_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.pin", decl_name: "PinSelection"),
+data pin_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.pin", decl_name: "PinSelection"),
     reason: "refresh_window_days is a bare PositiveInt count of days rather than a day-typed magnitude",
-    dissolution: unbound_dissolution(description: "feature:pin-refresh-window-measure — a calendar-day carrier exists to consume (std.measure stops at Minute: Nanosecond, Microsecond, Millisecond, Second, Minute — there is no Day, and a calendar day is not an SI scale of seconds, so this cannot be satisfied by picking an existing row); then refresh_window_days becomes that carrier and this row deletes. Consume-never-fork"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:pin-refresh-window-measure — a calendar-day carrier exists to consume (std.measure stops at Minute: Nanosecond, Microsecond, Millisecond, Second, Minute — there is no Day, and a calendar day is not an SI scale of seconds, so this cannot be satisfied by picking an existing row); then refresh_window_days becomes that carrier and this row deletes. Consume-never-fork"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.pin", decl_name: "pin_refresh_window_positivity_note"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.pin", decl_name: "pin_refresh_window_positivity_note"),
     reason: "the positivity wall holds at literal sites only; non-literal values at refined positions still compile with a counted advisory",
-    dissolution: unbound_dissolution(description: "feature:refinement-evidence-at-non-literal-positions — refinement subtyping / parameter evidence is modeled so a non-literal at a refined position either carries proof or hard-refuses; WhereRefinementUnenforced deferrals for gt_zero/range/non_empty at non-literal sites delete; the pin_refresh_window_positivity_note residue paragraph deletes with this row"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:refinement-evidence-at-non-literal-positions — refinement subtyping / parameter evidence is modeled so a non-literal at a refined position either carries proof or hard-refuses; WhereRefinementUnenforced deferrals for gt_zero/range/non_empty at non-literal sites delete; the pin_refresh_window_positivity_note residue paragraph deletes with this row"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.pin", decl_name: "pin_currency_gap"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.pin", decl_name: "pin_currency_gap"),
     reason: "TrackedChannel stores no resolution date, so no freshness verdict is derivable and none is reported",
-    dissolution: unbound_dissolution(description: "feature:pin-tracked-freshness-evidence — v2.std.datetime gains day arithmetic (it has no day-difference, epoch-day, or days-between fn today, and zero CalendarDate constructors are in use anywhere in the corpus) AND TrackedChannel carries resolved_on: CalendarDate; then pin_currency_gap gains a genuine positive arm derived from stored evidence plus an observed date"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:pin-tracked-freshness-evidence — v2.std.datetime gains day arithmetic (it has no day-difference, epoch-day, or days-between fn today, and zero CalendarDate constructors are in use anywhere in the corpus) AND TrackedChannel carries resolved_on: CalendarDate; then pin_currency_gap gains a genuine positive arm derived from stored evidence plus an observed date"),
   ),
 ]

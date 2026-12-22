@@ -1,92 +1,68 @@
 module gunbc.fleet.owned_host_incarnation
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String, brand }
-import std.error_primitives { Err, Ok, Result }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.content_hash { ContentHash, content_hash_equal }
-import std.optional { Absent, Optional, Present }
-import gunbc.fleet.convergence_fold { StepInstanceKey, step_instance_key_eq }
-import gunbc.machine_intake.subject { MachineIntakeSubject }
-import gunbc.machine_intake.prior_life_boundary {
-  PriorLifeApplication,
-  prior_life_archive_digest,
-  PriorLifeArchive,
-  PriorLifeBoundaryArm,
-  PriorLifeBoundaryEstablished,
-  prior_life_receipt_application,
-  prior_life_receipt_archive,
-  prior_life_receipt_boundary,
-  prior_life_receipt_consumed_identity,
-  prior_life_receipt_key,
-  prior_life_receipt_realization,
-  prior_life_realization_display,
-}
-import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname }
-import gunbc.fleet.fleet_naming { FleetMemberLabel, fleet_member_label }
-import product.host_identity { HostIdentity }
 
-type OwnedHostIncarnationId = NonEmptyStr where brand("OwnedHostIncarnationId")
+type OwnedHostIncarnationId = std.types.NonEmptyStr where brand("OwnedHostIncarnationId")
 
 type IncarnationOwnership
-  = FleetOwnedAsset { asset_tag: NonEmptyStr }
-  | SupplierHeld { supplier: NonEmptyStr, tenancy: NonEmptyStr }
+  = FleetOwnedAsset { asset_tag: std.types.NonEmptyStr }
+  | SupplierHeld { supplier: std.types.NonEmptyStr, tenancy: std.types.NonEmptyStr }
 
 type IncarnationOrigin
-  = FleetIntakeAdmitted { receipt: Optional<PriorLifeBoundaryEstablished> }
+  = FleetIntakeAdmitted { receipt: std.optional.Optional<gunbc.machine_intake.prior_life_boundary.PriorLifeBoundaryEstablished> }
   | PreexistingFleetMember
   | RebuildInPlace { prior: OwnedHostIncarnationId }
 
 type IncarnationTermination
   = Ongoing
-  | ReturnedToSupplier { at: EpochMs }
-  | Decommissioned { at: EpochMs, archive: ContentHash }
+  | ReturnedToSupplier { at: std.types.EpochMs }
+  | Decommissioned { at: std.types.EpochMs, archive: std.content_hash.ContentHash }
   | ReassignedToAnotherIncarnation { successor: OwnedHostIncarnationId }
 
 type OwnedHostIncarnation sole_constructor {
   id: OwnedHostIncarnationId
-  slot: HostIdentity
+  slot: product.host_identity.HostIdentity
   ownership: IncarnationOwnership
   origin: IncarnationOrigin
-  boundary: Optional<PriorLifeArchive>
-  consumed: Optional<StepInstanceKey>
-  allocation: HostnameAllocation
-  label: FleetMemberLabel
-  realization: NonEmptyStr
+  boundary: std.optional.Optional<gunbc.machine_intake.prior_life_boundary.PriorLifeArchive>
+  consumed: std.optional.Optional<gunbc.fleet.convergence_fold.StepInstanceKey>
+  allocation: gunbc.hostname_allocation.HostnameAllocation
+  label: gunbc.fleet.fleet_naming.FleetMemberLabel
+  realization: std.types.NonEmptyStr
   termination: IncarnationTermination
 }
 
 type IncarnationRefusal
-  = IntakeNeedsEstablishedBoundary { slot: HostIdentity, cause: NonEmptyStr }
-  | BoundaryApplicationUnconfirmed { slot: HostIdentity, cause: NonEmptyStr }
-  | LabelNotThisSlot { slot: HostIdentity, cause: NonEmptyStr }
+  = IntakeNeedsEstablishedBoundary { slot: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | BoundaryApplicationUnconfirmed { slot: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | LabelNotThisSlot { slot: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 fn own_host_incarnation(
   id: OwnedHostIncarnationId,
-  slot: HostIdentity,
+  slot: product.host_identity.HostIdentity,
   ownership: IncarnationOwnership,
   origin: IncarnationOrigin,
-  allocation: HostnameAllocation,
-  label: FleetMemberLabel,
+  allocation: gunbc.hostname_allocation.HostnameAllocation,
+  label: gunbc.fleet.fleet_naming.FleetMemberLabel,
   termination: IncarnationTermination,
-) -> Result<OwnedHostIncarnation, IncarnationRefusal> {
+) -> std.error_primitives.Result<OwnedHostIncarnation, IncarnationRefusal> {
   match member_label_belongs_to(allocation: allocation, label: label) {
-    false => Err {
+    false => std.error_primitives.Err {
       value: LabelNotThisSlot {
         slot: slot,
-        cause: "the label handed in was not built from the allocation handed in" as NonEmptyStr,
+        cause: "the label handed in was not built from the allocation handed in" as std.types.NonEmptyStr,
       }
     }
-    true => match fleet_member_label(allocation: allocation) {
-      Err { value: _ } => Err {
+    true => match gunbc.fleet.fleet_naming.fleet_member_label(allocation: allocation) {
+      std.error_primitives.Err { value: _ } => std.error_primitives.Err {
         value: LabelNotThisSlot {
           slot: slot,
-          cause: "the allocation carries no label the naming policy will enact" as NonEmptyStr,
+          cause: "the allocation carries no label the naming policy will enact" as std.types.NonEmptyStr,
         }
       }
-      Ok { value: minted } =>
+      std.error_primitives.Ok { value: minted } =>
         match origin_of_boundary(origin: origin, slot: slot) {
-          Err { value: r } => Err { value: r }
-          Ok { value: parts } => Ok {
+          std.error_primitives.Err { value: r } => std.error_primitives.Err { value: r }
+          std.error_primitives.Ok { value: parts } => std.error_primitives.Ok {
             value: OwnedHostIncarnation {
               id: id,
               slot: slot,
@@ -106,77 +82,77 @@ fn own_host_incarnation(
 }
 
 type BoundaryReading {
-  boundary: Optional<PriorLifeArchive>
-  consumed: Optional<StepInstanceKey>
-  realization: NonEmptyStr
+  boundary: std.optional.Optional<gunbc.machine_intake.prior_life_boundary.PriorLifeArchive>
+  consumed: std.optional.Optional<gunbc.fleet.convergence_fold.StepInstanceKey>
+  realization: std.types.NonEmptyStr
 }
 
 fn origin_of_boundary(
   origin: IncarnationOrigin,
-  slot: HostIdentity,
-) -> Result<BoundaryReading, IncarnationRefusal> {
+  slot: product.host_identity.HostIdentity,
+) -> std.error_primitives.Result<BoundaryReading, IncarnationRefusal> {
   match origin {
-    FleetIntakeAdmitted { receipt: Absent } => Err {
+    FleetIntakeAdmitted { receipt: std.optional.Absent } => std.error_primitives.Err {
       value: IntakeNeedsEstablishedBoundary {
         slot: slot,
-        cause: "intake claims this machine was admitted and no boundary receipt is carried, so its prior life is not archived" as NonEmptyStr,
+        cause: "intake claims this machine was admitted and no boundary receipt is carried, so its prior life is not archived" as std.types.NonEmptyStr,
       }
     }
-    FleetIntakeAdmitted { receipt: Present { value: receipt } } =>
-      match prior_life_application_is_grounded(application: prior_life_receipt_application(r: receipt)) {
-        false => Err {
+    FleetIntakeAdmitted { receipt: std.optional.Present { value: receipt } } =>
+      match prior_life_application_is_grounded(application: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: receipt)) {
+        false => std.error_primitives.Err {
           value: BoundaryApplicationUnconfirmed {
             slot: slot,
-            cause: "the boundary receipt's archive write is not grounded, so the prior life is not archived" as NonEmptyStr,
+            cause: "the boundary receipt's archive write is not grounded, so the prior life is not archived" as std.types.NonEmptyStr,
           }
         }
-        true => Ok {
+        true => std.error_primitives.Ok {
           value: BoundaryReading {
-            boundary: Present { value: prior_life_receipt_archive(r: receipt) },
-            consumed: Present { value: prior_life_receipt_consumed_identity(r: receipt) },
-            realization: prior_life_realization_display(r: prior_life_receipt_realization(r: receipt)),
+            boundary: std.optional.Present { value: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_archive(r: receipt) },
+            consumed: std.optional.Present { value: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_consumed_identity(r: receipt) },
+            realization: gunbc.machine_intake.prior_life_boundary.prior_life_realization_display(r: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_realization(r: receipt)),
           },
         }
       }
-    PreexistingFleetMember => Ok {
-      value: BoundaryReading { boundary: Absent, consumed: Absent, realization: "fleet-record" as NonEmptyStr },
+    PreexistingFleetMember => std.error_primitives.Ok {
+      value: BoundaryReading { boundary: std.optional.Absent, consumed: std.optional.Absent, realization: "fleet-record" as std.types.NonEmptyStr },
     }
-    RebuildInPlace { prior: _ } => Ok {
-      value: BoundaryReading { boundary: Absent, consumed: Absent, realization: "rebuild-in-place" as NonEmptyStr },
+    RebuildInPlace { prior: _ } => std.error_primitives.Ok {
+      value: BoundaryReading { boundary: std.optional.Absent, consumed: std.optional.Absent, realization: "rebuild-in-place" as std.types.NonEmptyStr },
     }
   }
 }
 
-fn prior_life_application_is_grounded(application: PriorLifeApplication) -> Bool {
+fn prior_life_application_is_grounded(application: gunbc.machine_intake.prior_life_boundary.PriorLifeApplication) -> Bool {
   match application {
     ArchiveAlreadyHeld => true
     ArchiveWritten { write: _, within: _ } => true
   }
 }
 
-fn incarnation_boundary_arm(origin: IncarnationOrigin) -> Optional<PriorLifeBoundaryArm> {
+fn incarnation_boundary_arm(origin: IncarnationOrigin) -> std.optional.Optional<gunbc.machine_intake.prior_life_boundary.PriorLifeBoundaryArm> {
   match origin {
-    FleetIntakeAdmitted { receipt: Absent } => Absent
-    FleetIntakeAdmitted { receipt: Present { value: receipt } } =>
-      Present { value: prior_life_receipt_boundary(r: receipt) }
-    PreexistingFleetMember => Absent
-    RebuildInPlace { prior: _ } => Absent
+    FleetIntakeAdmitted { receipt: std.optional.Absent } => std.optional.Absent
+    FleetIntakeAdmitted { receipt: std.optional.Present { value: receipt } } =>
+      std.optional.Present { value: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_boundary(r: receipt) }
+    PreexistingFleetMember => std.optional.Absent
+    RebuildInPlace { prior: _ } => std.optional.Absent
   }
 }
 
-fn incarnation_receipt_key(origin: IncarnationOrigin) -> Optional<StepInstanceKey> {
+fn incarnation_receipt_key(origin: IncarnationOrigin) -> std.optional.Optional<gunbc.fleet.convergence_fold.StepInstanceKey> {
   match origin {
-    FleetIntakeAdmitted { receipt: Absent } => Absent
-    FleetIntakeAdmitted { receipt: Present { value: receipt } } =>
-      Present { value: prior_life_receipt_key(r: receipt) }
-    PreexistingFleetMember => Absent
-    RebuildInPlace { prior: _ } => Absent
+    FleetIntakeAdmitted { receipt: std.optional.Absent } => std.optional.Absent
+    FleetIntakeAdmitted { receipt: std.optional.Present { value: receipt } } =>
+      std.optional.Present { value: gunbc.machine_intake.prior_life_boundary.prior_life_receipt_key(r: receipt) }
+    PreexistingFleetMember => std.optional.Absent
+    RebuildInPlace { prior: _ } => std.optional.Absent
   }
 }
 
-fn member_label_belongs_to(allocation: HostnameAllocation, label: FleetMemberLabel) -> Bool {
+fn member_label_belongs_to(allocation: gunbc.hostname_allocation.HostnameAllocation, label: gunbc.fleet.fleet_naming.FleetMemberLabel) -> Bool {
   allocation.fleet_slot == label.source.fleet_slot
-    && (allocated_canonical_hostname(allocation: allocation) as String) == (label.label as String)
+    && (gunbc.hostname_allocation.allocated_canonical_hostname(allocation: allocation) as String) == (label.label as String)
 }
 
 fn incarnation_is_ongoing(incarnation: OwnedHostIncarnation) -> Bool {
@@ -196,13 +172,13 @@ fn owned_host_incarnation_eq(a: OwnedHostIncarnation, b: OwnedHostIncarnation) -
 
 fn owned_incarnation_boundary_agrees(a: OwnedHostIncarnation, b: OwnedHostIncarnation) -> Bool {
   match a.boundary {
-    Absent => match b.boundary {
-      Absent => true
-      Present { value: _ } => false
+    std.optional.Absent => match b.boundary {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    Present { value: mine } => match b.boundary {
-      Absent => false
-      Present { value: theirs } => content_hash_equal(
+    std.optional.Present { value: mine } => match b.boundary {
+      std.optional.Absent => false
+      std.optional.Present { value: theirs } => std.content_hash.content_hash_equal(
         left: content_hash_of_archive(archive: mine),
         right: content_hash_of_archive(archive: theirs),
       )
@@ -210,10 +186,10 @@ fn owned_incarnation_boundary_agrees(a: OwnedHostIncarnation, b: OwnedHostIncarn
   }
 }
 
-fn content_hash_of_archive(archive: PriorLifeArchive) -> ContentHash {
-  prior_life_archive_digest(a: archive)
+fn content_hash_of_archive(archive: gunbc.machine_intake.prior_life_boundary.PriorLifeArchive) -> std.content_hash.ContentHash {
+  gunbc.machine_intake.prior_life_boundary.prior_life_archive_digest(a: archive)
 }
 
-fn incarnation_realization(incarnation: OwnedHostIncarnation) -> NonEmptyStr {
+fn incarnation_realization(incarnation: OwnedHostIncarnation) -> std.types.NonEmptyStr {
   incarnation.realization
 }

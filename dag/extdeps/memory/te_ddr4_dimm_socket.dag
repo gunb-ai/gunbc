@@ -1,53 +1,39 @@
 module extdeps.memory.te_ddr4_dimm_socket
 
-import std.types { String, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.tyco_electronics { tyco_electronics }
-import extdeps.land_pattern.types {
-  BoardAttachmentStyle,
-  MountingPatternObligation,
-  ThroughHoleSolderTail,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.te.com/commerce/DocumentDelivery/DDEController?Action=showdoc&DocId=Specification+Or+Standard%7F114-115012%7FA%7Fpdf%7FEnglish%7FENG_SS_114-115012_A.pdf%7F2308107-5"
   }
 }
 
 type DimmSocketCatalogRow {
-  base_part_number: NonEmptyStr
-  vendor: Vendor<Hardware>
-  position_count: Nat
-  contact_pitch: Micrometer
-  attachment: BoardAttachmentStyle
-  board_pattern: MountingPatternObligation
+  base_part_number: std.types.NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  position_count: std.nat.Nat
+  contact_pitch: std.measure.Micrometer
+  attachment: extdeps.land_pattern.types.BoardAttachmentStyle
+  board_pattern: extdeps.land_pattern.types.MountingPatternObligation
 }
 
 data ddr4_dimm_socket_solder_tail_288_family: DimmSocketCatalogRow = DimmSocketCatalogRow {
   base_part_number: "2308107",
-  vendor: tyco_electronics,
+  vendor: extdeps.vendor.tyco_electronics.tyco_electronics,
   position_count: 288,
-  contact_pitch: micrometer(count: 800),
-  attachment: ThroughHoleSolderTail,
-  board_pattern: MountingPatternObligation {
+  contact_pitch: std.measure.micrometer(count: 800),
+  attachment: extdeps.land_pattern.types.ThroughHoleSolderTail,
+  board_pattern: extdeps.land_pattern.types.MountingPatternObligation {
     what_is_missing: "the plated-hole pattern this socket requires, which application specification 114-115012 publishes as Figure 3 and which the per-part customer drawing governs where the two conflict. No plated-hole geometry is transcribed here, and this repository carries no plated-hole geometry carrier for one to inhabit",
   },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.memory.te_ddr4_dimm_socket",
       decl_name: "ddr4_dimm_socket_solder_tail_288_family",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,

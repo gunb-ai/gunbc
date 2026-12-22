@@ -1,35 +1,5 @@
 module gunbc.stage0.stage0_rust_source_lifecycle_scaffold
 
-import std.types { List }
-import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
-import gunbc.stage0.stage0_cargo_manifest {
-  stage0_cargo_bin_paths_observation_ref
-}
-import gunbc.stage0.stage0_rust_host_observation {
-  EmitPopulationConfirmed,
-  EmitPopulationUnobserved,
-  GitObservationRefused,
-  RustManifestObserved,
-  RustManifestParseRefused,
-  RustManifestReadRefused,
-  RustSourceHostObservation,
-  current_stage0_rust_source_observation
-}
-import gunbc.generated_artifact { GeneratedArtifact, artifact_path }
-import gunbc.generated_artifact_registry { generated_artifact_registry }
-import gunbc.seed_growth_admission { seed_growth_roster_well_formed_gate_holds }
-import gunbc.rust_item_host_observation {
-  rust_source_prefix_test_harness, rust_source_prefix_stage0_test, rust_source_prefix_stage0_example, rust_source_prefix_tooling
-}
-import std.content_hash { Fnv1a64Structural }
-import std.keyed_roster { path_occurrence_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import v2.compiler.self_host.stage0_crate_layout { hand_maintained_stage0_filenames }
-import std.algebra { list_snoc_item, fold_list, length, list_map }
-import v2.std.text { String }
-import v2.workflow.rust_crate_partition { stage0_partition_crate_rows }
 
 data stage0_rust_source_lifecycle_scaffold_note: String = "SCAFFOLD — NOT the live ZeroHandMaintainedRust instrument. gunbc.stage0.stage0_rust_host_observation supplies the exact tracked-Rust subject plus Cargo target ROLE facts. This module keeps role and maintenance disposition independent: CargoBin never classifies a path as Generated, DeleteWith, RetainedKernel, or HandScaffold. A Cargo target with no maintenance disposition refuses as CargoTargetMissingLifecycleDisposition. Product reachability and LOC/capability ratchets remain explicit v1-honest-frontier follow-on work; this observation prerequisite does not claim those finish lines."
 
@@ -50,26 +20,26 @@ type RustSourceManifestStateRefusal
   | ObservedCargoPathUntracked { path: String }
   | CargoTargetMissingLifecycleDisposition { path: String }
 
-data rust_source_manifest_state_verdict_query_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data rust_source_manifest_state_verdict_query_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.stage0.stage0_rust_source_lifecycle_scaffold",
     decl_name: "rust_source_manifest_state_verdict",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data rust_source_manifest_state_verdict_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: rust_source_manifest_state_verdict — interim scaffold evidence fold; DISSOLVES WHEN V1FinishLine ZeroHandMaintainedRust acceptance graph subsumes path-derived ratchets (authority dag/gunbc/v1/v1_deletion_plan.dag, ROADMAP.md:24 / v1-zero-hand-maintained-rust)")
+data rust_source_manifest_state_verdict_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: rust_source_manifest_state_verdict — interim scaffold evidence fold; DISSOLVES WHEN V1FinishLine ZeroHandMaintainedRust acceptance graph subsumes path-derived ratchets (authority dag/gunbc/v1/v1_deletion_plan.dag, ROADMAP.md:24 / v1-zero-hand-maintained-rust)")
 
-fn path_in_list(path: String, paths: List<String>) -> Bool {
+fn path_in_list(path: String, paths: std.types.List<String>) -> Bool {
   any(xs: paths, predicate: fn(p) { p == path })
 }
 
 fn observed_cargo_paths_subset_of_tracked(
-  cargo_bin_repo_paths: List<String>,
-  tracked_paths: List<String>
+  cargo_bin_repo_paths: std.types.List<String>,
+  tracked_paths: std.types.List<String>
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: cargo_bin_repo_paths,
     empty: true,
     cons: fn(ok, cargo_path) { ok && path_in_list(path: cargo_path, paths: tracked_paths) }
@@ -77,10 +47,10 @@ fn observed_cargo_paths_subset_of_tracked(
 }
 
 fn first_untracked_cargo_path(
-  cargo_bin_repo_paths: List<String>,
-  tracked_paths: List<String>
+  cargo_bin_repo_paths: std.types.List<String>,
+  tracked_paths: std.types.List<String>
 ) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: cargo_bin_repo_paths,
     empty: "",
     cons: fn(first, cargo_path) {
@@ -95,8 +65,8 @@ fn first_untracked_cargo_path(
   )
 }
 
-fn count_tracked_unclassified(tracked_paths: List<String>, classified_paths: List<String>) -> Int {
-  fold_list(
+fn count_tracked_unclassified(tracked_paths: std.types.List<String>, classified_paths: std.types.List<String>) -> Int {
+  std.algebra.fold_list(
     xs: tracked_paths,
     empty: 0,
     cons: fn(count, path) {
@@ -110,11 +80,11 @@ fn count_tracked_unclassified(tracked_paths: List<String>, classified_paths: Lis
 }
 
 fn count_newly_unclassified_tracked(
-  tracked_paths: List<String>,
-  prior_tracked_paths: List<String>,
-  classified_paths: List<String>
+  tracked_paths: std.types.List<String>,
+  prior_tracked_paths: std.types.List<String>,
+  classified_paths: std.types.List<String>
 ) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: tracked_paths,
     empty: 0,
     cons: fn(count, path) {
@@ -129,8 +99,8 @@ fn count_newly_unclassified_tracked(
   )
 }
 
-fn count_stale_lifecycle_rows(tracked_paths: List<String>, lifecycle_paths: List<String>) -> Int {
-  fold_list(
+fn count_stale_lifecycle_rows(tracked_paths: std.types.List<String>, lifecycle_paths: std.types.List<String>) -> Int {
+  std.algebra.fold_list(
     xs: lifecycle_paths,
     empty: 0,
     cons: fn(count, path) {
@@ -143,8 +113,8 @@ fn count_stale_lifecycle_rows(tracked_paths: List<String>, lifecycle_paths: List
   )
 }
 
-fn count_hand_maintained_in_tracked(tracked_paths: List<String>) -> Int {
-  fold_list(
+fn count_hand_maintained_in_tracked(tracked_paths: std.types.List<String>) -> Int {
+  std.algebra.fold_list(
     xs: derived_hand_maintained_disposition_repo_paths(),
     empty: 0,
     cons: fn(count, hand_path) {
@@ -157,8 +127,8 @@ fn count_hand_maintained_in_tracked(tracked_paths: List<String>) -> Int {
   )
 }
 
-fn count_hand_maintained_in_prior_tracked(prior_tracked_paths: List<String>) -> Int {
-  fold_list(
+fn count_hand_maintained_in_prior_tracked(prior_tracked_paths: std.types.List<String>) -> Int {
+  std.algebra.fold_list(
     xs: derived_hand_maintained_disposition_repo_paths(),
     empty: 0,
     cons: fn(count, hand_path) {
@@ -171,12 +141,12 @@ fn count_hand_maintained_in_prior_tracked(prior_tracked_paths: List<String>) -> 
   )
 }
 
-fn count_duplicate_path_excess(paths: List<String>) -> Int {
-  fold_list(
+fn count_duplicate_path_excess(paths: std.types.List<String>) -> Int {
+  std.algebra.fold_list(
     xs: paths,
     empty: 0,
     cons: fn(excess, path) {
-      let occurrences = path_occurrence_count(paths: paths, target: path)
+      let occurrences = std.keyed_roster.path_occurrence_count(paths: paths, target: path)
       if occurrences > 1 {
         excess + (occurrences - 1)
       } else {
@@ -187,26 +157,26 @@ fn count_duplicate_path_excess(paths: List<String>) -> Int {
 }
 
 fn count_observed_manifest_duplicate_excess(
-  tracked_paths: List<String>,
-  prior_tracked_paths: List<String>,
-  cargo_bin_repo_paths: List<String>
+  tracked_paths: std.types.List<String>,
+  prior_tracked_paths: std.types.List<String>,
+  cargo_bin_repo_paths: std.types.List<String>
 ) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: [tracked_paths, prior_tracked_paths, cargo_bin_repo_paths],
     empty: 0,
     cons: fn(sum, paths) { sum + count_duplicate_path_excess(paths: paths) }
   )
 }
 
-fn rust_source_manifest_state_verdict(observation: RustSourceHostObservation) -> RustSourceManifestStateVerdict {
+fn rust_source_manifest_state_verdict(observation: gunbc.stage0.stage0_rust_host_observation.RustSourceHostObservation) -> RustSourceManifestStateVerdict {
   match observation {
-    RustManifestReadRefused { detail: detail } =>
+    gunbc.stage0.stage0_rust_host_observation.RustManifestReadRefused { detail: detail } =>
       ManifestStateScaffoldRefused { cause: HostManifestReadRefused { detail: detail } }
-    RustManifestParseRefused { detail: detail } =>
+    gunbc.stage0.stage0_rust_host_observation.RustManifestParseRefused { detail: detail } =>
       ManifestStateScaffoldRefused { cause: HostManifestParseRefused { detail: detail } }
-    GitObservationRefused { detail: detail } =>
+    gunbc.stage0.stage0_rust_host_observation.GitObservationRefused { detail: detail } =>
       ManifestStateScaffoldRefused { cause: HostGitObservationRefused { detail: detail } }
-    RustManifestObserved {
+    gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
       repository_revision: repository_revision,
       manifest_content_identity: manifest_content_identity,
       tracked_rust_repo_paths: tracked_paths,
@@ -218,9 +188,9 @@ fn rust_source_manifest_state_verdict(observation: RustSourceHostObservation) ->
         ManifestStateScaffoldRefused { cause: HostManifestReadRefused { detail: "observed manifest missing repository_revision" } }
       } else {
         match emit_population_evidence {
-          EmitPopulationUnobserved { detail: detail } =>
+          gunbc.stage0.stage0_rust_host_observation.EmitPopulationUnobserved { detail: detail } =>
             ManifestStateScaffoldRefused { cause: EmitPopulationUnobservedEvidence { detail: detail } }
-          EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted_stage0_repo_paths } =>
+          gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted_stage0_repo_paths } =>
             let file_grain_paths = file_grain_lifecycle_repo_paths(
               emitted_stage0_repo_paths: emitted_stage0_repo_paths,
               tracked_paths: tracked_paths
@@ -249,7 +219,7 @@ fn rust_source_manifest_state_verdict(observation: RustSourceHostObservation) ->
               cargo_bin_repo_paths: cargo_bin_repo_paths,
               tracked_paths: non_generated_classified_repo_paths()
             )
-            if length(xs: cargo_bin_repo_paths) == 0 {
+            if std.algebra.length(xs: cargo_bin_repo_paths) == 0 {
               ManifestStateScaffoldRefused { cause: HostManifestParseRefused { detail: "observed manifest missing cargo_bin_repo_paths evidence" } }
             } else if untracked_cargo != "" {
               ManifestStateScaffoldRefused { cause: ObservedCargoPathUntracked { path: untracked_cargo } }
@@ -275,33 +245,33 @@ fn rust_source_manifest_state_verdict(observation: RustSourceHostObservation) ->
   }
 }
 
-data rust_source_discovery_prefix_hints: List<String> = [
-  rust_source_prefix_test_harness,
-  rust_source_prefix_tooling,
-  rust_source_prefix_stage0_test,
-  rust_source_prefix_stage0_example
+data rust_source_discovery_prefix_hints: std.types.List<String> = [
+  gunbc.rust_item_host_observation.rust_source_prefix_test_harness,
+  gunbc.rust_item_host_observation.rust_source_prefix_tooling,
+  gunbc.rust_item_host_observation.rust_source_prefix_stage0_test,
+  gunbc.rust_item_host_observation.rust_source_prefix_stage0_example
 ]
 
 data stage0_src_repo_prefix: String = "src/v1/stage0/src/"
 
-data hand_maintained_stage0_filenames_authority_ref: DeclarationRef = DeclarationRef {
+data hand_maintained_stage0_filenames_authority_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "v2.compiler.self_host.stage0_crate_layout",
   decl_name: "hand_maintained_stage0_filenames",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data stage0_partition_crate_rows_authority_ref: DeclarationRef = DeclarationRef {
+data stage0_partition_crate_rows_authority_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "v2.workflow.rust_crate_partition",
   decl_name: "stage0_partition_crate_rows",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data stage0_cargo_bin_manifest_authority_ref: DeclarationRef = stage0_cargo_bin_paths_observation_ref
+data stage0_cargo_bin_manifest_authority_ref: std.decl_ref.DeclarationRef = gunbc.stage0.stage0_cargo_manifest.stage0_cargo_bin_paths_observation_ref
 
-data behavioral_oracle_carrier_ref: DeclarationRef = DeclarationRef {
+data behavioral_oracle_carrier_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.instruments.self_host_module_behavioral_transport_roster",
   decl_name: "compiler_module_behavioral_transport_roster",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
 type RustSourceRole
@@ -312,16 +282,16 @@ type RustSourceRole
   | Tooling
 
 type RustMaintenanceDisposition
-  = Generated { authority: DeclarationRef }
-  | EmitFrom { authority: DeclarationRef }
-  | DeleteWith { roadmap_node: RoadmapNodeId }
+  = Generated { authority: std.decl_ref.DeclarationRef }
+  | EmitFrom { authority: std.decl_ref.DeclarationRef }
+  | DeleteWith { roadmap_node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
   | RetainedKernel { reason: String }
-  | HandScaffold { reason: NonEmptyStr, dissolution: DissolutionCondition }
+  | HandScaffold { reason: NonEmptyStr, dissolution: std.dissolution.DissolutionCondition }
 
 type RustSourceLifecycleRow {
   path: String
-  roles: List<RustSourceRole>
-  maintenance_dispositions: List<RustMaintenanceDisposition>
+  roles: std.types.List<RustSourceRole>
+  maintenance_dispositions: std.types.List<RustMaintenanceDisposition>
 }
 
 fn stage0_src_repo_path(filename: String) -> String {
@@ -329,18 +299,18 @@ fn stage0_src_repo_path(filename: String) -> String {
 }
 
 fn derived_generated_stage0_repo_paths(
-  emitted_stage0_repo_paths: List<String>,
-  tracked_paths: List<String>
-) -> List<String> {
+  emitted_stage0_repo_paths: std.types.List<String>,
+  tracked_paths: std.types.List<String>
+) -> std.types.List<String> {
   filter(
     xs: tracked_paths,
     predicate: fn(path) { path_in_list(path: path, paths: emitted_stage0_repo_paths) }
   )
 }
 
-fn derived_hand_maintained_stage0_repo_paths() -> List<String> {
-  list_map(
-    xs: hand_maintained_stage0_filenames(),
+fn derived_hand_maintained_stage0_repo_paths() -> std.types.List<String> {
+  std.algebra.list_map(
+    xs: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames(),
     f: fn(filename) { stage0_src_repo_path(filename: filename) }
   )
 }
@@ -349,25 +319,25 @@ data v1_interpreter_dispatch_generated_repo_path: String = stage0_src_repo_path(
   filename: "v1_interpreter_dispatch_generated.rs"
 )
 
-data generated_artifact_emit_authority_ref: DeclarationRef = DeclarationRef {
+data generated_artifact_emit_authority_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.generated_artifact_emit",
   decl_name: "artifact_generate",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-fn generated_artifact_repo_paths() -> List<String> {
-  list_map(xs: generated_artifact_registry, f: fn(a) { artifact_path(a: a) })
+fn generated_artifact_repo_paths() -> std.types.List<String> {
+  std.algebra.list_map(xs: gunbc.generated_artifact_registry.generated_artifact_registry, f: fn(a) { gunbc.generated_artifact.artifact_path(a: a) })
 }
 
-fn generated_artifact_stage0_src_repo_paths() -> List<String> {
+fn generated_artifact_stage0_src_repo_paths() -> std.types.List<String> {
   filter(
     xs: generated_artifact_repo_paths(),
     predicate: fn(path) { rust_source_path_has_prefix(path: path, prefix: stage0_src_repo_prefix) }
   )
 }
 
-fn generated_artifact_stage0_src_disposition_rows() -> List<RustSourceLifecycleRow> {
-  list_map(
+fn generated_artifact_stage0_src_disposition_rows() -> std.types.List<RustSourceLifecycleRow> {
+  std.algebra.list_map(
     xs: generated_artifact_stage0_src_repo_paths(),
     f: fn(path) {
       RustSourceLifecycleRow {
@@ -381,15 +351,15 @@ fn generated_artifact_stage0_src_disposition_rows() -> List<RustSourceLifecycleR
   )
 }
 
-fn disposition_authority_rows() -> List<RustSourceLifecycleRow> {
-  fold_list(
+fn disposition_authority_rows() -> std.types.List<RustSourceLifecycleRow> {
+  std.algebra.fold_list(
     xs: generated_artifact_stage0_src_disposition_rows(),
     empty: rust_source_lifecycle_residue_rows,
-    cons: fn(acc, row) { list_snoc_item(xs: acc, item: row) }
+    cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: row) }
   )
 }
 
-fn derived_hand_maintained_disposition_repo_paths() -> List<String> {
+fn derived_hand_maintained_disposition_repo_paths() -> std.types.List<String> {
   filter(
     xs: derived_hand_maintained_stage0_repo_paths(),
     predicate: fn(path) {
@@ -398,7 +368,7 @@ fn derived_hand_maintained_disposition_repo_paths() -> List<String> {
   )
 }
 
-fn generated_artifact_layout_overlap_repo_paths() -> List<String> {
+fn generated_artifact_layout_overlap_repo_paths() -> std.types.List<String> {
   filter(
     xs: derived_hand_maintained_stage0_repo_paths(),
     predicate: fn(path) { path_in_list(path: path, paths: generated_artifact_stage0_src_repo_paths()) }
@@ -406,7 +376,7 @@ fn generated_artifact_layout_overlap_repo_paths() -> List<String> {
 }
 
 fn generated_artifact_layout_overlap_subset_of_hand_maintained_holds() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: generated_artifact_layout_overlap_repo_paths(),
     empty: true,
     cons: fn(ok, path) {
@@ -416,7 +386,7 @@ fn generated_artifact_layout_overlap_subset_of_hand_maintained_holds() -> Bool {
 }
 
 fn generated_artifact_stage0_src_disposition_rows_well_formed() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: generated_artifact_stage0_src_disposition_rows(),
     empty: true,
     cons: fn(ok, row) { ok && lifecycle_row_well_formed(row: row) }
@@ -434,22 +404,22 @@ fn partition_crate_lib_repo_path(crate_dir: String) -> String {
   concat(crate_dir, "/src/lib.rs")
 }
 
-fn derived_partition_crate_lib_repo_paths() -> List<String> {
-  list_map(
-    xs: stage0_partition_crate_rows(),
+fn derived_partition_crate_lib_repo_paths() -> std.types.List<String> {
+  std.algebra.list_map(
+    xs: v2.workflow.rust_crate_partition.stage0_partition_crate_rows(),
     f: fn(row) { partition_crate_lib_repo_path(crate_dir: row.crate_dir) }
   )
 }
 
-fn list_concat_unique(acc: List<String>, items: List<String>) -> List<String> {
-  fold_list(
+fn list_concat_unique(acc: std.types.List<String>, items: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: items,
     empty: acc,
     cons: fn(acc_paths, path) {
       if any(xs: acc_paths, predicate: fn(p) { p == path }) {
         acc_paths
       } else {
-        list_snoc_item(xs: acc_paths, item: path)
+        std.algebra.list_snoc_item(xs: acc_paths, item: path)
       }
     }
   )
@@ -468,13 +438,13 @@ fn path_matches_discovery_prefix_hint(path: String) -> Bool {
 
 data residue_cssl_assembly_reason: String = "hand-retained cssl seed-linked closure assembly kernel — not regen-emitted; counted scaffold until harness consolidation emits it"
 
-data residue_cssl_assembly_dissolution: DissolutionCondition = unbound_dissolution(description: "dissolve-on: cssl_seed_linked_closure_assembly.rs leaves hand_maintained_stage0_filenames() -- i.e. compile_stage0() emits it, so the derived generated population claims it -- or a typed emit producer row deletes the hand file")
+data residue_cssl_assembly_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: cssl_seed_linked_closure_assembly.rs leaves hand_maintained_stage0_filenames() -- i.e. compile_stage0() emits it, so the derived generated population claims it -- or a typed emit producer row deletes the hand file")
 
 data residue_module_path_index_reason: String = "hand_maintained_stage0_dirs lists module_path_index/ but file membership is not enumerated by any join authority yet"
 
-data residue_module_path_index_dissolution: DissolutionCondition = unbound_dissolution(description: "dissolve-on: module_path_index/*.rs paths derive from hand_maintained_stage0_dirs + host census, or the directory dissolves into generated emit")
+data residue_module_path_index_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: module_path_index/*.rs paths derive from hand_maintained_stage0_dirs + host census, or the directory dissolves into generated emit")
 
-fn residue_row(path: String, reason: String, dissolution: DissolutionCondition) -> RustSourceLifecycleRow {
+fn residue_row(path: String, reason: String, dissolution: std.dissolution.DissolutionCondition) -> RustSourceLifecycleRow {
   RustSourceLifecycleRow {
     path: path,
     roles: [],
@@ -484,7 +454,7 @@ fn residue_row(path: String, reason: String, dissolution: DissolutionCondition) 
   }
 }
 
-data rust_source_lifecycle_residue_rows: List<RustSourceLifecycleRow> = [
+data rust_source_lifecycle_residue_rows: std.types.List<RustSourceLifecycleRow> = [
   residue_row(
     path: "src/v1/stage0/src/cssl_seed_linked_closure_assembly.rs",
     reason: residue_cssl_assembly_reason,
@@ -507,11 +477,11 @@ data rust_source_lifecycle_residue_rows: List<RustSourceLifecycleRow> = [
   )
 ]
 
-fn residue_lifecycle_repo_paths() -> List<String> {
-  list_map(xs: rust_source_lifecycle_residue_rows, f: fn(row) { row.path })
+fn residue_lifecycle_repo_paths() -> std.types.List<String> {
+  std.algebra.list_map(xs: rust_source_lifecycle_residue_rows, f: fn(row) { row.path })
 }
 
-fn non_generated_classified_repo_paths() -> List<String> {
+fn non_generated_classified_repo_paths() -> std.types.List<String> {
   let with_residue = list_concat_unique(
     acc: derived_hand_maintained_stage0_repo_paths(),
     items: residue_lifecycle_repo_paths()
@@ -520,9 +490,9 @@ fn non_generated_classified_repo_paths() -> List<String> {
 }
 
 fn file_grain_lifecycle_repo_paths(
-  emitted_stage0_repo_paths: List<String>,
-  tracked_paths: List<String>
-) -> List<String> {
+  emitted_stage0_repo_paths: std.types.List<String>,
+  tracked_paths: std.types.List<String>
+) -> std.types.List<String> {
   list_concat_unique(
     acc: non_generated_classified_repo_paths(),
     items: derived_generated_stage0_repo_paths(
@@ -532,82 +502,82 @@ fn file_grain_lifecycle_repo_paths(
   )
 }
 
-data witness_generated_stage0_fixture_paths: List<String> = [
+data witness_generated_stage0_fixture_paths: std.types.List<String> = [
   stage0_src_repo_path(filename: "witness_generated_fixture_a.rs"),
   stage0_src_repo_path(filename: "witness_generated_fixture_b.rs")
 ]
 
-fn witness_fixture_tracked_paths() -> List<String> {
+fn witness_fixture_tracked_paths() -> std.types.List<String> {
   list_concat_unique(
     acc: non_generated_classified_repo_paths(),
     items: witness_generated_stage0_fixture_paths
   )
 }
 
-fn witness_observation_covering_lifecycle_plus_extra(extra_path: String) -> RustManifestObserved {
+fn witness_observation_covering_lifecycle_plus_extra(extra_path: String) -> gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
   let classified = witness_fixture_tracked_paths()
-  RustManifestObserved {
+  gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
     repository_revision: "witness-deadbeef",
-    manifest_content_identity: Fnv1a64Structural { digest: "abc1230000000000" },
+    manifest_content_identity: std.content_hash.Fnv1a64Structural { digest: "abc1230000000000" },
     tracked_rust_repo_paths: list_concat_unique(acc: classified, items: [extra_path]),
     prior_tracked_rust_repo_paths: classified,
     cargo_bin_repo_paths: ["src/v1/stage0/src/main.rs"],
-    emit_population_evidence: EmitPopulationConfirmed {
+    emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed {
       emitted_stage0_repo_paths: witness_generated_stage0_fixture_paths
     }
   }
 }
 
-fn witness_hand_maintained_growth_observation() -> RustManifestObserved {
+fn witness_hand_maintained_growth_observation() -> gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
   let prior_file_grain = list_concat_unique(
     acc: witness_generated_stage0_fixture_paths,
     items: residue_lifecycle_repo_paths()
   )
   let classified = witness_fixture_tracked_paths()
   let prior_classified = prior_file_grain
-  RustManifestObserved {
+  gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
     repository_revision: "witness-deadbeef",
-    manifest_content_identity: Fnv1a64Structural { digest: "abc1230000000000" },
+    manifest_content_identity: std.content_hash.Fnv1a64Structural { digest: "abc1230000000000" },
     tracked_rust_repo_paths: classified,
     prior_tracked_rust_repo_paths: prior_classified,
     cargo_bin_repo_paths: ["src/v1/stage0/src/main.rs"],
-    emit_population_evidence: EmitPopulationConfirmed {
+    emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed {
       emitted_stage0_repo_paths: witness_generated_stage0_fixture_paths
     }
   }
 }
 
-fn witness_honest_minimal_observation_ok() -> RustManifestObserved {
+fn witness_honest_minimal_observation_ok() -> gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
   let classified = witness_fixture_tracked_paths()
-  RustManifestObserved {
+  gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
     repository_revision: "witness-deadbeef",
-    manifest_content_identity: Fnv1a64Structural { digest: "abc1230000000000" },
+    manifest_content_identity: std.content_hash.Fnv1a64Structural { digest: "abc1230000000000" },
     tracked_rust_repo_paths: classified,
     prior_tracked_rust_repo_paths: classified,
     cargo_bin_repo_paths: ["src/v1/stage0/src/main.rs"],
-    emit_population_evidence: EmitPopulationConfirmed {
+    emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed {
       emitted_stage0_repo_paths: witness_generated_stage0_fixture_paths
     }
   }
 }
 
-fn witness_standing_unclassified_observation(planted_path: String) -> RustManifestObserved {
+fn witness_standing_unclassified_observation(planted_path: String) -> gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
   let classified = witness_fixture_tracked_paths()
   let tracked = list_concat_unique(acc: classified, items: [planted_path])
-  RustManifestObserved {
+  gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
     repository_revision: "witness-deadbeef",
-    manifest_content_identity: Fnv1a64Structural { digest: "abc1230000000000" },
+    manifest_content_identity: std.content_hash.Fnv1a64Structural { digest: "abc1230000000000" },
     tracked_rust_repo_paths: tracked,
     prior_tracked_rust_repo_paths: tracked,
     cargo_bin_repo_paths: ["src/v1/stage0/src/main.rs"],
-    emit_population_evidence: EmitPopulationConfirmed {
+    emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed {
       emitted_stage0_repo_paths: witness_generated_stage0_fixture_paths
     }
   }
 }
 
-fn first_classified_repo_path(classified: List<String>) -> String {
-  fold_list(
+fn first_classified_repo_path(classified: std.types.List<String>) -> String {
+  std.algebra.fold_list(
     xs: classified,
     empty: "",
     cons: fn(first, path) {
@@ -620,23 +590,23 @@ fn first_classified_repo_path(classified: List<String>) -> String {
   )
 }
 
-fn witness_duplicate_tracked_observation() -> RustManifestObserved {
+fn witness_duplicate_tracked_observation() -> gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
   let classified = witness_fixture_tracked_paths()
   let dup_path = first_classified_repo_path(classified: classified)
-  let tracked_with_dup = list_snoc_item(xs: classified, item: dup_path)
-  RustManifestObserved {
+  let tracked_with_dup = std.algebra.list_snoc_item(xs: classified, item: dup_path)
+  gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
     repository_revision: "witness-deadbeef",
-    manifest_content_identity: Fnv1a64Structural { digest: "abc1230000000000" },
+    manifest_content_identity: std.content_hash.Fnv1a64Structural { digest: "abc1230000000000" },
     tracked_rust_repo_paths: tracked_with_dup,
     prior_tracked_rust_repo_paths: classified,
     cargo_bin_repo_paths: ["src/v1/stage0/src/main.rs"],
-    emit_population_evidence: EmitPopulationConfirmed {
+    emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed {
       emitted_stage0_repo_paths: witness_generated_stage0_fixture_paths
     }
   }
 }
 
-fn declaration_ref_populated(ref: DeclarationRef) -> Bool {
+fn declaration_ref_populated(ref: std.decl_ref.DeclarationRef) -> Bool {
   !(ref.module_path == "") && !(ref.decl_name == "")
 }
 
@@ -647,25 +617,25 @@ fn rust_maintenance_disposition_well_formed(disposition: RustMaintenanceDisposit
     DeleteWith { roadmap_node: node } => !((node as String) == "")
     RetainedKernel { reason: reason } => !(reason == "")
     HandScaffold { reason: reason, dissolution: d } =>
-      !((reason as String) == "") && !(dissolution_description(condition: d) == "")
+      !((reason as String) == "") && !(std.dissolution.dissolution_description(condition: d) == "")
   }
 }
 
-data lifecycle_row_well_formed_query_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data lifecycle_row_well_formed_query_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.stage0.stage0_rust_source_lifecycle_scaffold",
     decl_name: "lifecycle_row_well_formed",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data lifecycle_row_well_formed_query_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: lifecycle_row_well_formed — interim scaffold obligation-shape validator; DISSOLVES WHEN V1FinishLine ZeroHandMaintainedRust acceptance graph subsumes row well-formedness (authority dag/gunbc/v1/v1_deletion_plan.dag)")
+data lifecycle_row_well_formed_query_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: lifecycle_row_well_formed — interim scaffold obligation-shape validator; DISSOLVES WHEN V1FinishLine ZeroHandMaintainedRust acceptance graph subsumes row well-formedness (authority dag/gunbc/v1/v1_deletion_plan.dag)")
 
 fn lifecycle_row_well_formed(row: RustSourceLifecycleRow) -> Bool {
   !(row.path == "")
-    && length(xs: row.maintenance_dispositions) > 0
-    && fold_list(
+    && std.algebra.length(xs: row.maintenance_dispositions) > 0
+    && std.algebra.fold_list(
       xs: row.maintenance_dispositions,
       empty: true,
       cons: fn(ok, disposition) {
@@ -675,18 +645,18 @@ fn lifecycle_row_well_formed(row: RustSourceLifecycleRow) -> Bool {
 }
 
 fn rust_source_lifecycle_residue_rows_well_formed() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: rust_source_lifecycle_residue_rows,
     empty: true,
     cons: fn(ok, row) { ok && lifecycle_row_well_formed(row: row) }
   )
 }
 
-fn list_paths_all_unique(paths: List<String>) -> Bool {
-  fold_list(
+fn list_paths_all_unique(paths: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(
     xs: paths,
     empty: true,
-    cons: fn(ok, path) { ok && path_occurrence_count(paths: paths, target: path) == 1 }
+    cons: fn(ok, path) { ok && std.keyed_roster.path_occurrence_count(paths: paths, target: path) == 1 }
   )
 }
 
@@ -699,14 +669,14 @@ fn duplicate_exact_paths_zero_holds() -> Bool {
 }
 
 fn partition_crate_paths_complete_holds() -> Bool {
-  length(xs: derived_partition_crate_lib_repo_paths()) == length(xs: stage0_partition_crate_rows())
+  std.algebra.length(xs: derived_partition_crate_lib_repo_paths()) == std.algebra.length(xs: v2.workflow.rust_crate_partition.stage0_partition_crate_rows())
 }
 
 data cssl_seed_linked_closure_assembly_repo_path: String = stage0_src_repo_path(
   filename: "cssl_seed_linked_closure_assembly.rs"
 )
 
-fn residue_hand_maintained_overlap_repo_paths() -> List<String> {
+fn residue_hand_maintained_overlap_repo_paths() -> std.types.List<String> {
   filter(
     xs: residue_lifecycle_repo_paths(),
     predicate: fn(residue_path) {
@@ -730,7 +700,7 @@ fn file_grain_paths_avoid_discovery_prefix_holds() -> Bool {
 }
 
 fn manifest_state_verdict_scaffold_holds() -> Bool {
-  match rust_source_manifest_state_verdict(observation: current_stage0_rust_source_observation()) {
+  match rust_source_manifest_state_verdict(observation: gunbc.stage0.stage0_rust_host_observation.current_stage0_rust_source_observation()) {
     ManifestStateScaffoldOk => true
     ManifestStateScaffoldRefused { cause: _ } => false
   }
@@ -746,7 +716,7 @@ fn stage0_rust_lifecycle_scaffold_join_mechanical_checks_holds() -> Bool {
     && generated_artifact_layout_overlap_subset_of_hand_maintained_holds()
     && generated_artifact_stage0_src_disposition_rows_well_formed()
     && generated_artifact_stage0_src_disjoint_from_residue_holds()
-    && seed_growth_roster_well_formed_gate_holds()
+    && gunbc.seed_growth_admission.seed_growth_roster_well_formed_gate_holds()
 }
 
 fn stage0_rust_lifecycle_scaffold_mechanical_checks_holds() -> Bool {
@@ -756,4 +726,4 @@ fn stage0_rust_lifecycle_scaffold_mechanical_checks_holds() -> Bool {
 
 data unclassified_axis_rung_note: String = "RUNG DROP, DECLARED (2026-08-20). SUBJECT: the unclassified axis -- count_tracked_unclassified here, and unclassified_paths in gunbc.stage0.stage0_rust_lifecycle_totality, which answer the same question over the same two authorities. DECLARED RUNG: mitigatable. It is NOT mechanically preventable, and it was reported as though it were by carriers that derive the axis correctly while nothing executing can make it fire.\n\nMEASURED AT 026a709a71636d60df325f9183b78febff22901d, by execution, both directions. LIVE: current_stage0_rust_source_observation() through lifecycle_totality_receipt gives tracked=270, generated=126, disposition=7, stale=0, UNCLASSIFIED=137, paths enumerated. HERMETIC: the same predicate over lifecycle_totality_witness_observation(extra_paths: []) gives ZERO. The predicate is not wrong; the subject is. That constructor sets tracked := classified ++ extra_paths, so unclassified_paths is IDENTICALLY extra_paths -- confirmed by planting a path that does not exist on disk and getting back exactly it. A hermetic witness of this carrier can only discover what its author already typed into the call.\n\nTHE LIVE ARM DOES NOT RESCUE IT, FOR TWO REASONS THAT ARE INDEPENDENT OF EACH OTHER. First, it executes nowhere: both files reaching it declare ReadsLiveTree, which the required floor declines, and their exclusion rows name bin_witness_wet_entries as their real executing consumer -- a roster of 94 rows across 38 entry files whose consumer, the ci.yml wet job, was deleted at 611fd02770. Second, and worse, the live witnesses would not detect the frontier even when run: measured under claim_batch --wet at this ref, all three PASS at 137 unclassified. One accepted DerivedUnclassifiedTracked with a positive count OR CargoTargetMissingLifecycleDisposition OR ManifestStateScaffoldOk -- three mutually contradictory states, so it was green at 137 and would have been green at 0. The other asserted only that two Bools are false, which any refusal satisfies, including a git outage. Both disjunctions are repaired in this change; that repair removes a fabricated green and does NOT change the rung, because the witnesses still execute nowhere.\n\nWHAT THIS CHANGE ACTUALLY BUYS, stated narrowly so it is not mistaken for the climb: DerivedUnclassifiedTracked now has a discriminating RED that runs on the required floor. It had none. count_newly_unclassified_tracked is checked first and is the narrower predicate, so every pre-existing constructor reached the newly arm and the standing arm was unreachable by any executing input -- including from a witness named for the unclassified axis that asserted the newly arm and passed. That is one arm of one carrier made falsifiable. The AXIS is still measured over a manufactured subject.\n\nCEILING AND WHY: mechanically preventable is not the ceiling and structural impossibility is. Classification is decidable and fully modeled -- a tracked path either is or is not a member of two closed authorities -- so the reachable end state is that an unclassified file cannot be WRITTEN, not that a check finds it. That is section 4b's construction rung and it is a property of the file, not of two lists that can both omit it.\n\nNEXT-RUNG TRIGGER, and it is deliberately not a wall: an executing consumer for the live observation. Not a restored wet lane by itself -- ReadsLiveTree declines these files from the floor independently, so a wet lane alone leaves them off. Until some executing path reaches the real tracked population, a construction wall over the live arm would be a SECOND unexecuted artifact sitting at exactly this rung while looking like a climb, which is the rung inflation 4b names as worse than sitting low. The 137 is a decision about what this repository intends to classify and is routed to the operator as a discovery rather than landed as a refusal.\n\nRESTORATION: this row is rewritten as an ordinary description -- not amended -- when the axis has an executing consumer over the live population, at which point the honest rung can be re-measured instead of re-argued."
 
-data unclassified_axis_rung_restoration: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the unclassified axis acquires an executing consumer over the LIVE tracked population (not a manufactured observation), at which point unclassified_axis_rung_note is rewritten in one pass and this row deletes with it")
+data unclassified_axis_rung_restoration: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the unclassified axis acquires an executing consumer over the LIVE tracked population (not a manufactured observation), at which point unclassified_axis_rung_note is rewritten in one pass and this row deletes with it")

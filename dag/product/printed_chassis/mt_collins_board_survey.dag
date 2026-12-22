@@ -1,21 +1,5 @@
 module product.printed_chassis.mt_collins_board_survey
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.integer { Int }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.measure { Micrometer, micrometer }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.realization_width { int_min, int_max }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
-import std.affine_space { Point2, point2 }
-import std.orthogonal_geometry { Axis2, Axis2X, Axis2Y, OrthogonalLoop2, OrthogonalRefusal, OrthogonalReady, OrthogonalRefused, orthogonal_loop2, loop2_contains_box, axis2_eq }
-import std.interval_difference_constraints { DifferenceBound, NodeInterval, DifferenceSystemRefusal, DifferenceSystemSolved, DifferenceSystemRefused, DifferenceNodeUndeclared, DifferenceNodeDeclaredTwice, DifferenceDatumUndeclared, DifferenceNodeUnreached, DifferenceBoundsContradict, solve_difference_system, solved_interval }
-import std.claim_evidence { RecordedFact, EvidenceProvenance }
-import extdeps.units.nist_sp811 { nanometres_per_inch }
-import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -30,37 +14,37 @@ type SurveyFeature
   | SurveyHoleCentre { hole: CollinsMountingHole }
 
 type LengthReading
-  = TapeInchSixteenths { sixteenths: Nat }
-  | RulerMillimetres { millimetres: Nat }
-  | RulerHalfMillimetres { half_millimetres: Nat }
+  = TapeInchSixteenths { sixteenths: std.nat.Nat }
+  | RulerMillimetres { millimetres: std.nat.Nat }
+  | RulerHalfMillimetres { half_millimetres: std.nat.Nat }
   | ObservedFlush
-  | MicrometerCentreToCentre { hundredths: Nat, cross_offset_bound_micrometres: Nat }
+  | MicrometerCentreToCentre { hundredths: std.nat.Nat, cross_offset_bound_micrometres: std.nat.Nat }
 
 type SurveySpan {
-  axis: Axis2
+  axis: std.orthogonal_geometry.Axis2
   low: SurveyFeature
   high: SurveyFeature
   reading: LengthReading
-  assignment: SpanAssignmentStanding
+  assignment: product.printed_chassis.board_mechanical_reference.SpanAssignmentStanding
 }
 
 type CollinsBoardSurvey {
-  outline: List<CollinsBoardEdge>
-  holes: List<CollinsMountingHole>
+  outline: std.types.List<CollinsBoardEdge>
+  holes: std.types.List<CollinsMountingHole>
   x_datum: CollinsBoardEdge
   y_datum: CollinsBoardEdge
-  spans: List<SurveySpan>
-  resolution: ReadingResolutionStanding
+  spans: std.types.List<SurveySpan>
+  resolution: product.printed_chassis.board_mechanical_reference.ReadingResolutionStanding
 }
 
-fn edge_letter(e: CollinsBoardEdge) -> NonEmptyStr {
+fn edge_letter(e: CollinsBoardEdge) -> std.types.NonEmptyStr {
   match e {
     CollinsEdgeA => "A" CollinsEdgeB => "B" CollinsEdgeC => "C" CollinsEdgeD => "D" CollinsEdgeE => "E"
     CollinsEdgeF => "F" CollinsEdgeG => "G" CollinsEdgeH => "H" CollinsEdgeI => "I" CollinsEdgeJ => "J"
   }
 }
 
-fn edge_place(e: CollinsBoardEdge) -> NonEmptyStr {
+fn edge_place(e: CollinsBoardEdge) -> std.types.NonEmptyStr {
   match e {
     CollinsEdgeA => "front, fan side"
     CollinsEdgeB => "right side"
@@ -75,37 +59,37 @@ fn edge_place(e: CollinsBoardEdge) -> NonEmptyStr {
   }
 }
 
-fn edge_position_axis(e: CollinsBoardEdge) -> Axis2 {
+fn edge_position_axis(e: CollinsBoardEdge) -> std.orthogonal_geometry.Axis2 {
   match e {
-    CollinsEdgeA => Axis2Y CollinsEdgeC => Axis2Y CollinsEdgeE => Axis2Y CollinsEdgeG => Axis2Y CollinsEdgeI => Axis2Y
-    CollinsEdgeB => Axis2X CollinsEdgeD => Axis2X CollinsEdgeF => Axis2X CollinsEdgeH => Axis2X CollinsEdgeJ => Axis2X
+    CollinsEdgeA => std.orthogonal_geometry.Axis2Y CollinsEdgeC => std.orthogonal_geometry.Axis2Y CollinsEdgeE => std.orthogonal_geometry.Axis2Y CollinsEdgeG => std.orthogonal_geometry.Axis2Y CollinsEdgeI => std.orthogonal_geometry.Axis2Y
+    CollinsEdgeB => std.orthogonal_geometry.Axis2X CollinsEdgeD => std.orthogonal_geometry.Axis2X CollinsEdgeF => std.orthogonal_geometry.Axis2X CollinsEdgeH => std.orthogonal_geometry.Axis2X CollinsEdgeJ => std.orthogonal_geometry.Axis2X
   }
 }
 
-fn hole_silkscreen(h: CollinsMountingHole) -> NonEmptyStr {
+fn hole_silkscreen(h: CollinsMountingHole) -> std.types.NonEmptyStr {
   match h {
     CollinsMh1 => "MH1" CollinsMh3 => "MH3" CollinsMh5 => "MH5" CollinsMh6 => "MH6" CollinsMh8 => "MH8"
     CollinsMh9 => "MH9" CollinsMh11 => "MH11" CollinsMh12 => "MH12" CollinsMh14 => "MH14" CollinsMh15 => "MH15"
   }
 }
 
-fn feature_id(f: SurveyFeature) -> NonEmptyStr {
+fn feature_id(f: SurveyFeature) -> std.types.NonEmptyStr {
   match f {
-    SurveyEdge { edge: e } => concat("edge ", edge_letter(e: e)) as NonEmptyStr
+    SurveyEdge { edge: e } => concat("edge ", edge_letter(e: e)) as std.types.NonEmptyStr
     SurveyHoleCentre { hole: h } => hole_silkscreen(h: h)
   }
 }
 
-fn feature_on_axis(f: SurveyFeature, axis: Axis2) -> Bool {
+fn feature_on_axis(f: SurveyFeature, axis: std.orthogonal_geometry.Axis2) -> Bool {
   match f {
-    SurveyEdge { edge: e } => axis2_eq(a: edge_position_axis(e: e), b: axis)
+    SurveyEdge { edge: e } => std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: e), b: axis)
     SurveyHoleCentre { hole: _ } => true
   }
 }
 
 fn reading_nanometres(r: LengthReading) -> Int {
   match r {
-    TapeInchSixteenths { sixteenths: n } => n * nanometres_per_inch() / 16
+    TapeInchSixteenths { sixteenths: n } => n * extdeps.units.nist_sp811.nanometres_per_inch() / 16
     RulerMillimetres { millimetres: n } => n * 1000000
     RulerHalfMillimetres { half_millimetres: n } => n * 500000
     ObservedFlush => 0
@@ -113,13 +97,13 @@ fn reading_nanometres(r: LengthReading) -> Int {
   }
 }
 
-fn centre_reading_cosine_allowance_nm(distance_nm: Nat, cross_nm: Nat) -> Nat {
+fn centre_reading_cosine_allowance_nm(distance_nm: std.nat.Nat, cross_nm: std.nat.Nat) -> std.nat.Nat {
   (cross_nm * cross_nm + distance_nm - 1) / distance_nm
 }
 
-fn reading_half_width_nanometres(r: LengthReading) -> Nat {
+fn reading_half_width_nanometres(r: LengthReading) -> std.nat.Nat {
   match r {
-    TapeInchSixteenths { sixteenths: _ } => nanometres_per_inch() / 32
+    TapeInchSixteenths { sixteenths: _ } => extdeps.units.nist_sp811.nanometres_per_inch() / 32
     RulerMillimetres { millimetres: _ } => 500000
     RulerHalfMillimetres { half_millimetres: _ } => 250000
     ObservedFlush => 500000
@@ -129,7 +113,7 @@ fn reading_half_width_nanometres(r: LengthReading) -> Nat {
 
 fn centre_reading_cross_bound_nm(r: LengthReading) -> Int? {
   match r {
-    MicrometerCentreToCentre { hundredths: _, cross_offset_bound_micrometres: c } => Present { value: c * 1000 }
+    MicrometerCentreToCentre { hundredths: _, cross_offset_bound_micrometres: c } => std.optional.Present { value: c * 1000 }
     TapeInchSixteenths { sixteenths: _ } => none
     RulerMillimetres { millimetres: _ } => none
     RulerHalfMillimetres { half_millimetres: _ } => none
@@ -139,14 +123,14 @@ fn centre_reading_cross_bound_nm(r: LengthReading) -> Int? {
 
 fn edge(e: CollinsBoardEdge) -> SurveyFeature { SurveyEdge { edge: e } }
 fn hole(h: CollinsMountingHole) -> SurveyFeature { SurveyHoleCentre { hole: h } }
-fn stated(axis: Axis2, low: SurveyFeature, high: SurveyFeature, reading: LengthReading) -> SurveySpan {
-  SurveySpan { axis: axis, low: low, high: high, reading: reading, assignment: SpanStatedByOperator }
+fn stated(axis: std.orthogonal_geometry.Axis2, low: SurveyFeature, high: SurveyFeature, reading: LengthReading) -> SurveySpan {
+  SurveySpan { axis: axis, low: low, high: high, reading: reading, assignment: product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
 }
-fn inferred(axis: Axis2, low: SurveyFeature, high: SurveyFeature, reading: LengthReading) -> SurveySpan {
-  SurveySpan { axis: axis, low: low, high: high, reading: reading, assignment: SpanPairOrderInferredFromPhotograph }
+fn inferred(axis: std.orthogonal_geometry.Axis2, low: SurveyFeature, high: SurveyFeature, reading: LengthReading) -> SurveySpan {
+  SurveySpan { axis: axis, low: low, high: high, reading: reading, assignment: product.printed_chassis.board_mechanical_reference.SpanPairOrderInferredFromPhotograph }
 }
 
-data collins_board_survey_2026_12_21: RecordedFact<CollinsBoardSurvey> = RecordedFact {
+data collins_board_survey_2026_12_21: std.claim_evidence.RecordedFact<CollinsBoardSurvey> = std.claim_evidence.RecordedFact {
   id: "mt-collins-board-survey-2026-12-21",
   value: CollinsBoardSurvey {
     outline: [CollinsEdgeA, CollinsEdgeB, CollinsEdgeC, CollinsEdgeD, CollinsEdgeE, CollinsEdgeF, CollinsEdgeG, CollinsEdgeH, CollinsEdgeI, CollinsEdgeJ],
@@ -154,52 +138,52 @@ data collins_board_survey_2026_12_21: RecordedFact<CollinsBoardSurvey> = Recorde
     x_datum: CollinsEdgeJ,
     y_datum: CollinsEdgeA,
     spans: [
-      stated(axis: Axis2X, low: edge(e: CollinsEdgeJ), high: edge(e: CollinsEdgeH), reading: TapeInchSixteenths { sixteenths: 98 }),
-      stated(axis: Axis2X, low: edge(e: CollinsEdgeH), high: edge(e: CollinsEdgeF), reading: TapeInchSixteenths { sixteenths: 23 }),
-      stated(axis: Axis2X, low: edge(e: CollinsEdgeF), high: edge(e: CollinsEdgeD), reading: RulerMillimetres { millimetres: 81 }),
-      stated(axis: Axis2X, low: edge(e: CollinsEdgeD), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 153 }),
-      stated(axis: Axis2X, low: edge(e: CollinsEdgeJ), high: edge(e: CollinsEdgeB), reading: TapeInchSixteenths { sixteenths: 270 }),
-      stated(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: edge(e: CollinsEdgeC), reading: TapeInchSixteenths { sixteenths: 322 }),
-      stated(axis: Axis2Y, low: edge(e: CollinsEdgeI), high: edge(e: CollinsEdgeG), reading: TapeInchSixteenths { sixteenths: 118 }),
-      stated(axis: Axis2Y, low: edge(e: CollinsEdgeE), high: edge(e: CollinsEdgeC), reading: RulerMillimetres { millimetres: 115 }),
-      stated(axis: Axis2Y, low: edge(e: CollinsEdgeG), high: edge(e: CollinsEdgeC), reading: ObservedFlush),
-      inferred(axis: Axis2X, low: edge(e: CollinsEdgeH), high: hole(h: CollinsMh1), reading: RulerMillimetres { millimetres: 10 }),
-      inferred(axis: Axis2Y, low: hole(h: CollinsMh1), high: edge(e: CollinsEdgeG), reading: RulerMillimetres { millimetres: 35 }),
-      inferred(axis: Axis2X, low: edge(e: CollinsEdgeH), high: hole(h: CollinsMh3), reading: RulerHalfMillimetres { half_millimetres: 17 }),
-      inferred(axis: Axis2Y, low: edge(e: CollinsEdgeI), high: hole(h: CollinsMh3), reading: RulerMillimetres { millimetres: 36 }),
-      inferred(axis: Axis2X, low: edge(e: CollinsEdgeD), high: hole(h: CollinsMh8), reading: RulerMillimetres { millimetres: 21 }),
-      inferred(axis: Axis2Y, low: hole(h: CollinsMh8), high: edge(e: CollinsEdgeC), reading: RulerMillimetres { millimetres: 34 }),
-      inferred(axis: Axis2X, low: hole(h: CollinsMh9), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 11 }),
-      inferred(axis: Axis2Y, low: hole(h: CollinsMh9), high: edge(e: CollinsEdgeC), reading: RulerMillimetres { millimetres: 35 }),
-      inferred(axis: Axis2X, low: hole(h: CollinsMh12), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 11 }),
-      inferred(axis: Axis2Y, low: hole(h: CollinsMh12), high: edge(e: CollinsEdgeC), reading: TapeInchSixteenths { sixteenths: 152 }),
-      inferred(axis: Axis2X, low: edge(e: CollinsEdgeJ), high: hole(h: CollinsMh14), reading: RulerMillimetres { millimetres: 22 }),
-      inferred(axis: Axis2Y, low: hole(h: CollinsMh14), high: edge(e: CollinsEdgeI), reading: RulerMillimetres { millimetres: 47 }),
-      inferred(axis: Axis2X, low: edge(e: CollinsEdgeJ), high: hole(h: CollinsMh15), reading: RulerMillimetres { millimetres: 13 }),
-      inferred(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh15), reading: RulerMillimetres { millimetres: 27 }),
-      inferred(axis: Axis2X, low: edge(e: CollinsEdgeJ), high: hole(h: CollinsMh6), reading: RulerMillimetres { millimetres: 117 }),
-      inferred(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh6), reading: RulerMillimetres { millimetres: 27 }),
-      inferred(axis: Axis2X, low: hole(h: CollinsMh11), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 105 }),
-      inferred(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh11), reading: RulerMillimetres { millimetres: 27 }),
-      inferred(axis: Axis2X, low: hole(h: CollinsMh5), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 12 }),
-      stated(axis: Axis2X, low: hole(h: CollinsMh1), high: hole(h: CollinsMh8), reading: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }),
-      inferred(axis: Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh5), reading: RulerMillimetres { millimetres: 27 }),
+      stated(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeJ), high: edge(e: CollinsEdgeH), reading: TapeInchSixteenths { sixteenths: 98 }),
+      stated(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeH), high: edge(e: CollinsEdgeF), reading: TapeInchSixteenths { sixteenths: 23 }),
+      stated(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeF), high: edge(e: CollinsEdgeD), reading: RulerMillimetres { millimetres: 81 }),
+      stated(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeD), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 153 }),
+      stated(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeJ), high: edge(e: CollinsEdgeB), reading: TapeInchSixteenths { sixteenths: 270 }),
+      stated(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeA), high: edge(e: CollinsEdgeC), reading: TapeInchSixteenths { sixteenths: 322 }),
+      stated(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeI), high: edge(e: CollinsEdgeG), reading: TapeInchSixteenths { sixteenths: 118 }),
+      stated(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeE), high: edge(e: CollinsEdgeC), reading: RulerMillimetres { millimetres: 115 }),
+      stated(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeG), high: edge(e: CollinsEdgeC), reading: ObservedFlush),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeH), high: hole(h: CollinsMh1), reading: RulerMillimetres { millimetres: 10 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: hole(h: CollinsMh1), high: edge(e: CollinsEdgeG), reading: RulerMillimetres { millimetres: 35 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeH), high: hole(h: CollinsMh3), reading: RulerHalfMillimetres { half_millimetres: 17 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeI), high: hole(h: CollinsMh3), reading: RulerMillimetres { millimetres: 36 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeD), high: hole(h: CollinsMh8), reading: RulerMillimetres { millimetres: 21 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: hole(h: CollinsMh8), high: edge(e: CollinsEdgeC), reading: RulerMillimetres { millimetres: 34 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: hole(h: CollinsMh9), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 11 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: hole(h: CollinsMh9), high: edge(e: CollinsEdgeC), reading: RulerMillimetres { millimetres: 35 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: hole(h: CollinsMh12), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 11 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: hole(h: CollinsMh12), high: edge(e: CollinsEdgeC), reading: TapeInchSixteenths { sixteenths: 152 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeJ), high: hole(h: CollinsMh14), reading: RulerMillimetres { millimetres: 22 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: hole(h: CollinsMh14), high: edge(e: CollinsEdgeI), reading: RulerMillimetres { millimetres: 47 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeJ), high: hole(h: CollinsMh15), reading: RulerMillimetres { millimetres: 13 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh15), reading: RulerMillimetres { millimetres: 27 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: edge(e: CollinsEdgeJ), high: hole(h: CollinsMh6), reading: RulerMillimetres { millimetres: 117 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh6), reading: RulerMillimetres { millimetres: 27 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: hole(h: CollinsMh11), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 105 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh11), reading: RulerMillimetres { millimetres: 27 }),
+      inferred(axis: std.orthogonal_geometry.Axis2X, low: hole(h: CollinsMh5), high: edge(e: CollinsEdgeB), reading: RulerMillimetres { millimetres: 12 }),
+      stated(axis: std.orthogonal_geometry.Axis2X, low: hole(h: CollinsMh1), high: hole(h: CollinsMh8), reading: MicrometerCentreToCentre { hundredths: 13000, cross_offset_bound_micrometres: 3000 }),
+      inferred(axis: std.orthogonal_geometry.Axis2Y, low: edge(e: CollinsEdgeA), high: hole(h: CollinsMh5), reading: RulerMillimetres { millimetres: 27 }),
     ],
-    resolution: ResolutionAssumedFromStatedUnit,
+    resolution: product.printed_chassis.board_mechanical_reference.ResolutionAssumedFromStatedUnit,
   },
 }
 
-data collins_board_survey_provenance: EvidenceProvenance = EvidenceProvenance {
+data collins_board_survey_provenance: std.claim_evidence.EvidenceProvenance = std.claim_evidence.EvidenceProvenance {
   entity: "operator-conversation/mt-collins-board-survey-2026-12-21",
   activity: "manual-tape-ruler-and-micrometer-measurement",
   agent: "operator",
 }
 
-fn collins_board_survey_standing() -> CitedFigureStanding {
-  ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "product.printed_chassis.mt_collins_board_survey", decl_name: "collins_board_survey_2026_12_21")) }
+fn collins_board_survey_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "product.printed_chassis.mt_collins_board_survey", decl_name: "collins_board_survey_2026_12_21")) }
 }
 
-fn collins_board_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 5200) }
+fn collins_board_frame() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 5200) }
 
 type SurveyedInterval {
   low_nm: Int
@@ -218,130 +202,130 @@ type SurveyedHole {
 }
 
 type SurveyEnvelope {
-  width: Micrometer
-  depth: Micrometer
+  width: std.measure.Micrometer
+  depth: std.measure.Micrometer
 }
 
 type CollinsSurveyRefusal
-  = SurveySpanOffAxis { low: NonEmptyStr, high: NonEmptyStr }
-  | SurveyAxisRefused { axis: Axis2, cause: DifferenceSystemRefusal }
-  | SurveyFeatureUnsolved { feature: NonEmptyStr }
+  = SurveySpanOffAxis { low: std.types.NonEmptyStr, high: std.types.NonEmptyStr }
+  | SurveyAxisRefused { axis: std.orthogonal_geometry.Axis2, cause: std.interval_difference_constraints.DifferenceSystemRefusal }
+  | SurveyFeatureUnsolved { feature: std.types.NonEmptyStr }
   | SurveyOutlineCornerUndefined { at: CollinsBoardEdge }
-  | SurveyOutlineRefused { cause: OrthogonalRefusal }
+  | SurveyOutlineRefused { cause: std.orthogonal_geometry.OrthogonalRefusal }
   | SurveyDatumNotExtreme { datum: CollinsBoardEdge }
   | SurveyHoleOutsideOutline { hole: CollinsMountingHole }
   | SurveyHoleMayCrossOutline { hole: CollinsMountingHole, edge: CollinsBoardEdge }
   | SurveyEnvelopeUnrepresentable
-  | SurveyCentreReadingNotBetweenHoles { low: NonEmptyStr, high: NonEmptyStr }
-  | SurveyCrossOffsetBeyondBound { low: NonEmptyStr, high: NonEmptyStr }
-  | SurveyCentreDistanceInfeasible { low: NonEmptyStr, high: NonEmptyStr }
-  | SurveyCentreReadingNotPositive { low: NonEmptyStr, high: NonEmptyStr }
-  | SurveyCentreReadingsRepeated { low: NonEmptyStr, high: NonEmptyStr }
+  | SurveyCentreReadingNotBetweenHoles { low: std.types.NonEmptyStr, high: std.types.NonEmptyStr }
+  | SurveyCrossOffsetBeyondBound { low: std.types.NonEmptyStr, high: std.types.NonEmptyStr }
+  | SurveyCentreDistanceInfeasible { low: std.types.NonEmptyStr, high: std.types.NonEmptyStr }
+  | SurveyCentreReadingNotPositive { low: std.types.NonEmptyStr, high: std.types.NonEmptyStr }
+  | SurveyCentreReadingsRepeated { low: std.types.NonEmptyStr, high: std.types.NonEmptyStr }
 
 type CollinsSurveySolution
-  = CollinsSurveySolved { edges: List<SurveyedEdge>, holes: List<SurveyedHole>, outline: OrthogonalLoop2, envelope: SurveyEnvelope }
+  = CollinsSurveySolved { edges: std.types.List<SurveyedEdge>, holes: std.types.List<SurveyedHole>, outline: std.orthogonal_geometry.OrthogonalLoop2, envelope: SurveyEnvelope }
   | CollinsSurveyRefused { cause: CollinsSurveyRefusal }
 
-fn span_bound(s: SurveySpan) -> DifferenceBound {
-  DifferenceBound { low_node: feature_id(f: s.low), high_node: feature_id(f: s.high), difference: reading_nanometres(r: s.reading), half_width: reading_half_width_nanometres(r: s.reading) }
+fn span_bound(s: SurveySpan) -> std.interval_difference_constraints.DifferenceBound {
+  std.interval_difference_constraints.DifferenceBound { low_node: feature_id(f: s.low), high_node: feature_id(f: s.high), difference: reading_nanometres(r: s.reading), half_width: reading_half_width_nanometres(r: s.reading) }
 }
 
-fn axis_features(survey: CollinsBoardSurvey, axis: Axis2) -> List<NonEmptyStr> {
-  concat(map(filter(survey.outline, e => axis2_eq(a: edge_position_axis(e: e), b: axis)), e => feature_id(f: edge(e: e))), map(survey.holes, h => feature_id(f: hole(h: h))))
+fn axis_features(survey: CollinsBoardSurvey, axis: std.orthogonal_geometry.Axis2) -> std.types.List<std.types.NonEmptyStr> {
+  concat(map(filter(survey.outline, e => std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: e), b: axis)), e => feature_id(f: edge(e: e))), map(survey.holes, h => feature_id(f: hole(h: h))))
 }
 
-fn axis_bounds(survey: CollinsBoardSurvey, axis: Axis2) -> List<DifferenceBound> {
-  map(filter(survey.spans, s => axis2_eq(a: s.axis, b: axis)), s => span_bound(s: s))
+fn axis_bounds(survey: CollinsBoardSurvey, axis: std.orthogonal_geometry.Axis2) -> std.types.List<std.interval_difference_constraints.DifferenceBound> {
+  map(filter(survey.spans, s => std.orthogonal_geometry.axis2_eq(a: s.axis, b: axis)), s => span_bound(s: s))
 }
 
-fn interval_of(intervals: List<NodeInterval>, f: SurveyFeature) -> SurveyedInterval? {
-  match solved_interval(intervals: intervals, node: feature_id(f: f)) {
-    Present { value: i } => Present { value: SurveyedInterval { low_nm: i.low, high_nm: i.high } }
-    Absent => none
+fn interval_of(intervals: std.types.List<std.interval_difference_constraints.NodeInterval>, f: SurveyFeature) -> SurveyedInterval? {
+  match std.interval_difference_constraints.solved_interval(intervals: intervals, node: feature_id(f: f)) {
+    std.optional.Present { value: i } => std.optional.Present { value: SurveyedInterval { low_nm: i.low, high_nm: i.high } }
+    std.optional.Absent => none
   }
 }
 
-fn axis_intervals(e: CollinsBoardEdge, xs: List<NodeInterval>, ys: List<NodeInterval>) -> List<NodeInterval> {
-  if axis2_eq(a: edge_position_axis(e: e), b: Axis2X) { xs } else { ys }
+fn axis_intervals(e: CollinsBoardEdge, xs: std.types.List<std.interval_difference_constraints.NodeInterval>, ys: std.types.List<std.interval_difference_constraints.NodeInterval>) -> std.types.List<std.interval_difference_constraints.NodeInterval> {
+  if std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: e), b: std.orthogonal_geometry.Axis2X) { xs } else { ys }
 }
 
-fn solved_edge(e: CollinsBoardEdge, xs: List<NodeInterval>, ys: List<NodeInterval>) -> List<SurveyedEdge> {
+fn solved_edge(e: CollinsBoardEdge, xs: std.types.List<std.interval_difference_constraints.NodeInterval>, ys: std.types.List<std.interval_difference_constraints.NodeInterval>) -> std.types.List<SurveyedEdge> {
   match interval_of(intervals: axis_intervals(e: e, xs: xs, ys: ys), f: edge(e: e)) {
-    Present { value: i } => [SurveyedEdge { edge: e, position: i }]
-    Absent => []
+    std.optional.Present { value: i } => [SurveyedEdge { edge: e, position: i }]
+    std.optional.Absent => []
   }
 }
 
-fn solved_hole(h: CollinsMountingHole, xs: List<NodeInterval>, ys: List<NodeInterval>) -> List<SurveyedHole> {
+fn solved_hole(h: CollinsMountingHole, xs: std.types.List<std.interval_difference_constraints.NodeInterval>, ys: std.types.List<std.interval_difference_constraints.NodeInterval>) -> std.types.List<SurveyedHole> {
   match interval_of(intervals: xs, f: hole(h: h)) {
-    Absent => []
-    Present { value: x } => match interval_of(intervals: ys, f: hole(h: h)) {
-      Absent => []
-      Present { value: y } => [SurveyedHole { hole: h, from_left: x, from_front: y }]
+    std.optional.Absent => []
+    std.optional.Present { value: x } => match interval_of(intervals: ys, f: hole(h: h)) {
+      std.optional.Absent => []
+      std.optional.Present { value: y } => [SurveyedHole { hole: h, from_left: x, from_front: y }]
     }
   }
 }
 
 fn nominal_nm(i: SurveyedInterval) -> Int { (i.low_nm + i.high_nm) / 2 }
 
-fn edge_interval(edges: List<SurveyedEdge>, e: CollinsBoardEdge) -> SurveyedInterval? {
+fn edge_interval(edges: std.types.List<SurveyedEdge>, e: CollinsBoardEdge) -> SurveyedInterval? {
   match first(filter(edges, s => s.edge == e)) {
-    Present { value: s } => Present { value: s.position }
-    Absent => none
+    std.optional.Present { value: s } => std.optional.Present { value: s.position }
+    std.optional.Absent => none
   }
 }
 
-fn corner(edges: List<SurveyedEdge>, a: CollinsBoardEdge, b: CollinsBoardEdge) -> Point2? {
-  let vertical = if axis2_eq(a: edge_position_axis(e: a), b: Axis2X) { a } else { b }
-  let horizontal = if axis2_eq(a: edge_position_axis(e: a), b: Axis2Y) { a } else { b }
-  if axis2_eq(a: edge_position_axis(e: a), b: edge_position_axis(e: b)) {
+fn corner(edges: std.types.List<SurveyedEdge>, a: CollinsBoardEdge, b: CollinsBoardEdge) -> std.affine_space.Point2? {
+  let vertical = if std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: a), b: std.orthogonal_geometry.Axis2X) { a } else { b }
+  let horizontal = if std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: a), b: std.orthogonal_geometry.Axis2Y) { a } else { b }
+  if std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: a), b: edge_position_axis(e: b)) {
     none
   } else {
     match edge_interval(edges: edges, e: vertical) {
-      Absent => none
-      Present { value: x } => match edge_interval(edges: edges, e: horizontal) {
-        Absent => none
-        Present { value: y } => Present { value: point2(frame: collins_board_frame(), x: nominal_nm(i: x), y: nominal_nm(i: y)) }
+      std.optional.Absent => none
+      std.optional.Present { value: x } => match edge_interval(edges: edges, e: horizontal) {
+        std.optional.Absent => none
+        std.optional.Present { value: y } => std.optional.Present { value: std.affine_space.point2(frame: collins_board_frame(), x: nominal_nm(i: x), y: nominal_nm(i: y)) }
       }
     }
   }
 }
 
-fn successor(outline: List<CollinsBoardEdge>, index: Int) -> CollinsBoardEdge? {
+fn successor(outline: std.types.List<CollinsBoardEdge>, index: Int) -> CollinsBoardEdge? {
   first(map(filter(enumerate(outline), p => p.first == (index + 1) % count(outline)), p => p.second))
 }
 
 type EdgeSolve {
-  feature: NonEmptyStr
-  solved: List<SurveyedEdge>
+  feature: std.types.NonEmptyStr
+  solved: std.types.List<SurveyedEdge>
 }
 
 type HoleSolve {
-  feature: NonEmptyStr
-  solved: List<SurveyedHole>
+  feature: std.types.NonEmptyStr
+  solved: std.types.List<SurveyedHole>
 }
 
 type CornerFold {
-  corners: List<Point2>
+  corners: std.types.List<std.affine_space.Point2>
   broken_at: CollinsBoardEdge?
 }
 
-fn outline_corners(outline: List<CollinsBoardEdge>, edges: List<SurveyedEdge>) -> CornerFold {
+fn outline_corners(outline: std.types.List<CollinsBoardEdge>, edges: std.types.List<SurveyedEdge>) -> CornerFold {
   fold(enumerate(outline), init: CornerFold { corners: [], broken_at: none }, f: (acc, p) =>
     match acc.broken_at {
-      Present { value: _ } => acc
-      Absent => match successor(outline: outline, index: p.first) {
-        Absent => CornerFold { corners: acc.corners, broken_at: Present { value: p.second } }
-        Present { value: next } => match corner(edges: edges, a: p.second, b: next) {
-          Absent => CornerFold { corners: acc.corners, broken_at: Present { value: p.second } }
-          Present { value: c } => CornerFold { corners: concat(acc.corners, [c]), broken_at: none }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => match successor(outline: outline, index: p.first) {
+        std.optional.Absent => CornerFold { corners: acc.corners, broken_at: std.optional.Present { value: p.second } }
+        std.optional.Present { value: next } => match corner(edges: edges, a: p.second, b: next) {
+          std.optional.Absent => CornerFold { corners: acc.corners, broken_at: std.optional.Present { value: p.second } }
+          std.optional.Present { value: c } => CornerFold { corners: concat(acc.corners, [c]), broken_at: none }
         }
       }
     })
 }
 
-fn hole_box_inside(outline: OrthogonalLoop2, h: SurveyedHole) -> Bool {
-  loop2_contains_box(l: outline, min: point2(frame: collins_board_frame(), x: h.from_left.low_nm, y: h.from_front.low_nm), max: point2(frame: collins_board_frame(), x: h.from_left.high_nm, y: h.from_front.high_nm))
+fn hole_box_inside(outline: std.orthogonal_geometry.OrthogonalLoop2, h: SurveyedHole) -> Bool {
+  std.orthogonal_geometry.loop2_contains_box(l: outline, min: std.affine_space.point2(frame: collins_board_frame(), x: h.from_left.low_nm, y: h.from_front.low_nm), max: std.affine_space.point2(frame: collins_board_frame(), x: h.from_left.high_nm, y: h.from_front.high_nm))
 }
 
 fn is_centre_span(s: SurveySpan) -> Bool {
@@ -352,23 +336,23 @@ fn is_hole_feature(f: SurveyFeature) -> Bool {
   match f { SurveyEdge { edge: _ } => false SurveyHoleCentre { hole: _ } => true }
 }
 
-fn other_axis(axis: Axis2) -> Axis2 {
-  if axis2_eq(a: axis, b: Axis2X) { Axis2Y } else { Axis2X }
+fn other_axis(axis: std.orthogonal_geometry.Axis2) -> std.orthogonal_geometry.Axis2 {
+  if std.orthogonal_geometry.axis2_eq(a: axis, b: std.orthogonal_geometry.Axis2X) { std.orthogonal_geometry.Axis2Y } else { std.orthogonal_geometry.Axis2X }
 }
 
-fn anchored_difference(survey: CollinsBoardSurvey, axis: Axis2, from: SurveyFeature, to: SurveyFeature) -> SurveyedInterval? {
-  match solve_difference_system(datum: feature_id(f: from), nodes: axis_features(survey: survey, axis: axis), bounds: axis_bounds(survey: survey, axis: axis)) {
-    DifferenceSystemRefused { cause: _ } => none
-    DifferenceSystemSolved { intervals: ivs } => interval_of(intervals: ivs, f: to)
+fn anchored_difference(survey: CollinsBoardSurvey, axis: std.orthogonal_geometry.Axis2, from: SurveyFeature, to: SurveyFeature) -> SurveyedInterval? {
+  match std.interval_difference_constraints.solve_difference_system(datum: feature_id(f: from), nodes: axis_features(survey: survey, axis: axis), bounds: axis_bounds(survey: survey, axis: axis)) {
+    std.interval_difference_constraints.DifferenceSystemRefused { cause: _ } => none
+    std.interval_difference_constraints.DifferenceSystemSolved { intervals: ivs } => interval_of(intervals: ivs, f: to)
   }
 }
 
 fn largest_magnitude(i: SurveyedInterval) -> Int {
-  int_max(a: if i.low_nm < 0 { 0 - i.low_nm } else { i.low_nm }, b: if i.high_nm < 0 { 0 - i.high_nm } else { i.high_nm })
+  std.realization_width.int_max(a: if i.low_nm < 0 { 0 - i.low_nm } else { i.low_nm }, b: if i.high_nm < 0 { 0 - i.high_nm } else { i.high_nm })
 }
 
 fn smallest_magnitude(i: SurveyedInterval) -> Int {
-  if i.low_nm <= 0 && i.high_nm >= 0 { 0 } else { int_min(a: if i.low_nm < 0 { 0 - i.low_nm } else { i.low_nm }, b: if i.high_nm < 0 { 0 - i.high_nm } else { i.high_nm }) }
+  if i.low_nm <= 0 && i.high_nm >= 0 { 0 } else { std.realization_width.int_min(a: if i.low_nm < 0 { 0 - i.low_nm } else { i.low_nm }, b: if i.high_nm < 0 { 0 - i.high_nm } else { i.high_nm }) }
 }
 
 type CentreReadingCheck = CentreReadingHolds | CentreCrossOffsetBeyondBound | CentreDistanceInfeasible | CentreReadingUnsolved
@@ -377,10 +361,10 @@ fn centre_reading_check(survey: CollinsBoardSurvey, s: SurveySpan) -> CentreRead
   match s.reading {
     MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } =>
       match anchored_difference(survey: survey, axis: s.axis, from: s.low, to: s.high) {
-        Absent => CentreReadingUnsolved
-        Present { value: along } => match anchored_difference(survey: survey, axis: other_axis(axis: s.axis), from: s.low, to: s.high) {
-          Absent => CentreReadingUnsolved
-          Present { value: across } =>
+        std.optional.Absent => CentreReadingUnsolved
+        std.optional.Present { value: along } => match anchored_difference(survey: survey, axis: other_axis(axis: s.axis), from: s.low, to: s.high) {
+          std.optional.Absent => CentreReadingUnsolved
+          std.optional.Present { value: across } =>
             let d_low = ((n * 10000) as Int) - 5000
             let d_high = ((n * 10000) as Int) + 5000
             let far = largest_magnitude(i: along) * largest_magnitude(i: along) + largest_magnitude(i: across) * largest_magnitude(i: across)
@@ -404,36 +388,36 @@ fn centre_reading_check(survey: CollinsBoardSurvey, s: SurveySpan) -> CentreRead
 fn centre_reading_refusal(survey: CollinsBoardSurvey, s: SurveySpan) -> CollinsSurveyRefusal? {
   match centre_reading_check(survey: survey, s: s) {
     CentreReadingHolds => none
-    CentreCrossOffsetBeyondBound => Present { value: SurveyCrossOffsetBeyondBound { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
-    CentreDistanceInfeasible => Present { value: SurveyCentreDistanceInfeasible { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
-    CentreReadingUnsolved => Present { value: SurveyFeatureUnsolved { feature: feature_id(f: s.high) } }
+    CentreCrossOffsetBeyondBound => std.optional.Present { value: SurveyCrossOffsetBeyondBound { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    CentreDistanceInfeasible => std.optional.Present { value: SurveyCentreDistanceInfeasible { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    CentreReadingUnsolved => std.optional.Present { value: SurveyFeatureUnsolved { feature: feature_id(f: s.high) } }
   }
 }
 
-fn neighbour(outline: List<CollinsBoardEdge>, e: CollinsBoardEdge, step: Int) -> CollinsBoardEdge? {
+fn neighbour(outline: std.types.List<CollinsBoardEdge>, e: CollinsBoardEdge, step: Int) -> CollinsBoardEdge? {
   let n = count(outline)
   match first(map(filter(enumerate(outline), p => p.second == e), p => p.first)) {
-    Absent => none
-    Present { value: i } => first(map(filter(enumerate(outline), p => p.first == (i + step + n) % n), p => p.second))
+    std.optional.Absent => none
+    std.optional.Present { value: i } => first(map(filter(enumerate(outline), p => p.first == (i + step + n) % n), p => p.second))
   }
 }
 
-fn edge_band_meets_hole(outline: List<CollinsBoardEdge>, edges: List<SurveyedEdge>, e: CollinsBoardEdge, h: SurveyedHole) -> Bool {
+fn edge_band_meets_hole(outline: std.types.List<CollinsBoardEdge>, edges: std.types.List<SurveyedEdge>, e: CollinsBoardEdge, h: SurveyedHole) -> Bool {
   match edge_interval(edges: edges, e: e) {
-    Absent => true
-    Present { value: own } => match neighbour(outline: outline, e: e, step: -1) {
-      Absent => true
-      Present { value: before } => match neighbour(outline: outline, e: e, step: 1) {
-        Absent => true
-        Present { value: after } => match edge_interval(edges: edges, e: before) {
-          Absent => true
-          Present { value: a } => match edge_interval(edges: edges, e: after) {
-            Absent => true
-            Present { value: b } =>
-              let span_low = int_min(a: a.low_nm, b: b.low_nm)
-              let span_high = int_max(a: a.high_nm, b: b.high_nm)
-              let across = if axis2_eq(a: edge_position_axis(e: e), b: Axis2X) { h.from_left } else { h.from_front }
-              let along = if axis2_eq(a: edge_position_axis(e: e), b: Axis2X) { h.from_front } else { h.from_left }
+    std.optional.Absent => true
+    std.optional.Present { value: own } => match neighbour(outline: outline, e: e, step: -1) {
+      std.optional.Absent => true
+      std.optional.Present { value: before } => match neighbour(outline: outline, e: e, step: 1) {
+        std.optional.Absent => true
+        std.optional.Present { value: after } => match edge_interval(edges: edges, e: before) {
+          std.optional.Absent => true
+          std.optional.Present { value: a } => match edge_interval(edges: edges, e: after) {
+            std.optional.Absent => true
+            std.optional.Present { value: b } =>
+              let span_low = std.realization_width.int_min(a: a.low_nm, b: b.low_nm)
+              let span_high = std.realization_width.int_max(a: a.high_nm, b: b.high_nm)
+              let across = if std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: e), b: std.orthogonal_geometry.Axis2X) { h.from_left } else { h.from_front }
+              let along = if std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: e), b: std.orthogonal_geometry.Axis2X) { h.from_front } else { h.from_left }
               own.low_nm <= across.high_nm && own.high_nm >= across.low_nm && span_low <= along.high_nm && span_high >= along.low_nm
           }
         }
@@ -442,21 +426,21 @@ fn edge_band_meets_hole(outline: List<CollinsBoardEdge>, edges: List<SurveyedEdg
   }
 }
 
-fn axis_letter(a: Axis2) -> NonEmptyStr {
-  match a { Axis2X => "X" Axis2Y => "Y" }
+fn axis_letter(a: std.orthogonal_geometry.Axis2) -> std.types.NonEmptyStr {
+  match a { std.orthogonal_geometry.Axis2X => "X" std.orthogonal_geometry.Axis2Y => "Y" }
 }
 
-fn difference_refusal_text(c: DifferenceSystemRefusal) -> String {
+fn difference_refusal_text(c: std.interval_difference_constraints.DifferenceSystemRefusal) -> String {
   match c {
-    DifferenceNodeUndeclared { node: n } => concat("a reading names ", concat(n, ", which is not a feature of the survey"))
-    DifferenceNodeDeclaredTwice { node: n } => concat(n, " is declared twice")
-    DifferenceDatumUndeclared { datum: d } => concat("the datum ", concat(d, " is not a feature of the survey"))
-    DifferenceNodeUnreached { node: n } => concat(n, " has no chain of readings to the datum")
-    DifferenceBoundsContradict { bound: b } => concat("the readings are inconsistent within their resolution (detected while propagating the reading from ", concat(b.low_node, concat(" to ", concat(b.high_node, "; that reading is not necessarily the wrong one)"))))
+    std.interval_difference_constraints.DifferenceNodeUndeclared { node: n } => concat("a reading names ", concat(n, ", which is not a feature of the survey"))
+    std.interval_difference_constraints.DifferenceNodeDeclaredTwice { node: n } => concat(n, " is declared twice")
+    std.interval_difference_constraints.DifferenceDatumUndeclared { datum: d } => concat("the datum ", concat(d, " is not a feature of the survey"))
+    std.interval_difference_constraints.DifferenceNodeUnreached { node: n } => concat(n, " has no chain of readings to the datum")
+    std.interval_difference_constraints.DifferenceBoundsContradict { bound: b } => concat("the readings are inconsistent within their resolution (detected while propagating the reading from ", concat(b.low_node, concat(" to ", concat(b.high_node, "; that reading is not necessarily the wrong one)"))))
   }
 }
 
-fn survey_refusal_text(c: CollinsSurveyRefusal) -> NonEmptyStr {
+fn survey_refusal_text(c: CollinsSurveyRefusal) -> std.types.NonEmptyStr {
   let detail = match c {
     SurveySpanOffAxis { low: l, high: h } => concat("a reading from ", concat(l, concat(" to ", concat(h, " is on an axis one of them does not lie on"))))
     SurveyAxisRefused { axis: a, cause: d } => concat("on the ", concat(axis_letter(a: a), concat(" axis, ", difference_refusal_text(c: d))))
@@ -473,30 +457,30 @@ fn survey_refusal_text(c: CollinsSurveyRefusal) -> NonEmptyStr {
     SurveyCentreReadingsRepeated { low: l, high: h } => concat("the survey holds more than one centre-to-centre reading (one joins ", concat(l, concat(" and ", concat(h, "); their joint feasibility is not checked, so only one is admitted per survey"))))
     SurveyCentreReadingNotPositive { low: l, high: h } => concat("the centre-to-centre reading from ", concat(l, concat(" to ", concat(h, " is zero"))))
   }
-  concat("The Mt. Collins board survey refuses: ", concat(detail, ". Re-measure or correct product.printed_chassis.mt_collins_board_survey.")) as NonEmptyStr
+  concat("The Mt. Collins board survey refuses: ", concat(detail, ". Re-measure or correct product.printed_chassis.mt_collins_board_survey.")) as std.types.NonEmptyStr
 }
 
-fn datum_is_extreme(edges: List<SurveyedEdge>, datum: CollinsBoardEdge) -> Bool {
+fn datum_is_extreme(edges: std.types.List<SurveyedEdge>, datum: CollinsBoardEdge) -> Bool {
   match edge_interval(edges: edges, e: datum) {
-    Absent => false
-    Present { value: d } => all(filter(edges, s => axis2_eq(a: edge_position_axis(e: s.edge), b: edge_position_axis(e: datum))), s => s.position.low_nm >= d.high_nm)
+    std.optional.Absent => false
+    std.optional.Present { value: d } => all(filter(edges, s => std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: s.edge), b: edge_position_axis(e: datum))), s => s.position.low_nm >= d.high_nm)
   }
 }
 
 fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySolution {
   match first(filter(survey.spans, s => !feature_on_axis(f: s.low, axis: s.axis) || !feature_on_axis(f: s.high, axis: s.axis))) {
-    Present { value: s } => CollinsSurveyRefused { cause: SurveySpanOffAxis { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
-    Absent => match first(filter(survey.spans, s => centre_reading_cross_bound_nm(r: s.reading) != none && !(is_hole_feature(f: s.low) && is_hole_feature(f: s.high)))) {
-    Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotBetweenHoles { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
-    Absent => match first(filter(survey.spans, s => is_centre_span(s: s) && count(filter(survey.spans, t => is_centre_span(s: t))) > 1)) {
-    Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingsRepeated { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
-    Absent => match first(filter(survey.spans, s => match s.reading { MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: _ } => n == 0 _ => false })) {
-    Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotPositive { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
-    Absent => match solve_difference_system(datum: feature_id(f: edge(e: survey.x_datum)), nodes: axis_features(survey: survey, axis: Axis2X), bounds: axis_bounds(survey: survey, axis: Axis2X)) {
-      DifferenceSystemRefused { cause: c } => CollinsSurveyRefused { cause: SurveyAxisRefused { axis: Axis2X, cause: c } }
-      DifferenceSystemSolved { intervals: xs } => match solve_difference_system(datum: feature_id(f: edge(e: survey.y_datum)), nodes: axis_features(survey: survey, axis: Axis2Y), bounds: axis_bounds(survey: survey, axis: Axis2Y)) {
-        DifferenceSystemRefused { cause: c } => CollinsSurveyRefused { cause: SurveyAxisRefused { axis: Axis2Y, cause: c } }
-        DifferenceSystemSolved { intervals: ys } =>
+    std.optional.Present { value: s } => CollinsSurveyRefused { cause: SurveySpanOffAxis { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    std.optional.Absent => match first(filter(survey.spans, s => centre_reading_cross_bound_nm(r: s.reading) != none && !(is_hole_feature(f: s.low) && is_hole_feature(f: s.high)))) {
+    std.optional.Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotBetweenHoles { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    std.optional.Absent => match first(filter(survey.spans, s => is_centre_span(s: s) && count(filter(survey.spans, t => is_centre_span(s: t))) > 1)) {
+    std.optional.Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingsRepeated { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    std.optional.Absent => match first(filter(survey.spans, s => match s.reading { MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: _ } => n == 0 _ => false })) {
+    std.optional.Present { value: s } => CollinsSurveyRefused { cause: SurveyCentreReadingNotPositive { low: feature_id(f: s.low), high: feature_id(f: s.high) } }
+    std.optional.Absent => match std.interval_difference_constraints.solve_difference_system(datum: feature_id(f: edge(e: survey.x_datum)), nodes: axis_features(survey: survey, axis: std.orthogonal_geometry.Axis2X), bounds: axis_bounds(survey: survey, axis: std.orthogonal_geometry.Axis2X)) {
+      std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => CollinsSurveyRefused { cause: SurveyAxisRefused { axis: std.orthogonal_geometry.Axis2X, cause: c } }
+      std.interval_difference_constraints.DifferenceSystemSolved { intervals: xs } => match std.interval_difference_constraints.solve_difference_system(datum: feature_id(f: edge(e: survey.y_datum)), nodes: axis_features(survey: survey, axis: std.orthogonal_geometry.Axis2Y), bounds: axis_bounds(survey: survey, axis: std.orthogonal_geometry.Axis2Y)) {
+        std.interval_difference_constraints.DifferenceSystemRefused { cause: c } => CollinsSurveyRefused { cause: SurveyAxisRefused { axis: std.orthogonal_geometry.Axis2Y, cause: c } }
+        std.interval_difference_constraints.DifferenceSystemSolved { intervals: ys } =>
           let edge_rows = map(survey.outline, e => EdgeSolve { feature: feature_id(f: edge(e: e)), solved: solved_edge(e: e, xs: xs, ys: ys) })
           let hole_rows = map(survey.holes, h => HoleSolve { feature: feature_id(f: hole(h: h)), solved: solved_hole(h: h, xs: xs, ys: ys) })
           let edges = flat_map(edge_rows, r => r.solved)
@@ -504,25 +488,25 @@ fn solve_collins_board_survey(survey: CollinsBoardSurvey) -> CollinsSurveySoluti
           let unsolved = concat(map(filter(edge_rows, r => count(r.solved) == 0), r => r.feature), map(filter(hole_rows, r => count(r.solved) == 0), r => r.feature))
           let corners = outline_corners(outline: survey.outline, edges: edges)
           match first(unsolved) {
-           Present { value: f } => CollinsSurveyRefused { cause: SurveyFeatureUnsolved { feature: f } }
-           Absent => match corners.broken_at {
-            Present { value: e } => CollinsSurveyRefused { cause: SurveyOutlineCornerUndefined { at: e } }
-            Absent => if !datum_is_extreme(edges: edges, datum: survey.x_datum) {
+           std.optional.Present { value: f } => CollinsSurveyRefused { cause: SurveyFeatureUnsolved { feature: f } }
+           std.optional.Absent => match corners.broken_at {
+            std.optional.Present { value: e } => CollinsSurveyRefused { cause: SurveyOutlineCornerUndefined { at: e } }
+            std.optional.Absent => if !datum_is_extreme(edges: edges, datum: survey.x_datum) {
               CollinsSurveyRefused { cause: SurveyDatumNotExtreme { datum: survey.x_datum } }
             } else if !datum_is_extreme(edges: edges, datum: survey.y_datum) {
               CollinsSurveyRefused { cause: SurveyDatumNotExtreme { datum: survey.y_datum } }
             } else {
-              match orthogonal_loop2(vertices: corners.corners) {
-                OrthogonalRefused { cause: c } => CollinsSurveyRefused { cause: SurveyOutlineRefused { cause: c } }
-                OrthogonalReady { value: board_loop } => match first(filter(holes, h => !hole_box_inside(outline: board_loop, h: h))) {
-                  Present { value: h } => CollinsSurveyRefused { cause: SurveyHoleOutsideOutline { hole: h.hole } }
-                  Absent => match first(flat_map(holes, h => map(filter(survey.outline, e => edge_band_meets_hole(outline: survey.outline, edges: edges, e: e, h: h)), e => SurveyHoleMayCrossOutline { hole: h.hole, edge: e }))) {
-                    Present { value: c } => CollinsSurveyRefused { cause: c }
-                    Absent => match first(flat_map(survey.spans, s => match centre_reading_refusal(survey: survey, s: s) { Present { value: r } => [r] Absent => [] })) {
-                     Present { value: r } => CollinsSurveyRefused { cause: r }
-                     Absent => match covering_envelope(edges: edges) {
-                      Absent => CollinsSurveyRefused { cause: SurveyEnvelopeUnrepresentable }
-                      Present { value: env } => CollinsSurveySolved { edges: edges, holes: holes, outline: board_loop, envelope: env }
+              match std.orthogonal_geometry.orthogonal_loop2(vertices: corners.corners) {
+                std.orthogonal_geometry.OrthogonalRefused { cause: c } => CollinsSurveyRefused { cause: SurveyOutlineRefused { cause: c } }
+                std.orthogonal_geometry.OrthogonalReady { value: board_loop } => match first(filter(holes, h => !hole_box_inside(outline: board_loop, h: h))) {
+                  std.optional.Present { value: h } => CollinsSurveyRefused { cause: SurveyHoleOutsideOutline { hole: h.hole } }
+                  std.optional.Absent => match first(flat_map(holes, h => map(filter(survey.outline, e => edge_band_meets_hole(outline: survey.outline, edges: edges, e: e, h: h)), e => SurveyHoleMayCrossOutline { hole: h.hole, edge: e }))) {
+                    std.optional.Present { value: c } => CollinsSurveyRefused { cause: c }
+                    std.optional.Absent => match first(flat_map(survey.spans, s => match centre_reading_refusal(survey: survey, s: s) { std.optional.Present { value: r } => [r] std.optional.Absent => [] })) {
+                     std.optional.Present { value: r } => CollinsSurveyRefused { cause: r }
+                     std.optional.Absent => match covering_envelope(edges: edges) {
+                      std.optional.Absent => CollinsSurveyRefused { cause: SurveyEnvelopeUnrepresentable }
+                      std.optional.Present { value: env } => CollinsSurveySolved { edges: edges, holes: holes, outline: board_loop, envelope: env }
                      }
                     }
                   }
@@ -543,23 +527,23 @@ fn collins_board_survey_solution() -> CollinsSurveySolution {
   solve_collins_board_survey(survey: collins_board_survey_2026_12_21.value)
 }
 
-fn micrometres_covering(nm: Int) -> Micrometer? {
-  match checked_int_to_nat(n: (nm + 999) / 1000) {
-    Present { value: n } => Present { value: micrometer(count: n) }
-    Absent => none
+fn micrometres_covering(nm: Int) -> std.measure.Micrometer? {
+  match std.checked_arithmetic.checked_int_to_nat(n: (nm + 999) / 1000) {
+    std.optional.Present { value: n } => std.optional.Present { value: std.measure.micrometer(count: n) }
+    std.optional.Absent => none
   }
 }
 
-fn axis_extent_high(edges: List<SurveyedEdge>, axis: Axis2) -> Int {
-  fold(filter(edges, s => axis2_eq(a: edge_position_axis(e: s.edge), b: axis)), init: 0, f: (m, s) => int_max(a: m, b: s.position.high_nm))
+fn axis_extent_high(edges: std.types.List<SurveyedEdge>, axis: std.orthogonal_geometry.Axis2) -> Int {
+  fold(filter(edges, s => std.orthogonal_geometry.axis2_eq(a: edge_position_axis(e: s.edge), b: axis)), init: 0, f: (m, s) => std.realization_width.int_max(a: m, b: s.position.high_nm))
 }
 
-fn covering_envelope(edges: List<SurveyedEdge>) -> SurveyEnvelope? {
-  match micrometres_covering(nm: axis_extent_high(edges: edges, axis: Axis2X)) {
-    Absent => none
-    Present { value: w } => match micrometres_covering(nm: axis_extent_high(edges: edges, axis: Axis2Y)) {
-      Absent => none
-      Present { value: d } => Present { value: SurveyEnvelope { width: w, depth: d } }
+fn covering_envelope(edges: std.types.List<SurveyedEdge>) -> SurveyEnvelope? {
+  match micrometres_covering(nm: axis_extent_high(edges: edges, axis: std.orthogonal_geometry.Axis2X)) {
+    std.optional.Absent => none
+    std.optional.Present { value: w } => match micrometres_covering(nm: axis_extent_high(edges: edges, axis: std.orthogonal_geometry.Axis2Y)) {
+      std.optional.Absent => none
+      std.optional.Present { value: d } => std.optional.Present { value: SurveyEnvelope { width: w, depth: d } }
     }
   }
 }
@@ -568,14 +552,14 @@ fn feature_is_hole(f: SurveyFeature, h: CollinsMountingHole) -> Bool {
   match f { SurveyEdge { edge: _ } => false SurveyHoleCentre { hole: x } => x == h }
 }
 
-fn hole_assignment(survey: CollinsBoardSurvey, h: CollinsMountingHole) -> SpanAssignmentStanding {
+fn hole_assignment(survey: CollinsBoardSurvey, h: CollinsMountingHole) -> product.printed_chassis.board_mechanical_reference.SpanAssignmentStanding {
   let touching = filter(survey.spans, s => feature_is_hole(f: s.low, h: h) || feature_is_hole(f: s.high, h: h))
-  if any(touching, s => match s.assignment { SpanPairOrderInferredFromPhotograph => true SpanStatedByOperator => false }) { SpanPairOrderInferredFromPhotograph } else { SpanStatedByOperator }
+  if any(touching, s => match s.assignment { product.printed_chassis.board_mechanical_reference.SpanPairOrderInferredFromPhotograph => true product.printed_chassis.board_mechanical_reference.SpanStatedByOperator => false }) { product.printed_chassis.board_mechanical_reference.SpanPairOrderInferredFromPhotograph } else { product.printed_chassis.board_mechanical_reference.SpanStatedByOperator }
 }
 
-fn centre_readings(survey: CollinsBoardSurvey) -> List<MeasuredCentreReading> {
+fn centre_readings(survey: CollinsBoardSurvey) -> std.types.List<product.printed_chassis.board_mechanical_reference.MeasuredCentreReading> {
   flat_map(survey.spans, s => match s.reading {
-    MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => [MeasuredCentreReading {
+    MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => [product.printed_chassis.board_mechanical_reference.MeasuredCentreReading {
       from: feature_id(f: s.low), to: feature_id(f: s.high), along_axis: axis_letter(a: s.axis), distance_hundredths_mm: n, cross_offset_bound_um: c,
       projected_low_nm: reading_nanometres(r: s.reading) - reading_half_width_nanometres(r: s.reading),
       projected_high_nm: reading_nanometres(r: s.reading) + reading_half_width_nanometres(r: s.reading),
@@ -585,4 +569,123 @@ fn centre_readings(survey: CollinsBoardSurvey) -> List<MeasuredCentreReading> {
     RulerHalfMillimetres { half_millimetres: _ } => []
     ObservedFlush => []
   })
+}
+
+type GuideColumn = GuideColumnTongue | GuideColumnIo
+
+type GuideHoleCorrespondence {
+  label: std.types.NonEmptyStr
+  column: GuideColumn
+  row: Int
+}
+
+type GuideContactMethod = | OuterEdgeToOuterEdgeAsRecalled
+
+type GuideSpacingReading {
+  from: std.types.NonEmptyStr
+  to: std.types.NonEmptyStr
+  reading: LengthReading
+  method: GuideContactMethod
+}
+
+data collins_ocp_guide_holes: std.types.List<GuideHoleCorrespondence> = [
+  GuideHoleCorrespondence { label: "MH24", column: GuideColumnTongue, row: 0 },
+  GuideHoleCorrespondence { label: "MH25", column: GuideColumnTongue, row: 1 },
+  GuideHoleCorrespondence { label: "MH26", column: GuideColumnTongue, row: 2 },
+  GuideHoleCorrespondence { label: "MH21", column: GuideColumnIo, row: 0 },
+  GuideHoleCorrespondence { label: "MH22", column: GuideColumnIo, row: 1 },
+  GuideHoleCorrespondence { label: "MH23", column: GuideColumnIo, row: 2 },
+]
+
+data collins_ocp_guide_spacing_2026_12_21: std.claim_evidence.RecordedFact<std.types.List<GuideSpacingReading>> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-ocp-guide-spacing-2026-12-21",
+  value: [
+    GuideSpacingReading { from: "MH24", to: "MH21", reading: RulerHalfMillimetres { half_millimetres: 171 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH25", to: "MH22", reading: RulerHalfMillimetres { half_millimetres: 171 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH26", to: "MH23", reading: RulerHalfMillimetres { half_millimetres: 171 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH24", to: "MH25", reading: RulerMillimetres { millimetres: 41 }, method: OuterEdgeToOuterEdgeAsRecalled },
+    GuideSpacingReading { from: "MH24", to: "MH26", reading: RulerHalfMillimetres { half_millimetres: 165 }, method: OuterEdgeToOuterEdgeAsRecalled },
+  ],
+}
+
+data collins_ocp_guide_hole_diameter_2026_12_21: std.claim_evidence.RecordedFact<LengthReading> = std.claim_evidence.RecordedFact {
+  id: "mt-collins-ocp-guide-hole-diameter-2026-12-21",
+  value: RulerMillimetres { millimetres: 2 },
+}
+
+fn um(m: std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }
+
+fn row_offset_um(g: extdeps.standards.ocp_nic_3_0.OcpNic3BaseboardGuideReference, row: Int) -> Int? {
+  first(map(filter(enumerate(g.guide_row_offsets_from_floor), p => p.first == row), p => um(m: p.second)))
+}
+
+fn guide_reference_x_um(g: extdeps.standards.ocp_nic_3_0.OcpNic3BaseboardGuideReference, c: GuideColumn) -> Int {
+  match c {
+    GuideColumnTongue => 0 - um(m: g.guide_hole_offset_from_wall)
+    GuideColumnIo => um(m: g.cutout_width) + um(m: g.guide_hole_offset_from_wall)
+  }
+}
+
+fn guide_hole(label: std.types.NonEmptyStr) -> GuideHoleCorrespondence? {
+  first(filter(collins_ocp_guide_holes, h => h.label == label))
+}
+
+fn guide_reference_distance_um(g: extdeps.standards.ocp_nic_3_0.OcpNic3BaseboardGuideReference, from: std.types.NonEmptyStr, to: std.types.NonEmptyStr) -> Int? {
+  match guide_hole(label: from) {
+    std.optional.Absent => none
+    std.optional.Present { value: a } => match guide_hole(label: to) {
+      std.optional.Absent => none
+      std.optional.Present { value: b } => match row_offset_um(g: g, row: a.row) {
+        std.optional.Absent => none
+        std.optional.Present { value: ya } => match row_offset_um(g: g, row: b.row) {
+          std.optional.Absent => none
+          std.optional.Present { value: yb } =>
+            let dx = guide_reference_x_um(g: g, c: b.column) - guide_reference_x_um(g: g, c: a.column)
+            let dy = yb - ya
+            if dx == 0 { std.optional.Present { value: if dy < 0 { 0 - dy } else { dy } } }
+            else if dy == 0 { std.optional.Present { value: if dx < 0 { 0 - dx } else { dx } } }
+            else { none }
+        }
+      }
+    }
+  }
+}
+
+fn guide_spacing_checks(g: extdeps.standards.ocp_nic_3_0.OcpNic3BaseboardGuideReference, readings: std.types.List<GuideSpacingReading>, observed_diameter: LengthReading) -> std.types.List<product.printed_chassis.board_mechanical_reference.StandardSpacingCheck> {
+  flat_map(readings, r => match guide_reference_distance_um(g: g, from: r.from, to: r.to) {
+    std.optional.Absent => []
+    std.optional.Present { value: d } => [product.printed_chassis.board_mechanical_reference.StandardSpacingCheck {
+      from: r.from, to: r.to,
+      method: match r.method { OuterEdgeToOuterEdgeAsRecalled => "outer edge to outer edge, as the operator recalls it" },
+      reading_um: reading_nanometres(r: r.reading) / 1000,
+      reference_um: d,
+      observed_hole_diameter_um: reading_nanometres(r: observed_diameter) / 1000,
+      reference_hole_diameter_um: um(m: g.guide_hole_diameter),
+    }]
+  })
+}
+
+fn guide_correspondence(edges: std.types.List<SurveyedEdge>, g: extdeps.standards.ocp_nic_3_0.OcpNic3BaseboardGuideReference) -> std.types.List<product.printed_chassis.board_mechanical_reference.StandardFeatureCorrespondence> {
+  match edge_interval(edges: edges, e: CollinsEdgeF) {
+    std.optional.Absent => []
+    std.optional.Present { value: f } => match edge_interval(edges: edges, e: CollinsEdgeD) {
+      std.optional.Absent => []
+      std.optional.Present { value: d } => match edge_interval(edges: edges, e: CollinsEdgeE) {
+        std.optional.Absent => []
+        std.optional.Present { value: e } => flat_map(collins_ocp_guide_holes, h => match row_offset_um(g: g, row: h.row) {
+          std.optional.Absent => []
+          std.optional.Present { value: y } =>
+            let wall = match h.column { GuideColumnTongue => f GuideColumnIo => d }
+            let shift = match h.column { GuideColumnTongue => 0 - um(m: g.guide_hole_offset_from_wall) GuideColumnIo => um(m: g.guide_hole_offset_from_wall) }
+            [product.printed_chassis.board_mechanical_reference.StandardFeatureCorrespondence {
+              label: h.label, feature: "OCP NIC 3.0 SFF straddle-mount card-guide hole",
+              source: extdeps.standards.ocp_nic_3_0.ocp_nic_3_0_cad_0v91_authority, standing: product.printed_chassis.board_mechanical_reference.CorrespondenceInferredDespiteUnexplainedOffset,
+              label_standing: product.printed_chassis.board_mechanical_reference.LabelRowOrderInferredFromPhotograph, placement: product.printed_chassis.board_mechanical_reference.OffsetFromEachSurveyedWall,
+              from_left_low_nm: wall.low_nm + shift * 1000, from_left_high_nm: wall.high_nm + shift * 1000,
+              from_front_low_nm: e.low_nm + y * 1000, from_front_high_nm: e.high_nm + y * 1000,
+            }]
+        })
+      }
+    }
+  }
 }

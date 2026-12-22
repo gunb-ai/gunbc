@@ -1,22 +1,5 @@
 module gunbc.fabric.fabric_store_operation_admission
 
-import std.types { NonEmptyStr, String, Bool, Timestamp, List }
-import std.optional { Present, Absent }
-import std.algebra { is_empty }
-import std.content_hash { ContentHash, sha256_hex_digest, as_content_hash_cryptographic, parse_content_hash, compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable, sha256_hex_of_text }
-import std.effect_grant { Grant, Write, NamespacePosition, CodeNameTree, grant_covers }
-import std.scoped_authorization { AuthorizationScope, parse_intent_scopes, scope_covered_by_any, authorization_claim_key_scope }
-import product.capacity.event_chain { EventDecoded, EventUndecodable }
-import gunbc.spark.pair_serving_authority_log {
-  PairAuthorityEvent, AuthorityEstablished, AuthorityTransitioned, EntryStateRecorded, AuthorityAppendCancelled,
-  HostEffectAdmitted, HostEffectReleased, PlacementPrepared, PlacementAppendClaimed, PlacementFinalized, PlacementAborted,
-  pair_authority_event_decode, pair_authority_partition_prefix, host_placement_partition,
-}
-import gunbc.spark.host_effect_quiescence { ClaimantTerminal, RecoveryAuthorized }
-import gunbc.fabric.durable_cas_fabric_storage { cas_slot_head_prefix }
-import gunbc.auth.approval_capability { ApprovalCapability, CapabilityRefusal }
-import gunbc.auth.approval_decision_store { ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused }
-import gunbc.auth.approval_store_receipt { verify_store_receipt, StoreReceiptAuthentic, StoreReceiptNotAuthentic, StoreReceiptTagUnreadable }
 
 data consent_filing_key_scope: String = "pair-serving-d0-filing-"
 
@@ -27,10 +10,10 @@ type ProtectedHead
   | ConsentFilingSlotHead
 
 fn protected_head_of(name: String) -> ProtectedHead? {
-  if starts_with(s: name, prefix: pair_authority_partition_prefix) { Present { value: AuthorityPartitionHead } }
-  else if name == (host_placement_partition as String) { Present { value: HostPlacementHead } }
-  else if starts_with(s: name, prefix: join([cas_slot_head_prefix, authorization_claim_key_scope], "")) { Present { value: ConsentClaimSlotHead } }
-  else if starts_with(s: name, prefix: join([cas_slot_head_prefix, consent_filing_key_scope], "")) { Present { value: ConsentFilingSlotHead } }
+  if starts_with(s: name, prefix: gunbc.spark.pair_serving_authority_log.pair_authority_partition_prefix) { std.optional.Present { value: AuthorityPartitionHead } }
+  else if name == (gunbc.spark.pair_serving_authority_log.host_placement_partition as String) { std.optional.Present { value: HostPlacementHead } }
+  else if starts_with(s: name, prefix: join([gunbc.fabric.durable_cas_fabric_storage.cas_slot_head_prefix, std.scoped_authorization.authorization_claim_key_scope], "")) { std.optional.Present { value: ConsentClaimSlotHead } }
+  else if starts_with(s: name, prefix: join([gunbc.fabric.durable_cas_fabric_storage.cas_slot_head_prefix, consent_filing_key_scope], "")) { std.optional.Present { value: ConsentFilingSlotHead } }
   else { none }
 }
 
@@ -51,24 +34,24 @@ type StoreOperation
 
 type StoreOperationReading
   = StoreOperationClassified { operation: StoreOperation }
-  | StoreOperationUnclassifiable { reason: NonEmptyStr }
+  | StoreOperationUnclassifiable { reason: std.types.NonEmptyStr }
 
-fn operation_of_event(e: PairAuthorityEvent) -> StoreOperation {
+fn operation_of_event(e: gunbc.spark.pair_serving_authority_log.PairAuthorityEvent) -> StoreOperation {
   match e {
-    AuthorityEstablished { authority: _, placement: _ } => EstablishAuthority
-    AuthorityTransitioned { previous: _, next: _, transaction: _, lifecycle: _, grant: _, entry_state: _, placement: _ } => TransitionAuthority
-    EntryStateRecorded { transaction: _, body: _ } => RecordEntryState
-    AuthorityAppendCancelled { preparation: _, provenance: _ } => CancelAppend
-    HostEffectAdmitted { host: _, purpose: _, executor: _, term: _, residue: _ } => AdmitHostEffect
-    HostEffectReleased { admitted_by: _, evidence: _, provenance: p } =>
+    gunbc.spark.pair_serving_authority_log.AuthorityEstablished { authority: _, placement: _ } => EstablishAuthority
+    gunbc.spark.pair_serving_authority_log.AuthorityTransitioned { previous: _, next: _, transaction: _, lifecycle: _, grant: _, entry_state: _, placement: _ } => TransitionAuthority
+    gunbc.spark.pair_serving_authority_log.EntryStateRecorded { transaction: _, body: _ } => RecordEntryState
+    gunbc.spark.pair_serving_authority_log.AuthorityAppendCancelled { preparation: _, provenance: _ } => CancelAppend
+    gunbc.spark.pair_serving_authority_log.HostEffectAdmitted { host: _, purpose: _, executor: _, term: _, residue: _ } => AdmitHostEffect
+    gunbc.spark.pair_serving_authority_log.HostEffectReleased { admitted_by: _, evidence: _, provenance: p } =>
       match p {
-        ClaimantTerminal { claim: _, claimant_executor: _ } => ReleaseHostEffect
-        RecoveryAuthorized { claim: _, claimant: _, authorized_by: _, receipt: _ } => RecoverHostEffect
+        gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: _, claimant_executor: _ } => ReleaseHostEffect
+        gunbc.spark.host_effect_quiescence.RecoveryAuthorized { claim: _, claimant: _, authorized_by: _, receipt: _ } => RecoverHostEffect
       }
-    PlacementPrepared { operation: _, group: _, previous_hosts: _, next_hosts: _ } => PreparePlacement
-    PlacementAppendClaimed { preparation: _, intent: _ } => ClaimPlacementAppend
-    PlacementFinalized { preparation: _, authority_event: _ } => FinalizePlacement
-    PlacementAborted { preparation: _, reason: _, provenance: _ } => AbortPlacement
+    gunbc.spark.pair_serving_authority_log.PlacementPrepared { operation: _, group: _, previous_hosts: _, next_hosts: _ } => PreparePlacement
+    gunbc.spark.pair_serving_authority_log.PlacementAppendClaimed { preparation: _, intent: _ } => ClaimPlacementAppend
+    gunbc.spark.pair_serving_authority_log.PlacementFinalized { preparation: _, authority_event: _ } => FinalizePlacement
+    gunbc.spark.pair_serving_authority_log.PlacementAborted { preparation: _, reason: _, provenance: _ } => AbortPlacement
   }
 }
 
@@ -82,74 +65,74 @@ fn store_operation_of(head: ProtectedHead, target_text: String) -> StoreOperatio
 }
 
 fn event_operation(text: String) -> StoreOperationReading {
-  match pair_authority_event_decode(text: text) {
-    EventDecoded { event: ev } => StoreOperationClassified { operation: operation_of_event(e: ev.payload) }
-    EventUndecodable { reason: r } => StoreOperationUnclassifiable { reason: join(["the advanced-to object is not one pair-serving authority event: ", r], "") as NonEmptyStr }
+  match gunbc.spark.pair_serving_authority_log.pair_authority_event_decode(text: text) {
+    product.capacity.event_chain.EventDecoded { event: ev } => StoreOperationClassified { operation: operation_of_event(e: ev.payload) }
+    product.capacity.event_chain.EventUndecodable { reason: r } => StoreOperationUnclassifiable { reason: join(["the advanced-to object is not one pair-serving authority event: ", r], "") as std.types.NonEmptyStr }
   }
 }
 
-data host_effect_position: NamespacePosition = NamespacePosition { tree: CodeNameTree, path: ["gunbc", "spark", "host_commitment"] }
+data host_effect_position: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition { tree: std.effect_grant.CodeNameTree, path: ["gunbc", "spark", "host_commitment"] }
 
 type OperationRequirement
-  = WorkloadGrantRequired { target: NamespacePosition }
-  | ApprovedScopeRequired { admissible: List<AuthorizationScope> }
+  = WorkloadGrantRequired { target: std.effect_grant.NamespacePosition }
+  | ApprovedScopeRequired { admissible: std.types.List<std.scoped_authorization.AuthorizationScope> }
 
 fn operation_requirement(operation: StoreOperation) -> OperationRequirement {
   match operation {
     AdmitHostEffect => WorkloadGrantRequired { target: host_effect_position }
     ReleaseHostEffect => WorkloadGrantRequired { target: host_effect_position }
-    EstablishAuthority => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    RecoverHostEffect => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    TransitionAuthority => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    RecordEntryState => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    CancelAppend => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    PreparePlacement => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    ClaimPlacementAppend => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    FinalizePlacement => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    AbortPlacement => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    ClaimConsent => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
-    FreezeConsentFiling => ApprovedScopeRequired { admissible: [] as List<AuthorizationScope> }
+    EstablishAuthority => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    RecoverHostEffect => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    TransitionAuthority => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    RecordEntryState => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    CancelAppend => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    PreparePlacement => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    ClaimPlacementAppend => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    FinalizePlacement => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    AbortPlacement => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    ClaimConsent => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
+    FreezeConsentFiling => ApprovedScopeRequired { admissible: [] as std.types.List<std.scoped_authorization.AuthorizationScope> }
   }
 }
 
 type StoreOperationCredential
   = NoOperationCredential
-  | PresentedApproval { receipt: ApprovalCapability, intent_text: String }
+  | PresentedApproval { receipt: gunbc.auth.approval_capability.ApprovalCapability, intent_text: String }
 
 type StoreOperationRefusal
-  = OperationUnclassifiable { reason: NonEmptyStr }
-  | WorkloadGrantAbsent { target: NamespacePosition }
+  = OperationUnclassifiable { reason: std.types.NonEmptyStr }
+  | WorkloadGrantAbsent { target: std.effect_grant.NamespacePosition }
   | NoApprovalFlowForOperation
   | ApprovalAbsent
   | ReceiptKeyUnavailable
-  | ReceiptNotAuthentic { cause: CapabilityRefusal }
+  | ReceiptNotAuthentic { cause: gunbc.auth.approval_capability.CapabilityRefusal }
   | ReceiptTagUnreadable
   | IntentNotTheApprovedRevision
   | IntentStatesNoScope
-  | IntentScopeNotAdmissible { stated: List<AuthorizationScope>, admissible: List<AuthorizationScope> }
+  | IntentScopeNotAdmissible { stated: std.types.List<std.scoped_authorization.AuthorizationScope>, admissible: std.types.List<std.scoped_authorization.AuthorizationScope> }
 
 type StoreOperationAdmission
   = StoreOperationAdmitted { operation: StoreOperation }
   | StoreOperationRefused { operation: StoreOperation?, refusal: StoreOperationRefusal }
 
-fn intent_digest(text: String) -> ContentHash? {
-  match sha256_hex_digest(hex: sha256_hex_of_text(text: text)) {
-    Present { value: d } => Present { value: as_content_hash_cryptographic(digest: d) }
-    Absent => none
+fn intent_digest(text: String) -> std.content_hash.ContentHash? {
+  match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: text)) {
+    std.optional.Present { value: d } => std.optional.Present { value: std.content_hash.as_content_hash_cryptographic(digest: d) }
+    std.optional.Absent => none
   }
 }
 
-fn intent_is_revision(text: String, revision: NonEmptyStr) -> Bool {
+fn intent_is_revision(text: String, revision: std.types.NonEmptyStr) -> Bool {
   match intent_digest(text: text) {
-    Absent => false
-    Present { value: presented } =>
-      match parse_content_hash(wire: revision as String) {
-        Absent => false
-        Present { value: approved } =>
-          match compare_content_hash(left: presented, right: approved) {
-            ContentHashEqual => true
-            ContentHashDifferent => false
-            ContentHashCrossFamilyIncomparable => false
+    std.optional.Absent => false
+    std.optional.Present { value: presented } =>
+      match std.content_hash.parse_content_hash(wire: revision as String) {
+        std.optional.Absent => false
+        std.optional.Present { value: approved } =>
+          match std.content_hash.compare_content_hash(left: presented, right: approved) {
+            std.content_hash.ContentHashEqual => true
+            std.content_hash.ContentHashDifferent => false
+            std.content_hash.ContentHashCrossFamilyIncomparable => false
           }
       }
   }
@@ -159,43 +142,43 @@ fn admit_store_operation(
   head: ProtectedHead,
   target_text: String,
   credential: StoreOperationCredential,
-  principal_grants: List<Grant>,
-  receipt_keyring: ApprovalKeyringRead,
-  observed_at: Timestamp,
+  principal_grants: std.types.List<std.effect_grant.Grant>,
+  receipt_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead,
+  observed_at: std.types.Timestamp,
 ) -> StoreOperationAdmission {
   match store_operation_of(head: head, target_text: target_text) {
     StoreOperationUnclassifiable { reason: r } => StoreOperationRefused { operation: none, refusal: OperationUnclassifiable { reason: r } }
     StoreOperationClassified { operation: op } =>
       match operation_requirement(operation: op) {
         WorkloadGrantRequired { target: t } =>
-          if any(principal_grants, g => grant_covers(grant: g, verb: Write, target: t)) { StoreOperationAdmitted { operation: op } }
-          else { StoreOperationRefused { operation: Present { value: op }, refusal: WorkloadGrantAbsent { target: t } } }
+          if any(principal_grants, g => std.effect_grant.grant_covers(grant: g, verb: std.effect_grant.Write, target: t)) { StoreOperationAdmitted { operation: op } }
+          else { StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: WorkloadGrantAbsent { target: t } } }
         ApprovedScopeRequired { admissible: scopes } =>
-          if is_empty(scopes) { StoreOperationRefused { operation: Present { value: op }, refusal: NoApprovalFlowForOperation } }
+          if std.algebra.is_empty(scopes) { StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: NoApprovalFlowForOperation } }
           else { approved_operation(op: op, admissible: scopes, credential: credential, receipt_keyring: receipt_keyring, observed_at: observed_at) }
       }
   }
 }
 
-fn approved_operation(op: StoreOperation, admissible: List<AuthorizationScope>, credential: StoreOperationCredential, receipt_keyring: ApprovalKeyringRead, observed_at: Timestamp) -> StoreOperationAdmission {
+fn approved_operation(op: StoreOperation, admissible: std.types.List<std.scoped_authorization.AuthorizationScope>, credential: StoreOperationCredential, receipt_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead, observed_at: std.types.Timestamp) -> StoreOperationAdmission {
   match credential {
-    NoOperationCredential => StoreOperationRefused { operation: Present { value: op }, refusal: ApprovalAbsent }
+    NoOperationCredential => StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: ApprovalAbsent }
     PresentedApproval { receipt: r, intent_text: text } =>
       match receipt_keyring {
-        ApprovalKeyringRefused { cause: _ } => StoreOperationRefused { operation: Present { value: op }, refusal: ReceiptKeyUnavailable }
-        ApprovalKeyLoaded { key: key } =>
-          match verify_store_receipt(receipt: r, key: key, observed_at: observed_at) {
-            StoreReceiptTagUnreadable => StoreOperationRefused { operation: Present { value: op }, refusal: ReceiptTagUnreadable }
-            StoreReceiptNotAuthentic { cause: c } => StoreOperationRefused { operation: Present { value: op }, refusal: ReceiptNotAuthentic { cause: c } }
-            StoreReceiptAuthentic { claims: cl } =>
+        gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } => StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: ReceiptKeyUnavailable }
+        gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: key } =>
+          match gunbc.auth.approval_store_receipt.verify_store_receipt(receipt: r, key: key, observed_at: observed_at) {
+            gunbc.auth.approval_store_receipt.StoreReceiptTagUnreadable => StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: ReceiptTagUnreadable }
+            gunbc.auth.approval_store_receipt.StoreReceiptNotAuthentic { cause: c } => StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: ReceiptNotAuthentic { cause: c } }
+            gunbc.auth.approval_store_receipt.StoreReceiptAuthentic { claims: cl } =>
               if !intent_is_revision(text: text, revision: cl.request_revision) {
-                StoreOperationRefused { operation: Present { value: op }, refusal: IntentNotTheApprovedRevision }
+                StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: IntentNotTheApprovedRevision }
               } else {
-                match parse_intent_scopes(text: text) {
-                  Absent => StoreOperationRefused { operation: Present { value: op }, refusal: IntentStatesNoScope }
-                  Present { value: f } =>
-                    if any(admissible, a => scope_covered_by_any(granted: f.scopes, required: a)) { StoreOperationAdmitted { operation: op } }
-                    else { StoreOperationRefused { operation: Present { value: op }, refusal: IntentScopeNotAdmissible { stated: f.scopes, admissible: admissible } } }
+                match std.scoped_authorization.parse_intent_scopes(text: text) {
+                  std.optional.Absent => StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: IntentStatesNoScope }
+                  std.optional.Present { value: f } =>
+                    if any(admissible, a => std.scoped_authorization.scope_covered_by_any(granted: f.scopes, required: a)) { StoreOperationAdmitted { operation: op } }
+                    else { StoreOperationRefused { operation: std.optional.Present { value: op }, refusal: IntentScopeNotAdmissible { stated: f.scopes, admissible: admissible } } }
                 }
               }
           }

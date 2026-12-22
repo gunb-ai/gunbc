@@ -1,47 +1,30 @@
 module gunbc.runner.provider_guest_launch
 
-import std.types { List, NonEmptyStr, String }
-import product.fabric.isolation {
-  IsolationGuarantee, DedicatedKernel, FreshWritableRoot, PrivateProcessNamespace, PrivateUserNamespace,
-  PrivateNetworkNamespace, AttemptScopedSecrets, DefaultDenyEgress,
-}
-import gunbc.github_effect_perform { JitMintPerformance }
-import gunbc.runner.runner_isolation_admission { SandboxOffer, DedicatedKernelSandboxProvider, RunnerWorkProvenance }
-import gunbc.runner.runner_host_unit_slot {
-  HostUnitSlot, HostUnitSlotRefusal, HostUnitSlotBound, HostUnitSlotRefused, provider_guest_slot_for,
-}
-import gunbc.runner.jit_registration_subject { host_unit_slot_subject }
-import gunbc.runner.runner_attempt_launch {
-  AdmittedJitCredential, JitDeviceRefusal, JitCredentialAdmitted, JitCredentialRefused, admit_jit_credential_for,
-}
-import gunbc.runner.provider_guest_incarnation {
-  ProviderGuestIncarnation, IsolationExcuse, IncarnationAdmitted, IncarnationAdmissionRefused, admit_offer_on_host,
-}
 
 type ProviderGuestLaunch sole_constructor {
-  incarnation: ProviderGuestIncarnation
-  slot: HostUnitSlot
-  credential: AdmittedJitCredential
-  offer: SandboxOffer
-  excused: List<IsolationGuarantee>
+  incarnation: gunbc.runner.provider_guest_incarnation.ProviderGuestIncarnation
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot
+  credential: gunbc.runner.runner_attempt_launch.AdmittedJitCredential
+  offer: gunbc.runner.runner_isolation_admission.SandboxOffer
+  excused: std.types.List<product.fabric.isolation.IsolationGuarantee>
 }
 
 type ProviderGuestLaunchRefusal
-  = LaunchSlotRefused { refusal: HostUnitSlotRefusal }
-  | LaunchCredentialRefused { refusal: JitDeviceRefusal }
-  | LaunchIsolationRefused { offer: SandboxOffer, missing: List<IsolationGuarantee> }
+  = LaunchSlotRefused { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotRefusal }
+  | LaunchCredentialRefused { refusal: gunbc.runner.runner_attempt_launch.JitDeviceRefusal }
+  | LaunchIsolationRefused { offer: gunbc.runner.runner_isolation_admission.SandboxOffer, missing: std.types.List<product.fabric.isolation.IsolationGuarantee> }
 
 type ProviderGuestLaunchPlan
   = ProviderGuestLaunchAdmitted { launch: ProviderGuestLaunch }
   | ProviderGuestLaunchRefused { refusal: ProviderGuestLaunchRefusal }
 
-data provider_guest_launch_evidenced: List<IsolationGuarantee> = [DedicatedKernel, FreshWritableRoot, PrivateProcessNamespace, PrivateUserNamespace, PrivateNetworkNamespace]
+data provider_guest_launch_evidenced: std.types.List<product.fabric.isolation.IsolationGuarantee> = [product.fabric.isolation.DedicatedKernel, product.fabric.isolation.FreshWritableRoot, product.fabric.isolation.PrivateProcessNamespace, product.fabric.isolation.PrivateUserNamespace, product.fabric.isolation.PrivateNetworkNamespace]
 
-data provider_guest_launch_withheld: List<IsolationGuarantee> = [AttemptScopedSecrets, DefaultDenyEgress]
+data provider_guest_launch_withheld: std.types.List<product.fabric.isolation.IsolationGuarantee> = [product.fabric.isolation.AttemptScopedSecrets, product.fabric.isolation.DefaultDenyEgress]
 
-fn attempt_placed_offer(incarnation: ProviderGuestIncarnation, credential: AdmittedJitCredential) -> SandboxOffer {
-  SandboxOffer {
-    provider_class: DedicatedKernelSandboxProvider,
+fn attempt_placed_offer(incarnation: gunbc.runner.provider_guest_incarnation.ProviderGuestIncarnation, credential: gunbc.runner.runner_attempt_launch.AdmittedJitCredential) -> gunbc.runner.runner_isolation_admission.SandboxOffer {
+  gunbc.runner.runner_isolation_admission.SandboxOffer {
+    provider_class: gunbc.runner.runner_isolation_admission.DedicatedKernelSandboxProvider,
     evidenced: provider_guest_launch_evidenced,
     withheld: provider_guest_launch_withheld,
     standing: join([
@@ -51,26 +34,26 @@ fn attempt_placed_offer(incarnation: ProviderGuestIncarnation, credential: Admit
       " for attempt ", incarnation.rebuild.attempt as String,
       "; placed runner registration ", credential.runner_name.value as String,
       "; AttemptScopedSecrets awaits the reset loop's revocation, DefaultDenyEgress is not provided",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
 fn plan_provider_guest_launch(
-  incarnation: ProviderGuestIncarnation,
-  workflow: NonEmptyStr,
-  mint: JitMintPerformance,
-  work: RunnerWorkProvenance,
-  excuses: List<IsolationExcuse>,
+  incarnation: gunbc.runner.provider_guest_incarnation.ProviderGuestIncarnation,
+  workflow: std.types.NonEmptyStr,
+  mint: gunbc.github_effect_perform.JitMintPerformance,
+  work: gunbc.runner.runner_isolation_admission.RunnerWorkProvenance,
+  excuses: std.types.List<gunbc.runner.provider_guest_incarnation.IsolationExcuse>,
 ) -> ProviderGuestLaunchPlan {
-  match provider_guest_slot_for(incarnation: incarnation, workflow: workflow) {
-    HostUnitSlotRefused { refusal: r } => ProviderGuestLaunchRefused { refusal: LaunchSlotRefused { refusal: r } }
-    HostUnitSlotBound { slot: slot } => match admit_jit_credential_for(expected: host_unit_slot_subject(slot: slot), mint: mint) {
-      JitCredentialRefused { refusal: r } => ProviderGuestLaunchRefused { refusal: LaunchCredentialRefused { refusal: r } }
-      JitCredentialAdmitted { admitted: credential } => {
+  match gunbc.runner.runner_host_unit_slot.provider_guest_slot_for(incarnation: incarnation, workflow: workflow) {
+    gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: r } => ProviderGuestLaunchRefused { refusal: LaunchSlotRefused { refusal: r } }
+    gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: slot } => match gunbc.runner.runner_attempt_launch.admit_jit_credential_for(expected: gunbc.runner.jit_registration_subject.host_unit_slot_subject(slot: slot), mint: mint) {
+      gunbc.runner.runner_attempt_launch.JitCredentialRefused { refusal: r } => ProviderGuestLaunchRefused { refusal: LaunchCredentialRefused { refusal: r } }
+      gunbc.runner.runner_attempt_launch.JitCredentialAdmitted { admitted: credential } => {
         let offer = attempt_placed_offer(incarnation: incarnation, credential: credential)
-        match admit_offer_on_host(host: incarnation.controlled.host, offer: offer, work: work, excuses: excuses) {
-          IncarnationAdmissionRefused { missing: m } => ProviderGuestLaunchRefused { refusal: LaunchIsolationRefused { offer: offer, missing: m } }
-          IncarnationAdmitted { excused: e } => ProviderGuestLaunchAdmitted {
+        match gunbc.runner.provider_guest_incarnation.admit_offer_on_host(host: incarnation.controlled.host, offer: offer, work: work, excuses: excuses) {
+          gunbc.runner.provider_guest_incarnation.IncarnationAdmissionRefused { missing: m } => ProviderGuestLaunchRefused { refusal: LaunchIsolationRefused { offer: offer, missing: m } }
+          gunbc.runner.provider_guest_incarnation.IncarnationAdmitted { excused: e } => ProviderGuestLaunchAdmitted {
             launch: ProviderGuestLaunch { incarnation: incarnation, slot: slot, credential: credential, offer: offer, excused: e },
           }
         }

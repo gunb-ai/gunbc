@@ -1,16 +1,5 @@
 module gunbc.site.element.chip
 
-import std.types { Int, List, String }
-import std.markup { Fragment, attr }
-import gunbc.site.markup { el_attrs, txt }
-import extdeps.google.issue_tracker { issue_tracker_measured_header_chip }
-import gunbc.design.material { BuildRule, StaticRule, CssDecl, decl }
-import gunbc.design.scale { scale_var, scale_pair, space_0 }
-import gunbc.site.element.tokens { radius_element, height_chip, chip_padding }
-import gunbc.site.element.palette { palette_var, SlotText }
-import gunbc.site.element.text { element_text_decls, ElementIdentifier }
-import extdeps.languages.css.selectors { ClassSelector }
-import extdeps.languages.css.properties { AlignItems, Background, BorderRadius, Display, MinHeight, Padding, WhiteSpace }
 
 type Chip {
   text: String
@@ -18,29 +7,29 @@ type Chip {
 
 data chip_class: String = "el-chip"
 
-fn chip(input: Chip) -> Fragment {
-  el_attrs("span", [attr(name: "class", value: chip_class)], [txt(input.text)])
+fn chip(input: Chip) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: chip_class)], [gunbc.site.markup.txt(input.text)])
 }
 
 fn chip_fill() -> String {
-  join(["color-mix(in srgb, ", palette_var(slot: SlotText), " ", to_string(issue_tracker_measured_header_chip.fill_ink_pct), "%, transparent)"], "")
+  join(["color-mix(in srgb, ", gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotText), " ", to_string(extdeps.google.issue_tracker.issue_tracker_measured_header_chip.fill_ink_pct), "%, transparent)"], "")
 }
 
-fn chip_surface_decls() -> List<CssDecl> {
+fn chip_surface_decls() -> std.types.List<gunbc.design.material.CssDecl> {
   concat([
-    decl(prop: Display, value: "inline-flex"),
-    decl(prop: AlignItems, value: "center"),
-    decl(prop: MinHeight, value: scale_var(t: height_chip)),
-    decl(prop: Padding, value: scale_pair(a: space_0, b: chip_padding)),
-    decl(prop: BorderRadius, value: scale_var(t: radius_element)),
-    decl(prop: Background, value: chip_fill()),
-  ], element_text_decls(role: ElementIdentifier))
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_chip)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.site.element.tokens.chip_padding)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: chip_fill()),
+  ], gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementIdentifier))
 }
 
-fn chip_rules() -> List<BuildRule> {
+fn chip_rules() -> std.types.List<gunbc.design.material.BuildRule> {
   [
-    StaticRule { selector: ClassSelector { name: chip_class }, decls: concat(chip_surface_decls(), [
-      decl(prop: WhiteSpace, value: "nowrap"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: chip_class }, decls: concat(chip_surface_decls(), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
     ]) },
   ]
 }

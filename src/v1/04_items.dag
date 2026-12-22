@@ -1,65 +1,25 @@
 module v1.compiler.infer_items
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import std.types { SourceSpan }
 
-import std.interface_summary {
-  InterfaceSummary,
-  ExportEntry,
-  ExportFn,
-  ExportType,
-  ExportData,
-  ExportService,
-  ExportKind,
-  signature_contract,
-  interface_summary_rollup
-}
 
-import v1.std.core {
-  Node, ErrorNode,
-  make_param_node, param_node_name_at, param_node_type_expr,
-  make_field_node,
-  InferredNode, Resolved, CompilerError, TypeVariable,
-  Cardinality, Required,
-  expr_has_self_call, expr_has_non_tail_self_call,
-  Connective, Conj, Disj, NoConnective,
-  ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemResource,
-  node_name_span, no_span,
-  NewlineIndex, authored_name_at,
-  LeafOwner, SingleOwner, LeafAmbiguous,
-  resource_use_name_at, resource_use_resource,
-}
-import std.occurrence_identity { OccurrenceTransport, OccurrenceSynthetic }
 
-import v1.compiler.infer_types {
-  child_type_node
-}
 
-import v1.compiler.infer_env {
-  TypeEnv, TypeEnvCache, empty_type_env_cache
-}
 
-import v1.compiler.infer_sigs {
-  ResolvedFuncEnv
-}
 
-import v1.compiler.infer_emit_info {
-  EmitGraphInfo
-}
 
 
 type ItemKind = FnItem | TypeItem | DataItem | ServiceItem | ResourceItem | OtherItem
 
 type ResourceRequirement {
   binding_name: String
-  resource: Node
+  resource: v1.std.core.Node
 }
 
-fn resource_requirements_of_uses(uses: List<Node>, source_indices: Map<String, NewlineIndex>) -> List<ResourceRequirement> {
+fn resource_requirements_of_uses(uses: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<ResourceRequirement> {
   uses |> map(u => ResourceRequirement {
-    binding_name: resource_use_name_at(n: u, source_indices: source_indices),
-    resource: resource_use_resource(n: u)
+    binding_name: v1.std.core.resource_use_name_at(n: u, source_indices: source_indices),
+    resource: v1.std.core.resource_use_resource(n: u)
   })
 }
 
@@ -74,7 +34,7 @@ type ItemInfo {
   kind: ItemKind
   service_names: List<String>
   resource_requirements: List<ResourceRequirement>
-  params: List<Node>
+  params: List<v1.std.core.Node>
   is_self_recursive: Bool
   has_non_tail_self_call: Bool
 }
@@ -90,79 +50,79 @@ type ItemLookup
 
 
 type ModuleInterface {
-  summary: InterfaceSummary
-  env: TypeEnv
-  cache: TypeEnvCache
+  summary: std.interface_summary.InterfaceSummary
+  env: v1.compiler.infer_env.TypeEnv
+  cache: v1.compiler.infer_env.TypeEnvCache
 }
 
-data typed_module_interface_body_dual_field_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on (S2a move 2 increment B transitional shape, resolver-graph-major-design.md §7): TypedModule carries both body grain (type_env, type_env_cache) and interface grain (interface.env, interface.cache) as projections from one typecheck completion — interface is built only via build_module_interface at typecheck exit, never independently mutated. Consumption at the parent-import boundary reads interface grain; interpretation and cache-decode rewire keep type_env as canonical Rc-identity authority (rewire_type_env_parent_links :6986). DISSOLVES WHEN ModuleBody is the sole body carrier and TypedModule.interface becomes the only cross-module export surface (interface/body split complete — type_env on TypedModule becomes interpretation-local only or is deleted). Receipt: transitive_interface_binding_test.")
+data typed_module_interface_body_dual_field_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on (S2a move 2 increment B transitional shape, resolver-graph-major-design.md §7): TypedModule carries both body grain (type_env, type_env_cache) and interface grain (interface.env, interface.cache) as projections from one typecheck completion — interface is built only via build_module_interface at typecheck exit, never independently mutated. Consumption at the parent-import boundary reads interface grain; interpretation and cache-decode rewire keep type_env as canonical Rc-identity authority (rewire_type_env_parent_links :6986). DISSOLVES WHEN ModuleBody is the sole body carrier and TypedModule.interface becomes the only cross-module export surface (interface/body split complete — type_env on TypedModule becomes interpretation-local only or is deleted). Receipt: transitive_interface_binding_test.")
 
 type ModuleTypecheckProgress
   = ItemsChecked
   | AbandonedBeforeItems
 
-data module_typecheck_progress_sibling_field_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: this field STATES the truth and leaves every reader structurally free not to hear it. A consumer may go on reading TypedModule.items and ignore progress forever, which is the conflation preserved beside its own repair -- validation where gunbc.design_argument::fail_closed wants construction. THE TERMINAL SHAPE puts the item population INSIDE the completed arm, so that reading items structurally requires handling whether any items were measured: TypecheckItemAnalysis = ItemAnalysisCompleted { items, receipt } | ItemAnalysisUnreached { stopped_at, cause }, with the abandoned arm carrying NO empty list for a careless consumer to read as a completed empty module. It is not built here on the evidence recorded in the annotation above: the arm shape forces every TypedModule.items reader to change, which reopens exactly the sweep the reader partition retired, and the ruling that admitted this change was on the narrow repair rather than on a reader migration. DISSOLVES WHEN the item population moves inside the completed arm and this field has no separate existence.")
+data module_typecheck_progress_sibling_field_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: this field STATES the truth and leaves every reader structurally free not to hear it. A consumer may go on reading TypedModule.items and ignore progress forever, which is the conflation preserved beside its own repair -- validation where gunbc.design_argument::fail_closed wants construction. THE TERMINAL SHAPE puts the item population INSIDE the completed arm, so that reading items structurally requires handling whether any items were measured: TypecheckItemAnalysis = ItemAnalysisCompleted { items, receipt } | ItemAnalysisUnreached { stopped_at, cause }, with the abandoned arm carrying NO empty list for a careless consumer to read as a completed empty module. It is not built here on the evidence recorded in the annotation above: the arm shape forces every TypedModule.items reader to change, which reopens exactly the sweep the reader partition retired, and the ruling that admitted this change was on the narrow repair rather than on a reader migration. DISSOLVES WHEN the item population moves inside the completed arm and this field has no separate existence.")
 
 type TypedModule {
-  module: Node
-  items: List<Node>
+  module: v1.std.core.Node
+  items: List<v1.std.core.Node>
   progress: ModuleTypecheckProgress
-  type_env: TypeEnv
-  type_env_cache: TypeEnvCache
+  type_env: v1.compiler.infer_env.TypeEnv
+  type_env_cache: v1.compiler.infer_env.TypeEnvCache
   interface: ModuleInterface
-  func_env: ResolvedFuncEnv
+  func_env: v1.compiler.infer_sigs.ResolvedFuncEnv
   item_registry: Map<String, ItemInfo>
-  occurrence_transport: OccurrenceTransport?
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport?
 }
 
 type TypedGraph {
   modules: List<TypedModule>
   item_registry: Map<String, ItemInfo>
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
 type ResolvedGraph {
   modules: List<TypedModule>
   item_registry: Map<String, ItemInfo>
-  item_leaf_owner_modules: Map<String, LeafOwner>
-  diagnostics: List<ErrorNode>
+  item_leaf_owner_modules: Map<String, v1.std.core.LeafOwner>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn inferred_to_outputs(inferred: InferredNode?, span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+fn inferred_to_outputs(inferred: v1.std.core.InferredNode?, span: std.types.SourceSpan, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
   if inferred == none { [] }
   else { match inferred.value {
-    CompilerError { message: _, span: _ } => []
-    TypeVariable { id: _ } => []
+    v1.std.core.CompilerError { message: _, span: _ } => []
+    v1.std.core.TypeVariable { id: _ } => []
     Divergent => []
-    Resolved { node: rt } =>
-        let has_structure = rt.connective != NoConnective
+    v1.std.core.Resolved { node: rt } =>
+        let has_structure = rt.connective != v1.std.core.NoConnective
         if has_structure {
-          let is_product = rt.connective == Conj
+          let is_product = rt.connective == v1.std.core.Conj
           if is_product {
             if rt.ident_span == none {
               map(rt.children, child =>
-                let child_type = child_type_node(ch: child)
-                make_field_node(occurrence_identity: OccurrenceSynthetic, name: authored_name_at(source_indices: source_indices, node: child), type_expr: child_type, cardinality: Required, default_value: none, from_key_properties: [], span: span, name_span: node_name_span(n: child))
+                let child_type = v1.compiler.infer_types.child_type_node(ch: child)
+                v1.std.core.make_field_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: v1.std.core.authored_name_at(source_indices: source_indices, node: child), type_expr: child_type, cardinality: v1.std.core.Required, default_value: none, from_key_properties: [], span: span, name_span: v1.std.core.node_name_span(n: child))
               )
             } else {
-              [make_field_node(occurrence_identity: OccurrenceSynthetic, name: "value", type_expr: rt, cardinality: Required, default_value: none, from_key_properties: [], span: span, name_span: no_span())]
+              [v1.std.core.make_field_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", type_expr: rt, cardinality: v1.std.core.Required, default_value: none, from_key_properties: [], span: span, name_span: v1.std.core.no_span())]
             }
           } else {
-            [make_field_node(occurrence_identity: OccurrenceSynthetic, name: "value", type_expr: rt, cardinality: Required, default_value: none, from_key_properties: [], span: span, name_span: no_span())]
+            [v1.std.core.make_field_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", type_expr: rt, cardinality: v1.std.core.Required, default_value: none, from_key_properties: [], span: span, name_span: v1.std.core.no_span())]
           }
-        } else if rt.connective == Conj && rt.children |> count == 0 {
+        } else if rt.connective == v1.std.core.Conj && rt.children |> count == 0 {
           []
         } else {
-          [make_field_node(occurrence_identity: OccurrenceSynthetic, name: "value", type_expr: rt, cardinality: Required, default_value: none, from_key_properties: [], span: span, name_span: no_span())]
+          [v1.std.core.make_field_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", type_expr: rt, cardinality: v1.std.core.Required, default_value: none, from_key_properties: [], span: span, name_span: v1.std.core.no_span())]
         }
     }
   }
 }
 
-fn item_kind(item: Node) -> ItemKind {
-  let kind = if item.module_item_kind == ModuleItemTypeDeclaration && item.transport == none {
+fn item_kind(item: v1.std.core.Node) -> ItemKind {
+  let kind = if item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && item.transport == none {
     TypeItem
-  } else if item.module_item_kind == ModuleItemResource {
+  } else if item.module_item_kind == v1.std.core.ModuleItemResource {
     ResourceItem
   } else if item.transport != none {
     ServiceItem
@@ -178,19 +138,19 @@ fn item_kind(item: Node) -> ItemKind {
   kind
 }
 
-fn leaf_owner_modules_from_registry(registry: Map<String, ItemInfo>) -> Map<String, LeafOwner> {
+fn leaf_owner_modules_from_registry(registry: Map<String, ItemInfo>) -> Map<String, v1.std.core.LeafOwner> {
   registry |> map_keys |> fold(init: empty_map(), f: (acc, key) =>
     match map_get(registry, key) {
       Present { value: info } =>
         match map_get(acc, info.name) {
           Present { value: prior } =>
             match prior {
-              SingleOwner { module: m } =>
+              v1.std.core.SingleOwner { module: m } =>
                 if m == info.module_name { acc }
-                else { map_insert(acc, info.name, LeafAmbiguous) }
-              LeafAmbiguous => acc
+                else { map_insert(acc, info.name, v1.std.core.LeafAmbiguous) }
+              v1.std.core.LeafAmbiguous => acc
             }
-          Absent => map_insert(acc, info.name, SingleOwner { module: info.module_name })
+          Absent => map_insert(acc, info.name, v1.std.core.SingleOwner { module: info.module_name })
         }
       Absent => acc
     }

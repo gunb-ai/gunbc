@@ -1,46 +1,37 @@
 module gunbc.machine_intake.mtcollins1_dimm_admission
 
-import std.optional { Absent, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim, length }
-import extdeps.memory.types { DimmBuffering, Registered, LoadReduced, DramDieStacking, DramModuleClass, dram_module_class_eq }
-import extdeps.memory.micron { mta36asf2g72pz_2g1a2_catalog }
-import extdeps.memory.sk_hynix { hma82gr7afr4n_vk_catalog }
-import std.content_hash { Sha256Digest }
-import gunbc.machine_intake.ampere_dram_console_observation { AmpereDramTrainedDimm, nth_token, prefixed_int }
-import std.measure { ByteSize, MegatransfersPerSecond, gibibyte, gibibyte_to_byte_size, megatransfers_per_second }
 
 type ObservedDimm {
-  read: AmpereDramTrainedDimm
-  stacking: DramDieStacking?
+  read: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramTrainedDimm
+  stacking: extdeps.memory.types.DramDieStacking?
 }
 
 type DimmClassSpelling {
-  spelling: NonEmptyStr
-  buffering: DimmBuffering
+  spelling: std.types.NonEmptyStr
+  buffering: extdeps.memory.types.DimmBuffering
   non_volatile_backing: Bool
 }
 
-data dimm_class_spellings: List<DimmClassSpelling> = [DimmClassSpelling { spelling: "RDIMM", buffering: Registered, non_volatile_backing: false }, DimmClassSpelling { spelling: "NV-RDIMM", buffering: Registered, non_volatile_backing: true }, DimmClassSpelling { spelling: "LRDIMM", buffering: LoadReduced, non_volatile_backing: false }]
+data dimm_class_spellings: std.types.List<DimmClassSpelling> = [DimmClassSpelling { spelling: "RDIMM", buffering: extdeps.memory.types.Registered, non_volatile_backing: false }, DimmClassSpelling { spelling: "NV-RDIMM", buffering: extdeps.memory.types.Registered, non_volatile_backing: true }, DimmClassSpelling { spelling: "LRDIMM", buffering: extdeps.memory.types.LoadReduced, non_volatile_backing: false }]
 
 type DimmFirmwareFacts {
-  buffering: DimmBuffering
+  buffering: extdeps.memory.types.DimmBuffering
   non_volatile_backing: Bool
-  spd_manufacturer: NonEmptyStr
-  capacity: ByteSize
-  megatransfers: MegatransfersPerSecond
+  spd_manufacturer: std.types.NonEmptyStr
+  capacity: std.measure.ByteSize
+  megatransfers: std.measure.MegatransfersPerSecond
   rank_count: Int
-  controller: NonEmptyStr
-  part_number: NonEmptyStr
+  controller: std.types.NonEmptyStr
+  part_number: std.types.NonEmptyStr
 }
 
 type DimmDecode
   = DimmDecoded { facts: DimmFirmwareFacts }
-  | DimmUndecodable { field: NonEmptyStr }
+  | DimmUndecodable { field: std.types.NonEmptyStr }
 
 fn bracketed(token: String, open: String) -> String? {
   if !starts_with(s: token, prefix: open) || !ends_with(s: token, suffix: "]") { none } else {
-    Present { value: join(split(s: join(split(s: token, delimiter: open), ""), delimiter: "]"), "") }
+    std.optional.Present { value: join(split(s: join(split(s: token, delimiter: open), ""), delimiter: "]"), "") }
   }
 }
 
@@ -48,20 +39,20 @@ fn counted(token: String, suffix: String) -> Int? {
   if !ends_with(s: token, suffix: suffix) { none } else { parse_int(s: join(split(s: token, delimiter: suffix), "")) }
 }
 
-fn decode_fields(class: DimmClassSpelling, spd: String, tokens: List<String>) -> DimmDecode {
-  match counted(token: nth_token(tokens: tokens, n: 1), suffix: "GB") {
-    Absent => DimmUndecodable { field: "capacity" }
-    Present { value: capacity } => match parse_int(s: nth_token(tokens: tokens, n: 2)) {
-      Absent => DimmUndecodable { field: "rate" }
-      Present { value: rate } => match counted(token: nth_token(tokens: tokens, n: 4), suffix: "R") {
-        Absent => DimmUndecodable { field: "rank" }
-        Present { value: rank } => match bracketed(token: nth_token(tokens: tokens, n: 6), open: "RCD[") {
-          Absent => DimmUndecodable { field: "controller" }
-          Present { value: controller } => if spd == "" || controller == "" || nth_token(tokens: tokens, n: 7) == "" { DimmUndecodable { field: "empty-identity" } } else {
+fn decode_fields(class: DimmClassSpelling, spd: String, tokens: std.types.List<String>) -> DimmDecode {
+  match counted(token: gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 1), suffix: "GB") {
+    std.optional.Absent => DimmUndecodable { field: "capacity" }
+    std.optional.Present { value: capacity } => match parse_int(s: gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 2)) {
+      std.optional.Absent => DimmUndecodable { field: "rate" }
+      std.optional.Present { value: rate } => match counted(token: gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 4), suffix: "R") {
+        std.optional.Absent => DimmUndecodable { field: "rank" }
+        std.optional.Present { value: rank } => match bracketed(token: gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 6), open: "RCD[") {
+          std.optional.Absent => DimmUndecodable { field: "controller" }
+          std.optional.Present { value: controller } => if spd == "" || controller == "" || gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 7) == "" { DimmUndecodable { field: "empty-identity" } } else {
             DimmDecoded { facts: DimmFirmwareFacts {
-              buffering: class.buffering, non_volatile_backing: class.non_volatile_backing, spd_manufacturer: spd as NonEmptyStr,
-              capacity: gibibyte_to_byte_size(g: gibibyte(count: capacity)), megatransfers: megatransfers_per_second(count: rate), rank_count: rank,
-              controller: controller as NonEmptyStr, part_number: nth_token(tokens: tokens, n: 7) as NonEmptyStr,
+              buffering: class.buffering, non_volatile_backing: class.non_volatile_backing, spd_manufacturer: spd as std.types.NonEmptyStr,
+              capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: capacity)), megatransfers: std.measure.megatransfers_per_second(count: rate), rank_count: rank,
+              controller: controller as std.types.NonEmptyStr, part_number: gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 7) as std.types.NonEmptyStr,
             } }
           }
         }
@@ -71,16 +62,16 @@ fn decode_fields(class: DimmClassSpelling, spd: String, tokens: List<String>) ->
 }
 
 fn dimm_decode(rendering: String) -> DimmDecode {
-  let tokens = filter(split(s: trim(rendering), delimiter: " "), t => t != "")
-  let head = split(s: nth_token(tokens: tokens, n: 0), delimiter: "[")
-  let spelling = match head.first() { Absent => "" Present { value: h } => h }
+  let tokens = filter(split(s: std.algebra.trim(rendering), delimiter: " "), t => t != "")
+  let head = split(s: gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 0), delimiter: "[")
+  let spelling = match head.first() { std.optional.Absent => "" std.optional.Present { value: h } => h }
   let spd = if count(head) == 2 { bracketed(token: join(concat(["["], head.skip(n: 1)), ""), open: "[") } else { none }
-  if count(tokens) != 8 || nth_token(tokens: tokens, n: 3) != "ECC" || nth_token(tokens: tokens, n: 5) != "x4" { DimmUndecodable { field: "shape" } } else {
+  if count(tokens) != 8 || gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 3) != "ECC" || gunbc.machine_intake.ampere_dram_console_observation.nth_token(tokens: tokens, n: 5) != "x4" { DimmUndecodable { field: "shape" } } else {
     match spd {
-      Absent => DimmUndecodable { field: "spd" }
-      Present { value: spd_id } => match filter(dimm_class_spellings, c => c.spelling == spelling).first() {
-        Absent => DimmUndecodable { field: "class" }
-        Present { value: class } => decode_fields(class: class, spd: spd_id, tokens: tokens)
+      std.optional.Absent => DimmUndecodable { field: "spd" }
+      std.optional.Present { value: spd_id } => match filter(dimm_class_spellings, c => c.spelling == spelling).first() {
+        std.optional.Absent => DimmUndecodable { field: "class" }
+        std.optional.Present { value: class } => decode_fields(class: class, spd: spd_id, tokens: tokens)
       }
     }
   }
@@ -100,15 +91,15 @@ type PolicyVerdict
   | PolicyDefaultDoesNotCover
 
 type DramTableObservationStanding
-  = TranscribedUnjoined { read_obligation: NonEmptyStr }
-  | ReadBackByWitness { claim: NonEmptyStr }
+  = TranscribedUnjoined { read_obligation: std.types.NonEmptyStr }
+  | ReadBackByWitness { claim: std.types.NonEmptyStr }
 
 type DramTableObservation sole_constructor {
-  run: NonEmptyStr
-  capture_path: NonEmptyStr
-  capture_sha256: Sha256Digest
+  run: std.types.NonEmptyStr
+  capture_path: std.types.NonEmptyStr
+  capture_sha256: std.content_hash.Sha256Digest
   standing: DramTableObservationStanding
-  population: List<ObservedDimm>
+  population: std.types.List<ObservedDimm>
 }
 
 type PlatformPrediction
@@ -122,25 +113,25 @@ type DimmAdmissionReading {
 }
 
 fn micron_nv_rdimm_1r_2666(memory_controller: Int) -> ObservedDimm {
-  ObservedDimm { read: AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: "NV-RDIMM[2c:80] 16GB 2666 ECC 1R x4 RCD[b3:80] 18ASF2G72XF12G6V21AB" }, stacking: Absent }
+  ObservedDimm { read: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: "NV-RDIMM[2c:80] 16GB 2666 ECC 1R x4 RCD[b3:80] 18ASF2G72XF12G6V21AB" }, stacking: std.optional.Absent }
 }
 
 fn micron_rdimm_2r_2133(memory_controller: Int) -> ObservedDimm {
-  ObservedDimm { read: AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: "RDIMM[2c:80] 16GB 2133 ECC 2R x4 RCD[b3:80] 36ASF2G72PZ-2G1A2" }, stacking: Present { value: mta36asf2g72pz_2g1a2_catalog.die_stacking } }
+  ObservedDimm { read: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: "RDIMM[2c:80] 16GB 2133 ECC 2R x4 RCD[b3:80] 36ASF2G72PZ-2G1A2" }, stacking: std.optional.Present { value: extdeps.memory.micron.mta36asf2g72pz_2g1a2_catalog.die_stacking } }
 }
 
-fn hynix_rdimm_1r_2666(memory_controller: Int, controller: NonEmptyStr) -> ObservedDimm {
-  ObservedDimm { read: AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: concat(concat("RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[", controller as String), "] HMA82GR7AFR4N-VK") }, stacking: Present { value: hma82gr7afr4n_vk_catalog.die_stacking } }
+fn hynix_rdimm_1r_2666(memory_controller: Int, controller: std.types.NonEmptyStr) -> ObservedDimm {
+  ObservedDimm { read: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramTrainedDimm { socket: 0, memory_controller: memory_controller, slot: 0, rendering: concat(concat("RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[", controller as String), "] HMA82GR7AFR4N-VK") }, stacking: std.optional.Present { value: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog.die_stacking } }
 }
 
-data mtcollins1_run_39005709187_population: List<ObservedDimm> = [micron_nv_rdimm_1r_2666(memory_controller: 0), micron_rdimm_2r_2133(memory_controller: 1), micron_rdimm_2r_2133(memory_controller: 2), micron_rdimm_2r_2133(memory_controller: 3), micron_nv_rdimm_1r_2666(memory_controller: 4), micron_nv_rdimm_1r_2666(memory_controller: 5), micron_nv_rdimm_1r_2666(memory_controller: 6), micron_rdimm_2r_2133(memory_controller: 7)]
+data mtcollins1_run_39005709187_population: std.types.List<ObservedDimm> = [micron_nv_rdimm_1r_2666(memory_controller: 0), micron_rdimm_2r_2133(memory_controller: 1), micron_rdimm_2r_2133(memory_controller: 2), micron_rdimm_2r_2133(memory_controller: 3), micron_nv_rdimm_1r_2666(memory_controller: 4), micron_nv_rdimm_1r_2666(memory_controller: 5), micron_nv_rdimm_1r_2666(memory_controller: 6), micron_rdimm_2r_2133(memory_controller: 7)]
 
-data mtcollins1_run_39010930690_population: List<ObservedDimm> = [hynix_rdimm_1r_2666(memory_controller: 0, controller: "32:86"), micron_rdimm_2r_2133(memory_controller: 1), micron_rdimm_2r_2133(memory_controller: 2), micron_rdimm_2r_2133(memory_controller: 3), hynix_rdimm_1r_2666(memory_controller: 4, controller: "32:86"), hynix_rdimm_1r_2666(memory_controller: 5, controller: "b3:80"), hynix_rdimm_1r_2666(memory_controller: 6, controller: "b3:80"), micron_rdimm_2r_2133(memory_controller: 7)]
+data mtcollins1_run_39010930690_population: std.types.List<ObservedDimm> = [hynix_rdimm_1r_2666(memory_controller: 0, controller: "32:86"), micron_rdimm_2r_2133(memory_controller: 1), micron_rdimm_2r_2133(memory_controller: 2), micron_rdimm_2r_2133(memory_controller: 3), hynix_rdimm_1r_2666(memory_controller: 4, controller: "32:86"), hynix_rdimm_1r_2666(memory_controller: 5, controller: "b3:80"), hynix_rdimm_1r_2666(memory_controller: 6, controller: "b3:80"), micron_rdimm_2r_2133(memory_controller: 7)]
 
 data mtcollins1_refused_observation: DramTableObservation = DramTableObservation {
   run: "39005709187"
   capture_path: "artifacts/bmc/mtcollins1-boot-run-39005709187/mtcollins1-boot-sol.capture"
-  capture_sha256: Sha256Digest { hex: "8de445625f62298a5d18d29531fb80ce50c32ac0a6d6f9775a2208fc8ba131e4" }
+  capture_sha256: std.content_hash.Sha256Digest { hex: "8de445625f62298a5d18d29531fb80ce50c32ac0a6d6f9775a2208fc8ba131e4" }
   standing: ReadBackByWitness { claim: "test.claim.machine_intake.mtcollins1_dimm_admission_witness mtcollins1_admission_populations_are_exactly_the_committed_firmware_tables" }
   population: mtcollins1_run_39005709187_population
 }
@@ -148,7 +139,7 @@ data mtcollins1_refused_observation: DramTableObservation = DramTableObservation
 data mtcollins1_accepted_observation: DramTableObservation = DramTableObservation {
   run: "39010930690"
   capture_path: "artifacts/bmc/mtcollins1-boot-run-39010930690/mtcollins1-boot-sol.capture"
-  capture_sha256: Sha256Digest { hex: "10ec5eb02ed88559d448b3273efa1557b57e0de1ef3eb51866636d35b63bddc1" }
+  capture_sha256: std.content_hash.Sha256Digest { hex: "10ec5eb02ed88559d448b3273efa1557b57e0de1ef3eb51866636d35b63bddc1" }
   standing: ReadBackByWitness { claim: "test.claim.machine_intake.mtcollins1_dimm_admission_witness mtcollins1_admission_populations_are_exactly_the_committed_firmware_tables" }
   population: mtcollins1_run_39010930690_population
 }
@@ -169,12 +160,12 @@ fn dimm_identical(a: ObservedDimm, b: ObservedDimm) -> Bool {
     }
 }
 
-fn dimm_population_covers(whole: List<ObservedDimm>, part: List<ObservedDimm>) -> Bool {
+fn dimm_population_covers(whole: std.types.List<ObservedDimm>, part: std.types.List<ObservedDimm>) -> Bool {
   !any(part, p => !any(whole, w => dimm_identical(a: w, b: p)))
 }
 
-fn dimm_population_identical(a: List<ObservedDimm>, b: List<ObservedDimm>) -> Bool {
-  length(a) == length(b) && dimm_population_covers(whole: a, part: b) && dimm_population_covers(whole: b, part: a)
+fn dimm_population_identical(a: std.types.List<ObservedDimm>, b: std.types.List<ObservedDimm>) -> Bool {
+  std.algebra.length(a) == std.algebra.length(b) && dimm_population_covers(whole: a, part: b) && dimm_population_covers(whole: b, part: a)
 }
 
 fn dimm_same_type(a: ObservedDimm, b: ObservedDimm) -> Bool {
@@ -183,10 +174,10 @@ fn dimm_same_type(a: ObservedDimm, b: ObservedDimm) -> Bool {
     DimmDecoded { facts: fa } => match observed_dimm_facts(m: b) {
       DimmUndecodable { field: _ } => false
       DimmDecoded { facts: fb } => fa.non_volatile_backing == fb.non_volatile_backing && match a.stacking {
-        Absent => false
-        Present { value: sa } => match b.stacking {
-          Absent => false
-          Present { value: sb } => dram_module_class_eq(a: DramModuleClass { buffering: fa.buffering, stacking: sa }, b: DramModuleClass { buffering: fb.buffering, stacking: sb })
+        std.optional.Absent => false
+        std.optional.Present { value: sa } => match b.stacking {
+          std.optional.Absent => false
+          std.optional.Present { value: sb } => extdeps.memory.types.dram_module_class_eq(a: extdeps.memory.types.DramModuleClass { buffering: fa.buffering, stacking: sa }, b: extdeps.memory.types.DramModuleClass { buffering: fb.buffering, stacking: sb })
         }
       }
     }
@@ -203,11 +194,11 @@ fn dimm_same_rank(a: ObservedDimm, b: ObservedDimm) -> Bool {
   }
 }
 
-fn dimm_population_is_uniform(modules: List<ObservedDimm>) -> Bool {
+fn dimm_population_is_uniform(modules: std.types.List<ObservedDimm>) -> Bool {
   !any(modules, a => any(modules, b => !dimm_same_type(a: a, b: b) || !dimm_same_rank(a: a, b: b)))
 }
 
-fn mtcollins1_platform_prediction(modules: List<ObservedDimm>) -> PlatformPrediction {
+fn mtcollins1_platform_prediction(modules: std.types.List<ObservedDimm>) -> PlatformPrediction {
   if dimm_population_identical(a: modules, b: mtcollins1_accepted_observation.population) {
     PlatformTrainsObserved { observation: mtcollins1_accepted_observation }
   } else if dimm_population_identical(a: modules, b: mtcollins1_refused_observation.population) {
@@ -217,11 +208,11 @@ fn mtcollins1_platform_prediction(modules: List<ObservedDimm>) -> PlatformPredic
   }
 }
 
-fn mtcollins1_dimm_population_admission(modules: List<ObservedDimm>) -> DimmAdmissionReading {
+fn mtcollins1_dimm_population_admission(modules: std.types.List<ObservedDimm>) -> DimmAdmissionReading {
   let platform = mtcollins1_platform_prediction(modules: modules)
   DimmAdmissionReading {
     platform: platform
-    policy: if length(modules) == 0 {
+    policy: if std.algebra.length(modules) == 0 {
       PolicyEmptyPopulationRefused
     } else if dimm_population_is_uniform(modules: modules) {
       PolicyPermitsAttempt { basis: OperatorDefaultSameRankSameType }

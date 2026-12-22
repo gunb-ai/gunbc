@@ -1,51 +1,36 @@
 module gunbc.live_deploy.dashboard_release_gate
 
-import std.types { String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.http.server { ServedRouteTableBuilt, ServedRouteTableBuildRefused }
-import gunbc.compute.work_provider_local { compute_subject_in_declared_source }
-import gunbc.live_deploy.spec { roadmap_serve_entry_file, roadmap_belt_entry_file }
-import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launch_entry }
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligation_pass_bound }
-import gunbc.roadmap.roadmap_ingress { roadmap_ingress_row_missing_handlers }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_route_table_build }
-import gunbc.roadmap.roadmap_site_surface_observe {
-  roadmap_site_tree_projection, render_roadmap_site_surface_bundle_for_projection,
-}
 
-fn dashboard_release_surface(projection: RoadmapAuthorityProjection) -> ProcessExit {
+fn dashboard_release_surface(projection: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> std.process.ProcessExit {
   match projection {
-    RoadmapAuthorityProjectionRefused { detail } =>
-      exit_failure(reason: concat("dashboard release projection refused: ", detail))
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => {
-      let bundle = render_roadmap_site_surface_bundle_for_projection(proj: projection)
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } =>
+      std.process.exit_failure(reason: concat("dashboard release projection refused: ", detail))
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => {
+      let bundle = gunbc.roadmap.roadmap_site_surface_observe.render_roadmap_site_surface_bundle_for_projection(proj: projection)
       if bundle.daily_html.body == "" || bundle.dispatch_json.body == "" || bundle.dispatch_js.body == "" || bundle.healthz_body == "" {
-        exit_failure(reason: "dashboard release rendered an empty surface")
+        std.process.exit_failure(reason: "dashboard release rendered an empty surface")
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
     }
   }
 }
 
-fn dashboard_release_gate_cli() -> ProcessExit {
-  let entries = [roadmap_serve_entry_file as String, roadmap_belt_entry_file, attempt_system_unit_launch_entry]
-  let outside = filter(entries, path => !compute_subject_in_declared_source(path: path))
-  let missing = roadmap_ingress_row_missing_handlers()
+fn dashboard_release_gate_cli() -> std.process.ProcessExit {
+  let entries = [gunbc.live_deploy.spec.roadmap_serve_entry_file as String, gunbc.live_deploy.spec.roadmap_belt_entry_file, gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launch_entry]
+  let outside = filter(entries, path => !gunbc.compute.work_provider_local.compute_subject_in_declared_source(path: path))
+  let missing = gunbc.roadmap.roadmap_ingress.roadmap_ingress_row_missing_handlers()
   if count(outside) > 0 {
-    exit_failure(reason: concat("dashboard release entries outside the declared source: ", join(outside, ", ")))
+    std.process.exit_failure(reason: concat("dashboard release entries outside the declared source: ", join(outside, ", ")))
   } else if count(missing) > 0 {
-    exit_failure(reason: concat("dashboard ingress lacks handlers: ", join(missing, ", ")))
-  } else if belt_attempt_obligation_pass_bound <= 0 {
-    exit_failure(reason: "the belt admits no attempt obligation passes")
+    std.process.exit_failure(reason: concat("dashboard ingress lacks handlers: ", join(missing, ", ")))
+  } else if gunbc.roadmap.roadmap_belt_tick_cli.belt_attempt_obligation_pass_bound <= 0 {
+    std.process.exit_failure(reason: "the belt admits no attempt obligation passes")
   } else {
-    match roadmap_serve_route_table_build() {
-      ServedRouteTableBuildRefused { raw, segment, reason } =>
-        exit_failure(reason: join(["dashboard route refused: ", raw, " at ", segment, " ", reason], ""))
-      ServedRouteTableBuilt { table: _ } => dashboard_release_surface(projection: roadmap_site_tree_projection())
+    match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+      extdeps.http.server.ServedRouteTableBuildRefused { raw, segment, reason } =>
+        std.process.exit_failure(reason: join(["dashboard route refused: ", raw, " at ", segment, " ", reason], ""))
+      extdeps.http.server.ServedRouteTableBuilt { table: _ } => dashboard_release_surface(projection: gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_projection())
     }
   }
 }

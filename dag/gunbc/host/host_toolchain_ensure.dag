@@ -1,73 +1,41 @@
 module gunbc.host.host_toolchain_ensure
 
-import std.types { Bool, List }
-import std.disposition { Disposition, Scaffold, RealizationDispatch, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_identity_access {
-  host_identity_srv1_access,
-  host_identity_srv2_access,
-  host_identity_srv3_access,
-  host_identity_srv4_access,
-}
-import gunbc.ci.ci_deploy_access { DeployAccess, ci_deploy_srv1_operator_access }
-import gunbc.fleet.fleet_intent { ComputeHost }
-import gunbc.host.host_effect {
-  HostEffect,
-  EnsureBuildCacheInstance,
-  EnsureCompilePoolSlice,
-  ProvisionCodexRuntime,
-  OsInstallActuatorToolchainEnsure,
-  HostOs,
-  host_effect_identity_evidence,
-}
-import gunbc.host.host_effect_realize { host_effect_apply_gated }
-import gunbc.fleet.fleet_converge_apply { fleet_compute_host_for_identity }
-import gunbc.os_install_actuator_selection {
-  is_install_actuator_subject,
-  srv3_os_install_actuator_selection, OsInstallActuatorSelection,
-  ActuatorSelected, ActuatorUnsatisfiable,
-}
-import gunbc.build_cache.build_cache_instance { ci_cache_instance }
-import std.realization_reconcile { Converged, NotConverged }
 
 type HostToolchainKind = BuildCache | CodexRuntime | OsInstallActuator | CompilePool
 
-data host_toolchain_ensure_srv3_fork_scaffold: Disposition = Terminal {
+data host_toolchain_ensure_srv3_fork_scaffold: std.disposition.Disposition = std.disposition.Terminal {
   reason: "srv3_os_install_actuator_toolchain_ensure thinned to host_toolchain_ensure(host: srv3, kind: OsInstallActuator) — no behavioral fork remains."
 }
 
-data host_toolchain_ensure_apply_dispatch_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data host_toolchain_ensure_apply_dispatch_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect_realize",
     decl_name: "host_effect_apply_gated",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
 type HostToolchainReach = ResolvedHostToolchainReach {
-  target: ComputeHost,
-  access: DeployAccess,
+  target: gunbc.fleet.fleet_intent.ComputeHost,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
 }
 
 type HostToolchainDirectAccessRow {
-  host: HostIdentity
-  access: DeployAccess
+  host: product.host_identity.HostIdentity
+  access: gunbc.ci.ci_deploy_access.DeployAccess
 }
 
-fn host_toolchain_direct_access_rows() -> List<HostToolchainDirectAccessRow> {
+fn host_toolchain_direct_access_rows() -> std.types.List<HostToolchainDirectAccessRow> {
   [
-    HostToolchainDirectAccessRow { host: operator_host_srv1, access: host_identity_srv1_access },
-    HostToolchainDirectAccessRow { host: operator_host_srv2, access: host_identity_srv2_access },
-    HostToolchainDirectAccessRow { host: operator_host_srv3, access: host_identity_srv3_access },
-    HostToolchainDirectAccessRow { host: operator_host_srv4, access: host_identity_srv4_access },
+    HostToolchainDirectAccessRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, access: gunbc.host.host_identity_access.host_identity_srv1_access },
+    HostToolchainDirectAccessRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, access: gunbc.host.host_identity_access.host_identity_srv2_access },
+    HostToolchainDirectAccessRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, access: gunbc.host.host_identity_access.host_identity_srv3_access },
+    HostToolchainDirectAccessRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, access: gunbc.host.host_identity_access.host_identity_srv4_access },
   ]
 }
 
-fn host_toolchain_direct_access(host: HostIdentity) -> DeployAccess? {
+fn host_toolchain_direct_access(host: product.host_identity.HostIdentity) -> gunbc.ci.ci_deploy_access.DeployAccess? {
   match filter(host_toolchain_direct_access_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } => Present { value: r.access }
     Absent => none
@@ -77,29 +45,29 @@ fn host_toolchain_direct_access(host: HostIdentity) -> DeployAccess? {
 type HostToolchainReachOutcome
   = ReachResolved { reach: HostToolchainReach }
   | ReachTargetAbsent
-  | ReachAccessAbsent { target_identity: HostIdentity }
+  | ReachAccessAbsent { target_identity: product.host_identity.HostIdentity }
   | ReachActuatorUnsatisfiable { reason: String }
 
 type HostToolchainTargetHost
-  = TargetHostResolved { host: ComputeHost }
+  = TargetHostResolved { host: gunbc.fleet.fleet_intent.ComputeHost }
   | TargetHostAbsentFromInventory
   | TargetHostActuatorUnsatisfiable { reason: String }
 
 fn host_toolchain_ensure_reach(
   kind: HostToolchainKind,
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
 ) -> HostToolchainReachOutcome {
   host_toolchain_ensure_reach_under(
     kind: kind,
     host: host,
-    selection: srv3_os_install_actuator_selection,
+    selection: gunbc.os_install_actuator_selection.srv3_os_install_actuator_selection,
   )
 }
 
 fn host_toolchain_ensure_reach_under(
   kind: HostToolchainKind,
-  host: HostIdentity,
-  selection: OsInstallActuatorSelection,
+  host: product.host_identity.HostIdentity,
+  selection: gunbc.os_install_actuator_selection.OsInstallActuatorSelection,
 ) -> HostToolchainReachOutcome {
   match host_toolchain_target_host_under(kind: kind, host: host, selection: selection) {
     TargetHostResolved { host: target } =>
@@ -113,17 +81,17 @@ fn host_toolchain_ensure_reach_under(
   }
 }
 
-fn host_toolchain_ensure_effect(kind: HostToolchainKind, host: HostIdentity) -> HostEffect {
+fn host_toolchain_ensure_effect(kind: HostToolchainKind, host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.HostEffect {
   match kind {
-    BuildCache => EnsureBuildCacheInstance { desired: ci_cache_instance(host: host) }
-    CodexRuntime => ProvisionCodexRuntime {}
-    OsInstallActuator => OsInstallActuatorToolchainEnsure {}
-    CompilePool => EnsureCompilePoolSlice {}
+    BuildCache => gunbc.host.host_effect.EnsureBuildCacheInstance { desired: gunbc.build_cache.build_cache_instance.ci_cache_instance(host: host) }
+    CodexRuntime => gunbc.host.host_effect.ProvisionCodexRuntime {}
+    OsInstallActuator => gunbc.host.host_effect.OsInstallActuatorToolchainEnsure {}
+    CompilePool => gunbc.host.host_effect.EnsureCompilePoolSlice {}
   }
 }
 
-fn host_toolchain_inventory_target_host(host: HostIdentity) -> HostToolchainTargetHost {
-  match fleet_compute_host_for_identity(identity: host) {
+fn host_toolchain_inventory_target_host(host: product.host_identity.HostIdentity) -> HostToolchainTargetHost {
+  match gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: host) {
     Present { value: h } => TargetHostResolved { host: h }
     Absent => TargetHostAbsentFromInventory {}
   }
@@ -131,18 +99,18 @@ fn host_toolchain_inventory_target_host(host: HostIdentity) -> HostToolchainTarg
 
 fn host_toolchain_target_host_under(
   kind: HostToolchainKind,
-  host: HostIdentity,
-  selection: OsInstallActuatorSelection,
+  host: product.host_identity.HostIdentity,
+  selection: gunbc.os_install_actuator_selection.OsInstallActuatorSelection,
 ) -> HostToolchainTargetHost {
   match kind {
     BuildCache => host_toolchain_inventory_target_host(host: host)
     CodexRuntime => host_toolchain_inventory_target_host(host: host)
     CompilePool => host_toolchain_inventory_target_host(host: host)
     OsInstallActuator =>
-      if is_install_actuator_subject(host: host) {
+      if gunbc.os_install_actuator_selection.is_install_actuator_subject(host: host) {
         match selection {
-          ActuatorSelected { host: h } => TargetHostResolved { host: h }
-          ActuatorUnsatisfiable { reason: why } => TargetHostActuatorUnsatisfiable { reason: why }
+          gunbc.os_install_actuator_selection.ActuatorSelected { host: h } => TargetHostResolved { host: h }
+          gunbc.os_install_actuator_selection.ActuatorUnsatisfiable { reason: why } => TargetHostActuatorUnsatisfiable { reason: why }
         }
       } else {
         host_toolchain_inventory_target_host(host: host)
@@ -150,34 +118,34 @@ fn host_toolchain_target_host_under(
   }
 }
 
-fn host_toolchain_ensure(host: HostIdentity, kind: HostToolchainKind) -> ProcessExit
+fn host_toolchain_ensure(host: product.host_identity.HostIdentity, kind: HostToolchainKind) -> std.process.ProcessExit
 {
   match host_toolchain_ensure_reach(kind: kind, host: host) {
     ReachResolved { reach: reach } =>
-      match host_effect_apply_gated(
+      match gunbc.host.host_effect_realize.host_effect_apply_gated(
         access: reach.access,
-        target: HostOs { node: reach.target },
+        target: (gunbc.host.host_effect.HostOs { node: reach.target }),
         effect: host_toolchain_ensure_effect(kind: kind, host: reach.target.identity),
-        evidence: host_effect_identity_evidence,
+        evidence: gunbc.host.host_effect.host_effect_identity_evidence,
         transport: reach.access.transport,
         fixture_actor: none,
       ) {
-        Converged { evidence: _, applied: _ } => ExitSuccess
-        NotConverged { reason: why, applied: _ } => exit_failure(reason: why)
+        std.realization_reconcile.Converged { evidence: _, applied: _ } => std.process.ExitSuccess
+        std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.process.exit_failure(reason: why)
       }
     ReachTargetAbsent =>
-      exit_failure(
+      std.process.exit_failure(
         reason: concat("host_toolchain_ensure: host absent from compute inventory ", host as String)
       )
     ReachActuatorUnsatisfiable { reason: why } =>
-      exit_failure(
+      std.process.exit_failure(
         reason: concat(
           concat("host_toolchain_ensure: os-install actuator selection unsatisfiable for ", host as String),
           concat(": ", why)
         )
       )
     ReachAccessAbsent { target_identity: target_identity } =>
-      exit_failure(
+      std.process.exit_failure(
         reason: concat(
           concat("host_toolchain_ensure: no deploy access for target host ", target_identity as String),
           concat(" (requested host ", concat(host as String, ")"))
@@ -188,13 +156,13 @@ fn host_toolchain_ensure(host: HostIdentity, kind: HostToolchainKind) -> Process
 
 fn host_toolchain_ensure_routes_through_host_effect_apply() -> Bool {
   match host_toolchain_ensure_apply_dispatch_scaffold {
-    Scaffold {
-      dissolves_to: RealizationDispatch,
-      bind: DeclarationRef { module_path: m, decl_name: n, field: _ },
+    std.disposition.Scaffold {
+      dissolves_to: std.disposition.RealizationDispatch,
+      bind: std.decl_ref.DeclarationRef { module_path: m, decl_name: n, field: _ },
     } =>
       m == "gunbc.host.host_effect_realize" && n == "host_effect_apply_gated"
-    Terminal { reason: _ } => false
-    Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
-    Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
+    std.disposition.Terminal { reason: _ } => false
+    std.disposition.Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
+    std.disposition.Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
   }
 }

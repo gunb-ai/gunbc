@@ -1,23 +1,18 @@
 module gunbc.live_deploy.tailnet_door_cutover
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.decl_ref { decl_ref }
-import gunbc.readiness { Ready, Pending, Refused }
-import gunbc.live_deploy.readiness { ServiceReadiness, ServiceReadyEvidence, service_readiness_reason }
-import extdeps.tailscale.serve { tailscale_serve_backend_of_proxy_target }
 
 type ServeRouteObservation
-  = ServeRouteTargets { targets: List<String> }
+  = ServeRouteTargets { targets: std.types.List<String> }
   | ServeRouteUnreadable { detail: String }
 
 type CapturedServeBackend
-  = CapturedRestorableBackend { target: String, backend: NonEmptyStr }
+  = CapturedRestorableBackend { target: String, backend: std.types.NonEmptyStr }
   | CapturedNoRoute
 
 type ServeRouteCapture
   = ServeRouteCaptured { prior: CapturedServeBackend }
   | ServeRouteCaptureUnreadable { detail: String }
-  | ServeRouteCaptureAmbiguous { targets: List<String> }
+  | ServeRouteCaptureAmbiguous { targets: std.types.List<String> }
   | ServeRouteCaptureNotRestorable { target: String }
 
 fn serve_route_capture(observation: ServeRouteObservation) -> ServeRouteCapture {
@@ -30,7 +25,7 @@ fn serve_route_capture(observation: ServeRouteObservation) -> ServeRouteCapture 
         match first(targets) {
           Absent => ServeRouteCaptured { prior: CapturedNoRoute }
           Present { value: t } =>
-            match tailscale_serve_backend_of_proxy_target(target: t) {
+            match extdeps.tailscale.serve.tailscale_serve_backend_of_proxy_target(target: t) {
               Absent => ServeRouteCaptureNotRestorable { target: t }
               Present { value: b } => ServeRouteCaptured { prior: CapturedRestorableBackend { target: t, backend: b } }
             }
@@ -72,24 +67,24 @@ type CutoverBinding {
 
 type TailnetDoorReadyForCutover sole_constructor {
   door_target: String
-  evidence: ServiceReadyEvidence
+  evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence
 }
 
 type ServeCutoverPermit
   = ServeCutoverPermitted { permit: TailnetDoorReadyForCutover }
   | ServeCutoverNotPermitted { detail: String }
 
-fn tailnet_door_ready_for_cutover(door_target: String, evidence: ServiceReadyEvidence) -> TailnetDoorReadyForCutover
+fn tailnet_door_ready_for_cutover(door_target: String, evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence) -> TailnetDoorReadyForCutover
   admit_callers: [
-    decl_ref(module_path: "gunbc.live_deploy.tailnet_door_cutover", decl_name: "tailnet_door_cutover_permit"),
+    std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.tailnet_door_cutover", decl_name: "tailnet_door_cutover_permit"),
   ]
   = TailnetDoorReadyForCutover { door_target: door_target, evidence: evidence }
 
-fn tailnet_door_cutover_permit(door: ServiceReadiness, door_target: String) -> ServeCutoverPermit {
+fn tailnet_door_cutover_permit(door: gunbc.live_deploy.readiness.ServiceReadiness, door_target: String) -> ServeCutoverPermit {
   match door {
-    Ready { evidence: e } => ServeCutoverPermitted { permit: tailnet_door_ready_for_cutover(door_target: door_target, evidence: e) }
-    Pending { cause: _ } => ServeCutoverNotPermitted { detail: service_readiness_reason(r: door) }
-    Refused { cause: _ } => ServeCutoverNotPermitted { detail: service_readiness_reason(r: door) }
+    gunbc.readiness.Ready { evidence: e } => ServeCutoverPermitted { permit: tailnet_door_ready_for_cutover(door_target: door_target, evidence: e) }
+    gunbc.readiness.Pending { cause: _ } => ServeCutoverNotPermitted { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: door) }
+    gunbc.readiness.Refused { cause: _ } => ServeCutoverNotPermitted { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: door) }
   }
 }
 
@@ -99,7 +94,7 @@ type ServeCutoverRefusal
   | CutoverJournalNotRecorded { detail: String }
   | CutoverDoorNotReady { detail: String }
   | CutoverPriorRouteUnreadable { detail: String }
-  | CutoverPriorRouteAmbiguous { targets: List<String> }
+  | CutoverPriorRouteAmbiguous { targets: std.types.List<String> }
   | CutoverPriorRouteNotRestorable { target: String }
   | CutoverAlreadyRoutedButProxiedPathFailed { detail: String }
 
@@ -113,7 +108,7 @@ type ServeCutoverFailure
 type ServeRestoration
   = RestoredAndProven { prior: CapturedServeBackend }
   | PriorStillInPlace { prior: CapturedServeBackend }
-  | RestoreSkippedNewerMapping { observed: List<String> }
+  | RestoreSkippedNewerMapping { observed: std.types.List<String> }
   | RestoreUnproven { detail: String }
   | RouteLeftAtDoor
 
@@ -131,7 +126,7 @@ type ServeCutoverStep
 
 type ServeCutoverRun {
   outcome: ServeCutoverOutcome
-  steps: List<ServeCutoverStep>
+  steps: std.types.List<ServeCutoverStep>
 }
 
 type ServeCutoverEffects {
@@ -139,12 +134,12 @@ type ServeCutoverEffects {
   journal_write: fn(Int, CutoverJournalRecord) -> CutoverJournalWrite
   observe: fn(Int) -> ServeRouteObservation
   repoint: fn(TailnetDoorReadyForCutover) -> String
-  proxied: fn() -> ServiceReadiness
+  proxied: fn() -> gunbc.live_deploy.readiness.ServiceReadiness
   restore: fn(CapturedServeBackend) -> String
 }
 
 type CutoverProgress {
-  steps: List<ServeCutoverStep>
+  steps: std.types.List<ServeCutoverStep>
   generation: Int
 }
 
@@ -226,7 +221,7 @@ fn cutover_phase_in_flight(phase: CutoverPhase) -> Bool {
   }
 }
 
-fn tailnet_door_cutover_run(door: ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects) -> ServeCutoverRun {
+fn tailnet_door_cutover_run(door: gunbc.live_deploy.readiness.ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects) -> ServeCutoverRun {
   let read = effects.journal_read
   match read() {
     CutoverJournalUnreadable { detail: why } =>
@@ -252,7 +247,7 @@ fn tailnet_door_cutover_run(door: ServiceReadiness, binding: CutoverBinding, eff
   }
 }
 
-fn tailnet_door_cutover_fresh(door: ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects, progress: CutoverProgress) -> ServeCutoverRun {
+fn tailnet_door_cutover_fresh(door: gunbc.live_deploy.readiness.ServiceReadiness, binding: CutoverBinding, effects: ServeCutoverEffects, progress: CutoverProgress) -> ServeCutoverRun {
   match tailnet_door_cutover_permit(door: door, door_target: binding.door_target) {
     ServeCutoverNotPermitted { detail: why } => cutover_finished(outcome: CutoverRefused { cause: CutoverDoorNotReady { detail: why } }, progress: progress)
     ServeCutoverPermitted { permit } => {
@@ -282,14 +277,14 @@ fn tailnet_door_cutover_already_routed(effects: ServeCutoverEffects, progress: C
   let proxied = probe()
   let probed = cutover_stepped(progress: progress, step: CutoverProxiedProbed)
   match proxied {
-    Ready { evidence: _ } => cutover_finished(outcome: CutoverCommitted { repointed: false }, progress: probed)
-    Pending { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: service_readiness_reason(r: proxied) } }, progress: probed)
-    Refused { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: service_readiness_reason(r: proxied) } }, progress: probed)
+    gunbc.readiness.Ready { evidence: _ } => cutover_finished(outcome: CutoverCommitted { repointed: false }, progress: probed)
+    gunbc.readiness.Pending { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied) } }, progress: probed)
+    gunbc.readiness.Refused { cause: _ } => cutover_finished(outcome: CutoverRefused { cause: CutoverAlreadyRoutedButProxiedPathFailed { detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied) } }, progress: probed)
   }
 }
 
 fn tailnet_door_cutover_resume(
-  door: ServiceReadiness, binding: CutoverBinding, prior: CapturedServeBackend,
+  door: gunbc.live_deploy.readiness.ServiceReadiness, binding: CutoverBinding, prior: CapturedServeBackend,
   effects: ServeCutoverEffects, progress: CutoverProgress,
 ) -> ServeCutoverRun {
   let current = cutover_observe(effects: effects, progress: progress)
@@ -338,13 +333,13 @@ fn tailnet_door_cutover_exercise(
   let proxied = probe()
   let probed = cutover_stepped(progress: progress, step: CutoverProxiedProbed)
   match proxied {
-    Ready { evidence: _ } =>
+    gunbc.readiness.Ready { evidence: _ } =>
       match cutover_journal(effects: effects, binding: binding, prior: prior, phase: CutoverSettledCommitted, progress: probed) {
         CutoverJournalAdvanced { progress: committed } => cutover_finished(outcome: CutoverCommitted { repointed: repointed }, progress: committed)
         CutoverJournalHeld { detail: why } => cutover_finished(outcome: CutoverRolledBack { failure: CutoverCommitNotRecorded { detail: why }, restoration: RouteLeftAtDoor }, progress: probed)
       }
-    Pending { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
-    Refused { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
+    gunbc.readiness.Pending { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
+    gunbc.readiness.Refused { cause: _ } => tailnet_door_cutover_restore_after_probe(detail: gunbc.live_deploy.readiness.service_readiness_reason(r: proxied), binding: binding, prior: prior, effects: effects, progress: probed)
   }
 }
 

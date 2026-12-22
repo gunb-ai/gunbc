@@ -1,29 +1,5 @@
 module test.claim.roadmap.dispatch_replay_witness
 
-import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptWorkerRole }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Present }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, srv1_lab_dashboard_instance, srv1_dashboard_lab_id, srv1_dashboard_live_id }
-import gunbc.roadmap.dispatch_worker_unit_confinement { DispatchCliProvider, GunbcHarnessProvider, ReplayDispatchProvider }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  dispatch_session_container_for_provider,
-  DispatchSessionContainerPlan, DispatchSessionContainerReady, DispatchSessionContainerUnavailable,
-  SystemdUnitContainer, TmuxSessionContainer,
-  DispatchReplayInstanceAdmission, ReplayAdmittedOnInstance, ReplayRefusedOffLab, dispatch_replay_instance_admission,
-  dispatch_cli_to_provider_kind, DispatchExecutorHasNoVendorKind, DispatchProviderKindIs,
-  decode_dispatch_executor_request, ExecutorDefault, ExecutorVendor, DispatchExecutorRequestDecoded, DispatchExecutorRequestUnknown, ExecutorReplay,
-}
-import gunbc.dispatch_replay_recording {
-  RecordingId, recording_id_text, recording_id_decode, RecordingIdDecoded, RecordingIdMalformed,
-  recording_replay_admission, RecordingReplayAdmitted, RecordingReplayBaseMismatch,
-  RecordedSuccess, RecordedExitCode, recorded_end_of, RecordedEndAdmitted, RecordedEndRefused,
-  RecordedEndPairNotReproducible, RecordedEndOutOfRange, RecordedEndCollidesWithReplayRefusal, recording_object_hex,
-  RecordingProvenance, CapturedFromAttempt, PreparedByOperator, recording_provenance_word, recording_ref_of,
-  recording_ref_prefix, recording_prepared_ref_prefix, recorded_end_of_status, RecordingPreparedEndAdmitted, RecordingPreparedEndRefused,
-}
-import gunbc.dispatch_replay_capture { recording_prepare_cli }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.systemd.service_exec { ServiceResultSuccess, ServiceResultExitCode, ServiceResultOomKill }
 
 data base_a: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 data base_b: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -33,28 +9,28 @@ fn fx_recording_text(base: String, status: Int) -> String {
   join([base, ".", tree_t, ".", to_string(value: status), ".", if status == 0 { "success" } else { "exit-code" }, ".captured"], "")
 }
 
-fn fx_recording(base: String, status: Int) -> RecordingId? {
-  match recording_id_decode(text: fx_recording_text(base: base, status: status)) {
-    RecordingIdDecoded { id } => Present { value: id }
-    RecordingIdMalformed { text: _, reason: _ } => none
+fn fx_recording(base: String, status: Int) -> gunbc.dispatch_replay_recording.RecordingId? {
+  match gunbc.dispatch_replay_recording.recording_id_decode(text: fx_recording_text(base: base, status: status)) {
+    gunbc.dispatch_replay_recording.RecordingIdDecoded { id } => std.optional.Present { value: id }
+    gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => none
   }
 }
 
 fn fx_prepared_recording_text(base: String, status: Int) -> String {
-  join([base, ".", tree_t, ".", to_string(value: status), ".", if status == 0 { "success" } else { "exit-code" }, ".", recording_provenance_word(provenance: PreparedByOperator)], "")
+  join([base, ".", tree_t, ".", to_string(value: status), ".", if status == 0 { "success" } else { "exit-code" }, ".", gunbc.dispatch_replay_recording.recording_provenance_word(provenance: gunbc.dispatch_replay_recording.PreparedByOperator)], "")
 }
 
-fn fx_prepared_recording(base: String, status: Int) -> RecordingId? {
-  match recording_id_decode(text: fx_prepared_recording_text(base: base, status: status)) {
-    RecordingIdDecoded { id } => Present { value: id }
-    RecordingIdMalformed { text: _, reason: _ } => none
+fn fx_prepared_recording(base: String, status: Int) -> gunbc.dispatch_replay_recording.RecordingId? {
+  match gunbc.dispatch_replay_recording.recording_id_decode(text: fx_prepared_recording_text(base: base, status: status)) {
+    gunbc.dispatch_replay_recording.RecordingIdDecoded { id } => std.optional.Present { value: id }
+    gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => none
   }
 }
 
-fn fx_plan(provider: DispatchCliProvider, inner: List<String>) -> DispatchSessionContainerPlan {
-  dispatch_session_container_for_provider(
+fn fx_plan(provider: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchCliProvider, inner: std.types.List<String>) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerPlan {
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_container_for_provider(
     provider: provider,
-    instance: srv1_lab_dashboard_instance(),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     node_id: "n1",
     attempt_key: "k1",
     session_name: "unused",
@@ -63,23 +39,23 @@ fn fx_plan(provider: DispatchCliProvider, inner: List<String>) -> DispatchSessio
     pane_working_directory: "/wt",
     worktree_path: "/wt",
     provider_inner: inner,
-    worker_role: AttemptWorkerRole,
+    worker_role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole,
   )
 }
 
 test fn the_replay_unit_equals_a_real_workers_except_the_argv() -> Bool {
-  match fx_plan(provider: GunbcHarnessProvider, inner: ["real"]) {
-    DispatchSessionContainerUnavailable { step: _, detail: _ } => false
-    DispatchSessionContainerReady { container: real } =>
-      match fx_plan(provider: ReplayDispatchProvider, inner: ["replay"]) {
-        DispatchSessionContainerUnavailable { step: _, detail: _ } => false
-        DispatchSessionContainerReady { container: replay } =>
+  match fx_plan(provider: gunbc.roadmap.dispatch_worker_unit_confinement.GunbcHarnessProvider, inner: ["real"]) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerUnavailable { step: _, detail: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerReady { container: real } =>
+      match fx_plan(provider: gunbc.roadmap.dispatch_worker_unit_confinement.ReplayDispatchProvider, inner: ["replay"]) {
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerUnavailable { step: _, detail: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerReady { container: replay } =>
           match real {
-            TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
-            SystemdUnitContainer { plan: rp } =>
+            gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
+            gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer { plan: rp } =>
               match replay {
-                TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
-                SystemdUnitContainer { plan: pp } =>
+                gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
+                gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer { plan: pp } =>
                   rp.systemd_run_program == pp.systemd_run_program && rp.unit == pp.unit && rp.node_id == pp.node_id
                     && rp.attempt_key == pp.attempt_key && rp.working_directory == pp.working_directory
                     && rp.attempt_worktree == pp.attempt_worktree && rp.stdout_path == pp.stdout_path
@@ -94,74 +70,74 @@ test fn the_replay_unit_equals_a_real_workers_except_the_argv() -> Bool {
 test fn replay_refuses_a_base_mismatch_and_admits_an_equal_base() -> Bool {
   match fx_recording(base: base_a, status: 0) {
     Absent => false
-    Present { value: fx } =>
-      (match recording_replay_admission(id: fx, attempt_base: base_a) { RecordingReplayAdmitted { id: _ } => true  RecordingReplayBaseMismatch { recorded_base: _, attempt_base: _ } => false })
-        && (match recording_replay_admission(id: fx, attempt_base: base_b) { RecordingReplayBaseMismatch { recorded_base: r, attempt_base: a } => r == base_a && a == base_b  RecordingReplayAdmitted { id: _ } => false })
+    std.optional.Present { value: fx } =>
+      (match gunbc.dispatch_replay_recording.recording_replay_admission(id: fx, attempt_base: base_a) { gunbc.dispatch_replay_recording.RecordingReplayAdmitted { id: _ } => true  gunbc.dispatch_replay_recording.RecordingReplayBaseMismatch { recorded_base: _, attempt_base: _ } => false })
+        && (match gunbc.dispatch_replay_recording.recording_replay_admission(id: fx, attempt_base: base_b) { gunbc.dispatch_replay_recording.RecordingReplayBaseMismatch { recorded_base: r, attempt_base: a } => r == base_a && a == base_b  gunbc.dispatch_replay_recording.RecordingReplayAdmitted { id: _ } => false })
   }
 }
 
 test fn selection_admits_replay_on_the_lab_and_refuses_it_on_live() -> Bool {
-  (match dispatch_replay_instance_admission(instance: srv1_lab_dashboard_instance()) { ReplayAdmittedOnInstance => true  ReplayRefusedOffLab { instance_id: _ } => false })
-    && (match dispatch_replay_instance_admission(instance: srv1_live_dashboard_instance()) { ReplayRefusedOffLab { instance_id: _ } => true  ReplayAdmittedOnInstance => false })
+  (match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_replay_instance_admission(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()) { gunbc.roadmap.roadmap_dispatch_actuator.ReplayAdmittedOnInstance => true  gunbc.roadmap.roadmap_dispatch_actuator.ReplayRefusedOffLab { instance_id: _ } => false })
+    && (match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_replay_instance_admission(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) { gunbc.roadmap.roadmap_dispatch_actuator.ReplayRefusedOffLab { instance_id: _ } => true  gunbc.roadmap.roadmap_dispatch_actuator.ReplayAdmittedOnInstance => false })
 }
 
 test fn a_recording_id_round_trips_its_preimage() -> Bool {
   match fx_recording(base: base_a, status: 3) {
     Absent => false
-    Present { value: fx } =>
-      recording_id_text(id: fx) == fx_recording_text(base: base_a, status: 3)
-        && (match recording_id_decode(text: recording_id_text(id: fx)) {
-          RecordingIdMalformed { text: _, reason: _ } => false
-          RecordingIdDecoded { id } =>
-            recording_object_hex(oid: id.base) == base_a
-              && recording_object_hex(oid: id.result_tree) == tree_t
-              && (match id.end { RecordedExitCode { status } => status == 3  RecordedSuccess => false })
+    std.optional.Present { value: fx } =>
+      gunbc.dispatch_replay_recording.recording_id_text(id: fx) == fx_recording_text(base: base_a, status: 3)
+        && (match gunbc.dispatch_replay_recording.recording_id_decode(text: gunbc.dispatch_replay_recording.recording_id_text(id: fx)) {
+          gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => false
+          gunbc.dispatch_replay_recording.RecordingIdDecoded { id } =>
+            gunbc.dispatch_replay_recording.recording_object_hex(oid: id.base) == base_a
+              && gunbc.dispatch_replay_recording.recording_object_hex(oid: id.result_tree) == tree_t
+              && (match id.end { gunbc.dispatch_replay_recording.RecordedExitCode { status } => status == 3  gunbc.dispatch_replay_recording.RecordedSuccess => false })
         })
   }
 }
 
 test fn the_replay_request_word_and_kind_are_explicit() -> Bool {
-  (match decode_dispatch_executor_request(word: join(["replay:", fx_recording_text(base: base_a, status: 0)], "")) { DispatchExecutorRequestDecoded { request } => match request { ExecutorReplay { recording_id: _ } => true  ExecutorDefault => false  ExecutorVendor { provider: _ } => false }  DispatchExecutorRequestUnknown { word: _, known: _ } => false })
-    && (match decode_dispatch_executor_request(word: "replay:nonsense") { DispatchExecutorRequestUnknown { word: _, known: _ } => true  DispatchExecutorRequestDecoded { request: _ } => false })
-    && (match dispatch_cli_to_provider_kind(provider: ReplayDispatchProvider) { DispatchExecutorHasNoVendorKind { executor: _ } => true  DispatchProviderKindIs { kind: _ } => false })
-    && (match recorded_end_of(status: 0, result: ServiceResultExitCode) { RecordedEndRefused { cause } => match cause { RecordedEndPairNotReproducible { status: _, manager_result: _ } => true  RecordedEndOutOfRange { status: _ } => false  RecordedEndCollidesWithReplayRefusal { status: _ } => false }  RecordedEndAdmitted { end: _ } => false })
-    && (match recorded_end_of(status: 0, result: ServiceResultOomKill) { RecordedEndRefused { cause: _ } => true  RecordedEndAdmitted { end: _ } => false })
-    && (match recorded_end_of(status: 0, result: ServiceResultSuccess) { RecordedEndAdmitted { end } => match end { RecordedSuccess => true  RecordedExitCode { status: _ } => false }  RecordedEndRefused { cause: _ } => false })
+  (match gunbc.roadmap.roadmap_dispatch_actuator.decode_dispatch_executor_request(word: join(["replay:", fx_recording_text(base: base_a, status: 0)], "")) { gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestDecoded { request } => match request { gunbc.roadmap.roadmap_dispatch_actuator.ExecutorReplay { recording_id: _ } => true  gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault => false  gunbc.roadmap.roadmap_dispatch_actuator.ExecutorVendor { provider: _ } => false }  gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestUnknown { word: _, known: _ } => false })
+    && (match gunbc.roadmap.roadmap_dispatch_actuator.decode_dispatch_executor_request(word: "replay:nonsense") { gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestUnknown { word: _, known: _ } => true  gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestDecoded { request: _ } => false })
+    && (match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_cli_to_provider_kind(provider: gunbc.roadmap.dispatch_worker_unit_confinement.ReplayDispatchProvider) { gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorHasNoVendorKind { executor: _ } => true  gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderKindIs { kind: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recorded_end_of(status: 0, result: extdeps.systemd.service_exec.ServiceResultExitCode) { gunbc.dispatch_replay_recording.RecordedEndRefused { cause } => match cause { gunbc.dispatch_replay_recording.RecordedEndPairNotReproducible { status: _, manager_result: _ } => true  gunbc.dispatch_replay_recording.RecordedEndOutOfRange { status: _ } => false  gunbc.dispatch_replay_recording.RecordedEndCollidesWithReplayRefusal { status: _ } => false }  gunbc.dispatch_replay_recording.RecordedEndAdmitted { end: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recorded_end_of(status: 0, result: extdeps.systemd.service_exec.ServiceResultOomKill) { gunbc.dispatch_replay_recording.RecordedEndRefused { cause: _ } => true  gunbc.dispatch_replay_recording.RecordedEndAdmitted { end: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recorded_end_of(status: 0, result: extdeps.systemd.service_exec.ServiceResultSuccess) { gunbc.dispatch_replay_recording.RecordedEndAdmitted { end } => match end { gunbc.dispatch_replay_recording.RecordedSuccess => true  gunbc.dispatch_replay_recording.RecordedExitCode { status: _ } => false }  gunbc.dispatch_replay_recording.RecordedEndRefused { cause: _ } => false })
 }
 
 test fn decode_refuses_an_unreplayable_exit_status_or_pair() -> Bool {
   let b = base_a
   let t = tree_t
-  (match recording_id_decode(text: join([b, ".", t, ".78.exit-code.captured"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([b, ".", t, ".256.exit-code.captured"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([b, ".", t, ".0.exit-code.captured"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([b, ".", t, ".3.success.captured"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([b, ".", t, ".0.oom-kill.captured"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([b, ".", t, ".0.success.captured"], "")) { RecordingIdDecoded { id: _ } => true  RecordingIdMalformed { text: _, reason: _ } => false })
+  (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([b, ".", t, ".78.exit-code.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([b, ".", t, ".256.exit-code.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([b, ".", t, ".0.exit-code.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([b, ".", t, ".3.success.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([b, ".", t, ".0.oom-kill.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([b, ".", t, ".0.success.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => true  gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => false })
 }
 
-fn prepare_exit_code(exit: ProcessExit) -> Int {
+fn prepare_exit_code(exit: std.process.ProcessExit) -> Int {
   match exit {
-    ExitSuccess => 0
-    ExitFailure { code, reason: _ } => code
+    std.process.ExitSuccess => 0
+    std.process.ExitFailure { code, reason: _ } => code
   }
 }
 
-fn prepare_exit_reason(exit: ProcessExit) -> String {
+fn prepare_exit_reason(exit: std.process.ProcessExit) -> String {
   match exit {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason } => reason
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason } => reason
   }
 }
 
 test fn the_prepare_entry_refuses_on_the_live_instance_and_never_mints_there() -> Bool {
-  let live = recording_prepare_cli(
-    instance_id: srv1_dashboard_live_id as String,
+  let live = gunbc.dispatch_replay_capture.recording_prepare_cli(
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_live_id as String,
     base_sha: base_a,
     result_commit: tree_t,
     exit_status: 0,
   )
-  let unknown = recording_prepare_cli(
+  let unknown = gunbc.dispatch_replay_capture.recording_prepare_cli(
     instance_id: "some-instance-that-is-not-declared",
     base_sha: base_a,
     result_commit: tree_t,
@@ -169,35 +145,35 @@ test fn the_prepare_entry_refuses_on_the_live_instance_and_never_mints_there() -
   )
   prepare_exit_code(exit: live) != 0
     && string_contains(s: prepare_exit_reason(exit: live), pattern: "prepared")
-    && string_contains(s: prepare_exit_reason(exit: live), pattern: srv1_dashboard_lab_id as String)
+    && string_contains(s: prepare_exit_reason(exit: live), pattern: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String)
     && !string_contains(s: prepare_exit_reason(exit: live), pattern: "recording capture refused")
     && prepare_exit_code(exit: unknown) != 0
     && string_contains(s: prepare_exit_reason(exit: unknown), pattern: "no declared dashboard instance")
 }
 
 test fn the_provenance_arm_is_typed_and_picks_the_namespace() -> Bool {
-  let captured = match fx_recording(base: base_a, status: 0) { Absent => false  Present { value: fx } => match fx.provenance { CapturedFromAttempt => true  PreparedByOperator => false } }
-  let prepared = match fx_prepared_recording(base: base_a, status: 0) { Absent => false  Present { value: fx } => match fx.provenance { PreparedByOperator => true  CapturedFromAttempt => false } }
+  let captured = match fx_recording(base: base_a, status: 0) { Absent => false  std.optional.Present { value: fx } => match fx.provenance { gunbc.dispatch_replay_recording.CapturedFromAttempt => true  gunbc.dispatch_replay_recording.PreparedByOperator => false } }
+  let prepared = match fx_prepared_recording(base: base_a, status: 0) { Absent => false  std.optional.Present { value: fx } => match fx.provenance { gunbc.dispatch_replay_recording.PreparedByOperator => true  gunbc.dispatch_replay_recording.CapturedFromAttempt => false } }
   captured
     && prepared
     && (match fx_recording(base: base_a, status: 0) {
       Absent => false
-      Present { value: fx } => recording_ref_of(id: fx) == concat(recording_ref_prefix, recording_id_text(id: fx))
+      std.optional.Present { value: fx } => gunbc.dispatch_replay_recording.recording_ref_of(id: fx) == concat(gunbc.dispatch_replay_recording.recording_ref_prefix, gunbc.dispatch_replay_recording.recording_id_text(id: fx))
     })
     && (match fx_prepared_recording(base: base_a, status: 0) {
       Absent => false
-      Present { value: fx } => recording_ref_of(id: fx) == concat(recording_prepared_ref_prefix, recording_id_text(id: fx))
+      std.optional.Present { value: fx } => gunbc.dispatch_replay_recording.recording_ref_of(id: fx) == concat(gunbc.dispatch_replay_recording.recording_prepared_ref_prefix, gunbc.dispatch_replay_recording.recording_id_text(id: fx))
     })
     && (match fx_prepared_recording(base: base_a, status: 0) {
       Absent => false
-      Present { value: fx } => !string_contains(s: recording_ref_of(id: fx), pattern: recording_ref_prefix)
+      std.optional.Present { value: fx } => !string_contains(s: gunbc.dispatch_replay_recording.recording_ref_of(id: fx), pattern: gunbc.dispatch_replay_recording.recording_ref_prefix)
     })
-    && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.captured"], "")) { RecordingIdDecoded { id } => match id.provenance { CapturedFromAttempt => true  PreparedByOperator => false }  RecordingIdMalformed { text: _, reason: _ } => false })
-    && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.prepared"], "")) { RecordingIdDecoded { id } => match id.provenance { PreparedByOperator => true  CapturedFromAttempt => false }  RecordingIdMalformed { text: _, reason: _ } => false })
-    && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.real"], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recording_id_decode(text: join([base_a, ".", tree_t, ".0.success."], "")) { RecordingIdMalformed { text: _, reason: _ } => true  RecordingIdDecoded { id: _ } => false })
-    && (match recorded_end_of_status(status: 0) { RecordingPreparedEndAdmitted { end } => match end { RecordedSuccess => true  RecordedExitCode { status: _ } => false }  RecordingPreparedEndRefused { cause: _ } => false })
-    && (match recorded_end_of_status(status: 3) { RecordingPreparedEndAdmitted { end } => match end { RecordedExitCode { status } => status == 3  RecordedSuccess => false }  RecordingPreparedEndRefused { cause: _ } => false })
-    && (match recorded_end_of_status(status: 78) { RecordingPreparedEndRefused { cause: _ } => true  RecordingPreparedEndAdmitted { end: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([base_a, ".", tree_t, ".0.success"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.captured"], "")) { gunbc.dispatch_replay_recording.RecordingIdDecoded { id } => match id.provenance { gunbc.dispatch_replay_recording.CapturedFromAttempt => true  gunbc.dispatch_replay_recording.PreparedByOperator => false }  gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.prepared"], "")) { gunbc.dispatch_replay_recording.RecordingIdDecoded { id } => match id.provenance { gunbc.dispatch_replay_recording.PreparedByOperator => true  gunbc.dispatch_replay_recording.CapturedFromAttempt => false }  gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([base_a, ".", tree_t, ".0.success.real"], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recording_id_decode(text: join([base_a, ".", tree_t, ".0.success."], "")) { gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => true  gunbc.dispatch_replay_recording.RecordingIdDecoded { id: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recorded_end_of_status(status: 0) { gunbc.dispatch_replay_recording.RecordingPreparedEndAdmitted { end } => match end { gunbc.dispatch_replay_recording.RecordedSuccess => true  gunbc.dispatch_replay_recording.RecordedExitCode { status: _ } => false }  gunbc.dispatch_replay_recording.RecordingPreparedEndRefused { cause: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recorded_end_of_status(status: 3) { gunbc.dispatch_replay_recording.RecordingPreparedEndAdmitted { end } => match end { gunbc.dispatch_replay_recording.RecordedExitCode { status } => status == 3  gunbc.dispatch_replay_recording.RecordedSuccess => false }  gunbc.dispatch_replay_recording.RecordingPreparedEndRefused { cause: _ } => false })
+    && (match gunbc.dispatch_replay_recording.recorded_end_of_status(status: 78) { gunbc.dispatch_replay_recording.RecordingPreparedEndRefused { cause: _ } => true  gunbc.dispatch_replay_recording.RecordingPreparedEndAdmitted { end: _ } => false })
 }

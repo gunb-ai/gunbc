@@ -1,11 +1,5 @@
 module product.printed_chassis.cassette_profile
-import std.optional {Present}
-import std.types {NonEmptyStr,List,Int}
-import std.measure {Micrometer,micrometer}
-import product.printed_chassis.bed_partition {AxisPrintAllowance,allocate_axis,AxisAllocated,AxisAllocationInvalid,AxisAllocationNoFit}
-import extdeps.external_authority {CitedFigureStanding}
-import product.printed_chassis.board_mechanical_reference {BoardMountingReference}
-type BoardOutline = BoardOutlineKnown {width:Micrometer,depth:Micrometer,standing:CitedFigureStanding} | BoardOutlinePending
+type BoardOutline = BoardOutlineKnown {width:std.measure.Micrometer,depth:std.measure.Micrometer,standing:extdeps.external_authority.CitedFigureStanding} | BoardOutlinePending
 type PowerArchitecture = RetainPlatformPowerAssembly | IndependentPowerCassette
 type RetainedSubsystem = ComputeAssembly | VendorPowerDistribution | PsuCageAndEarth
  | ManagementAndSequencing | CoolingAndDucting | IoAndRisers | HarnessAndFrontPanel
@@ -14,20 +8,20 @@ type DesignObligation = ExactAssemblyRevision | MountingCoordinates | UndersideK
  | PowerPinoutAndEnable | ManagementDependencies | ThermalAndAirflow | CableSweptVolumes
  | ComponentMassAndPlacement | StructuralJointsAndCreep | EarthAndMainsEnclosure
  | PrinterSegmentation | CoolerLoadAndTransport
-type CassetteProfile {id:NonEmptyStr,requested_hardware:NonEmptyStr,outline:BoardOutline,mounting:BoardMountingReference,power:PowerArchitecture,retain:List<RetainedSubsystem>,open:List<DesignObligation>}
-fn board_grid_tiles(project:CassetteProfile,usable_tile_um:Micrometer) -> Int? {
- let a=AxisPrintAllowance {bed_um:usable_tile_um,brim_each_side_um:micrometer(count: 0),edge_clearance_each_side_um:micrometer(count: 0),outer_low_um:micrometer(count: 0),outer_high_um:micrometer(count: 0),internal_low_um:micrometer(count: 0),internal_high_um:micrometer(count: 0)}
+type CassetteProfile {id:std.types.NonEmptyStr,requested_hardware:std.types.NonEmptyStr,outline:BoardOutline,mounting:product.printed_chassis.board_mechanical_reference.BoardMountingReference,power:PowerArchitecture,retain:std.types.List<RetainedSubsystem>,open:std.types.List<DesignObligation>}
+fn board_grid_tiles(project:CassetteProfile,usable_tile_um:std.measure.Micrometer) -> Int? {
+ let a=product.printed_chassis.bed_partition.AxisPrintAllowance {bed_um:usable_tile_um,brim_each_side_um:std.measure.micrometer(count: 0),edge_clearance_each_side_um:std.measure.micrometer(count: 0),outer_low_um:std.measure.micrometer(count: 0),outer_high_um:std.measure.micrometer(count: 0),internal_low_um:std.measure.micrometer(count: 0),internal_high_um:std.measure.micrometer(count: 0)}
  match project.outline {
  BoardOutlinePending=>none
- BoardOutlineKnown {width:w,depth:d,standing:_}=>match allocate_axis(span_um:w,allowance:a) {
- AxisAllocationInvalid=>none AxisAllocationNoFit=>none
- AxisAllocated {cells:xs}=>match allocate_axis(span_um:d,allowance:a) {
- AxisAllocationInvalid=>none AxisAllocationNoFit=>none
- AxisAllocated {cells:zs}=>Present {value:count(xs)*count(zs)}
+ BoardOutlineKnown {width:w,depth:d,standing:_}=>match product.printed_chassis.bed_partition.allocate_axis(span_um:w,allowance:a) {
+ product.printed_chassis.bed_partition.AxisAllocationInvalid=>none product.printed_chassis.bed_partition.AxisAllocationNoFit=>none
+ product.printed_chassis.bed_partition.AxisAllocated {cells:xs}=>match product.printed_chassis.bed_partition.allocate_axis(span_um:d,allowance:a) {
+ product.printed_chassis.bed_partition.AxisAllocationInvalid=>none product.printed_chassis.bed_partition.AxisAllocationNoFit=>none
+ product.printed_chassis.bed_partition.AxisAllocated {cells:zs}=>std.optional.Present {value:count(xs)*count(zs)}
  }
  }
  }
 }
 
-data transplant_obligations:List<DesignObligation> = [ExactAssemblyRevision,MountingCoordinates,UndersideKeepouts,PowerPinoutAndEnable,ManagementDependencies,ThermalAndAirflow,CableSweptVolumes,ComponentMassAndPlacement,StructuralJointsAndCreep,EarthAndMainsEnclosure,PrinterSegmentation,CoolerLoadAndTransport]
-data retained_platform_subsystems:List<RetainedSubsystem> = [ComputeAssembly,VendorPowerDistribution,PsuCageAndEarth,ManagementAndSequencing,CoolingAndDucting,IoAndRisers,HarnessAndFrontPanel,SocketBackplatesAndLoadPath]
+data transplant_obligations:std.types.List<DesignObligation> = [ExactAssemblyRevision,MountingCoordinates,UndersideKeepouts,PowerPinoutAndEnable,ManagementDependencies,ThermalAndAirflow,CableSweptVolumes,ComponentMassAndPlacement,StructuralJointsAndCreep,EarthAndMainsEnclosure,PrinterSegmentation,CoolerLoadAndTransport]
+data retained_platform_subsystems:std.types.List<RetainedSubsystem> = [ComputeAssembly,VendorPowerDistribution,PsuCageAndEarth,ManagementAndSequencing,CoolingAndDucting,IoAndRisers,HarnessAndFrontPanel,SocketBackplatesAndLoadPath]

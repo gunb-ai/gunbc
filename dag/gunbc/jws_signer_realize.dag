@@ -1,37 +1,31 @@
 module gunbc.jws_signer_realize
 
-import std.types { String, NonEmptyStr, Int, List }
-import extdeps.auth.jws { JwsAlgorithm, JwsRs256, JwsEs256, jws_es256_coordinate_octets, JwsSigningKeyRef, HostKeyFile, JwsSignOutcome, JwsSigned, JwsSignRefused }
-import extdeps.tools.openssl { openssl_sign_sha256, OpensslSigned, OpensslSignRefused }
-import extdeps.standards.rfc_5280 { ecdsa_sig_value, EcdsaSigValueRead, EcdsaSigValueRefused, EcdsaSigValueTooWide }
-import gunbc.host.host_cli_dependency { first_absent_host_cli_dependency, jws_signer_host_cli_requirements }
-import std.optional { Absent, Present }
 
-fn jws_sign(alg: JwsAlgorithm, signing_input: NonEmptyStr, key: JwsSigningKeyRef) -> JwsSignOutcome {
+fn jws_sign(alg: extdeps.auth.jws.JwsAlgorithm, signing_input: std.types.NonEmptyStr, key: extdeps.auth.jws.JwsSigningKeyRef) -> extdeps.auth.jws.JwsSignOutcome {
   match key {
-    HostKeyFile { path: path } =>
-      match first_absent_host_cli_dependency(tools: jws_signer_host_cli_requirements) {
-        Present { value: absence } =>
-          JwsSignRefused { detail: join(["signer tool ", absence.tool as String, " is absent: ", absence.hint], "") }
-        Absent =>
-          match openssl_sign_sha256(key_file: path, signing_input: signing_input) {
-            OpensslSignRefused { exit_code: code, detail: d } =>
-              JwsSignRefused { detail: join(["openssl dgst exit ", to_string(code), ": ", d], "") }
-            OpensslSigned { octets: sig } => jws_signature_of_openssl(alg: alg, octets: sig)
+    extdeps.auth.jws.HostKeyFile { path: path } =>
+      match gunbc.host.host_cli_dependency.first_absent_host_cli_dependency(tools: gunbc.host.host_cli_dependency.jws_signer_host_cli_requirements) {
+        std.optional.Present { value: absence } =>
+          extdeps.auth.jws.JwsSignRefused { detail: join(["signer tool ", absence.tool as String, " is absent: ", absence.hint], "") }
+        std.optional.Absent =>
+          match extdeps.tools.openssl.openssl_sign_sha256(key_file: path, signing_input: signing_input) {
+            extdeps.tools.openssl.OpensslSignRefused { exit_code: code, detail: d } =>
+              extdeps.auth.jws.JwsSignRefused { detail: join(["openssl dgst exit ", to_string(code), ": ", d], "") }
+            extdeps.tools.openssl.OpensslSigned { octets: sig } => jws_signature_of_openssl(alg: alg, octets: sig)
           }
       }
   }
 }
 
-fn jws_signature_of_openssl(alg: JwsAlgorithm, octets: List<Int>) -> JwsSignOutcome {
+fn jws_signature_of_openssl(alg: extdeps.auth.jws.JwsAlgorithm, octets: std.types.List<Int>) -> extdeps.auth.jws.JwsSignOutcome {
   match alg {
-    JwsRs256 => JwsSigned { signature: octets }
-    JwsEs256 =>
-      match ecdsa_sig_value(octets: octets, width: jws_es256_coordinate_octets) {
-        EcdsaSigValueRead { r_s_fixed: rs } => JwsSigned { signature: rs }
-        EcdsaSigValueRefused { cause: _ } => JwsSignRefused { detail: "openssl's ES256 signature is not a DER ECDSA-Sig-Value (is the key file an EC P-256 key?)" }
-        EcdsaSigValueTooWide { component_octets: n, width: w } =>
-          JwsSignRefused { detail: join(["openssl's ES256 signature component is ", to_string(n), " octets, wider than the ", to_string(w), "-octet P-256 coordinate"], "") }
+    extdeps.auth.jws.JwsRs256 => extdeps.auth.jws.JwsSigned { signature: octets }
+    extdeps.auth.jws.JwsEs256 =>
+      match extdeps.standards.rfc_5280.ecdsa_sig_value(octets: octets, width: extdeps.auth.jws.jws_es256_coordinate_octets) {
+        extdeps.standards.rfc_5280.EcdsaSigValueRead { r_s_fixed: rs } => extdeps.auth.jws.JwsSigned { signature: rs }
+        extdeps.standards.rfc_5280.EcdsaSigValueRefused { cause: _ } => extdeps.auth.jws.JwsSignRefused { detail: "openssl's ES256 signature is not a DER ECDSA-Sig-Value (is the key file an EC P-256 key?)" }
+        extdeps.standards.rfc_5280.EcdsaSigValueTooWide { component_octets: n, width: w } =>
+          extdeps.auth.jws.JwsSignRefused { detail: join(["openssl's ES256 signature component is ", to_string(n), " octets, wider than the ", to_string(w), "-octet P-256 coordinate"], "") }
       }
   }
 }

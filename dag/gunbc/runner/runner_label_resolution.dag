@@ -1,59 +1,48 @@
 module gunbc.runner.runner_label_resolution
 
-import std.types { Bool, List, NonEmptyStr, String }
 
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import extdeps.toolchain.types { Aarch64, Architecture }
-import extdeps.ci_runner.types { CatalogSnapshot, RunnerLabelCatalog, RunnerLabelRow }
-import extdeps.time.rfc3339 {
-  Rfc3339Timestamp,
-  Rfc3339Comparison, Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable,
-  rfc3339_compare,
-}
-import gunbc.runner.runner_provider_survey { runs_on_label_catalogs }
-import extdeps.github.actions { github_actions_runs_on_surface }
 
 type RunnerLabelResolution
   = RunnerLabelResolved {
-      row: RunnerLabelRow
-      snapshot: CatalogSnapshot
+      row: extdeps.ci_runner.types.RunnerLabelRow
+      snapshot: extdeps.ci_runner.types.CatalogSnapshot
     }
   | RunnerLabelSnapshotStale {
       label: String
-      observed_at: Rfc3339Timestamp
-      untrusted_snapshots: List<SnapshotAssessment>
-      cause: NonEmptyStr
+      observed_at: extdeps.time.rfc3339.Rfc3339Timestamp
+      untrusted_snapshots: std.types.List<SnapshotAssessment>
+      cause: std.types.NonEmptyStr
     }
   | RunnerLabelAbsentFromSurvey {
       label: String
-      observed_at: Rfc3339Timestamp
-      snapshots_consulted: List<CatalogSnapshot>
-      cause: NonEmptyStr
+      observed_at: extdeps.time.rfc3339.Rfc3339Timestamp
+      snapshots_consulted: std.types.List<extdeps.ci_runner.types.CatalogSnapshot>
+      cause: std.types.NonEmptyStr
     }
   | RunnerLabelDuplicatedWithinCatalog {
       label: String
-      matches: List<LabelMatch>
-      cause: NonEmptyStr
+      matches: std.types.List<LabelMatch>
+      cause: std.types.NonEmptyStr
     }
   | RunnerLabelClaimedByTwoCatalogs {
       label: String
-      matches: List<LabelMatch>
-      cause: NonEmptyStr
+      matches: std.types.List<LabelMatch>
+      cause: std.types.NonEmptyStr
     }
   | RunnerLabelWrongSelectionSurface {
       label: String
-      matches: List<LabelMatch>
-      cause: NonEmptyStr
+      matches: std.types.List<LabelMatch>
+      cause: std.types.NonEmptyStr
     }
 
 type LabelMatch {
-  row: RunnerLabelRow
-  catalog: DeclarationRef
-  selection_surface: DeclarationRef
-  snapshot: CatalogSnapshot
+  row: extdeps.ci_runner.types.RunnerLabelRow
+  catalog: std.decl_ref.DeclarationRef
+  selection_surface: std.decl_ref.DeclarationRef
+  snapshot: extdeps.ci_runner.types.CatalogSnapshot
 }
 
-fn catalog_matches(catalog: RunnerLabelCatalog, label: String) -> List<LabelMatch> {
+fn catalog_matches(catalog: extdeps.ci_runner.types.RunnerLabelCatalog, label: String) -> std.types.List<LabelMatch> {
   map(filter(catalog.rows, r => r.label == label),
       r => LabelMatch {
         row: r, catalog: catalog.catalog,
@@ -61,24 +50,24 @@ fn catalog_matches(catalog: RunnerLabelCatalog, label: String) -> List<LabelMatc
       })
 }
 
-fn matches_share_one_catalog(matches: List<LabelMatch>) -> Bool {
+fn matches_share_one_catalog(matches: std.types.List<LabelMatch>) -> Bool {
   match first(matches) {
     Present { value: head } =>
-      count(filter(matches, m => declaration_ref_eq(a: m.catalog, b: head.catalog) == false)) == 0
+      count(filter(matches, m => std.decl_ref.declaration_ref_eq(a: m.catalog, b: head.catalog) == false)) == 0
     Absent => true
   }
 }
 
-fn surveyed_matches(label: String) -> List<LabelMatch> {
-  fold(runs_on_label_catalogs(), init: [], f: (acc, c) => concat(acc, catalog_matches(catalog: c, label: label)))
+fn surveyed_matches(label: String) -> std.types.List<LabelMatch> {
+  fold(gunbc.runner.runner_provider_survey.runs_on_label_catalogs(), init: [], f: (acc, c) => concat(acc, catalog_matches(catalog: c, label: label)))
 }
 
 fn resolve_from_matches(
   label: String,
-  observed_at: Rfc3339Timestamp,
-  matches: List<LabelMatch>,
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+  matches: std.types.List<LabelMatch>,
 ) -> RunnerLabelResolution {
-  let foreign = filter(matches, m => declaration_ref_eq(a: m.selection_surface, b: github_actions_runs_on_surface) == false)
+  let foreign = filter(matches, m => std.decl_ref.declaration_ref_eq(a: m.selection_surface, b: extdeps.github.actions.github_actions_runs_on_surface) == false)
   if count(foreign) > 0 {
     RunnerLabelWrongSelectionSurface {
       label: label,
@@ -113,20 +102,20 @@ fn resolve_from_matches(
 
 type SnapshotStanding
   = SnapshotPredatesObservation
-  | SnapshotOrderUndecidable { cause: NonEmptyStr }
+  | SnapshotOrderUndecidable { cause: std.types.NonEmptyStr }
   | SnapshotPostdatesObservation
 
-fn snapshot_standing_for(snapshot: CatalogSnapshot, observed_at: Rfc3339Timestamp) -> SnapshotStanding {
-  match rfc3339_compare(left: snapshot.fetched_at, right: observed_at) {
-    Rfc3339Precedes => SnapshotPredatesObservation
-    Rfc3339Follows => SnapshotPostdatesObservation
-    Rfc3339Simultaneous => SnapshotPostdatesObservation
-    Rfc3339OrderUndecidable { cause } => SnapshotOrderUndecidable { cause: cause }
+fn snapshot_standing_for(snapshot: extdeps.ci_runner.types.CatalogSnapshot, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> SnapshotStanding {
+  match extdeps.time.rfc3339.rfc3339_compare(left: snapshot.fetched_at, right: observed_at) {
+    extdeps.time.rfc3339.Rfc3339Precedes => SnapshotPredatesObservation
+    extdeps.time.rfc3339.Rfc3339Follows => SnapshotPostdatesObservation
+    extdeps.time.rfc3339.Rfc3339Simultaneous => SnapshotPostdatesObservation
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => SnapshotOrderUndecidable { cause: cause }
   }
 }
 
 type SnapshotAssessment {
-  snapshot: CatalogSnapshot
+  snapshot: extdeps.ci_runner.types.CatalogSnapshot
   standing: SnapshotStanding
 }
 
@@ -146,24 +135,24 @@ fn assessment_is_undecidable(a: SnapshotAssessment) -> Bool {
   }
 }
 
-fn surveyed_snapshots() -> List<CatalogSnapshot> {
-  fold(runs_on_label_catalogs(), init: [], f: (acc, c) => concat(acc, [c.snapshot]))
+fn surveyed_snapshots() -> std.types.List<extdeps.ci_runner.types.CatalogSnapshot> {
+  fold(gunbc.runner.runner_provider_survey.runs_on_label_catalogs(), init: [], f: (acc, c) => concat(acc, [c.snapshot]))
 }
 
-fn assess_snapshots(observed_at: Rfc3339Timestamp) -> List<SnapshotAssessment> {
+fn assess_snapshots(observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> std.types.List<SnapshotAssessment> {
   map(surveyed_snapshots(), s => SnapshotAssessment {
     snapshot: s,
     standing: snapshot_standing_for(snapshot: s, observed_at: observed_at),
   })
 }
 
-fn untrusted_assessments(assessments: List<SnapshotAssessment>) -> List<SnapshotAssessment> {
+fn untrusted_assessments(assessments: std.types.List<SnapshotAssessment>) -> std.types.List<SnapshotAssessment> {
   filter(assessments, a => assessment_is_untrusted(a: a))
 }
 
-data label_miss_next_rung_trigger: NonEmptyStr = "A vendor-side label-family recognizer, homed in each provider's own extdeps module and cited to that vendor's own documented naming scheme, would separate 'this label belongs to a family we never modelled' from 'this vendor does not publish this label'. Until it exists, consult the snapshot's declared_scope."
+data label_miss_next_rung_trigger: std.types.NonEmptyStr = "A vendor-side label-family recognizer, homed in each provider's own extdeps module and cited to that vendor's own documented naming scheme, would separate 'this label belongs to a family we never modelled' from 'this vendor does not publish this label'. Until it exists, consult the snapshot's declared_scope."
 
-fn unmatched_resolution(label: String, observed_at: Rfc3339Timestamp) -> RunnerLabelResolution {
+fn unmatched_resolution(label: String, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> RunnerLabelResolution {
   let assessments = assess_snapshots(observed_at: observed_at)
   let untrusted = untrusted_assessments(assessments: assessments)
   if count(untrusted) > 0 {
@@ -190,28 +179,28 @@ fn unmatched_resolution(label: String, observed_at: Rfc3339Timestamp) -> RunnerL
   }
 }
 
-fn resolve_runner_label(label: String, observed_at: Rfc3339Timestamp) -> RunnerLabelResolution {
+fn resolve_runner_label(label: String, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> RunnerLabelResolution {
   resolve_from_matches(label: label, observed_at: observed_at, matches: surveyed_matches(label: label))
 }
 
 type ArchitectureReading
   = ArchitectureFromCatalog {
-      architecture: Architecture
+      architecture: extdeps.toolchain.types.Architecture
       label: String
-      provider: DeclarationRef
-      snapshot: CatalogSnapshot
+      provider: std.decl_ref.DeclarationRef
+      snapshot: extdeps.ci_runner.types.CatalogSnapshot
     }
-  | ArchitectureUnresolved { label: String, cause: NonEmptyStr }
+  | ArchitectureUnresolved { label: String, cause: std.types.NonEmptyStr }
 
 type ProviderReading
   = ProviderFromCatalog {
-      provider: DeclarationRef
+      provider: std.decl_ref.DeclarationRef
       label: String
-      snapshot: CatalogSnapshot
+      snapshot: extdeps.ci_runner.types.CatalogSnapshot
     }
-  | ProviderUnresolved { label: String, cause: NonEmptyStr }
+  | ProviderUnresolved { label: String, cause: std.types.NonEmptyStr }
 
-fn resolution_cause(r: RunnerLabelResolution) -> NonEmptyStr {
+fn resolution_cause(r: RunnerLabelResolution) -> std.types.NonEmptyStr {
   match r {
     RunnerLabelResolved { row, snapshot } => "resolved"
     RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => cause
@@ -252,14 +241,14 @@ fn provider_reading(r: RunnerLabelResolution) -> ProviderReading {
 }
 
 type ArmStanding
-  = ArmConfirmed { label: String, snapshot: CatalogSnapshot }
-  | NotArmConfirmed { label: String, architecture: Architecture, snapshot: CatalogSnapshot }
-  | ArmUndetermined { label: String, cause: NonEmptyStr }
+  = ArmConfirmed { label: String, snapshot: extdeps.ci_runner.types.CatalogSnapshot }
+  | NotArmConfirmed { label: String, architecture: extdeps.toolchain.types.Architecture, snapshot: extdeps.ci_runner.types.CatalogSnapshot }
+  | ArmUndetermined { label: String, cause: std.types.NonEmptyStr }
 
 fn arm_standing(r: RunnerLabelResolution) -> ArmStanding {
   match architecture_reading(r: r) {
     ArchitectureFromCatalog { architecture, label, provider, snapshot } =>
-      if architecture == Aarch64 {
+      if architecture == extdeps.toolchain.types.Aarch64 {
         ArmConfirmed { label: label, snapshot: snapshot }
       } else {
         NotArmConfirmed { label: label, architecture: architecture, snapshot: snapshot }

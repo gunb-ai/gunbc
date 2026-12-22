@@ -1,13 +1,5 @@
 module v2.std.spine
 
-import std.types { List }
-import v2.std.node { Node, Edge, NodeFold, fold_node, node_subtree_nodes }
-import std.algebra { Cons, Empty, length, reduce_or }
-import v2.std.integer { Int }
-import v2.std.materialize {
-  materialize_node_count,
-  materialize_distinct_computation_count
-}
 
 type SpineReceipt {
   node_count: Int
@@ -16,62 +8,62 @@ type SpineReceipt {
   independence_width: Int
 }
 
-fn add_profiles(a: List<Int>, b: List<Int>) -> List<Int> {
+fn add_profiles(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {
   match a {
-    Empty => b
-    Cons { head: ha, tail: ta } =>
+    std.algebra.Empty => b
+    std.algebra.Cons { head: ha, tail: ta } =>
       match b {
-        Empty => a
-        Cons { head: hb, tail: tb } =>
-          Cons { head: ha + hb, tail: add_profiles(a: ta, b: tb) }
+        std.algebra.Empty => a
+        std.algebra.Cons { head: hb, tail: tb } =>
+          std.algebra.Cons { head: ha + hb, tail: add_profiles(a: ta, b: tb) }
       }
   }
 }
 
-fn shift_deeper(profile: List<Int>) -> List<Int> {
-  Cons { head: 0, tail: profile }
+fn shift_deeper(profile: std.types.List<Int>) -> std.types.List<Int> {
+  std.algebra.Cons { head: 0, tail: profile }
 }
 
-fn profile_fold_init(_n: Node) -> List<Int> {
-  Cons { head: 1, tail: Empty }
+fn profile_fold_init(_n: v2.std.node.Node) -> std.types.List<Int> {
+  std.algebra.Cons { head: 1, tail: std.algebra.Empty }
 }
 
-fn profile_fold_step(acc: List<Int>, _edge: Edge, child_profile: List<Int>) -> List<Int> {
+fn profile_fold_step(acc: std.types.List<Int>, _edge: v2.std.node.Edge, child_profile: std.types.List<Int>) -> std.types.List<Int> {
   add_profiles(a: acc, b: shift_deeper(profile: child_profile))
 }
 
-fn profile_algebra() -> NodeFold<List<Int>> {
-  NodeFold {
+fn profile_algebra() -> v2.std.node.NodeFold<std.types.List<Int>> {
+  v2.std.node.NodeFold {
     init: profile_fold_init,
     step: profile_fold_step
   }
 }
 
-fn level_profile(root: Node) -> List<Int> {
-  fold_node(n: root, algebra: profile_algebra())
+fn level_profile(root: v2.std.node.Node) -> std.types.List<Int> {
+  v2.std.node.fold_node(n: root, algebra: profile_algebra())
 }
 
-fn critical_path_depth(root: Node) -> Int {
-  length(xs: level_profile(root: root))
+fn critical_path_depth(root: v2.std.node.Node) -> Int {
+  std.algebra.length(xs: level_profile(root: root))
 }
 
-fn independence_width(root: Node) -> Int {
-  reduce_or(xs: level_profile(root: root), fallback: 0, combine: std.realization_width.int_max)
+fn independence_width(root: v2.std.node.Node) -> Int {
+  std.algebra.reduce_or(xs: level_profile(root: root), fallback: 0, combine: std.realization_width.int_max)
 }
 
-fn spine_receipt(root: Node) -> SpineReceipt {
+fn spine_receipt(root: v2.std.node.Node) -> SpineReceipt {
   SpineReceipt {
-    node_count: materialize_node_count(root: root),
-    distinct_computation_count: materialize_distinct_computation_count(root: root),
+    node_count: v2.std.materialize.materialize_node_count(root: root),
+    distinct_computation_count: v2.std.materialize.materialize_distinct_computation_count(root: root),
     critical_path_depth: critical_path_depth(root: root),
     independence_width: independence_width(root: root)
   }
 }
 
-fn spine_has_recoverable_parallelism(root: Node) -> Bool {
+fn spine_has_recoverable_parallelism(root: v2.std.node.Node) -> Bool {
   independence_width(root: root) > 1
 }
 
-fn spine_is_serial_chain(root: Node) -> Bool {
+fn spine_is_serial_chain(root: v2.std.node.Node) -> Bool {
   independence_width(root: root) == 1
 }

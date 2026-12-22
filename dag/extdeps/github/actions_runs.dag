@@ -1,14 +1,9 @@
 module extdeps.github.actions_runs
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/workflow-runs"
   }
 }
@@ -112,7 +107,7 @@ fn run_settled(settlement: RunSettlement) -> Bool {
 }
 
 type WorkflowRunRecord {
-  run_id: GitHubWorkflowRunId
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId
   event: String
   head_branch: String
   status: String
@@ -128,10 +123,10 @@ fn workflow_run_settlement(record: WorkflowRunRecord) -> RunSettlement {
 
 service github.CliActionsRuns {
   operation ListRunsJson {
-    requires Network
+    requires std.resources.Network
     input {
-      repo: NonEmptyStr
-      workflow: NonEmptyStr
+      repo: std.types.NonEmptyStr
+      workflow: std.types.NonEmptyStr
       limit: Int
     }
     output {

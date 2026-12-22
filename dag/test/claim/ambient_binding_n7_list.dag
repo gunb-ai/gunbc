@@ -1,61 +1,26 @@
 module test.claim.ambient_binding_n7_list
 
-import std.types { Bool, Char, Int, List }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
-import v2.std.text { String, string_join, string_split }
-import std.coercion { unicode_scalar_fold }
-import std.resources { Filesystem }
-import v2.compiler.module_acquisition {
-  AcquiredModule,
-  AcquisitionComplete,
-  AcquisitionRefused,
-  SourceRootBinding,
-  acquire_closure_of,
-  census_acquisition_ingest
-}
-import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
-import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
-import v2.compiler.source_root_eval {
-  NativeCensusModule,
-  NativeInferCensusInferred,
-  NativeInferCensusInferRefused,
-  NativeInferCensusResolveRefused,
-  NativeInferCensusFileRefused,
-  NativeTestContext,
-  native_census_module_inference,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.occurrence_resolution_census {
-  OccurrenceResolutionCensusRow,
-  occurrence_resolution_contribution,
-  occurrence_resolution_census_line
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import std.algebra { list_reverse }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data n7_subject: String = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
 
-fn reading_bindings() -> List<SourceRootBinding> {
+fn reading_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
-    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree) },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree) }
   ]
 }
 
 test fn the_demand_closure_list_prints() -> Bool uses fs: std.resources.Filesystem {
-  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
-    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
-      let names = fold_list(xs: native_census_modules(ingest: census_acquisition_ingest(modules: modules, blocks: [])), empty: [], cons: fn(acc, e) { Cons { head: e.module, tail: acc } })
-      let ordered = list_reverse(xs: names)
-      let body = string_join(fields: ordered, separator: "\n")
-      let _dump = Filesystem.Write(path: "/tmp/n7_module_list.tsv", content: unicode_scalar_fold(xs: body + "\n"))
-      length(xs: ordered) >= 100
-    AcquisitionRefused { refusal: _, reads: _ } => false
+  match v2.compiler.module_acquisition.acquire_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let names = std.algebra.fold_list(xs: v2.compiler.source_root_eval.native_census_modules(ingest: v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: [])), empty: [], cons: fn(acc, e) { std.algebra.Cons { head: e.module, tail: acc } })
+      let ordered = std.algebra.list_reverse(xs: names)
+      let body = v2.std.text.string_join(fields: ordered, separator: "\n")
+      let _dump = std.resources.Filesystem.Write(path: "/tmp/n7_module_list.tsv", content: std.coercion.unicode_scalar_fold(xs: body + "\n"))
+      std.algebra.length(xs: ordered) >= 100
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => false
   }
 }

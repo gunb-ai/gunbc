@@ -1,45 +1,33 @@
 module test.claim.workspace_transcript_rate_real_execution
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.measure { measure_count }
-import std.algebra { Cons, Empty }
-import std.checkpointed_workspace { WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.fabric.workspace_source { WorkspaceSourceRoot }
-import gunbc.fabric.workspace_transcript_rate {
-  workspace_transcript_rate_sample_wet, workspace_transcript_rate_interval, TranscriptAppendInterval,
-  TranscriptRateSampled, TranscriptRateSampleRefused, TranscriptRateSample,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn with_temp_dir(scenario: fn(String) -> Bool) -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   if dir.success == false {
     false
   } else {
     let observed = scenario(dir.path as String)
-    let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
     observed && cleaned.success
   }
 }
 
-fn root_at(dir: String) -> WorkspaceSourceRoot {
-  WorkspaceSourceRoot { label: "claude-agent-state-witness", path: join([dir, "/.claude"], "") as NonEmptyStr, build_output: [] }
+fn root_at(dir: String) -> gunbc.fabric.workspace_source.WorkspaceSourceRoot {
+  gunbc.fabric.workspace_source.WorkspaceSourceRoot { label: "claude-agent-state-witness", path: join([dir, "/.claude"], "") as std.types.NonEmptyStr, build_output: [] }
 }
 
-fn interval_of(before: TranscriptRateSample, after: TranscriptRateSample) -> List<TranscriptAppendInterval> {
+fn interval_of(before: gunbc.fabric.workspace_transcript_rate.TranscriptRateSample, after: gunbc.fabric.workspace_transcript_rate.TranscriptRateSample) -> std.types.List<gunbc.fabric.workspace_transcript_rate.TranscriptAppendInterval> {
   match before {
-    TranscriptRateSampleRefused { refusals: _ } => []
-    TranscriptRateSampled { at: a, files: fa } =>
+    gunbc.fabric.workspace_transcript_rate.TranscriptRateSampleRefused { refusals: _ } => []
+    gunbc.fabric.workspace_transcript_rate.TranscriptRateSampled { at: a, files: fa } =>
       match after {
-        TranscriptRateSampleRefused { refusals: _ } => []
-        TranscriptRateSampled { at: b, files: fb } =>
-          match workspace_age_between(from: a, to: b) {
-            WorkspaceAgeUndefined { order: _ } => []
-            WorkspaceAgeOf { age: span } => [workspace_transcript_rate_interval(before: fa, after: fb, span: span)]
+        gunbc.fabric.workspace_transcript_rate.TranscriptRateSampleRefused { refusals: _ } => []
+        gunbc.fabric.workspace_transcript_rate.TranscriptRateSampled { at: b, files: fb } =>
+          match std.checkpointed_workspace.workspace_age_between(from: a, to: b) {
+            std.checkpointed_workspace.WorkspaceAgeUndefined { order: _ } => []
+            std.checkpointed_workspace.WorkspaceAgeOf { age: span } => [gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_interval(before: fa, after: fb, span: span)]
           }
       }
   }
@@ -48,31 +36,31 @@ fn interval_of(before: TranscriptRateSample, after: TranscriptRateSample) -> Lis
 test fn a_real_tree_grows_gains_a_transcript_and_truncates_one_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
     let projects = join([dir, "/.claude/projects/p"], "")
-    let planted = shell.Mkdir.Parents(path: projects as FilePath).success
-      && Filesystem.Write(path: join([projects, "/s.jsonl"], ""), content: "0123456789").success
-      && Filesystem.Write(path: join([projects, "/t.jsonl"], ""), content: "0123456789").success
-      && Filesystem.Write(path: join([dir, "/.claude/settings.json"], ""), content: "{}").success
-    let first = workspace_transcript_rate_sample_wet(roots: [root_at(dir: dir)], label: "transcript-rate-witness-first")
-    let written = Filesystem.Write(path: join([projects, "/s.jsonl"], ""), content: "0123456789abcdefghij").success
-      && Filesystem.Write(path: join([projects, "/t.jsonl"], ""), content: "0123").success
-      && Filesystem.Write(path: join([projects, "/u.jsonl"], ""), content: "01234").success
-      && Filesystem.Write(path: join([dir, "/.claude/settings.json"], ""), content: "{\"a\":\"a much longer settings file\"}").success
-    let second = workspace_transcript_rate_sample_wet(roots: [root_at(dir: dir)], label: "transcript-rate-witness-second")
+    let planted = extdeps.shell.shell.Mkdir.Parents(path: projects as std.types.FilePath).success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([projects, "/s.jsonl"], ""), content: "0123456789").success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([projects, "/t.jsonl"], ""), content: "0123456789").success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/.claude/settings.json"], ""), content: "{}").success
+    let first = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_sample_wet(roots: [root_at(dir: dir)], label: "transcript-rate-witness-first")
+    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([projects, "/s.jsonl"], ""), content: "0123456789abcdefghij").success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([projects, "/t.jsonl"], ""), content: "0123").success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([projects, "/u.jsonl"], ""), content: "01234").success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/.claude/settings.json"], ""), content: "{\"a\":\"a much longer settings file\"}").success
+    let second = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_sample_wet(roots: [root_at(dir: dir)], label: "transcript-rate-witness-second")
     planted && written && (match interval_of(before: first, after: second) {
-      Cons { head: row, tail: Empty } =>
-        measure_count(m: row.bytes_appended) == 15
+      std.algebra.Cons { head: row, tail: std.algebra.Empty } =>
+        std.measure.measure_count(m: row.bytes_appended) == 15
           && row.files_grown == 1 && row.files_created == 1 && length(row.truncations) == 1 && row.active_writers == 3
-      Cons { head: _, tail: Cons { head: _, tail: _ } } => false
-      Empty => false
+      std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => false
+      std.algebra.Empty => false
     })
   })
 }
 
 test fn a_root_that_does_not_exist_refuses_by_real_execution() -> Bool {
   with_temp_dir(scenario: dir => {
-    match workspace_transcript_rate_sample_wet(roots: [root_at(dir: dir)], label: "transcript-rate-witness-absent") {
-      TranscriptRateSampleRefused { refusals: rs } => length(rs) == 1
-      TranscriptRateSampled { at: _, files: _ } => false
+    match gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_sample_wet(roots: [root_at(dir: dir)], label: "transcript-rate-witness-absent") {
+      gunbc.fabric.workspace_transcript_rate.TranscriptRateSampleRefused { refusals: rs } => length(rs) == 1
+      gunbc.fabric.workspace_transcript_rate.TranscriptRateSampled { at: _, files: _ } => false
     }
   })
 }

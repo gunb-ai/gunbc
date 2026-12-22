@@ -1,97 +1,83 @@
 module test.claim.live_deploy.apply_emission_projection
-import std.types { String, List }
-import std.measure { Second }
-import gunbc.live_deploy.spec { DeploymentSpec, DeploymentStep }
-import gunbc.live_deploy.member_identity { ReleaseEffectPlan }
-import extdeps.git.partial_clone { ObjectSourceCanServe, ObjectSourceServeAdmission }
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
-import gunbc.auth.tracker_web_oauth_client { tracker_web_instance_environment, tracker_web_environment_client, tracker_web_console_instant_unix_at }
-import gunbc.membership_reconcile { MemberEffect, EffectAdd, EffectReplace, EffectRemove }
-import v2.std.orchestration {
-  Do, Run, PipelineStep, Comment, Exit, If, For, While, Retry, Let,
-  Pipeline, Predicate, ExitZero, LogMatches, StrEq, StrEmpty, StrNonempty, IntNe, Not, And, Or,
-  ValueSource, CmdSubstLines, Glob, ModeledList, Expr, ExprLit, ExprVarRef, ExprCmdSubst,
-}
-import std.optional { Present, Absent }
 
-fn apply_empty_host_effects(spec: DeploymentSpec) -> List<MemberEffect<DeploymentStep>> {
-  map(spec.steps, st => EffectAdd { to: st })
+fn apply_empty_host_effects(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.membership_reconcile.MemberEffect<gunbc.live_deploy.spec.DeploymentStep>> {
+  map(spec.steps, st => gunbc.membership_reconcile.EffectAdd { to: st })
 }
 
-fn predicate_text(p: Predicate) -> String {
+fn predicate_text(p: v2.std.orchestration.Predicate) -> String {
   match p {
-    ExitZero { run: r } => r.command
-    LogMatches { source: src, pattern: pat } => concat(src, pat)
-    StrEq { lhs: a, rhs: b } => concat(a, b)
-    StrEmpty { operand: o } => o
-    StrNonempty { operand: o } => o
-    IntNe { lhs: a, rhs: b } => concat(a, b)
-    Not { inner: i } => predicate_text(p: i)
-    And { lhs: a, rhs: b } => concat(predicate_text(p: a), predicate_text(p: b))
-    Or { lhs: a, rhs: b } => concat(predicate_text(p: a), predicate_text(p: b))
+    v2.std.orchestration.ExitZero { run: r } => r.command
+    v2.std.orchestration.LogMatches { source: src, pattern: pat } => concat(src, pat)
+    v2.std.orchestration.StrEq { lhs: a, rhs: b } => concat(a, b)
+    v2.std.orchestration.StrEmpty { operand: o } => o
+    v2.std.orchestration.StrNonempty { operand: o } => o
+    v2.std.orchestration.IntNe { lhs: a, rhs: b } => concat(a, b)
+    v2.std.orchestration.Not { inner: i } => predicate_text(p: i)
+    v2.std.orchestration.And { lhs: a, rhs: b } => concat(predicate_text(p: a), predicate_text(p: b))
+    v2.std.orchestration.Or { lhs: a, rhs: b } => concat(predicate_text(p: a), predicate_text(p: b))
   }
 }
 
-fn value_source_text(v: ValueSource) -> String {
+fn value_source_text(v: v2.std.orchestration.ValueSource) -> String {
   match v {
-    CmdSubstLines { run: r } => r.command
-    Glob { pattern: pat } => pat
-    ModeledList { items: xs } => fold(xs, init: "", f: (acc, x) => concat(acc, x))
+    v2.std.orchestration.CmdSubstLines { run: r } => r.command
+    v2.std.orchestration.Glob { pattern: pat } => pat
+    v2.std.orchestration.ModeledList { items: xs } => fold(xs, init: "", f: (acc, x) => concat(acc, x))
   }
 }
 
-fn expr_text(e: Expr) -> String {
+fn expr_text(e: v2.std.orchestration.Expr) -> String {
   match e {
-    ExprLit { spelling: sp } => sp
-    ExprVarRef { name: n } => n
-    ExprCmdSubst { callee: c, args: a } => concat(c, fold(a, init: "", f: (acc, x) => concat(acc, x)))
+    v2.std.orchestration.ExprLit { spelling: sp } => sp
+    v2.std.orchestration.ExprVarRef { name: n } => n
+    v2.std.orchestration.ExprCmdSubst { callee: c, args: a } => concat(c, fold(a, init: "", f: (acc, x) => concat(acc, x)))
   }
 }
 
-fn pipeline_step_text(st: PipelineStep) -> String {
+fn pipeline_step_text(st: v2.std.orchestration.PipelineStep) -> String {
   match st {
-    Do { run: r } => r.command
-    Comment { text: t } => t
-    Exit { status: st2 } => st2
-    Let { name: n, value: v } => concat(n, expr_text(e: v))
-    If { cond: c, then_: t, else_: e } => concat(
+    v2.std.orchestration.Do { run: r } => r.command
+    v2.std.orchestration.Comment { text: t } => t
+    v2.std.orchestration.Exit { status: st2 } => st2
+    v2.std.orchestration.Let { name: n, value: v } => concat(n, expr_text(e: v))
+    v2.std.orchestration.If { cond: c, then_: t, else_: e } => concat(
       predicate_text(p: c),
       concat(
         pipeline_text(p: t),
         match e {
-          Present { value: pe } => pipeline_text(p: pe)
-          Absent => ""
+          std.optional.Present { value: pe } => pipeline_text(p: pe)
+          std.optional.Absent => ""
         },
       ),
     )
-    For { binder: _, over: o, body: bd } => concat(value_source_text(v: o), pipeline_text(p: bd))
-    While { cond: c, body: bd } => concat(predicate_text(p: c), pipeline_text(p: bd))
-    Retry { body: bd, escalations: _, on_exhausted: oe } =>
+    v2.std.orchestration.For { binder: _, over: o, body: bd } => concat(value_source_text(v: o), pipeline_text(p: bd))
+    v2.std.orchestration.While { cond: c, body: bd } => concat(predicate_text(p: c), pipeline_text(p: bd))
+    v2.std.orchestration.Retry { body: bd, escalations: _, on_exhausted: oe } =>
       concat(pipeline_text(p: bd), pipeline_text(p: oe))
   }
 }
 
-fn pipeline_text(p: Pipeline) -> String {
+fn pipeline_text(p: v2.std.orchestration.Pipeline) -> String {
   fold(p.steps, init: "", f: (acc, st) => concat(acc, pipeline_step_text(st: st)))
 }
 
-fn pipeline_steps_text(steps: List<PipelineStep>) -> String {
+fn pipeline_steps_text(steps: std.types.List<v2.std.orchestration.PipelineStep>) -> String {
   fold(steps, init: "", f: (acc, st) => concat(acc, pipeline_step_text(st: st)))
 }
 
-fn claim_oidc_now_for(spec: DeploymentSpec) -> Second? {
-  match tracker_web_instance_environment(instance_id: spec.instance_id) {
-    Absent => Absent
-    Present { value: environment } => match tracker_web_environment_client(environment: environment) {
-      Absent => Absent
-      Present { value: client } => match client.readback {
-        Absent => Absent
-        Present { value: rb } => tracker_web_console_instant_unix_at(at: rb.observed_at)
+fn claim_oidc_now_for(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.measure.Second? {
+  match gunbc.auth.tracker_web_oauth_client.tracker_web_instance_environment(instance_id: spec.instance_id) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: environment } => match gunbc.auth.tracker_web_oauth_client.tracker_web_environment_client(environment: environment) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: client } => match client.readback {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: rb } => gunbc.auth.tracker_web_oauth_client.tracker_web_console_instant_unix_at(at: rb.observed_at)
       }
     }
   }
 }
 
-fn apply_complete_object_source_serve() -> ObjectSourceServeAdmission {
-  ObjectSourceCanServe { source: "/home/ghrunner/work/gunbc/gunbc" }
+fn apply_complete_object_source_serve() -> extdeps.git.partial_clone.ObjectSourceServeAdmission {
+  extdeps.git.partial_clone.ObjectSourceCanServe { source: "/home/ghrunner/work/gunbc/gunbc" }
 }

@@ -1,87 +1,75 @@
 module gunbc.runner.runner_observed_version_check
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.tools.gnu_coreutils { cat_command }
-import gunbc.command_runner { run_shell_command_observe, LocalExec }
-import gunbc.runner.runner_microvm { gunbc_runner_guest_image }
-import gunbc.runner.runner_microvm_boot_probe {
-  BootProbeVerdict, BootPrintedRunnerVersion, BootConsoleLacksRunnerVersion,
-  BootProducedNoConsole, BootVmmFailed, BootExceededHostDeadline,
-  BootConsoleUnreadable, BootProbeConsole,
-  boot_probe_verdict, boot_probe_verdict_text, NoExecutionBound,
-}
 
-data runner_version_console_marker: NonEmptyStr = "Current runner version"
+data runner_version_console_marker: std.types.NonEmptyStr = "Current runner version"
 
 type VersionCheckStanding
-  = CheckedAtReceiptTime { cannot: NonEmptyStr }
+  = CheckedAtReceiptTime { cannot: std.types.NonEmptyStr }
   | CheckedBeforeAdmission
 
 data runner_version_check_standing: VersionCheckStanding = CheckedAtReceiptTime {
   cannot: "the host is shell and cannot evaluate this; a mismatch is caught after the attempt ran, not before it was admitted",
 }
 
-fn observe_captured_console(path: String) -> BootProbeConsole
+fn observe_captured_console(path: String) -> gunbc.runner.runner_microvm_boot_probe.BootProbeConsole
 {
-  let obs = run_shell_command_observe(command: cat_command(path: path), transport: LocalExec)
+  let obs = gunbc.command_runner.run_shell_command_observe(command: extdeps.tools.gnu_coreutils.cat_command(path: path), transport: extdeps.exec.command.LocalExec)
   if obs.exit_code != 0 {
-    BootProbeConsole {
+    gunbc.runner.runner_microvm_boot_probe.BootProbeConsole {
       stdout: "",
       stderr: obs.stderr,
       source: path,
-      read_cause: Present { value: join(["the committed capture could not be read: ", obs.stderr], "") },
+      read_cause: std.optional.Present { value: join(["the committed capture could not be read: ", obs.stderr], "") },
     }
   } else {
-    BootProbeConsole { stdout: obs.stdout, stderr: "", source: path, read_cause: Absent }
+    gunbc.runner.runner_microvm_boot_probe.BootProbeConsole { stdout: obs.stdout, stderr: "", source: path, read_cause: std.optional.Absent }
   }
 }
 
-fn check_captured_console(path: String) -> BootProbeVerdict
+fn check_captured_console(path: String) -> gunbc.runner.runner_microvm_boot_probe.BootProbeVerdict
 {
-  boot_probe_verdict(
-    runner: gunbc_runner_guest_image.runner,
+  gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict(
+    runner: gunbc.runner.runner_microvm.gunbc_runner_guest_image.runner,
     console: observe_captured_console(path: path),
-    receipt: NoExecutionBound,
+    receipt: gunbc.runner.runner_microvm_boot_probe.NoExecutionBound,
   )
 }
 
-fn verify_captured_console(path: String) -> ProcessExit
+fn verify_captured_console(path: String) -> std.process.ProcessExit
 {
   let verdict = check_captured_console(path: path)
   match verdict {
-    BootPrintedRunnerVersion { version: _ } => ExitSuccess
-    BootProducedNoConsole { cause: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootConsoleLacksRunnerVersion { expected: _, console: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootConsoleLacksGuestBooted { console: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootNotAttempted { cause: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootExceededHostDeadline { deadline: _, console: _, console_cause: _, detail: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootDeadlineEnforcementUnobservable { console: _, console_cause: _, detail: _, cause: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootConsoleUnreadable { path: _, cause: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
-    BootVmmFailed { exit_code: _, console: _, detail: _ } => exit_failure(reason: boot_probe_verdict_text(v: verdict))
+    gunbc.runner.runner_microvm_boot_probe.BootPrintedRunnerVersion { version: _ } => std.process.ExitSuccess
+    gunbc.runner.runner_microvm_boot_probe.BootProducedNoConsole { cause: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    gunbc.runner.runner_microvm_boot_probe.BootConsoleLacksRunnerVersion { expected: _, console: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    BootConsoleLacksGuestBooted { console: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    BootNotAttempted { cause: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    gunbc.runner.runner_microvm_boot_probe.BootExceededHostDeadline { deadline: _, console: _, console_cause: _, detail: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    BootDeadlineEnforcementUnobservable { console: _, console_cause: _, detail: _, cause: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    gunbc.runner.runner_microvm_boot_probe.BootConsoleUnreadable { path: _, cause: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
+    gunbc.runner.runner_microvm_boot_probe.BootVmmFailed { exit_code: _, console: _, detail: _ } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_boot_probe.boot_probe_verdict_text(v: verdict))
   }
 }
 
-data runner_bound_attempt_capture: NonEmptyStr = "docs/probes/mtcollins_bound_attempt_host_capture_2026-09-07.txt"
+data runner_bound_attempt_capture: std.types.NonEmptyStr = "docs/probes/mtcollins_bound_attempt_host_capture_2026-09-07.txt"
 
-fn verify_bound_attempt_runner_version() -> ProcessExit
+fn verify_bound_attempt_runner_version() -> std.process.ProcessExit
 {
   verify_captured_console(path: runner_bound_attempt_capture as String)
 }
 
-data runner_two_attempt_capture: NonEmptyStr = "docs/probes/mtcollins_two_attempts_one_boot_2026-09-07.txt"
+data runner_two_attempt_capture: std.types.NonEmptyStr = "docs/probes/mtcollins_two_attempts_one_boot_2026-09-07.txt"
 
-data two_attempt_check_weakness: NonEmptyStr = "the two-attempt capture holds two guest consoles in one file, so a contains-check proves at least one guest printed the expected version and not that both did; separating the consoles per attempt is what would close it"
+data two_attempt_check_weakness: std.types.NonEmptyStr = "the two-attempt capture holds two guest consoles in one file, so a contains-check proves at least one guest printed the expected version and not that both did; separating the consoles per attempt is what would close it"
 
-fn verify_two_attempt_runner_version() -> ProcessExit
+fn verify_two_attempt_runner_version() -> std.process.ProcessExit
 {
   verify_captured_console(path: runner_two_attempt_capture as String)
 }
 
-data runner_jit_absent_capture: NonEmptyStr = "docs/probes/mtcollins_jit_absent_launch_defect_2026-09-07.txt"
+data runner_jit_absent_capture: std.types.NonEmptyStr = "docs/probes/mtcollins_jit_absent_launch_defect_2026-09-07.txt"
 
-fn verify_jit_absent_capture_lacks_runner_version() -> ProcessExit
+fn verify_jit_absent_capture_lacks_runner_version() -> std.process.ProcessExit
 {
   verify_captured_console(path: runner_jit_absent_capture as String)
 }

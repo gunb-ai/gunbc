@@ -1,17 +1,16 @@
 module std.observation_completeness
 
-import std.types { Bool, Int, List }
 
 type ObservationCompleteness<K>
   = ObservationComplete
-  | ObservationRepeatedExpected { keys: List<K> }
-  | ObservationMissingExpected { keys: List<K> }
-  | ObservationForeignObserved { keys: List<K> }
-  | ObservationRepeatedObserved { keys: List<K> }
+  | ObservationRepeatedExpected { keys: std.types.List<K> }
+  | ObservationMissingExpected { keys: std.types.List<K> }
+  | ObservationForeignObserved { keys: std.types.List<K> }
+  | ObservationRepeatedObserved { keys: std.types.List<K> }
 
 fn observation_completeness<K>(
-  expected: List<K>,
-  observed: List<K>,
+  expected: std.types.List<K>,
+  observed: std.types.List<K>,
   key_eq: fn(K, K) -> Bool,
 ) -> ObservationCompleteness<K> {
   let repeated_expected = expected |> filter(k => (expected |> filter(e => key_eq(e, k)) |> count) > 1)

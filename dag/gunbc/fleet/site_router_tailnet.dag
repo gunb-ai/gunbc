@@ -1,124 +1,107 @@
 module gunbc.fleet.site_router_tailnet
 
-import std.types { Bool, List, NonEmptyStr, Secret, String }
-import std.optional { Optional, Present, Absent }
-import std.resources { Network }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
-import extdeps.mikrotik.routeros
-import extdeps.mikrotik.routeros {
-  RouterOsBridgeWire, RouterOsAddressWire, RouterOsInterfaceListMemberWire, RouterOsVethWire, RouterOsBridgePortWire,
-  RouterOsContainerConfigWire, RouterOsContainerEnvWire, RouterOsContainerMountWire, RouterOsContainerWire,
-  routeros_docker_hub_registry_url,
-}
-import extdeps.network.mikrotik_rb5009 { rb5009_factory_lan_interface_list }
-import gunbc.fleet.site_router_site { SiteRouterSite, site_router_lan_prefix }
-import extdeps.tailscale.container {
-  tailscale_container_image_repository, tailscale_container_auth_key_env, tailscale_container_hostname_env,
-  tailscale_container_routes_env, tailscale_container_userspace_env, tailscale_container_state_dir_env,
-  tailscale_container_auth_once_env,
-}
 
-data site_router_tailscale_release: NonEmptyStr = "v1.104.7"
+data site_router_tailscale_release: std.types.NonEmptyStr = "v1.104.7"
 
 type SiteRouterEnv {
-  key: NonEmptyStr
-  value: NonEmptyStr
+  key: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type SiteRouterTailnetIntent sole_constructor {
-  bridge: NonEmptyStr
-  bridge_address: NonEmptyStr
-  lan_list: NonEmptyStr
-  veth: NonEmptyStr
-  veth_address: NonEmptyStr
-  veth_gateway: NonEmptyStr
-  registry_url: NonEmptyStr
-  tmpdir: NonEmptyStr
-  envlist: NonEmptyStr
-  env: List<SiteRouterEnv>
-  auth_key_env: NonEmptyStr
-  mountlist: NonEmptyStr
-  state_src: NonEmptyStr
-  state_dst: NonEmptyStr
-  container: NonEmptyStr
-  remote_image: NonEmptyStr
-  root_dir: NonEmptyStr
-  hostname: NonEmptyStr
+  bridge: std.types.NonEmptyStr
+  bridge_address: std.types.NonEmptyStr
+  lan_list: std.types.NonEmptyStr
+  veth: std.types.NonEmptyStr
+  veth_address: std.types.NonEmptyStr
+  veth_gateway: std.types.NonEmptyStr
+  registry_url: std.types.NonEmptyStr
+  tmpdir: std.types.NonEmptyStr
+  envlist: std.types.NonEmptyStr
+  env: std.types.List<SiteRouterEnv>
+  auth_key_env: std.types.NonEmptyStr
+  mountlist: std.types.NonEmptyStr
+  state_src: std.types.NonEmptyStr
+  state_dst: std.types.NonEmptyStr
+  container: std.types.NonEmptyStr
+  remote_image: std.types.NonEmptyStr
+  root_dir: std.types.NonEmptyStr
+  hostname: std.types.NonEmptyStr
 }
 
-data site_router_container_bridge_address: NonEmptyStr = "172.30.88.1/30"
-data site_router_container_veth_address: NonEmptyStr = "172.30.88.2/30"
-data site_router_container_gateway: NonEmptyStr = "172.30.88.1"
-data site_router_tailscale_state_dst: NonEmptyStr = "/var/lib/tailscale"
+data site_router_container_bridge_address: std.types.NonEmptyStr = "172.30.88.1/30"
+data site_router_container_veth_address: std.types.NonEmptyStr = "172.30.88.2/30"
+data site_router_container_gateway: std.types.NonEmptyStr = "172.30.88.1"
+data site_router_tailscale_state_dst: std.types.NonEmptyStr = "/var/lib/tailscale"
 
-fn site_router_advertised_routes(site: SiteRouterSite) -> List<NonEmptyStr> {
-  [site_router_lan_prefix(site: site)]
+fn site_router_advertised_routes(site: gunbc.fleet.site_router_site.SiteRouterSite) -> std.types.List<std.types.NonEmptyStr> {
+  [gunbc.fleet.site_router_site.site_router_lan_prefix(site: site)]
 }
 
-fn site_router_tailnet_intent(site: SiteRouterSite) -> SiteRouterTailnetIntent {
+fn site_router_tailnet_intent(site: gunbc.fleet.site_router_site.SiteRouterSite) -> SiteRouterTailnetIntent {
   SiteRouterTailnetIntent {
     bridge: "containers",
     bridge_address: site_router_container_bridge_address,
-    lan_list: rb5009_factory_lan_interface_list,
+    lan_list: extdeps.network.mikrotik_rb5009.rb5009_factory_lan_interface_list,
     veth: "veth-tailscale",
     veth_address: site_router_container_veth_address,
     veth_gateway: site_router_container_gateway,
-    registry_url: routeros_docker_hub_registry_url,
+    registry_url: extdeps.mikrotik.routeros.routeros_docker_hub_registry_url,
     tmpdir: "/containers/tmp",
     envlist: "tailscale",
     env: [
-      SiteRouterEnv { key: tailscale_container_hostname_env, value: site.router as NonEmptyStr },
-      SiteRouterEnv { key: tailscale_container_routes_env, value: join(map(site_router_advertised_routes(site: site), r => r as String), ",") as NonEmptyStr },
-      SiteRouterEnv { key: tailscale_container_userspace_env, value: "true" },
-      SiteRouterEnv { key: tailscale_container_state_dir_env, value: site_router_tailscale_state_dst },
-      SiteRouterEnv { key: tailscale_container_auth_once_env, value: "true" },
+      SiteRouterEnv { key: extdeps.tailscale.container.tailscale_container_hostname_env, value: site.router as std.types.NonEmptyStr },
+      SiteRouterEnv { key: extdeps.tailscale.container.tailscale_container_routes_env, value: join(map(site_router_advertised_routes(site: site), r => r as String), ",") as std.types.NonEmptyStr },
+      SiteRouterEnv { key: extdeps.tailscale.container.tailscale_container_userspace_env, value: "true" },
+      SiteRouterEnv { key: extdeps.tailscale.container.tailscale_container_state_dir_env, value: site_router_tailscale_state_dst },
+      SiteRouterEnv { key: extdeps.tailscale.container.tailscale_container_auth_once_env, value: "true" },
     ],
-    auth_key_env: tailscale_container_auth_key_env,
+    auth_key_env: extdeps.tailscale.container.tailscale_container_auth_key_env,
     mountlist: "tailscale",
     state_src: "/containers/tailscale-state",
     state_dst: site_router_tailscale_state_dst,
     container: "tailscale",
-    remote_image: join([tailscale_container_image_repository as String, ":", site_router_tailscale_release as String], "") as NonEmptyStr,
+    remote_image: join([extdeps.tailscale.container.tailscale_container_image_repository as String, ":", site_router_tailscale_release as String], "") as std.types.NonEmptyStr,
     root_dir: "/containers/tailscale",
-    hostname: site.router as NonEmptyStr,
+    hostname: site.router as std.types.NonEmptyStr,
   }
 }
 
 type SiteRouterTailnetWire {
-  bridges: List<RouterOsBridgeWire>
-  addresses: List<RouterOsAddressWire>
-  list_members: List<RouterOsInterfaceListMemberWire>
-  veths: List<RouterOsVethWire>
-  bridge_ports: List<RouterOsBridgePortWire>
-  config: RouterOsContainerConfigWire
-  envs: List<RouterOsContainerEnvWire>
-  mounts: List<RouterOsContainerMountWire>
-  containers: List<RouterOsContainerWire>
+  bridges: std.types.List<extdeps.mikrotik.routeros.RouterOsBridgeWire>
+  addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>
+  list_members: std.types.List<extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire>
+  veths: std.types.List<extdeps.mikrotik.routeros.RouterOsVethWire>
+  bridge_ports: std.types.List<extdeps.mikrotik.routeros.RouterOsBridgePortWire>
+  config: extdeps.mikrotik.routeros.RouterOsContainerConfigWire
+  envs: std.types.List<extdeps.mikrotik.routeros.RouterOsContainerEnvWire>
+  mounts: std.types.List<extdeps.mikrotik.routeros.RouterOsContainerMountWire>
+  containers: std.types.List<extdeps.mikrotik.routeros.RouterOsContainerWire>
 }
 
 type SiteRouterTailnetRead
   = SiteRouterTailnetReadTaken { wire: SiteRouterTailnetWire }
-  | SiteRouterTailnetReadRefused { operation: NonEmptyStr, refusal: RestRefusal }
+  | SiteRouterTailnetReadRefused { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
 
 fn read_site_router_tailnet(base: String, username: String, password: Secret) -> SiteRouterTailnetRead uses net: Network {
-  match routeros.Rest.ListBridges(base: base, username: username, password: password) {
-    RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListBridges", refusal: r }
-    RestAnswered { answer: bridges } =>
-      match routeros.Rest.ListAddresses(base: base, username: username, password: password) {
-        RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListAddresses", refusal: r }
-        RestAnswered { answer: addresses } =>
-          match routeros.Rest.ListInterfaceListMembers(base: base, username: username, password: password) {
-            RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListInterfaceListMembers", refusal: r }
-            RestAnswered { answer: members } =>
-              match routeros.Rest.ListVeth(base: base, username: username, password: password) {
-                RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListVeth", refusal: r }
-                RestAnswered { answer: veths } =>
-                  match routeros.Rest.ListBridgePorts(base: base, username: username, password: password) {
-                    RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListBridgePorts", refusal: r }
-                    RestAnswered { answer: ports } =>
+  match extdeps.mikrotik.routeros.routeros.Rest.ListBridges(base: base, username: username, password: password) {
+    extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListBridges", refusal: r }
+    extdeps.transports.rest.RestAnswered { answer: bridges } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.ListAddresses(base: base, username: username, password: password) {
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListAddresses", refusal: r }
+        extdeps.transports.rest.RestAnswered { answer: addresses } =>
+          match extdeps.mikrotik.routeros.routeros.Rest.ListInterfaceListMembers(base: base, username: username, password: password) {
+            extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListInterfaceListMembers", refusal: r }
+            extdeps.transports.rest.RestAnswered { answer: members } =>
+              match extdeps.mikrotik.routeros.routeros.Rest.ListVeth(base: base, username: username, password: password) {
+                extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListVeth", refusal: r }
+                extdeps.transports.rest.RestAnswered { answer: veths } =>
+                  match extdeps.mikrotik.routeros.routeros.Rest.ListBridgePorts(base: base, username: username, password: password) {
+                    extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListBridgePorts", refusal: r }
+                    extdeps.transports.rest.RestAnswered { answer: ports } =>
                       read_site_router_containers(base: base, username: username, password: password, network: SiteRouterTailnetWire {
                         bridges: bridges.items, addresses: addresses.items, list_members: members.items, veths: veths.items,
-                        bridge_ports: ports.items, config: RouterOsContainerConfigWire { registry_url: Absent, tmpdir: Absent },
+                        bridge_ports: ports.items, config: extdeps.mikrotik.routeros.RouterOsContainerConfigWire { registry_url: std.optional.Absent, tmpdir: std.optional.Absent },
                         envs: [], mounts: [], containers: [],
                       })
                   }
@@ -129,21 +112,21 @@ fn read_site_router_tailnet(base: String, username: String, password: Secret) ->
 }
 
 fn read_site_router_containers(base: String, username: String, password: Secret, network: SiteRouterTailnetWire) -> SiteRouterTailnetRead uses net: Network {
-  match routeros.Rest.GetContainerConfig(base: base, username: username, password: password) {
-    RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.GetContainerConfig", refusal: r }
-    RestAnswered { answer: config } =>
-      match routeros.Rest.ListContainerEnvs(base: base, username: username, password: password) {
-        RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListContainerEnvs", refusal: r }
-        RestAnswered { answer: envs } =>
-          match routeros.Rest.ListContainerMounts(base: base, username: username, password: password) {
-            RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListContainerMounts", refusal: r }
-            RestAnswered { answer: mounts } =>
-              match routeros.Rest.ListContainers(base: base, username: username, password: password) {
-                RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListContainers", refusal: r }
-                RestAnswered { answer: containers } => SiteRouterTailnetReadTaken { wire: SiteRouterTailnetWire {
+  match extdeps.mikrotik.routeros.routeros.Rest.GetContainerConfig(base: base, username: username, password: password) {
+    extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.GetContainerConfig", refusal: r }
+    extdeps.transports.rest.RestAnswered { answer: config } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.ListContainerEnvs(base: base, username: username, password: password) {
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListContainerEnvs", refusal: r }
+        extdeps.transports.rest.RestAnswered { answer: envs } =>
+          match extdeps.mikrotik.routeros.routeros.Rest.ListContainerMounts(base: base, username: username, password: password) {
+            extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListContainerMounts", refusal: r }
+            extdeps.transports.rest.RestAnswered { answer: mounts } =>
+              match extdeps.mikrotik.routeros.routeros.Rest.ListContainers(base: base, username: username, password: password) {
+                extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetReadRefused { operation: "routeros.Rest.ListContainers", refusal: r }
+                extdeps.transports.rest.RestAnswered { answer: containers } => SiteRouterTailnetReadTaken { wire: SiteRouterTailnetWire {
                   bridges: network.bridges, addresses: network.addresses, list_members: network.list_members, veths: network.veths,
                   bridge_ports: network.bridge_ports,
-                  config: RouterOsContainerConfigWire { registry_url: config.registry_url, tmpdir: config.tmpdir },
+                  config: extdeps.mikrotik.routeros.RouterOsContainerConfigWire { registry_url: config.registry_url, tmpdir: config.tmpdir },
                   envs: envs.items, mounts: mounts.items, containers: containers.items,
                 } }
               }
@@ -156,7 +139,7 @@ type ObservedEnv {
   id: String
   list: String
   key: String
-  value: Optional<String>
+  value: std.optional.Optional<String>
 }
 
 type ContainerRunState
@@ -177,38 +160,38 @@ type ObservedContainer {
 }
 
 type SiteRouterTailnetObserved {
-  bridges: List<String>
-  addresses: List<RouterOsAddressWire>
-  list_members: List<RouterOsInterfaceListMemberWire>
-  veths: List<RouterOsVethWire>
-  bridge_ports: List<RouterOsBridgePortWire>
+  bridges: std.types.List<String>
+  addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>
+  list_members: std.types.List<extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire>
+  veths: std.types.List<extdeps.mikrotik.routeros.RouterOsVethWire>
+  bridge_ports: std.types.List<extdeps.mikrotik.routeros.RouterOsBridgePortWire>
   registry_url: String
   tmpdir: String
-  envs: List<ObservedEnv>
-  mounts: List<RouterOsContainerMountWire>
-  containers: List<ObservedContainer>
+  envs: std.types.List<ObservedEnv>
+  mounts: std.types.List<extdeps.mikrotik.routeros.RouterOsContainerMountWire>
+  containers: std.types.List<ObservedContainer>
 }
 
-fn optional_text(x: Optional<String>) -> String {
+fn optional_text(x: std.optional.Optional<String>) -> String {
   match x {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
-fn observed_env(w: RouterOsContainerEnvWire) -> ObservedEnv {
-  if w.key == (tailscale_container_auth_key_env as String) { ObservedEnv { id: w.id, list: w.list, key: w.key, value: Absent } }
+fn observed_env(w: extdeps.mikrotik.routeros.RouterOsContainerEnvWire) -> ObservedEnv {
+  if w.key == (extdeps.tailscale.container.tailscale_container_auth_key_env as String) { ObservedEnv { id: w.id, list: w.list, key: w.key, value: std.optional.Absent } }
   else { ObservedEnv { id: w.id, list: w.list, key: w.key, value: w.value } }
 }
 
-fn container_run_state(w: RouterOsContainerWire) -> ContainerRunState {
+fn container_run_state(w: extdeps.mikrotik.routeros.RouterOsContainerWire) -> ContainerRunState {
   let status = optional_text(x: w.status)
   if status == "running" || optional_text(x: w.running) == "true" { ContainerRunning }
   else if status == "stopped" || optional_text(x: w.stopped) == "true" { ContainerStopped }
   else { ContainerInTransition { status: status } }
 }
 
-fn observed_container(w: RouterOsContainerWire) -> ObservedContainer {
+fn observed_container(w: extdeps.mikrotik.routeros.RouterOsContainerWire) -> ObservedContainer {
   ObservedContainer {
     id: w.id,
     name: optional_text(x: w.name),
@@ -225,14 +208,14 @@ fn observed_container(w: RouterOsContainerWire) -> ObservedContainer {
 fn observe_site_router_tailnet(w: SiteRouterTailnetWire) -> SiteRouterTailnetObserved {
   SiteRouterTailnetObserved {
     bridges: map(w.bridges, b => b.name),
-    addresses: map(w.addresses, a => RouterOsAddressWire { id: a.id, address: a.address, interface: a.interface }),
-    list_members: map(w.list_members, m => RouterOsInterfaceListMemberWire { list: m.list, interface: m.interface }),
-    veths: map(w.veths, v => RouterOsVethWire { name: v.name, address: v.address, gateway: v.gateway }),
-    bridge_ports: map(w.bridge_ports, p => RouterOsBridgePortWire { bridge: p.bridge, interface: p.interface }),
+    addresses: map(w.addresses, a => extdeps.mikrotik.routeros.RouterOsAddressWire { id: a.id, address: a.address, interface: a.interface }),
+    list_members: map(w.list_members, m => extdeps.mikrotik.routeros.RouterOsInterfaceListMemberWire { list: m.list, interface: m.interface }),
+    veths: map(w.veths, v => extdeps.mikrotik.routeros.RouterOsVethWire { name: v.name, address: v.address, gateway: v.gateway }),
+    bridge_ports: map(w.bridge_ports, p => extdeps.mikrotik.routeros.RouterOsBridgePortWire { bridge: p.bridge, interface: p.interface }),
     registry_url: optional_text(x: w.config.registry_url),
     tmpdir: optional_text(x: w.config.tmpdir),
     envs: map(w.envs, e => observed_env(w: e)),
-    mounts: map(w.mounts, m => RouterOsContainerMountWire { list: m.list, src: m.src, dst: m.dst }),
+    mounts: map(w.mounts, m => extdeps.mikrotik.routeros.RouterOsContainerMountWire { list: m.list, src: m.src, dst: m.dst }),
     containers: map(w.containers, c => observed_container(w: c)),
   }
 }
@@ -245,36 +228,36 @@ type SiteRouterTailnetDeviation
   | ContainerVethDiffers { address: String, gateway: String }
   | ContainerVethNotOnBridge
   | ContainerConfigDiffers { registry_url: String, tmpdir: String }
-  | TailscaleEnvMissing { key: NonEmptyStr, value: NonEmptyStr }
-  | TailscaleEnvDiffers { id: String, key: NonEmptyStr, value: NonEmptyStr, reported: String, restart: Optional<String> }
+  | TailscaleEnvMissing { key: std.types.NonEmptyStr, value: std.types.NonEmptyStr }
+  | TailscaleEnvDiffers { id: String, key: std.types.NonEmptyStr, value: std.types.NonEmptyStr, reported: String, restart: std.optional.Optional<String> }
   | TailscaleAuthKeyEnvMissing
   | TailscaleStateMountMissing
   | TailscaleStateMountDiffers { src: String, dst: String }
   | TailscaleContainerMissing
-  | TailscaleContainerDiffers { field: NonEmptyStr, reported: String }
+  | TailscaleContainerDiffers { field: std.types.NonEmptyStr, reported: String }
   | TailscaleContainerInTransition { status: String }
   | TailscaleContainerStopped { id: String }
 
-fn env_deviation(goal: SiteRouterTailnetIntent, observed: SiteRouterTailnetObserved, want: SiteRouterEnv) -> List<SiteRouterTailnetDeviation> {
+fn env_deviation(goal: SiteRouterTailnetIntent, observed: SiteRouterTailnetObserved, want: SiteRouterEnv) -> std.types.List<SiteRouterTailnetDeviation> {
   match first(filter(observed.envs, e => e.list == (goal.envlist as String) && e.key == (want.key as String))) {
-    Absent => [TailscaleEnvMissing { key: want.key, value: want.value }]
-    Present { value: e } =>
+    std.optional.Absent => [TailscaleEnvMissing { key: want.key, value: want.value }]
+    std.optional.Present { value: e } =>
       if optional_text(x: e.value) == (want.value as String) { [] }
       else { [TailscaleEnvDiffers {
         id: e.id, key: want.key, value: want.value, reported: optional_text(x: e.value),
         restart: match first(filter(observed.containers, c => c.name == (goal.container as String))) {
-          Absent => Absent
-          Present { value: c } => Present { value: c.id }
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: c } => std.optional.Present { value: c.id }
         },
       }] }
   }
 }
 
-fn container_field(field: NonEmptyStr, want: String, reported: String) -> List<SiteRouterTailnetDeviation> {
+fn container_field(field: std.types.NonEmptyStr, want: String, reported: String) -> std.types.List<SiteRouterTailnetDeviation> {
   if want == reported { [] } else { [TailscaleContainerDiffers { field: field, reported: reported }] }
 }
 
-fn container_deviations(goal: SiteRouterTailnetIntent, c: ObservedContainer) -> List<SiteRouterTailnetDeviation> {
+fn container_deviations(goal: SiteRouterTailnetIntent, c: ObservedContainer) -> std.types.List<SiteRouterTailnetDeviation> {
   let fields = container_field(field: "remote-image", want: goal.remote_image as String, reported: c.remote_image)
     + container_field(field: "interface", want: goal.veth as String, reported: c.interface)
     + container_field(field: "root-dir", want: goal.root_dir as String, reported: c.root_dir)
@@ -289,15 +272,15 @@ fn container_deviations(goal: SiteRouterTailnetIntent, c: ObservedContainer) -> 
   fields + state
 }
 
-fn site_router_tailnet_deviations(goal: SiteRouterTailnetIntent, observed: SiteRouterTailnetObserved) -> List<SiteRouterTailnetDeviation> {
+fn site_router_tailnet_deviations(goal: SiteRouterTailnetIntent, observed: SiteRouterTailnetObserved) -> std.types.List<SiteRouterTailnetDeviation> {
   let bridge = if any(observed.bridges, b => b == (goal.bridge as String)) { [] } else { [ContainerBridgeMissing] }
   let address = if any(observed.addresses, a => a.address == (goal.bridge_address as String) && a.interface == (goal.bridge as String)) { [] }
     else { [ContainerBridgeAddressMissing] }
   let lan = if any(observed.list_members, m => m.list == (goal.lan_list as String) && m.interface == (goal.bridge as String)) { [] }
     else { [ContainerBridgeNotLan] }
   let veth = match first(filter(observed.veths, v => v.name == (goal.veth as String))) {
-    Absent => [ContainerVethMissing]
-    Present { value: v } =>
+    std.optional.Absent => [ContainerVethMissing]
+    std.optional.Present { value: v } =>
       if optional_text(x: v.address) == (goal.veth_address as String) && optional_text(x: v.gateway) == (goal.veth_gateway as String) { [] }
       else { [ContainerVethDiffers { address: optional_text(x: v.address), gateway: optional_text(x: v.gateway) }] }
   }
@@ -309,53 +292,53 @@ fn site_router_tailnet_deviations(goal: SiteRouterTailnetIntent, observed: SiteR
   let auth = if any(observed.envs, e => e.list == (goal.envlist as String) && e.key == (goal.auth_key_env as String)) { [] }
     else { [TailscaleAuthKeyEnvMissing] }
   let mount = match first(filter(observed.mounts, m => m.list == (goal.mountlist as String))) {
-    Absent => [TailscaleStateMountMissing]
-    Present { value: m } =>
+    std.optional.Absent => [TailscaleStateMountMissing]
+    std.optional.Present { value: m } =>
       if m.src == (goal.state_src as String) && m.dst == (goal.state_dst as String) { [] }
       else { [TailscaleStateMountDiffers { src: m.src, dst: m.dst }] }
   }
   let container = match first(filter(observed.containers, c => c.name == (goal.container as String))) {
-    Absent => [TailscaleContainerMissing]
-    Present { value: c } => container_deviations(goal: goal, c: c)
+    std.optional.Absent => [TailscaleContainerMissing]
+    std.optional.Present { value: c } => container_deviations(goal: goal, c: c)
   }
   bridge + address + lan + veth + port + config + envs + auth + mount + container
 }
 
 type SiteRouterTailnetChange
-  = AddContainerBridge { name: NonEmptyStr }
-  | AddContainerBridgeAddress { address: NonEmptyStr, interface: NonEmptyStr }
-  | AddContainerBridgeToLan { list: NonEmptyStr, interface: NonEmptyStr }
-  | AddContainerVeth { name: NonEmptyStr, address: NonEmptyStr, gateway: NonEmptyStr }
-  | AddContainerVethToBridge { bridge: NonEmptyStr, interface: NonEmptyStr }
-  | SetContainerConfig { registry_url: NonEmptyStr, tmpdir: NonEmptyStr }
-  | AddTailscaleEnv { list: NonEmptyStr, key: NonEmptyStr, value: NonEmptyStr }
-  | ReplaceTailscaleEnv { id: String, key: NonEmptyStr, value: NonEmptyStr, restart: Optional<String> }
-  | AddTailscaleAuthKeyEnv { list: NonEmptyStr, key: NonEmptyStr }
-  | AddTailscaleStateMount { list: NonEmptyStr, src: NonEmptyStr, dst: NonEmptyStr }
-  | AddTailscaleContainer { name: NonEmptyStr, remote_image: NonEmptyStr, interface: NonEmptyStr, envlists: NonEmptyStr, mountlists: NonEmptyStr, root_dir: NonEmptyStr, hostname: NonEmptyStr }
+  = AddContainerBridge { name: std.types.NonEmptyStr }
+  | AddContainerBridgeAddress { address: std.types.NonEmptyStr, interface: std.types.NonEmptyStr }
+  | AddContainerBridgeToLan { list: std.types.NonEmptyStr, interface: std.types.NonEmptyStr }
+  | AddContainerVeth { name: std.types.NonEmptyStr, address: std.types.NonEmptyStr, gateway: std.types.NonEmptyStr }
+  | AddContainerVethToBridge { bridge: std.types.NonEmptyStr, interface: std.types.NonEmptyStr }
+  | SetContainerConfig { registry_url: std.types.NonEmptyStr, tmpdir: std.types.NonEmptyStr }
+  | AddTailscaleEnv { list: std.types.NonEmptyStr, key: std.types.NonEmptyStr, value: std.types.NonEmptyStr }
+  | ReplaceTailscaleEnv { id: String, key: std.types.NonEmptyStr, value: std.types.NonEmptyStr, restart: std.optional.Optional<String> }
+  | AddTailscaleAuthKeyEnv { list: std.types.NonEmptyStr, key: std.types.NonEmptyStr }
+  | AddTailscaleStateMount { list: std.types.NonEmptyStr, src: std.types.NonEmptyStr, dst: std.types.NonEmptyStr }
+  | AddTailscaleContainer { name: std.types.NonEmptyStr, remote_image: std.types.NonEmptyStr, interface: std.types.NonEmptyStr, envlists: std.types.NonEmptyStr, mountlists: std.types.NonEmptyStr, root_dir: std.types.NonEmptyStr, hostname: std.types.NonEmptyStr }
   | StartTailscaleContainer { id: String }
 
-fn site_router_tailnet_remedy(goal: SiteRouterTailnetIntent, d: SiteRouterTailnetDeviation) -> Optional<SiteRouterTailnetChange> {
+fn site_router_tailnet_remedy(goal: SiteRouterTailnetIntent, d: SiteRouterTailnetDeviation) -> std.optional.Optional<SiteRouterTailnetChange> {
   match d {
-    ContainerBridgeMissing => Present { value: AddContainerBridge { name: goal.bridge } }
-    ContainerBridgeAddressMissing => Present { value: AddContainerBridgeAddress { address: goal.bridge_address, interface: goal.bridge } }
-    ContainerBridgeNotLan => Present { value: AddContainerBridgeToLan { list: goal.lan_list, interface: goal.bridge } }
-    ContainerVethMissing => Present { value: AddContainerVeth { name: goal.veth, address: goal.veth_address, gateway: goal.veth_gateway } }
-    ContainerVethDiffers { address: _, gateway: _ } => Absent
-    ContainerVethNotOnBridge => Present { value: AddContainerVethToBridge { bridge: goal.bridge, interface: goal.veth } }
-    ContainerConfigDiffers { registry_url: _, tmpdir: _ } => Present { value: SetContainerConfig { registry_url: goal.registry_url, tmpdir: goal.tmpdir } }
-    TailscaleEnvMissing { key: k, value: v } => Present { value: AddTailscaleEnv { list: goal.envlist, key: k, value: v } }
-    TailscaleEnvDiffers { id: i, key: k, value: v, reported: _, restart: r } => Present { value: ReplaceTailscaleEnv { id: i, key: k, value: v, restart: r } }
-    TailscaleAuthKeyEnvMissing => Present { value: AddTailscaleAuthKeyEnv { list: goal.envlist, key: goal.auth_key_env } }
-    TailscaleStateMountMissing => Present { value: AddTailscaleStateMount { list: goal.mountlist, src: goal.state_src, dst: goal.state_dst } }
-    TailscaleStateMountDiffers { src: _, dst: _ } => Absent
-    TailscaleContainerMissing => Present { value: AddTailscaleContainer {
+    ContainerBridgeMissing => std.optional.Present { value: AddContainerBridge { name: goal.bridge } }
+    ContainerBridgeAddressMissing => std.optional.Present { value: AddContainerBridgeAddress { address: goal.bridge_address, interface: goal.bridge } }
+    ContainerBridgeNotLan => std.optional.Present { value: AddContainerBridgeToLan { list: goal.lan_list, interface: goal.bridge } }
+    ContainerVethMissing => std.optional.Present { value: AddContainerVeth { name: goal.veth, address: goal.veth_address, gateway: goal.veth_gateway } }
+    ContainerVethDiffers { address: _, gateway: _ } => std.optional.Absent
+    ContainerVethNotOnBridge => std.optional.Present { value: AddContainerVethToBridge { bridge: goal.bridge, interface: goal.veth } }
+    ContainerConfigDiffers { registry_url: _, tmpdir: _ } => std.optional.Present { value: SetContainerConfig { registry_url: goal.registry_url, tmpdir: goal.tmpdir } }
+    TailscaleEnvMissing { key: k, value: v } => std.optional.Present { value: AddTailscaleEnv { list: goal.envlist, key: k, value: v } }
+    TailscaleEnvDiffers { id: i, key: k, value: v, reported: _, restart: r } => std.optional.Present { value: ReplaceTailscaleEnv { id: i, key: k, value: v, restart: r } }
+    TailscaleAuthKeyEnvMissing => std.optional.Present { value: AddTailscaleAuthKeyEnv { list: goal.envlist, key: goal.auth_key_env } }
+    TailscaleStateMountMissing => std.optional.Present { value: AddTailscaleStateMount { list: goal.mountlist, src: goal.state_src, dst: goal.state_dst } }
+    TailscaleStateMountDiffers { src: _, dst: _ } => std.optional.Absent
+    TailscaleContainerMissing => std.optional.Present { value: AddTailscaleContainer {
       name: goal.container, remote_image: goal.remote_image, interface: goal.veth, envlists: goal.envlist,
       mountlists: goal.mountlist, root_dir: goal.root_dir, hostname: goal.hostname,
     } }
-    TailscaleContainerDiffers { field: _, reported: _ } => Absent
-    TailscaleContainerInTransition { status: _ } => Absent
-    TailscaleContainerStopped { id: i } => Present { value: StartTailscaleContainer { id: i } }
+    TailscaleContainerDiffers { field: _, reported: _ } => std.optional.Absent
+    TailscaleContainerInTransition { status: _ } => std.optional.Absent
+    TailscaleContainerStopped { id: i } => std.optional.Present { value: StartTailscaleContainer { id: i } }
   }
 }
 
@@ -368,82 +351,82 @@ fn site_router_tailnet_change_needs_auth_key(c: SiteRouterTailnetChange) -> Bool
 
 type SiteRouterTailnetApplied
   = SiteRouterTailnetChangeApplied
-  | SiteRouterTailnetChangeRefused { refusal: RestRefusal }
+  | SiteRouterTailnetChangeRefused { refusal: extdeps.transports.rest.RestRefusal }
   | SiteRouterTailnetAuthKeyUnavailable
 
-fn apply_site_router_tailnet_change(base: String, username: String, password: Secret, auth_key: Optional<Secret>, change: SiteRouterTailnetChange) -> SiteRouterTailnetApplied uses net: Network {
+fn apply_site_router_tailnet_change(base: String, username: String, password: Secret, auth_key: std.optional.Optional<Secret>, change: SiteRouterTailnetChange) -> SiteRouterTailnetApplied uses net: Network {
   match change {
     AddContainerBridge { name: n } =>
-      match routeros.Rest.AddBridge(base: base, username: username, password: password, name: n as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddBridge(base: base, username: username, password: password, name: n as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     AddContainerBridgeAddress { address: a, interface: i } =>
-      match routeros.Rest.AddAddress(base: base, username: username, password: password, address: a as String, interface: i as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddAddress(base: base, username: username, password: password, address: a as String, interface: i as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     AddContainerBridgeToLan { list: l, interface: i } =>
-      match routeros.Rest.AddInterfaceListMember(base: base, username: username, password: password, list: l as String, interface: i as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddInterfaceListMember(base: base, username: username, password: password, list: l as String, interface: i as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     AddContainerVeth { name: n, address: a, gateway: g } =>
-      match routeros.Rest.AddVeth(base: base, username: username, password: password, name: n as String, address: a as String, gateway: g as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddVeth(base: base, username: username, password: password, name: n as String, address: a as String, gateway: g as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     AddContainerVethToBridge { bridge: b, interface: i } =>
-      match routeros.Rest.AddBridgePort(base: base, username: username, password: password, bridge: b as String, interface: i as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddBridgePort(base: base, username: username, password: password, bridge: b as String, interface: i as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     SetContainerConfig { registry_url: u, tmpdir: t } =>
-      match routeros.Rest.SetContainerConfig(base: base, username: username, password: password, registry_url: u as String, tmpdir: t as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.SetContainerConfig(base: base, username: username, password: password, registry_url: u as String, tmpdir: t as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     AddTailscaleEnv { list: l, key: k, value: v } =>
-      match routeros.Rest.AddContainerEnv(base: base, username: username, password: password, list: l as String, key: k as String, value: (v as String) as Secret) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddContainerEnv(base: base, username: username, password: password, list: l as String, key: k as String, value: (v as String) as Secret) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     ReplaceTailscaleEnv { id: i, key: _, value: v, restart: r } =>
-      match routeros.Rest.SetContainerEnvValue(base: base, username: username, password: password, id: i, value: (v as String) as Secret) {
-        RestRefused { refusal: x } => SiteRouterTailnetChangeRefused { refusal: x }
-        RestAnswered { answer: _ } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.SetContainerEnvValue(base: base, username: username, password: password, id: i, value: (v as String) as Secret) {
+        extdeps.transports.rest.RestRefused { refusal: x } => SiteRouterTailnetChangeRefused { refusal: x }
+        extdeps.transports.rest.RestAnswered { answer: _ } =>
           match r {
-            Absent => SiteRouterTailnetChangeApplied
-            Present { value: c } =>
-              match routeros.Rest.StopContainer(base: base, username: username, password: password, id: c) {
-                RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-                RestRefused { refusal: x } => SiteRouterTailnetChangeRefused { refusal: x }
+            std.optional.Absent => SiteRouterTailnetChangeApplied
+            std.optional.Present { value: c } =>
+              match extdeps.mikrotik.routeros.routeros.Rest.StopContainer(base: base, username: username, password: password, id: c) {
+                extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+                extdeps.transports.rest.RestRefused { refusal: x } => SiteRouterTailnetChangeRefused { refusal: x }
               }
           }
       }
     AddTailscaleAuthKeyEnv { list: l, key: k } =>
       match auth_key {
-        Absent => SiteRouterTailnetAuthKeyUnavailable
-        Present { value: key } =>
-          match routeros.Rest.AddContainerEnv(base: base, username: username, password: password, list: l as String, key: k as String, value: key) {
-            RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-            RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+        std.optional.Absent => SiteRouterTailnetAuthKeyUnavailable
+        std.optional.Present { value: key } =>
+          match extdeps.mikrotik.routeros.routeros.Rest.AddContainerEnv(base: base, username: username, password: password, list: l as String, key: k as String, value: key) {
+            extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+            extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
           }
       }
     AddTailscaleStateMount { list: l, src: s, dst: d } =>
-      match routeros.Rest.AddContainerMount(base: base, username: username, password: password, list: l as String, src: s as String, dst: d as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddContainerMount(base: base, username: username, password: password, list: l as String, src: s as String, dst: d as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     AddTailscaleContainer { name: n, remote_image: img, interface: i, envlists: e, mountlists: m, root_dir: rd, hostname: h } =>
-      match routeros.Rest.AddContainer(base: base, username: username, password: password, name: n as String, remote_image: img as String, interface: i as String, envlists: e as String, mountlists: m as String, root_dir: rd as String, hostname: h as String) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.AddContainer(base: base, username: username, password: password, name: n as String, remote_image: img as String, interface: i as String, envlists: e as String, mountlists: m as String, root_dir: rd as String, hostname: h as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
     StartTailscaleContainer { id: i } =>
-      match routeros.Rest.StartContainer(base: base, username: username, password: password, id: i) {
-        RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
-        RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
+      match extdeps.mikrotik.routeros.routeros.Rest.StartContainer(base: base, username: username, password: password, id: i) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterTailnetChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterTailnetChangeRefused { refusal: r }
       }
   }
 }

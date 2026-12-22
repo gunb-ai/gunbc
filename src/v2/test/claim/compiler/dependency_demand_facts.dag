@@ -1,32 +1,20 @@
 module v2.test.claim.compiler.dependency_demand_facts
 
-import v2.compiler.dependency_demand_facts { demand_facts_unbound_locus_from_diagnostics, demand_facts_unbound_site_text }
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  Unavailable,
-  diagnostics_singleton,
-  node_locus
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Conj, Node, TypeNode, node_with_occurrence_id }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.types { Bool }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ddf_kind_only_node() -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn ddf_kind_only_node() -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
 test fn a_shaped_unbound_without_a_path_renders_kind_RED() -> Bool {
-  demand_facts_unbound_site_text(u: demand_facts_unbound_locus_from_diagnostics(d: diagnostics_singleton(d: Diagnostic {
+  v2.compiler.dependency_demand_facts.demand_facts_unbound_site_text(u: v2.compiler.dependency_demand_facts.demand_facts_unbound_locus_from_diagnostics(d: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
     reason: ^resolve_reason_unbound_symbol,
-    at: node_locus(node: ddf_kind_only_node()),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: ddf_kind_only_node()),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }))) == "unbound_kind=conj"
 }

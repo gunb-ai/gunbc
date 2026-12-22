@@ -1,99 +1,81 @@
 module v2.test.claim.extdeps.spice_element_letter
 
-import std.algebra { Cons, Empty }
-import v2.std.text { String }
-import v2.extdeps.formats.spice {
-  Capacitor,
-  DeckComponent,
-  Ground,
-  Named,
-  NamedNode,
-  Resistor,
-  SpiceNetlist,
-  SpiceValue,
-  VoltageSource,
-  spice_emit,
-  spice_identifier,
-  spice_identifier_is_admissible,
-}
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn one_resistor(name: String) -> SpiceNetlist {
-  SpiceNetlist {
+fn one_resistor(name: String) -> v2.extdeps.formats.spice.SpiceNetlist {
+  v2.extdeps.formats.spice.SpiceNetlist {
     title: "",
-    body: Cons {
-      head: DeckComponent {
-        component: Resistor {
+    body: std.algebra.Cons {
+      head: v2.extdeps.formats.spice.DeckComponent {
+        component: v2.extdeps.formats.spice.Resistor {
           name: name,
-          n_plus: Named { node: NamedNode { name: "hot" } },
-          n_minus: Ground,
-          value: SpiceValue { lexeme: "1k" },
+          n_plus: v2.extdeps.formats.spice.Named { node: v2.extdeps.formats.spice.NamedNode { name: "hot" } },
+          n_minus: v2.extdeps.formats.spice.Ground,
+          value: v2.extdeps.formats.spice.SpiceValue { lexeme: "1k" },
         },
       },
-      tail: Empty,
+      tail: std.algebra.Empty,
     },
   }
 }
 
-fn one_capacitor(name: String) -> SpiceNetlist {
-  SpiceNetlist {
+fn one_capacitor(name: String) -> v2.extdeps.formats.spice.SpiceNetlist {
+  v2.extdeps.formats.spice.SpiceNetlist {
     title: "",
-    body: Cons {
-      head: DeckComponent {
-        component: Capacitor {
+    body: std.algebra.Cons {
+      head: v2.extdeps.formats.spice.DeckComponent {
+        component: v2.extdeps.formats.spice.Capacitor {
           name: name,
-          n_plus: Named { node: NamedNode { name: "hot" } },
-          n_minus: Ground,
-          value: SpiceValue { lexeme: "1k" },
+          n_plus: v2.extdeps.formats.spice.Named { node: v2.extdeps.formats.spice.NamedNode { name: "hot" } },
+          n_minus: v2.extdeps.formats.spice.Ground,
+          value: v2.extdeps.formats.spice.SpiceValue { lexeme: "1k" },
         },
       },
-      tail: Empty,
+      tail: std.algebra.Empty,
     },
   }
 }
 
 test fn w_the_constructor_decides_the_element_letter() -> Bool {
-  spice_emit(netlist: one_resistor(name: "x")) == "Rx hot 0 1k"
-    && spice_emit(netlist: one_capacitor(name: "x")) == "Cx hot 0 1k"
+  v2.extdeps.formats.spice.spice_emit(netlist: one_resistor(name: "x")) == "Rx hot 0 1k"
+    && v2.extdeps.formats.spice.spice_emit(netlist: one_capacitor(name: "x")) == "Cx hot 0 1k"
 }
 
 test fn w_an_unanticipated_name_emits_rather_than_vanishing() -> Bool {
-  spice_emit(netlist: one_resistor(name: "pg_cond_47")) == "Rpg_cond_47 hot 0 1k"
+  v2.extdeps.formats.spice.spice_emit(netlist: one_resistor(name: "pg_cond_47")) == "Rpg_cond_47 hot 0 1k"
 }
 
 test fn w_an_inadmissible_name_is_refused_not_repaired() -> Bool {
-  match spice_identifier(spelling: "pg cond") {
-    Present { value: _ } => false
-    Absent =>
-      match spice_identifier(spelling: "pg_cond") {
-        Present { value: v } => (v as String) == "pg_cond"
-        Absent => false
+  match v2.extdeps.formats.spice.spice_identifier(spelling: "pg cond") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      match v2.extdeps.formats.spice.spice_identifier(spelling: "pg_cond") {
+        std.optional.Present { value: v } => (v as String) == "pg_cond"
+        std.optional.Absent => false
       }
   }
 }
 
 test fn w_the_empty_name_is_not_an_identifier() -> Bool {
-  !spice_identifier_is_admissible(spelling: "")
+  !v2.extdeps.formats.spice.spice_identifier_is_admissible(spelling: "")
 }
 
 test fn w_a_source_and_a_resistor_do_not_collide() -> Bool {
-  let src = SpiceNetlist {
+  let src = v2.extdeps.formats.spice.SpiceNetlist {
     title: "",
-    body: Cons {
-      head: DeckComponent {
-        component: VoltageSource {
+    body: std.algebra.Cons {
+      head: v2.extdeps.formats.spice.DeckComponent {
+        component: v2.extdeps.formats.spice.VoltageSource {
           name: "x",
-          n_plus: Named { node: NamedNode { name: "hot" } },
-          n_minus: Ground,
-          value: SpiceValue { lexeme: "1k" },
+          n_plus: v2.extdeps.formats.spice.Named { node: v2.extdeps.formats.spice.NamedNode { name: "hot" } },
+          n_minus: v2.extdeps.formats.spice.Ground,
+          value: v2.extdeps.formats.spice.SpiceValue { lexeme: "1k" },
         },
       },
-      tail: Empty,
+      tail: std.algebra.Empty,
     },
   }
-  spice_emit(netlist: src) == "Vx hot 0 1k"
-    && spice_emit(netlist: src) != spice_emit(netlist: one_resistor(name: "x"))
+  v2.extdeps.formats.spice.spice_emit(netlist: src) == "Vx hot 0 1k"
+    && v2.extdeps.formats.spice.spice_emit(netlist: src) != v2.extdeps.formats.spice.spice_emit(netlist: one_resistor(name: "x"))
 }

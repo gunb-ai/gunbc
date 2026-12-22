@@ -1,39 +1,7 @@
 module test.claim.host.network_install_store_witness
 
-import gunbc.fleet.fleet_host_identity { operator_host_021171 }
-import std.types { FilePath, List, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import std.algebra { FreeSemigroup }
-import std.durable_compare_and_set { CasUnreadableMalformed }
-import product.host_identity { HostIdentity }
-import extdeps.network.mac { Eui48Address, MacParseFailed, MacParsed, mac_address, render_mac_address }
-import gunbc.file_access { FileTreeScope }
-import std.durable_exclusive_hold {
-  DurableHoldObservation, DurableHoldOwnerRef, DurableHoldReleaseRef, HoldObservationUnavailable,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable,
-}
-import gunbc.host.network_install {
-  HoldFree, HoldAcquired, HoldHeldBy, HoldUnreadable, NetworkInstallHoldReading,
-}
-import gunbc.fleet.site_pxe_edge_converge {
-  site_pxe_edge_ci_install_requests, site_pxe_edge_no_install_requests,
-}
-import gunbc.machine_intake.arrival_interlock { arrival_slot_key }
-import gunbc.host.network_install_store {
-  network_install_hold_slot_key,
-  EdgeFileNotAmongTheRun, EdgeFileSettled, EdgeFileUnsettled, NetworkInstallEdgeFileStanding,
-  network_install_edge_file_settled, network_install_edge_file_standing, network_install_edge_install_admitted,
-  network_install_edge_user_data_subject, network_install_hold_reading,
-}
-import gunbc.fleet.site_pxe_edge_converge {
-  EdgeFileAbsent, EdgeFileIdentical, EdgeFileLeftInPlace, EdgeFileNotApplied, EdgeFileWrittenAndReadBack,
-  EdgeFileWriteRefused,
-  InstallAdmitted, InstallClientNotOnRoster, InstallWithheld, SitePxeEdgeFile, SitePxeEdgeFileOutcome,
-  SitePxeEdgeFileResult, SitePxeEdgeFileStanding,
-  SitePxeEdgeInstallRefusal, SitePxeEdgeInstallStanding,
-}
 
-data bobo_mac: Eui48Address = mac_address(
+data bobo_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(
   octet1: 156,
   octet2: 107,
   octet3: 0,
@@ -42,7 +10,7 @@ data bobo_mac: Eui48Address = mac_address(
   octet6: 99,
 )
 
-data other_mac: Eui48Address = mac_address(
+data other_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(
   octet1: 0,
   octet2: 184,
   octet3: 118,
@@ -51,171 +19,171 @@ data other_mac: Eui48Address = mac_address(
   octet6: 3,
 )
 
-data user_data_path: FilePath = "/srv/gunbc-site-pxe-edge/http/grub/seed/9c-6b-00-e7-ca-63/user-data"
+data user_data_path: std.types.FilePath = "/srv/gunbc-site-pxe-edge/http/grub/seed/9c-6b-00-e7-ca-63/user-data"
 
-fn edge_file(subject: NonEmptyStr) -> SitePxeEdgeFile {
-  SitePxeEdgeFile {
+fn edge_file(subject: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile {
     subject: subject,
     path: user_data_path,
     content: "#cloud-config\n",
-    scope: FileTreeScope { root_path: "/srv/gunbc-site-pxe-edge" },
+    scope: gunbc.file_access.FileTreeScope { root_path: "/srv/gunbc-site-pxe-edge" },
   }
 }
 
-fn edge_before(outcome: SitePxeEdgeFileOutcome) -> SitePxeEdgeFileStanding {
+fn edge_before(outcome: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileOutcome) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileStanding {
   match outcome {
-    EdgeFileLeftInPlace => EdgeFileIdentical
-    EdgeFileWrittenAndReadBack => EdgeFileAbsent
-    EdgeFileWriteRefused { step: _, reason: _ } => EdgeFileAbsent
-    EdgeFileNotApplied { reason: _ } => EdgeFileAbsent
+    gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => gunbc.fleet.site_pxe_edge_converge.EdgeFileIdentical
+    gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => gunbc.fleet.site_pxe_edge_converge.EdgeFileAbsent
+    gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: _, reason: _ } => gunbc.fleet.site_pxe_edge_converge.EdgeFileAbsent
+    gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: _ } => gunbc.fleet.site_pxe_edge_converge.EdgeFileAbsent
   }
 }
 
-fn result(subject: NonEmptyStr, outcome: SitePxeEdgeFileOutcome) -> SitePxeEdgeFileResult {
-  SitePxeEdgeFileResult {
+fn result(subject: std.types.NonEmptyStr, outcome: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileOutcome) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult {
     file: edge_file(subject: subject),
     before: edge_before(outcome: outcome),
     outcome: outcome,
   }
 }
 
-fn withheld_refusals(mac: Eui48Address) -> FreeSemigroup<SitePxeEdgeInstallRefusal> {
-  FreeSemigroup { head: InstallClientNotOnRoster { mac: mac }, tail: [] }
+fn withheld_refusals(mac: extdeps.network.mac.Eui48Address) -> std.algebra.FreeSemigroup<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRefusal> {
+  std.algebra.FreeSemigroup { head: gunbc.fleet.site_pxe_edge_converge.InstallClientNotOnRoster { mac: mac }, tail: [] }
 }
 
-fn our_subject() -> NonEmptyStr {
-  network_install_edge_user_data_subject(mac: bobo_mac)
+fn our_subject() -> std.types.NonEmptyStr {
+  gunbc.host.network_install_store.network_install_edge_user_data_subject(mac: bobo_mac)
 }
 
 test fn w_the_written_and_read_back_user_data_file_is_settled() -> Bool {
-  match network_install_edge_file_standing(files: [result(subject: our_subject(), outcome: EdgeFileWrittenAndReadBack)], subject: our_subject()) {
-    EdgeFileSettled { path: path } => network_install_edge_file_settled(standing: EdgeFileSettled { path: path })
+  match gunbc.host.network_install_store.network_install_edge_file_standing(files: [result(subject: our_subject(), outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack)], subject: our_subject()) {
+    gunbc.host.network_install_store.EdgeFileSettled { path: path } => gunbc.host.network_install_store.network_install_edge_file_settled(standing: gunbc.host.network_install_store.EdgeFileSettled { path: path })
       && (path as String) == "/srv/gunbc-site-pxe-edge/http/grub/seed/9c-6b-00-e7-ca-63/user-data"
-    EdgeFileNotAmongTheRun { subject: _ } => false
-    EdgeFileUnsettled { path: _, reason: _ } => false
+    gunbc.host.network_install_store.EdgeFileNotAmongTheRun { subject: _ } => false
+    gunbc.host.network_install_store.EdgeFileUnsettled { path: _, reason: _ } => false
   }
 }
 
 test fn w_a_user_data_file_written_without_read_back_is_not_settled() -> Bool {
-  match network_install_edge_file_standing(
-    files: [result(subject: our_subject(), outcome: EdgeFileWriteRefused { step: "content", reason: "cmp reported a difference" })],
+  match gunbc.host.network_install_store.network_install_edge_file_standing(
+    files: [result(subject: our_subject(), outcome: (gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: "content", reason: "cmp reported a difference" }))],
     subject: our_subject(),
   ) {
-    EdgeFileSettled { path: _ } => false
-    EdgeFileNotAmongTheRun { subject: _ } => false
-    EdgeFileUnsettled { path: _, reason: reason } => (reason as String) == "content: cmp reported a difference"
+    gunbc.host.network_install_store.EdgeFileSettled { path: _ } => false
+    gunbc.host.network_install_store.EdgeFileNotAmongTheRun { subject: _ } => false
+    gunbc.host.network_install_store.EdgeFileUnsettled { path: _, reason: reason } => (reason as String) == "content: cmp reported a difference"
   }
 }
 
 test fn w_an_absent_user_data_file_is_not_among_the_run() -> Bool {
-  match network_install_edge_file_standing(files: [], subject: our_subject()) {
-    EdgeFileNotAmongTheRun { subject: subject } => (subject as String) == (our_subject() as String)
-    EdgeFileSettled { path: _ } => false
-    EdgeFileUnsettled { path: _, reason: _ } => false
+  match gunbc.host.network_install_store.network_install_edge_file_standing(files: [], subject: our_subject()) {
+    gunbc.host.network_install_store.EdgeFileNotAmongTheRun { subject: subject } => (subject as String) == (our_subject() as String)
+    gunbc.host.network_install_store.EdgeFileSettled { path: _ } => false
+    gunbc.host.network_install_store.EdgeFileUnsettled { path: _, reason: _ } => false
   }
 }
 
 test fn w_a_left_in_place_user_data_file_counts_as_settled() -> Bool {
-  network_install_edge_file_settled(standing: network_install_edge_file_standing(
-    files: [result(subject: our_subject(), outcome: EdgeFileLeftInPlace)],
+  gunbc.host.network_install_store.network_install_edge_file_settled(standing: gunbc.host.network_install_store.network_install_edge_file_standing(
+    files: [result(subject: our_subject(), outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace)],
     subject: our_subject(),
   ))
 }
 
 test fn w_another_client_s_file_is_not_this_client_s_binding() -> Bool {
-  let foreign = result(subject: network_install_edge_user_data_subject(mac: other_mac), outcome: EdgeFileWrittenAndReadBack)
-  match network_install_edge_file_standing(files: [foreign], subject: our_subject()) {
-    EdgeFileNotAmongTheRun { subject: _ } => true
-    EdgeFileSettled { path: _ } => false
-    EdgeFileUnsettled { path: _, reason: _ } => false
+  let foreign = result(subject: gunbc.host.network_install_store.network_install_edge_user_data_subject(mac: other_mac), outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack)
+  match gunbc.host.network_install_store.network_install_edge_file_standing(files: [foreign], subject: our_subject()) {
+    gunbc.host.network_install_store.EdgeFileNotAmongTheRun { subject: _ } => true
+    gunbc.host.network_install_store.EdgeFileSettled { path: _ } => false
+    gunbc.host.network_install_store.EdgeFileUnsettled { path: _, reason: _ } => false
   }
 }
 
 test fn w_a_refusal_listed_first_is_not_overwritten_by_a_later_success() -> Bool {
-  !network_install_edge_file_settled(standing: network_install_edge_file_standing(
+  !gunbc.host.network_install_store.network_install_edge_file_settled(standing: gunbc.host.network_install_store.network_install_edge_file_standing(
     files: [
-      result(subject: our_subject(), outcome: EdgeFileNotApplied { reason: "mode was observe-only" }),
-      result(subject: our_subject(), outcome: EdgeFileWrittenAndReadBack),
+      result(subject: our_subject(), outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: "mode was observe-only" }),
+      result(subject: our_subject(), outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack),
     ],
     subject: our_subject(),
   ))
 }
 
 test fn w_the_admitted_standing_is_found_by_mac_among_many() -> Bool {
-  network_install_edge_install_admitted(
+  gunbc.host.network_install_store.network_install_edge_install_admitted(
     installs: [
-      InstallWithheld { mac: other_mac, refusals: withheld_refusals(mac: other_mac) },
-      InstallAdmitted { mac: bobo_mac },
+      gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: other_mac, refusals: withheld_refusals(mac: other_mac) },
+      gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: bobo_mac },
     ],
     mac: bobo_mac,
   )
 }
 
 test fn w_an_admission_for_another_mac_does_not_admit_this_one() -> Bool {
-  !network_install_edge_install_admitted(
+  !gunbc.host.network_install_store.network_install_edge_install_admitted(
     installs: [
-      InstallAdmitted { mac: other_mac },
-      InstallWithheld { mac: bobo_mac, refusals: withheld_refusals(mac: bobo_mac) },
+      gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: other_mac },
+      gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: bobo_mac, refusals: withheld_refusals(mac: bobo_mac) },
     ],
     mac: bobo_mac,
   )
 }
 
 test fn w_no_install_standings_admits_nobody() -> Bool {
-  !network_install_edge_install_admitted(installs: [], mac: bobo_mac)
+  !gunbc.host.network_install_store.network_install_edge_install_admitted(installs: [], mac: bobo_mac)
 }
 
 test fn arrivals_and_install_attempts_share_exactly_one_slot_per_unit() -> Bool {
-  let a = "first-unit" as NonEmptyStr
-  let b = "second-unit" as NonEmptyStr
-  let first = network_install_hold_slot_key(subject_wire: a)
-  first == arrival_slot_key(subject_wire: a)
-    && first != network_install_hold_slot_key(subject_wire: b)
-    && network_install_hold_slot_key(subject_wire: b) == arrival_slot_key(subject_wire: b)
+  let a = "first-unit" as std.types.NonEmptyStr
+  let b = "second-unit" as std.types.NonEmptyStr
+  let first = gunbc.host.network_install_store.network_install_hold_slot_key(subject_wire: a)
+  first == gunbc.machine_intake.arrival_interlock.arrival_slot_key(subject_wire: a)
+    && first != gunbc.host.network_install_store.network_install_hold_slot_key(subject_wire: b)
+    && gunbc.host.network_install_store.network_install_hold_slot_key(subject_wire: b) == gunbc.machine_intake.arrival_interlock.arrival_slot_key(subject_wire: b)
 }
 
 test fn w_a_held_slot_names_its_holder() -> Bool {
-  match network_install_hold_reading(observed: HoldSlotHeld {
+  match gunbc.host.network_install_store.network_install_hold_reading(observed: (std.durable_exclusive_hold.HoldSlotHeld {
     generation: 3,
-    owner: join(["arrival/", operator_host_021171 as String, "/fleet-converge-run-17"], "") as DurableHoldOwnerRef,
-  }) {
-    HoldHeldBy { owner: owner } => (owner as String) == join(["arrival/", operator_host_021171 as String, "/fleet-converge-run-17"], "")
-    HoldFree => false
-    HoldAcquired { fence: _ } => false
-    HoldUnreadable { detail: _ } => false
+    owner: join(["arrival/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/fleet-converge-run-17"], "") as std.durable_exclusive_hold.DurableHoldOwnerRef,
+  })) {
+    gunbc.host.network_install.HoldHeldBy { owner: owner } => (owner as String) == join(["arrival/", gunbc.fleet.fleet_host_identity.operator_host_021171 as String, "/fleet-converge-run-17"], "")
+    gunbc.host.network_install.HoldFree => false
+    gunbc.host.network_install.HoldAcquired { fence: _ } => false
+    gunbc.host.network_install.HoldUnreadable { detail: _ } => false
   }
 }
 
 test fn w_an_absent_or_released_slot_is_free() -> Bool {
-  match network_install_hold_reading(observed: HoldSlotAbsent) {
-    HoldFree => match network_install_hold_reading(observed: HoldSlotFree { generation: 4, released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef }) {
-      HoldFree => true
-      HoldAcquired { fence: _ } => false
-      HoldHeldBy { owner: _ } => false
-      HoldUnreadable { detail: _ } => false
+  match gunbc.host.network_install_store.network_install_hold_reading(observed: std.durable_exclusive_hold.HoldSlotAbsent) {
+    gunbc.host.network_install.HoldFree => match gunbc.host.network_install_store.network_install_hold_reading(observed: (std.durable_exclusive_hold.HoldSlotFree { generation: 4, released_by: "gunbc.host.network_install_store" as std.durable_exclusive_hold.DurableHoldReleaseRef })) {
+      gunbc.host.network_install.HoldFree => true
+      gunbc.host.network_install.HoldAcquired { fence: _ } => false
+      gunbc.host.network_install.HoldHeldBy { owner: _ } => false
+      gunbc.host.network_install.HoldUnreadable { detail: _ } => false
     }
-    HoldHeldBy { owner: _ } => false
-    HoldAcquired { fence: _ } => false
-    HoldUnreadable { detail: _ } => false
+    gunbc.host.network_install.HoldHeldBy { owner: _ } => false
+    gunbc.host.network_install.HoldAcquired { fence: _ } => false
+    gunbc.host.network_install.HoldUnreadable { detail: _ } => false
   }
 }
 
 test fn w_a_slot_nobody_can_read_is_never_free() -> Bool {
-  match network_install_hold_reading(observed: HoldSlotUndecodable { generation: 2, detail: "payload lacked the owner tag" }) {
-    HoldUnreadable { detail: detail } =>
-      match network_install_hold_reading(observed: HoldObservationUnavailable { cause: CasUnreadableMalformed { detail: "the store refused" } }) {
-        HoldUnreadable { detail: _ } => (detail as String) == "payload lacked the owner tag"
-        HoldFree => false
-        HoldAcquired { fence: _ } => false
-        HoldHeldBy { owner: _ } => false
+  match gunbc.host.network_install_store.network_install_hold_reading(observed: (std.durable_exclusive_hold.HoldSlotUndecodable { generation: 2, detail: "payload lacked the owner tag" })) {
+    gunbc.host.network_install.HoldUnreadable { detail: detail } =>
+      match gunbc.host.network_install_store.network_install_hold_reading(observed: (std.durable_exclusive_hold.HoldObservationUnavailable { cause: (std.durable_compare_and_set.CasUnreadableMalformed { detail: "the store refused" }) })) {
+        gunbc.host.network_install.HoldUnreadable { detail: _ } => (detail as String) == "payload lacked the owner tag"
+        gunbc.host.network_install.HoldFree => false
+        gunbc.host.network_install.HoldAcquired { fence: _ } => false
+        gunbc.host.network_install.HoldHeldBy { owner: _ } => false
       }
-    HoldFree => false
-    HoldAcquired { fence: _ } => false
-    HoldHeldBy { owner: _ } => false
+    gunbc.host.network_install.HoldFree => false
+    gunbc.host.network_install.HoldAcquired { fence: _ } => false
+    gunbc.host.network_install.HoldHeldBy { owner: _ } => false
   }
 }
 
 test fn the_withdraw_requests_come_from_the_one_committed_row() -> Bool {
-  let served = site_pxe_edge_ci_install_requests()
-  length(served) == 0 && served == site_pxe_edge_no_install_requests
+  let served = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_install_requests()
+  length(served) == 0 && served == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests
 }

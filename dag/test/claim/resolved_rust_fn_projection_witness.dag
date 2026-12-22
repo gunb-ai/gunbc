@@ -1,47 +1,31 @@
 module test.claim.resolved_rust_fn_projection_witness
 
-import std.types { String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  manifest_fixture,
-  inline_fixture_module_at,
-  row_completed_emission,
-  row_count,
-  row_resolved_rust_fn_containing,
-  row_resolved_rust_fn_lacking,
-  selector_all_rows,
-  cmp_eq,
-  rows_all,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data with_marker_source: String = "module proj.obs\nfn observed(a: String, marker: String) -> String { a }\n"
 data without_marker_source: String = "module proj.obs\nfn observed(a: String) -> String { a }\n"
 
-fn with_marker_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("proj/obs.dag", with_marker_source)], "proj/obs.dag")
+fn with_marker_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("proj/obs.dag", with_marker_source)], "proj/obs.dag")
 }
 
-fn without_marker_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("proj/obs.dag", without_marker_source)], "proj/obs.dag")
+fn without_marker_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("proj/obs.dag", without_marker_source)], "proj/obs.dag")
 }
 
-test fn resolved_rust_fn_projection_reports_present_parameter() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(with_marker_manifest()),
-    row_count(with_marker_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_resolved_rust_fn_containing(with_marker_manifest(), "proj.obs", "observed", "marker"),
+test fn resolved_rust_fn_projection_reports_present_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(with_marker_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(with_marker_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(with_marker_manifest(), "proj.obs", "observed", "marker"),
   ])
 }
 
-test fn resolved_rust_fn_projection_reports_absent_parameter_on_clean_sibling() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(without_marker_manifest()),
-    row_count(without_marker_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_resolved_rust_fn_lacking(without_marker_manifest(), "proj.obs", "observed", "marker"),
+test fn resolved_rust_fn_projection_reports_absent_parameter_on_clean_sibling() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(without_marker_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(without_marker_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_lacking(without_marker_manifest(), "proj.obs", "observed", "marker"),
   ])
 }

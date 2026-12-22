@@ -1,159 +1,121 @@
 module gunbc.host.managed_host_boot
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.bmc.ipmi_boot_selection { IpmiBootSelection }
-import gunbc.host.boot_medium { BootMedium }
-import gunbc.boot_artifact_delivery { BootControlTarget, BootFromRemovableMedia, BootFromNetworkPxe, BootFromUefiHttp }
-import gunbc.host.pxe_boot_selection {
-  PxeBootSelectionRefusal,
-  PxeBootSelectionAdmitted,
-  PxeBootSelectionRefused,
-  pxe_boot_selection_refusal_text,
-  decide_pxe_boot_selection,
-}
-import gunbc.host.megarac_operation_standing { MegaRacOperationEvidence }
-import gunbc.host.virtual_media_boot_selection {
-  VirtualMediaBootSelectionOutcome,
-  VirtualMediaBootSelectionRefusal,
-  VirtualMediaBootSelectionAdmitted,
-  VirtualMediaBootSelectionRefused,
-  virtual_media_boot_selection_refusal_text,
-  decide_virtual_media_boot_selection,
-}
-import gunbc.host.managed_host {
-  ManagedHost,
-  OrdinaryMember,
-  MemberUnderDeclaredDrop,
-  managed_membership_for,
-}
-import gunbc.host.bmc_control_binding {
-  BmcControlStanding,
-  BmcControlBound,
-  BmcControlBoundRoute,
-  BmcControlAccessUnobserved,
-  BmcControlNotSecured,
-  BmcControlEndpointMismatch,
-  bmc_control_binding,
-}
 
-fn boot_selection(evidence: MegaRacOperationEvidence, host: ManagedHost) -> VirtualMediaBootSelectionOutcome {
-  decide_virtual_media_boot_selection(evidence: evidence, access: host.access)
+fn boot_selection(evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence, host: gunbc.host.managed_host.ManagedHost) -> gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionOutcome {
+  gunbc.host.virtual_media_boot_selection.decide_virtual_media_boot_selection(evidence: evidence, access: host.access)
 }
 
 type AdmittedBootSubject sole_constructor {
-  host: ManagedHost
-  route: BmcControlBoundRoute
-  medium: BootMedium
-  control: BootControlTarget
-  selection: IpmiBootSelection
-  capability_row: BmcFirmwareReleaseCapabilityRow
-  execution_revision: NonEmptyStr
+  host: gunbc.host.managed_host.ManagedHost
+  route: gunbc.host.bmc_control_binding.BmcControlBoundRoute
+  medium: gunbc.host.boot_medium.BootMedium
+  control: gunbc.boot_artifact_delivery.BootControlTarget
+  selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
+  execution_revision: std.types.NonEmptyStr
 }
 
 type BootSubjectRefusalCause
   = BootSubjectHostNotManaged
-  | BootSubjectHostUnbound { standing: BmcControlStanding }
-  | BootSubjectNoSelection { cause: VirtualMediaBootSelectionRefusal }
-  | BootSubjectNoPxeSelection { cause: PxeBootSelectionRefusal }
+  | BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlStanding }
+  | BootSubjectNoSelection { cause: gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionRefusal }
+  | BootSubjectNoPxeSelection { cause: gunbc.host.pxe_boot_selection.PxeBootSelectionRefusal }
 
 type BootSubjectAdmission
   = BootSubjectAdmitted { subject: AdmittedBootSubject }
-  | BootSubjectRefused { host: HostIdentity, cause: BootSubjectRefusalCause }
+  | BootSubjectRefused { host: product.host_identity.HostIdentity, cause: BootSubjectRefusalCause }
 
 fn admit_boot_subject(
-  evidence: MegaRacOperationEvidence,
-  host: ManagedHost,
-  medium: BootMedium,
-  execution_revision: NonEmptyStr,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  host: gunbc.host.managed_host.ManagedHost,
+  medium: gunbc.host.boot_medium.BootMedium,
+  execution_revision: std.types.NonEmptyStr,
 ) -> BootSubjectAdmission {
-  match bmc_control_binding(observed: host.access, secured: host.secure) {
-    BmcControlBound { route: route } =>
+  match gunbc.host.bmc_control_binding.bmc_control_binding(observed: host.access, secured: host.secure) {
+    gunbc.host.bmc_control_binding.BmcControlBound { route: route } =>
       match boot_selection(evidence: evidence, host: host) {
-        VirtualMediaBootSelectionRefused { cause: c } =>
+        gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionRefused { cause: c } =>
           BootSubjectRefused { host: host.host, cause: BootSubjectNoSelection { cause: c } }
-        VirtualMediaBootSelectionAdmitted { selection: s, capability_row: row } =>
-          BootSubjectAdmitted { subject: AdmittedBootSubject { host: host, route: route, medium: medium, control: BootFromRemovableMedia, selection: s, capability_row: row, execution_revision: execution_revision } }
+        gunbc.host.virtual_media_boot_selection.VirtualMediaBootSelectionAdmitted { selection: s, capability_row: row } =>
+          BootSubjectAdmitted { subject: AdmittedBootSubject { host: host, route: route, medium: medium, control: gunbc.boot_artifact_delivery.BootFromRemovableMedia, selection: s, capability_row: row, execution_revision: execution_revision } }
       }
-    BmcControlAccessUnobserved { endpoint: e } =>
-      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: BmcControlAccessUnobserved { endpoint: e } } }
-    BmcControlNotSecured { cause: c } =>
-      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: BmcControlNotSecured { cause: c } } }
-    BmcControlEndpointMismatch { observed: o, secured: s } =>
-      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: BmcControlEndpointMismatch { observed: o, secured: s } } }
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } =>
+      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } } }
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } =>
+      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } } }
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: s } =>
+      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: s } } }
   }
 }
 
 fn admit_pxe_boot_subject(
-  evidence: MegaRacOperationEvidence,
-  host: ManagedHost,
-  medium: BootMedium,
-  execution_revision: NonEmptyStr,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  host: gunbc.host.managed_host.ManagedHost,
+  medium: gunbc.host.boot_medium.BootMedium,
+  execution_revision: std.types.NonEmptyStr,
 ) -> BootSubjectAdmission {
-  match bmc_control_binding(observed: host.access, secured: host.secure) {
-    BmcControlBound { route: route } =>
-      match decide_pxe_boot_selection(evidence: evidence, access: host.access) {
-        PxeBootSelectionRefused { cause: c } =>
+  match gunbc.host.bmc_control_binding.bmc_control_binding(observed: host.access, secured: host.secure) {
+    gunbc.host.bmc_control_binding.BmcControlBound { route: route } =>
+      match gunbc.host.pxe_boot_selection.decide_pxe_boot_selection(evidence: evidence, access: host.access) {
+        gunbc.host.pxe_boot_selection.PxeBootSelectionRefused { cause: c } =>
           BootSubjectRefused { host: host.host, cause: BootSubjectNoPxeSelection { cause: c } }
-        PxeBootSelectionAdmitted { selection: s, capability_row: row } =>
-          BootSubjectAdmitted { subject: AdmittedBootSubject { host: host, route: route, medium: medium, control: BootFromNetworkPxe, selection: s, capability_row: row, execution_revision: execution_revision } }
+        gunbc.host.pxe_boot_selection.PxeBootSelectionAdmitted { selection: s, capability_row: row } =>
+          BootSubjectAdmitted { subject: AdmittedBootSubject { host: host, route: route, medium: medium, control: gunbc.boot_artifact_delivery.BootFromNetworkPxe, selection: s, capability_row: row, execution_revision: execution_revision } }
       }
-    BmcControlAccessUnobserved { endpoint: e } =>
-      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: BmcControlAccessUnobserved { endpoint: e } } }
-    BmcControlNotSecured { cause: c } =>
-      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: BmcControlNotSecured { cause: c } } }
-    BmcControlEndpointMismatch { observed: o, secured: s } =>
-      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: BmcControlEndpointMismatch { observed: o, secured: s } } }
+    gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } =>
+      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } } }
+    gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } =>
+      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: c } } }
+    gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: s } =>
+      BootSubjectRefused { host: host.host, cause: BootSubjectHostUnbound { standing: gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: s } } }
   }
 }
 
 fn boot_subject_admission_in(
-  evidence: MegaRacOperationEvidence,
-  hosts: List<ManagedHost>,
-  host: HostIdentity,
-  medium: BootMedium,
-  execution_revision: NonEmptyStr,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  hosts: std.types.List<gunbc.host.managed_host.ManagedHost>,
+  host: product.host_identity.HostIdentity,
+  medium: gunbc.host.boot_medium.BootMedium,
+  execution_revision: std.types.NonEmptyStr,
 ) -> BootSubjectAdmission {
   fold(
     hosts,
     init: BootSubjectRefused { host: host, cause: BootSubjectHostNotManaged },
-    f: (acc, h) => if host_identity_eq(a: h.host, b: host) { admit_boot_subject(evidence: evidence, host: h, medium: medium, execution_revision: execution_revision) } else { acc },
+    f: (acc, h) => if product.host_identity.host_identity_eq(a: h.host, b: host) { admit_boot_subject(evidence: evidence, host: h, medium: medium, execution_revision: execution_revision) } else { acc },
   )
 }
 
 fn boot_subject_admission_for(
-  evidence: MegaRacOperationEvidence,
-  host: HostIdentity,
-  medium: BootMedium,
-  execution_revision: NonEmptyStr,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  host: product.host_identity.HostIdentity,
+  medium: gunbc.host.boot_medium.BootMedium,
+  execution_revision: std.types.NonEmptyStr,
 ) -> BootSubjectAdmission {
-  match managed_membership_for(host: host) {
-    Absent => BootSubjectRefused { host: host, cause: BootSubjectHostNotManaged }
-    Present { value: m } =>
+  match gunbc.host.managed_host.managed_membership_for(host: host) {
+    std.optional.Absent => BootSubjectRefused { host: host, cause: BootSubjectHostNotManaged }
+    std.optional.Present { value: m } =>
       match m {
-        OrdinaryMember { host: h } =>
+        gunbc.host.managed_host.OrdinaryMember { host: h } =>
           admit_boot_subject(evidence: evidence, host: h, medium: medium, execution_revision: execution_revision)
-        MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
+        gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
           admit_boot_subject(evidence: evidence, host: h, medium: medium, execution_revision: execution_revision)
       }
   }
 }
 
 fn boot_subject_pxe_admission_for(
-  evidence: MegaRacOperationEvidence,
-  host: HostIdentity,
-  medium: BootMedium,
-  execution_revision: NonEmptyStr,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  host: product.host_identity.HostIdentity,
+  medium: gunbc.host.boot_medium.BootMedium,
+  execution_revision: std.types.NonEmptyStr,
 ) -> BootSubjectAdmission {
-  match managed_membership_for(host: host) {
-    Absent => BootSubjectRefused { host: host, cause: BootSubjectHostNotManaged }
-    Present { value: m } =>
+  match gunbc.host.managed_host.managed_membership_for(host: host) {
+    std.optional.Absent => BootSubjectRefused { host: host, cause: BootSubjectHostNotManaged }
+    std.optional.Present { value: m } =>
       match m {
-        OrdinaryMember { host: h } =>
+        gunbc.host.managed_host.OrdinaryMember { host: h } =>
           admit_pxe_boot_subject(evidence: evidence, host: h, medium: medium, execution_revision: execution_revision)
-        MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
+        gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
           admit_pxe_boot_subject(evidence: evidence, host: h, medium: medium, execution_revision: execution_revision)
       }
   }
@@ -164,45 +126,45 @@ type BootActuationRoute
   | ActuateOverNetwork
   | NoActuationRoute
 
-fn boot_control_route(control: BootControlTarget) -> BootActuationRoute {
+fn boot_control_route(control: gunbc.boot_artifact_delivery.BootControlTarget) -> BootActuationRoute {
   match control {
-    BootFromRemovableMedia => ActuateViaVirtualMedia
-    BootFromNetworkPxe => ActuateOverNetwork
-    BootFromUefiHttp => NoActuationRoute
+    gunbc.boot_artifact_delivery.BootFromRemovableMedia => ActuateViaVirtualMedia
+    gunbc.boot_artifact_delivery.BootFromNetworkPxe => ActuateOverNetwork
+    gunbc.boot_artifact_delivery.BootFromUefiHttp => NoActuationRoute
   }
 }
 
-data boot_network_no_media_reason: NonEmptyStr = "network boot: this boot presents no virtual medium, so no media attach operation is issued" as NonEmptyStr
+data boot_network_no_media_reason: std.types.NonEmptyStr = "network boot: this boot presents no virtual medium, so no media attach operation is issued" as std.types.NonEmptyStr
 
-data boot_uefi_http_no_media_reason: NonEmptyStr = "UEFI HTTP boot has no actuation route in this lane, so no media attach operation is issued" as NonEmptyStr
+data boot_uefi_http_no_media_reason: std.types.NonEmptyStr = "UEFI HTTP boot has no actuation route in this lane, so no media attach operation is issued" as std.types.NonEmptyStr
 
 fn boot_subject_refusal_cause_text(cause: BootSubjectRefusalCause) -> String {
   match cause {
     BootSubjectHostNotManaged => "it is not a managed host (gunbc.host.managed_host managed_hosts has no row for it)"
-    BootSubjectNoSelection { cause: c } => virtual_media_boot_selection_refusal_text(cause: c)
-    BootSubjectNoPxeSelection { cause: c } => pxe_boot_selection_refusal_text(cause: c)
+    BootSubjectNoSelection { cause: c } => gunbc.host.virtual_media_boot_selection.virtual_media_boot_selection_refusal_text(cause: c)
+    BootSubjectNoPxeSelection { cause: c } => gunbc.host.pxe_boot_selection.pxe_boot_selection_refusal_text(cause: c)
     BootSubjectHostUnbound { standing: s } =>
       match s {
-        BmcControlBound { route: _ } => "it has a bound control route"
-        BmcControlAccessUnobserved { endpoint: e } => concat("its controller access is unobserved at ", e.host as String)
-        BmcControlNotSecured { cause: _ } => "its controller is not BmcSecured"
-        BmcControlEndpointMismatch { observed: o, secured: x } => concat("its observed controller ", concat(o.host as String, concat(" is not the secured controller ", x.host as String)))
+        gunbc.host.bmc_control_binding.BmcControlBound { route: _ } => "it has a bound control route"
+        gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: e } => concat("its controller access is unobserved at ", e.host as String)
+        gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => "its controller is not BmcSecured"
+        gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: o, secured: x } => concat("its observed controller ", concat(o.host as String, concat(" is not the secured controller ", x.host as String)))
       }
   }
 }
 
-fn boot_subject_admission_refusal(admission: BootSubjectAdmission) -> NonEmptyStr? {
+fn boot_subject_admission_refusal(admission: BootSubjectAdmission) -> std.types.NonEmptyStr? {
   match admission {
     BootSubjectAdmitted { subject: _ } => none
     BootSubjectRefused { host: h, cause: c } =>
-      Present { value: join(["boot of '", h as String, "' refused before any controller write: ", boot_subject_refusal_cause_text(cause: c)], "") as NonEmptyStr }
+      std.optional.Present { value: join(["boot of '", h as String, "' refused before any controller write: ", boot_subject_refusal_cause_text(cause: c)], "") as std.types.NonEmptyStr }
   }
 }
 
-fn boot_subject_machine(subject: AdmittedBootSubject) -> NonEmptyStr {
-  subject.host.host as NonEmptyStr
+fn boot_subject_machine(subject: AdmittedBootSubject) -> std.types.NonEmptyStr {
+  subject.host.host as std.types.NonEmptyStr
 }
 
-fn boot_subject_host(subject: AdmittedBootSubject) -> HostIdentity {
+fn boot_subject_host(subject: AdmittedBootSubject) -> product.host_identity.HostIdentity {
   subject.host.host
 }
