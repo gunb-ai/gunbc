@@ -99,9 +99,13 @@ fn v1_type_expr_keyed_map_verdict(type_expr: v1.std.core.Node, source_indices: M
 }
 
 fn v1_keyed_map_verdict_from_algebra(type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> KeyedMapVerdict {
-  match std.types.container_template_algebra(name: v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)) {
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)
+  let leaf = v1.std.core.qualified_last_segment(name: name)
+  match std.types.container_template_algebra(name: leaf) {
     Present { value: algebra } =>
-      if algebra == "FinitelySupportedFunction" || algebra == "PartialFunction" { KeyedMap } else { NotKeyedMap }
+      let declared_alias = name == concat("std.types.", leaf) && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.types", decl_name: leaf)
+      let declared_carrier = name == concat("std.algebra.", algebra)
+      if (name == leaf || declared_alias || declared_carrier) && (algebra == "FinitelySupportedFunction" || algebra == "PartialFunction") { KeyedMap } else { NotKeyedMap }
     Absent => NotKeyedMap
   }
 }
