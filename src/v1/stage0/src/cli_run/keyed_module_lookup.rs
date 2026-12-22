@@ -283,7 +283,7 @@ mod tests {
     #[test]
     #[ignore = "builds the whole-pool index and census as the oracle (~GiB)"]
     fn keyed_reads_equal_the_whole_pool_census() {
-        let roots = ["dag".to_string(), "src/v2".to_string()];
+        let roots = governed_roots();
         let abs = super::super::pool_roots_abs(&roots);
         let index = super::super::build_module_path_index(&abs);
         assert!(
@@ -356,6 +356,16 @@ mod tests {
         );
     }
 
+    /// THE GOVERNED SOURCE ROOTS, AS THE LAYOUT PROJECTION DECLARES THEM. Neither measurement ever
+    /// spelled them again: a root that the layout leaf renames must not survive here as a literal
+    /// that keeps the test green while it measures a corpus the build no longer has.
+    fn governed_roots() -> Vec<String> {
+        crate::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS
+            .iter()
+            .map(|directory| (*directory).to_string())
+            .collect()
+    }
+
     fn vm_kib(field: &str) -> u64 {
         use crate::extdeps_linux_proc_field_grammar::{
             proc_self_status_path, procfs_kibibyte_field_value,
@@ -371,7 +381,7 @@ mod tests {
     #[test]
     #[ignore = "measurement: prints peak RSS after keyed reads, then after the census"]
     fn keyed_read_peak_rss_is_not_the_pool() {
-        let roots = ["dag".to_string(), "src/v2".to_string()];
+        let roots = governed_roots();
         let base = vm_kib("VmHWM");
         let fact = keyed_module_path(&roots, "gunbc.source_layout");
         let rows = keyed_decl_facts(
