@@ -911,10 +911,6 @@ fn dashboard_hold_previous_pair_receipt(
   let previous_slot = serve_binary_previous_receipt_slot(build: build)
   if destination == "" {
     HoldRefused { detail: "the declared serve binary has no parent for the pair receipt" }
-  } else if dashboard_target_path_observe(instance: instance, flag: "-L", path: destination as FilePath) != PathObservedAbsent {
-    HoldRefused { detail: "the receipt destination is a link, or could not be observed — the pair receipt must live on a fixed path (fail-closed)" }
-  } else if dashboard_target_path_observe(instance: instance, flag: "-d", path: destination as FilePath) == PathObservedPresent {
-    HoldRefused { detail: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)" }
   } else if dashboard_target_path_observe(instance: instance, flag: "-d", path: previous_slot as FilePath) != PathObservedAbsent {
     HoldRefused { detail: "the previous-receipt slot is a directory, or could not be observed — refusing to move a receipt where it could be buried (fail-closed)" }
   } else if dashboard_target_path_observe(instance: instance, flag: "-L", path: previous_slot as FilePath) != PathObservedAbsent {
