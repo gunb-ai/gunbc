@@ -659,7 +659,7 @@ fn reading_high_nm(r: LengthReading) -> Int { reading_nanometres(r: r) + (readin
 
 fn isqrt_floor(n: Int) -> Int {
   if n <= 0 { 0 } else {
-    fold([17592186044416, 8796093022208, 4398046511104, 2199023255552, 1099511627776, 549755813888, 274877906944, 137438953472, 68719476736, 34359738368, 17179869184, 8589934592, 4294967296, 2147483648, 1073741824, 536870912, 268435456, 134217728, 67108864, 33554432, 16777216, 8388608, 4194304, 2097152, 1048576, 524288, 262144, 131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1], init: 0, f: (r, b) => if (r + b) * (r + b) <= n { r + b } else { r })
+    fold([2147483648, 1073741824, 536870912, 268435456, 134217728, 67108864, 33554432, 16777216, 8388608, 4194304, 2097152, 1048576, 524288, 262144, 131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1], init: 0, f: (r, b) => if (r + b) <= n / (r + b) { r + b } else { r })
   }
 }
 
@@ -668,6 +668,8 @@ fn isqrt_ceil(n: Int) -> Int {
   if r * r < n { r + 1 } else { r }
 }
 
+data largest_squarable_nm: Int = 3037000499
+
 fn offset_from(edge: SurveyedInterval, low: Int, high: Int, sense: EdgeSense) -> SurveyedInterval {
   match sense {
     TowardGreater => SurveyedInterval { low_nm: edge.low_nm + low, high_nm: edge.high_nm + high }
@@ -675,11 +677,14 @@ fn offset_from(edge: SurveyedInterval, low: Int, high: Int, sense: EdgeSense) ->
   }
 }
 
-fn diagonal_leg(perpendicular: LengthReading, diagonal: LengthReading) -> SurveyedInterval? {
+type DiagonalLeg = LegResolved { leg: SurveyedInterval } | LegTriangleInfeasible | LegBeyondSquarableRange
+
+fn diagonal_leg(perpendicular: LengthReading, diagonal: LengthReading) -> DiagonalLeg {
+  if reading_high_nm(r: diagonal) > largest_squarable_nm || reading_high_nm(r: perpendicular) > largest_squarable_nm || reading_low_nm(r: diagonal) < 0 || reading_low_nm(r: perpendicular) < 0 { return LegBeyondSquarableRange }
   let widest = reading_high_nm(r: diagonal) * reading_high_nm(r: diagonal) - reading_low_nm(r: perpendicular) * reading_low_nm(r: perpendicular)
   let narrowest = reading_low_nm(r: diagonal) * reading_low_nm(r: diagonal) - reading_high_nm(r: perpendicular) * reading_high_nm(r: perpendicular)
-  if widest < 0 { std.optional.Absent } else {
-    std.optional.Present { value: SurveyedInterval { low_nm: if narrowest <= 0 { 0 } else { isqrt_floor(n: narrowest) }, high_nm: isqrt_ceil(n: widest) } }
+  if widest < 0 { LegTriangleInfeasible } else {
+    LegResolved { leg: SurveyedInterval { low_nm: if narrowest <= 0 { 0 } else { isqrt_floor(n: narrowest) }, high_nm: if widest == 0 { 0 } else { isqrt_ceil(n: widest) } } }
   }
 }
 
@@ -711,8 +716,9 @@ fn placed_lock(edges: std.types.List<SurveyedEdge>, r: LockScrewReading) -> std.
         std.optional.Present { value: xi } => match edge_interval(edges: edges, e: ye) {
           std.optional.Absent => []
           std.optional.Present { value: yi } => match diagonal_leg(perpendicular: yr, diagonal: d) {
-            std.optional.Absent => [lock_screw(silkscreen: n, position: product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible { diagonal_high_nm: reading_high_nm(r: d), perpendicular_low_nm: reading_low_nm(r: yr) })]
-            std.optional.Present { value: leg } => [lock_screw(silkscreen: n, position: lock_position(
+            LegTriangleInfeasible => [lock_screw(silkscreen: n, position: product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible { diagonal_high_nm: reading_high_nm(r: d), perpendicular_low_nm: reading_low_nm(r: yr) })]
+            LegBeyondSquarableRange => [lock_screw(silkscreen: n, position: product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic { largest_nm: largest_squarable_nm })]
+            LegResolved { leg: leg } => [lock_screw(silkscreen: n, position: lock_position(
               x: offset_from(edge: xi, low: leg.low_nm, high: leg.high_nm, sense: xs),
               y: offset_from(edge: yi, low: reading_low_nm(r: yr), high: reading_high_nm(r: yr), sense: ys),
               placement: product.printed_chassis.board_mechanical_reference.PlacedFromEdgeOffsetAndCornerDiagonal, assignment: a, contact: c))]

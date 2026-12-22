@@ -280,8 +280,9 @@ test fn a_second_centre_reading_on_another_pair_refuses() -> Bool {
 
 fn leg_is(perp_mm: std.nat.Nat, diag_mm: std.nat.Nat, low: Int, high: Int) -> Bool {
   match product.printed_chassis.mt_collins_board_survey.diagonal_leg(perpendicular: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: perp_mm }, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: diag_mm }) {
-    std.optional.Present { value: i } => i.low_nm == low && i.high_nm == high
-    std.optional.Absent => false
+    product.printed_chassis.mt_collins_board_survey.LegResolved { leg: i } => i.low_nm == low && i.high_nm == high
+    product.printed_chassis.mt_collins_board_survey.LegTriangleInfeasible => false
+    product.printed_chassis.mt_collins_board_survey.LegBeyondSquarableRange => false
   }
 }
 
@@ -293,8 +294,9 @@ test fn a_corner_diagonal_resolves_its_leg_past_268_mm_and_keeps_a_partly_feasib
 
 test fn a_diagonal_shorter_than_its_perpendicular_refuses_the_screw_position() -> Bool {
   let leg = match product.printed_chassis.mt_collins_board_survey.diagonal_leg(perpendicular: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 65 }, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 60 }) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
+    product.printed_chassis.mt_collins_board_survey.LegTriangleInfeasible => true
+    product.printed_chassis.mt_collins_board_survey.LegResolved { leg: _ } => false
+    product.printed_chassis.mt_collins_board_survey.LegBeyondSquarableRange => false
   }
   let placed = product.printed_chassis.mt_collins_board_survey.placed_lock(
     edges: [
@@ -310,6 +312,15 @@ test fn a_diagonal_shorter_than_its_perpendicular_refuses_the_screw_position() -
     })
   leg && count(placed) == 1 && all(placed, l => match l.position {
     product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible { diagonal_high_nm: d, perpendicular_low_nm: p } => d == 60500000 && p == 64500000
+    product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic { largest_nm: _ } => false
     product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges { placement: _, assignment: _, contact: _, from_left_low_nm: _, from_left_high_nm: _, from_front_low_nm: _, from_front_high_nm: _ } => false
   })
+}
+
+test fn a_reading_too_long_to_square_refuses_instead_of_overflowing() -> Bool {
+  match product.printed_chassis.mt_collins_board_survey.diagonal_leg(perpendicular: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 65 }, diagonal: product.printed_chassis.mt_collins_board_survey.RulerMillimetres { millimetres: 4000 }) {
+    product.printed_chassis.mt_collins_board_survey.LegBeyondSquarableRange => true
+    product.printed_chassis.mt_collins_board_survey.LegResolved { leg: _ } => false
+    product.printed_chassis.mt_collins_board_survey.LegTriangleInfeasible => false
+  }
 }
