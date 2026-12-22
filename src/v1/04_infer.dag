@@ -7439,12 +7439,96 @@ fn fold_accumulator_is_unapplied_generic(n: Node) -> Bool {
   (n.params |> count) > 0 && (n.connective == Disj || n.connective == Conj)
 }
 
-fn refine_fold_acc_from_step_return(fold_acc_type: Node?, args: List<Node>, scope: InferScope) -> Node? {
+
+fn callback_return_formal_is_callee_generic(callback: Node, generic_names: List<String>, source_indices: Map<String, NewlineIndex>) -> Bool {
+  match callback.inferred {
+    Present { value: Resolved { node: ret } } => generic_names |> any(x => x == type_node_label(n: ret, source_indices: source_indices))
+    _ => false
+  }
+}
+
+fn callback_arrow_result(callback: Node) -> Node {
+  match callback.inferred {
+    Present { value: Resolved { node: ret } } => ret
+    _ => error_type
+  }
+}
+
+fn inferred_or_name_of(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
+  match n.inferred {
+    Present { value: TypeVariable { id: tid } } => tid
+    _ => authored_name_at(source_indices: source_indices, node: n)
+  }
+}
+
+fn ground_accumulator_leaves(weak: Node, concrete: Node, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, acc: Map<String, Node>) -> Map<String, Node> {
+  let weak_is_leaf = (weak.children |> count) == 0 && weak.connective == NoConnective
+  let weak_is_unresolved_var = match weak.inferred {
+    Present { value: TypeVariable { id: _ } } => true
+    _ => weak_is_leaf && !unify_binding_is_concrete(n: weak, source_indices: source_indices)
+  }
+  if weak_is_leaf && weak_is_unresolved_var {
+    let key = inferred_or_name_of(n: weak, source_indices: source_indices)
+    if key == "" {
+      acc
+    } else {
+      match map_get(acc, key) {
+        Absent => map_insert(acc, key, concrete)
+        Present { value: cur } =>
+          if unify_binding_is_concrete(n: cur, source_indices: source_indices) {
+            acc
+          } else {
+            map_insert(acc, key, concrete)
+          }
+      }
+    }
+  } else if (weak.children |> count) > 0 && (concrete.children |> count) > 0 && weak.connective == concrete.connective && (weak.children |> count) == (concrete.children |> count) {
+    ground_accumulator_child_pairs(weak_children: weak.children, concrete_children: concrete.children, generic_names: generic_names, source_indices: source_indices, acc: acc)
+  } else {
+    acc
+  }
+}
+
+fn ground_accumulator_child_pairs(weak_children: List<Node>, concrete_children: List<Node>, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, acc: Map<String, Node>) -> Map<String, Node> {
+  match weak_children |> first {
+    Present { value: w } =>
+      match concrete_children |> first {
+        Present { value: c } =>
+          ground_accumulator_child_pairs(weak_children: weak_children |> skip(1), concrete_children: concrete_children |> skip(1), generic_names: generic_names, source_indices: source_indices, acc: ground_accumulator_leaves(weak: w, concrete: c, generic_names: generic_names, source_indices: source_indices, acc: acc))
+        Absent => acc
+      }
+    Absent => acc
+  }
+}
+
+fn unify_callback_return_into_generic(callback: Node, resolved_return: Node, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, acc: Map<String, Node>) -> Map<String, Node> {
+  if !callback_return_formal_is_callee_generic(callback: callback, generic_names: generic_names, source_indices: source_indices) {
+    acc
+  } else {
+    let g = type_node_label(n: callback_arrow_result(callback), source_indices: source_indices)
+    match map_get(acc, g) {
+      Absent => map_insert(acc, g, resolved_return)
+      Present { value: cur } =>
+        if unify_binding_is_concrete(n: cur, source_indices: source_indices) {
+          acc
+        } else {
+          ground_accumulator_leaves(weak: cur, concrete: resolved_return, generic_names: generic_names, source_indices: source_indices, acc: acc)
+        }
+    }
+  }
+}
+
+fn ground_builtin_fold_acc_from_callback(fold_acc_type: Node?, args: List<Node>, scope: InferScope) -> Node? {
   match fold_acc_type {
     Present { value: acc } =>
       if !is_fully_resolved(n: acc, source_indices: scope.type_env.source_indices) || fold_accumulator_is_unapplied_generic(n: acc) {
         match args |> filter(a => is_lambda_expr(e: arg_value(n: a))) |> first {
-          Present { value: lambda_arg } => Present { value: resolved_type(n: arg_value(n: lambda_arg)) }
+          Present { value: lambda_arg } =>
+            let resolved_return = resolved_type(n: arg_value(n: lambda_arg))
+            let acc_subst = map_insert(empty_map(), "FoldAccumulator", acc)
+            let acc_arrow = make_callable_type(func_params: [], ret: type_variable_node(id: "FoldAccumulator"))
+            let merged = unify_callback_return_into_generic(callback: acc_arrow, resolved_return: resolved_return, generic_names: ["FoldAccumulator"], source_indices: scope.type_env.source_indices, acc: acc_subst)
+            Present { value: substitute_generics(n: acc, subst: merged, source_indices: scope.type_env.source_indices) }
           Absent => fold_acc_type
         }
       } else { fold_acc_type }
@@ -7764,10 +7848,16 @@ fn infer_generic_call_argument(a: Node, argument_index: Int, arg_formal_correspo
     let next_subst = if !has_formal {
       subst
     } else if is_lambda_expr(e: arg_value(n: a)) {
-      unify_lambda_solves(
-        solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
+      unify_callback_return_into_generic(
+        callback: formal_raw,
+        resolved_return: resolved_type(n: ar.typed),
         generic_names: generic_names,
-        acc: subst
+        source_indices: scope.type_env.source_indices,
+        acc: unify_lambda_solves(
+          solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
+          generic_names: generic_names,
+          acc: subst
+        )
       )
     } else if should_unify_record_lit_generics(formal: formal_raw, arg_expr: arg_value(n: a), generic_names: generic_names, source_indices: scope.type_env.source_indices) {
       unify_record_lit_generics(formal: formal_raw, record: ar.typed, generic_names: generic_names, scope: scope, acc: subst)
@@ -8898,7 +8988,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           Present { value: ta } => arg_value(n: ta)
           Absent => internal_expr_error_node(message: "method bridge missing receiver", span: span)
         }
-        let refined_call_fold_acc_type: Node? = refine_fold_acc_from_step_return(fold_acc_type: call_fold_acc_type, args: typed_args, scope: scope)
+        let refined_call_fold_acc_type: Node? = ground_builtin_fold_acc_from_callback(fold_acc_type: call_fold_acc_type, args: typed_args, scope: scope)
         let method_resolution = if listed_import_required_bare_call_blocked(env: scope.type_env, name: func_name) {
           KnownMethodResolution { semantics: none, result_type: none, diagnostics: [], rest_operation: false }
         } else {
@@ -9292,7 +9382,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let mc_arg_infer_results = infer_method_args_with_fold(method_name: mc_method_name, method_args: mc_args, fold_info: fold_info, fold_acc_type: fold_acc_type, element_type: recv_elem_type, elem_provenance: mc_elem_provenance, arg_contract: mc_arg_contract, scope: scope)
       let typed_mc_args = mc_arg_infer_results |> map(air => air.typed_arg)
       let mc_arg_emissions = infer_emissions_concat_all(chunks: map(mc_arg_infer_results, air => air.emissions))
-      let refined_fold_acc_type: Node? = refine_fold_acc_from_step_return(fold_acc_type: fold_acc_type, args: typed_mc_args, scope: scope)
+      let refined_fold_acc_type: Node? = ground_builtin_fold_acc_from_callback(fold_acc_type: fold_acc_type, args: typed_mc_args, scope: scope)
       let method_resolution = resolve_known_method_node(
         receiver: recv_typed,
         receiver_type: recv_rt,
