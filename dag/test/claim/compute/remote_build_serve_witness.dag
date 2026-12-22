@@ -19,7 +19,7 @@ import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
 }
 import gunbc.compute.remote_build_wire {
-  RemoteBuildWall, remote_build_start_by,
+  RemoteBuildWall, remote_build_leg_deadline,
   remote_build_capacity_retry_floor,
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
@@ -402,7 +402,7 @@ test fn a_remote_build_unit_whose_client_left_survives_until_its_term() -> Bool 
   let wall = RemoteBuildWall { ceiling: w_times.leg_ceiling, accepted_at: now - 100 }
   let expires_at = compute_seat_term(now: now)
   expires_at == now + compute_reservation_term_seconds + compute_unit_lease_margin()
-    && expires_at > remote_build_start_by(wall: wall) + compute_unit_lease_margin()
+    && expires_at > remote_build_leg_deadline(wall: wall) + compute_unit_lease_margin()
     && match compute_seat_term_deadline(expires_at: expires_at) {
       Absent => false
       Present { value: work_deadline } =>
