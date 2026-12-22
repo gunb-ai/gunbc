@@ -259,3 +259,71 @@ test fn a_text_without_module_header_is_unresolved() -> Bool {
     && std.algebra.fold_list(xs: step.facts, empty: 0, cons: fn(acc, fact) { acc + 1 }) == 0
     && std.algebra.fold_list(xs: step.observations, empty: 0, cons: fn(acc, obs) { acc + 1 }) == 0
 }
+
+fn srd_beta_at_alpha() -> Optional<v2.lens.module_graph.LocatedModuleRoot> {
+  srd_find(xs: srd_pop_planted(), path: srd_alpha_path)
+}
+
+fn srd_pop_dup_fwd() -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  let base = srd_without(xs: srd_pop_planted(), path: srd_alpha_path)
+  match srd_find(xs: srd_pop_real(), path: srd_alpha_path) {
+    Absent => []
+    Present { value: alpha } =>
+      match srd_beta_at_alpha() {
+        Absent => []
+        Present { value: beta_at_alpha } =>
+          std.algebra.list_snoc_item(
+            xs: std.algebra.list_snoc_item(xs: base, item: alpha),
+            item: beta_at_alpha
+          )
+      }
+  }
+}
+
+fn srd_pop_dup_rev() -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  let base = srd_without(xs: srd_pop_planted(), path: srd_alpha_path)
+  match srd_find(xs: srd_pop_real(), path: srd_alpha_path) {
+    Absent => []
+    Present { value: alpha } =>
+      match srd_beta_at_alpha() {
+        Absent => []
+        Present { value: beta_at_alpha } =>
+          std.algebra.list_snoc_item(
+            xs: std.algebra.list_snoc_item(xs: base, item: beta_at_alpha),
+            item: alpha
+          )
+      }
+  }
+}
+
+fn srd_pop_dup_identical() -> List<v2.lens.module_graph.LocatedModuleRoot> {
+  match srd_find(xs: srd_pop_real(), path: srd_alpha_path) {
+    Absent => []
+    Present { value: alpha } =>
+      std.algebra.list_snoc_item(xs: srd_pop_real(), item: alpha)
+  }
+}
+
+fn srd_refuses_ambiguous_path(pop: List<v2.lens.module_graph.LocatedModuleRoot>) -> Bool {
+  match v2.lens.module_graph.reference_derived_edges_for_importer_over_population(
+    population: pop,
+    importer_path: srd_alpha_path,
+    pool_roots: srd_pool_roots
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      ds.head.reason == ^reference_derived_importer_path_ambiguous
+  }
+}
+
+test fn the_duplicated_importer_path_is_refused_forward_order() -> Bool {
+  srd_refuses_ambiguous_path(pop: srd_pop_dup_fwd())
+}
+
+test fn the_duplicated_importer_path_is_refused_reversed_order() -> Bool {
+  srd_refuses_ambiguous_path(pop: srd_pop_dup_rev())
+}
+
+test fn the_byte_identical_duplicated_importer_entry_is_refused() -> Bool {
+  srd_refuses_ambiguous_path(pop: srd_pop_dup_identical())
+}
