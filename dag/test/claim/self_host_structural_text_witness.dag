@@ -45,7 +45,7 @@ test data w_literal_at_kernel_string_boundary_still_emits_host_string: CompileFi
 test data w_literal_at_symbol_boundary_still_emits_host_string: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.symbol_literal_probe\nimport v2.std.node { Symbol }\nfn takes(identity: Symbol) -> Symbol { identity }\nfn probe() -> Symbol { takes(identity: \"x\") }\n")), "src/test_claim_symbol_literal_probe.rs", ["\"x\".to_string()"], ["vec![120]"])
 
-test fn w_nonliteral_kernel_string_at_text_return_boundary_refuses() -> ProcessExit {
+test fn w_nonliteral_kernel_string_at_text_return_boundary_refuses() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(inline_fixture_module("module test.claim.text_nonliteral_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { concat(\"x\", \"y\") }\n")), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_rows())
 }
 

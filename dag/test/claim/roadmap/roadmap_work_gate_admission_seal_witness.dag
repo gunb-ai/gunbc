@@ -14,14 +14,14 @@ import gunbc.instruments.multi_module_compile_fixture {
 data lawful_admission_source: String = "module probe_work_gate_admission_lawful\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f(i: HostDashboardInstance) -> Bool {\n  match work_gate_admit_automatic_step(instance: i, node_id: \"n\", attempt_key: \"k\") {\n    AttemptStepAdmitted { admitted: _ } => true\n    AttemptStepWithheld { withheld: _ } => false\n  }\n}\n"
 data forged_admission_source: String = "module probe_work_gate_admission_forged\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f() -> AdmittedAttemptStep {\n  AdmittedAttemptStep { instance_id: \"i\" as NonEmptyStr, node_id: \"n\" as NonEmptyStr, attempt_key: \"k\" as NonEmptyStr, work: Discovery }\n}\n"
 
-test fn an_admission_asked_of_the_gate_draws_no_seal_violation() -> ProcessExit {
+test fn an_admission_asked_of_the_gate_draws_no_seal_violation() -> CompileFixtureRow {
   row_located_blocking_eq(fixture: single_module_fixture(inline_fixture_module(lawful_admission_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedAttemptStep", k: 0)
 }
 
-test fn the_forged_literal_is_the_only_blocking_difference() -> ProcessExit {
+test fn the_forged_literal_is_the_only_blocking_difference() -> CompileFixtureRow {
   row_census_pair(fixture: single_module_fixture(inline_fixture_module(forged_admission_source)), source_b: lawful_admission_source, relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1))
 }
 
-test fn a_forged_admission_literal_is_refused_at_compile() -> ProcessExit {
+test fn a_forged_admission_literal_is_refused_at_compile() -> CompileFixtureRow {
   row_located_blocking_eq(fixture: single_module_fixture(inline_fixture_module(forged_admission_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedAttemptStep", k: 1)
 }

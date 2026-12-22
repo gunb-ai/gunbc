@@ -19,10 +19,10 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data control_source: String = "module probe_seed_builder_free_route_control\nimport std.types { String }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { build_seed_for_control }\nfn named() -> String { \"control\" }\n"
 
-test fn a_source_that_only_names_the_builder_calls_nothing() -> ProcessExit {
+test fn a_source_that_only_names_the_builder_calls_nothing() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(source: inline_fixture_module(content: control_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_seed_for_control", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
 }
 
-test fn a_caller_outside_the_admitted_plan_wrapper_is_refused() -> ProcessExit {
+test fn a_caller_outside_the_admitted_plan_wrapper_is_refused() -> CompileFixtureRow {
   row_count(fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/seed_builder_free_route_probe.dag")), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_seed_for_control", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
 }

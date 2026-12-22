@@ -51,6 +51,7 @@ import std.attempt_workspace_identity {
 }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  RunnerFixtureManifest,
   cmp_eq,
   inline_fixture_module,
   measure_occurrences,
@@ -59,6 +60,13 @@ import gunbc.instruments.multi_module_compile_fixture {
   rows_all,
   selector_all_blocking,
   single_module_fixture
+}
+
+fn admitted_attempt(subject: String) -> WorkspaceAttempt? {
+  match workspace_attempt_of(subject: subject) {
+    WorkspaceAttemptAdmitted { attempt: a } => Present { value: a }
+    WorkspaceAttemptRefused { subject: _, cause: _ } => none
+  }
 }
 
 fn attempt_fixture(source: String) -> RunnerFixtureManifest {

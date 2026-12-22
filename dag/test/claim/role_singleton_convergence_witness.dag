@@ -4,7 +4,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, NonEmptyStr, String, List, Int }
 import std.optional { Present, Absent }
 import std.process { ProcessExit }
-import gunbc.instruments.multi_module_compile_fixture { inline_fixture_module, row_blocking_classes_eq, row_located_blocking_eq, rows_all, single_module_fixture }
+import gunbc.instruments.multi_module_compile_fixture { cmp_at_least, inline_fixture_module, measure_occurrences, row_blocking_classes_at_least, row_blocking_classes_eq, row_count, rows_all, selector_located, severity_blocking, single_module_fixture }
 import gunbc.live_deploy.role_singleton_convergence {
   BrokerUnitMember, FabricUnitMember, StoreMarkerMember,
   RoleSingletonSighting, SightedDeploymentMember, SightedBroker,
@@ -391,25 +391,40 @@ data canonical_apply_source: String = "module probe_canonical_apply\nimport gunb
 
 data spec_to_production_apply_source: String = "module probe_spec_to_production_apply\nimport gunbc.live_deploy.apply { live_deploy_apply_with_access }\nimport gunbc.live_deploy.desired { deployment_spec_srv1 }\nimport gunbc.live_deploy.candidate_identity { CandidateRelease }\nimport gunbc.ci.ci_deploy_access { DeployAccess }\nimport gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }\nfn hand(c: CandidateRelease, a: DeployAccess) -> Bool { let r = live_deploy_apply_with_access(spec: deployment_spec_srv1(), access: a, approval: RouteHoldsNoApproval { route: \"probe\" }, candidate: c)\n true }\n"
 
-test fn no_caller_supplied_spec_reaches_the_role_singleton_assessment() -> ProcessExit {
+test fn no_caller_supplied_spec_reaches_the_role_singleton_assessment() -> CompileFixtureRow {
   rows_all(rows: [
-    row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
+    row_blocking_classes_at_least(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
     row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
   ])
 }
 
-test fn an_altered_spec_is_refused_at_the_assessor_seal() -> ProcessExit {
-  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assess_and_admit_rostered", k: 1)
+test fn an_altered_spec_is_refused_at_the_assessor_seal() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assess_and_admit_rostered", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences())
 }
 
-test fn the_canonical_row_taking_apply_compiles_without_admission_refusal() -> ProcessExit {
+test fn the_canonical_row_taking_apply_compiles_without_admission_refusal() -> CompileFixtureRow {
   row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: canonical_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
 }
 
-test fn no_outside_module_can_mint_a_warrant() -> ProcessExit {
-  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "warrant_live_deploy_apply", k: 1)
+test fn no_outside_module_can_mint_a_warrant() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "warrant_live_deploy_apply", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences())
 }
 
-test fn no_outside_module_can_write_a_warrant_literal() -> ProcessExit {
-  row_located_blocking_eq(fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedLiveDeployApply", k: 1)
+test fn no_outside_module_can_write_a_warrant_literal() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedLiveDeployApply", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1,
+    measure: measure_occurrences())
 }

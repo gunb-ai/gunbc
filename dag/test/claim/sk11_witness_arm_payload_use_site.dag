@@ -8,32 +8,28 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   row_blocking_classes_eq,
   row_count,
-  row_located_blocking_eq,
   rows_all,
-  selector_all_blocking,
+  selector_located,
+  severity_blocking,
   single_module_fixture,
-  measure_occurrences
+  measure_rows
 }
 
 fn sk11_fixture(source: String) -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module(source))
 }
 
-fn sk11_total(source: String, k: Int) -> CompileFixtureRow {
+fn sk11_at(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
   row_count(
     fixture: sk11_fixture(source),
-    selector: selector_all_blocking(),
+    selector: selector_located(
+      diagnostic_class: diagnostic_class,
+      subject_name: subject_name,
+      severity: severity_blocking()
+    ),
     cmp: cmp_eq(),
     k: k,
-    measure: measure_occurrences())
-}
-
-fn sk11_at(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
-  row_located_blocking_eq(
-    fixture: sk11_fixture(source),
-    diagnostic_class: diagnostic_class,
-    subject_name: subject_name,
-    k: k)
+    measure: measure_rows())
 }
 
 fn sk11_class(source: String, diagnostic_class: String, k: Int) -> CompileFixtureRow {
@@ -43,11 +39,11 @@ fn sk11_class(source: String, diagnostic_class: String, k: Int) -> CompileFixtur
     k: k)
 }
 
-fn sk11_clean_keys(source: String) -> List<CompileFixtureRow> {
-  [sk11_class(source, "VariantNotFound", 0),
+fn sk11_clean_keys(source: String) -> CompileFixtureRow {
+  rows_all([sk11_class(source, "VariantNotFound", 0),
    sk11_at(source, "ArithmeticWithoutCarrier", "add", 0),
    sk11_class(source, "UnresolvedType", 0),
-   sk11_class(source, "NonExhaustiveMatch", 0)]
+   sk11_class(source, "NonExhaustiveMatch", 0)])
 }
 
 data imported_bool_producer_head: String = "module probe_sk11_wap_imported_producer\nimport v2.std.witness { Witness, witness_from_optional, witness_violates }\nimport std.optional { Present, Absent, optional_absent }\nimport v2.std.diagnostic { Diagnostic }\nfn my_bool_lookup(found: Bool, d: Diagnostic) -> Witness<Bool> {\n  if found {\n    witness_from_optional(opt: Present { value: true }, absent: d)\n  } else {\n    witness_violates(diagnostic: d)\n  }\n}\n"
