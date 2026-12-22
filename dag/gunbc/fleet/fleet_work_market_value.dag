@@ -61,11 +61,11 @@ fn gpu_bundle_micros(gpus: std.types.List<HostGpuComparable>) -> std.nat.Nat {
   fold(gpus, init: 0, f: (acc, g) => acc + std.measure.money_per_hour_micros(q: g.comparable.spot_hourly))
 }
 
-fn host_market_value(comparable: HostMarketComparable, processor: gunbc.fleet.fleet_cpu_heat_rejection.HostProcessorBinding) -> HostMarketValue {
+fn host_market_value(comparable: HostMarketComparable, processor: gunbc.fleet.fleet_cpu_cooling_subject.HostProcessorBinding) -> HostMarketValue {
   match processor {
-    gunbc.fleet.fleet_cpu_heat_rejection.ProcessorUnread { read_obligation: o } =>
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: o } =>
       HostMarketValueRefused { host: comparable.host, cause: concat("the processor is unread, so the host's vCPU count is unknown: ", o as String) as std.types.NonEmptyStr }
-    gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu } =>
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } =>
       match per_vcpu_micros(row: comparable.per_vcpu) {
         PerVcpuRefused { cause: c } => HostMarketValueRefused { host: comparable.host, cause: c }
         PerVcpuMicros { micros: m } =>
@@ -80,8 +80,8 @@ fn host_market_value(comparable: HostMarketComparable, processor: gunbc.fleet.fl
 }
 
 fn altrad8ud_host_market_value(comparable: HostMarketComparable) -> HostMarketValue {
-  match filter(gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: comparable.host)).first() {
-    std.optional.Absent => HostMarketValueRefused { host: comparable.host, cause: "no processor is bound for this host in gunbc.fleet.fleet_cpu_heat_rejection fleet_cpu_cooling_subjects" }
+  match filter(gunbc.fleet.fleet_cpu_cooling_subject.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: comparable.host)).first() {
+    std.optional.Absent => HostMarketValueRefused { host: comparable.host, cause: "no processor is bound for this host in gunbc.fleet.fleet_cpu_cooling_subject fleet_cpu_cooling_subjects" }
     std.optional.Present { value: s } => host_market_value(comparable: comparable, processor: s.processor)
   }
 }

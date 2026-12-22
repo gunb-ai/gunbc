@@ -42,20 +42,20 @@ type KnownHostsMaterializationOutcome
   | KnownHostsAlreadyConverged { anchor: KnownHostsAnchor, receipt: String }
   | KnownHostsRefused { first: String, more: std.types.List<String> }
 
-fn canonical_known_hosts_lines(rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> std.types.List<String> {
-  map(rows, k => gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: k)) |> sort_by(line => line)
+fn canonical_known_hosts_lines(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> std.types.List<String> {
+  map(rows, k => gunbc.fleet.fleet_host_keys.known_hosts_line(k: k)) |> sort_by(line => line)
 }
 
-fn canonical_known_hosts_fragment(rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> String {
+fn canonical_known_hosts_fragment(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> String {
   join(map(canonical_known_hosts_lines(rows: rows), l => concat(l, "\n")), "")
 }
 
-fn canonical_known_hosts_identity(rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> std.content_hash.ContentHash {
+fn canonical_known_hosts_identity(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> std.content_hash.ContentHash {
   std.content_hash.content_hash_of_value(value: canonical_known_hosts_fragment(rows: rows) as std.types.NonEmptyStr)
 }
 
-fn known_hosts_endpoint_conflict(rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> String? {
-  let endpoints = map(rows, k => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k)) |> sort_by(e => e)
+fn known_hosts_endpoint_conflict(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> String? {
+  let endpoints = map(rows, k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k)) |> sort_by(e => e)
   fold(endpoints, init: none, f: fn(acc, e) {
     match acc {
       std.optional.Present { value: _ } => acc
@@ -66,20 +66,20 @@ fn known_hosts_endpoint_conflict(rows: std.types.List<gunbc.fleet.fleet_host_key
   })
 }
 
-fn fleet_known_hosts_rows() -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
-  concat(gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enrollments, gunbc.spark.fabric_reach.fabric_rail_known_host_rows())
+fn fleet_known_hosts_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  concat(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, gunbc.spark.fabric_reach.fabric_rail_known_host_rows())
 }
 
-fn first_contact_known_host_rows() -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
-  flat_map(gunbc.fleet.fleet_host_key_enrollment.first_contact_lan_keys, o =>
-    match gunbc.fleet.fleet_host_key_enrollment.lan_endpoint_host_key_row(observation: o) {
+fn first_contact_known_host_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  flat_map(gunbc.fleet.fleet_host_keys.first_contact_lan_keys, o =>
+    match gunbc.fleet.fleet_host_keys.lan_endpoint_host_key_row(observation: o) {
       std.optional.Present { value: r } => [r]
       std.optional.Absent => []
     }
   )
 }
 
-fn known_hosts_file_rows() -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
+fn known_hosts_file_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
   concat(fleet_known_hosts_rows(), first_contact_known_host_rows())
 }
 
@@ -111,30 +111,30 @@ fn first_contact_admission_for_tailscale_join_mode() -> FirstContactAdmission
 }
 
 type FirstContactHopContext {
-  hop_rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.LanEndpointHostKey>
-  lease_row: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow?
+  hop_rows: std.types.List<gunbc.fleet.fleet_host_keys.LanEndpointHostKey>
+  lease_row: gunbc.fleet.fleet_host_keys.KnownHostKeyRow?
 }
 
-fn hop_lease_row_for(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow? {
-  match fold(gunbc.fleet.fleet_host_key_enrollment.first_contact_lan_keys, init: none, f: fn(acc, o) {
+fn hop_lease_row_for(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow? {
+  match fold(gunbc.fleet.fleet_host_keys.first_contact_lan_keys, init: none, f: fn(acc, o) {
     match acc {
       std.optional.Present { value: v } => (std.optional.Present { value: v })
       std.optional.Absent => if product.host_identity.host_identity_eq(a: o.host, b: host) { (std.optional.Present { value: o }) } else { none }
     }
   }) {
-    std.optional.Present { value: o } => gunbc.fleet.fleet_host_key_enrollment.lan_endpoint_host_key_row(observation: o)
+    std.optional.Present { value: o } => gunbc.fleet.fleet_host_keys.lan_endpoint_host_key_row(observation: o)
     std.optional.Absent => none
   }
 }
 
 fn first_contact_hop_context(host: product.host_identity.HostIdentity) -> FirstContactHopContext {
   FirstContactHopContext {
-    hop_rows: gunbc.fleet.fleet_host_key_enrollment.first_contact_lan_keys,
+    hop_rows: gunbc.fleet.fleet_host_keys.first_contact_lan_keys,
     lease_row: hop_lease_row_for(host: host),
   }
 }
 
-fn as_lan_endpoint_host_key(row: gunbc.fleet.fleet_host_key_enrollment.LanEndpointHostKey) -> gunbc.fleet.fleet_host_key_enrollment.LanEndpointHostKey {
+fn as_lan_endpoint_host_key(row: gunbc.fleet.fleet_host_keys.LanEndpointHostKey) -> gunbc.fleet.fleet_host_keys.LanEndpointHostKey {
   row
 }
 
@@ -213,7 +213,7 @@ fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> std.types.
   known_hosts_anchor_path(attempt: attempt, registry_identity: fleet_known_hosts_registry_identity())
 }
 
-fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity, rows: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
+fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity, rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
   if length(rows) == 0 {
     KnownHostsRefused {
@@ -255,8 +255,8 @@ fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity
                   " rows=", to_string(length(rows)), "\n",
                 ], "")],
                 map(rows, k => join([
-                  "  enrolled host=", k.host as String, " endpoint=", gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k),
-                  " provenance=", gunbc.fleet.fleet_host_key_enrollment.host_key_provenance_label(p: k.provenance), "\n",
+                  "  enrolled host=", k.host as String, " endpoint=", gunbc.fleet.fleet_host_keys.known_host_row_field(k: k),
+                  " provenance=", gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: k.provenance), "\n",
                 ], "")),
               ),
               "",
@@ -488,7 +488,7 @@ fn fleet_ssh_target_at_standard_port(endpoint: String, principal: std.types.NonE
   }
 }
 
-fn anchored_host_key_row(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow? {
+fn anchored_host_key_row(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow? {
   fold(fleet_known_hosts_rows(), init: none, f: fn(acc, k) {
     match acc {
       std.optional.Present { value: r } => std.optional.Present { value: r }

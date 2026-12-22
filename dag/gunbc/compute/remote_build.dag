@@ -1,6 +1,5 @@
 module gunbc.compute.remote_build
 
-
 type RemoteBuildOperation
   = RemoteCompileEntry { entry: std.types.FilePath }
   | RemoteRunClaims { modules: std.types.List<RemoteClaimModule> }
@@ -9,18 +8,6 @@ type RemoteBuildOperation
 type RemoteClaimModule {
   entry: std.types.FilePath
   functions: std.types.List<std.types.NonEmptyStr>
-}
-
-fn remote_build_work_operations(op: RemoteBuildOperation) -> std.types.List<gunbc.compute.work_request.WorkOperation> {
-  match op {
-    RemoteCompileEntry { entry } => [gunbc.compute.work_request.CompileEntry { entry: entry }]
-    RemoteRunClaims { modules } => map(modules, m => remote_build_claim_module_operation(claim_module: m))
-    RemoteRunDeclared { row } => [gunbc.compute.work_request.RunDeclared { row: row }]
-  }
-}
-
-fn remote_build_claim_module_operation(claim_module: RemoteClaimModule) -> gunbc.compute.work_request.WorkOperation {
-  gunbc.compute.work_request.RunClaims { entry: claim_module.entry, functions: join(map(claim_module.functions, name => name as String), ",") as std.types.NonEmptyStr, hermetic: true, window: none }
 }
 
 type RemoteBuildSourceRef sole_constructor { id: std.types.NonEmptyStr }
@@ -375,7 +362,6 @@ fn remote_build_admit_fetched_source(work: RemoteBuildWork, fetched: extdeps.git
   }
 }
 
-
 fn remote_build_host_rows() -> std.types.List<gunbc.compute.remote_build_serving_identity.RemoteBuildHostRow> {
   gunbc.compute.remote_build_hosts.remote_build_serving_hosts() |> map(h => gunbc.compute.remote_build_serving_identity.RemoteBuildHostRow { instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h) })
 }
@@ -633,13 +619,6 @@ fn remote_build_any_host_admits(
   count(remote_build_admissible_hosts(requirements: requirements, classes: classes, hosts: hosts)) > 0
 }
 
-data remote_build_ssh_privkey_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
-  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
-  secret: "gunbc-remote-build-ssh-key" as std.types.NonEmptyStr,
-  version: "pending",
-  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
-}
-
 data remote_build_key_comment: String = "gunbc-remote-build"
 
 data remote_build_ssh_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
@@ -678,8 +657,6 @@ data remote_build_admitted_client_keys: std.types.List<RemoteBuildClientKey> = [
 ]
 
 data remote_build_admitted_public_keys: std.types.List<extdeps.ssh.keys.SshPublicKey> = map(remote_build_admitted_client_keys, k => k.public_key)
-
-
 
 type RemoteBuildProbe
   = ProbeReady
@@ -776,52 +753,3 @@ fn remote_build_answer_of_ending(ending: gunbc.compute.remote_build_wire.RemoteB
   }
 }
 
-
-fn remote_build_ending_of_refusal(cause: gunbc.compute.work_request.WorkInfrastructureRefusal) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding {
-  match cause {
-    gunbc.compute.work_request.ProducerInFlight { lease_path: _ } => gunbc.compute.remote_build_wire.ServeWorkInFlight
-    gunbc.compute.work_request.HostComputeCapacityFull { wire: _ } => gunbc.compute.remote_build_wire.ServeHostFull
-    gunbc.compute.work_request.HostBelowMemoryFloor { requested: _, available: _ } => gunbc.compute.remote_build_wire.ServeHostFull
-    gunbc.compute.work_request.ComputeCapacityLedgerUnavailable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.CheckoutUnavailable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.StoreUnavailable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.BuildEnvironmentMoved { before: _, after: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.BuildEnvironmentUnreread { reason: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.MaterializationStoreUndeclared { instance_id: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.ToolchainUnobserved { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.ToolchainMismatchRefused { field: _, declared: _, observed: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.SubjectUnresolved { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => gunbc.compute.remote_build_wire.ServeRequestRefused
-    gunbc.compute.work_request.UnitLaunchRefused { cause: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.SeatStopObservationUnrenderable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.SeatLeaseUnrenderable { detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.IsolationUnrealized { missing: _, reason: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.IsolationRequirementDuplicated { guarantee: _ } => gunbc.compute.remote_build_wire.ServeRequestRefused
-    gunbc.compute.work_request.DedicatedKernelRefused { readback: _, detail: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.ProviderClosedOnRestrictedHost { host: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.SubmittedSourcePredatesOutputPolicy { refusal: _ } => gunbc.compute.remote_build_wire.ServeRequestRefused
-    gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: _, ending: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitTimeGrantExceeded { class: _, granted_seconds_per_command: _, elapsed_upper_seconds: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: _, cause: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitCommandEndedWithoutVerdict { command: _, exit_status: _, max_rss_kib: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitCommandKilledBySignal { command: _, signal: _, max_rss_kib: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitCommandRunnerEnded { runner_status: _, meaning: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.ClaimModuleMadeNoObservation { entry: _, exit_status: _, output: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitEndedWithoutResult { result: _, process_end: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.UnitAnswerOverOutputBound { bound: _, reached: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.BuildServiceUnreachable { exit_code: _ } => gunbc.compute.remote_build_wire.ServeHostCannotServe
-    gunbc.compute.work_request.ClaimModuleNotRun { killed_entry: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-  }
-}
-
-fn remote_build_ending_of_outcome(o: gunbc.compute.work_request.WorkOutcome) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding {
-  match o {
-    gunbc.compute.work_request.WorkSucceeded { identity: _, outputs: _, log_path: _ } => gunbc.compute.remote_build_wire.ServeServed
-    gunbc.compute.work_request.WorkFailed { identity: _, exit_code: _, log_path: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } => remote_build_ending_of_refusal(cause: cause)
-    gunbc.compute.work_request.WorkCancelled { identity: _, detail: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.WorkOutputMismatch { identity: _, detail: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-    gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage: _, detail: _ } => gunbc.compute.remote_build_wire.ServeWorkEndedUnsuccessfully
-  }
-}

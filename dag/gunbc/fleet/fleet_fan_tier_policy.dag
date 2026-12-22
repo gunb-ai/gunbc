@@ -1,6 +1,5 @@
 module gunbc.fleet.fleet_fan_tier_policy
 
-
 data fan_groups_per_shape: Int = 2
 
 fn group_share_reduction_tenths() -> Int {
@@ -173,7 +172,7 @@ fn group_ceiling_of(members: FanGroupMembers, budget: extdeps.units.iec_61672.AW
   }
 }
 
-fn candidate_group_ceiling(sources: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource>, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> FanGroupCeiling {
+fn candidate_group_ceiling(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource>, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> FanGroupCeiling {
   let each = sources |> map(s => group_duty_ceiling(members: [cooler_source_member(source: s)], budget: budget))
   let lowest = fold(
     each,
@@ -213,7 +212,7 @@ fn group_level_is_unpriced(g: GroupLevelAt) -> Bool {
   }
 }
 
-fn loudest_at(sources: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource>, duty: std.nat.Nat) -> GroupLevelAt {
+fn loudest_at(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource>, duty: std.nat.Nat) -> GroupLevelAt {
   let priced = sources |> map(s => group_level_at(members: [cooler_source_member(source: s)], duty: duty))
   match filter(priced, g => group_level_is_unpriced(g: g)).first() {
     std.optional.Present { value: refused } => refused
@@ -234,19 +233,19 @@ fn loudest_at(sources: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.Coole
   }
 }
 
-fn cooler_source_member(source: gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource) -> FanGroupMember {
+fn cooler_source_member(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -> FanGroupMember {
   match source {
-    gunbc.fleet.fleet_cpu_heat_rejection.FromPublishedCurve { curve: c, fan_count: n } => catalog_member(row: c.fan, fan_count: n)
-    gunbc.fleet.fleet_cpu_heat_rejection.FromRatedPowerOnly { cooler: _, fan: f, fan_count: n } => catalog_member(row: f, fan_count: n)
-    gunbc.fleet.fleet_cpu_heat_rejection.CoolerRatingUnpublished { cooler_model: _, fan: f, fan_count: n, read_obligation: _ } => catalog_member(row: f, fan_count: n)
+    gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: c, fan_count: n } => catalog_member(row: c.fan, fan_count: n)
+    gunbc.fleet.fleet_cpu_cooling_subject.FromRatedPowerOnly { cooler: _, fan: f, fan_count: n } => catalog_member(row: f, fan_count: n)
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerRatingUnpublished { cooler_model: _, fan: f, fan_count: n, read_obligation: _ } => catalog_member(row: f, fan_count: n)
   }
 }
 
-fn cooler_source_fan(source: gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource) -> extdeps.fans.types.FanCatalogRow {
+fn cooler_source_fan(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -> extdeps.fans.types.FanCatalogRow {
   match source {
-    gunbc.fleet.fleet_cpu_heat_rejection.FromPublishedCurve { curve: c, fan_count: _ } => c.fan
-    gunbc.fleet.fleet_cpu_heat_rejection.FromRatedPowerOnly { cooler: _, fan: f, fan_count: _ } => f
-    gunbc.fleet.fleet_cpu_heat_rejection.CoolerRatingUnpublished { cooler_model: _, fan: f, fan_count: _, read_obligation: _ } => f
+    gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: c, fan_count: _ } => c.fan
+    gunbc.fleet.fleet_cpu_cooling_subject.FromRatedPowerOnly { cooler: _, fan: f, fan_count: _ } => f
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerRatingUnpublished { cooler_model: _, fan: f, fan_count: _, read_obligation: _ } => f
   }
 }
 
@@ -342,7 +341,7 @@ type CarriedFold
   | CarriedLeast { power: std.measure.Watt }
   | CarriedRefused { cause: CpuClockCapRefusal }
 
-fn carried_by(source: gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource, duty: std.nat.Nat) -> CarriedFold {
+fn carried_by(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource, duty: std.nat.Nat) -> CarriedFold {
   match gunbc.fleet.fleet_cpu_heat_rejection.law_for_source(source: source) {
     gunbc.fleet.fleet_cpu_heat_rejection.CandidateLawGap { gap } => CarriedRefused { cause: CapCoolerLawGap { gap: gap } }
     gunbc.fleet.fleet_cpu_heat_rejection.CandidateLawKnown { law } =>
@@ -358,7 +357,7 @@ fn carried_by(source: gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource, duty
   }
 }
 
-fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.CoolerLawSource>, duty: std.nat.Nat) -> CarriedFold {
+fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource>, duty: std.nat.Nat) -> CarriedFold {
   fold(
     sources,
     init: CarriedNone,
@@ -375,13 +374,13 @@ fn carried_over(sources: std.types.List<gunbc.fleet.fleet_cpu_heat_rejection.Coo
   )
 }
 
-fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_heat_rejection.HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -> CpuClockCap {
+fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -> CpuClockCap {
   match subject.processor {
-    gunbc.fleet.fleet_cpu_heat_rejection.ProcessorUnread { read_obligation } => CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: read_obligation } }
-    gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu } =>
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation } => CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: read_obligation } }
+    gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } =>
       match cpu_ceiling {
         FanGroupDutyCeiling { duty, level: _, budget: _ } =>
-          match carried_over(sources: gunbc.fleet.fleet_cpu_heat_rejection.candidate_sources(cooler: subject.cooler), duty: std.measure.percent_count(p: duty)) {
+          match carried_over(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: subject.cooler), duty: std.measure.percent_count(p: duty)) {
             CarriedNone => CpuClockCapRefused { cause: CapNoCoolingSubject }
             CarriedRefused { cause } => CpuClockCapRefused { cause: cause }
             CarriedLeast { power: carried } =>
@@ -597,15 +596,11 @@ fn ceiling_level(ceiling: FanGroupCeiling) -> extdeps.units.iec_61672.AWeightedS
   }
 }
 
-fn cooling_subject_for(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_cpu_heat_rejection.HostCpuCoolingSubject? {
-  filter(gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: host)).first()
-}
-
 fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWeightedSoundPressureLevel) -> HostFanTierPolicy {
-  let subject = cooling_subject_for(host: shape.host)
+  let subject = gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: shape.host)
   let cpu = match subject {
     std.optional.Absent => FanGroupMembersNotRead { read_obligation: "the host has no CPU cooling subject in gunbc.fleet.fleet_cpu_heat_rejection" }
-    std.optional.Present { value: s } => candidate_group_ceiling(sources: gunbc.fleet.fleet_cpu_heat_rejection.candidate_sources(cooler: s.cooler), budget: budget)
+    std.optional.Present { value: s } => candidate_group_ceiling(sources: gunbc.fleet.fleet_cpu_cooling_subject.candidate_sources(cooler: s.cooler), budget: budget)
   }
   let chassis = group_ceiling_of(members: shape.chassis, budget: budget)
   let host_level = match ceiling_level(ceiling: cpu) {

@@ -471,3 +471,26 @@ fn cpu_freq_cap_row_frontier(m: CpuFreqCapMechanism) -> std.types.NonEmptyStr? {
       }
   }
 }
+
+fn mechanism_ceiling_today(m: CpuFreqCapMechanism) -> std.measure.Hertz? {
+  match m.standing {
+    CeilingStands { applied_on: _ } => std.optional.Present { value: m.ceiling }
+    CeilingSuperseded { applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: f, why: _ } =>
+      match f {
+        FigureStated { ceiling: c } => std.optional.Present { value: c }
+        FigureUnread { what_would_discharge_it: _ } => none
+      }
+    CeilingStandingUnsaid { applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: f } =>
+      match f {
+        FigureStated { ceiling: c } => std.optional.Present { value: c }
+        FigureUnread { what_would_discharge_it: _ } => none
+      }
+  }
+}
+
+fn host_clock_ceiling(host: product.host_identity.HostIdentity) -> std.measure.Hertz? {
+  match cpu_freq_cap_mechanisms_on(host: host).first() {
+    std.optional.Absent => none
+    std.optional.Present { value: m } => mechanism_ceiling_today(m: m)
+  }
+}

@@ -1,16 +1,8 @@
 module gunbc.fabric.fabric_executor_class
 
-
 type ExecutorSanction
   = ExecutorSanctioned { executor: std.types.NonEmptyStr, sanctioned: product.fabric.work.CapacityClass }
   | ExecutorUnclassified { executor: std.types.NonEmptyStr }
-
-fn fleet_cell_sanction(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> ExecutorSanction {
-  ExecutorSanctioned {
-    executor: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as std.types.NonEmptyStr,
-    sanctioned: if gunbc.runner.runner_slot_allocation.identity_is_workspace_execution_member(identity: slot) { product.fabric.work.CustomerExecutableCapacity } else { product.fabric.work.ControlPlaneCapacity },
-  }
-}
 
 fn executor_sanction_matches(sanction: ExecutorSanction, executor: std.types.NonEmptyStr) -> Bool {
   match sanction {
