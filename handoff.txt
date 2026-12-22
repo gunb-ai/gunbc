@@ -1,0 +1,21 @@
+Node ci-emit-fragment-carriage-completion: MERGED as #18476 (M 622ebc1bb0f, PR head acbf2a1ead2) and accepted by review comment https://github.com/gunb-ai/gunbc/pull/18476#issuecomment-7966475017.
+
+WHAT LANDED (src/v1/05_emit_rust.dag + regenerated mirror):
+- generated_fragment_sources(sources: List<GeneratedFragmentCarriage>) is the single production handoff (ordered map, no two-list concat): ScanFragmentSource -> ScannedGeneratedBlob { file }; CarryFragmentSource { facts } -> CarriedGeneratedFile { file, crate_targets: facts.crate_targets }. Assembly (~line 3454) feeds an ordered tagged list in main's original per-file order (stubs, runtime [scanned]; dry_run, cli_dispatch [carried]; compiler_tests [scanned]), so compiler_tests_file stays after cli_dispatch and cli_run edges keep order.
+- Producers return GeneratedFileFacts; emit_gunbc_cli_dispatch_generated carries [runtime_module]; emit_dry_run_module carries []. The four still-scanned inputs (std stubs, runtime, compiler_tests, and the emitted blob) are named as admitted exceptions in the piece.
+- reference_derived_use_line_plan obligation restored to carrier piece ci_emit_body_spellings_carry_their_targets (produces it + fragment_crate_targets_for).
+- Pieces: ci_emit_fragment_carriage_completion.dag (name <=80 chars, narrowed claim) + ci_emit_body_spellings_carry_their_targets.dag. Witnesses: dag/test/claim/emit/carried_use_facts_witness.dag (10 rows, incl. the_handoff_preserves_a_mixed_scanned_and_carried_order) and fragment_reference_facts_witness.dag (8 rows). Mirror src/v1/stage0/src/v1_compiler_emit_rust.rs regenerated via generated_artifact_gate main_wet + heal_repair (only the mirror changes; reverted gate host-drift on .gitattributes/.gitignore/sudoers each merge round).
+
+POST-MERGE ACCEPTANCE (all executed, pointers below):
+- Probe: red-control/ci-emit-fragment-carriage-completion @ 9ad1fca0752 (parent M), KEPT on origin. Behavior mutation: CarryFragmentSource arm set crate_targets: [] (production line, not the witness); all imports resolve.
+- Witness carried_use_facts_witness:all GREEN at M (10/10 held, TEST_RC=0) and RED at probe (7 held, 3 DID-NOT-HOLD = the_handoff_carries_a_supplied_target_the_text_does_not_spell, the_handoff_preserves_a_mixed_scanned_and_carried_order, the_handoff_routes_the_dispatch_producer_target_into_an_edge; TEST_RC=1). Each on a binary built from its own tree (M 4ba75aa2, probe f6df4bb4; both BUILD_RC=0), --local under the lane token. Remote refused once (rc=2: remote reads dag+src/v2, request names src/v1); --local per operator ruling 2026-12-19 (via fierce-dove-781).
+- Receipt line: roadmap_operator_acceptance_receipt_line + round-trip (ROUNDTRIP-PARSED) from a scratch untracked entry at M; criteria_digest a6366febc3eb2b38, identity rn_N1KB6GF74Y7MJYY519HMF1SAZK; witness_fn the_handoff_carries_a_supplied_target_the_text_does_not_spell; red_at 9ad1fca0752, red_base=green_at 622ebc1bb0f, probe_ref set. Handback = exactly M's 8 changed files.
+- Evidence comments on #18476: control output (sha256sums of the 4 logs, per-row verdicts, BUILD_RC lines) at https://github.com/gunb-ai/gunbc/pull/18476#issuecomment-7966449586.
+
+WHAT IS OPEN: nothing. Node accepted; PR merged.
+
+NEXT-PERSON NOTES:
+- My session branch session/tidy-boar-737 (acbf2a1ead2) is checked out clean; scratch receipt entry deleted; no in-tree build output. ctrl twin /home/briansrls/.worktrees/ctrl/tidy-boar-737 clean, nothing to commit.
+- The scratch receipt entry pattern: module line takes NO semicolon; filter is `x |> filter(n => ...)`; run entry returns ProcessExit (I returned String -> rc=2 harness rule, but the computed line still printed). Runner: target/release/gunbc test //test/claim/emit/<module>:all --local --source-root dag --source-root src/v2 --source-root src/v1 (all three roots required). Build: cargo build --release --bin gunbc into an OWN --target-dir (never /cargo-target; never in-tree), RUSTC_WRAPPER= empty, CARGO_BUILD_JOBS=4, CTRL_BUILD_DYNAMIC_JOBS=0, PATH=/usr/local/ctrl-build-shims:/opt/cargo/bin:$PATH.
+- The two /var/tmp build trees (e6-m-target, e6-probe-target) and their binaries were removed after the runs; re-hashing/re-running any witness leg needs a token-gated rebuild from the tree.
+- Keep the red-control branch on origin (done).
