@@ -1,10 +1,12 @@
 module test.claim.workflow_dispatch_input_witness
 
+import gunbc.auth.bmc_secret_versions_receipt { bmc_secret_versions_receipt_file_name }
+import gunbc.auth.arrival_federation_pair { bmc_secret_versions_read_pair }
 import gunbc.host.host_fleet_run_step { gunbc_ci_host_reset_dispatch_admission_target }
 import v2.std.diagnostic { outcome_accepted_value }
 import gunbc.fleet.org_actions_inspection_ci_step { gunbc_ci_org_actions_inspect_invoke }
 import gunbc.fleet.fleet_plan_apply_ci_step { gunbc_ci_fleet_converge_apply_invoke }
-import gunbc.auth.auth_ci_step { gunbc_ci_srv15_bmc_secret_versions_read_invoke }
+import gunbc.auth.auth_ci_step { gunbc_ci_bmc_secret_versions_read_invoke }
 import gunbc.spark.spark_ci_step { gunbc_ci_spark_bootstrap_invoke, gunbc_ci_spark_serving_apply_invoke }
 import gunbc.auth.approval_ci_step { gunbc_ci_approval_broker_dark_install_invoke, gunbc_ci_approval_keyring_converge_invoke }
 import std.algebra { unique }
@@ -21,8 +23,8 @@ import std.optional { Present, Absent }
 import gunbc.fleet.fleet_workflow_steps { fleet_converge_release_bins_job_id }
 import gunbc.fleet.fleet_converge_workflow {
   fleet_converge_fabric_writer_identity_observe_receipt_if, fleet_converge_fabric_writer_identity_observe_step_if,
-  fleet_converge_srv15_read_wif_auth_step, fleet_converge_srv15_bmc_secret_versions_read_step, fleet_converge_srv15_versions_read_wif_step_id,
-  fleet_converge_srv15_bmc_secret_versions_receipt_upload_step, fleet_converge_gcp_iam_bootstrap_request_job, fleet_converge_gcp_iam_converge_job_on, fleet_converge_srv15_versions_read_step_id,
+  fleet_converge_bmc_secret_versions_read_wif_auth_step, fleet_converge_bmc_secret_versions_read_step, fleet_converge_bmc_secret_versions_read_wif_step_id,
+  fleet_converge_bmc_secret_versions_receipt_upload_step, fleet_converge_gcp_iam_bootstrap_request_job, fleet_converge_gcp_iam_converge_job_on, fleet_converge_bmc_secret_versions_read_step_id,
   FleetConvergeWorkflowMode, fleet_converge_workflow_modes, fleet_converge_workflow_mode_wire, fleet_converge_gcp_iam_bootstrap_job_id, fleet_converge_gcp_iam_bootstrap_request_job_id,
   fleet_converge_mode_step_if, fleet_converge_dashboard_deploy_step_if, fleet_converge_dashboard_deploy_job, fleet_converge_approval_broker_dark_install_job, fleet_converge_microvm_controller_install_job, fleet_converge_srv1_root_mutation_environment, fleet_converge_mode_scope, fleet_converge_host_reset_return_job, fleet_converge_host_reset_return_step_if, fleet_converge_reset_observer_dispatch_admission_step,
   Srv1RootMutation, fleet_converge_approval_broker_dark_install_step_if,
@@ -663,28 +665,28 @@ test fn a_guest_image_build_is_keyed_to_its_own_run_not_the_executor_host() -> B
     && fleet_converge_mutation_group_for(mode: WorkspaceImageBuild, host: "srv1", target: "srv1", run_id: "1") != fleet_converge_mutation_group_for(mode: RevisionJobImageBuild, host: "srv1", target: "srv1", run_id: "2")
 }
 
-test fn the_srv15_versions_read_step_is_the_model_projection() -> Bool {
+test fn the_host_021171_versions_read_step_is_the_model_projection() -> Bool {
   let yml = expected_fleet_converge_yml_content()
-  match outcome_accepted_value(gunbc_ci_srv15_bmc_secret_versions_read_invoke()) {
+  match outcome_accepted_value(gunbc_ci_bmc_secret_versions_read_invoke()) {
     Absent => false
     Present { value: invoke } =>
-      string_contains(s: invoke, pattern: "srv15_bmc_secret_versions_receipt.dag")
-        && string_contains(s: invoke, pattern: "srv15_bmc_secret_versions_read_wet")
+      string_contains(s: invoke, pattern: "bmc_secret_versions_receipt.dag")
+        && string_contains(s: invoke, pattern: "bmc_secret_versions_read_wet")
         && !string_contains(s: invoke, pattern: "gcp-iam-converge-auth-header")
         && !string_contains(s: invoke, pattern: "approval-submission-mac-key")
         && !string_contains(s: invoke, pattern: "GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE")
-        && string_contains(s: yml, pattern: "path: $\{\{ runner.temp \}\}/srv15-bmc-secret-versions-receipt.json")
-        && !string_contains(s: yml, pattern: "path: $\{\{ env.RUNNER_TEMP \}\}/srv15-bmc-secret-versions-receipt.json")
+        && string_contains(s: yml, pattern: join(["path: ${{ runner.temp }}/", bmc_secret_versions_receipt_file_name(unit: bmc_secret_versions_read_pair.unit)], ""))
+        && !string_contains(s: yml, pattern: join(["path: ${{ env.RUNNER_TEMP }}/", bmc_secret_versions_receipt_file_name(unit: bmc_secret_versions_read_pair.unit)], ""))
   }
 }
 
-test fn the_srv15_read_mint_is_iam_observe_under_the_reads_own_condition() -> Bool {
-  let mint = fleet_converge_srv15_read_wif_auth_step()
-  match outcome_accepted_value(fleet_converge_srv15_bmc_secret_versions_read_step()) {
+test fn the_host_021171_read_mint_is_iam_observe_under_the_reads_own_condition() -> Bool {
+  let mint = fleet_converge_bmc_secret_versions_read_wif_auth_step()
+  match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
     Absent => false
     Present { value: read } => match mint {
       UsesStep { name: _, id: mid, uses: _, with: Present { value: ws }, env: _, if_condition: mic, continue_on_error: _, timeout_minutes: _ } =>
-        mid == Present { value: fleet_converge_srv15_versions_read_wif_step_id as String }
+        mid == Present { value: fleet_converge_bmc_secret_versions_read_wif_step_id as String }
           && any(ws, w => w.key == "service_account" && w.value == yaml_string(s: iam_observe_service_account as String))
           && any(ws, w => w.key == "workload_identity_provider" && w.value == yaml_string(s: gcp_iam_observe_wif_provider_resource()))
           && any(ws, w => w.key == "token_format" && w.value == yaml_string(s: "access_token"))
@@ -694,34 +696,34 @@ test fn the_srv15_read_mint_is_iam_observe_under_the_reads_own_condition() -> Bo
   }
 }
 
-test fn the_srv15_read_consumes_only_its_own_mint() -> Bool {
+test fn the_host_021171_read_consumes_only_its_own_mint() -> Bool {
   let yml = expected_fleet_converge_yml_content()
-  match outcome_accepted_value(fleet_converge_srv15_bmc_secret_versions_read_step()) {
+  match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
     Absent => false
     Present { value: read } => match read {
       RunStep { name: _, id: _, run: _, shell: _, env: Present { value: es }, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
         count(filter(es, e => e.key == "WIF_ACCESS_TOKEN")) == 1
-          && any(es, e => e.key == "WIF_ACCESS_TOKEN" && e.value == yaml_string(s: "${{ steps." + (fleet_converge_srv15_versions_read_wif_step_id as String) + ".outputs.access_token }}"))
+          && any(es, e => e.key == "WIF_ACCESS_TOKEN" && e.value == yaml_string(s: "${{ steps." + (fleet_converge_bmc_secret_versions_read_wif_step_id as String) + ".outputs.access_token }}"))
       _ => false
     }
   }
-    && string_contains(s: yml, pattern: "steps.wif_auth_srv15_read.outputs.access_token")
-    && (fold(split(s: yml, delimiter: "steps.wif_auth_srv15_read.outputs.access_token"), init: 0, f: fn(acc, _part) { acc + 1 }) - 1) == 1
+    && string_contains(s: yml, pattern: join(["steps.", fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], ""))
+    && (fold(split(s: yml, delimiter: join(["steps.", fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token"], "")), init: 0, f: fn(acc, _part) { acc + 1 }) - 1) == 1
 }
 
-test fn the_srv15_read_runs_without_any_approval_gate() -> Bool {
+test fn the_host_021171_read_runs_without_any_approval_gate() -> Bool {
   match outcome_accepted_value(fleet_converge_gcp_iam_bootstrap_request_job()) {
     Absent => false
     Present { value: request } =>
       match outcome_accepted_value(fleet_converge_gcp_iam_converge_job_on(host: "srv1" as NonEmptyStr)) {
         Absent => false
         Present { value: converge } =>
-          match outcome_accepted_value(fleet_converge_srv15_bmc_secret_versions_read_step()) {
+          match outcome_accepted_value(fleet_converge_bmc_secret_versions_read_step()) {
             Absent => false
             Present { value: read } =>
               let ids = join(map(request.steps, s => step_id_text(step: s)), ",")
-              string_contains(s: ids, pattern: (fleet_converge_srv15_versions_read_wif_step_id as String) + "," + (fleet_converge_srv15_versions_read_step_id as String) + ",," + "gcp_iam_bootstrap_request")
-              && !any(xs: converge.steps, where: st => step_id_text(step: st) == (fleet_converge_srv15_versions_read_step_id as String))
+              string_contains(s: ids, pattern: (fleet_converge_bmc_secret_versions_read_wif_step_id as String) + "," + (fleet_converge_bmc_secret_versions_read_step_id as String) + ",," + "gcp_iam_bootstrap_request")
+              && !any(xs: converge.steps, where: st => step_id_text(step: st) == (fleet_converge_bmc_secret_versions_read_step_id as String))
               && match request.if_condition {
                    Present { value: jif } => string_contains(s: jif, pattern: "gcp_iam_converge") && !string_contains(s: jif, pattern: "approved")
                    Absent => false

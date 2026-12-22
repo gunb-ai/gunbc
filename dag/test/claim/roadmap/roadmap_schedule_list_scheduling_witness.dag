@@ -3,8 +3,8 @@ module test.claim.roadmap.roadmap_schedule_list_scheduling_witness
 import std.types { Bool, Int, List, String }
 import std.integer { int_to_decimal_string }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_model { LeafPath }
-import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_decomposition {
   decomposition, leaf, reading_family, findings_family, decision, waits, expand_decomposition,
   Declared, Assumed,
@@ -20,16 +20,16 @@ fn lanes(count: Int) -> BeltCapacity {
   BeltCapacity { max_concurrent: count }
 }
 
-fn p_at(node: String, stage: Nat, piece: Nat, member: Nat) -> LeafPath {
-  LeafPath { item: nid(s: node), stage: stage, piece: piece, member: member }
+fn p_at(identity: String, stage: Nat, piece: Nat, member: Nat) -> LeafPath {
+  LeafPath { identity: identity as MintedIdentity, stage: stage, piece: piece, member: member }
 }
 
 test fn a_chain_under_one_worker_finishes_at_the_sum_and_two_independent_leaves_under_two_workers_at_the_max() -> Bool {
-  let chain = decomposition(node: "rc.chain", waits_on: [], stages: [
+  let chain = decomposition(node: "rc.chain", identity: "rn_FIXTURE_RC_CHAIN" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2)],
     [leaf(label: "second", days: 3)],
   ])
-  let par = decomposition(node: "rc.par", waits_on: [], stages: [
+  let par = decomposition(node: "rc.par", identity: "rn_FIXTURE_RC_PAR" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "short", days: 2), leaf(label: "long", days: 5)],
   ])
   let cs = schedule(d: chain, e: expand_decomposition(d: chain, findings_count: 1), workers: lanes(1))
@@ -40,23 +40,23 @@ test fn a_chain_under_one_worker_finishes_at_the_sum_and_two_independent_leaves_
       Absent => false
       Present { value: p } =>
         c.horizon == 2 + 3
-        && (match scheduled_at(a: c, path: p_at("rc.chain", 0, 0, 0)) {
+        && (match scheduled_at(a: c, path: p_at("rn_FIXTURE_RC_CHAIN", 0, 0, 0)) {
              Present { value: l } => l.start_day == 0 && l.finish_day == 2 && l.lane == 0
              Absent => false
            })
-        && (match scheduled_at(a: c, path: p_at("rc.chain", 1, 0, 0)) {
+        && (match scheduled_at(a: c, path: p_at("rn_FIXTURE_RC_CHAIN", 1, 0, 0)) {
              Present { value: l } => l.start_day == 2 && l.finish_day == 5 && l.lane == 0
              Absent => false
            })
-        && join(critical_path_keys(a: c), ",") == join([path_key(p: p_at("rc.chain", 0, 0, 0)), path_key(p: p_at("rc.chain", 1, 0, 0))], ",")
+        && join(critical_path_keys(a: c), ",") == join([path_key(p: p_at("rn_FIXTURE_RC_CHAIN", 0, 0, 0)), path_key(p: p_at("rn_FIXTURE_RC_CHAIN", 1, 0, 0))], ",")
         && c.critical_length == 5
         && join(map(c.in_flight_per_day, n => int_to_decimal_string(value: n)), ",") == "1,1,1,1,1"
         && p.horizon == 5
-        && (match scheduled_at(a: p, path: p_at("rc.par", 0, 0, 0)) {
+        && (match scheduled_at(a: p, path: p_at("rn_FIXTURE_RC_PAR", 0, 0, 0)) {
              Present { value: l } => l.start_day == 0 && l.finish_day == 2 && l.lane == 1
              Absent => false
            })
-        && (match scheduled_at(a: p, path: p_at("rc.par", 0, 1, 0)) {
+        && (match scheduled_at(a: p, path: p_at("rn_FIXTURE_RC_PAR", 0, 1, 0)) {
              Present { value: l } => l.start_day == 0 && l.finish_day == 5 && l.lane == 0
              Absent => false
            })
@@ -67,7 +67,7 @@ test fn a_chain_under_one_worker_finishes_at_the_sum_and_two_independent_leaves_
 }
 
 test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_counts() -> Bool {
-  let slice = decomposition(node: "slice", waits_on: [], stages: [
+  let slice = decomposition(node: "slice", identity: "rn_FIXTURE_SLICE" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "head A", days: 2), leaf(label: "head B", days: 3),
      reading_family(label: "family", days: 4, members: 2, on: "2026-11-18", basis: "the two named members", owner: "slice-owner")],
     [leaf(label: "tail A", days: 1), leaf(label: "tail B", days: 2)],
@@ -75,7 +75,7 @@ test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_
   let e = expand_decomposition(d: slice, findings_count: 1)
   let one = schedule(d: slice, e: e, workers: lanes(1))
   let four = schedule(d: slice, e: e, workers: lanes(4))
-  let crit = join([path_key(p: p_at("slice", 0, 2, 0)), path_key(p: p_at("slice", 1, 1, 0))], ",")
+  let crit = join([path_key(p: p_at("rn_FIXTURE_SLICE", 0, 2, 0)), path_key(p: p_at("rn_FIXTURE_SLICE", 1, 1, 0))], ",")
   match schedule_answer(s: one) {
     Absent => false
     Present { value: o } => match schedule_answer(s: four) {
@@ -83,7 +83,7 @@ test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_
       Present { value: f } =>
         scheduled_leaf_count(a: o) == 6
         && scheduled_leaf_count(a: f) == 6
-        && (match scheduled_at(a: f, path: p_at("slice", 0, 2, 0)) {
+        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 2, 0)) {
              Present { value: l } => l.count_source == Declared
              Absent => false
            })
@@ -94,15 +94,15 @@ test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_
         && count(f.in_flight_per_day) == f.horizon
         && all(o.in_flight_per_day, n => n == 1)
         && fold(f.in_flight_per_day, init: 0, f: fn(m, n) { m + n }) == 16
-        && (match scheduled_at(a: f, path: p_at("slice", 0, 0, 0)) {
+        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 0, 0)) {
              Present { value: l } => l.start_day == 0
              Absent => false
            })
-        && (match scheduled_at(a: f, path: p_at("slice", 0, 2, 1)) {
+        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 0, 2, 1)) {
              Present { value: l } => l.start_day == 0
              Absent => false
            })
-        && (match scheduled_at(a: f, path: p_at("slice", 1, 1, 0)) {
+        && (match scheduled_at(a: f, path: p_at("rn_FIXTURE_SLICE", 1, 1, 0)) {
              Present { value: l } => l.start_day == 4 && l.finish_day == 6
              Absent => false
            })
@@ -115,7 +115,7 @@ test fn two_chains_and_a_declared_family_schedule_side_by_side_under_two_worker_
 }
 
 test fn an_assumed_occurrence_is_scheduled_and_its_source_stays_visible() -> Bool {
-  let af = decomposition(node: "af", waits_on: [], stages: [
+  let af = decomposition(node: "af", identity: "rn_FIXTURE_AF" as MintedIdentity, waits_on: [], stages: [
     [findings_family(label: "findings", days: 3, probe: "the probe", owner: "af-owner")],
   ])
   let e = expand_decomposition(d: af, findings_count: 3)
@@ -124,20 +124,20 @@ test fn an_assumed_occurrence_is_scheduled_and_its_source_stays_visible() -> Boo
     Absent => false
     Present { value: a } =>
       scheduled_leaf_count(a: a) == 3
-      && (match scheduled_at(a: a, path: p_at("af", 0, 0, 0)) { Present { value: l } => l.count_source == Assumed Absent => false })
-      && (match scheduled_at(a: a, path: p_at("af", 0, 0, 1)) { Present { value: l } => l.count_source == Assumed Absent => false })
-      && (match scheduled_at(a: a, path: p_at("af", 0, 0, 2)) { Present { value: l } => l.count_source == Assumed Absent => false })
+      && (match scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 0)) { Present { value: l } => l.count_source == Assumed Absent => false })
+      && (match scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 1)) { Present { value: l } => l.count_source == Assumed Absent => false })
+      && (match scheduled_at(a: a, path: p_at("rn_FIXTURE_AF", 0, 0, 2)) { Present { value: l } => l.count_source == Assumed Absent => false })
       && a.horizon == 6
   }
 }
 
 test fn a_refused_expansion_refuses_and_a_positive_worker_count_is_echoed_as_an_input() -> Bool {
-  let chain = decomposition(node: "ref.chain", waits_on: [], stages: [
+  let chain = decomposition(node: "ref.chain", identity: "rn_FIXTURE_REF_CHAIN" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2)],
     [leaf(label: "second", days: 3)],
   ])
   let admitted = expand_decomposition(d: chain, findings_count: 1)
-  let ill_formed = decomposition(node: "ref.bad", waits_on: [waits(item: "ref.nowhere", from_stage: 0, into_stage: 0)], stages: [
+  let ill_formed = decomposition(node: "ref.bad", identity: "rn_FIXTURE_REF_BAD" as MintedIdentity, waits_on: [waits(item: "ref.nowhere", from_stage: 0, into_stage: 0)], stages: [
     [leaf(label: "first", days: 2)],
   ])
   let refused_expansion = expand_decomposition(d: ill_formed, findings_count: 1)
@@ -166,13 +166,13 @@ test fn a_refused_expansion_refuses_and_a_positive_worker_count_is_echoed_as_an_
 }
 
 test fn a_stale_cache_is_superseded_and_the_recomputed_answer_is_what_the_read_serves() -> Bool {
-  let chain = decomposition(node: "rr.chain", waits_on: [], stages: [
+  let chain = decomposition(node: "rr.chain", identity: "rn_FIXTURE_RR_CHAIN" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2)],
     [leaf(label: "second", days: 3)],
   ])
   let e = expand_decomposition(d: chain, findings_count: 1)
   let real = schedule(d: chain, e: e, workers: lanes(1))
-  let bad = decomposition(node: "rr.bad", waits_on: [waits(item: "rr.nowhere", from_stage: 0, into_stage: 0)], stages: [
+  let bad = decomposition(node: "rr.bad", identity: "rn_FIXTURE_RR_BAD" as MintedIdentity, waits_on: [waits(item: "rr.nowhere", from_stage: 0, into_stage: 0)], stages: [
     [leaf(label: "first", days: 2)],
   ])
   let refused = expand_decomposition(d: bad, findings_count: 1)
@@ -208,11 +208,11 @@ test fn a_stale_cache_is_superseded_and_the_recomputed_answer_is_what_the_read_s
 }
 
 test fn a_cache_held_from_another_input_reports_every_stale_leaf() -> Bool {
-  let pair = decomposition(node: "sl.pair", waits_on: [], stages: [
+  let pair = decomposition(node: "sl.pair", identity: "rn_FIXTURE_SL_PAIR" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2)],
     [leaf(label: "second", days: 3)],
   ])
-  let other = decomposition(node: "sl.other", waits_on: [], stages: [
+  let other = decomposition(node: "sl.other", identity: "rn_FIXTURE_SL_OTHER" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "A", days: 2), reading_family(label: "B", days: 5, members: 1, on: "2026-11-18", basis: "the one named member", owner: "sl-owner")],
   ])
   let r = schedule_read(
@@ -227,16 +227,16 @@ test fn a_cache_held_from_another_input_reports_every_stale_leaf() -> Bool {
 }
 
 test fn an_occurrence_whose_carrier_path_is_not_on_the_decomposition_read_refuses_and_names_the_path() -> Bool {
-  let wide = decomposition(node: "mp.wide", waits_on: [], stages: [
+  let wide = decomposition(node: "mp.wide", identity: "rn_FIXTURE_MP_WIDE" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2), leaf(label: "second", days: 3)],
   ])
-  let narrow = decomposition(node: "mp.narrow", waits_on: [], stages: [
+  let narrow = decomposition(node: "mp.narrow", identity: "rn_FIXTURE_MP_NARROW" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2)],
   ])
   let s = schedule(d: narrow, e: expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))
   (match schedule_refusal(s: s) {
      Present { value: refusal } => match refusal {
-       NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "mp.wide#0#1#0"
+       NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "rn_FIXTURE_MP_WIDE#0#1#0"
        _ => false
      }
      Absent => false
@@ -248,16 +248,16 @@ test fn an_occurrence_whose_carrier_path_is_not_on_the_decomposition_read_refuse
 }
 
 test fn a_non_leaf_path_refuses_instead_of_being_scheduled_as_a_zero_day_leaf() -> Bool {
-  let wide = decomposition(node: "nl.wide", waits_on: [], stages: [
+  let wide = decomposition(node: "nl.wide", identity: "rn_FIXTURE_NL_WIDE" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2), leaf(label: "second", days: 3)],
   ])
-  let decided = decomposition(node: "nl.decided", waits_on: [], stages: [
+  let decided = decomposition(node: "nl.decided", identity: "rn_FIXTURE_NL_DECIDED" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "first", days: 2), decision(label: "which one", alternatives: ["a", "b"])],
   ])
   match schedule_refusal(s: schedule(d: decided, e: expand_decomposition(d: wide, findings_count: 1), workers: lanes(1))) {
     Present { value: refusal } =>
       match refusal {
-        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "nl.wide#0#1#0"
+        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "rn_FIXTURE_NL_WIDE#0#1#0"
         _ => false
       }
     Absent => false
@@ -269,16 +269,16 @@ test fn a_non_leaf_path_refuses_instead_of_being_scheduled_as_a_zero_day_leaf() 
 }
 
 test fn a_family_member_beyond_the_declared_population_refuses() -> Bool {
-  let pair = decomposition(node: "fm.pair", waits_on: [], stages: [
+  let pair = decomposition(node: "fm.pair", identity: "rn_FIXTURE_FM_PAIR" as MintedIdentity, waits_on: [], stages: [
     [reading_family(label: "readings", days: 2, members: 2, on: "2026-11-18", basis: "the two named members", owner: "fm-owner")],
   ])
-  let single = decomposition(node: "fm.single", waits_on: [], stages: [
+  let single = decomposition(node: "fm.single", identity: "rn_FIXTURE_FM_SINGLE" as MintedIdentity, waits_on: [], stages: [
     [reading_family(label: "readings", days: 2, members: 1, on: "2026-11-18", basis: "the one named member", owner: "fm-owner")],
   ])
   match schedule_refusal(s: schedule(d: single, e: expand_decomposition(d: pair, findings_count: 1), workers: lanes(1))) {
     Present { value: refusal } =>
       match refusal {
-        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "fm.pair#0#0#1"
+        NoWorkingDayPrior { paths: ps } => count(ps) == 1 && join(map(ps, p => path_key(p: p)), ",") == "rn_FIXTURE_FM_PAIR#0#0#1"
         _ => false
       }
     Absent => false

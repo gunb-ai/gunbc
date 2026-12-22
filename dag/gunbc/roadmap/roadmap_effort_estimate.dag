@@ -1,10 +1,11 @@
 module gunbc.roadmap.roadmap_effort_estimate
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Int, Bool, List }
 import std.optional { Optional, Present, Absent, optional_absent, optional_present }
 import std.list { distinct_by_key }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid }
 
 import gunbc.roadmap.roadmap_decomposition {
@@ -78,18 +79,18 @@ fn size_label(s: EstimateSize) -> String {
 type EstimateForm = SizedEstimate { size: EstimateSize } | DaysEstimate { working_days: Int }
 
 type RoadmapEstimateRow {
-  subject: RoadmapNodeIdentity
+  subject: MintedIdentity
   made: Iso8601CivilDate
   value: EstimateForm
   basis: String
 }
 
-fn estimate_row(subject: RoadmapNodeIdentity, made: Iso8601CivilDate, value: EstimateForm, basis: String) -> RoadmapEstimateRow {
+fn estimate_row(subject: MintedIdentity, made: Iso8601CivilDate, value: EstimateForm, basis: String) -> RoadmapEstimateRow {
   RoadmapEstimateRow { subject: subject, made: made, value: value, basis: basis }
 }
 
 type EstimateRevocation {
-  subject: RoadmapNodeIdentity
+  subject: MintedIdentity
   made: Iso8601CivilDate
   withdraws_made: Iso8601CivilDate
   reason: String
@@ -99,7 +100,7 @@ type EstimateEntry
   = EstimateRecorded { row: RoadmapEstimateRow }
   | EstimateRevoked { revocation: EstimateRevocation }
 
-fn estimate_revoked(subject: RoadmapNodeIdentity, made: Iso8601CivilDate, withdraws_made: Iso8601CivilDate, reason: String) -> EstimateEntry {
+fn estimate_revoked(subject: MintedIdentity, made: Iso8601CivilDate, withdraws_made: Iso8601CivilDate, reason: String) -> EstimateEntry {
   EstimateRevoked { revocation: EstimateRevocation { subject: subject, made: made, withdraws_made: withdraws_made, reason: reason } }
 }
 

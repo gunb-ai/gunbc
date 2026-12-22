@@ -1,0 +1,43 @@
+module test.claim.activation_frame_scoping_witness
+
+import std.types { Bool, Int, List }
+
+fn wide_list(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int, q: Int, r: Int, s: Int, t: Int) -> List<Int> {
+  [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t]
+}
+
+fn inner(x: Int) -> Int {
+  x * 10
+}
+
+fn nested(x: Int) -> Int {
+  test.claim.activation_frame_scoping_witness.inner(x: x + 1) + x
+}
+
+fn shadowed(x: Int) -> Int {
+  match x + 1 {
+    y => match y {
+      x => x * 100
+    }
+  }
+}
+
+fn captured(k: Int) -> Int {
+  fold([1, 2, 3], init: 0, f: (acc, x) => acc + x * k)
+}
+
+test fn a_wide_call_binds_every_parameter_to_its_own_argument() -> Bool {
+  test.claim.activation_frame_scoping_witness.wide_list(t: 20, s: 19, r: 18, q: 17, p: 16, o: 15, n: 14, m: 13, l: 12, k: 11, j: 10, i: 9, h: 8, g: 7, f: 6, e: 5, d: 4, c: 3, b: 2, a: 1) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+}
+
+test fn a_callee_parameter_does_not_leak_into_the_caller() -> Bool {
+  test.claim.activation_frame_scoping_witness.nested(x: 2) == 32
+}
+
+test fn an_arm_binding_shadows_the_parameter_of_the_same_name() -> Bool {
+  test.claim.activation_frame_scoping_witness.shadowed(x: 4) == 500
+}
+
+test fn a_closure_reads_its_own_parameter_and_the_captured_one() -> Bool {
+  test.claim.activation_frame_scoping_witness.captured(k: 7) == 42
+}
