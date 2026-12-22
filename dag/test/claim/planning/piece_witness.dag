@@ -24,6 +24,8 @@ import gunbc.planning.piece.native_production_admission { native_production_admi
 import gunbc.planning.piece.native_artifact_reuse_through_request_key { native_artifact_reuse_through_request_key }
 import gunbc.planning.piece.v1_emitter_delete { v1_emitter_delete }
 import gunbc.planning.piece.v1_interpreter_delete { v1_interpreter_delete }
+import gunbc.planning.piece.native_gunbc_runs_tests_and_serves { native_gunbc_runs_tests_and_serves }
+import gunbc.planning.piece.seed_host_routes_deleted { seed_host_routes_deleted }
 import gunbc.planning.piece.seed_loader_and_caches_deleted { seed_loader_and_caches_deleted }
 import gunbc.planning.piece.seed_cargo_tests_end_with_their_subject { seed_cargo_tests_end_with_their_subject }
 import gunbc.planning.piece.seed_witness_binaries_deleted { seed_witness_binaries_deleted }
@@ -106,7 +108,7 @@ test fn header_removal_needs_ingest_and_library_consolidation_stays_at_admission
 }
 
 fn seed_deletion_ends() -> List<Piece> {
-  [v1_emitter_delete, v1_interpreter_delete, seed_loader_and_caches_deleted, seed_cargo_tests_end_with_their_subject, seed_witness_binaries_deleted, seed_host_rust_replaced, v1_zero_hand_maintained_rust]
+  [v1_emitter_delete, v1_interpreter_delete, seed_host_routes_deleted, seed_loader_and_caches_deleted, seed_cargo_tests_end_with_their_subject, seed_witness_binaries_deleted, seed_host_rust_replaced, v1_zero_hand_maintained_rust]
 }
 
 fn missing_seed_deletion_ends(given: Plan) -> List<Piece> {
@@ -135,6 +137,12 @@ test fn a_kind_of_seed_file_dropped_from_the_deletion_is_named() -> Bool {
 test fn seed_caches_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
   let needed = reached_from(index: plan_index(given: plan), piece: seed_loader_and_caches_deleted.id)
   set_contains(needed, native_artifact_reuse_through_request_key.id) && set_contains(needed, v1_interpreter_delete.id)
+}
+
+test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_serves() -> Bool {
+  let without = without_need(given: plan, piece: v1_interpreter_delete, need: native_gunbc_runs_tests_and_serves)
+  set_contains(reached_from(index: plan_index(given: plan), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
+    && !set_contains(reached_from(index: plan_index(given: without), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
 }
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
