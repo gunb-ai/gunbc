@@ -20,7 +20,7 @@ import product.host_identity { HostIdentity, host_identity_eq }
 import product.placement_supply { PhysicalAssetIdentity, HostContainsComponent, physical_asset_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_6ce85c, operator_host_e2d4b7,
-  operator_host_ba61f9, operator_host_srv14,
+  operator_host_ba61f9, operator_host_3598aa,
 }
 import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_04, gpu_board_05, gpu_board_11, gpu_board_14, gpu_board_15, gpu_board_16 }
 import gunbc.fleet.gpu_device_observation {
@@ -155,7 +155,7 @@ test fn every_read_host_has_exactly_one_constraint_row_and_no_row_is_idle() -> B
     && all(host_power_constraint_rows, r => any(hosts, h => host_identity_eq(a: h, b: r.host)))
     && any(hosts, h => host_identity_eq(a: h, b: operator_host_srv2))
     && !any(gpu_hosts_of(inputs: fleet_cap_derivation_inputs()), h => host_identity_eq(a: h, b: operator_host_srv2))
-    && !any(hosts, h => host_identity_eq(a: h, b: operator_host_srv14))
+    && !any(hosts, h => host_identity_eq(a: h, b: operator_host_3598aa))
 }
 
 fn is_member_unestablished(n: HeadroomNeed, member: HostIdentity) -> Bool {
@@ -169,7 +169,7 @@ test fn the_breaker_carries_srv1_srv2_john_and_ken_at_the_operators_1800_w() -> 
     && circuit_carries(c: c, host: operator_host_srv2)
     && circuit_carries(c: c, host: operator_host_ba61f9)
     && circuit_carries(c: c, host: operator_host_e2d4b7)
-    && !circuit_carries(c: c, host: operator_host_srv14)
+    && !circuit_carries(c: c, host: operator_host_3598aa)
     && match c.rating {
       RatingOperatorStated { carry_limit: w, stated_by: r } =>
         watt_count(w: w) == 1800 && declaration_ref_eq(a: r, b: breaker_circuit_members_and_john_power_facts_2026_11_28.reference)

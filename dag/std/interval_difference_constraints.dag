@@ -1,0 +1,131 @@
+module std.interval_difference_constraints
+
+import std.types { Bool, List, NonEmptyStr }
+import std.integer { Int }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+import std.realization_width { int_min, int_max }
+
+type DifferenceBound {
+  low_node: NonEmptyStr
+  high_node: NonEmptyStr
+  difference: Int
+  half_width: Nat
+}
+
+type NodeInterval {
+  node: NonEmptyStr
+  low: Int
+  high: Int
+}
+
+type DifferenceSystemRefusal
+  = DifferenceNodeUndeclared { node: NonEmptyStr }
+  | DifferenceNodeDeclaredTwice { node: NonEmptyStr }
+  | DifferenceDatumUndeclared { datum: NonEmptyStr }
+  | DifferenceNodeUnreached { node: NonEmptyStr }
+  | DifferenceBoundsContradict { bound: DifferenceBound }
+
+type DifferenceSystemSolution
+  = DifferenceSystemSolved { intervals: List<NodeInterval> }
+  | DifferenceSystemRefused { cause: DifferenceSystemRefusal }
+
+type NodeState {
+  node: NonEmptyStr
+  known: Bool
+  low: Int
+  high: Int
+}
+
+type RelaxPass {
+  states: List<NodeState>
+  changed: DifferenceBound?
+  emptied: DifferenceBound?
+}
+
+fn state_of(states: List<NodeState>, node: NonEmptyStr) -> NodeState? {
+  first(filter(states, s => s.node == node))
+}
+
+fn narrowed(current: NodeState, low: Int, high: Int) -> NodeState {
+  if current.known {
+    NodeState { node: current.node, known: true, low: int_max(a: current.low, b: low), high: int_min(a: current.high, b: high) }
+  } else {
+    NodeState { node: current.node, known: true, low: low, high: high }
+  }
+}
+
+fn same_state(a: NodeState, b: NodeState) -> Bool {
+  a.known == b.known && a.low == b.low && a.high == b.high
+}
+
+fn replaced(states: List<NodeState>, next: NodeState) -> List<NodeState> {
+  map(states, s => if s.node == next.node { next } else { s })
+}
+
+fn relax_bound(pass: RelaxPass, b: DifferenceBound) -> RelaxPass {
+  match state_of(states: pass.states, node: b.low_node) {
+    Absent => pass
+    Present { value: lo } => match state_of(states: pass.states, node: b.high_node) {
+      Absent => pass
+      Present { value: hi } =>
+        let w = b.half_width
+        let next_hi = if lo.known { narrowed(current: hi, low: lo.low + b.difference - w, high: lo.high + b.difference + w) } else { hi }
+        let next_lo = if next_hi.known { narrowed(current: lo, low: next_hi.low - b.difference - w, high: next_hi.high - b.difference + w) } else { lo }
+        let moved = !same_state(a: hi, b: next_hi) || !same_state(a: lo, b: next_lo)
+        let empty = (next_hi.known && next_hi.low > next_hi.high) || (next_lo.known && next_lo.low > next_lo.high)
+        RelaxPass {
+          states: replaced(states: replaced(states: pass.states, next: next_hi), next: next_lo),
+          changed: if moved && pass.changed == none { Present { value: b } } else { pass.changed },
+          emptied: if empty && pass.emptied == none { Present { value: b } } else { pass.emptied },
+        }
+    }
+  }
+}
+
+fn relax_all(states: List<NodeState>, bounds: List<DifferenceBound>) -> RelaxPass {
+  fold(bounds, init: RelaxPass { states: states, changed: none, emptied: none }, f: (p, b) => relax_bound(pass: p, b: b))
+}
+
+type SolveAccum {
+  states: List<NodeState>
+  emptied: DifferenceBound?
+  settled: Bool
+}
+
+fn solve_difference_system(datum: NonEmptyStr, nodes: List<NonEmptyStr>, bounds: List<DifferenceBound>) -> DifferenceSystemSolution {
+  let twice = filter(nodes, n => count(filter(nodes, m => m == n)) != 1)
+  let undeclared = filter(flat_map(bounds, b => [b.low_node, b.high_node]), n => count(filter(nodes, m => m == n)) == 0)
+  match first(twice) {
+    Present { value: n } => DifferenceSystemRefused { cause: DifferenceNodeDeclaredTwice { node: n } }
+    Absent => match first(undeclared) {
+      Present { value: n } => DifferenceSystemRefused { cause: DifferenceNodeUndeclared { node: n } }
+      Absent => if count(filter(nodes, n => n == datum)) != 1 {
+        DifferenceSystemRefused { cause: DifferenceDatumUndeclared { datum: datum } }
+      } else {
+        let start = map(nodes, n => if n == datum { NodeState { node: n, known: true, low: 0, high: 0 } } else { NodeState { node: n, known: false, low: 0, high: 0 } })
+        let settled = fold(nodes, init: SolveAccum { states: start, emptied: none, settled: false }, f: (a, _) =>
+          if a.settled || a.emptied != none { a } else {
+            let p = relax_all(states: a.states, bounds: bounds)
+            SolveAccum { states: p.states, emptied: p.emptied, settled: p.changed == none && p.emptied == none }
+          })
+        match settled.emptied {
+          Present { value: b } => DifferenceSystemRefused { cause: DifferenceBoundsContradict { bound: b } }
+          Absent =>
+            let check = if settled.settled { none } else { relax_all(states: settled.states, bounds: bounds).changed }
+            match check {
+              Present { value: b } => DifferenceSystemRefused { cause: DifferenceBoundsContradict { bound: b } }
+              Absent => match first(filter(settled.states, s => !s.known)) {
+                Present { value: s } => DifferenceSystemRefused { cause: DifferenceNodeUnreached { node: s.node } }
+                Absent => DifferenceSystemSolved { intervals: map(settled.states, s => NodeInterval { node: s.node, low: s.low, high: s.high }) }
+              }
+            }
+        }
+      }
+    }
+  }
+}
+
+fn solved_interval(intervals: List<NodeInterval>, node: NonEmptyStr) -> NodeInterval? {
+  first(filter(intervals, i => i.node == node))
+}
