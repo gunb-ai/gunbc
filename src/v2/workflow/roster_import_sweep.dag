@@ -8,7 +8,9 @@ import v2.std.cross_tree.import_model { DagTree, V2Tree }
 import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.reference_site_collector { ScopedReferenceSite, collect_scoped_module_reference_sites, HeadLexicallyUnbound, HeadBoundAtRootValue, HeadBoundInFrame, HeadBindingUndecided }
+import v2.compiler.reference_site_collector { ScopedReferenceSite, collect_scoped_module_reference_sites, HeadLexicallyUnbound, HeadBoundAtRootValue, HeadBoundAtRootConstructor, HeadBoundInFrame, HeadBindingUndecided }
+import v2.compiler.lexical_scope { arrow_domain_binder_names, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read, home_module_text_read }
 import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
 import v2.std.type_binder { type_decl_view, GenericTypeDecl, TypeAlias, OpaqueTypeDecl, PlainTypeDecl, NotATypeDecl }
 import v2.workflow.roster_home_kind { roster_site_needs_home_import, roster_site_verdict_is_unclassified, roster_home_kind_sites_text, roster_home_side_is_type, roster_home_side_is_value, roster_home_pool_roots_text, RosterHomeAsk, RosterHomeSide, roster_home_sides_read, roster_home_side_of, roster_home_exact_file_control }
@@ -84,7 +86,7 @@ import v2.std.diagnostic { Accepted, ByteRange, Rejected, Textual, Extent, Whole
 import v2.std.grammar { parse_production_emitted_identity_optional, node_atom_identity_optional }
 import v2.std.node_query { find_named_child }
 import v2.std.compilers.sugar { sugar_unwrap_surface_shell, sugar_deep_unwrap_optional }
-import v2.std.node { Atom, Authored, ComputationNode, Conj, Edge, Match, Node, Positional, TypeNode, symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, Symbol, NotADeclaration, StructuralLabel, positional_child_target_nodes }
+import v2.std.node { Arrow, Atom, Authored, ComputationNode, Conj, Edge, Match, Node, Positional, TypeNode, symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, Symbol, NotADeclaration, StructuralLabel, positional_child_target_nodes }
 import v2.std.provenance { RecordedSourceExtent, SourceExtentKnown, span_index_extent, span_index_textual_locus_optional, SpanIndex }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
@@ -2607,12 +2609,23 @@ fn roster_dry_run_group_report_in(table: List<RosterHeadRow>, bare: List<String>
 type RosterDryRunFile
   = DryRunParsed { path: String, heads: List<String> }
   | DryRunUnreadable { path: String }
-  | DryRunUnparseable { path: String }
+  | DryRunRefused { path: String, reason: RosterRefusalReason }
 
-fn roster_free_heads_opt(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Optional<List<String>> {
+type RosterKindRead
+  = RosterKindSites { sites: FreeMonoid<ScopedReferenceSite> }
+  | RosterKindRefused { reason: RosterRefusalReason }
+
+fn roster_free_heads_opt(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterKindRead {
   match roster_kind_sites(text: text, prepared: prepared, lex: lex) {
-    Absent => Absent
-    Present { value: sites } => Present { value: fold_list(xs: sites, empty: [], cons: fn(acc, st) {
+    RosterKindRefused { reason: reason } => RosterKindRefused { reason: reason }
+    RosterKindSites { sites: sites } => RosterKindSites { sites: sites }
+  }
+}
+
+fn roster_free_heads_of(kind_read: RosterKindRead) -> Optional<List<String>> {
+  match kind_read {
+    RosterKindRefused { reason: _ } => Absent
+    RosterKindSites { sites: sites } => Present { value: fold_list(xs: sites, empty: [], cons: fn(acc, st) {
       match st.position {
         ValuePosition =>
           match st.head {
@@ -2628,9 +2641,14 @@ fn roster_free_heads_opt(text: String, prepared: PreparedGrammar, lex: PreparedL
 }
 
 fn roster_dry_run_verdict_of_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterDryRunFile {
-  match roster_free_heads_opt(text: text, prepared: prepared, lex: lex) {
-    Absent => DryRunUnparseable { path: path }
-    Present { value: heads } => DryRunParsed { path: path, heads: heads }
+  let kind_read = roster_free_heads_opt(text: text, prepared: prepared, lex: lex)
+  match kind_read {
+    RosterKindRefused { reason: reason } => DryRunRefused { path: path, reason: reason }
+    RosterKindSites { sites: _ } =>
+      match roster_free_heads_of(kind_read: kind_read) {
+        Absent => DryRunParsed { path: path, heads: [] }
+        Present { value: heads } => DryRunParsed { path: path, heads: heads }
+      }
   }
 }
 
@@ -2645,7 +2663,7 @@ fn roster_dry_run_report_verdicts(files: List<RosterDryRunFile>) -> String {
     match f {
       DryRunParsed { path: _, heads: _ } => acc
       DryRunUnreadable { path: path } => acc + "  DRYRUN-REFUSE unreadable " + path + "\n"
-      DryRunUnparseable { path: path } => acc + "  DRYRUN-REFUSE unparseable " + path + "\n"
+      DryRunRefused { path: path, reason: reason } => acc + "  DRYRUN-REFUSE " + roster_refusal_text(reason: reason) + " " + path + "\n"
     }
   })
   let refused_count = fold_list(xs: files, empty: 0, cons: fn(n, f) {
@@ -2725,16 +2743,16 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
     "CONTROL-FAIL dry-run-grouping: the rowless spelling empty_map not grouped as NO_HOME\n"
   } else if !string_contains(s: ambig_report, pattern: "AMBIGUOUS dup_head rows=2") {
     "CONTROL-FAIL dry-run-grouping: two rows on one spelling not reported AMBIGUOUS\n"
-  } else if !string_contains(s: fc_report, pattern: "DRYRUN-REFUSE unparseable control/dry_bad.dag") {
-    "CONTROL-FAIL dry-run-grouping: an unparseable file did not produce a located refusal\n"
+  } else if !string_contains(s: fc_report, pattern: "DRYRUN-REFUSE normalize-refused") || !string_contains(s: fc_report, pattern: "control/dry_bad.dag") {
+    "CONTROL-FAIL dry-run-grouping: a stage-refused file did not produce a located refusal\n"
   } else if !string_contains(s: fc_report, pattern: "DRYRUN-REFUSE unreadable control/dry_missing.dag") {
     "CONTROL-FAIL dry-run-grouping: an unreadable file did not produce a located refusal\n"
   } else if !string_contains(s: fc_report, pattern: "refused=2") {
     "CONTROL-FAIL dry-run-grouping: the two bad files were not counted as refused\n"
   } else if !string_contains(s: only_bad_report, pattern: "refused=1") {
-    "CONTROL-FAIL dry-run-grouping: a lone unparseable file did not refuse (would pass vacuously as zero heads)\n"
+    "CONTROL-FAIL dry-run-grouping: a lone stage-refused file did not refuse (would pass vacuously as zero heads)\n"
   } else if string_contains(s: only_bad_report, pattern: "refused=0") {
-    "CONTROL-FAIL dry-run-grouping: a lone unparseable file was reported refused=0 (silent zero heads)\n"
+    "CONTROL-FAIL dry-run-grouping: a lone stage-refused file was reported refused=0 (silent zero heads)\n"
   } else if !string_contains(s: only_empty_report, pattern: "refused=0") {
     "CONTROL-FAIL dry-run-grouping: a legitimate zero-free-head file was wrongly refused\n"
   } else if string_contains(s: only_empty_report, pattern: "DRYRUN-REFUSE") {
@@ -3919,18 +3937,18 @@ fn roster_kind_value_row() -> RosterHeadRow {
   RosterHeadRow { call: "chars", key: "chars", import_name: "chars", home: qualified_name_from_dotted_string(dotted: "std.host_text"), labels: [], head: KeepHead }
 }
 
-fn roster_kind_sites(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Optional<FreeMonoid<ScopedReferenceSite>> {
+fn roster_kind_sites(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterKindRead {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: "control/kind.dag"), prepared: lex) {
-    Rejected { diagnostics: _ } => Absent
+    Rejected { diagnostics: d } => RosterKindRefused { reason: RefusalTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: _ } => Absent
+        Rejected { diagnostics: d } => RosterKindRefused { reason: RefusalParseRefused { diagnostic: roster_stage_diagnostic(d: d) } }
         Accepted { value: artifact, diagnostics: _ } =>
           let parsed_spans = parse_artifact_span_index(artifact: artifact)
           match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parsed_spans) {
-            Rejected { diagnostics: _ } => Absent
+            Rejected { diagnostics: d } => RosterKindRefused { reason: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
             Accepted { value: scoped, diagnostics: _ } =>
-              Present { value: collect_scoped_module_reference_sites(root: scoped.tree.root, imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites }
+              RosterKindSites { sites: collect_scoped_module_reference_sites(root: scoped.tree.root, imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })).sites }
           }
       }
   }
@@ -3938,8 +3956,8 @@ fn roster_kind_sites(text: String, prepared: PreparedGrammar, lex: PreparedLexRu
 
 fn roster_kind_control(sides: List<RosterHomeSide>, name: String, text: String, row: RosterHeadRow, expected: Int, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   match roster_kind_sites(text: text, prepared: prepared, lex: lex) {
-    Absent => "CONTROL-FAIL " + name + ": the specimen did not normalize\n"
-    Present { value: sites } =>
+    RosterKindRefused { reason: reason } => "CONTROL-FAIL " + name + ": the specimen was refused before sites: " + roster_refusal_text(reason: reason) + "\n"
+    RosterKindSites { sites: sites } =>
       let wanted = fold_list(xs: sites, empty: 0, cons: fn(n, st) {
         if roster_spelling_is(qn: st.site.spelling, call: row.call) && roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: false) { n + 1 } else { n }
       })
@@ -5028,6 +5046,81 @@ fn roster_discriminant_head_row() -> RosterHeadRow {
   }
 }
 
+type DerivedHit { home: String, declaration: Node }
+
+type DerivedScan { unread: List<String>, hits: List<DerivedHit> }
+
+type DerivedBareReason
+  = BinderAtFrame
+  | BoundAtReferrerRoot
+
+type DerivedRefusalCause
+  = DerivedUnknown
+  | DerivedAmbiguous { homes: List<String> }
+  | DerivedHomeUnread { causes: List<String> }
+  | DerivedUndecided
+  | DerivedMalformedDeclaration { home: String }
+
+type DerivedHead
+  = DerivedRow { row: RosterHeadRow }
+  | DerivedBare { reason: DerivedBareReason }
+  | DerivedRefused { head: String, cause: DerivedRefusalCause }
+
+fn roster_derived_scan(reads: List<HomeModuleRead>, head: String) -> DerivedScan {
+  fold_list(xs: reads, empty: DerivedScan { unread: [], hits: [] }, cons: fn(acc, read) {
+    match read {
+      HomeModuleUnread { home: h, file: _, cause: c } => DerivedScan { unread: list_snoc_item(xs: acc.unread, item: concat(h, ": ", c)), hits: acc.hits }
+      HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: bs } =>
+        DerivedScan { unread: acc.unread, hits: fold_list(xs: bs, empty: acc.hits, cons: fn(hits, b) {
+          if symbol_lexeme(sym: b.name) == head && declaration_names_value(declaration: b.declaration) { list_snoc_item(xs: hits, item: DerivedHit { home: h, declaration: b.declaration }) } else { hits }
+        }) }
+    }
+  })
+}
+
+fn roster_derived_head_from_reads(head: String, reads: List<HomeModuleRead>) -> DerivedHead {
+  let scan = roster_derived_scan(reads: reads, head: head)
+  if !is_empty(xs: scan.unread) { DerivedRefused { head: head, cause: DerivedHomeUnread { causes: scan.unread } } }
+  else if length(xs: scan.hits) == 0 { DerivedRefused { head: head, cause: DerivedUnknown } }
+  else if length(xs: scan.hits) > 1 { DerivedRefused { head: head, cause: DerivedAmbiguous { homes: list_map(xs: scan.hits, f: fn(hit) { hit.home }) } } }
+  else {
+    match list_at_optional(xs: scan.hits, index: 0) {
+      Absent => DerivedRefused { head: head, cause: DerivedUnknown }
+      Present { value: hit } =>
+        match hit.declaration.kind {
+          TypeNode { connective: Arrow } => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: list_map(xs: arrow_domain_binder_names(n: hit.declaration), f: fn(sym) { symbol_lexeme(sym: sym) }), appended: [] } } }
+          _ => DerivedRefused { head: head, cause: DerivedMalformedDeclaration { home: hit.home } }
+        }
+    }
+  }
+}
+
+fn roster_derived_head_row(head: String, homes: List<String>, prepared: PreparedGrammar, lex: PreparedLexRules) -> DerivedHead {
+  roster_derived_head_from_reads(head: head, reads: list_map(xs: homes, f: fn(h) { home_module_read(home: h, prepared: prepared, lex: lex) }))
+}
+
+fn roster_derived_head_for_site(site: ScopedReferenceSite, head: String, reads: List<HomeModuleRead>) -> DerivedHead {
+  match site.head {
+    HeadBoundInFrame => DerivedBare { reason: BinderAtFrame }
+    HeadBoundAtRootValue => DerivedBare { reason: BoundAtReferrerRoot }
+    HeadBoundAtRootConstructor => DerivedBare { reason: BoundAtReferrerRoot }
+    HeadBindingUndecided => DerivedRefused { head: head, cause: DerivedUndecided }
+    HeadLexicallyUnbound => roster_derived_head_from_reads(head: head, reads: reads)
+  }
+}
+
+fn roster_home_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
+  home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex)
+}
+
+fn roster_qualify_discriminant_derived_rows(prepared: PreparedGrammar, lex: PreparedLexRules) -> List<RosterHeadRow> {
+  match roster_derived_head_row(head: "discriminant", homes: ["std.reflection"], prepared: prepared, lex: lex) {
+    DerivedRow { row: row } => [row]
+    DerivedBare { reason: _ } => []
+    DerivedRefused { head: _, cause: _ } => []
+  }
+}
+
 fn roster_qualify_control_row() -> RosterHeadRow {
   RosterHeadRow {
     call: "map_get",
@@ -5144,12 +5237,17 @@ fn roster_qualify_expect_refusal(name: String, before: String, needle: String, s
 }
 
 fn roster_qualify_head_list_control(name: String, text: String, spelling: String, want_free: Bool, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match roster_free_heads_opt(text: text, prepared: prepared, lex: lex) {
-    Absent => "CONTROL-FAIL " + name + ": the specimen did not normalize\n"
-    Present { value: heads } =>
-      let mentioned = fold_list(xs: heads, empty: false, cons: fn(acc, h) { acc || h == spelling })
-      if mentioned == want_free { "" } else {
-        if mentioned { "CONTROL-FAIL " + name + ": head " + spelling + " is reported free but must not be\n" } else { "CONTROL-FAIL " + name + ": head " + spelling + " is not reported free but must be\n" }
+  let kind_read = roster_free_heads_opt(text: text, prepared: prepared, lex: lex)
+  match kind_read {
+    RosterKindRefused { reason: reason } => "CONTROL-FAIL " + name + ": the specimen was refused before sites: " + roster_refusal_text(reason: reason) + "\n"
+    RosterKindSites { sites: _ } =>
+      match roster_free_heads_of(kind_read: kind_read) {
+        Absent => "CONTROL-FAIL " + name + ": sites present but the free-head population was absent\n"
+        Present { value: heads } =>
+          let mentioned = fold_list(xs: heads, empty: false, cons: fn(acc, h) { acc || h == spelling })
+          if mentioned == want_free { "" } else {
+            if mentioned { "CONTROL-FAIL " + name + ": head " + spelling + " is reported free but must not be\n" } else { "CONTROL-FAIL " + name + ": head " + spelling + " is not reported free but must be\n" }
+          }
       }
   }
 }
@@ -5180,9 +5278,9 @@ fn roster_qualify_control_verdicts(sides: List<RosterHomeSide>, prepared: Prepar
     roster_control_verdict(name: "qualify-imported-member-not-free", fail: roster_qualify_head_list_control(name: "qualify-imported-member-not-free", text: "module c.qualify\n\nimport std.algebra { map_lookup }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  map_lookup(m: m, key: k)\n}\n", spelling: "map_lookup", want_free: false, prepared: prepared, lex: lex)),
     roster_control_verdict(name: "qualify-same-module-fn-not-free", fail: roster_qualify_head_list_control(name: "qualify-same-module-fn-not-free", text: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn helper(x: Int) -> Int {\n  x\n}\n\nfn g() -> Int {\n  helper(1)\n}\n", spelling: "helper", want_free: false, prepared: prepared, lex: lex)),
     roster_control_verdict(name: "qualify-unbound-head-still-reported", fail: roster_qualify_head_list_control(name: "qualify-unbound-head-still-reported", text: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(xs: List<String>) -> Int {\n  fold(xs, 0)\n}\n", spelling: "fold", want_free: true, prepared: prepared, lex: lex)),
-    roster_control_verdict(name: "qualify-discriminant-free-head", fail: roster_qualify_expect_text_in(name: "qualify-discriminant-free-head", rows: [roster_discriminant_head_row()], before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  discriminant(x) == \"Encoding\"\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  std.reflection.discriminant(v: x) == \"Encoding\"\n}\n", sides: sides, prepared: prepared, lex: lex)),
-    roster_control_verdict(name: "qualify-discriminant-labelled-slot-retained", fail: roster_qualify_expect_text_in(name: "qualify-discriminant-labelled-slot-retained", rows: [roster_discriminant_head_row()], before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  discriminant(v: x) == \"Width\"\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  std.reflection.discriminant(v: x) == \"Width\"\n}\n", sides: sides, prepared: prepared, lex: lex)),
-    roster_control_verdict(name: "qualify-discriminant-arity-refuses", fail: roster_qualify_expect_refusal_in_rows(name: "qualify-discriminant-arity-refuses", rows: [roster_discriminant_head_row()], before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String, y: String) -> Bool {\n  discriminant(x, y) == \"Width\"\n}\n", needle: "rename-call-arity call=discriminant", sides: sides, prepared: prepared, lex: lex))
+    roster_control_verdict(name: "qualify-discriminant-free-head", fail: roster_qualify_expect_text_in(name: "qualify-discriminant-free-head", rows: roster_qualify_discriminant_derived_rows(prepared: prepared, lex: lex), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  discriminant(x) == \"Encoding\"\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  std.reflection.discriminant(v: x) == \"Encoding\"\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    roster_control_verdict(name: "qualify-discriminant-labelled-slot-retained", fail: roster_qualify_expect_text_in(name: "qualify-discriminant-labelled-slot-retained", rows: roster_qualify_discriminant_derived_rows(prepared: prepared, lex: lex), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  discriminant(v: x) == \"Width\"\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String) -> Bool {\n  std.reflection.discriminant(v: x) == \"Width\"\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    roster_control_verdict(name: "qualify-discriminant-arity-refuses", fail: roster_qualify_expect_refusal_in_rows(name: "qualify-discriminant-arity-refuses", rows: roster_qualify_discriminant_derived_rows(prepared: prepared, lex: lex), before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: String, y: String) -> Bool {\n  discriminant(x, y) == \"Width\"\n}\n", needle: "rename-call-arity call=discriminant", sides: sides, prepared: prepared, lex: lex))
   ]
 }
 

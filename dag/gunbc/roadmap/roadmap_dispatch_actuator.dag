@@ -210,7 +210,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { AttemptIdentityStore, AttemptIdentityClaimed, AttemptIdentityClaimRefused, attempt_identity_claim, attempt_identity_claim_first_for_order }
 import gunbc.roadmap.roadmap_attempt_key {
   dispatch_attempt_key,
-  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
+  AttemptSubjectRead, AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
   attempt_subject_of_key, attempt_subject_of_identity, attempt_subject_refusal_detail,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -921,7 +921,7 @@ type DispatchRequestGate
 
 type DispatchLiveSession {
   session_name: String
-  node_id: String
+  node_id: MintedIdentity
   windows: Int
   lease_verdict: ObservationVerdict
   worker: WorkerObservation
@@ -1243,7 +1243,7 @@ fn dispatch_branch_name(node_id: MintedIdentity, attempt_key: String) -> String 
 
 fn fixture_projection_standing_refusal_tmux_entry() -> TmuxLsEntry {
   TmuxLsEntry {
-    session_name: "gunbc-dispatch-panel-a",
+    session_name: "gunbc-dispatch-rnfx_panel-a",
     windows: 1,
   }
 }
@@ -2572,6 +2572,40 @@ fn filter_dispatch_tmux_sessions(entries: List<TmuxLsEntry>) -> List<TmuxLsEntry
   entries |> filter(e => starts_with(s: e.session_name, prefix: dispatch_tmux_session_prefix))
 }
 
+type DispatchSessionEntry {
+  entry: TmuxLsEntry
+  node_id: MintedIdentity
+}
+
+type DispatchSessionEntriesRead
+  = DispatchSessionEntriesAddressed { sessions: List<DispatchSessionEntry> }
+  | DispatchSessionEntriesRefused { detail: String }
+
+fn dispatch_session_entry_refusal_detail(session_name: String) -> String {
+  let subject = dispatch_session_subject(session_name: session_name)
+  attempt_subject_refusal_detail(read: subject, located: join(["dispatch tmux session '", session_name, "'"], ""))
+}
+
+fn dispatch_session_entries_addressed(entries: List<TmuxLsEntry>) -> DispatchSessionEntriesRead {
+  fold(
+    filter_dispatch_tmux_sessions(entries: entries),
+    init: DispatchSessionEntriesAddressed { sessions: [] },
+    f: (acc, e) =>
+      match acc {
+        DispatchSessionEntriesRefused { detail: _ } => acc
+        DispatchSessionEntriesAddressed { sessions } =>
+          match dispatch_session_subject(session_name: e.session_name) {
+            AttemptSubjectMinted { identity } =>
+              DispatchSessionEntriesAddressed { sessions: concat(sessions, [DispatchSessionEntry { entry: e, node_id: identity }]) }
+            AttemptSubjectNotMinted { key: _ } =>
+              DispatchSessionEntriesRefused { detail: dispatch_session_entry_refusal_detail(session_name: e.session_name) }
+            AttemptSubjectUnaddressable { key: _ } =>
+              DispatchSessionEntriesRefused { detail: dispatch_session_entry_refusal_detail(session_name: e.session_name) }
+          }
+      },
+  )
+}
+
 fn tmux_session_observation_for_scope(
   scope: TmuxSessionScope,
   entries: List<TmuxLsEntry>,
@@ -2788,37 +2822,39 @@ fn classify_dispatch_request(
   }
 }
 
-fn dispatch_node_id_from_session_name(session_name: String) -> String {
-  if starts_with(s: session_name, prefix: dispatch_tmux_session_prefix) {
+fn dispatch_session_subject(session_name: String) -> AttemptSubjectRead {
+  attempt_subject_of_key(key: if starts_with(s: session_name, prefix: dispatch_tmux_session_prefix) {
     substring(
       s: session_name,
       start: string_length(s: dispatch_tmux_session_prefix),
       end: string_length(s: session_name),
     )
   } else {
-    ""
-  }
+    session_name
+  })
 }
 
 fn dispatch_live_session_row_for_scope(
-  entry: TmuxLsEntry,
+  session: DispatchSessionEntry,
   scope: TmuxSessionScope,
   instance: ProviderInstance,
 ) -> DispatchLiveSession {
+  let entry = session.entry
   let obs = SessionNameObserved {
     session_name: entry.session_name as NonEmptyStr,
     windows: entry.windows,
   }
   DispatchLiveSession {
     session_name: entry.session_name,
-    node_id: dispatch_node_id_from_session_name(session_name: entry.session_name),
+    node_id: session.node_id,
     windows: entry.windows,
     lease_verdict: classify_tmux_session(scope: scope, obs: obs),
     worker: worker_observation_without_provider_probe(instance: instance),
   }
 }
 
-fn live_session_row(entry: TmuxLsEntry, scope: TmuxSessionScope) -> DispatchLiveSession? {
+fn live_session_row(session: DispatchSessionEntry, scope: TmuxSessionScope) -> DispatchLiveSession? {
+  let entry = session.entry
   match dispatch_worker_observation() {
     Present { value: worker } => {
       let obs = SessionNameObserved {
@@ -2828,7 +2864,7 @@ fn live_session_row(entry: TmuxLsEntry, scope: TmuxSessionScope) -> DispatchLive
       Present {
         value: DispatchLiveSession {
           session_name: entry.session_name,
-          node_id: dispatch_node_id_from_session_name(session_name: entry.session_name),
+          node_id: session.node_id,
           windows: entry.windows,
           lease_verdict: classify_tmux_session(scope: scope, obs: obs),
           worker: worker,
@@ -2840,7 +2876,7 @@ fn live_session_row(entry: TmuxLsEntry, scope: TmuxSessionScope) -> DispatchLive
 }
 
 fn dispatch_tmux_session_scope_for_live_session(sess: DispatchLiveSession) -> TmuxSessionScope? {
-  let node_id = sess.node_id as MintedIdentity
+  let node_id = sess.node_id
   match sess.worker.configured_provider.kind {
     CodexCliProvider =>
       match sess.worker.process {
@@ -2879,14 +2915,14 @@ fn dispatch_tmux_session_scope_for_live_session(sess: DispatchLiveSession) -> Tm
     ClaudeCliProvider =>
       Present {
         value: dispatch_tmux_session_scope_for_process_fingerprint(
-          node_id: sess.node_id as MintedIdentity,
+          node_id: sess.node_id,
           process_fingerprint: dispatch_claude_process_fingerprint,
         ),
       }
     CursorCliProvider =>
       Present {
         value: dispatch_tmux_session_scope_for_process_fingerprint(
-          node_id: sess.node_id as MintedIdentity,
+          node_id: sess.node_id,
           process_fingerprint: dispatch_cursor_process_fingerprint,
         ),
       }
@@ -2904,35 +2940,34 @@ fn dispatch_session_cleanup_for_live_session(sess: DispatchLiveSession) -> Dispa
 }
 
 fn dispatch_live_session_for_entry(
-  entry: TmuxLsEntry,
+  session: DispatchSessionEntry,
   selection: DispatchActuatorSelection,
 ) -> DispatchLiveSession? {
-  let node_id = dispatch_node_id_from_session_name(session_name: entry.session_name)
-  match dispatch_tmux_session_scope(node_id: node_id as MintedIdentity, selection: selection) {
-    Present { value: scope } => live_session_row(entry: entry, scope: scope)
+  match dispatch_tmux_session_scope(node_id: session.node_id, selection: selection) {
+    Present { value: scope } => live_session_row(session: session, scope: scope)
     Absent => none
   }
 }
 
 fn append_present_live_session(
   acc: List<DispatchLiveSession>,
-  entry: TmuxLsEntry,
+  session: DispatchSessionEntry,
   selection: DispatchActuatorSelection,
 ) -> List<DispatchLiveSession> {
-  match dispatch_live_session_for_entry(entry: entry, selection: selection) {
+  match dispatch_live_session_for_entry(session: session, selection: selection) {
     Present { value: row } => concat(acc, [row])
     Absent => acc
   }
 }
 
 fn dispatch_live_sessions_from_entries(
-  entries: List<TmuxLsEntry>,
+  sessions: List<DispatchSessionEntry>,
   selection: DispatchActuatorSelection,
 ) -> List<DispatchLiveSession> {
   fold(
-    filter_dispatch_tmux_sessions(entries: entries),
+    sessions,
     init: [],
-    f: fn(acc, e) { append_present_live_session(acc: acc, entry: e, selection: selection) },
+    f: fn(acc, s) { append_present_live_session(acc: acc, session: s, selection: selection) },
   )
 }
 
@@ -2983,23 +3018,38 @@ fn dispatch_attempt_branch_of(line: String, key: String, attempt_key: String) ->
   }
 }
 
-fn parse_dispatch_attempt_branch(line: String) -> DispatchAttemptBranchRead {
+type DispatchBranchParts
+  = DispatchBranchKeyed { key: String, attempt_key: String }
+  | NotDispatchBranchParts
+
+fn dispatch_branch_parts(line: String) -> DispatchBranchParts {
   if starts_with(s: line, prefix: dispatch_branch_prefix) {
     let rest = substring(s: line, start: string_length(s: dispatch_branch_prefix), end: string_length(s: line))
     if rest == "" {
-      NotADispatchAttemptBranch
+      NotDispatchBranchParts
     } else {
       let segs = split(s: rest, delimiter: "-a")
       let last = segs |> fold(init: "", f: (acc, x) => x)
       if count(segs) >= 2 && string_length(s: last) == 16 {
         let key = substring(s: rest, start: 0, end: string_length(s: rest) - 18)
-        if key == "" { NotADispatchAttemptBranch } else { dispatch_attempt_branch_of(line: line, key: key, attempt_key: last) }
+        if key == "" { NotDispatchBranchParts } else { DispatchBranchKeyed { key: key, attempt_key: last } }
       } else {
-        dispatch_attempt_branch_of(line: line, key: rest, attempt_key: "")
+        DispatchBranchKeyed { key: rest, attempt_key: "" }
       }
     }
   } else {
-    NotADispatchAttemptBranch
+    NotDispatchBranchParts
+  }
+}
+
+fn dispatch_branch_name_for_key(key: String, attempt_key: String) -> String {
+  if attempt_key == "" { join([dispatch_branch_prefix, key], "") } else { join([dispatch_branch_prefix, key, "-a", attempt_key], "") }
+}
+
+fn parse_dispatch_attempt_branch(line: String) -> DispatchAttemptBranchRead {
+  match dispatch_branch_parts(line: line) {
+    NotDispatchBranchParts => NotADispatchAttemptBranch
+    DispatchBranchKeyed { key, attempt_key } => dispatch_attempt_branch_of(line: line, key: key, attempt_key: attempt_key)
   }
 }
 
@@ -3324,10 +3374,11 @@ fn worker_process_for_session(
 }
 
 fn live_session_row_with_process(
-  entry: TmuxLsEntry,
+  session: DispatchSessionEntry,
   scope: TmuxSessionScope,
   process: WorkerProcessEvidence,
 ) -> DispatchLiveSession? {
+  let entry = session.entry
   match dispatch_worker_observation_for_process(process: process) {
     Present { value: worker } => {
       let obs = match worker_process_observed_command(process: process) {
@@ -3346,7 +3397,7 @@ fn live_session_row_with_process(
       Present {
         value: DispatchLiveSession {
           session_name: entry.session_name,
-          node_id: dispatch_node_id_from_session_name(session_name: entry.session_name),
+          node_id: session.node_id,
           windows: entry.windows,
           lease_verdict: classify_tmux_session(scope: scope, obs: obs),
           worker: worker,
@@ -3367,7 +3418,7 @@ fn dispatch_tmux_session_scope_for_recorded(
   recorded: List<RecordedAttemptFingerprint>,
   selection: DispatchActuatorSelection,
 ) -> TmuxSessionScope? {
-  match (recorded |> filter(r => r.node_id == node_id as String)).first() {
+  match (recorded |> filter(r => r.node_id == node_id)).first() {
     Present { value: r } =>
       Present {
         value: dispatch_tmux_session_scope_for_process_fingerprint(node_id: node_id, process_fingerprint: r.fingerprint),
@@ -3378,21 +3429,20 @@ fn dispatch_tmux_session_scope_for_recorded(
 
 fn append_present_live_session_with_process(
   acc: List<DispatchLiveSession>,
-  entry: TmuxLsEntry,
+  session: DispatchSessionEntry,
   panes: List<TmuxAttemptPaneEntry>,
   pane_observation_refusal: String,
   selection: DispatchActuatorSelection,
   recorded: List<RecordedAttemptFingerprint>,
 ) -> List<DispatchLiveSession> {
-  let node_id = dispatch_node_id_from_session_name(session_name: entry.session_name)
-  match dispatch_tmux_session_scope_for_recorded(node_id: node_id as MintedIdentity, recorded: recorded, selection: selection) {
+  match dispatch_tmux_session_scope_for_recorded(node_id: session.node_id, recorded: recorded, selection: selection) {
     Present { value: scope } =>
       match live_session_row_with_process(
-        entry: entry,
+        session: session,
         scope: scope,
         process: worker_process_for_session(
           panes: panes,
-          session_name: entry.session_name,
+          session_name: session.entry.session_name,
           pane_observation_refusal: pane_observation_refusal,
         ),
       ) {
@@ -3404,19 +3454,19 @@ fn append_present_live_session_with_process(
 }
 
 fn dispatch_live_sessions_with_process(
-  entries: List<TmuxLsEntry>,
+  sessions: List<DispatchSessionEntry>,
   panes: List<TmuxAttemptPaneEntry>,
   pane_observation_refusal: String,
   selection: DispatchActuatorSelection,
   recorded: List<RecordedAttemptFingerprint>,
 ) -> List<DispatchLiveSession> {
   fold(
-    filter_dispatch_tmux_sessions(entries: entries),
+    sessions,
     init: [],
-    f: fn(acc, entry) {
+    f: fn(acc, s) {
       append_present_live_session_with_process(
         acc: acc,
-        entry: entry,
+        session: s,
         panes: panes,
         pane_observation_refusal: pane_observation_refusal,
         selection: selection,
