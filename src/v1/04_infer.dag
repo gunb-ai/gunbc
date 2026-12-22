@@ -18647,18 +18647,42 @@ fn equality_synthesis_scope(env: v1.compiler.infer_env.TypeEnv, module_name: Str
   }
 }
 
+fn equality_dependency_refused(dep: std.operator_realization.DeclarationEqualityPlan, identity: String, scope: InferScope) -> Bool {
+  if dep.declaration == identity { false } else {
+    match dep.reading {
+      std.operator_realization.DeclarationUnreadable { declaration_name: _ } => false
+      std.operator_realization.DeclarationRead { reference: r } =>
+        match v1.compiler.infer_env.declaration_node_of_ref(d: r, env: scope.type_env) {
+          Absent => false
+          Present { value: target } =>
+            let walk = equality_declaration_walk(rt: target, peeled: target, name: r.decl_name as String, identity: dep.declaration, scope: scope, visited: empty_map(), depth: 0, at_root: false)
+            walk.refusal != none
+        }
+    }
+  }
+}
+
 fn equality_synthesized_for(item: v1.std.core.Node, scope: InferScope) -> List<v1.std.core.Node> {
   let is_type_decl = (item.connective == v1.std.core.Conj || item.connective == v1.std.core.Disj) && item.transport == none
   if !is_type_decl { [] } else {
     let si = scope.type_env.source_indices
     let name = v1.std.core.authored_name_at(source_indices: si, node: item)
     let identity = v1.compiler.infer_types.node_declaration_identity(n: item, source_indices: si)
-    let w = equality_declaration_walk(rt: item, peeled: item, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
-    if w.refusal != none { [] } else {
-      match equality_plan_of_walk(w: w) {
+    let resolved_item = match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: name) {
+      Present { value: d } => if d.span.file == item.span.file && d.span.start == item.span.start { d } else { item }
+      Absent => item
+    }
+    let raw = equality_declaration_walk(rt: item, peeled: item, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
+    let resolved = equality_declaration_walk(rt: resolved_item, peeled: resolved_item, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
+    if raw.refusal != none || resolved.refusal != none { [] } else {
+      let chosen = match equality_plan_of_walk(w: resolved) {
+        Present { value: resolved_plan } => Present { value: resolved_plan }
+        Absent => equality_plan_of_walk(w: raw)
+      }
+      match chosen {
         Absent => []
         Present { value: plan } =>
-          if !equality_plan_synthesizable(plan: plan) { [] } else {
+          if !equality_plan_synthesizable(plan: plan) || (plan.declarations |> any(dep => equality_dependency_refused(dep: dep, identity: identity, scope: scope))) { [] } else {
             match plan.declarations |> filter(d => d.declaration == identity) |> first {
               Absent => []
               Present { value: dp } => [equality_derived_declaration(module_name: scope.module_name, decl_name: name, dp: dp)]
