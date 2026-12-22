@@ -7,10 +7,10 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 
 type ViewSortDirection = ViewAscending | ViewDescending
 type ViewSortTerm { key: IssueResultsSortKey, direction: ViewSortDirection }
-type IssueViewPreferences { sorts: List<ViewSortTerm>, query: String, band: String, project: String, selected: String, expanded: Bool }
+type IssueViewPreferences { sorts: List<ViewSortTerm>, query: String, band: String, selected: String, expanded: Bool }
 
 fn default_issue_view_preferences() -> IssueViewPreferences {
-  IssueViewPreferences { sorts: [ViewSortTerm { key: IssueSortStatus, direction: ViewDescending }, ViewSortTerm { key: IssueSortPriority, direction: ViewAscending }], query: "", band: "all", project: "", selected: "", expanded: false }
+  IssueViewPreferences { sorts: [ViewSortTerm { key: IssueSortStatus, direction: ViewDescending }, ViewSortTerm { key: IssueSortPriority, direction: ViewAscending }], query: "", band: "all", selected: "", expanded: false }
 }
 
 fn view_sort_wire(term: ViewSortTerm) -> String {
@@ -26,7 +26,6 @@ fn issue_view_preferences_json(prefs: IssueViewPreferences) -> JsonValue {
     json_kv(key: "sorts", value: json_array(elements: map(prefs.sorts, term => json_string(s: view_sort_wire(term: term))))),
     json_kv(key: "query", value: json_string(s: prefs.query)),
     json_kv(key: "band", value: json_string(s: prefs.band)),
-    json_kv(key: "project", value: json_string(s: prefs.project)),
     json_kv(key: "selected", value: json_string(s: prefs.selected)),
     json_kv(key: "expanded", value: json_bool(b: prefs.expanded)),
   ])
@@ -63,15 +62,12 @@ fn issue_view_preferences_fields(doc: JsonValue, terms: List<ViewSortTerm>) -> I
     Absent => none
     Present { value: query } => match json_field_value(r: json_field_string(obj: doc, key: "band")) {
       Absent => none
-      Present { value: band } => match json_field_value(r: json_field_string(obj: doc, key: "project")) {
+      Present { value: band } => match json_field_value(r: json_field_string(obj: doc, key: "selected")) {
         Absent => none
-        Present { value: project } => match json_field_value(r: json_field_string(obj: doc, key: "selected")) {
+        Present { value: selected } => match json_field_value(r: json_field_bool(obj: doc, key: "expanded")) {
           Absent => none
-          Present { value: selected } => match json_field_value(r: json_field_bool(obj: doc, key: "expanded")) {
-            Absent => none
-            Present { value: expanded } => if string_length(s: query) > 500 || string_length(s: project) > 256 || string_length(s: selected) > 256 || !any(["all", "active", "ready", "not-ready", "done", "superseded"], value => value == band) { none }
-              else { Present { value: IssueViewPreferences { sorts: terms, query: query, band: band, project: project, selected: selected, expanded: expanded } } }
-          }
+          Present { value: expanded } => if string_length(s: query) > 500 || string_length(s: selected) > 256 || !any(["all", "active", "ready", "not-ready", "done", "superseded"], value => value == band) { none }
+            else { Present { value: IssueViewPreferences { sorts: terms, query: query, band: band, selected: selected, expanded: expanded } } }
         }
       }
     }
