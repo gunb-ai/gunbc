@@ -6182,6 +6182,30 @@ pub fn map_key_retention_operand_key_generics(
     }
 }
 
+pub fn map_key_retention_key_carrying_formal_identity(identity: String) -> bool {
+    (((((v1_rt::starts_with(identity.clone(), "'key' of ".to_string())
+        || v1_rt::starts_with(identity.clone(), "'m' of ".to_string()))
+        || v1_rt::starts_with(identity.clone(), "'map' of ".to_string()))
+        || v1_rt::starts_with(identity.clone(), "'acc' of ".to_string()))
+        || v1_rt::starts_with(identity.clone(), "'base' of ".to_string()))
+        || v1_rt::starts_with(identity.clone(), "'overlay' of ".to_string()))
+}
+
+pub fn map_key_retention_write_call_plan(node: Rc<Node>) -> Rc<Vec<Rc<ResolvedCallFormal>>> {
+    match (*node.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprCall {
+            call_semantics: cs, ..
+        } => match cs.clone().as_deref().cloned() {
+            Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                application_plan: plan,
+                ..
+            }) => plan.clone(),
+            _ => Rc::new(vec![]),
+        },
+        _ => Rc::new(vec![]),
+    }
+}
+
 pub fn map_key_retention_write_key_generics(
     node: Rc<Node>,
     generics: Rc<Vec<String>>,
@@ -6190,12 +6214,36 @@ pub fn map_key_retention_write_key_generics(
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let spelling = map_key_retention_call_spelling(node.clone());
         let own = if is_map_key_write_operation_spelling(spelling) {
-            match map_key_retention_write_operand(node.clone(), 1) {
-                std::option::Option::None => Rc::new(vec![]),
-                Some(operand) => {
-                    map_key_retention_operand_key_generics(operand.clone(), generics.clone())
-                }
-            }
+            map_key_retention_write_call_plan(node.clone())
+                .iter()
+                .cloned()
+                .fold(
+                    Rc::new(vec![]),
+                    |acc: Rc<Vec<String>>, step: Rc<ResolvedCallFormal>| {
+                        if !map_key_retention_key_carrying_formal_identity(
+                            step.formal.parameter_identity.clone(),
+                        ) {
+                            acc.clone()
+                        } else {
+                            match step.matched_argument_index.clone() {
+                                std::option::Option::None => acc.clone(),
+                                Some(idx) => {
+                                    match map_key_retention_write_operand(node.clone(), idx.clone())
+                                    {
+                                        std::option::Option::None => acc.clone(),
+                                        Some(operand) => v1_union_string_names(
+                                            acc.clone(),
+                                            map_key_retention_operand_key_generics(
+                                                operand.clone(),
+                                                generics.clone(),
+                                            ),
+                                        ),
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
         } else {
             Rc::new(vec![])
         };
@@ -6235,8 +6283,15 @@ pub fn v1_key_retention_demand_for_fn(
         let spelling = map_key_retention_call_spelling(body.clone());
         let here = if is_map_key_write_operation_spelling(spelling.clone()) {
             {
-                let direct = body.children.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, child: Rc<Node>| {
-                        let found = match child.inferred.clone().as_deref().cloned() {
+                let direct = map_key_retention_write_call_plan(body.clone()).iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, step: Rc<ResolvedCallFormal>| if !map_key_retention_key_carrying_formal_identity(step.formal.parameter_identity.clone()) {
+                        acc
+                    } else {
+                        {
+                            let found = match step.matched_argument_index.clone() {
+    std::option::Option::None => Rc::new(vec![]),
+    Some(idx) => match map_key_retention_write_operand(body.clone(), idx.clone()) {
+    std::option::Option::None => Rc::new(vec![]),
+    Some(child) => match child.inferred.clone().as_deref().cloned() {
     Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => match (*map_key_realization_evidence(ty.clone(), source_indices.clone())).clone() {
     crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => match map_key_retention_binder(ty.clone(), generic_param_names.clone()) {
     Some(binder) => Rc::new(vec![binder.clone()]),
@@ -6245,9 +6300,12 @@ pub fn v1_key_retention_demand_for_fn(
     _ => Rc::new(vec![]),
 },
     _ => map_key_retention_binder_from_param_name(child.clone(), value_params.clone(), generic_param_names.clone(), source_indices.clone(), local_inits.clone(), 0),
+},
+},
 };
 v1_union_string_names(acc, found.clone())
-});
+}
+                    });
                 if ((direct.clone().len() as i64) == 0) {
                     {
                         let key_generics = map_key_retention_write_key_generics(
