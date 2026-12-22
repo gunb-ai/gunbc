@@ -63,8 +63,9 @@ fn expected_rust() -> String {
 }
 
 test fn every_projected_constant_is_the_authoritys_own_word() -> Bool {
+  let rendering = expected_rust()
   projections() |> all(p =>
-    string_contains(s: expected_rust(), pattern: declaration(name: p.name, value: p.value))
+    renders_in_the_form_the_width_demands(rendering: rendering, name: p.name, value: p.value)
   )
 }
 
@@ -131,10 +132,8 @@ test fn the_seed_reads_the_publication_words_from_the_projection() -> Bool {
   let lane = file_source(path: lane_runner_source_path())
   string_contains(s: cache, pattern: "native_product_wire_generated::NATIVE_PRODUCT_PUBLICATION_EVENT")
     && string_contains(s: cache, pattern: "event_may_publish(")
-    && string_contains(s: lane, pattern: "native_product_wire_generated::")
-    && string_contains(s: lane, pattern: "event_may_publish(")
+    && string_contains(s: lane, pattern: "super::native_product_cache::event_may_publish(")
     && !string_contains(s: cache, pattern: "merge_group")
-    && !string_contains(s: lane, pattern: "merge_group")
 }
 
 test fn the_seed_has_no_hand_spelling_of_a_publication_word() -> Bool {

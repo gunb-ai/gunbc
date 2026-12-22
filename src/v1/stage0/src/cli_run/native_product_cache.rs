@@ -1522,7 +1522,10 @@ mod tests {
         assert!(matches!(lookup(&store, &k), Lookup::Refused { .. }));
         commit(&store, &k, &bin, &manifest_for(&k, b"fresh-build")).unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Hit { .. }));
-        assert!(store.join("dddd").join("committed-this-run").exists());
+        assert!(store
+            .join("dddd")
+            .join(NATIVE_PRODUCT_COMMITTED_MARKER)
+            .exists());
     }
 
     // A verified existing entry (a peer won, or a verified restore) is left as it is and is NOT
@@ -1545,7 +1548,10 @@ mod tests {
         .unwrap();
         commit(&store, &k, &bin, &m).unwrap();
         assert!(matches!(lookup(&store, &k), Lookup::Hit { .. }));
-        assert!(!store.join("eeee").join("committed-this-run").exists());
+        assert!(!store
+            .join("eeee")
+            .join(NATIVE_PRODUCT_COMMITTED_MARKER)
+            .exists());
     }
 
     // Defect: the workflow makes only the job-private root; the restore installs into
