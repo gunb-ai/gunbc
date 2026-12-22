@@ -562,21 +562,65 @@ fn ambiguous_name_at_a_consuming_position_loses_the_refusal_pinned_by_the_bindin
     }
 }
 
+fn check_refusal_sites(expected: &[(i64, i64)], got: &[(i64, i64)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for site in expected {
+        let count = got.iter().filter(|g| **g == *site).count();
+        if count == 0 {
+            problems.push(format!(
+                "expected refusal site ({}, {}) has no refusal",
+                site.0, site.1
+            ));
+        } else if count > 1 {
+            problems.push(format!(
+                "expected refusal site ({}, {}) was refused {} times, expected exactly one",
+                site.0, site.1, count
+            ));
+        }
+    }
+    for site in got {
+        if !expected.contains(site) {
+            problems.push(format!(
+                "refusal sited at ({}, {}), which is not an expected ambiguous-token site",
+                site.0, site.1
+            ));
+        }
+    }
+    problems
+}
+
 fn ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token() {
     let peer_a =
         "module ambloc.a\ntype Leaf { field: Int }\nfn a_probe(x: Leaf) -> Int { x.field }\n";
     let peer_b =
         "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
     let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn entry_probe(x: Leaf) -> Int { x.field }\n\nfn entry_shadow() -> Int {\n  let Leaf: Int = 41\n  Leaf\n}\n\ndata entry_count: Int = entry_probe(Leaf { field: 1 }) + entry_shadow()\n";
+    // The fixture authors the bare spelling at exactly four sites: (5,19) the signature
+    // annotation, (8,7) the local `let Leaf` binder, (9,3) the local use, (12,37) the
+    // constructor argument. Only the two reads of the ambiguous global must refuse;
+    // the binder and the local use belong to the local scope and must not.
+    let authored = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
+    assert_eq!(
+        authored,
+        vec![(5, 19), (8, 7), (9, 3), (12, 37)],
+        "same-name-binder fixture drifted: authored bare-spelling sites changed"
+    );
     position_siting_assertions(
         "signature_read_beside_same_name_local_binder",
         peer_a,
         peer_b,
         entry,
+        &[(5, 19), (12, 37)],
     );
 }
 
-fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &str) {
+fn position_siting_assertions(
+    label: &str,
+    peer_a: &str,
+    peer_b: &str,
+    entry: &str,
+    expected: &[(i64, i64)],
+) {
     let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
     assert!(
         !sites.is_empty(),
@@ -603,6 +647,7 @@ fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &s
         "{label}: this position must still refuse the ambiguous bare spelling; a silence here is the consuming-position defect pinned by gunbc.recurring_failure_mode::a_bare_type_name_binds_the_wrong_declaration, not a pass: {:?}",
         diagnostic_messages(&result)
     );
+    let mut got_sites = Vec::new();
     for refusal in refusals {
         let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
         assert_ne!(
@@ -621,7 +666,13 @@ fn position_siting_assertions(label: &str, peer_a: &str, peer_b: &str, entry: &s
             sites.contains(&(line, col)),
             "{label}: the refusal must be sited at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}"
         );
+        got_sites.push((line, col));
     }
+    let problems = check_refusal_sites(expected, &got_sites);
+    assert!(
+        problems.is_empty(),
+        "{label}: refusal sites must match the expected ambiguous-token sites exactly; problems: {problems:?}; refused sites: {got_sites:?}; expected: {expected:?}"
+    );
 }
 
 fn ambiguous_reference_refusals_are_sited_per_token() {
@@ -631,9 +682,10 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
         "module ambloc.b\ntype Leaf { field: Int }\nfn b_probe(x: Leaf) -> Int { x.field }\n";
     let entry = "module ambloc.entry\nimport ambloc.a { a_probe }\nimport ambloc.b { b_probe }\n\nfn first_probe(x: Leaf) -> Int { x.field }\n\nfn second_probe(y: Leaf) -> Int { y.field }\n\ndata entry_count: Int = 0\n";
     let sites = standalone_token_sites(entry, "ambloc/entry.dag", "Leaf");
-    assert!(
-        sites.len() >= 2,
-        "the fixture must author the ambiguous spelling at two distinct occurrences, got {sites:?}"
+    assert_eq!(
+        sites,
+        vec![(5, 19), (7, 20)],
+        "the fixture must author the ambiguous spelling at exactly the two expected occurrences, got {sites:?}"
     );
     let result = compile_multi(&[
         ("ambloc/a.dag", peer_a),
@@ -656,6 +708,7 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
         "an ambiguous bare spelling must still refuse, got: {:?}",
         diagnostic_messages(&result)
     );
+    let mut got_sites = Vec::new();
     for refusal in refusals.iter() {
         let message = diagnostic_to_message(refusal.diagnostic.clone());
         let (line, col) = diag_line_col(refusal, entry, "ambloc/entry.dag");
@@ -678,7 +731,44 @@ fn ambiguous_reference_refusals_are_sited_per_token() {
             sites.contains(&(line, col)),
             "every refusal must sit at an authored occurrence of the bare spelling; sited at ({line}, {col}), authored occurrences: {sites:?}: {message}"
         );
+        got_sites.push((line, col));
     }
+    let problems = check_refusal_sites(&[(5, 19), (7, 20)], &got_sites);
+    assert!(
+        problems.is_empty(),
+        "every ambiguous token must be refused exactly once, with its own site; problems: {problems:?}; refused sites: {got_sites:?}; expected: one refusal per token at (5, 19) and (7, 20)"
+    );
+}
+
+fn refusal_site_controls_are_exact() {
+    // RED-1: the same-name-binder shape refusing only the unrelated local binder at
+    // (8,7) must fail. The pre-strengthening assertion accepted it: (8,7) was a member
+    // of the authored bare-spelling site set, and one refusal anywhere was enough.
+    let red1 = check_refusal_sites(&[(5, 19), (12, 37)], &[(8, 7)]);
+    assert!(
+        !red1.is_empty(),
+        "RED-1 must bite: a refusal planted at the local binder (8,7) must not satisfy the expected ambiguous-read sites; checker said clean"
+    );
+    // RED-2: a single refusal for two ambiguous tokens must fail. The pre-strengthening
+    // per-token assertion accepted it: it only required refusals.is_empty() == false.
+    let red2 = check_refusal_sites(&[(5, 19), (7, 20)], &[(5, 19)]);
+    assert!(
+        !red2.is_empty(),
+        "RED-2 must bite: one refusal cannot cover two ambiguous tokens; checker said clean"
+    );
+    // RED-3: a doubled refusal on one token while the other token stays silent must
+    // fail: coverage is per token, not per refusal.
+    let red3 = check_refusal_sites(&[(5, 19), (7, 20)], &[(5, 19), (5, 19)]);
+    assert!(
+        !red3.is_empty(),
+        "RED-3 must bite: two refusals on one token leave the other token uncovered; checker said clean"
+    );
+    // GREEN control: the exact one-refusal-per-token multiset must pass.
+    let green = check_refusal_sites(&[(5, 19), (12, 37)], &[(5, 19), (12, 37)]);
+    assert!(
+        green.is_empty(),
+        "GREEN control must pass: exact one-per-token multiset reported problems: {green:?}"
+    );
 }
 
 fn ambiguous_global_name_shadowed_by_local_binder_compiles_clean() {
@@ -895,6 +985,10 @@ fn suite_cases(suite: &str) -> Result<Vec<WitnessCase>, String> {
             (
                 "ambiguous_reference_refusals_are_sited_per_token",
                 ambiguous_reference_refusals_are_sited_per_token,
+            ),
+            (
+                "refusal_site_controls_are_exact",
+                refusal_site_controls_are_exact,
             ),
             (
                 "ambiguous_bare_name_beside_a_same_name_local_binder_is_refused_at_its_own_token",
