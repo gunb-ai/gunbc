@@ -6742,7 +6742,6 @@ fn infer_gather_application_row_on_instances(
         partials: partials,
         entries: entries,
         resolved: resolved,
-        arguments_decided: infer_diagnostics_none(d: id),
         instances: instances
       ) {
         Present { value: derived } =>
@@ -6907,7 +6906,6 @@ fn infer_transform_derived_optional(
   partials: List<Node>,
   entries: Map<Node, List<InferredFacts>>,
   resolved: ResolvedTree,
-  arguments_decided: Bool,
   instances: List<TypeVariableInstance>,
 ) -> Optional<Outcome<InferredFacts>> {
   if infer_transform_is_binary_infix_algebra_shape(node: node) {
@@ -6916,7 +6914,7 @@ fn infer_transform_derived_optional(
     optional_present(value: infer_transform_unary_prefix(node: node, partials: partials, entries: entries, resolved: resolved))
   } else if infer_transform_is_cast(node: node) {
     infer_transform_cast_optional(node: node, entries: entries, resolved: resolved)
-  } else if arguments_decided {
+  } else {
     infer_transform_application_optional(node: node, entries: entries, instances: instances, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
   } else {
     optional_absent()
