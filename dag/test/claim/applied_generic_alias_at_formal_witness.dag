@@ -14,13 +14,14 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count,
   row_census_pair,
   census_relation_count_delta,
-  delta_cmp_eq, measure_rows, severity_blocking, row_primary_blocking_class }
+  delta_cmp_eq, measure_rows, severity_blocking, row_primary_blocking_class,
+  selector_filtered, class_is, subject_contains }
 import gunbc.guarantee_probe_corpus {
   applied_generic_alias_at_formal_class,
   applied_alias_at_matching_formal_probe,
   applied_form_spelled_directly_probe,
   unparameterized_alias_at_target_formal_probe,
-  applied_alias_admits_wrong_instantiation_probe,
+  applied_alias_refuses_wrong_instantiation_probe,
   aliased_both_sides_different_instantiation_probe,
   active_probe_row,
   guarantee_probe_rows,
@@ -71,10 +72,11 @@ test fn unparameterized_alias_stays_transparent_at_its_target_formal() -> Compil
   row_count(fixture: single_module_fixture(inline_fixture_module(content: unparameterized_alias_source)), selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_rows())
 }
 
-test fn wrong_instantiation_through_an_alias_is_admitted_and_counted() -> CompileFixtureRow {
+test fn wrong_instantiation_through_an_alias_refuses_at_its_formal() -> CompileFixtureRow {
   rows_all([
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_filtered(class_filter: class_is("DeclaredTypeNotInhabited"), subject_filter: subject_contains("direct call argument for parameter 'x'"), severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_rows()),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: wrong_instantiation_source)), selector: selector_classes(["DeclaredTypeInhabitanceUnmodeled"], severity_either()), cmp: cmp_eq(), k: 0, measure: measure_rows()),
   ])
 }
 
@@ -150,7 +152,7 @@ test fn the_registered_rows_bind_the_judged_expectations() -> Bool {
   registered_expectation_is_accepted_counted(probe: applied_alias_at_matching_formal_probe, wanted: "DeclaredTypeInhabitanceUnmodeled" as NonEmptyStr)
     && registered_expectation_is_accepted_counted(probe: applied_form_spelled_directly_probe, wanted: "DeclaredTypeInhabitanceUnmodeled" as NonEmptyStr)
     && registered_expectation_is_zero_diagnostics(probe: unparameterized_alias_at_target_formal_probe)
-    && registered_expectation_is_accepted_counted(probe: applied_alias_admits_wrong_instantiation_probe, wanted: "DeclaredTypeInhabitanceUnmodeled" as NonEmptyStr)
+    && registered_expectation_is_blocking_refusal(probe: applied_alias_refuses_wrong_instantiation_probe, wanted: "DeclaredTypeNotInhabited" as NonEmptyStr)
     && registered_expectation_is_blocking_refusal(probe: aliased_both_sides_different_instantiation_probe, wanted: "TypeMismatch" as NonEmptyStr)
 }
 
@@ -167,7 +169,7 @@ test fn the_class_carries_exactly_five_active_rows() -> ProcessExit {
     applied_alias_at_matching_formal_probe,
     applied_form_spelled_directly_probe,
     unparameterized_alias_at_target_formal_probe,
-    applied_alias_admits_wrong_instantiation_probe,
+    applied_alias_refuses_wrong_instantiation_probe,
     aliased_both_sides_different_instantiation_probe,
   ]
   if count(rows) == 5 && all(named, probe => probe_active_under_this_class(probe: probe)) {
