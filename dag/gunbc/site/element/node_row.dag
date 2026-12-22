@@ -5,14 +5,13 @@ import std.markup { Fragment, Attribute, attr }
 import gunbc.site.markup { el_attrs, txt }
 import gunbc.roadmap.roadmap_hierarchy_view {
   NodePresentation, NodeStatus, NodeStatusDerived, NodeStatusAccepted, NodeStatusWithheld, NodeStatusUnavailable, node_status_is_closed,
-  RelationRowChildren, RowChildrenNotCarried, RowChildrenExpandable,
 }
 import gunbc.design.material { BuildRule, StaticRule, ResponseRule, SelfResponse, OnHover, OnFocusVisible, respond_fast, CssDecl, decl }
 import gunbc.design.scale { ScaleToken, scale_var, scale_pair, scale_border, space_0, space_2, space_8, border_2 }
 import gunbc.site.element.tokens {
-  height_relation_row, height_grid_row, relation_cell_padding, relation_row_line, relation_level_indent,
+  height_relation_row, height_grid_row, relation_cell_padding, relation_row_line,
 }
-import gunbc.site.element.palette { palette_var, palette_action_ink_var, SlotText, SlotTextDim, SlotBorder, SlotAction, SlotClosedRow }
+import gunbc.site.element.palette { palette_var, SlotText, SlotTextDim, SlotBorder, SlotAction, SlotClosedRow }
 import gunbc.site.element.text { element_text_decls, ElementBody, ElementLabel }
 import gunbc.site.element.chip { Chip, chip }
 import gunbc.site.element.priority_mark { PriorityMark, priority_mark, priority_mark_label_inset }
@@ -21,7 +20,7 @@ import gunbc.site.element.status_chip { status_chip, status_chip_of, StatusChipA
 import gunbc.site.element.touch_target { touch_target_rule, TouchTargetCentredLink }
 import extdeps.languages.css.selectors { ClassSelector, RawSelector }
 import extdeps.languages.css.properties {
-  AlignItems, Background, BorderBottom, Color, CustomProperty, Display, Flex, Gap, Height,
+  AlignItems, Background, BorderBottom, Color, CustomProperty, Display, Gap, Height,
   MinWidth, Outline, Padding, TextAlign, TextDecoration, VerticalAlign,
   WhiteSpace, Width, RawProperty,
 }
@@ -46,13 +45,8 @@ fn node_row_density_height(density: NodeRowDensity) -> ScaleToken {
   }
 }
 
-type NodeRowPlace
-  = NodeRowFlat
-  | NodeRowInTree { depth: Int, children: RelationRowChildren }
-
 type NodeRow {
   node: NodePresentation
-  place: NodeRowPlace
   density: NodeRowDensity
 }
 
@@ -91,70 +85,17 @@ data node_row_head_class: String = "el-node-row-head"
 data node_row_cell_class: String = "el-node-row-cell"
 data node_row_heading_class: String = "el-node-row-heading"
 data node_row_lead_class: String = "el-node-row-lead"
-data node_row_indent_class: String = "el-node-row-indent"
-data node_row_children_class: String = "el-node-row-children"
 data node_row_link_class: String = "el-node-row-link"
 data node_row_status_unavailable_class: String = "el-node-row-status-unavailable"
 data node_row_density_attribute: String = "data-node-density"
 data node_row_state_attribute: String = "data-node-state"
-data node_row_depth_attribute: String = "data-node-depth"
 data node_row_column_attribute: String = "data-node-column"
-data node_row_children_attribute: String = "data-node-children"
 data node_row_height_property: String = "el-node-row-height"
 
 data node_row_status_unavailable_text: String = "Status unavailable"
 
 fn node_row_state_key(closed: Bool) -> String {
   if closed { "closed" } else { "open" }
-}
-
-fn node_row_indents(depth: Int) -> List<Fragment> {
-  if depth <= 0 {
-    []
-  } else {
-    concat([el_attrs("span", [attr(name: "class", value: node_row_indent_class), attr(name: "aria-hidden", value: "true")], [])], node_row_indents(depth: depth - 1))
-  }
-}
-
-fn node_row_children_text(n: Int) -> String {
-  if n == 1 { "1 sub-issue" } else { join([to_string(n), " sub-issues"], "") }
-}
-
-fn node_row_children_nodes(node: NodePresentation, children: RelationRowChildren) -> List<Fragment> {
-  match children {
-    RowChildrenNotCarried => []
-    RowChildrenExpandable { count: n } =>
-      if n == 0 {
-        []
-      } else {
-        [el_attrs("a", [
-          attr(name: "class", value: node_row_children_class),
-          attr(name: "href", value: node.route),
-          attr(name: node_row_children_attribute, value: to_string(n)),
-        ], [txt(node_row_children_text(n: n))])]
-      }
-  }
-}
-
-fn node_row_place_indents(place: NodeRowPlace) -> List<Fragment> {
-  match place {
-    NodeRowFlat => []
-    NodeRowInTree { depth, children: _ } => node_row_indents(depth: depth)
-  }
-}
-
-fn node_row_place_children(node: NodePresentation, place: NodeRowPlace) -> List<Fragment> {
-  match place {
-    NodeRowFlat => []
-    NodeRowInTree { depth: _, children } => node_row_children_nodes(node: node, children: children)
-  }
-}
-
-fn node_row_place_depth(place: NodeRowPlace) -> Int {
-  match place {
-    NodeRowFlat => 0
-    NodeRowInTree { depth, children: _ } => depth
-  }
 }
 
 fn node_row_status_nodes(status: NodeStatus) -> List<Fragment> {
@@ -175,9 +116,9 @@ fn node_row_status_nodes(status: NodeStatus) -> List<Fragment> {
 fn node_row_cell_nodes(input: NodeRow, column: NodeRowColumn) -> List<Fragment> {
   match column {
     NodeRowColumnTitle => [
-      el_attrs("div", [attr(name: "class", value: node_row_lead_class)], concat(node_row_place_indents(place: input.place), concat([
+      el_attrs("div", [attr(name: "class", value: node_row_lead_class)], [
         el_attrs("a", [attr(name: "class", value: node_row_link_class), attr(name: "href", value: input.node.route)], [txt(input.node.title)]),
-      ], node_row_place_children(node: input.node, place: input.place)))),
+      ]),
     ]
     NodeRowColumnPriority => [priority_mark(input: PriorityMark { priority: input.node.priority.priority, explanation: Present { value: issue_priority_explanation(value: input.node.priority) } })]
     NodeRowColumnId => [chip(input: Chip { text: input.node.slug })]
@@ -194,7 +135,6 @@ fn node_row(input: NodeRow) -> Fragment {
     attr(name: "class", value: node_row_class),
     attr(name: node_row_density_attribute, value: node_row_density_key(density: input.density)),
     attr(name: node_row_state_attribute, value: node_row_state_key(closed: node_status_is_closed(status: input.node.status))),
-    attr(name: node_row_depth_attribute, value: to_string(node_row_place_depth(place: input.place))),
   ], map(node_row_columns, c => el_attrs("td", node_row_cell_attributes(class_name: node_row_cell_class, column: c), node_row_cell_nodes(input: input, column: c))))
 }
 
@@ -266,16 +206,6 @@ fn node_row_rules() -> List<BuildRule> {
         decl(prop: Gap, value: scale_var(t: space_8)),
         decl(prop: MinWidth, value: scale_var(t: space_0)),
       ] },
-      StaticRule { selector: ClassSelector { name: node_row_indent_class }, decls: [
-        decl(prop: Flex, value: "none"),
-        decl(prop: Width, value: scale_var(t: relation_level_indent)),
-      ] },
-      StaticRule { selector: ClassSelector { name: node_row_children_class }, decls: concat(element_text_decls(role: ElementLabel), [
-        decl(prop: Flex, value: "none"),
-        decl(prop: Color, value: palette_action_ink_var()),
-        decl(prop: TextDecoration, value: "none"),
-        decl(prop: WhiteSpace, value: "nowrap"),
-      ]) },
       StaticRule { selector: ClassSelector { name: node_row_link_class }, decls: [
         decl(prop: Color, value: palette_var(slot: SlotText)),
         decl(prop: TextDecoration, value: "none"),
@@ -287,18 +217,10 @@ fn node_row_rules() -> List<BuildRule> {
       ResponseRule { subject: ClassSelector { name: node_row_link_class }, shape: SelfResponse, trigger: OnHover, transition_props: "color", timing: respond_fast, base_decls: [], response_decls: [
         decl(prop: TextDecoration, value: "underline"),
       ] },
-      ResponseRule { subject: ClassSelector { name: node_row_children_class }, shape: SelfResponse, trigger: OnHover, transition_props: "color", timing: respond_fast, base_decls: [], response_decls: [
-        decl(prop: TextDecoration, value: "underline"),
-      ] },
-      ResponseRule { subject: ClassSelector { name: node_row_children_class }, shape: SelfResponse, trigger: OnFocusVisible, transition_props: "outline-color", timing: respond_fast, base_decls: [], response_decls: [
-        decl(prop: Outline, value: scale_border(w: border_2, color_var: palette_var(slot: SlotAction))),
-        decl(prop: RawProperty { name: "outline-offset" }, value: scale_var(t: space_2)),
-      ] },
       ResponseRule { subject: ClassSelector { name: node_row_link_class }, shape: SelfResponse, trigger: OnFocusVisible, transition_props: "outline-color", timing: respond_fast, base_decls: [], response_decls: [
         decl(prop: Outline, value: scale_border(w: border_2, color_var: palette_var(slot: SlotAction))),
         decl(prop: RawProperty { name: "outline-offset" }, value: scale_var(t: space_2)),
       ] },
-      touch_target_rule(selector: ClassSelector { name: node_row_children_class }, shape: TouchTargetCentredLink),
       touch_target_rule(selector: ClassSelector { name: node_row_link_class }, shape: TouchTargetCentredLink),
     ])
 }
