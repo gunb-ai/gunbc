@@ -101,13 +101,17 @@ fn ss261_blocking_class(source: String, class_name: String) -> Int {
   gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: ss261_census_rows(source), wanted: class_name)))
 }
 
-test fn a_full_path_call_to_a_bridged_rostered_seam_emits_the_bridge() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_full_path_call_to_a_seam_in_a_no_import_owner_resolves_to_the_declaration_not_the_builtin_sink() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.ss261_full_path_bridged\nimport std.types { Int, List }\nfn probe(xs: List<Int>) -> List<Int> { std.algebra.list_push(xs: xs, item: 1) }\n")),
+    gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_seam_owner.dag", "module test.claim.ss261_seam_owner\n\nfn ss261_helper() -> std.integer.Int { 0 }\n\nfn ss261_seam(xs: std.integer.Int) -> std.integer.Int { xs }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("test/claim/ss261_full_path_bridged.dag", "module test.claim.ss261_full_path_bridged\nimport test.claim.ss261_seam_owner { ss261_helper }\n\nfn probe() -> std.integer.Int { let _ = ss261_helper(); test.claim.ss261_seam_owner.ss261_seam(xs: 3) }\n"),
+      ],
+      "test/claim/ss261_full_path_bridged.dag"),
     "src/test_claim_ss261_full_path_bridged.rs",
-    ["v1_rt::rc_list_push"],
-    ["has no v1_rt realization", "unrealized_host_seam", "compile_error!("]
+    ["ss261_seam("],
+    ["unrealized_host_seam", "compile_error!(", "has no v1_rt realization"]
   )
 }
 
