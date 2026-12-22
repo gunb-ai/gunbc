@@ -7,7 +7,7 @@ import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
   operator_host_33d28b, operator_host_021171, operator_host_c7692b,
-  operator_host_5b57b9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
+  operator_host_5b57b9, operator_host_3598aa, operator_host_mtcollins1, operator_host_6ce85c, operator_host_e2d4b7,
 }
 import gunbc.fleet.fleet_enrollment {
   HostEnrollmentIntent,
@@ -88,7 +88,7 @@ test fn srv4_is_refused_by_its_own_row() -> Bool {
 }
 
 test fn the_reachable_hosts_are_admitted_by_their_own_rows() -> Bool {
-  all([operator_host_srv1, operator_host_srv2, operator_host_srv14], h =>
+  all([operator_host_srv1, operator_host_srv2, operator_host_3598aa], h =>
     match host_reach_admission_for_fleet_host(host: h) {
       HostReachAdmitted => true
       HostReachRefused { host: _, reason: _ } => false
@@ -97,7 +97,7 @@ test fn the_reachable_hosts_are_admitted_by_their_own_rows() -> Bool {
 }
 
 test fn a_machine_outside_srv1_to_srv4_is_answered_from_its_own_row() -> Bool {
-  match reach_policy_for_host(host: operator_host_srv14) {
+  match reach_policy_for_host(host: operator_host_3598aa) {
     Present { value: HostKeyLoginAdmitted { evidence: _ } } => true
     Present { value: HostKeyLoginRefused { reason: _ } } => false
     Absent => false
@@ -163,7 +163,7 @@ fn admitted(e: HostEnrollmentIntent) -> Bool {
 
 test fn the_pre_receipt_rows_are_exactly_the_ruled_population_and_each_is_admitted() -> Bool {
   let on_arm = map(filter(fleet_enrollments, e => on_pre_receipt_arm(e: e)), e => e.host)
-  let ruled = concat([operator_host_srv1, operator_host_srv2, operator_host_srv14, operator_host_mtcollins1], map(hetzner_guest_bindings, g => g.host))
+  let ruled = concat([operator_host_srv1, operator_host_srv2, operator_host_3598aa, operator_host_mtcollins1], map(hetzner_guest_bindings, g => g.host))
   length(on_arm) == length(ruled)
     && all(ruled, h => any(on_arm, x => is_host(a: x, b: h)))
     && all(on_arm, h => any(ruled, x => is_host(a: x, b: h)))

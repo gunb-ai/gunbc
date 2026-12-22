@@ -12,7 +12,7 @@ import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, gunbc_runne
 import gunbc.runner.runner_host_deploy {
   runner_host_deploy_of, RunnerHostDeployAdmitted, RunnerHostDeployZeroWidthAdmitted, RunnerHostDeployWidthRefused, srv1_runner_host_spec,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_e2d4b7 }
 import std.nat { Nat }
 import std.algebra { length, string_contains }
 import gunbc.fleet.fleet_intent { ComputeHost, CpuProcessor, srv3_host, fleet_intent_cpu, supermicro_h11ssl_unit3_host }
@@ -39,7 +39,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 test fn runner_slot_allocation_wall_holds() -> Bool {
   let admitted = gunbc_admitted_runner_slot_allocations()
   let wall = gunbc_runner_slot_allocation_wall_holds_over(admitted: admitted)
-  let srv14_in_admitted = any(admitted, a => (a.host as String) == (operator_host_srv14 as String) && a.slots_per_host == 0)
+  let srv14_in_admitted = any(admitted, a => (a.host as String) == (operator_host_3598aa as String) && a.slots_per_host == 0)
   let srv2_is_the_ruled_zero = host_ci_width_is_ruled_zero(host: operator_host_srv2)
     && any(admitted, a => (a.host as String) == (operator_host_srv2 as String) && a.slots_per_host == 0 && byte_size_count(b: a.runner_slice_cap) == 0)
   wall && srv14_in_admitted && srv2_is_the_ruled_zero
@@ -85,14 +85,14 @@ test fn runner_slot_allocation_committed_hosts_cover_the_fleet_exactly_once() ->
     && standing_count_for(standings: standings, host: operator_host_srv2) == 1
     && standing_count_for(standings: standings, host: operator_host_srv3) == 1
     && standing_count_for(standings: standings, host: operator_host_srv4) == 1
-    && standing_count_for(standings: standings, host: operator_host_srv14) == 1
+    && standing_count_for(standings: standings, host: operator_host_3598aa) == 1
     && standing_count_for(standings: standings, host: operator_host_e2d4b7) == 0
     && standing_count_for(standings: standings, host: "srv-does-not-exist") == 0
     && admitted_has(standings: standings, host: operator_host_srv1)
     && admitted_has(standings: standings, host: operator_host_srv3)
     && admitted_has(standings: standings, host: operator_host_srv4)
     && admitted_has(standings: standings, host: operator_host_srv2)
-    && admitted_has(standings: standings, host: operator_host_srv14)
+    && admitted_has(standings: standings, host: operator_host_3598aa)
     && !admitted_has(standings: standings, host: operator_host_e2d4b7)
 }
 
@@ -170,20 +170,20 @@ test fn runner_slot_allocation_committed_widths_are_the_minimum_over_axes() -> B
     && committed_width_is(host: operator_host_srv1, expected: 4)
     && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv3), k: n => committed_width_is(host: operator_host_srv3, expected: n))
     && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv4), k: n => committed_width_is(host: operator_host_srv4, expected: n))
-    && committed_width_is(host: operator_host_srv14, expected: 0)
-    && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv14), k: n => n > 0)
+    && committed_width_is(host: operator_host_3598aa, expected: 0)
+    && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_3598aa), k: n => n > 0)
     && cpu_width_is(host: operator_host_srv1, expected: 128)
     && derived_width_or_fail(r: host_memory_admitted_width(host: operator_host_srv3), k: n => cpu_width_exceeds(host: operator_host_srv3, bound: n))
 }
 
 test fn srv14_width_refuses_when_the_serving_charge_is_handed_absent_roster_free() -> Bool {
-  let f = host_width_facts(host: operator_host_srv14)
+  let f = host_width_facts(host: operator_host_3598aa)
   match committed_width_with_serving(f: f, serving: Absent, rows: []) {
     RunnerWidthDerived { slots: _ } => false
     RunnerWidthUnresolved { cause: c } =>
       match c {
         WidthServingMemoryUnestablished { host: h, reason: _ } =>
-          (h as String) == (operator_host_srv14 as String)
+          (h as String) == (operator_host_3598aa as String)
         WidthSlotShapeInadmissible { reason: _ } => false
         WidthComputeOfferAbsent { host: _ } => false
         WidthCpuCensusAbsent { host: _ } => false

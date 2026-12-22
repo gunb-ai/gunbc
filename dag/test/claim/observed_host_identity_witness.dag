@@ -15,7 +15,7 @@ import gunbc.hostname_allocation {
   JoinSideRefused, JoinHostsDisagree, join_side_is_observed,
   observed_host_selector_join, observed_host_selector_join_in, observed_host_join_refusal_text,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_021171 }
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa, operator_host_021171 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -54,7 +54,7 @@ test fn witness_a_host_answering_its_name_resolves_to_its_identity() -> Bool {
     ObservedHostIdentityResolved { host: h } =>
       match observed_host_identity(observed: "bobo") {
         ObservedHostIdentityResolved { host: other } =>
-          (h as String) == (operator_host_srv14 as String)
+          (h as String) == (operator_host_3598aa as String)
             && (other as String) == (operator_host_021171 as String)
         ObservedHostIdentityRefused { refusal: _ } => false
       }
@@ -63,7 +63,7 @@ test fn witness_a_host_answering_its_name_resolves_to_its_identity() -> Bool {
 }
 
 test fn witness_identity_and_hostname_are_two_names_for_one_host() -> Bool {
-  match observed_host_identity(observed: "srv14") {
+  match observed_host_identity(observed: (operator_host_3598aa as String)) {
     ObservedHostIdentityResolved { host: by_identity } =>
       match observed_host_identity(observed: "butch") {
         ObservedHostIdentityResolved { host: by_name } => (by_identity as String) == (by_name as String)
@@ -131,20 +131,20 @@ test fn witness_a_short_name_two_hosts_answer_to_refuses() -> Bool {
 }
 
 test fn witness_the_join_agrees_between_a_selection_and_an_answer() -> Bool {
-  match observed_host_selector_join(expected: "srv14", observed: "butch") {
-    ObservedHostSelectorAgreed { host: h } => (h as String) == (operator_host_srv14 as String)
+  match observed_host_selector_join(expected: (operator_host_3598aa as String), observed: "butch") {
+    ObservedHostSelectorAgreed { host: h } => (h as String) == (operator_host_3598aa as String)
     ObservedHostSelectorJoinRefused { cause: _ } => false
   }
 }
 
 test fn witness_the_join_refuses_two_different_machines_by_identity() -> Bool {
-  match observed_host_selector_join(expected: "srv14", observed: "bobo") {
+  match observed_host_selector_join(expected: (operator_host_3598aa as String), observed: "bobo") {
     ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
         JoinHostsDisagree { expected: e, observed: o } =>
-          (e as String) == (operator_host_srv14 as String)
+          (e as String) == (operator_host_3598aa as String)
             && (o as String) == (operator_host_021171 as String)
-            && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: "srv14")
+            && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: (operator_host_3598aa as String))
             && string_contains(s: observed_host_join_refusal_text(cause: c), pattern: operator_host_021171 as String)
         _ => false
       }
