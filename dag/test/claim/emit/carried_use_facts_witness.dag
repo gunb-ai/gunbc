@@ -7,6 +7,8 @@ import v1.compiler.emit_rust {
   ScannedGeneratedBlob,
   CarriedGeneratedFile,
   GeneratedFileFacts,
+  ScanFragmentSource,
+  CarryFragmentSource,
   ModuleEmission,
   emitted_fragment_edges,
   generated_fragment_sources,
@@ -67,7 +69,7 @@ test fn a_scanned_generated_input_is_still_read_from_its_text() -> Bool {
 test fn the_handoff_routes_the_dispatch_producer_target_into_an_edge() -> Bool {
   let dispatch = emit_gunbc_cli_dispatch_generated(crate_name: "gunbc")
   let dry_run = emit_dry_run_module()
-  let sources = generated_fragment_sources(scanned: [], carried: [dispatch, dry_run])
+  let sources = generated_fragment_sources(sources: [CarryFragmentSource { facts: dispatch }, CarryFragmentSource { facts: dry_run }])
   let edges = emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
@@ -77,7 +79,7 @@ test fn the_handoff_routes_the_dispatch_producer_target_into_an_edge() -> Bool {
 
 test fn the_handoff_carries_a_supplied_target_the_text_does_not_spell() -> Bool {
   let computed = GeneratedFileFacts { file: TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { 1 }\n" }, crate_targets: ["cli_run"] }
-  let sources = generated_fragment_sources(scanned: [], carried: [computed])
+  let sources = generated_fragment_sources(sources: [CarryFragmentSource { facts: computed }])
   let edges = emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
@@ -87,12 +89,23 @@ test fn the_handoff_carries_a_supplied_target_the_text_does_not_spell() -> Bool 
 
 test fn the_handoff_never_admits_a_computed_file_to_the_scan() -> Bool {
   let computed = GeneratedFileFacts { file: TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::hidden::go() }\n" }, crate_targets: [] }
-  let sources = generated_fragment_sources(scanned: [], carried: [computed])
+  let sources = generated_fragment_sources(sources: [CarryFragmentSource { facts: computed }])
   let edges = emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
     module_basenames: basename_set(["gen_cli", "hidden"]))
   edge_pairs(edges: edges) == []
+}
+
+test fn the_handoff_preserves_a_mixed_scanned_and_carried_order() -> Bool {
+  let carried = GeneratedFileFacts { file: TextFile { path: "src/gen_cli_dispatch_like.rs", content: "fn d() -> Int { 1 }\n" }, crate_targets: ["cli_run"] }
+  let scanned = TextFile { path: "src/gen_compiler_tests_like.rs", content: "fn t() -> Int { crate::cli_run::go() }\n" }
+  let sources = generated_fragment_sources(sources: [CarryFragmentSource { facts: carried }, ScanFragmentSource { file: scanned }])
+  let edges = emitted_fragment_edges(
+    emissions: no_emission(),
+    generated_files: sources,
+    module_basenames: basename_set(["gen_cli_dispatch_like", "gen_compiler_tests_like", "cli_run"]))
+  edge_pairs(edges: edges) == ["gen_cli_dispatch_like->cli_run", "gen_compiler_tests_like->cli_run"]
 }
 
 test fn the_piece_anchors_its_checks_to_this_witness() -> Bool {

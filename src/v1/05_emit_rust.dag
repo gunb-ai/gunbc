@@ -94,7 +94,7 @@ import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
   rust_host_seam_bridge_by_declaration,
-  rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
+  rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
   rust_host_string_op_override_applies,
@@ -3451,9 +3451,14 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
-  let scanned_generated_files = concat(concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file]), compiler_tests_file)
-  let carried_generated_files = concat(dry_run_file, cli_dispatch_file)
-  let generated_fragment_files = generated_fragment_sources(scanned: scanned_generated_files, carried: carried_generated_files)
+  let generated_fragment_carriages = concat(
+    concat(
+      concat(
+        concat(v2_std_text_stub, v2_std_integer_stub) |> map(f => ScanFragmentSource { file: f }),
+        [ScanFragmentSource { file: rt_file }]),
+      concat(dry_run_file, cli_dispatch_file) |> map(g => CarryFragmentSource { facts: g })),
+    compiler_tests_file |> map(f => ScanFragmentSource { file: f }))
+  let generated_fragment_files = generated_fragment_sources(sources: generated_fragment_carriages)
   let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
   EmitResult {
     files: files,
@@ -3513,10 +3518,15 @@ type GeneratedFragmentSource
   = ScannedGeneratedBlob { file: TextFile }
   | CarriedGeneratedFile { file: TextFile, crate_targets: List<String> }
 
-fn generated_fragment_sources(scanned: List<TextFile>, carried: List<GeneratedFileFacts>) -> List<GeneratedFragmentSource> {
-  concat(
-    scanned |> map(f => ScannedGeneratedBlob { file: f }),
-    carried |> map(g => CarriedGeneratedFile { file: g.file, crate_targets: g.crate_targets }))
+type GeneratedFragmentCarriage
+  = ScanFragmentSource { file: TextFile }
+  | CarryFragmentSource { facts: GeneratedFileFacts }
+
+fn generated_fragment_sources(sources: List<GeneratedFragmentCarriage>) -> List<GeneratedFragmentSource> {
+  sources |> map(s => match s {
+    ScanFragmentSource { file } => ScannedGeneratedBlob { file: file }
+    CarryFragmentSource { facts } => CarriedGeneratedFile { file: facts.file, crate_targets: facts.crate_targets }
+  })
 }
 
 fn generated_fragment_edges(source: GeneratedFragmentSource, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
@@ -9331,11 +9341,6 @@ fn rust_host_seam_is_realized(module_path: String, name: String, body: Node, sou
     && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
 }
 
-fn rust_host_seam_is_unrealized(module_path: String, name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
-    && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name) == false
-}
-
 fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {
   match rust_seam_bridge_for_declaration(declaration: decl_ref(module_path: module_path, decl_name: name)) {
     Present { value: _ } => true
@@ -9565,15 +9570,6 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       make_indent(level: 1),
       rust_host_seam_definition_refusal(reason: seam_definition_refusal_reason), "\n}")
-  }
-  if rust_host_seam_is_unrealized(module_path: scope.module_name, name: name, body: body, source_indices: si) {
-    let kw = rust_items().func_keyword
-    return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
-      make_indent(level: 1),
-      "panic!(\"unrealized host seam '", name, "' in ", scope.module_name,
-      ": this declaration's whole body is a self-call, so it has no behaviour on this target. ",
-      "It compiles as a refusal rather than as recursion. Give it a row in ",
-      "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword

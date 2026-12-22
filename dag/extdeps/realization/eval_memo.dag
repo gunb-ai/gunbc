@@ -1,5 +1,6 @@
 module extdeps.realization.eval_memo
 
+import std.retention { CapacityBounded, EntryCountCapacity, ExactLimit, RefuseNewStore, ReleasedAtOwnerScopeExit }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.optional { Absent }
@@ -19,11 +20,6 @@ import std.cache_interface {
   OperatorObserved,
   ManualPurge,
   Repo,
-  CapacityBounded,
-  EntryCountCapacity,
-  ExactLimit,
-  RefuseNewStore,
-  ReleasedAtProviderScopeExit,
 }
 import std.disposition { Disposition, Scaffold, RealizationDispatch }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -67,7 +63,7 @@ data eval_memo_facts: CacheInterfaceCatalogFacts = {
   placement: {
     value_shape: StructuredArtifact
     locality: InProcess
-    retention: { release_policy: ReleasedAtProviderScopeExit, capacity: CapacityBounded { limit: EntryCountCapacity { limit: ExactLimit { value: 1000000 } }, at_capacity: RefuseNewStore } }
+    retention: { release_policy: ReleasedAtOwnerScopeExit, capacity: CapacityBounded { limit: EntryCountCapacity { limit: ExactLimit { value: 1000000 } }, at_capacity: RefuseNewStore } }
     atomicity: PerFile
     auth: None
     read_latency: InProcessNs
