@@ -2909,7 +2909,7 @@ fn equality_operand_walk(n: v1.std.core.Node, scope: InferScope, visited: Map<St
                   } else {
                     equality_walk_refused(r: equality_refused(carrier: name, member: "open-support carrier: extensional equality is not enumerable", member_judged: true))
                   }
-                Absent => equality_leaf_walk(peeled: peeled, name: name, ident_key: identity, scope: scope, visited: visited2, depth: depth, at_root: at_root)
+                Absent => equality_leaf_walk(peeled: peeled, name: name, ident_key: identity, scope: scope, visited: visited, depth: depth, at_root: at_root)
               }
             }
         }
@@ -2939,12 +2939,13 @@ fn equality_leaf_walk(peeled: v1.std.core.Node, name: String, ident_key: String,
   let resolved = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: peeled, env: scope.type_env, module_name: scope.module_name)
   let resolved_identity = type_reference_identity(n: resolved, source_indices: source_indices)
   if (resolved.connective != v1.std.core.NoConnective) || resolved_identity != ident_key || (resolved.children |> count) != (peeled.children |> count) {
+    let expanded = if ident_key == "::" { visited } else { map_insert(visited, ident_key, true) }
     if resolved_identity == ident_key {
-      equality_resolved_declaration_structure(rt: resolved, peeled: peeled, name: name, identity: ident_key, scope: scope, visited: visited, depth: depth, at_root: at_root)
+      equality_resolved_declaration_structure(rt: resolved, peeled: peeled, name: name, identity: ident_key, scope: scope, visited: expanded, depth: depth, at_root: at_root)
     } else if ((resolved.connective == v1.std.core.Conj) || (resolved.connective == v1.std.core.Disj)) && equality_reference_applies_arguments(peeled: peeled) {
-      equality_resolved_declaration_structure(rt: resolved, peeled: peeled, name: name, identity: resolved_identity, scope: scope, visited: visited, depth: depth, at_root: at_root)
+      equality_resolved_declaration_structure(rt: resolved, peeled: peeled, name: name, identity: resolved_identity, scope: scope, visited: expanded, depth: depth, at_root: at_root)
     } else {
-      equality_operand_walk(n: resolved, scope: scope, visited: visited, depth: depth + 1, at_root: at_root)
+      equality_operand_walk(n: resolved, scope: scope, visited: expanded, depth: depth + 1, at_root: at_root)
     }
   } else {
     match peeled.inferred {
