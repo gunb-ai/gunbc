@@ -10,7 +10,7 @@ import gunbc.compile_diagnostic_census {
 fn probe_source(name: String) -> String {
   match filesystem_io.read_text(path: concat("dag/test/probe/", concat(name, ".dag"))) {
     Ok { value: body } => body
-    Err { .. } => ""
+    Err { value: _ } => ""
   }
 }
 
@@ -29,7 +29,7 @@ fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
             over: _,
           )
         |> census_total_count(rows: _)
-    CensusNotRunnable { .. } => -1
+    CensusNotRunnable { cause: _ } => -1
   }
 }
 
@@ -42,7 +42,7 @@ fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: Stri
             over: _,
           )
         |> census_total_count(rows: _)
-    CensusNotRunnable { .. } => -1
+    CensusNotRunnable { cause: _ } => -1
   }
 }
 
@@ -55,7 +55,7 @@ fn blocking_count_for_subject(c: CompileDiagnosticCensus, subject: String) -> In
             over: _,
           )
         |> census_total_count(rows: _)
-    CensusNotRunnable { .. } => -1
+    CensusNotRunnable { cause: _ } => -1
   }
 }
 
@@ -68,14 +68,14 @@ fn blocking_total(c: CompileDiagnosticCensus) -> Int {
             over: _,
           )
         |> census_total_count(rows: _)
-    CensusNotRunnable { .. } => -1
+    CensusNotRunnable { cause: _ } => -1
   }
 }
 
 fn census_ran(c: CompileDiagnosticCensus) -> Bool {
   match c.outcome {
-    CensusObserved { .. } => true
-    CensusNotRunnable { .. } => false
+    CensusObserved { rows: _ } => true
+    CensusNotRunnable { cause: _ } => false
   }
 }
 
