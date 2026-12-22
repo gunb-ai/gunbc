@@ -1,55 +1,46 @@
 module test.claim.bmc.ipmitool_hpm_check_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.bmc.ipmitool_observed_output { ipmitool_hpm_check_bmc0_32 }
-import extdeps.bmc.ipmitool_hpm_check {
-  HpmCheckTable, HpmCheckRead, HpmCheckUpgradeVariant, HpmCheckUnreadable,
-  HpmVersionHeld, HpmVersionAbsent, hpm_check_table_of,
-  HpmComponentRow, HpmComponentSelected, HpmComponentNotListed, HpmComponentListedTwice, hpm_component_named,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rows_of(t: HpmCheckTable) -> Int {
+fn rows_of(t: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable) -> Int {
   match t {
-    HpmCheckRead { rows: rs } => count(rs)
-    HpmCheckUpgradeVariant { header: _ } => -1
-    HpmCheckUnreadable { detail: _ } => -2
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckRead { rows: rs } => count(rs)
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUpgradeVariant { header: _ } => -1
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUnreadable { detail: _ } => -2
   }
 }
 
 test fn the_retained_capture_reads_five_components_with_their_active_cells_verbatim() -> Bool {
-  match hpm_check_table_of(stdout: ipmitool_hpm_check_bmc0_32) {
-    HpmCheckRead { rows: rs } => {
+  match extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32) {
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckRead { rows: rs } => {
       let app = filter(rs, r => (r.name as String) == "APP").first()
       let app_ok = match app {
-        Present { value: r } =>
+        std.optional.Present { value: r } =>
           r.id == 1 && r.cold_reset_required
-            && (match r.active { HpmVersionHeld { rendering: v } => (v as String) == "0.32 01112100" HpmVersionAbsent => false })
-            && (match r.backup { HpmVersionAbsent => true HpmVersionHeld { rendering: _ } => false })
-        Absent => false
+            && (match r.active { extdeps.bmc.ipmitool_hpm_check.HpmVersionHeld { rendering: v } => (v as String) == "0.32 01112100" extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent => false })
+            && (match r.backup { extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent => true extdeps.bmc.ipmitool_hpm_check.HpmVersionHeld { rendering: _ } => false })
+        std.optional.Absent => false
       }
       count(rs) == 5 && app_ok && any(rs, r => (r.name as String) == "CPLD" && r.id == 5)
     }
-    HpmCheckUpgradeVariant { header: _ } => false
-    HpmCheckUnreadable { detail: _ } => false
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUpgradeVariant { header: _ } => false
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUnreadable { detail: _ } => false
   }
 }
 
 test fn the_upgrade_progress_table_refuses_by_name() -> Bool {
-  let upgrade = replace(s: ipmitool_hpm_check_bmc0_32, from: "|     Backup      |", to: "|      File       |")
-  rows_of(t: hpm_check_table_of(stdout: upgrade)) == -1
+  let upgrade = replace(s: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, from: "|     Backup      |", to: "|      File       |")
+  rows_of(t: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: upgrade)) == -1
 }
 
 test fn a_row_that_is_not_five_cells_refuses_and_no_table_refuses() -> Bool {
-  let broken = replace(s: ipmitool_hpm_check_bmc0_32, from: "|*  2|BIOS         |", to: "|*  2 BIOS         |")
-  rows_of(t: hpm_check_table_of(stdout: broken)) == -2 && rows_of(t: hpm_check_table_of(stdout: "Error: Unable to establish IPMI v2 / RMCP+ session\n")) == -2
+  let broken = replace(s: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, from: "|*  2|BIOS         |", to: "|*  2 BIOS         |")
+  rows_of(t: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: broken)) == -2 && rows_of(t: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: "Error: Unable to establish IPMI v2 / RMCP+ session\n")) == -2
 }
 
 fn with_app_active(cell: String) -> Int {
-  rows_of(t: hpm_check_table_of(stdout: replace(s: ipmitool_hpm_check_bmc0_32, from: "   0.32 01112100 ", to: cell)))
+  rows_of(t: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: replace(s: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, from: "   0.32 01112100 ", to: cell)))
 }
 
 test fn a_malformed_version_cell_refuses() -> Bool {
@@ -60,16 +51,16 @@ test fn a_malformed_version_cell_refuses() -> Bool {
 }
 
 test fn a_component_named_twice_refuses_at_the_table_and_at_the_selection() -> Bool {
-  let twice = replace(s: ipmitool_hpm_check_bmc0_32, from: "|*  6|BOOTFW       |", to: "|*  6|APP          |")
-  let table_refuses = rows_of(t: hpm_check_table_of(stdout: twice)) == -2
+  let twice = replace(s: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, from: "|*  6|BOOTFW       |", to: "|*  6|APP          |")
+  let table_refuses = rows_of(t: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: twice)) == -2
   let rows = [
-    HpmComponentRow { id: 1, name: "APP", cold_reset_required: true, active: HpmVersionAbsent, backup: HpmVersionAbsent, deferred: HpmVersionAbsent },
-    HpmComponentRow { id: 7, name: "APP", cold_reset_required: true, active: HpmVersionAbsent, backup: HpmVersionAbsent, deferred: HpmVersionAbsent },
+    extdeps.bmc.ipmitool_hpm_check.HpmComponentRow { id: 1, name: "APP", cold_reset_required: true, active: extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent, backup: extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent, deferred: extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent },
+    extdeps.bmc.ipmitool_hpm_check.HpmComponentRow { id: 7, name: "APP", cold_reset_required: true, active: extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent, backup: extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent, deferred: extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent },
   ]
-  let selection_refuses = match hpm_component_named(rows: rows, name: "APP") {
-    HpmComponentListedTwice { name: _, ids: ids } => count(ids) == 2
-    HpmComponentSelected { row: _ } => false
-    HpmComponentNotListed { name: _, listed: _ } => false
+  let selection_refuses = match extdeps.bmc.ipmitool_hpm_check.hpm_component_named(rows: rows, name: "APP") {
+    extdeps.bmc.ipmitool_hpm_check.HpmComponentListedTwice { name: _, ids: ids } => count(ids) == 2
+    extdeps.bmc.ipmitool_hpm_check.HpmComponentSelected { row: _ } => false
+    extdeps.bmc.ipmitool_hpm_check.HpmComponentNotListed { name: _, listed: _ } => false
   }
   table_refuses && selection_refuses
 }

@@ -1,22 +1,20 @@
 module gunbc.auth.approval_broker_demand
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
 
 type PerPhaseAttributionLimit {
-  observed_kernel: NonEmptyStr
-  observed_on: NonEmptyStr
-  reset_outcome: NonEmptyStr
-  consequence: NonEmptyStr
-  retirement_trigger: NonEmptyStr
+  observed_kernel: std.types.NonEmptyStr
+  observed_on: std.types.NonEmptyStr
+  reset_outcome: std.types.NonEmptyStr
+  consequence: std.types.NonEmptyStr
+  retirement_trigger: std.types.NonEmptyStr
 }
 
 data broker_demand_reset_unavailable: PerPhaseAttributionLimit = PerPhaseAttributionLimit {
-  observed_kernel: "6.8.0-138-generic" as NonEmptyStr,
-  observed_on: "srv1, measured 2026-09-19 against a throwaway transient unit rather than the broker, by the operating lane" as NonEmptyStr,
-  reset_outcome: "writing '0' to memory.peak returns EINVAL; reset-by-write is a later-kernel feature and is not available here" as NonEmptyStr,
-  consequence: "a phase's peak cannot be isolated within one incarnation, so each reading is taken from its OWN incarnation and necessarily includes that incarnation's cold load" as NonEmptyStr,
-  retirement_trigger: "THE CAPABILITY: memory.peak reset admitted on the deployed kernel -- verified by writing to it and observing success rather than EINVAL -- which permits exact per-phase peaks within ONE incarnation and retires the one-incarnation-per-phase protocol. Nothing smaller retires this row: a newer kernel being released does not, nor does the fleet being upgraded, until the write is observed to succeed on the host the broker runs on." as NonEmptyStr,
+  observed_kernel: "6.8.0-138-generic" as std.types.NonEmptyStr,
+  observed_on: "srv1, measured 2026-09-19 against a throwaway transient unit rather than the broker, by the operating lane" as std.types.NonEmptyStr,
+  reset_outcome: "writing '0' to memory.peak returns EINVAL; reset-by-write is a later-kernel feature and is not available here" as std.types.NonEmptyStr,
+  consequence: "a phase's peak cannot be isolated within one incarnation, so each reading is taken from its OWN incarnation and necessarily includes that incarnation's cold load" as std.types.NonEmptyStr,
+  retirement_trigger: "THE CAPABILITY: memory.peak reset admitted on the deployed kernel -- verified by writing to it and observing success rather than EINVAL -- which permits exact per-phase peaks within ONE incarnation and retires the one-incarnation-per-phase protocol. Nothing smaller retires this row: a newer kernel being released does not, nor does the fleet being upgraded, until the write is observed to succeed on the host the broker runs on." as std.types.NonEmptyStr,
 }
 
 type BrokerDemandPhase
@@ -26,54 +24,54 @@ type BrokerDemandPhase
   | Redemption
   | StatusPoll
 
-data broker_demand_phases: List<BrokerDemandPhase> = [
+data broker_demand_phases: std.types.List<BrokerDemandPhase> = [
   ColdLoadOnly, SubmissionAndNotification, ConfirmPage, Redemption, StatusPoll,
 ]
 
-fn broker_demand_phase_label(p: BrokerDemandPhase) -> NonEmptyStr {
+fn broker_demand_phase_label(p: BrokerDemandPhase) -> std.types.NonEmptyStr {
   match p {
-    ColdLoadOnly => "cold-load-only" as NonEmptyStr
-    SubmissionAndNotification => "submission-and-notification" as NonEmptyStr
-    ConfirmPage => "confirm-page" as NonEmptyStr
-    Redemption => "redemption" as NonEmptyStr
-    StatusPoll => "status-poll" as NonEmptyStr
+    ColdLoadOnly => "cold-load-only" as std.types.NonEmptyStr
+    SubmissionAndNotification => "submission-and-notification" as std.types.NonEmptyStr
+    ConfirmPage => "confirm-page" as std.types.NonEmptyStr
+    Redemption => "redemption" as std.types.NonEmptyStr
+    StatusPoll => "status-poll" as std.types.NonEmptyStr
   }
 }
 
 type PeakOfIncarnationExercising {
   phase: BrokerDemandPhase
-  bytes: ByteSize
+  bytes: std.measure.ByteSize
 }
 
 type BrokerDemandReading
-  = DemandUnmeasured { missing: NonEmptyStr }
+  = DemandUnmeasured { missing: std.types.NonEmptyStr }
   | DemandMeasured {
-      incarnation_peaks: List<PeakOfIncarnationExercising>
-      idle_resident_before: ByteSize
-      idle_resident_after: ByteSize
+      incarnation_peaks: std.types.List<PeakOfIncarnationExercising>
+      idle_resident_before: std.measure.ByteSize
+      idle_resident_after: std.measure.ByteSize
       declared_concurrency: Int
     }
 
-fn phase_is_covered(peaks: List<PeakOfIncarnationExercising>, p: BrokerDemandPhase) -> Bool {
+fn phase_is_covered(peaks: std.types.List<PeakOfIncarnationExercising>, p: BrokerDemandPhase) -> Bool {
   fold(peaks, init: false, f: (acc, r) =>
     if acc { true } else { broker_demand_phase_label(p: r.phase) == broker_demand_phase_label(p: p) }
   )
 }
 
-fn phase_reading_count(peaks: List<PeakOfIncarnationExercising>, p: BrokerDemandPhase) -> Int {
+fn phase_reading_count(peaks: std.types.List<PeakOfIncarnationExercising>, p: BrokerDemandPhase) -> Int {
   fold(peaks, init: 0, f: (acc, r) =>
     if broker_demand_phase_label(p: r.phase) == broker_demand_phase_label(p: p) { acc + 1 } else { acc }
   )
 }
 
-fn missing_phase_labels(peaks: List<PeakOfIncarnationExercising>) -> List<String> {
+fn missing_phase_labels(peaks: std.types.List<PeakOfIncarnationExercising>) -> std.types.List<String> {
   fold(broker_demand_phases, init: [], f: (acc, p) =>
     if phase_is_covered(peaks: peaks, p: p) { acc }
     else { concat(acc, [broker_demand_phase_label(p: p) as String]) }
   )
 }
 
-fn duplicated_phase_labels(peaks: List<PeakOfIncarnationExercising>) -> List<String> {
+fn duplicated_phase_labels(peaks: std.types.List<PeakOfIncarnationExercising>) -> std.types.List<String> {
   fold(broker_demand_phases, init: [], f: (acc, p) =>
     if phase_reading_count(peaks: peaks, p: p) > 1 {
       concat(acc, [broker_demand_phase_label(p: p) as String])
@@ -81,18 +79,18 @@ fn duplicated_phase_labels(peaks: List<PeakOfIncarnationExercising>) -> List<Str
   )
 }
 
-fn peaks_below_idle(peaks: List<PeakOfIncarnationExercising>, idle: ByteSize) -> List<String> {
+fn peaks_below_idle(peaks: std.types.List<PeakOfIncarnationExercising>, idle: std.measure.ByteSize) -> std.types.List<String> {
   fold(peaks, init: [], f: (acc, r) =>
-    if byte_size_count(b: r.bytes) <= byte_size_count(b: idle) {
+    if std.measure.byte_size_count(b: r.bytes) <= std.measure.byte_size_count(b: idle) {
       concat(acc, [broker_demand_phase_label(p: r.phase) as String])
     } else { acc }
   )
 }
 
 fn broker_demand_from_incarnations(
-  peaks: List<PeakOfIncarnationExercising>,
-  idle_resident_before: ByteSize,
-  idle_resident_after: ByteSize,
+  peaks: std.types.List<PeakOfIncarnationExercising>,
+  idle_resident_before: std.measure.ByteSize,
+  idle_resident_after: std.measure.ByteSize,
   declared_concurrency: Int,
 ) -> BrokerDemandReading {
   let missing = missing_phase_labels(peaks: peaks)
@@ -100,25 +98,25 @@ fn broker_demand_from_incarnations(
   let thin = peaks_below_idle(peaks: peaks, idle: idle_resident_before)
   if length(xs: missing) > 0 {
     DemandUnmeasured {
-      missing: join(["no incarnation peak was recorded for: ", join(missing, ", ")], "") as NonEmptyStr
+      missing: join(["no incarnation peak was recorded for: ", join(missing, ", ")], "") as std.types.NonEmptyStr
     }
   } else if length(xs: duplicated) > 0 {
     DemandUnmeasured {
       missing: join([
         "more than one incarnation peak names the same phase (", join(duplicated, ", "),
         "); the protocol is one incarnation per phase, so two readings for one phase means two runs were folded together and neither is attributable",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     }
   } else if length(xs: thin) > 0 {
     DemandUnmeasured {
       missing: join([
         "these incarnation peaks do not exceed the idle resident, so the exercise was not observed (wrong cgroup, or read after the incarnation ended): ",
         join(thin, ", "),
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     }
   } else if declared_concurrency < 1 {
     DemandUnmeasured {
-      missing: "declared concurrency must be at least 1: a bound sized for zero in-flight requests describes a process that serves nothing" as NonEmptyStr
+      missing: "declared concurrency must be at least 1: a bound sized for zero in-flight requests describes a process that serves nothing" as std.types.NonEmptyStr
     }
   } else {
     DemandMeasured {
@@ -130,8 +128,8 @@ fn broker_demand_from_incarnations(
   }
 }
 
-fn broker_demand_observed_max(peaks: List<PeakOfIncarnationExercising>) -> ByteSize {
-  fold(peaks, init: byte_size(0), f: (acc, r) =>
-    if byte_size_count(b: r.bytes) > byte_size_count(b: acc) { r.bytes } else { acc }
+fn broker_demand_observed_max(peaks: std.types.List<PeakOfIncarnationExercising>) -> std.measure.ByteSize {
+  fold(peaks, init: std.measure.byte_size(0), f: (acc, r) =>
+    if std.measure.byte_size_count(b: r.bytes) > std.measure.byte_size_count(b: acc) { r.bytes } else { acc }
   )
 }

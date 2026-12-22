@@ -1,55 +1,40 @@
 module test.claim.roadmap.roadmap_event_carrier_provision_wet_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import extdeps.shell
-import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance }
-import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
-import test.claim.roadmap.roadmap_event_carrier_fixture {
-  RoadmapCarrierScopedMintRefused,
-  RoadmapCarrierScopedRan,
-  RoadmapEventCarrierReady,
-  RoadmapEventCarrierRefused,
-  roadmap_carrier_path_is_absent,
-  roadmap_carrier_path_is_present,
-  roadmap_event_carrier_provision,
-  roadmap_event_carrier_provision_steps,
-  roadmap_event_carrier_run_scoped,
-}
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn provision_reaches_ready() -> Bool {
-  match roadmap_event_carrier_run_scoped(
-    template: "/tmp/gunbc_provision_wet.XXXXXX" as NonEmptyStr,
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_provision_wet.XXXXXX" as std.types.NonEmptyStr,
     body: fn(scratch) {
-      let instance = fabric_fixture_instance(root: scratch.path)
-      match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-        RoadmapEventCarrierReady { instance: _, layout: _, scratch: _ } => true
-        RoadmapEventCarrierRefused { step: _, detail: _ } => false
+      let instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+      match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: _, layout: _, scratch: _ } => true
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: _, detail: _ } => false
       }
     }
   ) {
-    RoadmapCarrierScopedMintRefused { detail: _ } => false
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 
 fn bare_origin_keeps_ambient_clean() -> Bool {
-  match roadmap_event_carrier_run_scoped(
-    template: "/tmp/gunbc_ambient_wet.XXXXXX" as NonEmptyStr,
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_ambient_wet.XXXXXX" as std.types.NonEmptyStr,
     body: fn(ambient) {
-      match roadmap_event_carrier_run_scoped(
-        template: "/tmp/gunbc_objdir_wet.XXXXXX" as NonEmptyStr,
+      match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+        template: "/tmp/gunbc_objdir_wet.XXXXXX" as std.types.NonEmptyStr,
         body: fn(scratch) {
-          let instance = fabric_fixture_instance(root: scratch.path)
-          let layout: RoadmapEventCarrierLayout = roadmap_event_carrier_layout_for_instance(instance: instance)
+          let instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+          let layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
           let argv = fold(
-            roadmap_event_carrier_provision_steps(instance: instance, layout: layout),
+            test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision_steps(instance: instance, layout: layout),
             init: [],
             f: (acc, step) => if step.name == "git-init-bare-origin" { step.arguments } else { acc }
           )
           let spawn = shell.Exec.RunArgv(
-            program: "env" as NonEmptyStr,
+            program: "env" as std.types.NonEmptyStr,
             arguments: concat(
               ["--chdir", ambient.path as String, "GIT_OBJECT_DIRECTORY=gunbc_probe_objdir", "git"],
               argv
@@ -57,20 +42,20 @@ fn bare_origin_keeps_ambient_clean() -> Bool {
           )
           let origin_probe = concat(instance.local_origin_root as String, "/gunbc_probe_objdir")
           spawn.exit_code == 0
-            && roadmap_carrier_path_is_present(path: instance.local_origin_root as String)
-            && roadmap_carrier_path_is_present(path: origin_probe)
-            && roadmap_carrier_path_is_present(path: concat(origin_probe, "/info"))
-            && roadmap_carrier_path_is_present(path: concat(origin_probe, "/pack"))
-            && roadmap_carrier_path_is_absent(path: concat(ambient.path as String, "/gunbc_probe_objdir"))
+            && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: instance.local_origin_root as String)
+            && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: origin_probe)
+            && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: concat(origin_probe, "/info"))
+            && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: concat(origin_probe, "/pack"))
+            && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_absent(path: concat(ambient.path as String, "/gunbc_probe_objdir"))
         }
       ) {
-        RoadmapCarrierScopedMintRefused { detail: _ } => false
-        RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
       }
     }
   ) {
-    RoadmapCarrierScopedMintRefused { detail: _ } => false
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 

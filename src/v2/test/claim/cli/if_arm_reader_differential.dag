@@ -1,23 +1,7 @@
 module v2.test.claim.cli.if_arm_reader_differential
 
-import v2.cli.if_arm_reader_differential {
-  IardCensus,
-  IardCensusTaken,
-  IardGrammarUnprepared,
-  IardTally,
-  if_arm_reader_differential,
-  if_arm_reader_differential_text
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import std.algebra { Cons, Empty }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data iard_nested_then_source: String = "module v2.test.iard_nested_then\n\nimport std.types { Bool }\nimport v2.std.integer { Int }\n\nfn iard_nested_then_probe(a: Bool, b: Bool) -> Int {\n  if a {\n    if b { 1 } else { 2 }\n  } else {\n    3\n  }\n}\n"
 
@@ -27,51 +11,51 @@ data iard_multibyte_source: String = "module v2.test.iard_multibyte\n\nimport st
 
 data iard_unparsable_source: String = "module v2.test.iard_unparsable\n\nfn iard_broken( -> {\n"
 
-fn iard_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn iard_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data iard_nested_then_ingest: SourceRootIngest = Cons {
+data iard_nested_then_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: iard_read(source: iard_nested_then_source, id: ^iard_nested_then_artifact, unit: ^iard_nested_then_cu, path: "src/v2/test/fixture/cli/iard_nested_then.dag"),
-  tail: Empty
+  tail: std.algebra.Empty
 }
 
-data iard_multibyte_ingest: SourceRootIngest = Cons {
+data iard_multibyte_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: iard_read(source: iard_multibyte_source, id: ^iard_multibyte_artifact, unit: ^iard_multibyte_cu, path: "src/v2/test/fixture/cli/iard_multibyte.dag"),
-  tail: Empty
+  tail: std.algebra.Empty
 }
 
-data iard_agreeing_ingest: SourceRootIngest = Cons {
+data iard_agreeing_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: iard_read(source: iard_agreeing_source, id: ^iard_agreeing_artifact, unit: ^iard_agreeing_cu, path: "src/v2/test/fixture/cli/iard_agreeing.dag"),
-  tail: Cons {
+  tail: std.algebra.Cons {
     head: iard_read(source: iard_unparsable_source, id: ^iard_unparsable_artifact, unit: ^iard_unparsable_cu, path: "src/v2/test/fixture/cli/iard_unparsable.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
 type IardFixtureCensuses {
-  nested_then: IardCensus
-  multibyte: IardCensus
-  agreeing: IardCensus
+  nested_then: v2.cli.if_arm_reader_differential.IardCensus
+  multibyte: v2.cli.if_arm_reader_differential.IardCensus
+  agreeing: v2.cli.if_arm_reader_differential.IardCensus
 }
 
 fn iard_fixture_censuses() -> IardFixtureCensuses {
   IardFixtureCensuses {
-    nested_then: if_arm_reader_differential(ingest: iard_nested_then_ingest),
-    multibyte: if_arm_reader_differential(ingest: iard_multibyte_ingest),
-    agreeing: if_arm_reader_differential(ingest: iard_agreeing_ingest)
+    nested_then: v2.cli.if_arm_reader_differential.if_arm_reader_differential(ingest: iard_nested_then_ingest),
+    multibyte: v2.cli.if_arm_reader_differential.if_arm_reader_differential(ingest: iard_multibyte_ingest),
+    agreeing: v2.cli.if_arm_reader_differential.if_arm_reader_differential(ingest: iard_agreeing_ingest)
   }
 }
 
-fn iard_tally_holds(c: IardCensus, check: fn(IardTally) -> Bool) -> Bool {
+fn iard_tally_holds(c: v2.cli.if_arm_reader_differential.IardCensus, check: fn(v2.cli.if_arm_reader_differential.IardTally) -> Bool) -> Bool {
   match c {
-    IardGrammarUnprepared { reason: _ } => false
-    IardCensusTaken { tally: t } => check(t)
+    v2.cli.if_arm_reader_differential.IardGrammarUnprepared { reason: _ } => false
+    v2.cli.if_arm_reader_differential.IardCensusTaken { tally: t } => check(t)
   }
 }
 
@@ -84,14 +68,14 @@ test fn an_if_nested_in_the_then_arm_differs_on_the_outer_else_only_holds() -> B
 
 test fn the_differing_row_names_the_declaration_the_arm_and_each_byte_range_holds() -> Bool {
   string_contains(
-    s: if_arm_reader_differential_text(c: iard_fixture_censuses().nested_then),
+    s: v2.cli.if_arm_reader_differential.if_arm_reader_differential_text(c: iard_fixture_censuses().nested_then),
     pattern: "if_arm_differs file=src/v2/test/fixture/cli/iard_nested_then.dag decl=iard_nested_then_probe at=[bytes=145..147] arm=else differ old_at=[bytes=172..173] new_at=[bytes=187..188]\n"
   )
 }
 
 test fn multibyte_source_before_a_site_is_located_in_octets_holds() -> Bool {
   string_contains(
-    s: if_arm_reader_differential_text(c: iard_fixture_censuses().multibyte),
+    s: v2.cli.if_arm_reader_differential.if_arm_reader_differential_text(c: iard_fixture_censuses().multibyte),
     pattern: "if_arm_differs file=src/v2/test/fixture/cli/iard_multibyte.dag decl=iard_multibyte_probe at=[bytes=234..236] arm=else differ old_at=[bytes=261..262] new_at=[bytes=276..277]\n"
   )
 }
@@ -106,5 +90,5 @@ test fn a_file_that_does_not_parse_is_counted_refused_and_named_holds() -> Bool 
   iard_tally_holds(c: iard_fixture_censuses().agreeing, check: fn(t) {
     (t.files_read == 1) && (t.files_refused == 1)
   })
-    && string_contains(s: if_arm_reader_differential_text(c: iard_fixture_censuses().agreeing), pattern: "file_refused file=src/v2/test/fixture/cli/iard_unparsable.dag reason=")
+    && string_contains(s: v2.cli.if_arm_reader_differential.if_arm_reader_differential_text(c: iard_fixture_censuses().agreeing), pattern: "file_refused file=src/v2/test/fixture/cli/iard_unparsable.dag reason=")
 }

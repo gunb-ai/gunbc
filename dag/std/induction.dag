@@ -1,13 +1,7 @@
 module std.induction
-import std.optional { Absent, Present }
 
-import std.termination { DescentEvidence, PositiveDescentAmount, ProportionalDivisor, RankingDimension, peano_literal_materialization_cap, positive_descent_amount_from_positive_int, positive_descent_count, proportional_divisor_from_int_at_least_two, proportional_divisor_to_int, DescentUnknown, DivideByTwo, NonIncreasing, OneStep, Strict, TreeSize }
 
-import std.computation { CallPattern, IterationPrimitive, LoweringTarget, ShrinkFactor, SizeBound, tree_size_bound, ArithmeticDivideCall, ArithmeticParam, ArithmeticSubtractCall, ChildAccessorCall, CollectionSize, ConstantShrink, Descend, Fold, Forever, ProportionalShrink, Repeat, SameArgumentCall, UnitShrink }
 
-import std.checked_arithmetic { checked_int_add, checked_int_multiply, checked_int_optional }
-import std.algebra { CostShape, ShapeConstant, ShapeIterateBody, ShapeLinearScan, ShapeSortBody, Equal, Greater, Less, Ordering, collection_concat_shape, list_head, list_reverse }
-import std.types { List }
 
 
 type RecursionShape
@@ -25,42 +19,42 @@ type InductiveField {
   element_type: String
 }
 
-fn inductive_field_to_dimension(field: InductiveField, param: String) -> RankingDimension {
-  TreeSize { param: param }
+fn inductive_field_to_dimension(field: InductiveField, param: String) -> std.termination.RankingDimension {
+  std.termination.TreeSize { param: param }
 }
 
 type SubValueRelation
-  = StrictSubValue { field: InductiveField, factor: ShrinkFactor }
+  = StrictSubValue { field: InductiveField, factor: std.computation.ShrinkFactor }
   | IteratedSubValue { field: InductiveField }
-  | ArithmeticDescent { param: String, factor: ShrinkFactor }
+  | ArithmeticDescent { param: String, factor: std.computation.ShrinkFactor }
   | PreservedValue
   | NonIncreasingValue
   | StrictAxisErased
   | MixedTop
   | SubValueUnknown
 
-fn sub_value_to_evidence(relation: SubValueRelation) -> DescentEvidence {
+fn sub_value_to_evidence(relation: SubValueRelation) -> std.termination.DescentEvidence {
   match relation {
     StrictSubValue { field: _, factor: f } =>
       match f {
-        UnitShrink => Strict
-        ConstantShrink { steps: _ } => Strict
-        ProportionalShrink { divisor: _ } => Strict
+        std.computation.UnitShrink => std.termination.Strict
+        std.computation.ConstantShrink { steps: _ } => std.termination.Strict
+        std.computation.ProportionalShrink { divisor: _ } => std.termination.Strict
       }
-    IteratedSubValue { field: _ }            => Strict
+    IteratedSubValue { field: _ }            => std.termination.Strict
     ArithmeticDescent { param: _, factor: f } =>
       match f {
-        UnitShrink => Strict
-        ConstantShrink { steps: _ } => Strict
-        ProportionalShrink { divisor: _ } => Strict
+        std.computation.UnitShrink => std.termination.Strict
+        std.computation.ConstantShrink { steps: _ } => std.termination.Strict
+        std.computation.ProportionalShrink { divisor: _ } => std.termination.Strict
       }
-    PreservedValue                           => NonIncreasing
-    NonIncreasingValue                       => NonIncreasing
+    PreservedValue                           => std.termination.NonIncreasing
+    NonIncreasingValue                       => std.termination.NonIncreasing
 
-    StrictAxisErased                         => Strict
+    StrictAxisErased                         => std.termination.Strict
 
-    MixedTop                                 => NonIncreasing
-    SubValueUnknown                          => DescentUnknown
+    MixedTop                                 => std.termination.NonIncreasing
+    SubValueUnknown                          => std.termination.DescentUnknown
   }
 }
 
@@ -156,13 +150,13 @@ fn compose_sub_value(base: SubValueRelation, field: InductiveField) -> SubValueR
   match base {
     SubValueUnknown => SubValueUnknown
 
-    PreservedValue => StrictSubValue { field: field, factor: UnitShrink }
-    NonIncreasingValue => StrictSubValue { field: field, factor: UnitShrink }
-    StrictSubValue { field: _, factor: _ } => StrictSubValue { field: field, factor: UnitShrink }
-    IteratedSubValue { field: _ } => StrictSubValue { field: field, factor: UnitShrink }
-    ArithmeticDescent { param: _, factor: _ } => StrictSubValue { field: field, factor: UnitShrink }
-    StrictAxisErased => StrictSubValue { field: field, factor: UnitShrink }
-    MixedTop => StrictSubValue { field: field, factor: UnitShrink }
+    PreservedValue => StrictSubValue { field: field, factor: std.computation.UnitShrink }
+    NonIncreasingValue => StrictSubValue { field: field, factor: std.computation.UnitShrink }
+    StrictSubValue { field: _, factor: _ } => StrictSubValue { field: field, factor: std.computation.UnitShrink }
+    IteratedSubValue { field: _ } => StrictSubValue { field: field, factor: std.computation.UnitShrink }
+    ArithmeticDescent { param: _, factor: _ } => StrictSubValue { field: field, factor: std.computation.UnitShrink }
+    StrictAxisErased => StrictSubValue { field: field, factor: std.computation.UnitShrink }
+    MixedTop => StrictSubValue { field: field, factor: std.computation.UnitShrink }
   }
 }
 
@@ -212,8 +206,8 @@ fn compose_sub_value_relations(arg_rel: SubValueRelation, callee_rel: SubValueRe
       match arg_rel {
         PreservedValue => callee_rel
         SubValueUnknown => SubValueUnknown
-        StrictSubValue { field: f, factor: _ } => StrictSubValue { field: f, factor: UnitShrink }
-        IteratedSubValue { field: f } => StrictSubValue { field: f, factor: UnitShrink }
+        StrictSubValue { field: f, factor: _ } => StrictSubValue { field: f, factor: std.computation.UnitShrink }
+        IteratedSubValue { field: f } => StrictSubValue { field: f, factor: std.computation.UnitShrink }
         ArithmeticDescent { param: _, factor: _ } => SubValueUnknown
         NonIncreasingValue => NonIncreasingValue
         StrictAxisErased => StrictAxisErased
@@ -224,8 +218,8 @@ fn compose_sub_value_relations(arg_rel: SubValueRelation, callee_rel: SubValueRe
         PreservedValue => callee_rel
         SubValueUnknown => SubValueUnknown
 
-        StrictSubValue { field: f, factor: _ } => StrictSubValue { field: f, factor: UnitShrink }
-        IteratedSubValue { field: f } => StrictSubValue { field: f, factor: UnitShrink }
+        StrictSubValue { field: f, factor: _ } => StrictSubValue { field: f, factor: std.computation.UnitShrink }
+        IteratedSubValue { field: f } => StrictSubValue { field: f, factor: std.computation.UnitShrink }
         ArithmeticDescent { param: _, factor: _ } => SubValueUnknown
         NonIncreasingValue => NonIncreasingValue
         StrictAxisErased => StrictAxisErased
@@ -247,19 +241,19 @@ fn compose_sub_value_relations(arg_rel: SubValueRelation, callee_rel: SubValueRe
   }
 }
 
-fn sub_value_to_call_pattern(relation: SubValueRelation) -> CallPattern? {
+fn sub_value_to_call_pattern(relation: SubValueRelation) -> std.computation.CallPattern? {
   match relation {
-    StrictSubValue { field: f, factor: _ }    => Present { value: ChildAccessorCall { accessor: f.field_name } }
-    IteratedSubValue { field: f }             => Present { value: ChildAccessorCall { accessor: f.field_name } }
+    StrictSubValue { field: f, factor: _ }    => std.optional.Present { value: std.computation.ChildAccessorCall { accessor: f.field_name } }
+    IteratedSubValue { field: f }             => std.optional.Present { value: std.computation.ChildAccessorCall { accessor: f.field_name } }
     ArithmeticDescent { param: p, factor: f } =>
       match f {
-        ConstantShrink { steps: steps } =>
-          Present { value: ArithmeticSubtractCall { steps: steps, ring_param: p } }
-        ProportionalShrink { divisor: d } =>
-          Present { value: ArithmeticDivideCall { divisor: d, ring_param: p } }
-        UnitShrink => Present { value: ArithmeticSubtractCall { steps: OneStep, ring_param: p } }
+        std.computation.ConstantShrink { steps: steps } =>
+          std.optional.Present { value: std.computation.ArithmeticSubtractCall { steps: steps, ring_param: p } }
+        std.computation.ProportionalShrink { divisor: d } =>
+          std.optional.Present { value: std.computation.ArithmeticDivideCall { divisor: d, ring_param: p } }
+        std.computation.UnitShrink => std.optional.Present { value: std.computation.ArithmeticSubtractCall { steps: std.termination.OneStep, ring_param: p } }
       }
-    PreservedValue                            => Present { value: SameArgumentCall }
+    PreservedValue                            => std.optional.Present { value: std.computation.SameArgumentCall }
 
     NonIncreasingValue                        => none
     StrictAxisErased                          => none
@@ -268,42 +262,42 @@ fn sub_value_to_call_pattern(relation: SubValueRelation) -> CallPattern? {
   }
 }
 
-fn sub_value_to_lowering_target(relation: SubValueRelation) -> LoweringTarget? {
+fn sub_value_to_lowering_target(relation: SubValueRelation) -> std.computation.LoweringTarget? {
   match relation {
     StrictSubValue { field: f, factor: fac } =>
-      Present { value: LoweringTarget {
-        primitive: Descend,
-        bound: tree_size_bound(param: f.field_name),
-        evidence: Strict,
-        factor: Present { value: fac }
+      std.optional.Present { value: std.computation.LoweringTarget {
+        primitive: std.computation.Descend,
+        bound: std.computation.tree_size_bound(param: f.field_name),
+        evidence: std.termination.Strict,
+        factor: std.optional.Present { value: fac }
       }}
     IteratedSubValue { field: f } =>
-      Present { value: LoweringTarget {
-        primitive: Fold,
-        bound: CollectionSize { param: f.field_name },
-        evidence: Strict,
+      std.optional.Present { value: std.computation.LoweringTarget {
+        primitive: std.computation.Fold,
+        bound: std.computation.CollectionSize { param: f.field_name },
+        evidence: std.termination.Strict,
         factor: none
       }}
     ArithmeticDescent { param: p, factor: fac } =>
-      Present { value: LoweringTarget {
-        primitive: Repeat,
-        bound: ArithmeticParam { param: p },
-        evidence: Strict,
-        factor: Present { value: fac }
+      std.optional.Present { value: std.computation.LoweringTarget {
+        primitive: std.computation.Repeat,
+        bound: std.computation.ArithmeticParam { param: p },
+        evidence: std.termination.Strict,
+        factor: std.optional.Present { value: fac }
       }}
     PreservedValue =>
-      Present { value: LoweringTarget {
-        primitive: Repeat,
-        bound: Forever,
-        evidence: NonIncreasing,
+      std.optional.Present { value: std.computation.LoweringTarget {
+        primitive: std.computation.Repeat,
+        bound: std.computation.Forever,
+        evidence: std.termination.NonIncreasing,
         factor: none
       }}
 
     NonIncreasingValue =>
-      Present { value: LoweringTarget {
-        primitive: Repeat,
-        bound: Forever,
-        evidence: NonIncreasing,
+      std.optional.Present { value: std.computation.LoweringTarget {
+        primitive: std.computation.Repeat,
+        bound: std.computation.Forever,
+        evidence: std.termination.NonIncreasing,
         factor: none
       }}
 
@@ -316,12 +310,12 @@ fn sub_value_to_lowering_target(relation: SubValueRelation) -> LoweringTarget? {
 
 type PolynomialExponent
   = IntegerExpZero
-  | IntegerExpPos { degree: PositiveDescentAmount }
-  | FractionExp { numerator: PositiveDescentAmount, root: PositiveDescentAmount }
-  | LogBasedExp { base: ProportionalDivisor, argument: PositiveDescentAmount }
+  | IntegerExpPos { degree: std.termination.PositiveDescentAmount }
+  | FractionExp { numerator: std.termination.PositiveDescentAmount, root: std.termination.PositiveDescentAmount }
+  | LogBasedExp { base: std.termination.ProportionalDivisor, argument: std.termination.PositiveDescentAmount }
 
 fn poly_exp_degree_one() -> PolynomialExponent {
-  IntegerExpPos { degree: OneStep }
+  IntegerExpPos { degree: std.termination.OneStep }
 }
 
 type AtomicCost
@@ -332,17 +326,17 @@ type AtomicCost
 type CostBound
   = ConstantBound
   | AtomicBound { cost: AtomicCost }
-  | ProductBound { factors: List<AtomicCost> }
-  | SumOfProductsBound { terms: List<List<AtomicCost>> }
+  | ProductBound { factors: std.types.List<AtomicCost> }
+  | SumOfProductsBound { terms: std.types.List<std.types.List<AtomicCost>> }
 
-  | SumBound { terms: List<CostBound> }
+  | SumBound { terms: std.types.List<CostBound> }
   | ForeverBound
   | ErrorBound
 
-fn sum_bound(terms: List<CostBound>) -> CostBound {
-  match list_head(xs: terms) {
-    Absent => ErrorBound
-    Present { value: _ } => SumBound { terms: terms }
+fn sum_bound(terms: std.types.List<CostBound>) -> CostBound {
+  match std.algebra.list_head(xs: terms) {
+    std.optional.Absent => ErrorBound
+    std.optional.Present { value: _ } => SumBound { terms: terms }
   }
 }
 
@@ -366,10 +360,10 @@ fn cost_poly(param: String, degree: Int) -> CostBound {
     if degree == 0 {
       AtomicBound { cost: PolyCost { param: param, exponent: IntegerExpZero } }
     } else {
-      match positive_descent_amount_from_positive_int(k: degree) {
-        Present { value: deg } =>
+      match std.termination.positive_descent_amount_from_positive_int(k: degree) {
+        std.optional.Present { value: deg } =>
           AtomicBound { cost: PolyCost { param: param, exponent: IntegerExpPos { degree: deg } } }
-        Absent => ErrorBound
+        std.optional.Absent => ErrorBound
       }
     }
   }
@@ -377,10 +371,10 @@ fn cost_poly(param: String, degree: Int) -> CostBound {
 fn cost_root(param: String, k: Int) -> CostBound {
   if k <= 0 { ErrorBound }
   else {
-    match positive_descent_amount_from_positive_int(k: k) {
-      Present { value: rw } =>
-        AtomicBound { cost: PolyCost { param: param, exponent: FractionExp { numerator: OneStep, root: rw } } }
-      Absent => ErrorBound
+    match std.termination.positive_descent_amount_from_positive_int(k: k) {
+      std.optional.Present { value: rw } =>
+        AtomicBound { cost: PolyCost { param: param, exponent: FractionExp { numerator: std.termination.OneStep, root: rw } } }
+      std.optional.Absent => ErrorBound
     }
   }
 }
@@ -440,7 +434,7 @@ fn exponent_growth(e: PolynomialExponent) -> ParamGrowth {
   match e {
     IntegerExpZero => param_growth_zero()
     IntegerExpPos { degree: d } =>
-      OrderableGrowth { rank: GrowthRank { degree: positive_descent_count(steps: d), logs: 0, bodies: 0 } }
+      OrderableGrowth { rank: GrowthRank { degree: std.termination.positive_descent_count(steps: d), logs: 0, bodies: 0 } }
     FractionExp { numerator: _, root: _ } => param_growth_not_orderable()
     LogBasedExp { base: _, argument: _ } => param_growth_not_orderable()
   }
@@ -470,14 +464,14 @@ fn param_growth_multiply(a: ParamGrowth, b: ParamGrowth) -> ParamGrowth {
   }
 }
 
-fn param_growth_order(a: GrowthRank, b: GrowthRank) -> Ordering {
+fn param_growth_order(a: GrowthRank, b: GrowthRank) -> std.algebra.Ordering {
   if a.degree < b.degree {
-    Less
+    std.algebra.Less
   } else {
     if a.degree > b.degree {
-      Greater
+      std.algebra.Greater
     } else {
-      if a.logs < b.logs { Less } else { if a.logs > b.logs { Greater } else { Equal } }
+      if a.logs < b.logs { std.algebra.Less } else { if a.logs > b.logs { std.algebra.Greater } else { std.algebra.Equal } }
     }
   }
 }
@@ -491,16 +485,16 @@ fn param_growth_max(a: ParamGrowth, b: ParamGrowth) -> ParamGrowth {
         OrderableGrowth { rank: rb } => {
           let bodies = if ra.bodies > rb.bodies { ra.bodies } else { rb.bodies }
           match param_growth_order(a: ra, b: rb) {
-            Less => OrderableGrowth { rank: GrowthRank { degree: rb.degree, logs: rb.logs, bodies: bodies } }
-            Equal => OrderableGrowth { rank: GrowthRank { degree: ra.degree, logs: ra.logs, bodies: bodies } }
-            Greater => OrderableGrowth { rank: GrowthRank { degree: ra.degree, logs: ra.logs, bodies: bodies } }
+            std.algebra.Less => OrderableGrowth { rank: GrowthRank { degree: rb.degree, logs: rb.logs, bodies: bodies } }
+            std.algebra.Equal => OrderableGrowth { rank: GrowthRank { degree: ra.degree, logs: ra.logs, bodies: bodies } }
+            std.algebra.Greater => OrderableGrowth { rank: GrowthRank { degree: ra.degree, logs: ra.logs, bodies: bodies } }
           }
         }
       }
   }
 }
 
-fn atomic_factors_growth_in_param(factors: List<AtomicCost>, param: String) -> ParamGrowth {
+fn atomic_factors_growth_in_param(factors: std.types.List<AtomicCost>, param: String) -> ParamGrowth {
   factors |> fold(init: param_growth_zero(), f: fn(acc, c) {
     if atomic_cost_param(c: c) == param {
       param_growth_multiply(a: acc, b: atomic_cost_growth(c: c))
@@ -529,7 +523,7 @@ fn cost_bound_growth_in_param(b: CostBound, param: String) -> ParamGrowth {
   }
 }
 
-fn cost_bound_params_of_factors(factors: List<AtomicCost>, seen: List<String>) -> List<String> {
+fn cost_bound_params_of_factors(factors: std.types.List<AtomicCost>, seen: std.types.List<String>) -> std.types.List<String> {
   factors |> fold(init: seen, f: fn(acc, c) {
     if acc |> fold(init: false, f: fn(found, p) { found || p == atomic_cost_param(c: c) }) {
       acc
@@ -539,7 +533,7 @@ fn cost_bound_params_of_factors(factors: List<AtomicCost>, seen: List<String>) -
   })
 }
 
-fn cost_bound_params_into(b: CostBound, seen: List<String>) -> List<String> {
+fn cost_bound_params_into(b: CostBound, seen: std.types.List<String>) -> std.types.List<String> {
   match b {
     ConstantBound => seen
     AtomicBound { cost: c } => cost_bound_params_of_factors(factors: [c], seen: seen)
@@ -555,22 +549,22 @@ fn cost_bound_params_into(b: CostBound, seen: List<String>) -> List<String> {
   }
 }
 
-fn cost_bound_params(b: CostBound) -> List<String> {
-  list_reverse(xs: cost_bound_params_into(b: b, seen: []))
+fn cost_bound_params(b: CostBound) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: cost_bound_params_into(b: b, seen: []))
 }
 
-fn shape_for_growth_rank(r: GrowthRank) -> CostShape? {
+fn shape_for_growth_rank(r: GrowthRank) -> std.algebra.CostShape? {
   if r.degree == 0 && r.logs == 0 && r.bodies == 0 {
-    Present { value: ShapeConstant }
+    std.optional.Present { value: std.algebra.ShapeConstant }
   } else {
     if r.degree == 1 && r.logs == 0 && r.bodies == 1 {
-      Present { value: ShapeIterateBody }
+      std.optional.Present { value: std.algebra.ShapeIterateBody }
     } else {
       if r.degree == 1 && r.logs == 0 && r.bodies == 0 {
-        Present { value: ShapeLinearScan }
+        std.optional.Present { value: std.algebra.ShapeLinearScan }
       } else {
         if r.degree == 1 && r.logs == 1 && r.bodies == 0 {
-          Present { value: ShapeSortBody }
+          std.optional.Present { value: std.algebra.ShapeSortBody }
         } else {
           none
         }
@@ -579,18 +573,18 @@ fn shape_for_growth_rank(r: GrowthRank) -> CostShape? {
   }
 }
 
-fn shape_for_param_growth(growth: ParamGrowth) -> CostShape? {
+fn shape_for_param_growth(growth: ParamGrowth) -> std.algebra.CostShape? {
   match growth {
     GrowthNotOrderable => none
     OrderableGrowth { rank: r } => shape_for_growth_rank(r: r)
   }
 }
 
-fn cost_bound_to_shape(b: CostBound) -> CostShape? {
+fn cost_bound_to_shape(b: CostBound) -> std.algebra.CostShape? {
   let params = cost_bound_params(b: b)
   if params.length() == 0 {
     match b {
-      ConstantBound => Present { value: ShapeConstant }
+      ConstantBound => std.optional.Present { value: std.algebra.ShapeConstant }
       AtomicBound { cost: _ } => none
       ProductBound { factors: _ } => none
       SumOfProductsBound { terms: _ } => none
@@ -600,9 +594,9 @@ fn cost_bound_to_shape(b: CostBound) -> CostShape? {
     }
   } else {
     if params.length() == 1 {
-      match list_head(xs: params) {
-        Absent => none
-        Present { value: only } =>
+      match std.algebra.list_head(xs: params) {
+        std.optional.Absent => none
+        std.optional.Present { value: only } =>
           shape_for_param_growth(growth: cost_bound_growth_in_param(b: b, param: only))
       }
     } else {
@@ -621,34 +615,34 @@ type RecurrenceForm {
 fn bounded_int_pow_exponent(k: Int) -> Int? {
   if k < 0 { none }
   else {
-    if k > peano_literal_materialization_cap() { none }
-    else { Present { value: k } }
+    if k > std.termination.peano_literal_materialization_cap() { none }
+    else { std.optional.Present { value: k } }
   }
 }
 
 fn int_pow_bounded(base: Int, exp: Int) -> Int? {
   match bounded_int_pow_exponent(k: exp) {
-    Absent => none
-    Present { value: e } =>
-      if e == 0 { Present { value: 1 } }
+    std.optional.Absent => none
+    std.optional.Present { value: e } =>
+      if e == 0 { std.optional.Present { value: 1 } }
       else {
-        if base == 0 { Present { value: 0 } }
+        if base == 0 { std.optional.Present { value: 0 } }
         else {
-          if base == 1 { Present { value: 1 } }
+          if base == 1 { std.optional.Present { value: 1 } }
           else {
             if base == (0 - 1) {
               let half = e / 2
-              if half + half == e { Present { value: 1 } } else { Present { value: 0 - 1 } }
+              if half + half == e { std.optional.Present { value: 1 } } else { std.optional.Present { value: 0 - 1 } }
             }
             else {
 
               match int_pow_bounded(base: base, exp: exp - 1) {
-                Present { value: prev } =>
-                  match checked_int_optional(r: checked_int_multiply(a: base, b: prev)) {
-                    Present { value: prod } => Present { value: prod }
-                    Absent => none
+                std.optional.Present { value: prev } =>
+                  match std.checked_arithmetic.checked_int_optional(r: std.checked_arithmetic.checked_int_multiply(a: base, b: prev)) {
+                    std.optional.Present { value: prod } => std.optional.Present { value: prod }
+                    std.optional.Absent => none
                   }
-                Absent => none
+                std.optional.Absent => none
               }
             }
           }
@@ -663,14 +657,14 @@ fn ceil_log(base: Int, argument: Int) -> Int? {
 }
 
 fn ceil_log_iter(base: Int, argument: Int, k: Int, power: Int) -> Int? {
-  if power >= argument { Present { value: k } }
+  if power >= argument { std.optional.Present { value: k } }
   else {
-    match checked_int_optional(r: checked_int_multiply(a: power, b: base)) {
-      Absent => none
-      Present { value: next_power } =>
-        match checked_int_optional(r: checked_int_add(a: k, b: 1)) {
-          Absent => none
-          Present { value: k1 } =>
+    match std.checked_arithmetic.checked_int_optional(r: std.checked_arithmetic.checked_int_multiply(a: power, b: base)) {
+      std.optional.Absent => none
+      std.optional.Present { value: next_power } =>
+        match std.checked_arithmetic.checked_int_optional(r: std.checked_arithmetic.checked_int_add(a: k, b: 1)) {
+          std.optional.Absent => none
+          std.optional.Present { value: k1 } =>
             ceil_log_iter(base: base, argument: argument, k: k1, power: next_power)
         }
     }
@@ -686,11 +680,11 @@ fn master_theorem(form: RecurrenceForm) -> CostBound {
   if a < 1 || b < 2 { ErrorBound }
   else {
     match bounded_int_pow_exponent(k: d) {
-      Absent => ErrorBound
-      Present { value: d_ok } =>
+      std.optional.Absent => ErrorBound
+      std.optional.Present { value: d_ok } =>
         match int_pow_bounded(base: b, exp: d_ok) {
-          Absent => ErrorBound
-          Present { value: b_to_d } =>
+          std.optional.Absent => ErrorBound
+          std.optional.Present { value: b_to_d } =>
             if a < b_to_d {
 
               match d_ok {
@@ -703,22 +697,22 @@ fn master_theorem(form: RecurrenceForm) -> CostBound {
                 match d_ok {
                   0 => cost_log(param: n)
                   _ =>
-                    match positive_descent_amount_from_positive_int(k: d_ok) {
-                      Present { value: deg } =>
+                    match std.termination.positive_descent_amount_from_positive_int(k: d_ok) {
+                      std.optional.Present { value: deg } =>
                         ProductBound { factors: [PolyCost { param: n, exponent: IntegerExpPos { degree: deg } }, LogCost { param: n }] }
-                      Absent => ErrorBound
+                      std.optional.Absent => ErrorBound
                     }
                 }
               } else {
 
-                match proportional_divisor_from_int_at_least_two(k: b) {
-                  Present { value: baseW } =>
-                    match positive_descent_amount_from_positive_int(k: a) {
-                      Present { value: argW } =>
+                match std.termination.proportional_divisor_from_int_at_least_two(k: b) {
+                  std.optional.Present { value: baseW } =>
+                    match std.termination.positive_descent_amount_from_positive_int(k: a) {
+                      std.optional.Present { value: argW } =>
                         AtomicBound { cost: PolyCost { param: n, exponent: LogBasedExp { base: baseW, argument: argW } } }
-                      Absent => ErrorBound
+                      std.optional.Absent => ErrorBound
                     }
-                  Absent => ErrorBound
+                  std.optional.Absent => ErrorBound
                 }
               }
             }
@@ -735,27 +729,27 @@ fn catamorphism_bound(param: String, nesting_depth: Int) -> CostBound {
   }
 }
 
-fn derive_bound(param: String, branches: Int, factor: ShrinkFactor, work_exponent: Int) -> CostBound {
+fn derive_bound(param: String, branches: Int, factor: std.computation.ShrinkFactor, work_exponent: Int) -> CostBound {
   if branches < 1 { ErrorBound }
   else {
     match bounded_int_pow_exponent(k: work_exponent) {
-      Absent => ErrorBound
-      Present { value: _ } =>
+      std.optional.Absent => ErrorBound
+      std.optional.Present { value: _ } =>
         match factor {
 
-          UnitShrink =>
+          std.computation.UnitShrink =>
             if branches <= 1 { cost_linear(param: param) }
             else {
 
               ForeverBound
             }
 
-          ConstantShrink { steps: _ } =>
+          std.computation.ConstantShrink { steps: _ } =>
             if branches <= 1 { cost_linear(param: param) }
             else { ForeverBound }
 
-          ProportionalShrink { divisor: d } =>
-            master_theorem(form: RecurrenceForm { param: param, branches: branches, divisor: proportional_divisor_to_int(d: d), work_exponent: work_exponent })
+          std.computation.ProportionalShrink { divisor: d } =>
+            master_theorem(form: RecurrenceForm { param: param, branches: branches, divisor: std.termination.proportional_divisor_to_int(d: d), work_exponent: work_exponent })
         }
     }
   }
@@ -774,19 +768,19 @@ fn linear_scan_bound() -> CostBound {
 }
 
 fn binary_search_bound() -> CostBound {
-  derive_bound(param: "xs", branches: 1, factor: ProportionalShrink { divisor: DivideByTwo }, work_exponent: 0)
+  derive_bound(param: "xs", branches: 1, factor: std.computation.ProportionalShrink { divisor: std.termination.DivideByTwo }, work_exponent: 0)
 }
 
 fn mergesort_bound() -> CostBound {
-  derive_bound(param: "xs", branches: 2, factor: ProportionalShrink { divisor: DivideByTwo }, work_exponent: 1)
+  derive_bound(param: "xs", branches: 2, factor: std.computation.ProportionalShrink { divisor: std.termination.DivideByTwo }, work_exponent: 1)
 }
 
 fn karatsuba_bound() -> CostBound {
-  derive_bound(param: "digits", branches: 3, factor: ProportionalShrink { divisor: DivideByTwo }, work_exponent: 1)
+  derive_bound(param: "digits", branches: 3, factor: std.computation.ProportionalShrink { divisor: std.termination.DivideByTwo }, work_exponent: 1)
 }
 
 fn strassen_bound() -> CostBound {
-  derive_bound(param: "n", branches: 7, factor: ProportionalShrink { divisor: DivideByTwo }, work_exponent: 2)
+  derive_bound(param: "n", branches: 7, factor: std.computation.ProportionalShrink { divisor: std.termination.DivideByTwo }, work_exponent: 2)
 }
 
 fn trial_division_bound() -> CostBound { cost_sqrt(param: "n") }

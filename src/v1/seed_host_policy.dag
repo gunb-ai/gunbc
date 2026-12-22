@@ -1,12 +1,7 @@
 module v1.compiler.seed_host_policy
 
-import std.types { String, List }
-import gunbc.test_operands {
-  TestOperandFoldRefusal, FoldPatternRefused, FoldSetFormOutsideEveryUniverse,
-  test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
-}
 
-data seed_rust_module_inputs: List<String> = [
+data seed_rust_module_inputs: std.types.List<String> = [
   "extdeps.linux.cgroup_v2_memory",
   "gunbc.host.memory_policy",
   "gunbc.invocation_termination",
@@ -16,10 +11,10 @@ data seed_rust_module_inputs: List<String> = [
   "std.serialization",
 ]
 
-fn seed_test_operand_refusal(operand: String, cause: TestOperandFoldRefusal) -> String {
+fn seed_test_operand_refusal(operand: String, cause: gunbc.test_operands.TestOperandFoldRefusal) -> String {
   match cause {
-    FoldPatternRefused { cause: c } => test_operand_refusal_rendered(operand: operand, cause: c)
-    FoldSetFormOutsideEveryUniverse { pattern: _ } => test_operand_set_form_refusal_rendered(operand: operand)
+    gunbc.test_operands.FoldPatternRefused { cause: c } => gunbc.test_operands.test_operand_refusal_rendered(operand: operand, cause: c)
+    gunbc.test_operands.FoldSetFormOutsideEveryUniverse { pattern: _ } => gunbc.test_operands.test_operand_set_form_refusal_rendered(operand: operand)
   }
 }
 

@@ -1,12 +1,5 @@
 module test.claim.infer_cycle_membership_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn cm_policy_prelude() -> String {
   "type Receipt {\n  run: Int\n}\n\ntype Row = R1 | R2\n\ntype Evidence\n  = ByRead { receipt: Receipt }\n  | Before { row: Row }\n\ntype Policy\n  = Admitted { evidence: Evidence }\n  | Refused { reason: NonEmptyStr }\n\n"
@@ -60,23 +53,23 @@ fn cm_undeclared_field_source() -> String {
   cm_source(module_leaf: "repro", types: cm_intent_types(), body: cm_cons_read(field: "nope"))
 }
 
-test data a_list_element_record_over_a_two_dependency_coproduct_is_read_through_cons_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_repro_source())), "src/cyclemember_repro.rs", ["first_host"], ["compile_error"])
+test data a_list_element_record_over_a_two_dependency_coproduct_is_read_through_cons_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_repro_source())), "src/cyclemember_repro.rs", ["first_host"], ["compile_error"])
 
-test data a_deeper_list_element_record_is_read_through_cons_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_deeper_source())), "src/cyclemember_deeper.rs", ["first_host"], ["compile_error"])
+test data a_deeper_list_element_record_is_read_through_cons_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_deeper_source())), "src/cyclemember_deeper.rs", ["first_host"], ["compile_error"])
 
-test data a_records_only_list_element_is_read_through_cons_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_records_only_source())), "src/cyclemember_recordsonly.rs", ["first_host"], ["compile_error"])
+test data a_records_only_list_element_is_read_through_cons_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_records_only_source())), "src/cyclemember_recordsonly.rs", ["first_host"], ["compile_error"])
 
-test data the_same_element_read_through_optional_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_optional_source())), "src/cyclemember_optional.rs", ["host_of"], ["compile_error"])
+test data the_same_element_read_through_optional_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_optional_source())), "src/cyclemember_optional.rs", ["host_of"], ["compile_error"])
 
-test data the_same_element_read_through_a_user_generic_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_user_generic_source())), "src/cyclemember_usergeneric.rs", ["host_of"], ["compile_error"])
+test data the_same_element_read_through_a_user_generic_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_user_generic_source())), "src/cyclemember_usergeneric.rs", ["host_of"], ["compile_error"])
 
-test data the_same_record_read_on_a_plain_parameter_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cm_plain_param_source())), "src/cyclemember_plainparam.rs", ["host_of"], ["compile_error"])
+test data the_same_record_read_on_a_plain_parameter_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_plain_param_source())), "src/cyclemember_plainparam.rs", ["host_of"], ["compile_error"])
 
-test data an_undeclared_field_on_the_cons_binding_still_refuses_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(cm_undeclared_field_source())), "src/cyclemember_repro.rs")
+test data an_undeclared_field_on_the_cons_binding_still_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cm_undeclared_field_source())), "src/cyclemember_repro.rs")

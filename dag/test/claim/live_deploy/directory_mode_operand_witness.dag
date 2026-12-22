@@ -1,34 +1,26 @@
 module test.claim.live_deploy.directory_mode_operand_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import extdeps.access.posix { PosixUser, LoginShellUnobserved }
-import std.effect_grant { Read, Write, Execute }
-import gunbc.ownership { Owned }
-import gunbc.managed_directory { ManagedDirectory, DirectoryDependent, EntriesUnmanaged }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_directory }
-import gunbc.executor_privileged_operation { runner_slot_install_operations, executor_privileged_operation_argv, executor_managed_directory_mode }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn words_of(command: String) -> List<String> {
+fn words_of(command: String) -> std.types.List<String> {
   split(s: command, sep: " ")
 }
 
-fn has_word(words: List<String>, word: String) -> Bool {
+fn has_word(words: std.types.List<String>, word: String) -> Bool {
   any(words, w => w == word || w == join(["'", word, "'"], ""))
 }
 
 test fn the_runner_slot_install_states_its_set_id_bits() -> Bool {
-  let ops = runner_slot_install_operations(slot_dirs: ["/opt/actions-runner/srv1-01" as NonEmptyStr], slot_owner: "ghrunner" as NonEmptyStr, slot_mode: executor_managed_directory_mode)
-  let words = ops |> flat_map(op => executor_privileged_operation_argv(op: op) |> map(w => w as String))
+  let ops = gunbc.executor_privileged_operation.runner_slot_install_operations(slot_dirs: ["/opt/actions-runner/srv1-01" as std.types.NonEmptyStr], slot_owner: "ghrunner" as std.types.NonEmptyStr, slot_mode: gunbc.executor_privileged_operation.executor_managed_directory_mode)
+  let words = ops |> flat_map(op => gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op) |> map(w => w as String))
   has_word(words: words, word: "00755") && !has_word(words: words, word: "755")
 }
 
-fn owner_user() -> PosixUser {
-  PosixUser { name: "svc", uid: 4000, gid: 4000, shell: LoginShellUnobserved }
+fn owner_user() -> extdeps.access.posix.PosixUser {
+  extdeps.access.posix.PosixUser { name: "svc", uid: 4000, gid: 4000, shell: extdeps.access.posix.LoginShellUnobserved }
 }
 
-fn stranger_user() -> PosixUser {
-  PosixUser { name: "outsider", uid: 4002, gid: 4002, shell: LoginShellUnobserved }
+fn stranger_user() -> extdeps.access.posix.PosixUser {
+  extdeps.access.posix.PosixUser { name: "outsider", uid: 4002, gid: 4002, shell: extdeps.access.posix.LoginShellUnobserved }
 }

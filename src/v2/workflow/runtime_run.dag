@@ -1,60 +1,33 @@
 module v2.workflow.runtime_run
 
-import std.algebra { Cons, Empty, fold_list, list_snoc_item, non_empty_to_list }
-import std.optional { Absent, Present }
-import std.types { List }
-import v2.compiler.activation_dependency {
-  ActivationDependencies,
-  ActivationNotDerived,
-  activation_dispose
-}
-import v2.compiler.eval {
-  EvalContext,
-  EvalControlFrame,
-  EvalControlScope,
-  eval_control_choose,
-  eval_control_complete,
-  eval_control_enter,
-  eval_control_node,
-  eval_control_scope,
-  eval_diagnostic,
-  eval_ill_formed_input,
-  eval_ill_formed_refusal,
-  inputs_root_only
-}
-import v2.compiler.infer { InferredTree }
-import v2.std.dependency { ActivationAlternative, ActivationSelection, SelectedByBranchSlot, SelectedByPattern }
-import v2.std.diagnostic { Accepted, Diagnostics, Outcome, Rejected, bind_outcome_accepted, outcome_rejected }
-import v2.std.node { node_same_occurrence, Node }
-import v2.std.runtime { RuntimeValue }
 
 type RuntimeRunRole
   = RuntimeRunRoot
-  | RuntimeRunSelectorOf { site: Node }
-  | RuntimeRunSelectedBy { site: Node, selections: List<ActivationSelection<Node>> }
+  | RuntimeRunSelectorOf { site: v2.std.node.Node }
+  | RuntimeRunSelectedBy { site: v2.std.node.Node, selections: std.types.List<v2.std.dependency.ActivationSelection<v2.std.node.Node>> }
 
 type RuntimeRunEvaluation
   = RuntimeRunWhole
   | RuntimeRunActivated
 
 type RuntimeRunReceipt {
-  node: Node
+  node: v2.std.node.Node
   role: RuntimeRunRole
   evaluation: RuntimeRunEvaluation
-  result: Outcome<RuntimeValue>
+  result: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>
 }
 
 type RuntimeRunLog {
-  entries: List<RuntimeRunReceipt>
+  entries: std.types.List<RuntimeRunReceipt>
 }
 
 type RuntimeRunResult
-  = RuntimeRunNotDerived { not_derived: List<ActivationNotDerived>, log: RuntimeRunLog }
-  | RuntimeRunCompleted { root: Outcome<RuntimeValue>, log: RuntimeRunLog }
+  = RuntimeRunNotDerived { not_derived: std.types.List<v2.compiler.activation_dependency.ActivationNotDerived>, log: RuntimeRunLog }
+  | RuntimeRunCompleted { root: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, log: RuntimeRunLog }
 
 type RuntimeRunStepResult
-  = RuntimeRunStepOutcome { outcome: Outcome<RuntimeValue> }
-  | RuntimeRunStepNotDerived { not_derived: List<ActivationNotDerived> }
+  = RuntimeRunStepOutcome { outcome: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> }
+  | RuntimeRunStepNotDerived { not_derived: std.types.List<v2.compiler.activation_dependency.ActivationNotDerived> }
 
 type RuntimeRunStep {
   result: RuntimeRunStepResult
@@ -65,13 +38,13 @@ fn runtime_run_log_empty() -> RuntimeRunLog {
   RuntimeRunLog { entries: [] }
 }
 
-fn runtime_run_outcome(o: Outcome<RuntimeValue>, log: RuntimeRunLog) -> RuntimeRunStep {
+fn runtime_run_outcome(o: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, log: RuntimeRunLog) -> RuntimeRunStep {
   RuntimeRunStep { result: RuntimeRunStepOutcome { outcome: o }, log: log }
 }
 
 fn runtime_run_receipt(
   step: RuntimeRunStep,
-  node: Node,
+  node: v2.std.node.Node,
   role: RuntimeRunRole,
   evaluation: RuntimeRunEvaluation
 ) -> RuntimeRunStep {
@@ -80,7 +53,7 @@ fn runtime_run_receipt(
       RuntimeRunStep {
         result: step.result,
         log: RuntimeRunLog {
-          entries: list_snoc_item(
+          entries: std.algebra.list_snoc_item(
             xs: step.log.entries,
             item: RuntimeRunReceipt { node: node, role: role, evaluation: evaluation, result: o }
           )
@@ -91,28 +64,28 @@ fn runtime_run_receipt(
 }
 
 fn runtime_run_bind<T>(
-  o: Outcome<T>,
+  o: v2.std.diagnostic.Outcome<T>,
   log: RuntimeRunLog,
   f: fn(T, RuntimeRunLog) -> RuntimeRunStep
 ) -> RuntimeRunStep {
   match o {
-    Accepted { value: v, diagnostics: od } =>
+    v2.std.diagnostic.Accepted { value: v, diagnostics: od } =>
       runtime_run_bind_accepted(od: od, step: f(v, log))
-    Rejected { diagnostics: r } => runtime_run_outcome(o: Rejected { diagnostics: r }, log: log)
+    v2.std.diagnostic.Rejected { diagnostics: r } => runtime_run_outcome(o: v2.std.diagnostic.Rejected { diagnostics: r }, log: log)
   }
 }
 
-fn runtime_run_bind_accepted(od: Diagnostics, step: RuntimeRunStep) -> RuntimeRunStep {
+fn runtime_run_bind_accepted(od: v2.std.diagnostic.Diagnostics, step: RuntimeRunStep) -> RuntimeRunStep {
   match step.result {
     RuntimeRunStepOutcome { outcome: inner } =>
-      runtime_run_outcome(o: bind_outcome_accepted(od: od, inner: inner), log: step.log)
+      runtime_run_outcome(o: v2.std.diagnostic.bind_outcome_accepted(od: od, inner: inner), log: step.log)
     RuntimeRunStepNotDerived { not_derived: _ } => step
   }
 }
 
 fn runtime_run_then(
   step: RuntimeRunStep,
-  f: fn(RuntimeValue, RuntimeRunLog) -> RuntimeRunStep
+  f: fn(v2.std.runtime.RuntimeValue, RuntimeRunLog) -> RuntimeRunStep
 ) -> RuntimeRunStep {
   match step.result {
     RuntimeRunStepOutcome { outcome: o } => runtime_run_bind(o: o, log: step.log, f: f)
@@ -120,14 +93,14 @@ fn runtime_run_then(
   }
 }
 
-fn runtime_run(tree: InferredTree, root: Node, context: EvalContext) -> RuntimeRunResult {
-  match eval_ill_formed_input(tree: tree, inputs: inputs_root_only(root: root)) {
-    Present { value: bad } =>
-      RuntimeRunCompleted { root: eval_ill_formed_refusal(at: bad), log: runtime_run_log_empty() }
-    Absent =>
+fn runtime_run(tree: v2.compiler.inferred_tree.InferredTree, root: v2.std.node.Node, context: v2.compiler.eval.EvalContext) -> RuntimeRunResult {
+  match v2.compiler.eval.eval_ill_formed_input(tree: tree, inputs: v2.compiler.eval.inputs_root_only(root: root)) {
+    std.optional.Present { value: bad } =>
+      RuntimeRunCompleted { root: v2.compiler.eval.eval_ill_formed_refusal(at: bad), log: runtime_run_log_empty() }
+    std.optional.Absent =>
       runtime_run_result(
         step: runtime_run_node(
-          scope: eval_control_scope(tree: tree, context: context),
+          scope: v2.compiler.eval.eval_control_scope(tree: tree, context: context),
           node: root,
           role: RuntimeRunRoot,
           log: runtime_run_log_empty()
@@ -144,36 +117,36 @@ fn runtime_run_result(step: RuntimeRunStep) -> RuntimeRunResult {
 }
 
 fn runtime_run_node(
-  scope: EvalControlScope,
-  node: Node,
+  scope: v2.compiler.eval.EvalControlScope,
+  node: v2.std.node.Node,
   role: RuntimeRunRole,
   log: RuntimeRunLog
 ) -> RuntimeRunStep {
-  let own = activation_dispose(
-    acc: ActivationDependencies { demands: [], not_derived: [], zero_alternatives: [] },
+  let own = v2.compiler.activation_dependency.activation_dispose(
+    acc: v2.compiler.activation_dependency.ActivationDependencies { demands: [], not_derived: [], zero_alternatives: [] },
     n: node
   )
   match own.not_derived {
-    Cons { head: _, tail: _ } =>
+    std.algebra.Cons { head: _, tail: _ } =>
       RuntimeRunStep { result: RuntimeRunStepNotDerived { not_derived: own.not_derived }, log: log }
-    Empty =>
+    std.algebra.Empty =>
       match own.demands {
-        Cons { head: demand, tail: _ } =>
+        std.algebra.Cons { head: demand, tail: _ } =>
           runtime_run_site(
             scope: scope,
             site: node,
             selector: demand.selector,
-            alternatives: non_empty_to_list(xs: demand.alternatives),
+            alternatives: std.algebra.non_empty_to_list(xs: demand.alternatives),
             role: role,
             log: log
           )
-        Empty =>
+        std.algebra.Empty =>
           match own.zero_alternatives {
-            Cons { head: zero, tail: _ } =>
+            std.algebra.Cons { head: zero, tail: _ } =>
               runtime_run_site(scope: scope, site: node, selector: zero.selector, alternatives: [], role: role, log: log)
-            Empty =>
+            std.algebra.Empty =>
               runtime_run_receipt(
-                step: runtime_run_outcome(o: eval_control_node(scope: scope, node: node), log: log),
+                step: runtime_run_outcome(o: v2.compiler.eval.eval_control_node(scope: scope, node: node), log: log),
                 node: node,
                 role: role,
                 evaluation: RuntimeRunWhole
@@ -184,16 +157,16 @@ fn runtime_run_node(
 }
 
 fn runtime_run_site(
-  scope: EvalControlScope,
-  site: Node,
-  selector: Node,
-  alternatives: List<ActivationAlternative<Node>>,
+  scope: v2.compiler.eval.EvalControlScope,
+  site: v2.std.node.Node,
+  selector: v2.std.node.Node,
+  alternatives: std.types.List<v2.std.dependency.ActivationAlternative<v2.std.node.Node>>,
   role: RuntimeRunRole,
   log: RuntimeRunLog
 ) -> RuntimeRunStep {
   runtime_run_receipt(
     step: runtime_run_bind(
-      o: eval_control_enter(scope: scope, site: site),
+      o: v2.compiler.eval.eval_control_enter(scope: scope, site: site),
       log: log,
       f: fn(frame, entered) {
         runtime_run_complete(
@@ -208,25 +181,25 @@ fn runtime_run_site(
   )
 }
 
-fn runtime_run_complete(frame: EvalControlFrame, step: RuntimeRunStep) -> RuntimeRunStep {
+fn runtime_run_complete(frame: v2.compiler.eval.EvalControlFrame, step: RuntimeRunStep) -> RuntimeRunStep {
   runtime_run_then(
     step: step,
-    f: fn(value, done) { runtime_run_outcome(o: eval_control_complete(frame: frame, value: value), log: done) }
+    f: fn(value, done) { runtime_run_outcome(o: v2.compiler.eval.eval_control_complete(frame: frame, value: value), log: done) }
   )
 }
 
 fn runtime_run_activate(
-  scope: EvalControlScope,
-  frame: EvalControlFrame,
-  selector: Node,
-  alternatives: List<ActivationAlternative<Node>>,
+  scope: v2.compiler.eval.EvalControlScope,
+  frame: v2.compiler.eval.EvalControlFrame,
+  selector: v2.std.node.Node,
+  alternatives: std.types.List<v2.std.dependency.ActivationAlternative<v2.std.node.Node>>,
   log: RuntimeRunLog
 ) -> RuntimeRunStep {
   runtime_run_then(
     step: runtime_run_node(scope: scope, node: selector, role: RuntimeRunSelectorOf { site: frame.site }, log: log),
     f: fn(value, after_selector) {
       runtime_run_bind(
-        o: eval_control_choose(
+        o: v2.compiler.eval.eval_control_choose(
           site: frame.site,
           interpreter: frame.interpreter,
           selector_value: value,
@@ -235,7 +208,7 @@ fn runtime_run_activate(
         log: after_selector,
         f: fn(chosen, after_choice) {
           match chosen {
-            Present { value: chosen_node } =>
+            std.optional.Present { value: chosen_node } =>
               runtime_run_chosen(
                 scope: scope,
                 site: frame.site,
@@ -243,10 +216,10 @@ fn runtime_run_activate(
                 alternatives: alternatives,
                 log: after_choice
               )
-            Absent =>
+            std.optional.Absent =>
               runtime_run_outcome(
-                o: outcome_rejected(
-                  d: eval_diagnostic(reason: ^eval_reason_branch_else_less_as_value, node: frame.site)
+                o: v2.std.diagnostic.outcome_rejected(
+                  d: v2.compiler.eval.eval_diagnostic(reason: ^eval_reason_branch_else_less_as_value, node: frame.site)
                 ),
                 log: after_choice
               )
@@ -258,43 +231,43 @@ fn runtime_run_activate(
 }
 
 fn runtime_run_alternatives_rooted_at(
-  alternatives: List<ActivationAlternative<Node>>,
-  chosen: Node
-) -> List<ActivationSelection<Node>> {
-  fold_list(
+  alternatives: std.types.List<v2.std.dependency.ActivationAlternative<v2.std.node.Node>>,
+  chosen: v2.std.node.Node
+) -> std.types.List<v2.std.dependency.ActivationSelection<v2.std.node.Node>> {
+  std.algebra.fold_list(
     xs: alternatives,
     empty: [],
     cons: fn(acc, alternative) {
-      if node_same_occurrence(a: alternative.root, b: chosen) { list_snoc_item(xs: acc, item: alternative.selected_by) } else { acc }
+      if v2.std.node.node_same_occurrence(a: alternative.root, b: chosen) { std.algebra.list_snoc_item(xs: acc, item: alternative.selected_by) } else { acc }
     }
   )
 }
 
 fn runtime_run_chosen(
-  scope: EvalControlScope,
-  site: Node,
-  chosen: Node,
-  alternatives: List<ActivationAlternative<Node>>,
+  scope: v2.compiler.eval.EvalControlScope,
+  site: v2.std.node.Node,
+  chosen: v2.std.node.Node,
+  alternatives: std.types.List<v2.std.dependency.ActivationAlternative<v2.std.node.Node>>,
   log: RuntimeRunLog
 ) -> RuntimeRunStep {
   match runtime_run_alternatives_rooted_at(alternatives: alternatives, chosen: chosen) {
-    Empty =>
+    std.algebra.Empty =>
       runtime_run_outcome(
-        o: outcome_rejected(d: eval_diagnostic(reason: ^runtime_run_selection_outside_alternatives, node: site)),
+        o: v2.std.diagnostic.outcome_rejected(d: v2.compiler.eval.eval_diagnostic(reason: ^runtime_run_selection_outside_alternatives, node: site)),
         log: log
       )
-    Cons { head: first, tail: rest } =>
+    std.algebra.Cons { head: first, tail: rest } =>
       match first {
-        SelectedByPattern { ordinal: _, pattern: _ } =>
+        v2.std.dependency.SelectedByPattern { ordinal: _, pattern: _ } =>
           runtime_run_outcome(
-            o: outcome_rejected(d: eval_diagnostic(reason: ^runtime_run_match_selection_unqualified, node: site)),
+            o: v2.std.diagnostic.outcome_rejected(d: v2.compiler.eval.eval_diagnostic(reason: ^runtime_run_match_selection_unqualified, node: site)),
             log: log
           )
-        SelectedByBranchSlot { slot: _ } =>
+        v2.std.dependency.SelectedByBranchSlot { slot: _ } =>
           runtime_run_node(
             scope: scope,
             node: chosen,
-            role: RuntimeRunSelectedBy { site: site, selections: Cons { head: first, tail: rest } },
+            role: RuntimeRunSelectedBy { site: site, selections: std.algebra.Cons { head: first, tail: rest } },
             log: log
           )
       }

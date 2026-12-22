@@ -1,62 +1,44 @@
 module test.claim.auth.account_controls_route_witness
 
-import std.types { Bool, String, NonEmptyStr, Secret }
-import extdeps.ietf.http_semantics { GET, POST }
-import gunbc.roadmap.roadmap_auth_route_paths { auth_login_route_path, auth_logout_route_path }
-import gunbc.roadmap.roadmap_serve { AuthLoginHandler, AuthLogoutHandler }
-import test.claim.roadmap.roadmap_serve_witness { selects }
-import extdeps.http.server {
-  ServeHttpRequest, ServeHttpResponse, RequestSecurityContext,
-  ServeResponseHeader, ServeResponseHeaderLocation, ServeResponseHeaderSetCookie, ServeResponseHeaderNoStore,
-}
-import extdeps.auth.oidc { OidcLoginTransaction, OidcPkceCodeVerifier, RelativeReturnPath, OidcLoginPrompt, OidcLoginPromptSelectAccount }
-import gunbc.auth.oidc_deployment_config { OidcDeploymentConfig }
-import gunbc.auth.request_authentication { RequestAuthenticationEvidence, AuthAbsent, AccessPathLocalDev, RequestAccessPath }
-import gunbc.auth.session { session_cookie_name }
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
-import gunbc.roadmap.roadmap_auth_routes {
-  auth_login_prompt_admit, LoginPromptAdmitted, LoginPromptRefused,
-  auth_login_redirect_location, auth_logout_response,
-}
 
 test fn the_login_prompt_admits_only_select_account() -> Bool {
-  match auth_login_prompt_admit(raw: "") {
-    LoginPromptAdmitted { prompt: p } => match p {
+  match gunbc.roadmap.roadmap_auth_routes.auth_login_prompt_admit(raw: "") {
+    gunbc.roadmap.roadmap_auth_routes.LoginPromptAdmitted { prompt: p } => match p {
       Absent => true
       Present { value: _ } => false
     }
-    LoginPromptRefused { raw: _ } => false
+    gunbc.roadmap.roadmap_auth_routes.LoginPromptRefused { raw: _ } => false
   }
-    && match auth_login_prompt_admit(raw: "select_account") {
-      LoginPromptAdmitted { prompt: p } => match p {
-        Present { value: OidcLoginPromptSelectAccount } => true
+    && match gunbc.roadmap.roadmap_auth_routes.auth_login_prompt_admit(raw: "select_account") {
+      gunbc.roadmap.roadmap_auth_routes.LoginPromptAdmitted { prompt: p } => match p {
+        Present { value: extdeps.auth.oidc.OidcLoginPromptSelectAccount } => true
         Absent => false
       }
-      LoginPromptRefused { raw: _ } => false
+      gunbc.roadmap.roadmap_auth_routes.LoginPromptRefused { raw: _ } => false
     }
-    && match auth_login_prompt_admit(raw: "consent") {
-      LoginPromptRefused { raw: r } => r == "consent"
-      LoginPromptAdmitted { prompt: _ } => false
+    && match gunbc.roadmap.roadmap_auth_routes.auth_login_prompt_admit(raw: "consent") {
+      gunbc.roadmap.roadmap_auth_routes.LoginPromptRefused { raw: r } => r == "consent"
+      gunbc.roadmap.roadmap_auth_routes.LoginPromptAdmitted { prompt: _ } => false
     }
 }
 
-fn witness_redirect_location(prompt: OidcLoginPrompt?) -> String {
-  auth_login_redirect_location(
-    config: OidcDeploymentConfig {
-      client_id: "fixture-client-id" as NonEmptyStr,
+fn witness_redirect_location(prompt: extdeps.auth.oidc.OidcLoginPrompt?) -> String {
+  gunbc.roadmap.roadmap_auth_routes.auth_login_redirect_location(
+    config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig {
+      client_id: "fixture-client-id" as std.types.NonEmptyStr,
       client_secret: "fixture-secret" as Secret,
-      redirect_uri: "https://tracker.example/auth/google/callback" as NonEmptyStr,
-      admitted_audiences: ["fixture-client-id" as NonEmptyStr],
-      expected_hosted_domain: "example.test" as NonEmptyStr,
+      redirect_uri: "https://tracker.example/auth/google/callback" as std.types.NonEmptyStr,
+      admitted_audiences: ["fixture-client-id" as std.types.NonEmptyStr],
+      expected_hosted_domain: "example.test" as std.types.NonEmptyStr,
       session_lifetime_seconds: 43200,
       login_transaction_lifetime_seconds: 600,
     },
-    transaction: OidcLoginTransaction {
+    transaction: extdeps.auth.oidc.OidcLoginTransaction {
       state: "state-1", nonce: "nonce-1", created_at: "2026-09-28T00:00:00Z", expires_at: "2026-09-28T00:10:00Z",
-      verifier: OidcPkceCodeVerifier { verifier: "verifier-1" }, return_path: RelativeReturnPath { path: "/" },
+      verifier: extdeps.auth.oidc.OidcPkceCodeVerifier { verifier: "verifier-1" }, return_path: extdeps.auth.oidc.RelativeReturnPath { path: "/" },
     },
     redirect_encoded: "https%3A%2F%2Ftracker.example%2Fauth%2Fgoogle%2Fcallback",
-    challenge: "supplied-challenge" as NonEmptyStr,
+    challenge: "supplied-challenge" as std.types.NonEmptyStr,
     prompt: prompt,
   )
 }
@@ -64,31 +46,31 @@ fn witness_redirect_location(prompt: OidcLoginPrompt?) -> String {
 test fn the_authorization_request_carries_the_prompt_only_when_admitted() -> Bool {
   let ordinary = witness_redirect_location(prompt: none)
   !string_contains(s: ordinary, pattern: "prompt")
-    && witness_redirect_location(prompt: Present { value: OidcLoginPromptSelectAccount }) == concat(ordinary, "&prompt=select_account")
+    && witness_redirect_location(prompt: Present { value: extdeps.auth.oidc.OidcLoginPromptSelectAccount }) == concat(ordinary, "&prompt=select_account")
 }
 
 test fn logout_redirects_home_and_clears_the_session_cookie() -> Bool {
-  let response = auth_logout_response(
-    instance: srv2_preview_dashboard_instance(),
-    request: ServeHttpRequest {
-      method: POST,
+  let response = gunbc.roadmap.roadmap_auth_routes.auth_logout_response(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
+    request: extdeps.http.server.ServeHttpRequest {
+      method: extdeps.ietf.http_semantics.POST,
       path: "/auth/logout",
       body: "",
-      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+      security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent },
     },
   )
   response.status == 303
     && join(map(response.headers, h => match h {
-      ServeResponseHeaderLocation { location: l } => concat("location=", l as String)
-      ServeResponseHeaderSetCookie { cookie: c } => if c.name == session_cookie_name && c.value == "" { "session-cookie-emptied" } else { "other-cookie" }
-      ServeResponseHeaderNoStore => "no-store"
+      extdeps.http.server.ServeResponseHeaderLocation { location: l } => concat("location=", l as String)
+      extdeps.http.server.ServeResponseHeaderSetCookie { cookie: c } => if c.name == gunbc.auth.session.session_cookie_name && c.value == "" { "session-cookie-emptied" } else { "other-cookie" }
+      extdeps.http.server.ServeResponseHeaderNoStore => "no-store"
       ServeResponseHeaderCacheImmutable { max_age_seconds: _ } => "immutable"
       ServeResponseHeaderField { name: _, value: _ } => "field"
     }), "|") == "location=/|session-cookie-emptied"
 }
 
 test fn the_account_controls_address_routes_the_table_serves() -> Bool {
-  selects(method: GET, path: auth_login_route_path, want: AuthLoginHandler)
-    && selects(method: GET, path: concat(auth_login_route_path, "?prompt=select_account"), want: AuthLoginHandler)
-    && selects(method: POST, path: auth_logout_route_path, want: AuthLogoutHandler)
+  test.claim.roadmap.roadmap_serve_witness.selects(method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_auth_route_paths.auth_login_route_path, want: gunbc.roadmap.roadmap_serve.AuthLoginHandler)
+    && test.claim.roadmap.roadmap_serve_witness.selects(method: extdeps.ietf.http_semantics.GET, path: concat(gunbc.roadmap.roadmap_auth_route_paths.auth_login_route_path, "?prompt=select_account"), want: gunbc.roadmap.roadmap_serve.AuthLoginHandler)
+    && test.claim.roadmap.roadmap_serve_witness.selects(method: extdeps.ietf.http_semantics.POST, path: gunbc.roadmap.roadmap_auth_route_paths.auth_logout_route_path, want: gunbc.roadmap.roadmap_serve.AuthLogoutHandler)
 }

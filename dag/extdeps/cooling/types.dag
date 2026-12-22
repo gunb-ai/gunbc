@@ -1,29 +1,19 @@
 module extdeps.cooling.types
 
-import extdeps.board_authority { BoardAuthorityRef }
-import std.types { NonEmptyStr, Int, Bool, List }
-import std.measure { Watt, watt, RackUnit, Celsius, RevolutionsPerMinute, MillikelvinPerWatt }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
-import extdeps.fans.types { FanCatalogRow }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.cpu.types { CpuSocket }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Computer_cooling"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cooling.types",
       decl_name: "CpuCoolerCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,28 +21,28 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type CpuCoolerCatalogRow {
-  model: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  socket: CpuSocket
+  model: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  socket: extdeps.cpu.types.CpuSocket
   active_passive_switchable: Bool
-  minimum_rack_units: RackUnit
-  max_design_power: Watt
-  supported_motherboards: List<BoardAuthorityRef>
+  minimum_rack_units: std.measure.RackUnit
+  max_design_power: std.measure.Watt
+  supported_motherboards: std.types.List<extdeps.board_authority.BoardAuthorityRef>
 }
 
 type CoolerResistancePoint {
-  fan_speed: RevolutionsPerMinute
-  resistance: MillikelvinPerWatt
+  fan_speed: std.measure.RevolutionsPerMinute
+  resistance: std.measure.MillikelvinPerWatt
 }
 
 type CoolerResistanceAmbient
-  = CoolerAmbientStated { ambient: Celsius }
+  = CoolerAmbientStated { ambient: std.measure.Celsius }
   | CoolerAmbientUnstated
 
 type CoolerPublishedResistanceCurve {
   cooler: CpuCoolerCatalogRow
-  fan: FanCatalogRow
+  fan: extdeps.fans.types.FanCatalogRow
   ambient: CoolerResistanceAmbient
-  points: List<CoolerResistancePoint>
-  standing: CitedFigureStanding
+  points: std.types.List<CoolerResistancePoint>
+  standing: extdeps.external_authority.CitedFigureStanding
 }

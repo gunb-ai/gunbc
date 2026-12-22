@@ -1,50 +1,44 @@
 module extdeps.ampere.smpro_internal_error
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.ampere.smpro_register { smpro_errmon_authority }
 
-data altra_host_error_monitor_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data altra_host_error_monitor_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ampere-openbmc/ampere-misc/blob/1ecb51edb5b2c44fe1b51f151c53def4536406a4/subprojects/altra-host-error-monitor/altra-host-error-monitor.cpp"
   }
 }
 
-data altra_internal_errors_table_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data altra_internal_errors_table_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ampere-openbmc/ampere-misc/blob/1ecb51edb5b2c44fe1b51f151c53def4536406a4/subprojects/altra-host-error-monitor/include/internalErrors.hpp"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ampere.smpro_internal_error",
       decl_name: "SmproInternalRecord",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
-  first_citation: smpro_errmon_authority,
+  first_citation: extdeps.ampere.smpro_register.smpro_errmon_authority,
   further_citations: [altra_host_error_monitor_authority, altra_internal_errors_table_authority]
 }
 
 type SmproCodeName {
   code: Int
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
 type SmproErrorCodeName {
   code: Int
-  led_default: NonEmptyStr
-  name: NonEmptyStr
+  led_default: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
-data smpro_image_codes: List<SmproCodeName> = [
+data smpro_image_codes: std.types.List<SmproCodeName> = [
   SmproCodeName { code: 0, name: "Executing ROM image" },
   SmproCodeName { code: 1, name: "Executing boot strap image" },
   SmproCodeName { code: 2, name: "Executing ROM normal (non-secure) boot path" },
@@ -57,7 +51,7 @@ data smpro_image_codes: List<SmproCodeName> = [
   SmproCodeName { code: 9, name: "All others" },
 ]
 
-data smpro_location_codes: List<SmproCodeName> = [
+data smpro_location_codes: std.types.List<SmproCodeName> = [
   SmproCodeName { code: 0, name: "Unknown" },
   SmproCodeName { code: 1, name: "Main routine" },
   SmproCodeName { code: 2, name: "Interrupt controller (NVIC)" },
@@ -138,7 +132,7 @@ data smpro_location_codes: List<SmproCodeName> = [
   SmproCodeName { code: 77, name: "BMC module" },
 ]
 
-data smpro_error_codes: List<SmproErrorCodeName> = [
+data smpro_error_codes: std.types.List<SmproErrorCodeName> = [
   SmproErrorCodeName { code: 0, led_default: "N/A", name: "No_Error" },
   SmproErrorCodeName { code: 1, led_default: "GPIO_INVALID_LCS", name: "IPP_FAULT_TMMCFG_FAIL" },
   SmproErrorCodeName { code: 2, led_default: "GPIO_FILE_HDR_INVALID", name: "IPP_FAULT_FILE_NOT_FOUND" },
@@ -288,19 +282,19 @@ data smpro_error_codes: List<SmproErrorCodeName> = [
 ]
 
 type SmproNamedCode
-  = SmproCodeDefined { code: Int, name: NonEmptyStr }
+  = SmproCodeDefined { code: Int, name: std.types.NonEmptyStr }
   | SmproCodeUndefined { code: Int }
 
-fn smpro_code_named(table: List<SmproCodeName>, code: Int) -> SmproNamedCode {
+fn smpro_code_named(table: std.types.List<SmproCodeName>, code: Int) -> SmproNamedCode {
   match filter(table, r => r.code == code).first() {
-    Present { value: r } => SmproCodeDefined { code: code, name: r.name }
+    std.optional.Present { value: r } => SmproCodeDefined { code: code, name: r.name }
     Absent => SmproCodeUndefined { code: code }
   }
 }
 
 fn smpro_error_code_named(code: Int) -> SmproNamedCode {
   match filter(smpro_error_codes, r => r.code == code).first() {
-    Present { value: r } => SmproCodeDefined { code: code, name: r.name }
+    std.optional.Present { value: r } => SmproCodeDefined { code: code, name: r.name }
     Absent => SmproCodeUndefined { code: code }
   }
 }
@@ -326,8 +320,8 @@ type SmproInternalRecord {
 }
 
 fn smpro_error_kind_of(type_word: Int) -> SmproRecordKind? {
-  if (type_word / 2) % 2 == 1 { Present { value: SmproErrorWithoutData } }
-  else if (type_word / 4) % 2 == 1 { Present { value: SmproErrorWithData } }
+  if (type_word / 2) % 2 == 1 { std.optional.Present { value: SmproErrorWithoutData } }
+  else if (type_word / 4) % 2 == 1 { std.optional.Present { value: SmproErrorWithData } }
   else { none }
 }
 
@@ -348,13 +342,13 @@ fn smpro_internal_record_of(kind: SmproRecordKind, info_hi: Int, info_lo: Int, d
 fn smpro_internal_error_of(type_word: Int, info_hi: Int, info_lo: Int, data_hi: Int, data_lo: Int) -> SmproInternalRecord? {
   match smpro_error_kind_of(type_word: type_word) {
     Absent => none
-    Present { value: k } => Present { value: smpro_internal_record_of(kind: k, info_hi: info_hi, info_lo: info_lo, data_hi: data_hi, data_lo: data_lo) }
+    std.optional.Present { value: k } => std.optional.Present { value: smpro_internal_record_of(kind: k, info_hi: info_hi, info_lo: info_lo, data_hi: data_hi, data_lo: data_lo) }
   }
 }
 
 fn smpro_internal_warning_of(type_word: Int, warn_hi: Int, warn_lo: Int) -> SmproInternalRecord? {
   if type_word % 2 == 1 {
-    Present { value: smpro_internal_record_of(kind: SmproWarning, info_hi: warn_hi, info_lo: warn_lo, data_hi: 0, data_lo: 0) }
+    std.optional.Present { value: smpro_internal_record_of(kind: SmproWarning, info_hi: warn_hi, info_lo: warn_lo, data_hi: 0, data_lo: 0) }
   } else { none }
 }
 
@@ -395,14 +389,14 @@ fn smpro_pending_bit(gpi: Int, p: SmproProcessor) -> Bool {
 }
 
 fn smpro_any_record(error: SmproInternalRecord?, warning: SmproInternalRecord?) -> Bool {
-  (match error { Present { value: _ } => true Absent => false }) || (match warning { Present { value: _ } => true Absent => false })
+  (match error { std.optional.Present { value: _ } => true Absent => false }) || (match warning { std.optional.Present { value: _ } => true Absent => false })
 }
 
 fn smpro_record_gate(gpi: Int?, processor: SmproProcessor, type_read: Bool, error: SmproInternalRecord?, warning: SmproInternalRecord?) -> SmproRecordGate {
   let any = smpro_any_record(error: error, warning: warning)
   match gpi {
     Absent => GpiUnavailable { ungated_error: error, ungated_warning: warning }
-    Present { value: g } => if smpro_pending_bit(gpi: g, p: processor) {
+    std.optional.Present { value: g } => if smpro_pending_bit(gpi: g, p: processor) {
       if type_read && any { PendingAndDecoded { error: error, warning: warning } } else { PendingWithClearOrMissingType }
     } else {
       if any { TypePresentWithoutPending { error: error, warning: warning } } else { NotPending }
@@ -410,19 +404,19 @@ fn smpro_record_gate(gpi: Int?, processor: SmproProcessor, type_read: Bool, erro
   }
 }
 
-fn smpro_record_gate_lines(g: SmproRecordGate) -> List<String> {
-  let empty: List<String> = []
+fn smpro_record_gate_lines(g: SmproRecordGate) -> std.types.List<String> {
+  let empty: std.types.List<String> = []
   match g {
     PendingAndDecoded { error: e, warning: w } => concat(
-      match e { Present { value: r } => [smpro_internal_record_text(r: r)] Absent => empty },
-      match w { Present { value: r } => [smpro_internal_record_text(r: r)] Absent => empty })
+      match e { std.optional.Present { value: r } => [smpro_internal_record_text(r: r)] Absent => empty },
+      match w { std.optional.Present { value: r } => [smpro_internal_record_text(r: r)] Absent => empty })
     NotPending => empty
     GpiUnavailable { ungated_error: e, ungated_warning: w } => concat(
-      match e { Present { value: r } => [concat("UNGATED (GPI_RAS_ERR not read in this window) ", smpro_internal_record_text(r: r))] Absent => empty },
-      match w { Present { value: r } => [concat("UNGATED (GPI_RAS_ERR not read in this window) ", smpro_internal_record_text(r: r))] Absent => empty })
+      match e { std.optional.Present { value: r } => [concat("UNGATED (GPI_RAS_ERR not read in this window) ", smpro_internal_record_text(r: r))] Absent => empty },
+      match w { std.optional.Present { value: r } => [concat("UNGATED (GPI_RAS_ERR not read in this window) ", smpro_internal_record_text(r: r))] Absent => empty })
     PendingWithClearOrMissingType => ["pending in GPI_RAS_ERR, but TYPE reports no record or was not read"]
     TypePresentWithoutPending { error: e, warning: w } => concat(
-      match e { Present { value: r } => [concat("TYPE reports a record while GPI_RAS_ERR is clear: ", smpro_internal_record_text(r: r))] Absent => empty },
-      match w { Present { value: r } => [concat("TYPE reports a record while GPI_RAS_ERR is clear: ", smpro_internal_record_text(r: r))] Absent => empty })
+      match e { std.optional.Present { value: r } => [concat("TYPE reports a record while GPI_RAS_ERR is clear: ", smpro_internal_record_text(r: r))] Absent => empty },
+      match w { std.optional.Present { value: r } => [concat("TYPE reports a record while GPI_RAS_ERR is clear: ", smpro_internal_record_text(r: r))] Absent => empty })
   }
 }

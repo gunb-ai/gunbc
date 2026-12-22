@@ -1,24 +1,5 @@
 module test.claim.roadmap.roadmap_event_carrier_fixture
 
-import std.types { Bool, FilePath, Int, NonEmptyStr, String }
-import std.effect_grant { filesystem_position, position_under }
-import std.filesystem_path_grant { absolute_path_segments }
-import extdeps.git {
-  shape_git_commit_allow_empty_in_repo_args,
-  shape_git_config_local_in_repo_args,
-  shape_git_init_bare_in_parent_args,
-  shape_git_init_in_repo_args,
-  shape_git_remote_add_in_repo_args,
-}
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.tools.ls { LsEntryQueryMissing, LsEntryQueryPresent, LsEntryQueryRefused, LsEntryQueryUnreadable, LsLongEntry, LsLongEntryRead, LsLongEntryRefused, ls_entry_query_reading_of_output, ls_long_entry_of_line, ls_long_numeric_entries_command, ls_long_numeric_listing_command }
-import extdeps.filesystem.filesystem_io { FilesystemEntryAbsentByLookup, FilesystemEntryPresentByLookup, FilesystemEntryUnobservable, filesystem_entry_lookup_reading_of_exit }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance }
-import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_event_carrier_directory }
-import gunbc.git_workdir_free_route { run_git_argv_workdir_free, GitWorkdirFreeSpawned, GitWorkdirFreeRefused }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
@@ -38,11 +19,11 @@ type RoadmapCarrierStep
   = RoadmapCarrierStepDone
   | RoadmapCarrierStepRefused { step: String, detail: String }
 
-fn roadmap_event_carrier_provision_directories(instance: HostDashboardInstance) -> List<FilePath> {
-  [instance.repo_root, owned_directory_path(t: roadmap_event_carrier_directory(instance: instance))]
+fn roadmap_event_carrier_provision_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> List<std.types.FilePath> {
+  [instance.repo_root, gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_event_carrier_directory.roadmap_event_carrier_directory(instance: instance))]
 }
 
-fn roadmap_event_carrier_mutation_targets(instance: HostDashboardInstance) -> List<FilePath> {
+fn roadmap_event_carrier_mutation_targets(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> List<std.types.FilePath> {
   concat(
     roadmap_event_carrier_provision_directories(instance: instance),
     [instance.local_origin_root]
@@ -52,7 +33,7 @@ fn roadmap_event_carrier_mutation_targets(instance: HostDashboardInstance) -> Li
 fn roadmap_carrier_template_is_admissible(template: String) -> Bool {
   starts_with(s: template, prefix: "/tmp/")
     && string_length(s: template) > 5
-    && all(absolute_path_segments(path: template), segment => segment != ".." && segment != ".")
+    && all(std.filesystem_path_grant.absolute_path_segments(path: template), segment => segment != ".." && segment != ".")
 }
 
 fn roadmap_carrier_root_is_minted_scratch(root: String) -> Bool {
@@ -89,27 +70,27 @@ fn roadmap_carrier_run_in_scratch(scratch: RoadmapEventCarrierScratch, body: fn(
   RoadmapCarrierScopedRan { judged: judged, sweep: sweep, root: scratch.path, torn_down: roadmap_carrier_teardown_is_complete(scratch: scratch, sweep: sweep) }
 }
 
-fn roadmap_event_carrier_run_scoped(template: NonEmptyStr, body: fn(RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
+fn roadmap_event_carrier_run_scoped(template: std.types.NonEmptyStr, body: fn(RoadmapEventCarrierScratch) -> Bool) -> RoadmapCarrierScopedRun {
   match roadmap_event_carrier_mint_scratch(template: template) {
     RoadmapEventCarrierMintRefused { detail: detail, arm: _arm } => RoadmapCarrierScopedMintRefused { detail: detail }
     RoadmapEventCarrierMinted { scratch: scratch } => roadmap_carrier_run_in_scratch(scratch: scratch, body: body)
   }
 }
 
-fn roadmap_event_carrier_mint_scratch(template: NonEmptyStr) -> RoadmapEventCarrierMint {
+fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> RoadmapEventCarrierMint {
   if !roadmap_carrier_template_is_admissible(template: template as String) {
     RoadmapEventCarrierMintRefused { detail: concat("the template ", template as String, " is outside the admitted scratch shape; nothing was created"), arm: MintArm_before_create }
   } else {
-    let made = shell.Mktemp.DirWithTemplate(template: template as FilePath)
+    let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template as std.types.FilePath)
     let path: String = made.path as String
     if !made.success {
       RoadmapEventCarrierMintRefused { detail: concat("mktemp could not mint a scratch from template ", template as String), arm: MintArm_by_mktemp }
     } else if !roadmap_carrier_root_is_minted_scratch(root: path) {
-      let cleaned = shell.Remove.RecursiveForce(path: path as FilePath).success
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: path as std.types.FilePath).success
       let words = concat("the directory minted at ", path, " is not a readable scratch directory owned by this caller; reclamation")
       RoadmapEventCarrierMintRefused { detail: concat(words, roadmap_carrier_mint_cleanup_words(cleaned: cleaned)), arm: MintArm_after_shape }
     } else if !roadmap_carrier_seal_create(root: path) {
-      let cleaned = shell.Remove.RecursiveForce(path: path as FilePath).success
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: path as std.types.FilePath).success
       RoadmapEventCarrierMintRefused { detail: concat(concat("the fixture could not plant its ownership seal inside ", path), roadmap_carrier_mint_cleanup_words(cleaned: cleaned)), arm: MintArm_after_seal }
     } else {
       RoadmapEventCarrierMinted { scratch: RoadmapEventCarrierScratch { path: path, template: template as String } }
@@ -120,37 +101,37 @@ fn roadmap_event_carrier_mint_scratch(template: NonEmptyStr) -> RoadmapEventCarr
 type RoadmapCarrierEntryObservation { exit_code: Int, stdout: String, stderr: String }
 
 fn roadmap_carrier_observe_entry(path: String) -> RoadmapCarrierEntryObservation {
-  let command = ls_long_numeric_entries_command(paths: [path])
-  let run = shell.Exec.RunArgv(program: "env" as NonEmptyStr, arguments: concat(["LC_ALL=C", command.program.invocation as String], command.arguments))
+  let command = extdeps.tools.ls.ls_long_numeric_entries_command(paths: [path])
+  let run = extdeps.shell.exec.shell.Exec.RunArgv(program: "env" as std.types.NonEmptyStr, arguments: concat(["LC_ALL=C", command.program.invocation as String], command.arguments))
   RoadmapCarrierEntryObservation { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }
 
 fn roadmap_carrier_path_is_absent(path: String) -> Bool {
   let seen = roadmap_carrier_observe_entry(path: path)
-  match filesystem_entry_lookup_reading_of_exit(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
-    FilesystemEntryAbsentByLookup { cause: _ } => true
-    FilesystemEntryPresentByLookup { path: _ } => false
-    FilesystemEntryUnobservable { cause: _ } => false
+  match extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { cause: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { cause: _ } => false
   }
 }
 
 fn roadmap_carrier_path_is_present(path: String) -> Bool {
   let seen = roadmap_carrier_observe_entry(path: path)
-  match filesystem_entry_lookup_reading_of_exit(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
-    FilesystemEntryPresentByLookup { path: _ } => match ls_entry_query_reading_of_output(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
-      LsEntryQueryPresent { path: _, entry: LsLongEntryRead { name: _, directory: listed_as_directory, entry_type: _, ownership: _, mode: _ } } => listed_as_directory
-      LsEntryQueryPresent { path: _, entry: LsLongEntryRefused { name: _, reason: _ } } => false
-      LsEntryQueryMissing { path: _, diagnostic: _ } => false
-      LsEntryQueryRefused { path: _, diagnostic: _ } => false
-      LsEntryQueryUnreadable { path: _, cause: _ } => false
+  match extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => match extdeps.tools.ls.ls_entry_query_reading_of_output(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
+      extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: extdeps.tools.ls.LsLongEntryRead { name: _, directory: listed_as_directory, entry_type: _, ownership: _, mode: _ } } => listed_as_directory
+      extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: extdeps.tools.ls.LsLongEntryRefused { name: _, reason: _ } } => false
+      extdeps.tools.ls.LsEntryQueryMissing { path: _, diagnostic: _ } => false
+      extdeps.tools.ls.LsEntryQueryRefused { path: _, diagnostic: _ } => false
+      extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: _ } => false
     }
-    FilesystemEntryAbsentByLookup { cause: _ } => false
-    FilesystemEntryUnobservable { cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { cause: _ } => false
   }
 }
 
 fn roadmap_carrier_seal_create(root: String) -> Bool {
-  shell.Mkdir.NewOwnerOnly(path: roadmap_carrier_seal_path(root: root) as FilePath).success
+  extdeps.shell.shell.Mkdir.NewOwnerOnly(path: roadmap_carrier_seal_path(root: root) as std.types.FilePath).success
 }
 
 fn roadmap_carrier_seal_is_present(root: String) -> Bool {
@@ -158,14 +139,14 @@ fn roadmap_carrier_seal_is_present(root: String) -> Bool {
 }
 
 fn roadmap_carrier_path_is_proven_inside(root: String, path: String) -> Bool {
-  position_under(
-    target: filesystem_position(path: absolute_path_segments(path: path)),
-    root: filesystem_position(path: absolute_path_segments(path: root))
+  std.effect_grant.position_under(
+    target: std.effect_grant.filesystem_position(path: std.filesystem_path_grant.absolute_path_segments(path: path)),
+    root: std.effect_grant.filesystem_position(path: std.filesystem_path_grant.absolute_path_segments(path: root))
   ) && path != root
-    && all(absolute_path_segments(path: path), segment => segment != ".." && segment != ".")
+    && all(std.filesystem_path_grant.absolute_path_segments(path: path), segment => segment != ".." && segment != ".")
 }
 
-fn roadmap_event_carrier_admit_ownership(root: String, paths: List<FilePath>) -> RoadmapCarrierStep {
+fn roadmap_event_carrier_admit_ownership(root: String, paths: List<std.types.FilePath>) -> RoadmapCarrierStep {
   fold(
     paths,
     init: RoadmapCarrierStepDone,
@@ -181,7 +162,7 @@ fn roadmap_event_carrier_admit_ownership(root: String, paths: List<FilePath>) ->
   )
 }
 
-fn roadmap_event_carrier_admission(scratch: RoadmapEventCarrierScratch, instance: HostDashboardInstance) -> RoadmapCarrierStep {
+fn roadmap_event_carrier_admission(scratch: RoadmapEventCarrierScratch, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> RoadmapCarrierStep {
   let root: String = scratch.path
   if !roadmap_carrier_root_is_minted_scratch(root: root) {
     RoadmapCarrierStepRefused { step: "ownership", detail: concat(root, " is not a scratch this invocation minted: it must be a created directory under /tmp/ with no '.' or '..' segment") }
@@ -200,7 +181,7 @@ fn roadmap_event_carrier_sweep(scratch: RoadmapEventCarrierScratch) -> RoadmapCa
     RoadmapCarrierSweepRefused { step: "ownership", detail: concat(root, " is not a scratch shape this fixture can answer for: it must be a created directory under /tmp/ with no '.' or '..' segment") }
   } else if !roadmap_carrier_seal_is_present(root: root) {
     RoadmapCarrierSweepRefused { step: "provenance", detail: concat(concat("no ownership seal (", roadmap_carrier_seal_name), ") inside the named directory, so this fixture did not create it and will not remove it") }
-  } else if shell.Remove.RecursiveForce(path: root as FilePath).success {
+  } else if extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath).success {
     RoadmapCarrierSweepDone { path: root }
   } else {
     RoadmapCarrierSweepFailed { path: root }
@@ -218,22 +199,22 @@ fn roadmap_carrier_teardown_is_complete(scratch: RoadmapEventCarrierScratch, swe
 
 
 fn roadmap_event_carrier_provision_steps(
-  instance: HostDashboardInstance,
-  layout: RoadmapEventCarrierLayout,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout,
 ) -> List<RoadmapCarrierProvisionStep> {
   [
-    RoadmapCarrierProvisionStep { name: "git-init", arguments: shape_git_init_in_repo_args(repo: instance.repo_root) },
-    RoadmapCarrierProvisionStep { name: "git-config-author", arguments: shape_git_config_local_in_repo_args(repo: instance.repo_root, key: "user.name", value: roadmap_carrier_fixture_author_name) },
-    RoadmapCarrierProvisionStep { name: "git-config-author-email", arguments: shape_git_config_local_in_repo_args(repo: instance.repo_root, key: "user.email", value: roadmap_carrier_fixture_author_email) },
-    RoadmapCarrierProvisionStep { name: "git-config-no-signing", arguments: shape_git_config_local_in_repo_args(repo: instance.repo_root, key: "commit.gpgsign", value: "false") },
-    RoadmapCarrierProvisionStep { name: "git-init-bare-origin", arguments: shape_git_init_bare_in_parent_args(parent: instance.instance_root as String, leaf: instance.local_origin_root as String) },
-    RoadmapCarrierProvisionStep { name: "git-remote-add-origin", arguments: shape_git_remote_add_in_repo_args(repo: instance.repo_root, remote: layout.remote as NonEmptyStr, url: instance.local_origin_root as String) },
-    RoadmapCarrierProvisionStep { name: "git-root-commit", arguments: shape_git_commit_allow_empty_in_repo_args(repo: instance.repo_root, message: roadmap_carrier_fixture_root_commit_message) },
+    RoadmapCarrierProvisionStep { name: "git-init", arguments: extdeps.git.shape_git_init_in_repo_args(repo: instance.repo_root) },
+    RoadmapCarrierProvisionStep { name: "git-config-author", arguments: extdeps.git.shape_git_config_local_in_repo_args(repo: instance.repo_root, key: "user.name", value: roadmap_carrier_fixture_author_name) },
+    RoadmapCarrierProvisionStep { name: "git-config-author-email", arguments: extdeps.git.shape_git_config_local_in_repo_args(repo: instance.repo_root, key: "user.email", value: roadmap_carrier_fixture_author_email) },
+    RoadmapCarrierProvisionStep { name: "git-config-no-signing", arguments: extdeps.git.shape_git_config_local_in_repo_args(repo: instance.repo_root, key: "commit.gpgsign", value: "false") },
+    RoadmapCarrierProvisionStep { name: "git-init-bare-origin", arguments: extdeps.git.shape_git_init_bare_in_parent_args(parent: instance.instance_root as String, leaf: instance.local_origin_root as String) },
+    RoadmapCarrierProvisionStep { name: "git-remote-add-origin", arguments: extdeps.git.shape_git_remote_add_in_repo_args(repo: instance.repo_root, remote: layout.remote as std.types.NonEmptyStr, url: instance.local_origin_root as String) },
+    RoadmapCarrierProvisionStep { name: "git-root-commit", arguments: extdeps.git.shape_git_commit_allow_empty_in_repo_args(repo: instance.repo_root, message: roadmap_carrier_fixture_root_commit_message) },
   ]
 }
 
-fn roadmap_event_carrier_make_directory(path: FilePath) -> RoadmapCarrierStep {
-  if shell.Mkdir.Parents(path: path).success {
+fn roadmap_event_carrier_make_directory(path: std.types.FilePath) -> RoadmapCarrierStep {
+  if extdeps.shell.shell.Mkdir.Parents(path: path).success {
     RoadmapCarrierStepDone
   } else {
     RoadmapCarrierStepRefused { step: "mkdir", detail: concat("the scenario could not create ", path as String) }
@@ -241,14 +222,14 @@ fn roadmap_event_carrier_make_directory(path: FilePath) -> RoadmapCarrierStep {
 }
 
 fn roadmap_event_carrier_run_git(step: RoadmapCarrierProvisionStep) -> RoadmapCarrierStep {
-  match run_git_argv_workdir_free(argv: step.arguments) {
-    GitWorkdirFreeSpawned { exit_code: code, stdout: _ } =>
+  match gunbc.git_workdir_free_route.run_git_argv_workdir_free(argv: step.arguments) {
+    gunbc.git_workdir_free_route.GitWorkdirFreeSpawned { exit_code: code, stdout: _ } =>
       if code == 0 {
         RoadmapCarrierStepDone
       } else {
         RoadmapCarrierStepRefused { step: step.name, detail: join(["git exited ", "\{code}", " on the sanctioned route"], "") }
       }
-    GitWorkdirFreeRefused =>
+    gunbc.git_workdir_free_route.GitWorkdirFreeRefused =>
       RoadmapCarrierStepRefused { step: step.name, detail: "the argv named no place to run and the wall refused it before the seam" }
   }
 }
@@ -264,7 +245,7 @@ fn roadmap_event_carrier_run_steps(steps: List<RoadmapCarrierProvisionStep>) -> 
   )
 }
 
-fn roadmap_event_carrier_make_directories(paths: List<FilePath>) -> RoadmapCarrierStep {
+fn roadmap_event_carrier_make_directories(paths: List<std.types.FilePath>) -> RoadmapCarrierStep {
   fold(
     paths,
     init: RoadmapCarrierStepDone,
@@ -276,7 +257,7 @@ fn roadmap_event_carrier_make_directories(paths: List<FilePath>) -> RoadmapCarri
 }
 
 type RoadmapEventCarrierProvision
-  = RoadmapEventCarrierReady { instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, scratch: RoadmapEventCarrierScratch }
+  = RoadmapEventCarrierReady { instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, scratch: RoadmapEventCarrierScratch }
   | RoadmapEventCarrierRefused { step: String, detail: String }
 
 type RoadmapCarrierSweep
@@ -284,8 +265,8 @@ type RoadmapCarrierSweep
   | RoadmapCarrierSweepRefused { step: String, detail: String }
   | RoadmapCarrierSweepFailed { path: String }
 
-fn roadmap_event_carrier_provision(instance: HostDashboardInstance, scratch: RoadmapEventCarrierScratch) -> RoadmapEventCarrierProvision {
-  let layout: RoadmapEventCarrierLayout = roadmap_event_carrier_layout_for_instance(instance: instance)
+fn roadmap_event_carrier_provision(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, scratch: RoadmapEventCarrierScratch) -> RoadmapEventCarrierProvision {
+  let layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
   match roadmap_event_carrier_admission(scratch: scratch, instance: instance) {
     RoadmapCarrierStepRefused { step: failed, detail: cause } => RoadmapEventCarrierRefused { step: failed, detail: cause }
     RoadmapCarrierStepDone => match roadmap_event_carrier_make_directories(roadmap_event_carrier_provision_directories(instance: instance)) {
@@ -299,19 +280,19 @@ fn roadmap_event_carrier_provision(instance: HostDashboardInstance, scratch: Roa
 }
 
 test fn the_wet_carrier_refuses_to_call_an_unstat_able_scratch_swept() -> Bool {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_statcheck.XXXXXX" as FilePath)
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_statcheck.XXXXXX" as std.types.FilePath)
   if !made.success {
     claim("the harness could not mint its own parent directory under /tmp/", false)
   } else {
     let parent: String = made.path as String
     let root: String = concat(concat(parent, "/"), "scenario")
     let scratch = RoadmapEventCarrierScratch { path: root, template: "/tmp/gunbc_carrier_statcheck.XXXXXX" as String }
-    if !(shell.Mkdir.NewOwnerOnly(path: root as FilePath).success
-      && shell.Mkdir.NewOwnerOnly(path: concat(root, "/payload") as FilePath).success
+    if !(extdeps.shell.shell.Mkdir.NewOwnerOnly(path: root as std.types.FilePath).success
+      && extdeps.shell.shell.Mkdir.NewOwnerOnly(path: concat(root, "/payload") as std.types.FilePath).success
       && roadmap_carrier_seal_create(root: root)) {
       roadmap_carrier_statcheck_salvage(parent: parent)
         && claim("the harness could not scaffold a scenario, its payload, and its seal inside the parent", false)
-    } else if shell.Exec.RunArgv(program: "chmod" as NonEmptyStr, arguments: ["000", parent]).exit_code != 0 {
+    } else if extdeps.shell.exec.shell.Exec.RunArgv(program: "chmod" as std.types.NonEmptyStr, arguments: ["000", parent]).exit_code != 0 {
       roadmap_carrier_statcheck_teardown(parent: parent, scratch: scratch)
         && claim("chmod 000 on the parent failed, so the scenario was never unstat-able and this control would have proved nothing", false)
     } else if !claim("an unreadable scenario must not be certified absent, because an unreadable entry is not a missing one", !roadmap_carrier_path_is_absent(path: root)) {
@@ -325,11 +306,11 @@ test fn the_wet_carrier_refuses_to_call_an_unstat_able_scratch_swept() -> Bool {
 }
 
 fn roadmap_carrier_statcheck_salvage(parent: String) -> Bool {
-  shell.Remove.RecursiveForce(path: parent as FilePath).success && roadmap_carrier_path_is_absent(path: parent)
+  extdeps.shell.shell.Remove.RecursiveForce(path: parent as std.types.FilePath).success && roadmap_carrier_path_is_absent(path: parent)
 }
 
 fn roadmap_carrier_statcheck_teardown(parent: String, scratch: RoadmapEventCarrierScratch) -> Bool {
-  if shell.Exec.RunArgv(program: "chmod" as NonEmptyStr, arguments: ["700", parent]).exit_code != 0 {
+  if extdeps.shell.exec.shell.Exec.RunArgv(program: "chmod" as std.types.NonEmptyStr, arguments: ["700", parent]).exit_code != 0 {
     if !roadmap_carrier_statcheck_salvage(parent: parent) {
       claim("the harness could not restore the parent's mode and could not reclaim it either, so this run leaked a scratch root into /tmp/", false)
     } else {
@@ -347,19 +328,19 @@ fn roadmap_carrier_statcheck_teardown(parent: String, scratch: RoadmapEventCarri
 }
 
 test fn the_wet_carrier_reclaims_its_own_root_when_the_sweep_refuses() -> Bool {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_salvage.XXXXXX" as FilePath)
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_salvage.XXXXXX" as std.types.FilePath)
   if !made.success {
     claim("the harness could not mint its own parent directory under /tmp/", false)
   } else {
     let parent: String = made.path as String
     let root: String = concat(concat(parent, "/"), "scenario")
     let scratch = RoadmapEventCarrierScratch { path: root, template: "/tmp/gunbc_carrier_salvage.XXXXXX" as String }
-    if !(shell.Mkdir.NewOwnerOnly(path: root as FilePath).success
-      && shell.Mkdir.NewOwnerOnly(path: concat(root, "/payload") as FilePath).success
+    if !(extdeps.shell.shell.Mkdir.NewOwnerOnly(path: root as std.types.FilePath).success
+      && extdeps.shell.shell.Mkdir.NewOwnerOnly(path: concat(root, "/payload") as std.types.FilePath).success
       && roadmap_carrier_seal_create(root: root)) {
       roadmap_carrier_statcheck_salvage(parent: parent)
         && claim("the harness could not scaffold a scenario, its payload, and its seal inside the parent", false)
-    } else if !shell.Remove.RecursiveForce(path: roadmap_carrier_seal_path(root: root) as FilePath).success {
+    } else if !extdeps.shell.shell.Remove.RecursiveForce(path: roadmap_carrier_seal_path(root: root) as std.types.FilePath).success {
       roadmap_carrier_statcheck_salvage(parent: parent)
         && claim("the seal could not be taken away, so the sweep was never refused and this control would have proved nothing", false)
     } else {
@@ -408,28 +389,28 @@ type RoadmapCarrierEntryScan
   = EntryScanRead { entries: List<String> }
   | EntryScanUnreadable { diagnostic: String }
 
-fn stem_entry_is_unclassifiable(entry: LsLongEntry) -> Bool {
+fn stem_entry_is_unclassifiable(entry: extdeps.tools.ls.LsLongEntry) -> Bool {
   match entry {
-    LsLongEntryRead { name: _, directory: _, entry_type: _, ownership: _, mode: _ } => false
-    LsLongEntryRefused { name: _, reason: _ } => true
+    extdeps.tools.ls.LsLongEntryRead { name: _, directory: _, entry_type: _, ownership: _, mode: _ } => false
+    extdeps.tools.ls.LsLongEntryRefused { name: _, reason: _ } => true
   }
 }
 
-fn stem_entry_name(entry: LsLongEntry) -> String {
+fn stem_entry_name(entry: extdeps.tools.ls.LsLongEntry) -> String {
   match entry {
-    LsLongEntryRead { name: n, directory: _, entry_type: _, ownership: _, mode: _ } => n
-    LsLongEntryRefused { name: n, reason: _ } => n
+    extdeps.tools.ls.LsLongEntryRead { name: n, directory: _, entry_type: _, ownership: _, mode: _ } => n
+    extdeps.tools.ls.LsLongEntryRefused { name: n, reason: _ } => n
   }
 }
 
 fn roadmap_carrier_entries_of(directory: String) -> RoadmapCarrierEntryScan {
-  let command = ls_long_numeric_listing_command(directory: directory)
-  let run = shell.Exec.RunArgv(program: "env" as NonEmptyStr, arguments: concat(["LC_ALL=C", command.program.invocation as String], command.arguments))
+  let command = extdeps.tools.ls.ls_long_numeric_listing_command(directory: directory)
+  let run = extdeps.shell.exec.shell.Exec.RunArgv(program: "env" as std.types.NonEmptyStr, arguments: concat(["LC_ALL=C", command.program.invocation as String], command.arguments))
   if run.exit_code != 0 {
     EntryScanUnreadable { diagnostic: join(["ls of ", directory, " exited ", "\{run.exit_code}", ": ", run.stderr], "") }
   } else {
     let lines = filter(split(s: run.stdout, delimiter: "\n"), l => trim(s: l) != "" && !starts_with(s: trim(s: l), prefix: "total "))
-    let entries = map(lines, l => ls_long_entry_of_line(line: trim(s: l)))
+    let entries = map(lines, l => extdeps.tools.ls.ls_long_entry_of_line(line: trim(s: l)))
     if count(filter(entries, e => stem_entry_is_unclassifiable(entry: e))) > 0 {
       EntryScanUnreadable { diagnostic: join(["the listing of ", directory, " printed a line that is neither a block total nor a parsable entry"], "") }
     } else {
@@ -448,24 +429,24 @@ fn leak_control_entry_words(entries: List<String>) -> String {
 }
 
 test fn a_template_outside_the_admitted_shape_is_refused_and_leaves_nothing_behind() -> Bool {
-  let parent = shell.Mktemp.DirWithTemplate(template: leak_control_parent_template as FilePath)
+  let parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: leak_control_parent_template as std.types.FilePath)
   let root: String = parent.path as String
   let calibration_path = join([root, "/", leak_control_calibration_name], "")
   let leak_template = join([root, "/", leak_control_stem, "XXXXXX"], "")
   if !parent.success {
     claim(join(["the control could not create its own private parent under /var/tmp, so it can observe nothing at all; it created no child path either: mktemp -d ", leak_control_parent_template], ""), false)
   } else {
-  let made_calibration = claim(join(["the calibration directory could not be created at ", calibration_path, "; the scan is therefore untested"], ""), shell.Mkdir.NewOwnerOnly(path: calibration_path as FilePath).success)
+  let made_calibration = claim(join(["the calibration directory could not be created at ", calibration_path, "; the scan is therefore untested"], ""), extdeps.shell.shell.Mkdir.NewOwnerOnly(path: calibration_path as std.types.FilePath).success)
   let saw_present = match roadmap_carrier_entries_of(directory: root) {
     EntryScanUnreadable { diagnostic: d } => claim(join(["the calibration listing was unreadable, so absence could not be certified later either: ", d], ""), false)
     EntryScanRead { entries: seen } => claim(join(["the scan did not see the calibration directory it was handed -- it reported [", leak_control_entry_words(entries: seen), "] instead of exactly [", leak_control_calibration_name, "]"], ""), count(seen) == 1 && leak_control_entry_words(entries: seen) == leak_control_calibration_name)
   }
-  let _calibration_removed = shell.Remove.RecursiveForce(path: calibration_path as FilePath)
+  let _calibration_removed = extdeps.shell.shell.Remove.RecursiveForce(path: calibration_path as std.types.FilePath)
   let saw_absent = match roadmap_carrier_entries_of(directory: root) {
     EntryScanUnreadable { diagnostic: d } => claim(join(["the post-calibration listing was unreadable: ", d], ""), false)
     EntryScanRead { entries: seen } => claim(join(["the scan still reports [", leak_control_entry_words(entries: seen), "] after the calibration directory was removed; it cannot be trusted to report absence"], ""), count(seen) == 0)
   }
-  let mint = roadmap_event_carrier_mint_scratch(template: leak_template as NonEmptyStr)
+  let mint = roadmap_event_carrier_mint_scratch(template: leak_template as std.types.NonEmptyStr)
   let outcome = match mint {
     RoadmapEventCarrierMinted { scratch: s } => Minted_outside_the_shape { path: s.path }
     RoadmapEventCarrierMintRefused { detail: d, arm: a } => match a {
@@ -501,7 +482,7 @@ test fn a_template_outside_the_admitted_shape_is_refused_and_leaves_nothing_behi
     EntryScanRead { entries: seen } => claim(join(["the mint refused via [", arm, "] and the scan sees [", leak_control_entry_words(entries: seen), "] under the control's own parent"], ""), refused_by_the_admission && count(seen) == 0)
   }
   let property = made_calibration && saw_present && saw_absent && leftover_verdict
-  let settlement = shell.Remove.RecursiveForce(path: root as FilePath)
+  let settlement = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
   if !property {
     claim(join(["the control's own property claims, labelled above, are what failed; the settlement ran afterwards and cannot have moved them; its own outcome was: ", roadmap_carrier_mint_cleanup_words(cleaned: settlement.success)], "" +
       " -- and a red control whose cleanup ALSO failed has left its private parent on disk, which must be visible and not implied",), false)

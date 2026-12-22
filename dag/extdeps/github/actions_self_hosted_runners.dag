@@ -1,25 +1,16 @@
 module extdeps.github.actions_self_hosted_runners
-import std.types { Bearer }
 
-import std.types { String, NonEmptyStr, Int, Bool, List, Secret }
-import extdeps.github.github { default_api_base }
-import extdeps.github.errors { GitHubErrorShape }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { GET, DELETE }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.github.com/en/rest/actions/self-hosted-runners#list-self-hosted-runners-for-an-organization",
   }
 }
 
-data delete_organization_runner_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data delete_organization_runner_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.github.com/en/rest/actions/self-hosted-runners#delete-a-self-hosted-runner-from-an-organization",
   }
 }
@@ -31,7 +22,7 @@ type OrganizationRunnerWire {
 
 type OrganizationRunnerListWire {
   total_count: Int
-  runners: List<OrganizationRunnerWire>
+  runners: std.types.List<OrganizationRunnerWire>
 }
 
 type OrganizationRunnerLabelWire {
@@ -46,22 +37,22 @@ type OrganizationRunnerRosterEntryWire {
   busy: Bool
   ephemeral: Bool?
   version: String?
-  labels: List<OrganizationRunnerLabelWire>
+  labels: std.types.List<OrganizationRunnerLabelWire>
 }
 
 type OrganizationRunnerRosterPageWire {
   total_count: Int
-  runners: List<OrganizationRunnerRosterEntryWire>
+  runners: std.types.List<OrganizationRunnerRosterEntryWire>
 }
 
 type OrganizationRunnerDeletedBody {}
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.actions_self_hosted_runners",
       decl_name: "OrganizationRunnerListWire",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -72,17 +63,17 @@ data organization_runners_max_per_page: Int = 100
 
 service github.ActionsSelfHostedRunners {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: installation_token
   }
 
   operation ListOrganizationRunnersByName {
-    requires Network
+    requires std.resources.Network
     input {
       installation_token: Secret
-      org: NonEmptyStr
-      name: NonEmptyStr
+      org: std.types.NonEmptyStr
+      name: std.types.NonEmptyStr
       per_page: Int = organization_runners_max_per_page
     }
     output {
@@ -90,24 +81,24 @@ service github.ActionsSelfHostedRunners {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/orgs/\{org\}/actions/runners",
       query: { name: name, per_page: per_page }
     }
     response {
       200 => OrganizationRunnerListWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListOrganizationRunnersPage {
-    requires Network
+    requires std.resources.Network
     input {
       installation_token: Secret
-      org: NonEmptyStr
+      org: std.types.NonEmptyStr
       per_page: Int = organization_runners_max_per_page
       page: Int
     }
@@ -116,40 +107,40 @@ service github.ActionsSelfHostedRunners {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/orgs/\{org\}/actions/runners",
       query: { per_page: per_page, page: page }
     }
     response {
       200 => OrganizationRunnerRosterPageWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation DeleteOrganizationRunner {
-    requires Network
+    requires std.resources.Network
     input {
       installation_token: Secret
-      org: NonEmptyStr
+      org: std.types.NonEmptyStr
       runner_id: Int
     }
     output {
       result: OrganizationRunnerDeletedBody
     }
     transport rest {
-      method: DELETE,
+      method: extdeps.ietf.http_semantics.DELETE,
       path: "/orgs/\{org\}/actions/runners/\{runner_id\}"
     }
     response {
       204 => OrganizationRunnerDeletedBody
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

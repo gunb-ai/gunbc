@@ -1,33 +1,18 @@
 module test.claim.runner.srv14_runner_capacity_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import std.measure { byte_size, byte_size_count }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_3598aa, operator_host_srv1 }
-import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostFixedOverhead, HostFixedOverheadMeasured }
-import gunbc.host.host_memory_observation {
-  gunbc_ci_host_usable_ram_for, gunbc_ci_host_fixed_overhead_for,
-  srv14_memavailable_quiescent_read, srv14_strata_engine_residency_at_read,
-  host_overhead_upper_bound_excluding_serving, HostMemAvailableQuiescentRead, ServingEngineCgroupResidency,
-}
-import gunbc.session_residency { SessionResidency, NoInteractiveSessions, host_session_residency }
-import gunbc.session_reservation_policy { SessionReservationBytesResolution, ReservationBytesNotApplicable, session_reservation_bytes }
-import gunbc.ci.ci_fleet { fleet_compute_offer_for, ComputeOffer }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn butch_usable_ram_bytes() -> Int {
-  match gunbc_ci_host_usable_ram_for(host: operator_host_3598aa) {
-    HostUsableRamMeasured { bytes: b, provenance: _ } => byte_size_count(b: b)
+  match gunbc.host.host_memory_observation.gunbc_ci_host_usable_ram_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b)
     _ => 0
   }
 }
 
 fn butch_fixed_overhead_bytes() -> Int {
-  match gunbc_ci_host_fixed_overhead_for(host: operator_host_3598aa) {
-    HostFixedOverheadMeasured { bytes: b, provenance: _ } => byte_size_count(b: b)
+  match gunbc.host.host_memory_observation.gunbc_ci_host_fixed_overhead_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b)
     _ => 0
   }
 }
@@ -41,42 +26,42 @@ test fn butch_fixed_overhead_is_base_residency_measured() -> Bool {
 }
 
 test fn butch_retired_engines_must_stay_out_of_the_subtraction_RED() -> Bool {
-  let with_engines = host_overhead_upper_bound_excluding_serving(
-    read: srv14_memavailable_quiescent_read,
-    engines: srv14_strata_engine_residency_at_read,
+  let with_engines = gunbc.host.host_memory_observation.host_overhead_upper_bound_excluding_serving(
+    read: gunbc.host.host_memory_observation.srv14_memavailable_quiescent_read,
+    engines: gunbc.host.host_memory_observation.srv14_strata_engine_residency_at_read,
   )
-  let without_engines = host_overhead_upper_bound_excluding_serving(
-    read: srv14_memavailable_quiescent_read,
-    engines: [] as List<ServingEngineCgroupResidency>,
+  let without_engines = gunbc.host.host_memory_observation.host_overhead_upper_bound_excluding_serving(
+    read: gunbc.host.host_memory_observation.srv14_memavailable_quiescent_read,
+    engines: [] as std.types.List<gunbc.host.host_memory_observation.ServingEngineCgroupResidency>,
   )
-  let re_added_engines = host_overhead_upper_bound_excluding_serving(
-    read: srv14_memavailable_quiescent_read,
+  let re_added_engines = gunbc.host.host_memory_observation.host_overhead_upper_bound_excluding_serving(
+    read: gunbc.host.host_memory_observation.srv14_memavailable_quiescent_read,
     engines: [
-      ServingEngineCgroupResidency { unit: "strata-pool@a.service", anon: byte_size(20200208384), shmem: byte_size(20200208384) },
-      ServingEngineCgroupResidency { unit: "strata-pool@b.service", anon: byte_size(20200208384), shmem: byte_size(20200208384) },
+      gunbc.host.host_memory_observation.ServingEngineCgroupResidency { unit: "strata-pool@a.service", anon: std.measure.byte_size(20200208384), shmem: std.measure.byte_size(20200208384) },
+      gunbc.host.host_memory_observation.ServingEngineCgroupResidency { unit: "strata-pool@b.service", anon: std.measure.byte_size(20200208384), shmem: std.measure.byte_size(20200208384) },
     ],
   )
   let overstated_engines = [
-    ServingEngineCgroupResidency { unit: "strata-pool@a.service", anon: byte_size(40000000000), shmem: byte_size(40000000000) },
+    gunbc.host.host_memory_observation.ServingEngineCgroupResidency { unit: "strata-pool@a.service", anon: std.measure.byte_size(40000000000), shmem: std.measure.byte_size(40000000000) },
   ]
-  let contradicted = host_overhead_upper_bound_excluding_serving(
-    read: srv14_memavailable_quiescent_read,
+  let contradicted = gunbc.host.host_memory_observation.host_overhead_upper_bound_excluding_serving(
+    read: gunbc.host.host_memory_observation.srv14_memavailable_quiescent_read,
     engines: overstated_engines,
   )
-  srv14_strata_engine_residency_at_read.length() == 0
-    && byte_size_count(b: with_engines) == 3468107776
-    && byte_size_count(b: without_engines) == 3468107776
-    && byte_size_count(b: re_added_engines) == 0
-    && byte_size_count(b: contradicted) == 0
+  gunbc.host.host_memory_observation.srv14_strata_engine_residency_at_read.length() == 0
+    && std.measure.byte_size_count(b: with_engines) == 3468107776
+    && std.measure.byte_size_count(b: without_engines) == 3468107776
+    && std.measure.byte_size_count(b: re_added_engines) == 0
+    && std.measure.byte_size_count(b: contradicted) == 0
 }
 
 test fn butch_is_ci_only_and_charges_no_session_reservation() -> Bool {
-  match host_session_residency(host: operator_host_3598aa) {
-    NoInteractiveSessions =>
-      match session_reservation_bytes(host: operator_host_3598aa) {
-        ReservationBytesNotApplicable =>
-          match session_reservation_bytes(host: operator_host_srv1) {
-            ReservationBytesNotApplicable => false
+  match gunbc.session_residency.host_session_residency(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.session_residency.NoInteractiveSessions =>
+      match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+        gunbc.session_reservation_policy.ReservationBytesNotApplicable =>
+          match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+            gunbc.session_reservation_policy.ReservationBytesNotApplicable => false
             _ => true
           }
         _ => false
@@ -86,10 +71,10 @@ test fn butch_is_ci_only_and_charges_no_session_reservation() -> Bool {
 }
 
 test fn butch_offer_is_in_the_fleet_catalog() -> Bool {
-  match fleet_compute_offer_for(host: operator_host_3598aa) {
-    Present { value: o } =>
+  match gunbc.ci.ci_fleet.fleet_compute_offer_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Present { value: o } =>
       (o.provider as String) == "gunbc-operator-srv14"
-        && (o.supply.physical.identity as String) == (operator_host_3598aa as String)
-    Absent => false
+        && (o.supply.physical.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+    std.optional.Absent => false
   }
 }

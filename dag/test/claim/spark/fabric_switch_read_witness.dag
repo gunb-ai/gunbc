@@ -1,35 +1,17 @@
 module test.claim.spark.fabric_switch_read_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import extdeps.mikrotik.crs812 {
-  Crs812EthernetWire, Lane50GCr2, Lane100GCr2, Fec91,
-}
-import gunbc.spark.fabric_switch_assessment {
-  Crs812LaneReading, LaneReadingTaken, LaneNeverRead,
-  crs812_lane_speed_eq, crs812_fec_mode_eq,
-}
-import gunbc.spark.fabric_switch_assessment { Crs812SwitchSubject }
-import gunbc.spark.fabric_switch_desired { Crs812SwitchIntent, fabric_switch_intent }
-import gunbc.spark.fabric_switch_read {
-  Crs812LaneReadOutcome, LaneReadOk, LaneReadWireRefused,
-  crs812_lane_read_one, crs812_fabric_lane_read_outcomes,
-  crs812_lane_read_outcome_refused, crs812_fabric_leg_comment,
-  Crs812FabricRead, FabricReadTaken, FabricReadWireRefused, crs812_fabric_read,
-  Crs812FabricSubjectRead, FabricSubjectBuilt, FabricSubjectReadRefused,
-  fabric_switch_subject_from_wire,
-}
 
-fn leg_wire(name: String, speed: String, fec: String, disabled: String) -> Crs812EthernetWire {
-  Crs812EthernetWire {
-    name: name as NonEmptyStr,
+fn leg_wire(name: String, speed: String, fec: String, disabled: String) -> extdeps.mikrotik.crs812.Crs812EthernetWire {
+  extdeps.mikrotik.crs812.Crs812EthernetWire {
+    name: name as std.types.NonEmptyStr,
     speed: speed,
     fec_mode: fec,
     disabled: disabled,
-    comment: crs812_fabric_leg_comment as String,
+    comment: gunbc.spark.fabric_switch_read.crs812_fabric_leg_comment as String,
   }
 }
 
-data captured_fabric_legs: List<Crs812EthernetWire> = [
+data captured_fabric_legs: std.types.List<extdeps.mikrotik.crs812.Crs812EthernetWire> = [
   leg_wire(name: "qsfp56-dd-1-1", speed: "50G-baseCR2", fec: "fec91", disabled: "false"),
   leg_wire(name: "qsfp56-dd-1-3", speed: "50G-baseCR2", fec: "fec91", disabled: "false"),
   leg_wire(name: "qsfp56-dd-1-5", speed: "50G-baseCR2", fec: "fec91", disabled: "false"),
@@ -40,68 +22,68 @@ data captured_fabric_legs: List<Crs812EthernetWire> = [
   leg_wire(name: "qsfp56-dd-2-7", speed: "50G-baseCR2", fec: "fec91", disabled: "false"),
 ]
 
-data ether1_wire: Crs812EthernetWire = Crs812EthernetWire {
-  name: "ether1" as NonEmptyStr,
+data ether1_wire: extdeps.mikrotik.crs812.Crs812EthernetWire = extdeps.mikrotik.crs812.Crs812EthernetWire {
+  name: "ether1" as std.types.NonEmptyStr,
   speed: "",
   fec_mode: "",
   disabled: "false",
   comment: "",
 }
 
-fn outcome_is_ok_5050(o: Crs812LaneReadOutcome) -> Bool {
+fn outcome_is_ok_5050(o: gunbc.spark.fabric_switch_read.Crs812LaneReadOutcome) -> Bool {
   match o {
-    LaneReadWireRefused { interface: _, field: _, wire: _ } => false
-    LaneReadOk { reading: r } => match r {
-      LaneNeverRead { interface: _ } => false
-      LaneReadingTaken { interface: _, speed: sp, fec: fc, enabled: en } =>
-        crs812_lane_speed_eq(a: sp, b: Lane50GCr2) && crs812_fec_mode_eq(a: fc, b: Fec91) && en
+    gunbc.spark.fabric_switch_read.LaneReadWireRefused { interface: _, field: _, wire: _ } => false
+    gunbc.spark.fabric_switch_read.LaneReadOk { reading: r } => match r {
+      gunbc.spark.fabric_switch_assessment.LaneNeverRead { interface: _ } => false
+      gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: _, speed: sp, fec: fc, enabled: en } =>
+        gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: sp, b: extdeps.mikrotik.crs812.Lane50GCr2) && gunbc.spark.fabric_switch_assessment.crs812_fec_mode_eq(a: fc, b: extdeps.mikrotik.crs812.Fec91) && en
     }
   }
 }
 
 test fn reads_the_eight_fabric_legs_as_50g_fec91_enabled() -> Bool {
-  let outcomes = crs812_fabric_lane_read_outcomes(wires: captured_fabric_legs)
+  let outcomes = gunbc.spark.fabric_switch_read.crs812_fabric_lane_read_outcomes(wires: captured_fabric_legs)
   outcomes.length() == 8 && all(outcomes, o => outcome_is_ok_5050(o: o))
 }
 
 test fn a_non_fabric_interface_is_filtered_out() -> Bool {
-  let outcomes = crs812_fabric_lane_read_outcomes(wires: [ether1_wire, leg_wire(name: "qsfp56-dd-1-1", speed: "50G-baseCR2", fec: "fec91", disabled: "false")])
+  let outcomes = gunbc.spark.fabric_switch_read.crs812_fabric_lane_read_outcomes(wires: [ether1_wire, leg_wire(name: "qsfp56-dd-1-1", speed: "50G-baseCR2", fec: "fec91", disabled: "false")])
   outcomes.length() == 1
 }
 
 test fn an_unmodelled_speed_refuses_at_the_speed_field() -> Bool {
-  match crs812_lane_read_one(w: leg_wire(name: "qsfp56-dd-1-1", speed: "800G-baseCR8", fec: "fec91", disabled: "false")) {
-    LaneReadWireRefused { interface: _, field: f, wire: w } =>
+  match gunbc.spark.fabric_switch_read.crs812_lane_read_one(w: leg_wire(name: "qsfp56-dd-1-1", speed: "800G-baseCR8", fec: "fec91", disabled: "false")) {
+    gunbc.spark.fabric_switch_read.LaneReadWireRefused { interface: _, field: f, wire: w } =>
       (f as String) == "speed" && w == "800G-baseCR8"
-    LaneReadOk { reading: _ } => false
+    gunbc.spark.fabric_switch_read.LaneReadOk { reading: _ } => false
   }
 }
 
 test fn an_unmodelled_fec_refuses_at_the_fec_field() -> Bool {
-  match crs812_lane_read_one(w: leg_wire(name: "qsfp56-dd-1-1", speed: "50G-baseCR2", fec: "fec134", disabled: "false")) {
-    LaneReadWireRefused { interface: _, field: f, wire: _ } => (f as String) == "fec-mode"
-    LaneReadOk { reading: _ } => false
+  match gunbc.spark.fabric_switch_read.crs812_lane_read_one(w: leg_wire(name: "qsfp56-dd-1-1", speed: "50G-baseCR2", fec: "fec134", disabled: "false")) {
+    gunbc.spark.fabric_switch_read.LaneReadWireRefused { interface: _, field: f, wire: _ } => (f as String) == "fec-mode"
+    gunbc.spark.fabric_switch_read.LaneReadOk { reading: _ } => false
   }
 }
 
 test fn a_disabled_lane_reads_as_not_enabled() -> Bool {
-  match crs812_lane_read_one(w: leg_wire(name: "qsfp56-dd-1-2", speed: "50G-baseCR2", fec: "fec91", disabled: "true")) {
-    LaneReadOk { reading: r } => match r {
-      LaneReadingTaken { interface: _, speed: _, fec: _, enabled: en } => !en
-      LaneNeverRead { interface: _ } => false
+  match gunbc.spark.fabric_switch_read.crs812_lane_read_one(w: leg_wire(name: "qsfp56-dd-1-2", speed: "50G-baseCR2", fec: "fec91", disabled: "true")) {
+    gunbc.spark.fabric_switch_read.LaneReadOk { reading: r } => match r {
+      gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: _, speed: _, fec: _, enabled: en } => !en
+      gunbc.spark.fabric_switch_assessment.LaneNeverRead { interface: _ } => false
     }
-    LaneReadWireRefused { interface: _, field: _, wire: _ } => false
+    gunbc.spark.fabric_switch_read.LaneReadWireRefused { interface: _, field: _, wire: _ } => false
   }
 }
 
 test fn the_captured_response_has_no_wire_refusals() -> Bool {
-  !any(crs812_fabric_lane_read_outcomes(wires: captured_fabric_legs), o => crs812_lane_read_outcome_refused(o: o))
+  !any(gunbc.spark.fabric_switch_read.crs812_fabric_lane_read_outcomes(wires: captured_fabric_legs), o => gunbc.spark.fabric_switch_read.crs812_lane_read_outcome_refused(o: o))
 }
 
 test fn the_join_produces_eight_readings_for_the_subject() -> Bool {
-  match crs812_fabric_read(wires: captured_fabric_legs) {
-    FabricReadTaken { readings: rd } => rd.length() == 8
-    FabricReadWireRefused { refused: _ } => false
+  match gunbc.spark.fabric_switch_read.crs812_fabric_read(wires: captured_fabric_legs) {
+    gunbc.spark.fabric_switch_read.FabricReadTaken { readings: rd } => rd.length() == 8
+    gunbc.spark.fabric_switch_read.FabricReadWireRefused { refused: _ } => false
   }
 }
 
@@ -110,19 +92,19 @@ test fn one_bad_lane_refuses_the_whole_read() -> Bool {
     leg_wire(name: "qsfp56-dd-1-1", speed: "50G-baseCR2", fec: "fec91", disabled: "false"),
     leg_wire(name: "qsfp56-dd-1-3", speed: "800G-baseCR8", fec: "fec91", disabled: "false"),
   ]
-  match crs812_fabric_read(wires: mixed) {
-    FabricReadWireRefused { refused: rs } => rs.length() == 1
-    FabricReadTaken { readings: _ } => false
+  match gunbc.spark.fabric_switch_read.crs812_fabric_read(wires: mixed) {
+    gunbc.spark.fabric_switch_read.FabricReadWireRefused { refused: rs } => rs.length() == 1
+    gunbc.spark.fabric_switch_read.FabricReadTaken { readings: _ } => false
   }
 }
 
 test fn the_frontier_builds_a_switch_subject_from_a_clean_read() -> Bool {
-  match fabric_switch_subject_from_wire(
-    switch: "gunbc-fabric-switch" as NonEmptyStr,
-    intent: fabric_switch_intent(),
+  match gunbc.spark.fabric_switch_read.fabric_switch_subject_from_wire(
+    switch: "gunbc-fabric-switch" as std.types.NonEmptyStr,
+    intent: gunbc.spark.fabric_switch_desired.fabric_switch_intent(),
     wires: captured_fabric_legs,
   ) {
-    FabricSubjectBuilt { subject: _ } => true
-    FabricSubjectReadRefused { refused: _ } => false
+    gunbc.spark.fabric_switch_read.FabricSubjectBuilt { subject: _ } => true
+    gunbc.spark.fabric_switch_read.FabricSubjectReadRefused { refused: _ } => false
   }
 }

@@ -1,193 +1,175 @@
 module test.claim.compute.remote_build_delivery_witness
 
-import std.types { Bool, String, List }
-import std.algebra { for_all }
-import std.delivery {
-  Delivery, Answered, Uncertain, ProvenNotSent, Running, Finished,
-  may_resend_non_idempotent, is_settled, is_open, settle_by_readback,
-  ObservedFinished, ObservedRunning, ReadbackUnavailable,
-}
-import gunbc.compute.remote_build {
-  RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull,
-  HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown,
-  RemoteBuildDelivery, remote_build_delivery_of, remote_build_answer_moves_on,
-  remote_build_reattach_opens, remote_build_reattach_reading, remote_build_readback_of, ReattachSettled,
-  ReattachStillRunning, remote_build_answer_from_exit,
-}
-import gunbc.compute.remote_build_wire {
-  RemoteBuildServeEnding, ServeServed, ServeReady, ServeWorkInFlight, ServeHostFull, ServeLegDeadlineReached,
-  remote_build_serve_exit_code, remote_build_serve_header,
-}
 
-fn answer_of(e: RemoteBuildServeEnding) -> RemoteBuildHostAnswer {
-  remote_build_answer_from_exit(
-    exit_code: remote_build_serve_exit_code(e: e),
-    stdout: concat(remote_build_serve_header(e: e), "\ndoc"),
+fn answer_of(e: gunbc.compute.remote_build_wire.RemoteBuildServeEnding) -> gunbc.compute.remote_build.RemoteBuildHostAnswer {
+  gunbc.compute.remote_build.remote_build_answer_from_exit(
+    exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: e),
+    stdout: concat(gunbc.compute.remote_build_wire.remote_build_serve_header(e: e), "\ndoc"),
     stderr: ""
   )
 }
 
 test fn a_lost_reply_on_the_real_route_is_uncertain_and_is_not_re_sent_or_walked_on() -> Bool {
-  let a = answer_of(e: ServeReady)
+  let a = answer_of(e: gunbc.compute.remote_build_wire.ServeReady)
   match a {
-    HostOutcomeUnknown { detail: _ } => true
+    gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => true
     _ => false
   }
-    && match remote_build_delivery_of(a: a) {
-      Uncertain { cause: _ } => true
+    && match gunbc.compute.remote_build.remote_build_delivery_of(a: a) {
+      std.delivery.Uncertain { cause: _ } => true
       _ => false
     }
-    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
-    && !remote_build_answer_moves_on(a: a)
-    && remote_build_reattach_opens(a: a)
+    && !std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a))
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: a)
+    && gunbc.compute.remote_build.remote_build_reattach_opens(a: a)
 }
 
 test fn an_unreachable_host_is_proven_not_sent_and_moves_the_walk_on() -> Bool {
-  let a = HostUnreachable { detail: "ssh never reached a host" }
-  match remote_build_delivery_of(a: a) {
-    ProvenNotSent { cause: _ } => true
+  let a = gunbc.compute.remote_build.HostUnreachable { detail: "ssh never reached a host" }
+  match gunbc.compute.remote_build.remote_build_delivery_of(a: a) {
+    std.delivery.ProvenNotSent { cause: _ } => true
     _ => false
   }
-    && may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
-    && remote_build_answer_moves_on(a: a)
-    && !remote_build_reattach_opens(a: a)
+    && std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a))
+    && gunbc.compute.remote_build.remote_build_answer_moves_on(a: a)
+    && !gunbc.compute.remote_build.remote_build_reattach_opens(a: a)
 }
 
 test fn a_full_pool_is_proven_not_sent_and_may_retry() -> Bool {
-  let a = answer_of(e: ServeHostFull)
+  let a = answer_of(e: gunbc.compute.remote_build_wire.ServeHostFull)
   match a {
-    HostCapacityFull { detail: _, retry: _ } => true
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => true
     _ => false
   }
-    && match remote_build_delivery_of(a: a) {
-      ProvenNotSent { cause: _ } => true
+    && match gunbc.compute.remote_build.remote_build_delivery_of(a: a) {
+      std.delivery.ProvenNotSent { cause: _ } => true
       _ => false
     }
-    && may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
-    && remote_build_answer_moves_on(a: a)
+    && std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a))
+    && gunbc.compute.remote_build.remote_build_answer_moves_on(a: a)
 }
 
 test fn a_readback_observing_completion_settles_without_a_second_send() -> Bool {
-  let served = answer_of(e: ServeServed)
-  match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), a: served).reading {
-    ReattachSettled => true
+  let served = answer_of(e: gunbc.compute.remote_build_wire.ServeServed)
+  match gunbc.compute.remote_build.remote_build_reattach_reading(open: gunbc.compute.remote_build.remote_build_delivery_of(a: (gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" })), a: served).reading {
+    gunbc.compute.remote_build.ReattachSettled => true
     _ => false
   }
-    && match settle_by_readback(d: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), rb: ObservedFinished { answer: served }) {
-      Answered { answer: _, running: Finished } => true
+    && match std.delivery.settle_by_readback(d: gunbc.compute.remote_build.remote_build_delivery_of(a: (gunbc.compute.remote_build.HostOutcomeUnknown { detail: "lost" })), rb: (std.delivery.ObservedFinished { answer: served })) {
+      std.delivery.Answered { answer: _, running: std.delivery.Finished } => true
       _ => false
     }
-    && is_settled(d: remote_build_delivery_of(a: served))
-    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: served))
+    && std.delivery.is_settled(d: gunbc.compute.remote_build.remote_build_delivery_of(a: served))
+    && !std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: served))
 }
 
 test fn a_readback_observing_running_keeps_it_uncertain_and_not_finished() -> Bool {
-  let in_flight = answer_of(e: ServeWorkInFlight)
+  let in_flight = answer_of(e: gunbc.compute.remote_build_wire.ServeWorkInFlight)
   match in_flight {
-    HostWorkInFlight { receipt: _ } => true
+    gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => true
     _ => false
   }
-    && !is_settled(d: remote_build_delivery_of(a: in_flight))
-    && is_open(d: remote_build_delivery_of(a: in_flight))
-    && remote_build_reattach_opens(a: in_flight)
-    && match remote_build_reattach_reading(open: remote_build_delivery_of(a: in_flight), a: in_flight).reading {
-      ReattachStillRunning => true
+    && !std.delivery.is_settled(d: gunbc.compute.remote_build.remote_build_delivery_of(a: in_flight))
+    && std.delivery.is_open(d: gunbc.compute.remote_build.remote_build_delivery_of(a: in_flight))
+    && gunbc.compute.remote_build.remote_build_reattach_opens(a: in_flight)
+    && match gunbc.compute.remote_build.remote_build_reattach_reading(open: gunbc.compute.remote_build.remote_build_delivery_of(a: in_flight), a: in_flight).reading {
+      gunbc.compute.remote_build.ReattachStillRunning => true
       _ => false
     }
-    && match settle_by_readback(d: remote_build_delivery_of(a: in_flight), rb: ObservedRunning { at: "still building" }) {
-      Answered { answer: _, running: _ } => !is_settled(d: remote_build_delivery_of(a: in_flight))
+    && match std.delivery.settle_by_readback(d: gunbc.compute.remote_build.remote_build_delivery_of(a: in_flight), rb: (std.delivery.ObservedRunning { at: "still building" })) {
+      std.delivery.Answered { answer: _, running: _ } => !std.delivery.is_settled(d: gunbc.compute.remote_build.remote_build_delivery_of(a: in_flight))
       _ => false
     }
 }
 
 test fn a_failed_work_is_answered_finished_and_never_re_sent_elsewhere() -> Bool {
-  let a = HostWorkFailed { receipt: "exit 1" }
-  match remote_build_delivery_of(a: a) {
-    Answered { answer: _, running: Finished } => true
+  let a = gunbc.compute.remote_build.HostWorkFailed { receipt: "exit 1" }
+  match gunbc.compute.remote_build.remote_build_delivery_of(a: a) {
+    std.delivery.Answered { answer: _, running: std.delivery.Finished } => true
     _ => false
   }
-    && is_settled(d: remote_build_delivery_of(a: a))
-    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
-    && !remote_build_answer_moves_on(a: a)
+    && std.delivery.is_settled(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a))
+    && !std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a))
+    && !gunbc.compute.remote_build.remote_build_answer_moves_on(a: a)
 }
 
 test fn the_walk_policy_is_exactly_the_carrier_rule() -> Bool {
-  let answers: List<RemoteBuildHostAnswer> = [
-    answer_of(e: ServeServed),
-    answer_of(e: ServeHostFull),
-    answer_of(e: ServeWorkInFlight),
-    answer_of(e: ServeReady),
-    answer_of(e: ServeLegDeadlineReached),
-    HostUnreachable { detail: "unreachable" },
-    HostCannotServe { detail: "cannot serve" },
-    HostWorkFailed { receipt: "r" },
-    HostRefusedRequest { detail: "refused" },
-    HostUnknown { exit_code: 9, detail: "strange exit" }
+  let answers: std.types.List<gunbc.compute.remote_build.RemoteBuildHostAnswer> = [
+    answer_of(e: gunbc.compute.remote_build_wire.ServeServed),
+    answer_of(e: gunbc.compute.remote_build_wire.ServeHostFull),
+    answer_of(e: gunbc.compute.remote_build_wire.ServeWorkInFlight),
+    answer_of(e: gunbc.compute.remote_build_wire.ServeReady),
+    answer_of(e: gunbc.compute.remote_build_wire.ServeLegDeadlineReached),
+    gunbc.compute.remote_build.HostUnreachable { detail: "unreachable" },
+    gunbc.compute.remote_build.HostCannotServe { detail: "cannot serve" },
+    gunbc.compute.remote_build.HostWorkFailed { receipt: "r" },
+    gunbc.compute.remote_build.HostRefusedRequest { detail: "refused" },
+    gunbc.compute.remote_build.HostUnknown { exit_code: 9, detail: "strange exit" }
   ]
-  for_all(answers, a =>
-    (remote_build_answer_moves_on(a: a) == may_resend_non_idempotent(d: remote_build_delivery_of(a: a)))
-      && (remote_build_reattach_opens(a: a) == is_open(d: remote_build_delivery_of(a: a)))
+  std.algebra.for_all(answers, a =>
+    (gunbc.compute.remote_build.remote_build_answer_moves_on(a: a) == std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a)))
+      && (gunbc.compute.remote_build.remote_build_reattach_opens(a: a) == std.delivery.is_open(d: gunbc.compute.remote_build.remote_build_delivery_of(a: a)))
   )
 }
 
 test fn a_readback_that_observed_nothing_keeps_the_open_effect_open() -> Bool {
-  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
-  let probe_saw_nothing = HostUnreachable { detail: "the transport never reached the host" }
-  let step = remote_build_reattach_reading(open: open, a: probe_saw_nothing)
-  (match step.reading { ReattachStillRunning => true  _ => false })
-    && is_open(d: step.open_next)
-    && !may_resend_non_idempotent(d: step.open_next)
-    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: probe_saw_nothing)) {
-         Uncertain { cause: _ } => true
+  let open = gunbc.compute.remote_build.remote_build_delivery_of(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let probe_saw_nothing = gunbc.compute.remote_build.HostUnreachable { detail: "the transport never reached the host" }
+  let step = gunbc.compute.remote_build.remote_build_reattach_reading(open: open, a: probe_saw_nothing)
+  (match step.reading { gunbc.compute.remote_build.ReattachStillRunning => true  _ => false })
+    && std.delivery.is_open(d: step.open_next)
+    && !std.delivery.may_resend_non_idempotent(d: step.open_next)
+    && (match std.delivery.settle_by_readback(d: open, rb: gunbc.compute.remote_build.remote_build_readback_of(a: probe_saw_nothing)) {
+         std.delivery.Uncertain { cause: _ } => true
          _ => false
        })
 }
 
 test fn a_readback_of_cannot_serve_keeps_the_open_effect_open() -> Bool {
-  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
-  let probe_cannot_serve = HostCannotServe { detail: "the ready probe does not advertise the raw byte envelope" }
-  let step = remote_build_reattach_reading(open: open, a: probe_cannot_serve)
-  (match step.reading { ReattachStillRunning => true  _ => false })
-    && is_open(d: step.open_next)
-    && !may_resend_non_idempotent(d: step.open_next)
-    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: probe_cannot_serve)) {
-         Uncertain { cause: _ } => true
+  let open = gunbc.compute.remote_build.remote_build_delivery_of(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let probe_cannot_serve = gunbc.compute.remote_build.HostCannotServe { detail: "the ready probe does not advertise the raw byte envelope" }
+  let step = gunbc.compute.remote_build.remote_build_reattach_reading(open: open, a: probe_cannot_serve)
+  (match step.reading { gunbc.compute.remote_build.ReattachStillRunning => true  _ => false })
+    && std.delivery.is_open(d: step.open_next)
+    && !std.delivery.may_resend_non_idempotent(d: step.open_next)
+    && (match std.delivery.settle_by_readback(d: open, rb: gunbc.compute.remote_build.remote_build_readback_of(a: probe_cannot_serve)) {
+         std.delivery.Uncertain { cause: _ } => true
          _ => false
        })
 }
 
 test fn a_readback_of_refused_request_keeps_the_open_effect_open() -> Bool {
-  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
-  let leg_not_sent = HostRefusedRequest { detail: "the leg was never sent" }
-  let step = remote_build_reattach_reading(open: open, a: leg_not_sent)
-  (match step.reading { ReattachStillRunning => true  _ => false })
-    && is_open(d: step.open_next)
-    && !may_resend_non_idempotent(d: step.open_next)
-    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: leg_not_sent)) {
-         Uncertain { cause: _ } => true
+  let open = gunbc.compute.remote_build.remote_build_delivery_of(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let leg_not_sent = gunbc.compute.remote_build.HostRefusedRequest { detail: "the leg was never sent" }
+  let step = gunbc.compute.remote_build.remote_build_reattach_reading(open: open, a: leg_not_sent)
+  (match step.reading { gunbc.compute.remote_build.ReattachStillRunning => true  _ => false })
+    && std.delivery.is_open(d: step.open_next)
+    && !std.delivery.may_resend_non_idempotent(d: step.open_next)
+    && (match std.delivery.settle_by_readback(d: open, rb: gunbc.compute.remote_build.remote_build_readback_of(a: leg_not_sent)) {
+         std.delivery.Uncertain { cause: _ } => true
          _ => false
        })
 }
 
 test fn a_readback_observing_the_stored_success_settles_and_the_walk_does_not_move_on() -> Bool {
-  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
-  let served = answer_of(e: ServeServed)
-  let step = remote_build_reattach_reading(open: open, a: served)
-  (match step.reading { ReattachSettled => true  _ => false })
-    && (match step.open_next { Answered { answer: _, running: Finished } => true  _ => false })
-    && is_settled(d: step.open_next)
-    && !may_resend_non_idempotent(d: step.open_next)
+  let open = gunbc.compute.remote_build.remote_build_delivery_of(a: gunbc.compute.remote_build.HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let served = answer_of(e: gunbc.compute.remote_build_wire.ServeServed)
+  let step = gunbc.compute.remote_build.remote_build_reattach_reading(open: open, a: served)
+  (match step.reading { gunbc.compute.remote_build.ReattachSettled => true  _ => false })
+    && (match step.open_next { std.delivery.Answered { answer: _, running: std.delivery.Finished } => true  _ => false })
+    && std.delivery.is_settled(d: step.open_next)
+    && !std.delivery.may_resend_non_idempotent(d: step.open_next)
 }
 
 test fn a_leg_that_lost_its_answer_observed_nothing_and_is_not_read_back_as_running() -> Bool {
-  let lost = HostOutcomeUnknown { detail: "ssh exited 255 before the host answered" }
-  (match remote_build_readback_of(a: lost) {
-    ReadbackUnavailable { cause: _ } => true
+  let lost = gunbc.compute.remote_build.HostOutcomeUnknown { detail: "ssh exited 255 before the host answered" }
+  (match gunbc.compute.remote_build.remote_build_readback_of(a: lost) {
+    std.delivery.ReadbackUnavailable { cause: _ } => true
     _ => false
   })
-    && (match remote_build_reattach_reading(open: remote_build_delivery_of(a: lost), a: lost).reading {
-      ReattachStillRunning => true
+    && (match gunbc.compute.remote_build.remote_build_reattach_reading(open: gunbc.compute.remote_build.remote_build_delivery_of(a: lost), a: lost).reading {
+      gunbc.compute.remote_build.ReattachStillRunning => true
       _ => false
     })
-    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: lost))
+    && !std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: lost))
 }

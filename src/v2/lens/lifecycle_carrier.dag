@@ -1,55 +1,13 @@
 module v2.lens.lifecycle_carrier
 
-import std.types { List }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.witness { Holds, Witness }
-import v2.std.node {
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  symbol_lexeme,
-  StructuralLabel,
-}
-import v2.std.node_query { edge_field_type_name, member_edge_type_node, member_not_a_binder_diagnostic }
-import v2.extdeps.languages.dag {
-  dag_edge_is_module_surface_parse_projection,
-  dag_node_is_namespace_member_target,
-  dag_node_is_record_field_carrier
-}
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present,
-  optional_prefer_first_present
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.lens.common.construction_justification {
-  ConstructionJustification,
-  WallAfterGrounding
-}
-import std.disposition { SubstrateMandatoryTag }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SubstrateMandatoryTag }
 }
 
-data lifecycle_field_name_rows: List<Symbol> = [
+data lifecycle_field_name_rows: std.types.List<v2.std.node.Symbol> = [
   ^dissolve_on,
   ^dissolves_on,
   ^dissolves_when,
@@ -60,7 +18,7 @@ data lifecycle_field_name_rows: List<Symbol> = [
   ^retires_when
 ]
 
-fn name_is_lifecycle_field(name: Symbol) -> Bool {
+fn name_is_lifecycle_field(name: v2.std.node.Symbol) -> Bool {
   fold(lifecycle_field_name_rows, init: false, f: fn(acc, nm) {
     acc || (nm == name)
   })
@@ -68,63 +26,63 @@ fn name_is_lifecycle_field(name: Symbol) -> Bool {
 
 fn decl_name_is_lifecycle_carrier(name: String) -> Bool {
   fold(lifecycle_field_name_rows, init: false, f: fn(acc, nm) {
-    let spelling = symbol_lexeme(sym: nm)
+    let spelling = v2.std.node.symbol_lexeme(sym: nm)
     acc || (name == spelling) || ends_with(s: name, suffix: concat("_", spelling))
   })
 }
 
-fn type_is_bare_string(target: Node) -> Bool {
-  let nm = edge_field_type_name(target: target)
+fn type_is_bare_string(target: v2.std.node.Node) -> Bool {
+  let nm = v2.std.node_query.edge_field_type_name(target: target)
   (nm == ^String) || (nm == ^NonEmptyStr)
 }
 
-fn lifecycle_carrier_diagnostic(carrier: Node) -> Diagnostic {
-  Diagnostic {
+fn lifecycle_carrier_diagnostic(carrier: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^lifecycle_carrier_raw_prose_field,
-    at: node_locus(node: carrier),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: carrier),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn field_lifecycle_violation(carrier: Node, edge: Edge) -> Optional<Diagnostic> {
+fn field_lifecycle_violation(carrier: v2.std.node.Node, edge: v2.std.node.Edge) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
   match edge.label {
-    Authored { name: nm } =>
-      if dag_edge_is_module_surface_parse_projection(carrier: carrier, name: nm) {
-        optional_absent()
+    v2.std.node.Authored { name: nm } =>
+      if v2.extdeps.languages.dag.dag_edge_is_module_surface_parse_projection(carrier: carrier, name: nm) {
+        std.optional.optional_absent()
       } else {
-        match member_edge_type_node(e: edge) {
-          Absent =>
-            if dag_node_is_namespace_member_target(node: edge.target) {
-              optional_absent()
+        match v2.std.node_query.member_edge_type_node(e: edge) {
+          std.optional.Absent =>
+            if v2.extdeps.languages.dag.dag_node_is_namespace_member_target(node: edge.target) {
+              std.optional.optional_absent()
             } else {
-              optional_present(value: member_not_a_binder_diagnostic(e: edge))
+              std.optional.optional_present(value: v2.std.node_query.member_not_a_binder_diagnostic(e: edge))
             }
-          Present { value: t } =>
+          std.optional.Present { value: t } =>
             if type_is_bare_string(target: t) && name_is_lifecycle_field(name: nm) {
-              optional_present(value: lifecycle_carrier_diagnostic(carrier: carrier))
+              std.optional.optional_present(value: lifecycle_carrier_diagnostic(carrier: carrier))
             } else {
-              optional_absent()
+              std.optional.optional_absent()
             }
         }
       }
-    StructuralLabel { label: _ } => optional_absent()
-    Positional => optional_absent()
+    v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+    v2.std.node.Positional => std.optional.optional_absent()
   }
 }
 
-fn carrier_first_lifecycle_violation(carrier: Node) -> Optional<Diagnostic> {
-  if dag_node_is_record_field_carrier(node: carrier) {
-    fold(carrier.children, init: optional_absent(), f: fn(acc, edge) {
-      optional_prefer_first_present(left: acc, right: field_lifecycle_violation(carrier: carrier, edge: edge))
+fn carrier_first_lifecycle_violation(carrier: v2.std.node.Node) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  if v2.extdeps.languages.dag.dag_node_is_record_field_carrier(node: carrier) {
+    fold(carrier.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
+      std.optional.optional_prefer_first_present(left: acc, right: field_lifecycle_violation(carrier: carrier, edge: edge))
     })
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn lifecycle_carrier_gate(node: Node) -> Outcome<Witness<Node>> {
+fn lifecycle_carrier_gate(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>> {
   match carrier_first_lifecycle_violation(carrier: node) {
-    Present { value: d } => outcome_rejected(d)
-    Absent => outcome_accepted(value: Holds { value: node })
+    std.optional.Present { value: d } => v2.std.diagnostic.outcome_rejected(d)
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: v2.std.witness.Holds { value: node })
   }
 }

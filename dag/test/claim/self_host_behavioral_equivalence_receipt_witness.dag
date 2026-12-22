@@ -1,90 +1,53 @@
 module test.claim.self_host_behavioral_equivalence_receipt_witness
 
-import std.types { Bool, Int, String, NonEmptyStr, CommitSha }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.self_host_module_behavioral_transport_roster { ModuleBehavioralTransportConfig, BehavioralReceiptSetupRefused }
-import gunbc.instruments.self_host_behavioral_equivalence_take { no_verdict_cause }
-import gunbc.instruments.host_prelude { WitnessBinReady, WitnessBinRefused, WitnessBinArtifactAbsent, WitnessBinBuildFailed }
-import gunbc.instruments.self_host_curated_seed_linked_harness {
-  CsslWitnessDriver,
-  CsslReceiptOutcome,
-  CsslBehaviorHeld,
-  CsslBehaviorDiverged,
-  CsslSetupRefused,
-  cssl_classify_receipt,
-  cssl_readiness_refusal,
-}
-import gunbc.self_host_behavioral_equivalence_receipt {
-  BehavioralRowVerdict,
-  BehavioralRowHeld,
-  BehavioralRowRefuted,
-  BehavioralRowNoVerdict,
-  BehavioralEquivalenceRow,
-  BehavioralEquivalenceReceipt,
-  BehavioralEquivalenceStanding,
-  BehavioralEquivalenceSeriesEmpty,
-  BehavioralEquivalenceSeriesInvalid,
-  BehavioralEquivalenceLatest,
-  behavioral_equivalence_standing,
-  current_behavioral_equivalence_standing,
-}
-import gunbc.compiler_frontend_program_interlock { SelfHostEmittedContractsHeld }
-import gunbc.compiler_frontend_program_status {
-  ClassClear,
-  ClassOutstanding,
-  ClassNotDerivable,
-  milestone_status,
-  standing_class,
-  standing_class_label,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fixture_roster: List<ModuleBehavioralTransportConfig> = [
-  ModuleBehavioralTransportConfig { module_path: "a.dag", driver: CsslWitnessDriver { contract_entry_rel: "a_contract.dag", contract_module: "a.contract", contract_function: "a_contract_holds" }, pass_marker: "A: PASS", claim_runs: [] },
-  ModuleBehavioralTransportConfig { module_path: "b.dag", driver: CsslWitnessDriver { contract_entry_rel: "b_contract.dag", contract_module: "b.contract", contract_function: "b_contract_holds" }, pass_marker: "B: PASS", claim_runs: [] },
+data fixture_roster: List<gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig> = [
+  gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig { module_path: "a.dag", driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver { contract_entry_rel: "a_contract.dag", contract_module: "a.contract", contract_function: "a_contract_holds" }, pass_marker: "A: PASS", claim_runs: [] },
+  gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig { module_path: "b.dag", driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver { contract_entry_rel: "b_contract.dag", contract_module: "b.contract", contract_function: "b_contract_holds" }, pass_marker: "B: PASS", claim_runs: [] },
 ]
 
-fn row(module_path: String, verdict: BehavioralRowVerdict) -> BehavioralEquivalenceRow {
-  BehavioralEquivalenceRow { module_path: module_path, verdict: verdict }
+fn row(module_path: String, verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowVerdict) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceRow {
+  gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceRow { module_path: module_path, verdict: verdict }
 }
 
-fn receipt(sequence: Int, rows: List<BehavioralEquivalenceRow>) -> BehavioralEquivalenceReceipt {
-  BehavioralEquivalenceReceipt {
+fn receipt(sequence: Int, rows: List<gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceRow>) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
+  gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
     sequence: sequence,
-    main_sha: "0123456789abcdef0123456789abcdef01234567" as CommitSha,
-    instrument: "//gunbc/instruments:self-host-behavioral-equivalence" as NonEmptyStr,
-    observed_at: "2026-09-27T00:00:00Z" as NonEmptyStr,
+    main_sha: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha,
+    instrument: "//gunbc/instruments:self-host-behavioral-equivalence" as std.types.NonEmptyStr,
+    observed_at: "2026-09-27T00:00:00Z" as std.types.NonEmptyStr,
     rows: rows
   }
 }
 
-fn all_held(sequence: Int) -> BehavioralEquivalenceReceipt {
-  receipt(sequence: sequence, rows: [row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "b.dag", verdict: BehavioralRowHeld)])
+fn all_held(sequence: Int) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
+  receipt(sequence: sequence, rows: [row(module_path: "a.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld), row(module_path: "b.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld)])
 }
 
-fn b_refuted(sequence: Int) -> BehavioralEquivalenceReceipt {
-  receipt(sequence: sequence, rows: [row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "b.dag", verdict: BehavioralRowRefuted { observed: "fixture divergence" })])
+fn b_refuted(sequence: Int) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
+  receipt(sequence: sequence, rows: [row(module_path: "a.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld), row(module_path: "b.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowRefuted { observed: "fixture divergence" })])
 }
 
-fn outstanding_of(s: BehavioralEquivalenceStanding) -> List<String> {
+fn outstanding_of(s: gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceStanding) -> List<String> {
   match s {
-    BehavioralEquivalenceLatest { latest: _, outstanding } => outstanding
-    BehavioralEquivalenceSeriesEmpty => ["<empty>"]
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => ["<invalid>"]
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding } => outstanding
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => ["<empty>"]
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => ["<invalid>"]
   }
 }
 
-fn is_latest(s: BehavioralEquivalenceStanding) -> Bool {
+fn is_latest(s: gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceStanding) -> Bool {
   match s {
-    BehavioralEquivalenceLatest { latest: _, outstanding: _ } => true
-    BehavioralEquivalenceSeriesEmpty => false
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding: _ } => true
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => false
   }
 }
 
-fn standing(series: List<BehavioralEquivalenceReceipt>) -> BehavioralEquivalenceStanding {
-  behavioral_equivalence_standing(series: series, roster: fixture_roster)
+fn standing(series: List<gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt>) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceStanding {
+  gunbc.self_host_behavioral_equivalence_receipt.behavioral_equivalence_standing(series: series, roster: fixture_roster)
 }
 
 fn mentions(xs: List<String>, needle: String) -> Bool {
@@ -93,9 +56,9 @@ fn mentions(xs: List<String>, needle: String) -> Bool {
 
 test fn an_empty_series_is_its_own_standing() -> Bool {
   match standing(series: []) {
-    BehavioralEquivalenceSeriesEmpty => true
-    BehavioralEquivalenceLatest { latest: _, outstanding: _ } => false
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => true
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding: _ } => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => false
   }
 }
 
@@ -110,19 +73,19 @@ test fn a_refuted_row_is_outstanding_and_named() -> Bool {
 }
 
 test fn a_row_with_no_verdict_is_outstanding_not_held() -> Bool {
-  let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "b.dag", verdict: BehavioralRowNoVerdict { cause: "never ran" })])
+  let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld), row(module_path: "b.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowNoVerdict { cause: "never ran" })])
   let o = outstanding_of(s: standing(series: [r]))
   count(o) == 1 && mentions(xs: o, needle: "never ran")
 }
 
 test fn a_missing_and_an_unrostered_row_are_each_outstanding() -> Bool {
-  let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "z.dag", verdict: BehavioralRowHeld)])
+  let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld), row(module_path: "z.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld)])
   let o = outstanding_of(s: standing(series: [r]))
   count(o) == 2 && mentions(xs: o, needle: "b.dag") && mentions(xs: o, needle: "z.dag")
 }
 
 test fn a_duplicated_row_is_outstanding() -> Bool {
-  let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "a.dag", verdict: BehavioralRowHeld), row(module_path: "b.dag", verdict: BehavioralRowHeld)])
+  let r = receipt(sequence: 1, rows: [row(module_path: "a.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld), row(module_path: "a.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld), row(module_path: "b.dag", verdict: gunbc.self_host_behavioral_equivalence_receipt.BehavioralRowHeld)])
   count(outstanding_of(s: standing(series: [r]))) == 1
 }
 
@@ -133,17 +96,17 @@ test fn the_latest_receipt_decides_in_both_directions() -> Bool {
 
 test fn a_non_increasing_sequence_refuses_the_series() -> Bool {
   match standing(series: [all_held(sequence: 2), b_refuted(sequence: 2)]) {
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => true
-    BehavioralEquivalenceSeriesEmpty => false
-    BehavioralEquivalenceLatest { latest: _, outstanding: _ } => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => true
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding: _ } => false
   }
 }
 
-fn foreign_instrument(sequence: Int) -> BehavioralEquivalenceReceipt {
-  BehavioralEquivalenceReceipt {
+fn foreign_instrument(sequence: Int) -> gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
+  gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceReceipt {
     sequence: sequence,
     main_sha: all_held(sequence: sequence).main_sha,
-    instrument: "//gunbc/instruments:self-host" as NonEmptyStr,
+    instrument: "//gunbc/instruments:self-host" as std.types.NonEmptyStr,
     observed_at: all_held(sequence: sequence).observed_at,
     rows: all_held(sequence: sequence).rows
   }
@@ -151,65 +114,65 @@ fn foreign_instrument(sequence: Int) -> BehavioralEquivalenceReceipt {
 
 test fn a_receipt_from_another_instrument_refuses_the_series() -> Bool {
   let forged = match standing(series: [foreign_instrument(sequence: 1)]) {
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => true
-    BehavioralEquivalenceSeriesEmpty => false
-    BehavioralEquivalenceLatest { latest: _, outstanding: _ } => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => true
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding: _ } => false
   }
   let genuine = match standing(series: [all_held(sequence: 1)]) {
-    BehavioralEquivalenceLatest { latest: _, outstanding } => count(outstanding) == 0
-    BehavioralEquivalenceSeriesEmpty => false
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding } => count(outstanding) == 0
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => false
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => false
   }
   forged && genuine
 }
 
-fn class_of_series(s: BehavioralEquivalenceStanding) -> String {
+fn class_of_series(s: gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceStanding) -> String {
   match s {
-    BehavioralEquivalenceLatest { latest: _, outstanding } =>
-      if count(outstanding) == 0 { standing_class_label(c: ClassClear) } else { standing_class_label(c: ClassOutstanding) }
-    BehavioralEquivalenceSeriesEmpty => standing_class_label(c: ClassNotDerivable)
-    BehavioralEquivalenceSeriesInvalid { reason: _ } => standing_class_label(c: ClassNotDerivable)
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding } =>
+      if count(outstanding) == 0 { gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.ClassClear) } else { gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.ClassOutstanding) }
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty => gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.ClassNotDerivable)
+    gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason: _ } => gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.ClassNotDerivable)
   }
 }
 
 test fn the_milestone_derives_from_the_persisted_series() -> Bool {
-  standing_class_label(c: standing_class(s: milestone_status(m: SelfHostEmittedContractsHeld)))
-    == class_of_series(s: current_behavioral_equivalence_standing())
+  gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.standing_class(s: gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostEmittedContractsHeld)))
+    == class_of_series(s: gunbc.self_host_behavioral_equivalence_receipt.current_behavioral_equivalence_standing())
 }
 
-fn outcome_word(o: CsslReceiptOutcome) -> String {
+fn outcome_word(o: gunbc.instruments.self_host_curated_seed_linked_harness.CsslReceiptOutcome) -> String {
   match o {
-    CsslBehaviorHeld => "held"
-    CsslBehaviorDiverged { observed: _ } => "diverged"
-    CsslSetupRefused { step: _ } => "setup-refused"
+    gunbc.instruments.self_host_curated_seed_linked_harness.CsslBehaviorHeld => "held"
+    gunbc.instruments.self_host_curated_seed_linked_harness.CsslBehaviorDiverged { observed: _ } => "diverged"
+    gunbc.instruments.self_host_curated_seed_linked_harness.CsslSetupRefused { step: _ } => "setup-refused"
   }
 }
 
 test fn an_absent_witness_artifact_is_a_setup_refusal_not_a_divergence() -> Bool {
-  let refusal = cssl_readiness_refusal(readiness: WitnessBinRefused { bin_name: "witness", path: "/tmp/x/target/release/witness", reason: WitnessBinArtifactAbsent })
-  let o = cssl_classify_receipt(setup_refusal: refusal, pass_ok: false, fault_detected: false, claim_ok: true)
+  let refusal = gunbc.instruments.self_host_curated_seed_linked_harness.cssl_readiness_refusal(readiness: gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: "witness", path: "/tmp/x/target/release/witness", reason: gunbc.instruments.host_prelude.WitnessBinArtifactAbsent })
+  let o = gunbc.instruments.self_host_curated_seed_linked_harness.cssl_classify_receipt(setup_refusal: refusal, pass_ok: false, fault_detected: false, claim_ok: true)
   outcome_word(o: o) == "setup-refused"
     && string_contains(s: refusal, pattern: "artifact absent")
     && string_contains(s: refusal, pattern: "/tmp/x/target/release/witness")
 }
 
 test fn a_failed_build_names_itself_and_outranks_the_failed_drive() -> Bool {
-  let refusal = cssl_readiness_refusal(readiness: WitnessBinRefused { bin_name: "gunbc", path: "/r/target/release/gunbc", reason: WitnessBinBuildFailed })
-  match cssl_classify_receipt(setup_refusal: refusal, pass_ok: false, fault_detected: false, claim_ok: false) {
-    CsslSetupRefused { step: refused_step } => string_contains(s: refused_step, pattern: "build failed")
-    CsslBehaviorDiverged { observed: _ } => false
-    CsslBehaviorHeld => false
+  let refusal = gunbc.instruments.self_host_curated_seed_linked_harness.cssl_readiness_refusal(readiness: gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: "gunbc", path: "/r/target/release/gunbc", reason: gunbc.instruments.host_prelude.WitnessBinBuildFailed })
+  match gunbc.instruments.self_host_curated_seed_linked_harness.cssl_classify_receipt(setup_refusal: refusal, pass_ok: false, fault_detected: false, claim_ok: false) {
+    gunbc.instruments.self_host_curated_seed_linked_harness.CsslSetupRefused { step: refused_step } => string_contains(s: refused_step, pattern: "build failed")
+    gunbc.instruments.self_host_curated_seed_linked_harness.CsslBehaviorDiverged { observed: _ } => false
+    gunbc.instruments.self_host_curated_seed_linked_harness.CsslBehaviorHeld => false
   }
 }
 
 test fn with_setup_clean_a_failed_drive_diverges_and_a_clean_one_holds() -> Bool {
-  cssl_readiness_refusal(readiness: WitnessBinReady { path: "/r/w" }) == ""
-    && outcome_word(o: cssl_classify_receipt(setup_refusal: "", pass_ok: false, fault_detected: true, claim_ok: true)) == "diverged"
-    && outcome_word(o: cssl_classify_receipt(setup_refusal: "", pass_ok: true, fault_detected: false, claim_ok: true)) == "diverged"
-    && outcome_word(o: cssl_classify_receipt(setup_refusal: "", pass_ok: true, fault_detected: true, claim_ok: true)) == "held"
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_readiness_refusal(readiness: gunbc.instruments.host_prelude.WitnessBinReady { path: "/r/w" }) == ""
+    && outcome_word(o: gunbc.instruments.self_host_curated_seed_linked_harness.cssl_classify_receipt(setup_refusal: "", pass_ok: false, fault_detected: true, claim_ok: true)) == "diverged"
+    && outcome_word(o: gunbc.instruments.self_host_curated_seed_linked_harness.cssl_classify_receipt(setup_refusal: "", pass_ok: true, fault_detected: false, claim_ok: true)) == "diverged"
+    && outcome_word(o: gunbc.instruments.self_host_curated_seed_linked_harness.cssl_classify_receipt(setup_refusal: "", pass_ok: true, fault_detected: true, claim_ok: true)) == "held"
 }
 
 test fn the_taker_carries_the_setup_step_into_the_no_verdict_cause() -> Bool {
-  no_verdict_cause(cause: BehavioralReceiptSetupRefused { module_path: "m.dag", step: "binary witness: artifact absent at /p" })
+  gunbc.instruments.self_host_behavioral_equivalence_take.no_verdict_cause(cause: gunbc.instruments.self_host_module_behavioral_transport_roster.BehavioralReceiptSetupRefused { module_path: "m.dag", step: "binary witness: artifact absent at /p" })
     == "setup refused: binary witness: artifact absent at /p"
 }

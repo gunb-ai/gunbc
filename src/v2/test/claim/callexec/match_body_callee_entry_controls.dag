@@ -1,44 +1,29 @@
 module v2.test.claim.callexec.match_body_callee_entry_controls
 
-import v2.std.node {
-  arrow_body_admits_eval_entry,
-  ComputationBody,
-  DirectAtomBody,
-  FunctionValueBody,
-  RecordConstructBody,
-  UnsupportedArrowBody,
-  Bind,
-  Branch,
-  Loop,
-  Match,
-  Transform,
-  Value
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_match_body_form_is_admitted_at_the_eval_entry_holds() -> Bool {
-  arrow_body_admits_eval_entry(form: ComputationBody { behavior: Match })
+  v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ComputationBody { behavior: v2.std.node.Match })
 }
 
 test fn a_value_body_form_still_refuses_at_the_eval_entry_holds() -> Bool {
-  !arrow_body_admits_eval_entry(form: ComputationBody { behavior: Value })
+  !v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ComputationBody { behavior: v2.std.node.Value })
 }
 
 test fn the_admitted_computation_forms_are_unchanged_holds() -> Bool {
-  arrow_body_admits_eval_entry(form: ComputationBody { behavior: Transform })
-    && arrow_body_admits_eval_entry(form: ComputationBody { behavior: Branch })
-    && arrow_body_admits_eval_entry(form: ComputationBody { behavior: Loop })
-    && arrow_body_admits_eval_entry(form: ComputationBody { behavior: Bind })
+  v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ComputationBody { behavior: v2.std.node.Transform })
+    && v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ComputationBody { behavior: v2.std.node.Branch })
+    && v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ComputationBody { behavior: v2.std.node.Loop })
+    && v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ComputationBody { behavior: v2.std.node.Bind })
 }
 
 test fn the_non_computation_refusals_are_unchanged_holds() -> Bool {
-  !arrow_body_admits_eval_entry(form: RecordConstructBody)
-    && !arrow_body_admits_eval_entry(form: FunctionValueBody)
-    && !arrow_body_admits_eval_entry(form: UnsupportedArrowBody)
+  !v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.RecordConstructBody)
+    && !v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.FunctionValueBody)
+    && !v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.UnsupportedArrowBody)
 }
 
 test fn a_direct_atom_body_is_still_admitted_holds() -> Bool {
-  arrow_body_admits_eval_entry(form: DirectAtomBody)
+  v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.DirectAtomBody)
 }

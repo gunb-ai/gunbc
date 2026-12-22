@@ -1,127 +1,106 @@
 module test.claim.sheets_bootstrap_converge_witness
 
-import std.types { NonEmptyStr, String, Bool, Int }
-import extdeps.cloud.gcp.gcp { GcpProjectId }
-import gunbc.gcp_service_enablement {
-  service_enablement_from_state_wire,
-  ServiceEnablementObservation,
-  ServiceObservedEnabled,
-  ServiceObservedDisabled,
-  ServiceEnablementUnobserved,
-  ServiceEnablementStateForeign,
-}
-import extdeps.cloud.gcp.iam { ProjectStateDeleteRequested }
-import gunbc.sheets_bootstrap_converge {
-  ProjectConvergeObservation,
-  ProjectObservedActive,
-  ProjectObservedOtherState,
-  ProjectStateUnreadable,
-  ProjectAbsent,
-  ProjectUnreadable,
-  project_observation_from_state,
-  project_refusal_is_absence,
+
+fn w_project() -> extdeps.cloud.gcp.gcp.GcpProjectId {
+  "gunbai-sheets" as extdeps.cloud.gcp.gcp.GcpProjectId
 }
 
-fn w_project() -> GcpProjectId {
-  "gunbai-sheets" as GcpProjectId
-}
-
-fn w_service() -> NonEmptyStr {
-  "sheets.googleapis.com" as NonEmptyStr
+fn w_service() -> std.types.NonEmptyStr {
+  "sheets.googleapis.com" as std.types.NonEmptyStr
 }
 
 test fn active_state_is_the_only_usable_project() -> Bool {
-  match project_observation_from_state(project_id: w_project(), state: "ACTIVE") {
-    ProjectObservedActive { project_id: p } => (p as String) == "gunbai-sheets"
-    ProjectObservedOtherState { project_id: _, state: _ } => false
-    ProjectStateUnreadable { project_id: _, raw: _ } => false
-    ProjectAbsent => false
-    ProjectUnreadable { reason: _ } => false
+  match gunbc.sheets_bootstrap_converge.project_observation_from_state(project_id: w_project(), state: "ACTIVE") {
+    gunbc.sheets_bootstrap_converge.ProjectObservedActive { project_id: p } => (p as String) == "gunbai-sheets"
+    gunbc.sheets_bootstrap_converge.ProjectObservedOtherState { project_id: _, state: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectStateUnreadable { project_id: _, raw: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectAbsent => false
+    gunbc.sheets_bootstrap_converge.ProjectUnreadable { reason: _ } => false
   }
 }
 
 test fn delete_requested_is_neither_usable_nor_absent() -> Bool {
-  match project_observation_from_state(project_id: w_project(), state: "DELETE_REQUESTED") {
-    ProjectObservedOtherState { project_id: _, state: s } => s == ProjectStateDeleteRequested
-    ProjectStateUnreadable { project_id: _, raw: _ } => false
-    ProjectObservedActive { project_id: _ } => false
-    ProjectAbsent => false
-    ProjectUnreadable { reason: _ } => false
+  match gunbc.sheets_bootstrap_converge.project_observation_from_state(project_id: w_project(), state: "DELETE_REQUESTED") {
+    gunbc.sheets_bootstrap_converge.ProjectObservedOtherState { project_id: _, state: s } => s == extdeps.cloud.gcp.iam.ProjectStateDeleteRequested
+    gunbc.sheets_bootstrap_converge.ProjectStateUnreadable { project_id: _, raw: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedActive { project_id: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectAbsent => false
+    gunbc.sheets_bootstrap_converge.ProjectUnreadable { reason: _ } => false
   }
 }
 
 test fn a_404_is_an_observation_of_absence() -> Bool {
-  match project_refusal_is_absence(status: 404, body: "{}") {
-    ProjectAbsent => true
-    ProjectUnreadable { reason: _ } => false
-    ProjectObservedActive { project_id: _ } => false
-    ProjectObservedOtherState { project_id: _, state: _ } => false
-    ProjectStateUnreadable { project_id: _, raw: _ } => false
+  match gunbc.sheets_bootstrap_converge.project_refusal_is_absence(status: 404, body: "{}") {
+    gunbc.sheets_bootstrap_converge.ProjectAbsent => true
+    gunbc.sheets_bootstrap_converge.ProjectUnreadable { reason: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedActive { project_id: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedOtherState { project_id: _, state: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectStateUnreadable { project_id: _, raw: _ } => false
   }
 }
 
 test fn a_403_is_not_absence() -> Bool {
-  match project_refusal_is_absence(status: 403, body: "caller lacks resourcemanager.projects.get") {
-    ProjectUnreadable { reason: r } => string_contains(s: r as String, pattern: "403")
-    ProjectAbsent => false
-    ProjectObservedActive { project_id: _ } => false
-    ProjectObservedOtherState { project_id: _, state: _ } => false
-    ProjectStateUnreadable { project_id: _, raw: _ } => false
+  match gunbc.sheets_bootstrap_converge.project_refusal_is_absence(status: 403, body: "caller lacks resourcemanager.projects.get") {
+    gunbc.sheets_bootstrap_converge.ProjectUnreadable { reason: r } => string_contains(s: r as String, pattern: "403")
+    gunbc.sheets_bootstrap_converge.ProjectAbsent => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedActive { project_id: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedOtherState { project_id: _, state: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectStateUnreadable { project_id: _, raw: _ } => false
   }
 }
 
 test fn a_500_is_not_absence_either() -> Bool {
-  match project_refusal_is_absence(status: 500, body: "backend error") {
-    ProjectUnreadable { reason: _ } => true
-    ProjectAbsent => false
-    ProjectObservedActive { project_id: _ } => false
-    ProjectObservedOtherState { project_id: _, state: _ } => false
-    ProjectStateUnreadable { project_id: _, raw: _ } => false
+  match gunbc.sheets_bootstrap_converge.project_refusal_is_absence(status: 500, body: "backend error") {
+    gunbc.sheets_bootstrap_converge.ProjectUnreadable { reason: _ } => true
+    gunbc.sheets_bootstrap_converge.ProjectAbsent => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedActive { project_id: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedOtherState { project_id: _, state: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectStateUnreadable { project_id: _, raw: _ } => false
   }
 }
 
 test fn enabled_state_reads_as_enabled() -> Bool {
-  match service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "ENABLED") {
-    ServiceObservedEnabled { project: _, service_id: s } => (s as String) == "sheets.googleapis.com"
-    ServiceObservedDisabled { project: _, service_id: _ } => false
-    ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
-    ServiceEnablementStateForeign { project: _, service_id: _, raw: _ } => false
+  match gunbc.gcp_service_enablement.service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "ENABLED") {
+    gunbc.gcp_service_enablement.ServiceObservedEnabled { project: _, service_id: s } => (s as String) == "sheets.googleapis.com"
+    gunbc.gcp_service_enablement.ServiceObservedDisabled { project: _, service_id: _ } => false
+    gunbc.gcp_service_enablement.ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
+    gunbc.gcp_service_enablement.ServiceEnablementStateForeign { project: _, service_id: _, raw: _ } => false
   }
 }
 
 test fn disabled_state_reads_as_disabled() -> Bool {
-  match service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "DISABLED") {
-    ServiceObservedDisabled { project: _, service_id: _ } => true
-    ServiceObservedEnabled { project: _, service_id: _ } => false
-    ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
-    ServiceEnablementStateForeign { project: _, service_id: _, raw: _ } => false
+  match gunbc.gcp_service_enablement.service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "DISABLED") {
+    gunbc.gcp_service_enablement.ServiceObservedDisabled { project: _, service_id: _ } => true
+    gunbc.gcp_service_enablement.ServiceObservedEnabled { project: _, service_id: _ } => false
+    gunbc.gcp_service_enablement.ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
+    gunbc.gcp_service_enablement.ServiceEnablementStateForeign { project: _, service_id: _, raw: _ } => false
   }
 }
 
 test fn an_unmodeled_state_is_foreign_not_disabled() -> Bool {
-  match service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "STATE_UNSPECIFIED") {
-    ServiceEnablementStateForeign { project: _, service_id: _, raw: r } => r == "STATE_UNSPECIFIED"
-    ServiceObservedDisabled { project: _, service_id: _ } => false
-    ServiceObservedEnabled { project: _, service_id: _ } => false
-    ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
+  match gunbc.gcp_service_enablement.service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "STATE_UNSPECIFIED") {
+    gunbc.gcp_service_enablement.ServiceEnablementStateForeign { project: _, service_id: _, raw: r } => r == "STATE_UNSPECIFIED"
+    gunbc.gcp_service_enablement.ServiceObservedDisabled { project: _, service_id: _ } => false
+    gunbc.gcp_service_enablement.ServiceObservedEnabled { project: _, service_id: _ } => false
+    gunbc.gcp_service_enablement.ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
   }
 }
 
 test fn an_empty_state_string_is_foreign_not_disabled() -> Bool {
-  match service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "") {
-    ServiceEnablementStateForeign { project: _, service_id: _, raw: _ } => true
-    ServiceObservedDisabled { project: _, service_id: _ } => false
-    ServiceObservedEnabled { project: _, service_id: _ } => false
-    ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
+  match gunbc.gcp_service_enablement.service_enablement_from_state_wire(project: w_project(), service_id: w_service(), state_wire: "") {
+    gunbc.gcp_service_enablement.ServiceEnablementStateForeign { project: _, service_id: _, raw: _ } => true
+    gunbc.gcp_service_enablement.ServiceObservedDisabled { project: _, service_id: _ } => false
+    gunbc.gcp_service_enablement.ServiceObservedEnabled { project: _, service_id: _ } => false
+    gunbc.gcp_service_enablement.ServiceEnablementUnobserved { project: _, service_id: _, cause: _ } => false
   }
 }
 
 test fn an_unpublished_lifecycle_state_is_unreadable_rather_than_other() -> Bool {
-  match project_observation_from_state(project_id: w_project(), state: "DELETE_IN_PROGRESS") {
-    ProjectStateUnreadable { project_id: _, raw: r } => r == "DELETE_IN_PROGRESS"
-    ProjectObservedOtherState { project_id: _, state: _ } => false
-    ProjectObservedActive { project_id: _ } => false
-    ProjectAbsent => false
-    ProjectUnreadable { reason: _ } => false
+  match gunbc.sheets_bootstrap_converge.project_observation_from_state(project_id: w_project(), state: "DELETE_IN_PROGRESS") {
+    gunbc.sheets_bootstrap_converge.ProjectStateUnreadable { project_id: _, raw: r } => r == "DELETE_IN_PROGRESS"
+    gunbc.sheets_bootstrap_converge.ProjectObservedOtherState { project_id: _, state: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectObservedActive { project_id: _ } => false
+    gunbc.sheets_bootstrap_converge.ProjectAbsent => false
+    gunbc.sheets_bootstrap_converge.ProjectUnreadable { reason: _ } => false
   }
 }

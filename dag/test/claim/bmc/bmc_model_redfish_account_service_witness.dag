@@ -1,29 +1,5 @@
 module test.claim.bmc.bmc_model_redfish_account_service_witness
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
-import std.content_hash { sha256_hex_of_text }
-import gunbc.bmc_model {
-  BmcWorld, BmcPowerOn, BmcIpmiUser,
-  bmc_world, bmc_with_ipmi_users, bmc_with_redfish_accounts, bmc_ipmi_user_accepts,
-  BmcRedfishAccount, BmcRedfishCredentialSharesIpmi, BmcRedfishCredentialOwn,
-  BmcRedfishLockoutThreshold, BmcRedfishLockoutNever, BmcRedfishLockoutAfter, BmcRedfishFailedLoginStep,
-  BmcRedfishFailedLoginCounted, BmcRedfishFailedLoginRefused, BmcRedfishPasswordChangeStep, BmcRedfishChangeCompleted, BmcRedfishChangeRefused,
-  bmc_redfish_change_step_world, bmc_redfish_failed_login_step_world,
-  bmc_redfish_authorize, bmc_redfish_change_password, bmc_redfish_note_failed_login, bmc_redfish_account,
-  bmc_redfish_surface, bmc_redfish_census, bmc_redfish_account_collection_body,
-  RedfishAuthTransport, RedfishAuthAccepted, RedfishAuthUnauthorized, RedfishAuthForcedPasswordChange,
-  RedfishAuthSurfaceUnmodeled, BmcRedfishChangeBlocked, BmcRedfishChangeSurfaceUnmodeled,
-  BmcRedfishChangeNoSuchAccount, BmcRedfishChangeSharedUserAbsent,
-  RedfishBasicAuth, RedfishSessionAuth, RedfishOrdinaryRequest, RedfishPasswordPatch,
-}
-import extdeps.bmc.ipmi_channel { IpmiUserId }
-import extdeps.bmc.types { AccountRoleAdministrator, RedfishAccountRole }
-import extdeps.bmc.redfish {
-  redfish_password_change_verdict, RedfishPasswordChangeRequired,
-  redfish_manager_account_collection_from_json, RedfishAccountCollection, RedfishAccountCollectionUnreadable,
-}
-import std.algebra { length }
 
 data factory_password: String = "openbmc"
 data managed_password: String = "correct-horse-battery-staple"
@@ -33,291 +9,291 @@ data base_1_16_0: String = "Base.1.16.0.PasswordChangeRequired"
 data srv13_accounts_collection_capture: String = "{\n  \"@odata.id\": \"/redfish/v1/AccountService/Accounts\",\n  \"@odata.type\": \"#ManagerAccountCollection.ManagerAccountCollection\",\n  \"Description\": \"BMC User Accounts\",\n  \"Members\": [\n    {\n      \"@odata.id\": \"/redfish/v1/AccountService/Accounts/root\"\n    }\n  ],\n  \"Members@odata.count\": 1,\n  \"Name\": \"Accounts Collection\"\n}"
 data srv13_accounts_capture_sha256: String = "533e714f76ac3392d2d3723214bf93769144c66d65ffb53c3e38652068057f4f"
 
-fn admin_role() -> RedfishAccountRole {
-  AccountRoleAdministrator
+fn admin_role() -> extdeps.bmc.types.RedfishAccountRole {
+  extdeps.bmc.types.AccountRoleAdministrator
 }
 
-fn world_with(accounts: List<BmcRedfishAccount>) -> BmcWorld {
-  bmc_with_redfish_accounts(world: bmc_world(power: BmcPowerOn), accounts: accounts)
+fn world_with(accounts: List<gunbc.bmc_model.BmcRedfishAccount>) -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_redfish_accounts(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn), accounts: accounts)
 }
 
-fn forced_root() -> BmcRedfishAccount {
-  BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialOwn { password: factory_password }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 0 }
+fn forced_root() -> gunbc.bmc_model.BmcRedfishAccount {
+  gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialOwn { password: factory_password }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 0 }
 }
 
-fn free_root(password: String) -> BmcRedfishAccount {
-  BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialOwn { password: password }, role: admin_role(), enabled: true, locked: false, forced_password_change: false, failed_logins: 0 }
+fn free_root(password: String) -> gunbc.bmc_model.BmcRedfishAccount {
+  gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialOwn { password: password }, role: admin_role(), enabled: true, locked: false, forced_password_change: false, failed_logins: 0 }
 }
 
 test fn the_forced_change_cycle_turns_a_factory_root_into_a_managed_one() -> Bool {
   let world = world_with([forced_root()])
-  let forced_basic = match bmc_redfish_authorize(world: world, name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthForcedPasswordChange { body: _ } => true
+  let forced_basic = match gunbc.bmc_model.bmc_redfish_authorize(world: world, name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthForcedPasswordChange { body: _ } => true
     _ => false
   }
-  let forced_session = match bmc_redfish_authorize(world: world, name: "root", password: factory_password, transport: RedfishSessionAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthForcedPasswordChange { body: _ } => true
+  let forced_session = match gunbc.bmc_model.bmc_redfish_authorize(world: world, name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishSessionAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthForcedPasswordChange { body: _ } => true
     _ => false
   }
-  let patch_admitted = match bmc_redfish_authorize(world: world, name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishPasswordPatch {}, forced_message_id: base_1_16_0) {
-    RedfishAuthAccepted { via: _ } => true
+  let patch_admitted = match gunbc.bmc_model.bmc_redfish_authorize(world: world, name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishPasswordPatch {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthAccepted { via: _ } => true
     _ => false
   }
-  let step = bmc_redfish_change_password(world: world, name: "root", new_password: managed_password)
-  let managed_authenticates = match bmc_redfish_authorize(world: bmc_redfish_change_step_world(step: step), name: "root", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthAccepted { via: _ } => true
+  let step = gunbc.bmc_model.bmc_redfish_change_password(world: world, name: "root", new_password: managed_password)
+  let managed_authenticates = match gunbc.bmc_model.bmc_redfish_authorize(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "root", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthAccepted { via: _ } => true
     _ => false
   }
-  let published_refused = match bmc_redfish_authorize(world: bmc_redfish_change_step_world(step: step), name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let published_refused = match gunbc.bmc_model.bmc_redfish_authorize(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let flag_cleared = match bmc_redfish_account(world: bmc_redfish_change_step_world(step: step), name: "root") {
-    Absent => false
-    Present { value: account } => !account.forced_password_change
+  let flag_cleared = match gunbc.bmc_model.bmc_redfish_account(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "root") {
+    std.optional.Absent => false
+    std.optional.Present { value: account } => !account.forced_password_change
   }
   forced_basic && forced_session && patch_admitted && change_completed(step: step) && managed_authenticates && published_refused && flag_cleared
 }
 
 test fn a_stale_or_wrong_password_is_401_and_never_accepted() -> Bool {
   let world = world_with([forced_root()])
-  let ordinary_wrong = match bmc_redfish_authorize(world: world, name: "root", password: wrong_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let ordinary_wrong = match gunbc.bmc_model.bmc_redfish_authorize(world: world, name: "root", password: wrong_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let patch_wrong = match bmc_redfish_authorize(world: world, name: "root", password: wrong_password, transport: RedfishBasicAuth {}, request: RedfishPasswordPatch {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let patch_wrong = match gunbc.bmc_model.bmc_redfish_authorize(world: world, name: "root", password: wrong_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishPasswordPatch {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let free_wrong = match bmc_redfish_authorize(world: world_with([free_root(managed_password)]), name: "root", password: wrong_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let free_wrong = match gunbc.bmc_model.bmc_redfish_authorize(world: world_with([free_root(managed_password)]), name: "root", password: wrong_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
   ordinary_wrong && patch_wrong && free_wrong
 }
 
 test fn a_password_write_to_another_account_leaves_this_one_forced() -> Bool {
-  let operator = BmcRedfishAccount { name: "operator", credential: BmcRedfishCredentialOwn { password: factory_password }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 0 }
+  let operator = gunbc.bmc_model.BmcRedfishAccount { name: "operator", credential: gunbc.bmc_model.BmcRedfishCredentialOwn { password: factory_password }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 0 }
   let world = world_with([forced_root(), operator])
-  let step = bmc_redfish_change_password(world: world, name: "operator", new_password: managed_password)
-  let root_still_forced = match bmc_redfish_authorize(world: bmc_redfish_change_step_world(step: step), name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthForcedPasswordChange { body: _ } => true
+  let step = gunbc.bmc_model.bmc_redfish_change_password(world: world, name: "operator", new_password: managed_password)
+  let root_still_forced = match gunbc.bmc_model.bmc_redfish_authorize(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthForcedPasswordChange { body: _ } => true
     _ => false
   }
-  let operator_now_free = match bmc_redfish_authorize(world: bmc_redfish_change_step_world(step: step), name: "operator", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthAccepted { via: _ } => true
+  let operator_now_free = match gunbc.bmc_model.bmc_redfish_authorize(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "operator", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthAccepted { via: _ } => true
     _ => false
   }
   root_still_forced && operator_now_free
 }
 
 test fn a_shared_root_password_write_moves_the_one_ipmi_store_not_a_copy() -> Bool {
-  let root_id: IpmiUserId = 2
-  let root = BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialSharesIpmi { ipmi_user: root_id }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 0 }
-  let seeded = bmc_with_ipmi_users(world: world_with([root]), users: [BmcIpmiUser { id: root_id, password: factory_password }])
-  let reaches_forced = match bmc_redfish_authorize(world: seeded, name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthForcedPasswordChange { body: _ } => true
+  let root_id: extdeps.bmc.ipmi_channel.IpmiUserId = 2
+  let root = gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialSharesIpmi { ipmi_user: root_id }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 0 }
+  let seeded = gunbc.bmc_model.bmc_with_ipmi_users(world: world_with([root]), users: [gunbc.bmc_model.BmcIpmiUser { id: root_id, password: factory_password }])
+  let reaches_forced = match gunbc.bmc_model.bmc_redfish_authorize(world: seeded, name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthForcedPasswordChange { body: _ } => true
     _ => false
   }
-  let step = bmc_redfish_change_password(world: seeded, name: "root", new_password: managed_password)
-  let one_store_moved = bmc_ipmi_user_accepts(world: bmc_redfish_change_step_world(step: step), user: root_id, password: managed_password) && !bmc_ipmi_user_accepts(world: bmc_redfish_change_step_world(step: step), user: root_id, password: factory_password)
-  let managed_authenticates = match bmc_redfish_authorize(world: bmc_redfish_change_step_world(step: step), name: "root", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthAccepted { via: _ } => true
+  let step = gunbc.bmc_model.bmc_redfish_change_password(world: seeded, name: "root", new_password: managed_password)
+  let one_store_moved = gunbc.bmc_model.bmc_ipmi_user_accepts(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), user: root_id, password: managed_password) && !gunbc.bmc_model.bmc_ipmi_user_accepts(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), user: root_id, password: factory_password)
+  let managed_authenticates = match gunbc.bmc_model.bmc_redfish_authorize(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "root", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthAccepted { via: _ } => true
     _ => false
   }
   reaches_forced && change_completed(step: step) && one_store_moved && managed_authenticates
 }
 
 test fn a_shared_root_without_its_ipmi_user_fails_closed() -> Bool {
-  let orphan = BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialSharesIpmi { ipmi_user: 7 }, role: admin_role(), enabled: true, locked: false, forced_password_change: false, failed_logins: 0 }
-  let refused = match bmc_redfish_authorize(world: world_with([orphan]), name: "root", password: "", transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let orphan = gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialSharesIpmi { ipmi_user: 7 }, role: admin_role(), enabled: true, locked: false, forced_password_change: false, failed_logins: 0 }
+  let refused = match gunbc.bmc_model.bmc_redfish_authorize(world: world_with([orphan]), name: "root", password: "", transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
   refused
 }
 
 test fn disabled_locked_and_unknown_read_401_not_access() -> Bool {
-  let disabled = BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialOwn { password: managed_password }, role: admin_role(), enabled: false, locked: false, forced_password_change: false, failed_logins: 0 }
-  let locked = BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialOwn { password: managed_password }, role: admin_role(), enabled: true, locked: true, forced_password_change: false, failed_logins: 0 }
-  let disabled_401 = match bmc_redfish_authorize(world: world_with([disabled]), name: "root", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let disabled = gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialOwn { password: managed_password }, role: admin_role(), enabled: false, locked: false, forced_password_change: false, failed_logins: 0 }
+  let locked = gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialOwn { password: managed_password }, role: admin_role(), enabled: true, locked: true, forced_password_change: false, failed_logins: 0 }
+  let disabled_401 = match gunbc.bmc_model.bmc_redfish_authorize(world: world_with([disabled]), name: "root", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let locked_401 = match bmc_redfish_authorize(world: world_with([locked]), name: "root", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let locked_401 = match gunbc.bmc_model.bmc_redfish_authorize(world: world_with([locked]), name: "root", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let unknown_401 = match bmc_redfish_authorize(world: world_with([]), name: "ghost", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let unknown_401 = match gunbc.bmc_model.bmc_redfish_authorize(world: world_with([]), name: "ghost", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
   disabled_401 && locked_401 && unknown_401
 }
 
-fn was_counted(step: BmcRedfishFailedLoginStep) -> Bool {
+fn was_counted(step: gunbc.bmc_model.BmcRedfishFailedLoginStep) -> Bool {
   match step {
-    BmcRedfishFailedLoginCounted { world: _, locked_now: _ } => true
-    BmcRedfishFailedLoginRefused { world: _, reason: _ } => false
+    gunbc.bmc_model.BmcRedfishFailedLoginCounted { world: _, locked_now: _ } => true
+    gunbc.bmc_model.BmcRedfishFailedLoginRefused { world: _, reason: _ } => false
   }
 }
 
-fn locked_now_of(step: BmcRedfishFailedLoginStep) -> Bool {
+fn locked_now_of(step: gunbc.bmc_model.BmcRedfishFailedLoginStep) -> Bool {
   match step {
-    BmcRedfishFailedLoginCounted { world: _, locked_now: l } => l
-    BmcRedfishFailedLoginRefused { world: _, reason: _ } => false
+    gunbc.bmc_model.BmcRedfishFailedLoginCounted { world: _, locked_now: l } => l
+    gunbc.bmc_model.BmcRedfishFailedLoginRefused { world: _, reason: _ } => false
   }
 }
 
-fn failed_login_reason(step: BmcRedfishFailedLoginStep) -> BmcRedfishChangeBlocked? {
+fn failed_login_reason(step: gunbc.bmc_model.BmcRedfishFailedLoginStep) -> gunbc.bmc_model.BmcRedfishChangeBlocked? {
   match step {
-    BmcRedfishFailedLoginCounted { world: _, locked_now: _ } => none
-    BmcRedfishFailedLoginRefused { world: _, reason: r } => Present { value: r }
+    gunbc.bmc_model.BmcRedfishFailedLoginCounted { world: _, locked_now: _ } => none
+    gunbc.bmc_model.BmcRedfishFailedLoginRefused { world: _, reason: r } => std.optional.Present { value: r }
   }
 }
 
-fn change_completed(step: BmcRedfishPasswordChangeStep) -> Bool {
+fn change_completed(step: gunbc.bmc_model.BmcRedfishPasswordChangeStep) -> Bool {
   match step {
-    BmcRedfishChangeCompleted { world: _ } => true
-    BmcRedfishChangeRefused { world: _, reason: _ } => false
+    gunbc.bmc_model.BmcRedfishChangeCompleted { world: _ } => true
+    gunbc.bmc_model.BmcRedfishChangeRefused { world: _, reason: _ } => false
   }
 }
 
-fn change_reason(step: BmcRedfishPasswordChangeStep) -> BmcRedfishChangeBlocked? {
+fn change_reason(step: gunbc.bmc_model.BmcRedfishPasswordChangeStep) -> gunbc.bmc_model.BmcRedfishChangeBlocked? {
   match step {
-    BmcRedfishChangeCompleted { world: _ } => none
-    BmcRedfishChangeRefused { world: _, reason: r } => Present { value: r }
+    gunbc.bmc_model.BmcRedfishChangeCompleted { world: _ } => none
+    gunbc.bmc_model.BmcRedfishChangeRefused { world: _, reason: r } => std.optional.Present { value: r }
   }
 }
 
 test fn the_failed_login_counter_locks_under_after_and_never_under_never() -> Bool {
   let base = world_with([free_root(managed_password)])
-  let after_three: BmcRedfishLockoutThreshold = BmcRedfishLockoutAfter { count: 3 }
-  let never: BmcRedfishLockoutThreshold = BmcRedfishLockoutNever
-  let first = bmc_redfish_note_failed_login(world: base, name: "root", at_lockout_threshold: after_three)
-  let second = bmc_redfish_note_failed_login(world: bmc_redfish_failed_login_step_world(step: first), name: "root", at_lockout_threshold: after_three)
-  let third = bmc_redfish_note_failed_login(world: bmc_redfish_failed_login_step_world(step: second), name: "root", at_lockout_threshold: after_three)
-  let counted = match bmc_redfish_account(world: bmc_redfish_failed_login_step_world(step: third), name: "root") {
-    Absent => false
-    Present { value: account } => account.failed_logins == 3
+  let after_three: gunbc.bmc_model.BmcRedfishLockoutThreshold = gunbc.bmc_model.BmcRedfishLockoutAfter { count: 3 }
+  let never: gunbc.bmc_model.BmcRedfishLockoutThreshold = gunbc.bmc_model.BmcRedfishLockoutNever
+  let first = gunbc.bmc_model.bmc_redfish_note_failed_login(world: base, name: "root", at_lockout_threshold: after_three)
+  let second = gunbc.bmc_model.bmc_redfish_note_failed_login(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: first), name: "root", at_lockout_threshold: after_three)
+  let third = gunbc.bmc_model.bmc_redfish_note_failed_login(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: second), name: "root", at_lockout_threshold: after_three)
+  let counted = match gunbc.bmc_model.bmc_redfish_account(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: third), name: "root") {
+    std.optional.Absent => false
+    std.optional.Present { value: account } => account.failed_logins == 3
   }
-  let locked_now = locked_now_of(step: third) && match bmc_redfish_account(world: bmc_redfish_failed_login_step_world(step: third), name: "root") {
-    Absent => false
-    Present { value: account } => account.locked
+  let locked_now = locked_now_of(step: third) && match gunbc.bmc_model.bmc_redfish_account(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: third), name: "root") {
+    std.optional.Absent => false
+    std.optional.Present { value: account } => account.locked
   }
-  let locked_refuses = match bmc_redfish_authorize(world: bmc_redfish_failed_login_step_world(step: third), name: "root", password: managed_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let locked_refuses = match gunbc.bmc_model.bmc_redfish_authorize(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: third), name: "root", password: managed_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let never_world = bmc_redfish_note_failed_login(world: bmc_redfish_failed_login_step_world(step: bmc_redfish_note_failed_login(world: base, name: "root", at_lockout_threshold: never)), name: "root", at_lockout_threshold: never)
-  let never_locked = !locked_now_of(step: never_world) && match bmc_redfish_account(world: bmc_redfish_failed_login_step_world(step: never_world), name: "root") {
-    Absent => true
-    Present { value: account } => !account.locked
+  let never_world = gunbc.bmc_model.bmc_redfish_note_failed_login(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: gunbc.bmc_model.bmc_redfish_note_failed_login(world: base, name: "root", at_lockout_threshold: never)), name: "root", at_lockout_threshold: never)
+  let never_locked = !locked_now_of(step: never_world) && match gunbc.bmc_model.bmc_redfish_account(world: gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: never_world), name: "root") {
+    std.optional.Absent => true
+    std.optional.Present { value: account } => !account.locked
   }
   counted && locked_now && locked_refuses && never_locked
     && was_counted(step: first) && was_counted(step: third) && was_counted(step: never_world)
 }
 
 test fn the_worlds_emitted_403_inhabits_the_extdeps_verdict() -> Bool {
-  let emitted = match bmc_redfish_authorize(world: world_with([forced_root()]), name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthForcedPasswordChange { body } => body
+  let emitted = match gunbc.bmc_model.bmc_redfish_authorize(world: world_with([forced_root()]), name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthForcedPasswordChange { body } => body
     _ => ""
   }
-  match redfish_password_change_verdict(body: emitted) {
-    RedfishPasswordChangeRequired { message_id } => message_id == base_1_16_0
+  match extdeps.bmc.redfish.redfish_password_change_verdict(body: emitted) {
+    extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id } => message_id == base_1_16_0
     _ => false
   }
 }
 
 test fn the_typed_surface_read_keeps_unmodeled_separate_from_serving_none() -> Bool {
-  let unmodeled = match bmc_redfish_surface(world: bmc_world(power: BmcPowerOn)) {
-    Absent => true
-    Present { value: _ } => false
+  let unmodeled = match gunbc.bmc_model.bmc_redfish_surface(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn)) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-  let serves_none = match bmc_redfish_surface(world: world_with([])) {
-    Present { value: accounts } => length(xs: accounts) == 0
-    Absent => false
+  let serves_none = match gunbc.bmc_model.bmc_redfish_surface(world: world_with([])) {
+    std.optional.Present { value: accounts } => std.algebra.length(xs: accounts) == 0
+    std.optional.Absent => false
   }
-  let the_two_are_distinguishable = bmc_redfish_surface(world: bmc_world(power: BmcPowerOn))
-    != bmc_redfish_surface(world: world_with([]))
-  let census_cannot_distinguish = length(xs: bmc_redfish_census(world: bmc_world(power: BmcPowerOn))) == 0
-    && length(xs: bmc_redfish_census(world: world_with([]))) == 0
+  let the_two_are_distinguishable = gunbc.bmc_model.bmc_redfish_surface(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn))
+    != gunbc.bmc_model.bmc_redfish_surface(world: world_with([]))
+  let census_cannot_distinguish = std.algebra.length(xs: gunbc.bmc_model.bmc_redfish_census(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn))) == 0
+    && std.algebra.length(xs: gunbc.bmc_model.bmc_redfish_census(world: world_with([]))) == 0
   unmodeled && serves_none && the_two_are_distinguishable && census_cannot_distinguish
 }
 
 test fn a_shared_password_write_to_an_absent_ipmi_user_changes_nothing() -> Bool {
-  let missing_id: IpmiUserId = 7
-  let orphan = BmcRedfishAccount { name: "root", credential: BmcRedfishCredentialSharesIpmi { ipmi_user: missing_id }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 3 }
+  let missing_id: extdeps.bmc.ipmi_channel.IpmiUserId = 7
+  let orphan = gunbc.bmc_model.BmcRedfishAccount { name: "root", credential: gunbc.bmc_model.BmcRedfishCredentialSharesIpmi { ipmi_user: missing_id }, role: admin_role(), enabled: true, locked: false, forced_password_change: true, failed_logins: 3 }
   let seeded = world_with([orphan])
-  let step = bmc_redfish_change_password(world: seeded, name: "root", new_password: managed_password)
+  let step = gunbc.bmc_model.bmc_redfish_change_password(world: seeded, name: "root", new_password: managed_password)
   let not_completed = !change_completed(step: step)
-  let flag_and_counter_untouched = match bmc_redfish_account(world: bmc_redfish_change_step_world(step: step), name: "root") {
-    Present { value: a } => a.forced_password_change && a.failed_logins == 3
-    Absent => false
+  let flag_and_counter_untouched = match gunbc.bmc_model.bmc_redfish_account(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), name: "root") {
+    std.optional.Present { value: a } => a.forced_password_change && a.failed_logins == 3
+    std.optional.Absent => false
   }
-  let no_credential_written = !bmc_ipmi_user_accepts(world: bmc_redfish_change_step_world(step: step), user: missing_id, password: managed_password)
+  let no_credential_written = !gunbc.bmc_model.bmc_ipmi_user_accepts(world: gunbc.bmc_model.bmc_redfish_change_step_world(step: step), user: missing_id, password: managed_password)
   let blocked_reason = match change_reason(step: step) {
-    Present { value: BmcRedfishChangeSharedUserAbsent {} } => true
+    std.optional.Present { value: gunbc.bmc_model.BmcRedfishChangeSharedUserAbsent {} } => true
     _ => false
   }
-  not_completed && blocked_reason && flag_and_counter_untouched && no_credential_written && bmc_redfish_change_step_world(step: step) == seeded
+  not_completed && blocked_reason && flag_and_counter_untouched && no_credential_written && gunbc.bmc_model.bmc_redfish_change_step_world(step: step) == seeded
 }
 
 test fn an_unmodeled_surface_refuses_as_unmodeled_not_as_no_such_account() -> Bool {
-  let unmodeled = bmc_world(power: BmcPowerOn)
+  let unmodeled = gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn)
   let modeled_empty = world_with([])
-  let auth_unmodeled = match bmc_redfish_authorize(world: unmodeled, name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthSurfaceUnmodeled {} => true
+  let auth_unmodeled = match gunbc.bmc_model.bmc_redfish_authorize(world: unmodeled, name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthSurfaceUnmodeled {} => true
     _ => false
   }
-  let auth_modeled_empty = match bmc_redfish_authorize(world: modeled_empty, name: "root", password: factory_password, transport: RedfishBasicAuth {}, request: RedfishOrdinaryRequest {}, forced_message_id: base_1_16_0) {
-    RedfishAuthUnauthorized {} => true
+  let auth_modeled_empty = match gunbc.bmc_model.bmc_redfish_authorize(world: modeled_empty, name: "root", password: factory_password, transport: (gunbc.bmc_model.RedfishBasicAuth {}), request: (gunbc.bmc_model.RedfishOrdinaryRequest {}), forced_message_id: base_1_16_0) {
+    gunbc.bmc_model.RedfishAuthUnauthorized {} => true
     _ => false
   }
-  let write_unmodeled = match change_reason(step: bmc_redfish_change_password(world: unmodeled, name: "root", new_password: managed_password)) {
-    Present { value: BmcRedfishChangeSurfaceUnmodeled {} } => true
+  let write_unmodeled = match change_reason(step: gunbc.bmc_model.bmc_redfish_change_password(world: unmodeled, name: "root", new_password: managed_password)) {
+    std.optional.Present { value: gunbc.bmc_model.BmcRedfishChangeSurfaceUnmodeled {} } => true
     _ => false
   }
-  let write_modeled_empty = match change_reason(step: bmc_redfish_change_password(world: modeled_empty, name: "root", new_password: managed_password)) {
-    Present { value: BmcRedfishChangeNoSuchAccount {} } => true
+  let write_modeled_empty = match change_reason(step: gunbc.bmc_model.bmc_redfish_change_password(world: modeled_empty, name: "root", new_password: managed_password)) {
+    std.optional.Present { value: gunbc.bmc_model.BmcRedfishChangeNoSuchAccount {} } => true
     _ => false
   }
-  let untouched = bmc_redfish_change_step_world(step: bmc_redfish_change_password(world: unmodeled, name: "root", new_password: managed_password)) == unmodeled
+  let untouched = gunbc.bmc_model.bmc_redfish_change_step_world(step: gunbc.bmc_model.bmc_redfish_change_password(world: unmodeled, name: "root", new_password: managed_password)) == unmodeled
   auth_unmodeled && auth_modeled_empty && write_unmodeled && write_modeled_empty && untouched
 }
 
 test fn a_failed_login_against_an_unmodeled_surface_or_unknown_account_is_refused_not_counted() -> Bool {
-  let unmodeled = bmc_world(power: BmcPowerOn)
+  let unmodeled = gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn)
   let modeled = world_with([free_root(managed_password)])
-  let after_three: BmcRedfishLockoutThreshold = BmcRedfishLockoutAfter { count: 3 }
-  let on_unmodeled = bmc_redfish_note_failed_login(world: unmodeled, name: "root", at_lockout_threshold: after_three)
-  let on_unknown = bmc_redfish_note_failed_login(world: modeled, name: "ghost", at_lockout_threshold: after_three)
+  let after_three: gunbc.bmc_model.BmcRedfishLockoutThreshold = gunbc.bmc_model.BmcRedfishLockoutAfter { count: 3 }
+  let on_unmodeled = gunbc.bmc_model.bmc_redfish_note_failed_login(world: unmodeled, name: "root", at_lockout_threshold: after_three)
+  let on_unknown = gunbc.bmc_model.bmc_redfish_note_failed_login(world: modeled, name: "ghost", at_lockout_threshold: after_three)
   (match failed_login_reason(step: on_unmodeled) {
-    Present { value: BmcRedfishChangeSurfaceUnmodeled {} } => true
+    std.optional.Present { value: gunbc.bmc_model.BmcRedfishChangeSurfaceUnmodeled {} } => true
     _ => false
   })
     && (match failed_login_reason(step: on_unknown) {
-      Present { value: BmcRedfishChangeNoSuchAccount {} } => true
+      std.optional.Present { value: gunbc.bmc_model.BmcRedfishChangeNoSuchAccount {} } => true
       _ => false
     })
-    && bmc_redfish_failed_login_step_world(step: on_unmodeled) == unmodeled
-    && bmc_redfish_failed_login_step_world(step: on_unknown) == modeled
+    && gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: on_unmodeled) == unmodeled
+    && gunbc.bmc_model.bmc_redfish_failed_login_step_world(step: on_unknown) == modeled
     && !locked_now_of(step: on_unmodeled)
     && !locked_now_of(step: on_unknown)
 }
 
 test fn the_committed_collection_capture_inhabits_the_world_rendering() -> Bool {
   let capture = srv13_accounts_collection_capture
-  let digest_matches = sha256_hex_of_text(text: capture) == srv13_accounts_capture_sha256
-  let from_capture = redfish_manager_account_collection_from_json(body: capture)
-  let from_world = redfish_manager_account_collection_from_json(
-    body: bmc_redfish_account_collection_body(world: world_with([free_root(managed_password)])))
+  let digest_matches = std.content_hash.sha256_hex_of_text(text: capture) == srv13_accounts_capture_sha256
+  let from_capture = extdeps.bmc.redfish.redfish_manager_account_collection_from_json(body: capture)
+  let from_world = extdeps.bmc.redfish.redfish_manager_account_collection_from_json(
+    body: gunbc.bmc_model.bmc_redfish_account_collection_body(world: world_with([free_root(managed_password)])))
   let capture_ids = match from_capture {
-    RedfishAccountCollection { member_odata_ids: ids, members_odata_count: _ } => ids
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: ids, members_odata_count: _ } => ids
     _ => []
   }
   let world_ids = match from_world {
-    RedfishAccountCollection { member_odata_ids: ids, members_odata_count: _ } => ids
+    extdeps.bmc.redfish.RedfishAccountCollection { member_odata_ids: ids, members_odata_count: _ } => ids
     _ => []
   }
   digest_matches

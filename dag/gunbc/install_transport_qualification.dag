@@ -1,9 +1,5 @@
 module gunbc.install_transport_qualification
 
-import std.types { Bool, EpochMs, List, NonEmptyStr }
-import std.algebra { length }
-import product.host_identity { HostIdentity }
-import gunbc.machine_intake.access { BootDeliveryTarget, same_boot_delivery_target }
 
 type TransportRequirementStanding
   = RequirementObservedPresent { observation: TransportProbeObservation }
@@ -20,7 +16,7 @@ type ConfigfsTransportRequirement
   | BootOverrideNamesGadgetDevice
   | NoForeignGadgetOrNbdAttachment
 
-data configfs_transport_requirements_all: List<ConfigfsTransportRequirement> = [
+data configfs_transport_requirements_all: std.types.List<ConfigfsTransportRequirement> = [
   ConfigfsMounted,
   UsbGadgetFrameworkPresent,
   MassStorageFunctionAvailable,
@@ -36,27 +32,27 @@ type TransportProbeOutcome
   | ProbeFoundAbsent
 
 type TransportProbeObservation {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   requirement: ConfigfsTransportRequirement
-  probe: NonEmptyStr
-  result: NonEmptyStr
+  probe: std.types.NonEmptyStr
+  result: std.types.NonEmptyStr
   outcome: TransportProbeOutcome
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
 }
 
 type ReinstallPathStanding
   = ReinstallPathEstablished {
-      qualified_by: List<TransportProbeObservation>,
+      qualified_by: std.types.List<TransportProbeObservation>,
     }
   | ReinstallPathUnestablished {
-      missing_probes: List<ConfigfsTransportRequirement>,
+      missing_probes: std.types.List<ConfigfsTransportRequirement>,
     }
   | ReinstallPathRefused {
-      observed_absent: List<ConfigfsTransportRequirement>,
+      observed_absent: std.types.List<ConfigfsTransportRequirement>,
     }
 
 fn transport_requirement_standing(
-  observations: List<TransportProbeObservation>,
+  observations: std.types.List<TransportProbeObservation>,
   requirement: ConfigfsTransportRequirement,
 ) -> TransportRequirementStanding {
   fold(
@@ -75,8 +71,8 @@ fn transport_requirement_standing(
 }
 
 fn requirements_observed_absent(
-  observations: List<TransportProbeObservation>,
-) -> List<ConfigfsTransportRequirement> {
+  observations: std.types.List<TransportProbeObservation>,
+) -> std.types.List<ConfigfsTransportRequirement> {
   fold(
     configfs_transport_requirements_all,
     init: [],
@@ -90,8 +86,8 @@ fn requirements_observed_absent(
 }
 
 fn requirements_unobserved(
-  observations: List<TransportProbeObservation>,
-) -> List<ConfigfsTransportRequirement> {
+  observations: std.types.List<TransportProbeObservation>,
+) -> std.types.List<ConfigfsTransportRequirement> {
   fold(
     configfs_transport_requirements_all,
     init: [],
@@ -105,13 +101,13 @@ fn requirements_unobserved(
 }
 
 fn configfs_reinstall_path_standing(
-  observations: List<TransportProbeObservation>,
+  observations: std.types.List<TransportProbeObservation>,
 ) -> ReinstallPathStanding {
   let absent = requirements_observed_absent(observations: observations)
   let unobserved = requirements_unobserved(observations: observations)
-  if length(xs: absent) > 0 {
+  if std.algebra.length(xs: absent) > 0 {
     ReinstallPathRefused { observed_absent: absent }
-  } else if length(xs: unobserved) > 0 {
+  } else if std.algebra.length(xs: unobserved) > 0 {
     ReinstallPathUnestablished { missing_probes: unobserved }
   } else {
     ReinstallPathEstablished { qualified_by: observations }
@@ -119,35 +115,35 @@ fn configfs_reinstall_path_standing(
 }
 
 type TargetBoundTransportProbeObservation {
-  target: BootDeliveryTarget
+  target: gunbc.machine_intake.access.BootDeliveryTarget
   observation: TransportProbeObservation
 }
 
 type TargetBoundReinstallPathStanding
   = TargetBoundReinstallPath {
-      target: BootDeliveryTarget
+      target: gunbc.machine_intake.access.BootDeliveryTarget
       standing: ReinstallPathStanding
-      observations: List<TransportProbeObservation>
+      observations: std.types.List<TransportProbeObservation>
     }
-  | ReinstallPathObservationForOtherTarget { requested: BootDeliveryTarget, found: BootDeliveryTarget }
+  | ReinstallPathObservationForOtherTarget { requested: gunbc.machine_intake.access.BootDeliveryTarget, found: gunbc.machine_intake.access.BootDeliveryTarget }
 
 fn first_observation_for_other_target(
-  target: BootDeliveryTarget,
-  observations: List<TargetBoundTransportProbeObservation>,
-) -> BootDeliveryTarget? {
+  target: gunbc.machine_intake.access.BootDeliveryTarget,
+  observations: std.types.List<TargetBoundTransportProbeObservation>,
+) -> gunbc.machine_intake.access.BootDeliveryTarget? {
   fold(
     observations,
     init: none,
     f: (acc, o) => match acc {
       Present { value: _ } => acc
-      Absent => if same_boot_delivery_target(left: o.target, right: target) { none } else { Present { value: o.target } }
+      Absent => if gunbc.machine_intake.access.same_boot_delivery_target(left: o.target, right: target) { none } else { Present { value: o.target } }
     },
   )
 }
 
 fn target_bound_reinstall_path(
-  target: BootDeliveryTarget,
-  observations: List<TargetBoundTransportProbeObservation>,
+  target: gunbc.machine_intake.access.BootDeliveryTarget,
+  observations: std.types.List<TargetBoundTransportProbeObservation>,
 ) -> TargetBoundReinstallPathStanding {
   match first_observation_for_other_target(target: target, observations: observations) {
     Present { value: found } => ReinstallPathObservationForOtherTarget { requested: target, found: found }
@@ -159,6 +155,6 @@ fn target_bound_reinstall_path(
 }
 
 type HostInstalledOsStanding
-  = InstalledOsRunning { observed_at: EpochMs }
-  | InstalledOsNotRunning { observed_at: EpochMs }
+  = InstalledOsRunning { observed_at: std.types.EpochMs }
+  | InstalledOsNotRunning { observed_at: std.types.EpochMs }
   | InstalledOsUnobserved

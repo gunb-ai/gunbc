@@ -1,32 +1,19 @@
 module extdeps.llm.codex_app_server
 
-import std.types { NonEmptyStr, FilePath, Int, Bool, Unit }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit {
-  JsonValue,
-  json_kv,
-  json_int,
-  json_string,
-  json_object,
-  json_array,
-  serialize_json,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openai/codex"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.codex_app_server",
       decl_name: "CodexAppServerTransport",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.llm.codex_app_server.extdeps_external_authority_anchor,
@@ -36,7 +23,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 type CodexAppServerTransport
   = CodexAppServerStdio
   | CodexAppServerUnixSocket {
-      path: FilePath
+      path: std.types.FilePath
     }
 
 type CodexAppServerMethod
@@ -46,24 +33,24 @@ type CodexAppServerMethod
   | CodexAppServerThreadStart
   | CodexAppServerTurnStart
 
-fn codex_app_server_method_wire_name(method: CodexAppServerMethod) -> NonEmptyStr {
+fn codex_app_server_method_wire_name(method: CodexAppServerMethod) -> std.types.NonEmptyStr {
   match method {
-    CodexAppServerInitialize => "initialize" as NonEmptyStr
-    CodexAppServerAccountRead => "account/read" as NonEmptyStr
-    CodexAppServerAccountRateLimitsRead => "account/rateLimits/read" as NonEmptyStr
-    CodexAppServerThreadStart => "thread/start" as NonEmptyStr
-    CodexAppServerTurnStart => "turn/start" as NonEmptyStr
+    CodexAppServerInitialize => "initialize" as std.types.NonEmptyStr
+    CodexAppServerAccountRead => "account/read" as std.types.NonEmptyStr
+    CodexAppServerAccountRateLimitsRead => "account/rateLimits/read" as std.types.NonEmptyStr
+    CodexAppServerThreadStart => "thread/start" as std.types.NonEmptyStr
+    CodexAppServerTurnStart => "turn/start" as std.types.NonEmptyStr
   }
 }
 
 type CodexAppServerExecutable {
-  path: FilePath
+  path: std.types.FilePath
 }
 
 service codex_app_server.Cli {
   operation GenerateJsonSchema {
     requires opaque
-    input { executable: CodexAppServerExecutable, output_dir: FilePath }
+    input { executable: CodexAppServerExecutable, output_dir: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -79,117 +66,117 @@ service codex_app_server.Cli {
   }
 }
 
-fn codex_app_server_jsonrpc_request(id: Int, method: String, params: JsonValue) -> NonEmptyStr {
-  serialize_json(
-    v: json_object(
+fn codex_app_server_jsonrpc_request(id: Int, method: String, params: extdeps.languages.json.emit.JsonValue) -> std.types.NonEmptyStr {
+  extdeps.languages.json.emit.serialize_json(
+    v: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(key: "jsonrpc", value: json_string(s: "2.0")),
-        json_kv(key: "id", value: json_int(n: id)),
-        json_kv(key: "method", value: json_string(s: method)),
-        json_kv(key: "params", value: params),
+        extdeps.languages.json.emit.json_kv(key: "jsonrpc", value: extdeps.languages.json.emit.json_string(s: "2.0")),
+        extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: id)),
+        extdeps.languages.json.emit.json_kv(key: "method", value: extdeps.languages.json.emit.json_string(s: method)),
+        extdeps.languages.json.emit.json_kv(key: "params", value: params),
       ],
     ),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn codex_app_server_initialize_request_line() -> NonEmptyStr {
+fn codex_app_server_initialize_request_line() -> std.types.NonEmptyStr {
   codex_app_server_jsonrpc_request(
     id: 1,
     method: "initialize",
-    params: json_object(
+    params: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(
+        extdeps.languages.json.emit.json_kv(
           key: "clientInfo",
-          value: json_object(
+          value: extdeps.languages.json.emit.json_object(
             members: [
-              json_kv(key: "name", value: json_string(s: "gunbc")),
-              json_kv(key: "title", value: json_string(s: "gunbc")),
-              json_kv(key: "version", value: json_string(s: "0")),
+              extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: "gunbc")),
+              extdeps.languages.json.emit.json_kv(key: "title", value: extdeps.languages.json.emit.json_string(s: "gunbc")),
+              extdeps.languages.json.emit.json_kv(key: "version", value: extdeps.languages.json.emit.json_string(s: "0")),
             ],
           ),
         ),
-        json_kv(key: "capabilities", value: json_object(members: [])),
+        extdeps.languages.json.emit.json_kv(key: "capabilities", value: extdeps.languages.json.emit.json_object(members: [])),
       ],
     ),
   )
 }
 
-fn codex_app_server_initialized_notification_line() -> NonEmptyStr {
-  serialize_json(
-    v: json_object(
+fn codex_app_server_initialized_notification_line() -> std.types.NonEmptyStr {
+  extdeps.languages.json.emit.serialize_json(
+    v: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(key: "jsonrpc", value: json_string(s: "2.0")),
-        json_kv(key: "method", value: json_string(s: "initialized")),
+        extdeps.languages.json.emit.json_kv(key: "jsonrpc", value: extdeps.languages.json.emit.json_string(s: "2.0")),
+        extdeps.languages.json.emit.json_kv(key: "method", value: extdeps.languages.json.emit.json_string(s: "initialized")),
       ],
     ),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn codex_app_server_account_read_request_line() -> NonEmptyStr {
+fn codex_app_server_account_read_request_line() -> std.types.NonEmptyStr {
   codex_app_server_jsonrpc_request(
     id: 2,
     method: "account/read",
-    params: json_object(members: []),
+    params: extdeps.languages.json.emit.json_object(members: []),
   )
 }
 
-fn codex_app_server_rate_limits_read_request_line() -> NonEmptyStr {
+fn codex_app_server_rate_limits_read_request_line() -> std.types.NonEmptyStr {
   codex_app_server_jsonrpc_request(
     id: 3,
     method: "account/rateLimits/read",
-    params: json_object(members: []),
+    params: extdeps.languages.json.emit.json_object(members: []),
   )
 }
 
 data codex_supervised_thread_start_id: Int = 4
 data codex_supervised_turn_start_wire_id: Int = 5
 
-data codex_thread_start_result_thread_key: NonEmptyStr = "thread" as NonEmptyStr
-data codex_turn_start_result_turn_key: NonEmptyStr = "turn" as NonEmptyStr
-data codex_entity_id_key: NonEmptyStr = "id" as NonEmptyStr
-data codex_turn_start_params_thread_id_key: NonEmptyStr = "threadId" as NonEmptyStr
-data codex_turn_start_params_input_key: NonEmptyStr = "input" as NonEmptyStr
-data codex_turn_input_text_type_key: NonEmptyStr = "type" as NonEmptyStr
-data codex_turn_input_text_value_key: NonEmptyStr = "text" as NonEmptyStr
+data codex_thread_start_result_thread_key: std.types.NonEmptyStr = "thread" as std.types.NonEmptyStr
+data codex_turn_start_result_turn_key: std.types.NonEmptyStr = "turn" as std.types.NonEmptyStr
+data codex_entity_id_key: std.types.NonEmptyStr = "id" as std.types.NonEmptyStr
+data codex_turn_start_params_thread_id_key: std.types.NonEmptyStr = "threadId" as std.types.NonEmptyStr
+data codex_turn_start_params_input_key: std.types.NonEmptyStr = "input" as std.types.NonEmptyStr
+data codex_turn_input_text_type_key: std.types.NonEmptyStr = "type" as std.types.NonEmptyStr
+data codex_turn_input_text_value_key: std.types.NonEmptyStr = "text" as std.types.NonEmptyStr
 
-fn codex_app_server_thread_start_request_line(cwd: FilePath) -> NonEmptyStr {
+fn codex_app_server_thread_start_request_line(cwd: std.types.FilePath) -> std.types.NonEmptyStr {
   codex_app_server_jsonrpc_request(
     id: codex_supervised_thread_start_id,
     method: "thread/start",
-    params: json_object(
+    params: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(key: "cwd", value: json_string(s: cwd as String)),
+        extdeps.languages.json.emit.json_kv(key: "cwd", value: extdeps.languages.json.emit.json_string(s: cwd as String)),
       ],
     ),
   )
 }
 
 fn codex_app_server_turn_start_request_line(
-  thread_id: NonEmptyStr,
+  thread_id: std.types.NonEmptyStr,
   user_input: String,
-) -> NonEmptyStr {
+) -> std.types.NonEmptyStr {
   codex_app_server_jsonrpc_request(
     id: codex_supervised_turn_start_wire_id,
     method: "turn/start",
-    params: json_object(
+    params: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(
+        extdeps.languages.json.emit.json_kv(
           key: codex_turn_start_params_thread_id_key as String,
-          value: json_string(s: thread_id as String),
+          value: extdeps.languages.json.emit.json_string(s: thread_id as String),
         ),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(
           key: codex_turn_start_params_input_key as String,
-          value: json_array(
+          value: extdeps.languages.json.emit.json_array(
             elements: [
-              json_object(
+              extdeps.languages.json.emit.json_object(
                 members: [
-                  json_kv(
+                  extdeps.languages.json.emit.json_kv(
                     key: codex_turn_input_text_type_key as String,
-                    value: json_string(s: "text"),
+                    value: extdeps.languages.json.emit.json_string(s: "text"),
                   ),
-                  json_kv(
+                  extdeps.languages.json.emit.json_kv(
                     key: codex_turn_input_text_value_key as String,
-                    value: json_string(s: user_input),
+                    value: extdeps.languages.json.emit.json_string(s: user_input),
                   ),
                 ],
               ),
@@ -201,35 +188,35 @@ fn codex_app_server_turn_start_request_line(
   )
 }
 
-data codex_initialize_result_user_agent_key: NonEmptyStr = "userAgent" as NonEmptyStr
-data codex_account_read_result_requires_openai_auth_key: NonEmptyStr = "requiresOpenaiAuth" as NonEmptyStr
-data codex_account_read_result_account_key: NonEmptyStr = "account" as NonEmptyStr
-data codex_rate_limits_result_rate_limits_key: NonEmptyStr = "rateLimits" as NonEmptyStr
-data codex_rate_limits_result_by_limit_id_key: NonEmptyStr = "rateLimitsByLimitId" as NonEmptyStr
-data codex_rate_limits_snapshot_limit_id_key: NonEmptyStr = "limitId" as NonEmptyStr
-data codex_rate_limits_snapshot_primary_key: NonEmptyStr = "primary" as NonEmptyStr
-data codex_rate_limits_snapshot_secondary_key: NonEmptyStr = "secondary" as NonEmptyStr
-data codex_rate_limits_snapshot_spend_control_reached_key: NonEmptyStr = "spendControlReached" as NonEmptyStr
-data codex_rate_limits_snapshot_rate_limit_reached_type_key: NonEmptyStr = "rateLimitReachedType" as NonEmptyStr
-data codex_rate_limits_window_used_percent_key: NonEmptyStr = "usedPercent" as NonEmptyStr
-data codex_rate_limits_window_resets_at_key: NonEmptyStr = "resetsAt" as NonEmptyStr
-data codex_default_rate_limit_id: NonEmptyStr = "codex" as NonEmptyStr
+data codex_initialize_result_user_agent_key: std.types.NonEmptyStr = "userAgent" as std.types.NonEmptyStr
+data codex_account_read_result_requires_openai_auth_key: std.types.NonEmptyStr = "requiresOpenaiAuth" as std.types.NonEmptyStr
+data codex_account_read_result_account_key: std.types.NonEmptyStr = "account" as std.types.NonEmptyStr
+data codex_rate_limits_result_rate_limits_key: std.types.NonEmptyStr = "rateLimits" as std.types.NonEmptyStr
+data codex_rate_limits_result_by_limit_id_key: std.types.NonEmptyStr = "rateLimitsByLimitId" as std.types.NonEmptyStr
+data codex_rate_limits_snapshot_limit_id_key: std.types.NonEmptyStr = "limitId" as std.types.NonEmptyStr
+data codex_rate_limits_snapshot_primary_key: std.types.NonEmptyStr = "primary" as std.types.NonEmptyStr
+data codex_rate_limits_snapshot_secondary_key: std.types.NonEmptyStr = "secondary" as std.types.NonEmptyStr
+data codex_rate_limits_snapshot_spend_control_reached_key: std.types.NonEmptyStr = "spendControlReached" as std.types.NonEmptyStr
+data codex_rate_limits_snapshot_rate_limit_reached_type_key: std.types.NonEmptyStr = "rateLimitReachedType" as std.types.NonEmptyStr
+data codex_rate_limits_window_used_percent_key: std.types.NonEmptyStr = "usedPercent" as std.types.NonEmptyStr
+data codex_rate_limits_window_resets_at_key: std.types.NonEmptyStr = "resetsAt" as std.types.NonEmptyStr
+data codex_default_rate_limit_id: std.types.NonEmptyStr = "codex" as std.types.NonEmptyStr
 
-data codex_bengalfox_rate_limit_id: NonEmptyStr = "codex_bengalfox" as NonEmptyStr
-data codex_structured_error_code_rate_limit_reached: NonEmptyStr = "rate_limit_reached" as NonEmptyStr
-data codex_structured_error_code_quota_exceeded: NonEmptyStr = "quota_exceeded" as NonEmptyStr
-data codex_structured_error_code_authentication_required: NonEmptyStr = "authentication_required" as NonEmptyStr
+data codex_bengalfox_rate_limit_id: std.types.NonEmptyStr = "codex_bengalfox" as std.types.NonEmptyStr
+data codex_structured_error_code_rate_limit_reached: std.types.NonEmptyStr = "rate_limit_reached" as std.types.NonEmptyStr
+data codex_structured_error_code_quota_exceeded: std.types.NonEmptyStr = "quota_exceeded" as std.types.NonEmptyStr
+data codex_structured_error_code_authentication_required: std.types.NonEmptyStr = "authentication_required" as std.types.NonEmptyStr
 
 type CodexAccountType
   = CodexAccountTypeApiKey
   | CodexAccountTypeChatgpt
   | CodexAccountTypeAmazonBedrock
 
-fn codex_account_type_wire_name(t: CodexAccountType) -> NonEmptyStr {
+fn codex_account_type_wire_name(t: CodexAccountType) -> std.types.NonEmptyStr {
   match t {
-    CodexAccountTypeApiKey => "apiKey" as NonEmptyStr
-    CodexAccountTypeChatgpt => "chatgpt" as NonEmptyStr
-    CodexAccountTypeAmazonBedrock => "amazonBedrock" as NonEmptyStr
+    CodexAccountTypeApiKey => "apiKey" as std.types.NonEmptyStr
+    CodexAccountTypeChatgpt => "chatgpt" as std.types.NonEmptyStr
+    CodexAccountTypeAmazonBedrock => "amazonBedrock" as std.types.NonEmptyStr
   }
 }
 
@@ -248,25 +235,25 @@ type CodexPlanType
   | CodexPlanEdu
   | CodexPlanUnknown
 
-fn codex_plan_type_wire_name(p: CodexPlanType) -> NonEmptyStr {
+fn codex_plan_type_wire_name(p: CodexPlanType) -> std.types.NonEmptyStr {
   match p {
-    CodexPlanFree => "free" as NonEmptyStr
-    CodexPlanGo => "go" as NonEmptyStr
-    CodexPlanPlus => "plus" as NonEmptyStr
-    CodexPlanPro => "pro" as NonEmptyStr
-    CodexPlanProlite => "prolite" as NonEmptyStr
-    CodexPlanTeam => "team" as NonEmptyStr
-    CodexPlanSelfServeBusinessUsageBased => "self_serve_business_usage_based" as NonEmptyStr
-    CodexPlanBusiness => "business" as NonEmptyStr
-    CodexPlanEnt26 => "ent26" as NonEmptyStr
-    CodexPlanEnterpriseCbpUsageBased => "enterprise_cbp_usage_based" as NonEmptyStr
-    CodexPlanEnterprise => "enterprise" as NonEmptyStr
-    CodexPlanEdu => "edu" as NonEmptyStr
-    CodexPlanUnknown => "unknown" as NonEmptyStr
+    CodexPlanFree => "free" as std.types.NonEmptyStr
+    CodexPlanGo => "go" as std.types.NonEmptyStr
+    CodexPlanPlus => "plus" as std.types.NonEmptyStr
+    CodexPlanPro => "pro" as std.types.NonEmptyStr
+    CodexPlanProlite => "prolite" as std.types.NonEmptyStr
+    CodexPlanTeam => "team" as std.types.NonEmptyStr
+    CodexPlanSelfServeBusinessUsageBased => "self_serve_business_usage_based" as std.types.NonEmptyStr
+    CodexPlanBusiness => "business" as std.types.NonEmptyStr
+    CodexPlanEnt26 => "ent26" as std.types.NonEmptyStr
+    CodexPlanEnterpriseCbpUsageBased => "enterprise_cbp_usage_based" as std.types.NonEmptyStr
+    CodexPlanEnterprise => "enterprise" as std.types.NonEmptyStr
+    CodexPlanEdu => "edu" as std.types.NonEmptyStr
+    CodexPlanUnknown => "unknown" as std.types.NonEmptyStr
   }
 }
 
-data codex_account_type_key: NonEmptyStr = "type" as NonEmptyStr
-data codex_account_plan_type_key: NonEmptyStr = "planType" as NonEmptyStr
+data codex_account_type_key: std.types.NonEmptyStr = "type" as std.types.NonEmptyStr
+data codex_account_plan_type_key: std.types.NonEmptyStr = "planType" as std.types.NonEmptyStr
 
 data codex_model_to_limit_bucket_gap_note: String = "TYPED GAP — model → native limit_id is NOT observable on the 0.146 app-server surface. Model has no limitId; TurnStartParams.model is a free string with no bucket edge; RateLimitSnapshot carries limitId/limitName but no model join. Live limitName GPT-5.3-Codex-Spark on codex_bengalfox is suggestive folklore, not a cited join. dissolve-on: an upstream field or documented map that binds turn model (or service tier) to metered limit_id. Until then, consumers must not invent a closed mapping. The symbol codex_default_rate_limit_id names the backward-compatible rateLimits mirror's native key (live limitId=codex), which is the press AccountReady gate key — not a proven claim that every unspecified-model turn/start consumes that bucket."

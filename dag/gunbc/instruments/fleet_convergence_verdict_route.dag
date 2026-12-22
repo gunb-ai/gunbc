@@ -1,34 +1,5 @@
 module gunbc.instruments.fleet_convergence_verdict_route
 
-import std.types { Bool, List, String }
-import std.algebra { length }
-import std.process { ExitSuccess, exit_failure }
-import gunbc.cli_wire { CliWirePrintable, CliWireResponse }
-import gunbc.fleet.fleet_enrollment { fleet_enrollments }
-import gunbc.fleet.fleet_host_backing {
-  OwnedControlRoute,
-  OwnedOsDelivery,
-  OwnedProvisioning,
-  Bmc,
-  NoOutOfBand,
-  InstalledViaVirtualMedia,
-  provisioning_over_bmc_via_virtual_media,
-  provisioning_over_bmc_via_ram_image,
-  provisioning_over_bmc_via_network_boot,
-  provisioning_self_installed_from_appliance_image,
-  provisioning_self_booted_ram_image,
-  owned_provisioning_control,
-  owned_provisioning_delivery,
-}
-import gunbc.fleet.fleet_converge_cli { ConvergeCliReceipt }
-import gunbc.fleet.fleet_receipt_collector { CollectedHostReceipt, collected_receipts_only, fleet_verdict_line }
-import gunbc.fleet.fleet_convergence_verdict {
-  fleet_convergence_verdict,
-  FleetConvergenceVerdict,
-  FleetConverged,
-  FleetNotConverged,
-  fleet_unobserved_cell_count,
-}
 
 type FleetVerdictRouteCase {
   identity: String
@@ -36,47 +7,47 @@ type FleetVerdictRouteCase {
   observed: String
 }
 
-fn no_receipts() -> List<ConvergeCliReceipt> {
+fn no_receipts() -> std.types.List<gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt> {
   []
 }
 
-type PairingRow { control: OwnedControlRoute, delivery: OwnedOsDelivery }
+type PairingRow { control: gunbc.fleet.fleet_host_backing.OwnedControlRoute, delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery }
 
-fn pair_row(provisioning: OwnedProvisioning) -> PairingRow {
+fn pair_row(provisioning: gunbc.fleet.fleet_host_backing.OwnedProvisioning) -> PairingRow {
   PairingRow {
-    control: owned_provisioning_control(provisioning: provisioning),
-    delivery: owned_provisioning_delivery(provisioning: provisioning),
+    control: gunbc.fleet.fleet_host_backing.owned_provisioning_control(provisioning: provisioning),
+    delivery: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: provisioning),
   }
 }
 
-fn pair_table() -> List<PairingRow> {
+fn pair_table() -> std.types.List<PairingRow> {
   [
-    pair_row(provisioning: provisioning_over_bmc_via_virtual_media()),
-    pair_row(provisioning: provisioning_over_bmc_via_ram_image()),
-    pair_row(provisioning: provisioning_over_bmc_via_network_boot()),
-    pair_row(provisioning: provisioning_self_installed_from_appliance_image()),
-    pair_row(provisioning: provisioning_self_booted_ram_image()),
+    pair_row(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media()),
+    pair_row(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_ram_image()),
+    pair_row(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot()),
+    pair_row(provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_installed_from_appliance_image()),
+    pair_row(provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_booted_ram_image()),
   ]
 }
 
-fn supplied_admitted_verdict() -> FleetConvergenceVerdict {
-  fleet_convergence_verdict(enrollments: [], receipts: no_receipts())
+fn supplied_admitted_verdict() -> gunbc.fleet.fleet_convergence_verdict.FleetConvergenceVerdict {
+  gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(enrollments: [], receipts: no_receipts())
 }
 
-fn live_roster_verdict() -> FleetConvergenceVerdict {
-  let none_collected: List<CollectedHostReceipt> = []
-  fleet_convergence_verdict(
-    enrollments: fleet_enrollments,
-    receipts: collected_receipts_only(collected: none_collected),
+fn live_roster_verdict() -> gunbc.fleet.fleet_convergence_verdict.FleetConvergenceVerdict {
+  let none_collected: std.types.List<gunbc.fleet.fleet_receipt_collector.CollectedHostReceipt> = []
+  gunbc.fleet.fleet_convergence_verdict.fleet_convergence_verdict(
+    enrollments: gunbc.fleet.fleet_enrollment.fleet_enrollments,
+    receipts: gunbc.fleet.fleet_receipt_collector.collected_receipts_only(collected: none_collected),
   )
 }
 
 fn the_pair_table_holds_only_pairings_a_route_can_run() -> Bool {
   fold(pair_table(), init: true, f: fn(acc, pairing) {
     match pairing.control {
-      Bmc => acc
-      NoOutOfBand => match pairing.delivery {
-        InstalledViaVirtualMedia => false
+      gunbc.fleet.fleet_host_backing.Bmc => acc
+      gunbc.fleet.fleet_host_backing.NoOutOfBand => match pairing.delivery {
+        gunbc.fleet.fleet_host_backing.InstalledViaVirtualMedia => false
         _ => acc
       }
     }
@@ -85,23 +56,23 @@ fn the_pair_table_holds_only_pairings_a_route_can_run() -> Bool {
 
 fn without_a_refusal_the_verdict_reads_convergence() -> Bool {
   match supplied_admitted_verdict() {
-    FleetConverged { host_count: _ } => false
-    FleetNotConverged { standings: _ } => true
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: _ } => true
   }
 }
 
 fn the_live_roster_reaches_the_convergence_reading() -> Bool {
   match live_roster_verdict() {
-    FleetNotConverged { standings: ss } => length(ss) > 0 && fleet_unobserved_cell_count(standings: ss) > 0
-    FleetConverged { host_count: _ } => false
+    gunbc.fleet.fleet_convergence_verdict.FleetNotConverged { standings: ss } => std.algebra.length(ss) > 0 && gunbc.fleet.fleet_convergence_verdict.fleet_unobserved_cell_count(standings: ss) > 0
+    gunbc.fleet.fleet_convergence_verdict.FleetConverged { host_count: _ } => false
   }
 }
 
-fn fleet_verdict_route_cases() -> List<FleetVerdictRouteCase> {
+fn fleet_verdict_route_cases() -> std.types.List<FleetVerdictRouteCase> {
   [
-    FleetVerdictRouteCase { identity: "the_pair_table_holds_only_pairings_a_route_can_run", held: the_pair_table_holds_only_pairings_a_route_can_run(), observed: concat("pairings=", to_string(length(pair_table()))) },
-    FleetVerdictRouteCase { identity: "without_a_refusal_the_verdict_reads_convergence", held: without_a_refusal_the_verdict_reads_convergence(), observed: fleet_verdict_line(verdict: supplied_admitted_verdict()) },
-    FleetVerdictRouteCase { identity: "the_live_roster_reaches_the_convergence_reading", held: the_live_roster_reaches_the_convergence_reading(), observed: fleet_verdict_line(verdict: live_roster_verdict()) }
+    FleetVerdictRouteCase { identity: "the_pair_table_holds_only_pairings_a_route_can_run", held: the_pair_table_holds_only_pairings_a_route_can_run(), observed: concat("pairings=", to_string(std.algebra.length(pair_table()))) },
+    FleetVerdictRouteCase { identity: "without_a_refusal_the_verdict_reads_convergence", held: without_a_refusal_the_verdict_reads_convergence(), observed: gunbc.fleet.fleet_receipt_collector.fleet_verdict_line(verdict: supplied_admitted_verdict()) },
+    FleetVerdictRouteCase { identity: "the_live_roster_reaches_the_convergence_reading", held: the_live_roster_reaches_the_convergence_reading(), observed: gunbc.fleet.fleet_receipt_collector.fleet_verdict_line(verdict: live_roster_verdict()) }
   ]
 }
 
@@ -109,13 +80,13 @@ fn case_row(c: FleetVerdictRouteCase) -> String {
   concat("case ", concat(c.identity, concat(if c.held { " held" } else { " not_held" }, concat(" observed=", concat(c.observed, "\n")))))
 }
 
-fn fleet_convergence_verdict_route_wire() -> CliWireResponse {
+fn fleet_convergence_verdict_route_wire() -> gunbc.cli_wire.CliWireResponse {
   let cases = fleet_verdict_route_cases()
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
   let rows = cases |> map(c => case_row(c: c)) |> join(separator: "")
   if (failed |> count) == 0 {
-    CliWirePrintable { bytes: rows, exit: ExitSuccess }
+    gunbc.cli_wire.CliWirePrintable { bytes: rows, exit: std.process.ExitSuccess }
   } else {
-    CliWirePrintable { bytes: rows, exit: exit_failure(reason: concat("fleet-convergence-verdict-route: not held: ", failed |> join(separator: ","))) }
+    gunbc.cli_wire.CliWirePrintable { bytes: rows, exit: std.process.exit_failure(reason: concat("fleet-convergence-verdict-route: not held: ", failed |> join(separator: ","))) }
   }
 }

@@ -1,93 +1,82 @@
 module v2.test.claim.self_host.kernel_optional_mint_binding
 
-import std.types { Bool, Int, String, List }
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import std.literal_elaboration {
-  KernelMintDeclaration,
-  KernelMintDeclarationFound, KernelMintDeclarationAbsent, KernelMintDeclarationAmbiguous,
-  kernel_mint_declaration_for,
-  DeclarationOwnsTheMint, DeclarationDoesNotOwnTheMint, KernelMintOwnershipAmbiguous,
-  kernel_mint_ownership
-}
-import gunbc.structural_realization_bindings { kernel_mint_declaration_rows }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 
 test fn kernel_optional_mint_is_bound_to_the_one_declaration() -> Bool {
-  match kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: "Optional") {
-    KernelMintDeclarationFound { declaration: d } =>
-      declaration_ref_eq(a: d, b: decl_ref(module_path: "std.optional", decl_name: "Optional"))
-    KernelMintDeclarationAbsent => false
-    KernelMintDeclarationAmbiguous { row_count: _ } => false
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Optional") {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: d } =>
+      std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional"))
+    std.literal_elaboration.KernelMintDeclarationAbsent => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
   }
 }
 
 test fn removing_the_row_leaves_the_mint_unbound() -> Bool {
-  let no_rows: List<KernelMintDeclaration> = []
-  match kernel_mint_declaration_for(rows: no_rows, minted_name: "Optional") {
-    KernelMintDeclarationFound { declaration: _ } => false
-    KernelMintDeclarationAbsent => true
-    KernelMintDeclarationAmbiguous { row_count: _ } => false
+  let no_rows: std.types.List<std.literal_elaboration.KernelMintDeclaration> = []
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: no_rows, minted_name: "Optional") {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: _ } => false
+    std.literal_elaboration.KernelMintDeclarationAbsent => true
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
   }
 }
 
 test fn a_kernel_type_without_a_row_is_unbound() -> Bool {
-  match kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: "Bool") {
-    KernelMintDeclarationFound { declaration: _ } => false
-    KernelMintDeclarationAbsent => true
-    KernelMintDeclarationAmbiguous { row_count: _ } => false
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Bool") {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: _ } => false
+    std.literal_elaboration.KernelMintDeclarationAbsent => true
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
   }
 }
 
 test fn a_mint_bound_twice_is_ambiguous() -> Bool {
-  let doubled = concat(kernel_mint_declaration_rows, kernel_mint_declaration_rows)
-  match kernel_mint_declaration_for(rows: doubled, minted_name: "Optional") {
-    KernelMintDeclarationFound { declaration: _ } => false
-    KernelMintDeclarationAbsent => false
-    KernelMintDeclarationAmbiguous { row_count: n } => n == 2
+  let doubled = concat(gunbc.structural_realization_bindings.kernel_mint_declaration_rows, gunbc.structural_realization_bindings.kernel_mint_declaration_rows)
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: doubled, minted_name: "Optional") {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: _ } => false
+    std.literal_elaboration.KernelMintDeclarationAbsent => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: n } => n == 2
   }
 }
 
 test fn the_bound_declaration_owns_the_kernel_optional() -> Bool {
-  match kernel_mint_ownership(rows: kernel_mint_declaration_rows, minted_name: "Optional", declaration: decl_ref(module_path: "std.optional", decl_name: "Optional")) {
-    DeclarationOwnsTheMint => true
-    DeclarationDoesNotOwnTheMint => false
-    KernelMintOwnershipAmbiguous { row_count: _ } => false
+  match std.literal_elaboration.kernel_mint_ownership(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Optional", declaration: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional")) {
+    std.literal_elaboration.DeclarationOwnsTheMint => true
+    std.literal_elaboration.DeclarationDoesNotOwnTheMint => false
+    std.literal_elaboration.KernelMintOwnershipAmbiguous { row_count: _ } => false
   }
 }
 
 test fn another_declaration_does_not_own_the_kernel_optional() -> Bool {
-  match kernel_mint_ownership(rows: kernel_mint_declaration_rows, minted_name: "Optional", declaration: decl_ref(module_path: "v2.std.diagnostic", decl_name: "Diagnostics")) {
-    DeclarationOwnsTheMint => false
-    DeclarationDoesNotOwnTheMint => true
-    KernelMintOwnershipAmbiguous { row_count: _ } => false
+  match std.literal_elaboration.kernel_mint_ownership(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Optional", declaration: std.decl_ref.decl_ref(module_path: "v2.std.diagnostic", decl_name: "Diagnostics")) {
+    std.literal_elaboration.DeclarationOwnsTheMint => false
+    std.literal_elaboration.DeclarationDoesNotOwnTheMint => true
+    std.literal_elaboration.KernelMintOwnershipAmbiguous { row_count: _ } => false
   }
 }
 
 test fn an_ambiguously_bound_mint_is_refused_not_answered() -> Bool {
-  let doubled = concat(kernel_mint_declaration_rows, kernel_mint_declaration_rows)
-  match kernel_mint_ownership(rows: doubled, minted_name: "Optional", declaration: decl_ref(module_path: "std.optional", decl_name: "Optional")) {
-    DeclarationOwnsTheMint => false
-    DeclarationDoesNotOwnTheMint => false
-    KernelMintOwnershipAmbiguous { row_count: n } => n == 2
+  let doubled = concat(gunbc.structural_realization_bindings.kernel_mint_declaration_rows, gunbc.structural_realization_bindings.kernel_mint_declaration_rows)
+  match std.literal_elaboration.kernel_mint_ownership(rows: doubled, minted_name: "Optional", declaration: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional")) {
+    std.literal_elaboration.DeclarationOwnsTheMint => false
+    std.literal_elaboration.DeclarationDoesNotOwnTheMint => false
+    std.literal_elaboration.KernelMintOwnershipAmbiguous { row_count: n } => n == 2
   }
 }
 
-fn sugared_present() -> Int? { optional_present(value: 3) }
-fn sugared_absent() -> Int? { optional_absent() }
-fn declared_present() -> Optional<Int> { Present { value: 3 } }
-fn declared_absent() -> Optional<Int> { Absent }
+fn sugared_present() -> Int? { std.optional.optional_present(value: 3) }
+fn sugared_absent() -> Int? { std.optional.optional_absent() }
+fn declared_present() -> std.optional.Optional<Int> { std.optional.Present { value: 3 } }
+fn declared_absent() -> std.optional.Optional<Int> { std.optional.Absent }
 
-fn value_or_minus_one(o: Optional<Int>) -> Int {
+fn value_or_minus_one(o: std.optional.Optional<Int>) -> Int {
   match o {
-    Present { value: v } => v
-    Absent => 0 - 1
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0 - 1
   }
 }
 
 fn sugared_value_or_minus_one(o: Int?) -> Int {
   match o {
-    Present { value: v } => v
-    Absent => 0 - 1
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0 - 1
   }
 }
 

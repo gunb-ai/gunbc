@@ -1,39 +1,17 @@
 module test.claim.fleet.fleet_converge_run_pointer_witness
 
-import std.types { String, Bool, CommitSha, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestResult, RestStatusRefused }
-import extdeps.github.workflow_runs { WorkflowRun, GitHubUser, InProgress, Completed, Success }
-import extdeps.github.actions_artifacts { ActionsArtifact, ActionsArtifactList }
-import gunbc.fleet.fleet_converge_plan_revision {
-  RunPointerAdmission,
-  run_pointer_wire_label,
-  RunPointerAdmitted,
-  RunPointerMalformed,
-  RunPointerRunRefused,
-  RunPointerWrongWorkflow,
-  RunPointerWrongEvent,
-  RunPointerIncomplete,
-  RunPointerOffDefaultBranch,
-  RunPointerArtifactsRefused,
-  RunPointerArtifactAbsent,
-  RunPointerArtifactExpired,
-  admit_run_pointer,
-  run_pointer_text_ok,
-  fleet_converge_workflow_path,
-}
 
 data pointer_plan_artifact: String = "fleet-converge-plan"
 
-data pointer_sha: CommitSha = "0123456789abcdef0123456789abcdef01234567" as CommitSha
+data pointer_sha: std.types.CommitSha = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
 
-fn a_fleet_converge_run(branch: String, status_in_progress: Bool, conclusion_success: Bool) -> WorkflowRun {
-  WorkflowRun {
-    id: 39172181613, name: none, display_title: none, path: Present { value: fleet_converge_workflow_path },
-    head_sha: pointer_sha, head_branch: Present { value: branch },
+fn a_fleet_converge_run(branch: String, status_in_progress: Bool, conclusion_success: Bool) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun {
+    id: 39172181613, name: none, display_title: none, path: std.optional.Present { value: gunbc.fleet.fleet_converge_plan_revision.fleet_converge_workflow_path },
+    head_sha: pointer_sha, head_branch: std.optional.Present { value: branch },
     event: "workflow_dispatch",
-    status: if status_in_progress { InProgress } else { Completed },
-    conclusion: if conclusion_success { Present { value: Success } } else { none },
+    status: if status_in_progress { extdeps.github.workflow_runs.InProgress } else { extdeps.github.workflow_runs.Completed },
+    conclusion: if conclusion_success { std.optional.Present { value: extdeps.github.workflow_runs.Success } } else { none },
     workflow_id: 15, run_number: 900, run_attempt: 1,
     actor: none, triggering_actor: none,
     html_url: "https://github.com/gunb-ai/gunbc/actions/runs/39172181613", created_at: "2026-10-18T22:36:00Z",
@@ -41,74 +19,74 @@ fn a_fleet_converge_run(branch: String, status_in_progress: Bool, conclusion_suc
   }
 }
 
-fn the_run() -> WorkflowRun {
+fn the_run() -> extdeps.github.workflow_runs.WorkflowRun {
   a_fleet_converge_run(branch: "main", status_in_progress: false, conclusion_success: true)
 }
 
-fn answered(r: WorkflowRun) -> RestResult<WorkflowRun> {
-  RestAnswered { answer: r }
+fn answered(r: extdeps.github.workflow_runs.WorkflowRun) -> extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun> {
+  extdeps.transports.rest.RestAnswered { answer: r }
 }
 
-fn refused_run() -> RestResult<WorkflowRun> {
-  RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } }
+fn refused_run() -> extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun> {
+  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } }
 }
 
-fn artifacts_with(names: List<String>, expired: Bool) -> RestResult<ActionsArtifactList> {
-  RestAnswered {
-    answer: ActionsArtifactList {
+fn artifacts_with(names: List<String>, expired: Bool) -> extdeps.transports.rest.RestResult<extdeps.github.actions_artifacts.ActionsArtifactList> {
+  extdeps.transports.rest.RestAnswered {
+    answer: extdeps.github.actions_artifacts.ActionsArtifactList {
       total_count: names.length(),
-      artifacts: map(names, n => ActionsArtifact { id: 9001, name: n, expired: expired }),
+      artifacts: map(names, n => extdeps.github.actions_artifacts.ActionsArtifact { id: 9001, name: n, expired: expired }),
     },
   }
 }
 
-fn not_answered() -> RestResult<ActionsArtifactList> {
-  RestRefused { refusal: RestStatusRefused { status: 403, body: "{\"message\":\"Forbidden\"}" } }
+fn not_answered() -> extdeps.transports.rest.RestResult<extdeps.github.actions_artifacts.ActionsArtifactList> {
+  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: "{\"message\":\"Forbidden\"}" } }
 }
 
-fn verdict_tag(a: RunPointerAdmission) -> String {
+fn verdict_tag(a: gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmission) -> String {
   match a {
-    RunPointerAdmitted { run_id: _, head_sha: _, artifact_name: _, artifact_id: _ } => "admitted"
-    RunPointerMalformed { value: _ } => "malformed"
-    RunPointerRunRefused { run_id: _, cause: _ } => "run-refused"
-    RunPointerWrongWorkflow { run_id: _, observed_path: _ } => "wrong-workflow"
-    RunPointerWrongEvent { run_id: _, observed_event: _ } => "wrong-event"
-    RunPointerIncomplete { run_id: _, status: _, conclusion: _ } => "incomplete"
-    RunPointerOffDefaultBranch { run_id: _, branch: _, default_branch: _ } => "off-default-branch"
-    RunPointerArtifactsRefused { run_id: _, cause: _ } => "artifacts-refused"
-    RunPointerArtifactAbsent { run_id: _, artifact: _ } => "artifact-absent"
-    RunPointerArtifactExpired { run_id: _, artifact: _ } => "artifact-expired"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmitted { run_id: _, head_sha: _, artifact_name: _, artifact_id: _ } => "admitted"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerMalformed { value: _ } => "malformed"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerRunRefused { run_id: _, cause: _ } => "run-refused"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerWrongWorkflow { run_id: _, observed_path: _ } => "wrong-workflow"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerWrongEvent { run_id: _, observed_event: _ } => "wrong-event"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerIncomplete { run_id: _, status: _, conclusion: _ } => "incomplete"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerOffDefaultBranch { run_id: _, branch: _, default_branch: _ } => "off-default-branch"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerArtifactsRefused { run_id: _, cause: _ } => "artifacts-refused"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerArtifactAbsent { run_id: _, artifact: _ } => "artifact-absent"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerArtifactExpired { run_id: _, artifact: _ } => "artifact-expired"
   }
 }
 
-fn admit(pointer: String, run_result: RestResult<WorkflowRun>, artifacts_result: RestResult<ActionsArtifactList>) -> RunPointerAdmission {
-  admit_run_pointer(pointer: pointer, run_result: run_result, artifacts_result: artifacts_result, default_branch: "main", artifact_name: pointer_plan_artifact)
+fn admit(pointer: String, run_result: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun>, artifacts_result: extdeps.transports.rest.RestResult<extdeps.github.actions_artifacts.ActionsArtifactList>) -> gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmission {
+  gunbc.fleet.fleet_converge_plan_revision.admit_run_pointer(pointer: pointer, run_result: run_result, artifacts_result: artifacts_result, default_branch: "main", artifact_name: pointer_plan_artifact)
 }
 
 test fn a_completed_successful_dispatch_carrying_the_plan_artifact_is_admitted() -> Bool {
   verdict_tag(a: admit("39172181613", answered(the_run()), artifacts_with(["fleet-converge-plan", "fleet-converge-apply-receipt"], false))) == "admitted"
-    && run_pointer_text_ok(text: "39172181613")
-    && !run_pointer_text_ok(text: "")
-    && !run_pointer_text_ok(text: "abc")
-    && !run_pointer_text_ok(text: "-7")
+    && gunbc.fleet.fleet_converge_plan_revision.run_pointer_text_ok(text: "39172181613")
+    && !gunbc.fleet.fleet_converge_plan_revision.run_pointer_text_ok(text: "")
+    && !gunbc.fleet.fleet_converge_plan_revision.run_pointer_text_ok(text: "abc")
+    && !gunbc.fleet.fleet_converge_plan_revision.run_pointer_text_ok(text: "-7")
 }
 
 test fn a_pointer_to_a_run_that_was_never_dispatched_refuses_naming_it() -> Bool {
   match admit("39172181613", refused_run(), artifacts_with(["fleet-converge-plan"], false)) {
-    RunPointerRunRefused { run_id: r, cause: _ } => r == "39172181613"
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerRunRefused { run_id: r, cause: _ } => r == "39172181613"
     _ => false
   }
 }
 
 test fn a_run_of_another_workflow_or_a_push_run_refuses() -> Bool {
   verdict_tag(a: admit("7", answered(a_fleet_converge_run(branch: "main", status_in_progress: false, conclusion_success: true)), artifacts_with(["fleet-converge-plan"], false))) == "admitted"
-    && verdict_tag(a: admit_run_pointer(pointer: "7", run_result: answered(a_run_with_path("some other path", the_run())), artifacts_result: artifacts_with(["fleet-converge-plan"], false), default_branch: "main", artifact_name: pointer_plan_artifact)) == "wrong-workflow"
-    && verdict_tag(a: admit_run_pointer(pointer: "7", run_result: answered(a_run_with_event("push", the_run())), artifacts_result: artifacts_with(["fleet-converge-plan"], false), default_branch: "main", artifact_name: pointer_plan_artifact)) == "wrong-event"
+    && verdict_tag(a: gunbc.fleet.fleet_converge_plan_revision.admit_run_pointer(pointer: "7", run_result: answered(a_run_with_path("some other path", the_run())), artifacts_result: artifacts_with(["fleet-converge-plan"], false), default_branch: "main", artifact_name: pointer_plan_artifact)) == "wrong-workflow"
+    && verdict_tag(a: gunbc.fleet.fleet_converge_plan_revision.admit_run_pointer(pointer: "7", run_result: answered(a_run_with_event("push", the_run())), artifacts_result: artifacts_with(["fleet-converge-plan"], false), default_branch: "main", artifact_name: pointer_plan_artifact)) == "wrong-event"
 }
 
-fn a_run_with_path(path: String, r: WorkflowRun) -> WorkflowRun {
-  WorkflowRun {
-    id: r.id, name: r.name, display_title: r.display_title, path: Present { value: path },
+fn a_run_with_path(path: String, r: extdeps.github.workflow_runs.WorkflowRun) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun {
+    id: r.id, name: r.name, display_title: r.display_title, path: std.optional.Present { value: path },
     head_sha: r.head_sha, head_branch: r.head_branch, event: r.event, status: r.status, conclusion: r.conclusion,
     workflow_id: r.workflow_id, run_number: r.run_number, run_attempt: r.run_attempt,
     actor: r.actor, triggering_actor: r.triggering_actor, html_url: r.html_url,
@@ -116,8 +94,8 @@ fn a_run_with_path(path: String, r: WorkflowRun) -> WorkflowRun {
   }
 }
 
-fn a_run_with_event(event: String, r: WorkflowRun) -> WorkflowRun {
-  WorkflowRun {
+fn a_run_with_event(event: String, r: extdeps.github.workflow_runs.WorkflowRun) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun {
     id: r.id, name: r.name, display_title: r.display_title, path: r.path,
     head_sha: r.head_sha, head_branch: r.head_branch, event: event, status: r.status, conclusion: r.conclusion,
     workflow_id: r.workflow_id, run_number: r.run_number, run_attempt: r.run_attempt,
@@ -141,8 +119,8 @@ test fn a_run_off_the_default_branch_refuses() -> Bool {
   verdict_tag(a: admit("7", answered(a_fleet_converge_run(branch: "session/someone", status_in_progress: false, conclusion_success: true)), artifacts_with(["fleet-converge-plan"], false))) == "off-default-branch"
 }
 
-fn a_run_without_path(r: WorkflowRun) -> WorkflowRun {
-  WorkflowRun {
+fn a_run_without_path(r: extdeps.github.workflow_runs.WorkflowRun) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun {
     id: r.id, name: r.name, display_title: r.display_title, path: none,
     head_sha: r.head_sha, head_branch: r.head_branch, event: r.event, status: r.status, conclusion: r.conclusion,
     workflow_id: r.workflow_id, run_number: r.run_number, run_attempt: r.run_attempt,
@@ -156,6 +134,6 @@ test fn a_run_with_no_path_at_all_is_the_wrong_workflow_named_absent() -> Bool {
 }
 
 test fn the_wire_label_renders_the_named_absence() -> Bool {
-  run_pointer_wire_label(value: none) == "(absent)"
-    && run_pointer_wire_label(value: Present { value: "refs/heads/main" }) == "refs/heads/main"
+  gunbc.fleet.fleet_converge_plan_revision.run_pointer_wire_label(value: none) == "(absent)"
+    && gunbc.fleet.fleet_converge_plan_revision.run_pointer_wire_label(value: std.optional.Present { value: "refs/heads/main" }) == "refs/heads/main"
 }

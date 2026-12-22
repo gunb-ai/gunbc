@@ -1,28 +1,22 @@
 module product.printed_chassis.slice_run
-import std.types { String, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.printing.orca_slicer { with_verified_orca, orca_version_probe_command, orca_slice_to_project_command }
-import extdeps.exec.command { LocalExec, ArgvCommand, env_prefixed_command_in }
-import extdeps.shell.exec { ProcessRefused, ProcessOutputAbsent, ProcessOutputPresent }
-import gunbc.command_runner { run_shell_command_capture }
 
-fn slice_command_in(directory:String,command:ArgvCommand) -> ArgvCommand {
- if directory=="" {command} else {env_prefixed_command_in(directory:directory,bindings:[],command:command)}
+fn slice_command_in(directory:String,command:extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
+ if directory=="" {command} else {extdeps.exec.command.env_prefixed_command_in(directory:directory,bindings:[],command:command)}
 }
-fn slice_profile_in(directory:String,appimage:String,model:String,output:String,machine:String,filament:String,process:String) -> ProcessExit {
-  match with_verified_orca(appimage: appimage as FilePath, use: executable => {
-    let probe = run_shell_command_capture(command: slice_command_in(directory:directory,command:orca_version_probe_command(executable: executable)), transport: LocalExec)
+fn slice_profile_in(directory:String,appimage:String,model:String,output:String,machine:String,filament:String,process:String) -> std.process.ProcessExit {
+  match extdeps.printing.orca_slicer.with_verified_orca(appimage: appimage as std.types.FilePath, use: executable => {
+    let probe = gunbc.command_runner.run_shell_command_capture(command: slice_command_in(directory:directory,command:extdeps.printing.orca_slicer.orca_version_probe_command(executable: executable)), transport: extdeps.exec.command.LocalExec)
     match probe {
-      ProcessRefused { exit_code: _, stderr: _ } => return probe
-      ProcessOutputAbsent => {}
-      ProcessOutputPresent {text:_} => {}
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => return probe
+      extdeps.shell.exec.ProcessOutputAbsent => {}
+      extdeps.shell.exec.ProcessOutputPresent {text:_} => {}
     }
-    run_shell_command_capture(command: slice_command_in(directory:directory,command:orca_slice_to_project_command(
+    gunbc.command_runner.run_shell_command_capture(command: slice_command_in(directory:directory,command:extdeps.printing.orca_slicer.orca_slice_to_project_command(
         executable: executable, input_model: model, output_project: output,
         printer_profile: machine, filament_profile: filament, process_profile: process,
-      )), transport: LocalExec)
+      )), transport: extdeps.exec.command.LocalExec)
   }) {
-    ProcessRefused { exit_code: _, stderr: e } => exit_failure(reason: e)
-    ProcessOutputAbsent=>ExitSuccess ProcessOutputPresent {text:_}=>ExitSuccess
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => std.process.exit_failure(reason: e)
+    extdeps.shell.exec.ProcessOutputAbsent=>std.process.ExitSuccess extdeps.shell.exec.ProcessOutputPresent {text:_}=>std.process.ExitSuccess
   }
 }

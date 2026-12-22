@@ -1,17 +1,9 @@
 module extdeps.cpu.ampere_altra_package
 
-import std.types { String, NonEmptyStr, List, Map, Int }
-import std.measure { Micrometer, micrometer }
-import extdeps.cpu.types { CpuSocket }
-import extdeps.cpu.ampere { ampere_lga4926_socket, ampere_altra_max_rev_a1_datasheet_authority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor.ampere { ampere_customer_reference_boards_authority }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "amperecomputing.com/briefs/ampere-altra-family-product-brief"
   }
 }
@@ -26,21 +18,21 @@ fn altra_pin_summary_total() -> Int {
   altra_signal_pin_count + altra_power_and_ground_pin_count + altra_reserved_pin_count
 }
 
-data altra_fclga_socket: CpuSocket = ampere_lga4926_socket
+data altra_fclga_socket: extdeps.cpu.types.CpuSocket = extdeps.cpu.ampere.ampere_lga4926_socket
 
 fn altra_declared_contact_count() -> Int {
   altra_fclga_socket.contact_count
 }
 
-data altra_package_body_width: Micrometer = micrometer(count: 77080)
+data altra_package_body_width: std.measure.Micrometer = std.measure.micrometer(count: 77080)
 
-data altra_package_body_height: Micrometer = micrometer(count: 67000)
+data altra_package_body_height: std.measure.Micrometer = std.measure.micrometer(count: 67000)
 
-data altra_package_pad_pitch_dx: Micrometer = micrometer(count: 870)
+data altra_package_pad_pitch_dx: std.measure.Micrometer = std.measure.micrometer(count: 870)
 
-data altra_package_pad_pitch_dy: Micrometer = micrometer(count: 500)
+data altra_package_pad_pitch_dy: std.measure.Micrometer = std.measure.micrometer(count: 500)
 
-data altra_package_body_designator: NonEmptyStr = "FCLGA4926"
+data altra_package_body_designator: std.types.NonEmptyStr = "FCLGA4926"
 
 data altra_ddr4_channel_count: Int = 8
 
@@ -53,23 +45,23 @@ type ContactElectricalFunction
   | PowerReturnContact
   | SignalReferenceContact
   | SingleEndedSignalContact
-  | DifferentialPairMemberContact { pair: NonEmptyStr }
-  | IncompleteDifferentialPolarityContact { pair: NonEmptyStr }
+  | DifferentialPairMemberContact { pair: std.types.NonEmptyStr }
+  | IncompleteDifferentialPolarityContact { pair: std.types.NonEmptyStr }
   | NoConnectContact
   | ReservedContact
   | FunctionUnstated
 
 type PackageContact {
-  designator: NonEmptyStr
+  designator: std.types.NonEmptyStr
   function: ContactElectricalFunction
 }
 
 type Table4PinRow {
-  designator: NonEmptyStr
-  signal_name: NonEmptyStr
+  designator: std.types.NonEmptyStr
+  signal_name: std.types.NonEmptyStr
 }
 
-data power_supply_signal_prefixes: List<NonEmptyStr> = [
+data power_supply_signal_prefixes: std.types.List<std.types.NonEmptyStr> = [
   "VDD",
   "VCC",
   "VPP",
@@ -81,37 +73,37 @@ data power_supply_signal_prefixes: List<NonEmptyStr> = [
   "DVDD",
 ]
 
-fn signal_has_power_supply_prefix(signal: NonEmptyStr) -> Bool {
+fn signal_has_power_supply_prefix(signal: std.types.NonEmptyStr) -> Bool {
   fold(power_supply_signal_prefixes, init: false, f: fn(acc, prefix) {
     acc || starts_with(s: signal as String, prefix: prefix as String)
   })
 }
 
-fn signal_is_reserved_name(signal: NonEmptyStr) -> Bool {
+fn signal_is_reserved_name(signal: std.types.NonEmptyStr) -> Bool {
   starts_with(s: signal as String, prefix: "RESERVED")
     || starts_with(s: signal as String, prefix: "RFU")
 }
 
-fn signal_is_power_return_name(signal: NonEmptyStr) -> Bool {
+fn signal_is_power_return_name(signal: std.types.NonEmptyStr) -> Bool {
   (signal as String) == "VSS"
     || (signal as String) == "GND"
     || starts_with(s: signal as String, prefix: "VSS_")
 }
 
-fn signal_is_reference_name(signal: NonEmptyStr) -> Bool {
+fn signal_is_reference_name(signal: std.types.NonEmptyStr) -> Bool {
   (signal as String) == "AGND" || (signal as String) == "DGND"
 }
 
-fn signal_has_positive_polarity_suffix(signal: NonEmptyStr) -> Bool {
+fn signal_has_positive_polarity_suffix(signal: std.types.NonEmptyStr) -> Bool {
   (signal as String).ends_with(suffix: "_P")
 }
 
-fn signal_has_negative_polarity_suffix(signal: NonEmptyStr) -> Bool {
+fn signal_has_negative_polarity_suffix(signal: std.types.NonEmptyStr) -> Bool {
   (signal as String).ends_with(suffix: "_N")
     || (signal as String).ends_with(suffix: "_M")
 }
 
-fn differential_pair_base_name(signal: NonEmptyStr) -> NonEmptyStr? {
+fn differential_pair_base_name(signal: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
   if signal_has_positive_polarity_suffix(signal: signal) || signal_has_negative_polarity_suffix(signal: signal) {
     let len = (signal as String).length()
     if len > 2 {
@@ -120,7 +112,7 @@ fn differential_pair_base_name(signal: NonEmptyStr) -> NonEmptyStr? {
           s: signal as String,
           start: 0,
           end: len - 2,
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
     } else {
       none
@@ -135,7 +127,7 @@ type DifferentialPolarityScan {
   has_negative: Bool
 }
 
-fn scan_table4_differential_polarities(rows: List<Table4PinRow>) -> Map<NonEmptyStr, DifferentialPolarityScan> {
+fn scan_table4_differential_polarities(rows: std.types.List<Table4PinRow>) -> std.types.Map<std.types.NonEmptyStr, DifferentialPolarityScan> {
   fold(rows, init: empty_map(), f: fn(acc, row) {
     match differential_pair_base_name(signal: row.signal_name) {
       Absent => acc
@@ -160,8 +152,8 @@ fn differential_pair_is_complete(scan: DifferentialPolarityScan) -> Bool {
 }
 
 fn classify_table4_signal(
-  signal: NonEmptyStr,
-  polarities: Map<NonEmptyStr, DifferentialPolarityScan>
+  signal: std.types.NonEmptyStr,
+  polarities: std.types.Map<std.types.NonEmptyStr, DifferentialPolarityScan>
 ) -> ContactElectricalFunction {
   if signal_is_reserved_name(signal: signal) {
     ReservedContact
@@ -193,7 +185,7 @@ fn classify_table4_signal(
 
 fn table4_row_to_contact(
   row: Table4PinRow,
-  polarities: Map<NonEmptyStr, DifferentialPolarityScan>
+  polarities: std.types.Map<std.types.NonEmptyStr, DifferentialPolarityScan>
 ) -> PackageContact {
   PackageContact {
     designator: row.designator,
@@ -201,25 +193,25 @@ fn table4_row_to_contact(
   }
 }
 
-fn contacts_from_table4(rows: List<Table4PinRow>) -> List<PackageContact> {
+fn contacts_from_table4(rows: std.types.List<Table4PinRow>) -> std.types.List<PackageContact> {
   let polarities = scan_table4_differential_polarities(rows: rows)
   rows |> map(row => table4_row_to_contact(row: row, polarities: polarities))
 }
 
 type PackageContactMap {
-  socket: CpuSocket
-  contacts: List<PackageContact>
-  authority: ExternalAuthority
+  socket: extdeps.cpu.types.CpuSocket
+  contacts: std.types.List<PackageContact>
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type PackageContactMapStanding
   = PackageContactMapAdmitted { resolved: Int }
-  | ContactMapPubliclyAvailableNotIngested { document: NonEmptyStr, authority: ExternalAuthority }
+  | ContactMapPubliclyAvailableNotIngested { document: std.types.NonEmptyStr, authority: extdeps.external_authority.ExternalAuthority }
   | ContactPopulationIncomplete { expected: Int, resolved: Int }
-  | DuplicateContactDesignator { designator: NonEmptyStr }
-  | IncompleteDifferentialPolarity { pair: NonEmptyStr }
+  | DuplicateContactDesignator { designator: std.types.NonEmptyStr }
+  | IncompleteDifferentialPolarity { pair: std.types.NonEmptyStr }
 
-fn contact_designators(contact_map: PackageContactMap) -> List<NonEmptyStr> {
+fn contact_designators(contact_map: PackageContactMap) -> std.types.List<std.types.NonEmptyStr> {
   contact_map.contacts |> map(c => c.designator)
 }
 
@@ -227,7 +219,7 @@ fn contact_count(map: PackageContactMap) -> Int {
   fold(map.contacts, init: 0, f: (acc, _) => acc + 1)
 }
 
-fn classified_signal_pin_count(contacts: List<PackageContact>) -> Int {
+fn classified_signal_pin_count(contacts: std.types.List<PackageContact>) -> Int {
   fold(contacts, init: 0, f: fn(acc, c) {
     match c.function {
       SingleEndedSignalContact => acc + 1
@@ -243,7 +235,7 @@ fn classified_signal_pin_count(contacts: List<PackageContact>) -> Int {
   })
 }
 
-fn classified_power_and_ground_pin_count(contacts: List<PackageContact>) -> Int {
+fn classified_power_and_ground_pin_count(contacts: std.types.List<PackageContact>) -> Int {
   fold(contacts, init: 0, f: fn(acc, c) {
     match c.function {
       PowerSupplyContact => acc + 1
@@ -259,7 +251,7 @@ fn classified_power_and_ground_pin_count(contacts: List<PackageContact>) -> Int 
   })
 }
 
-fn classified_reserved_pin_count(contacts: List<PackageContact>) -> Int {
+fn classified_reserved_pin_count(contacts: std.types.List<PackageContact>) -> Int {
   fold(contacts, init: 0, f: fn(acc, c) {
     match c.function {
       ReservedContact => acc + 1
@@ -276,10 +268,10 @@ fn classified_reserved_pin_count(contacts: List<PackageContact>) -> Int {
 }
 
 type DifferentialPairPopulationScan {
-  counts: Map<NonEmptyStr, Int>
+  counts: std.types.Map<std.types.NonEmptyStr, Int>
 }
 
-fn scan_differential_pair_population(contacts: List<PackageContact>) -> DifferentialPairPopulationScan {
+fn scan_differential_pair_population(contacts: std.types.List<PackageContact>) -> DifferentialPairPopulationScan {
   fold(contacts, init: DifferentialPairPopulationScan { counts: empty_map() }, f: fn(acc, c) {
     match c.function {
       DifferentialPairMemberContact { pair: p } => {
@@ -305,9 +297,9 @@ fn scan_differential_pair_population(contacts: List<PackageContact>) -> Differen
 
 type DifferentialPairStanding
   = AllDifferentialPairsComplete
-  | IncompleteDifferentialPair { pair: NonEmptyStr, member_count: Int }
+  | IncompleteDifferentialPair { pair: std.types.NonEmptyStr, member_count: Int }
 
-fn first_incomplete_polarity_pair(contacts: List<PackageContact>) -> NonEmptyStr? {
+fn first_incomplete_polarity_pair(contacts: std.types.List<PackageContact>) -> std.types.NonEmptyStr? {
   fold(contacts, init: none, f: fn(acc, c) {
     match acc {
       Present { value: _ } => acc
@@ -326,7 +318,7 @@ fn first_incomplete_polarity_pair(contacts: List<PackageContact>) -> NonEmptyStr
   })
 }
 
-fn differential_pair_standing(contacts: List<PackageContact>) -> DifferentialPairStanding {
+fn differential_pair_standing(contacts: std.types.List<PackageContact>) -> DifferentialPairStanding {
   match first_incomplete_polarity_pair(contacts: contacts) {
     Present { value: pair } => IncompleteDifferentialPair { pair: pair, member_count: 1 }
     Absent => {
@@ -362,11 +354,11 @@ fn differential_pair_standing(contacts: List<PackageContact>) -> DifferentialPai
 }
 
 type DesignatorScan {
-  seen: Map<NonEmptyStr, Bool>
-  duplicated: Map<NonEmptyStr, Bool>
+  seen: std.types.Map<std.types.NonEmptyStr, Bool>
+  duplicated: std.types.Map<std.types.NonEmptyStr, Bool>
 }
 
-fn scan_designators(designators: List<NonEmptyStr>) -> DesignatorScan {
+fn scan_designators(designators: std.types.List<std.types.NonEmptyStr>) -> DesignatorScan {
   fold(designators, init: DesignatorScan { seen: empty_map(), duplicated: empty_map() }, f: fn(acc, d) {
     if map_contains_key(acc.seen, d) {
       DesignatorScan { seen: acc.seen, duplicated: map_insert(acc.duplicated, d, true) }
@@ -376,7 +368,7 @@ fn scan_designators(designators: List<NonEmptyStr>) -> DesignatorScan {
   })
 }
 
-fn first_duplicate_designator(designators: List<NonEmptyStr>) -> NonEmptyStr? {
+fn first_duplicate_designator(designators: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   let scan = scan_designators(designators: designators)
   fold(designators, init: none, f: fn(acc, d) {
     match acc {
@@ -405,25 +397,25 @@ fn admit_package_contact_map(map: PackageContactMap, expected: Int) -> PackageCo
 
 type ReferenceBoardCollateralStanding
   = ReferenceBoardCollateralAvailable
-  | ReferenceBoardCollateralUnderNda { subject: NonEmptyStr, access_route: ExternalAuthority }
+  | ReferenceBoardCollateralUnderNda { subject: std.types.NonEmptyStr, access_route: extdeps.external_authority.ExternalAuthority }
 
 fn altra_reference_board_collateral_standing() -> ReferenceBoardCollateralStanding {
   ReferenceBoardCollateralUnderNda {
     subject: "Ampere reference motherboard design packages (Mt. Jade, Mt. Collins, Mt. Bonnell, Mt. Snow) with UEFI, OpenBMC and CPLD source",
-    access_route: ampere_customer_reference_boards_authority,
+    access_route: extdeps.vendor.ampere.ampere_customer_reference_boards_authority,
   }
 }
 
-data ampere_altra_package_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data ampere_altra_package_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.ampere_altra_package",
       decl_name: "altra_fclga_socket",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [ampere_altra_max_rev_a1_datasheet_authority, ampere_customer_reference_boards_authority]
+  further_citations: [extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_authority, extdeps.vendor.ampere.ampere_customer_reference_boards_authority]
 }
 
-data extdeps_model_scope: ExternalModelScope = ampere_altra_package_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = ampere_altra_package_model_scope

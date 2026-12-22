@@ -1,85 +1,49 @@
 module gunbc.compute.toolchain_guest_image
 
-import std.types { String, NonEmptyStr, List, Int, Bool, EpochSecs, checked_int_to_epoch_secs }
-import std.nat { Nat, nat_to_decimal_string }
-import std.integer { int_to_decimal_string }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.measure { ByteSize, Mebibyte, mebibyte, mebibyte_count, byte_size, byte_size_count, mebibyte_to_byte_size, measure_add }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import extdeps.virtualization.firecracker { FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64 }
-import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, DiskObservationRefused, DiskUnobserved }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.e2fsprogs { Ext4, mke2fs_populate_command }
-import extdeps.tools.gnu_coreutils { rm_force_command }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
-import extdeps.os.ubuntu_ports_archive { ubuntu_archive_keyring_path }
-import gunbc.command_runner { run_shell_commands, LocalExec }
-import gunbc.guest_image_delivery { guest_image_stage_inputs }
-import gunbc.compute.vm_guest_artifacts {
-  runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact, runner_guest_base_artifact_path, GuestBaseArtifact, ArtifactDigestPinned, guest_artifact_verdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact,
-  ArtifactBuildReceipt, ArtifactContradictsPin, ArtifactNotMeasured,
-}
-import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
-import gunbc.compute.unit_bounds { compute_unit_lease_margin }
-import gunbc.runner.runner_revision_job_toolchain {
-  RevisionJobToolchainClosure, toolchain_tree_commands, toolchain_rows_canonical,
-  prove_toolchain_rows, ToolchainRowsProven, ToolchainRowsRefused,
-  prepare_toolchain_closure, ToolchainClosurePrepared, PinnedRowsUnproven, ToolchainClosureRefused,
-}
-import gunbc.runner.revision_job_toolchain_pins { toolchain_pinned_debs }
-import extdeps.tools.gnu_coreutils { rm_recursive_force_command }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.squashfs_tools { unsquashfs_extract_command }
-import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
-import extdeps.posix.test_utility { test_executable_command }
-import extdeps.rust.standalone_installer { rust_standalone_install_command }
 
-fn toolchain_layer_install_commands(root: String, tree: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+fn toolchain_layer_install_commands(root: String, tree: String, rust_dist_dir: String, toolchain: std.types.List<extdeps.exec.command.ArgvCommand>) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    rm_recursive_force_command(path: tree),
-    mkdir_parents_command(path: tree),
-    unsquashfs_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), into_directory: tree),
+    extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: tree),
+    extdeps.tools.mkdir.mkdir_parents_command(path: tree),
+    extdeps.tools.squashfs_tools.unsquashfs_extract_command(archive: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact), into_directory: tree),
   ] + toolchain + [
-    tar_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), into_directory: rust_dist_dir, strip_components: 0, existing_directories: TarOverwriteDir),
-    rust_standalone_install_command(unpacked_dir: join([rust_dist_dir, "/", guest_toolchain_rust_dist_unpacked_dir()], ""), prefix: concat(tree, "/usr/local")),
+    extdeps.tools.tar.tar_extract_command(archive: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact), into_directory: rust_dist_dir, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir),
+    extdeps.rust.standalone_installer.rust_standalone_install_command(unpacked_dir: join([rust_dist_dir, "/", guest_toolchain_rust_dist_unpacked_dir()], ""), prefix: concat(tree, "/usr/local")),
   ]
 }
 
-fn toolchain_layer_check_commands(tree: String) -> List<ArgvCommand> {
+fn toolchain_layer_check_commands(tree: String) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    test_executable_command(path: concat(tree, "/usr/bin/git")),
-    test_executable_command(path: concat(tree, "/usr/bin/tar")),
-    test_executable_command(path: concat(tree, "/usr/local/bin/cargo")),
-    test_executable_command(path: concat(tree, "/usr/local/bin/rustc")),
-    test_executable_command(path: concat(tree, "/usr/bin/cc")),
-    test_executable_command(path: concat(tree, "/usr/bin/ld")),
+    extdeps.posix.test_utility.test_executable_command(path: concat(tree, "/usr/bin/git")),
+    extdeps.posix.test_utility.test_executable_command(path: concat(tree, "/usr/bin/tar")),
+    extdeps.posix.test_utility.test_executable_command(path: concat(tree, "/usr/local/bin/cargo")),
+    extdeps.posix.test_utility.test_executable_command(path: concat(tree, "/usr/local/bin/rustc")),
+    extdeps.posix.test_utility.test_executable_command(path: concat(tree, "/usr/bin/cc")),
+    extdeps.posix.test_utility.test_executable_command(path: concat(tree, "/usr/bin/ld")),
   ]
 }
 
 fn guest_toolchain_rust_dist_unpacked_dir() -> String {
-  let name = guest_toolchain_rust_dist_artifact.filename as String
+  let name = gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact.filename as String
   substring(s: name, start: 0, end: length(name) - length(".tar.xz"))
 }
 
-fn guest_layer_input_matches_pin(artifact_path: String, artifact: GuestBaseArtifact) -> Bool {
-  match guest_artifact_verdict(artifact: artifact, observed: sha256sum_file_digest_via_shell(path: artifact_path as NonEmptyStr)) {
-    ArtifactMatchesPin => true
-    ArtifactUnpinnedFirstContact { digest_hex: _ } => false
-    ArtifactBuildReceipt { digest_hex: _ } => false
-    ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => false
-    ArtifactNotMeasured { reason: _ } => false
+fn guest_layer_input_matches_pin(artifact_path: String, artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> Bool {
+  match gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(artifact: artifact, observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: artifact_path as std.types.NonEmptyStr)) {
+    gunbc.compute.vm_guest_artifacts.ArtifactMatchesPin => true
+    gunbc.compute.vm_guest_artifacts.ArtifactUnpinnedFirstContact { digest_hex: _ } => false
+    gunbc.compute.vm_guest_artifacts.ArtifactBuildReceipt { digest_hex: _ } => false
+    gunbc.compute.vm_guest_artifacts.ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => false
+    gunbc.compute.vm_guest_artifacts.ArtifactNotMeasured { reason: _ } => false
   }
 }
 
-fn toolchain_guest_tree_commands(root: String, tree: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+fn toolchain_guest_tree_commands(root: String, tree: String, rust_dist_dir: String, toolchain: std.types.List<extdeps.exec.command.ArgvCommand>) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   toolchain_layer_install_commands(root: root, tree: tree, rust_dist_dir: rust_dist_dir, toolchain: toolchain)
     + toolchain_layer_check_commands(tree: tree)
 }
 
-data toolchain_guest_image_size: Mebibyte = mebibyte(count: 4096)
+data toolchain_guest_image_size: std.measure.Mebibyte = std.measure.mebibyte(count: 4096)
 
 fn toolchain_guest_tree_path(root: String) -> String { concat(root, "/toolchain-guest-tree") }
 fn toolchain_guest_rust_dist_dir(root: String) -> String { concat(root, "/rust-dist") }
@@ -87,47 +51,47 @@ fn toolchain_guest_built_image_path(root: String) -> String { concat(root, "/roo
 fn toolchain_guest_build_receipt_path(root: String) -> String { concat(root, "/rootfs.ext4.receipt") }
 
 type ToolchainGuestRecipe
-  = ToolchainGuestRecipeDeclared { digest: NonEmptyStr }
+  = ToolchainGuestRecipeDeclared { digest: std.types.NonEmptyStr }
   | ToolchainGuestRecipeUndeclared { reason: String }
 
-fn guest_artifact_pin_hex(a: GuestBaseArtifact) -> String? {
+fn guest_artifact_pin_hex(a: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> String? {
   match a.integrity {
-    ArtifactDigestPinned { digest, provenance: _ } => Present { value: digest.hex as String }
+    gunbc.compute.vm_guest_artifacts.ArtifactDigestPinned { digest, provenance: _ } => std.optional.Present { value: digest.hex as String }
     _ => none
   }
 }
 
 data toolchain_guest_recipe_root: String = "/recipe"
 
-fn toolchain_guest_recipe_commands() -> List<ArgvCommand> {
+fn toolchain_guest_recipe_commands() -> std.types.List<extdeps.exec.command.ArgvCommand> {
   toolchain_guest_tree_commands(root: toolchain_guest_recipe_root, tree: toolchain_guest_tree_path(root: toolchain_guest_recipe_root), rust_dist_dir: toolchain_guest_rust_dist_dir(root: toolchain_guest_recipe_root), toolchain: [])
 }
 
-fn toolchain_guest_recipe_digest(base_sha256: String, dist_sha256: String, closure_rows: String, commands: List<ArgvCommand>) -> NonEmptyStr {
+fn toolchain_guest_recipe_digest(base_sha256: String, dist_sha256: String, closure_rows: String, commands: std.types.List<extdeps.exec.command.ArgvCommand>) -> std.types.NonEmptyStr {
   let lines = [
     "gunbc-toolchain-guest-recipe",
     concat("base-rootfs-sha256=", base_sha256),
     concat("rust-dist-sha256=", dist_sha256),
     concat("c-closure-rows:\n", closure_rows),
-    concat("image-mebibytes=", nat_to_decimal_string(value: mebibyte_count(m: toolchain_guest_image_size))),
-  ] + map(commands, c => join(argv_words(command: c), " "))
-  serialize_content_hash(hash: content_hash_of_value(value: join(lines, "\n") as NonEmptyStr))
+    concat("image-mebibytes=", std.nat.nat_to_decimal_string(value: std.measure.mebibyte_count(m: toolchain_guest_image_size))),
+  ] + map(commands, c => join(extdeps.exec.command.argv_words(command: c), " "))
+  std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: join(lines, "\n") as std.types.NonEmptyStr))
 }
 
-fn toolchain_guest_recipe_for(arch: FirecrackerArch) -> ToolchainGuestRecipe {
+fn toolchain_guest_recipe_for(arch: extdeps.virtualization.firecracker.FirecrackerArch) -> ToolchainGuestRecipe {
   match arch {
-    FirecrackerAarch64 => toolchain_guest_recipe()
-    FirecrackerX86_64 => ToolchainGuestRecipeUndeclared { reason: "no toolchain closure or Rust dist is pinned for x86_64" }
+    extdeps.virtualization.firecracker.FirecrackerAarch64 => toolchain_guest_recipe()
+    extdeps.virtualization.firecracker.FirecrackerX86_64 => ToolchainGuestRecipeUndeclared { reason: "no toolchain closure or Rust dist is pinned for x86_64" }
   }
 }
 
 fn toolchain_guest_recipe() -> ToolchainGuestRecipe {
-  match guest_artifact_pin_hex(a: runner_guest_base_rootfs_artifact) {
-    Absent => ToolchainGuestRecipeUndeclared { reason: "the base rootfs carries no pin" }
-    Present { value: base } => match guest_artifact_pin_hex(a: guest_toolchain_rust_dist_artifact) {
-      Absent => ToolchainGuestRecipeUndeclared { reason: "the Rust dist carries no pin" }
-      Present { value: dist } => ToolchainGuestRecipeDeclared {
-        digest: toolchain_guest_recipe_digest(base_sha256: base, dist_sha256: dist, closure_rows: toolchain_rows_canonical(rows: toolchain_pinned_debs), commands: toolchain_guest_recipe_commands()),
+  match guest_artifact_pin_hex(a: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact) {
+    std.optional.Absent => ToolchainGuestRecipeUndeclared { reason: "the base rootfs carries no pin" }
+    std.optional.Present { value: base } => match guest_artifact_pin_hex(a: gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact) {
+      std.optional.Absent => ToolchainGuestRecipeUndeclared { reason: "the Rust dist carries no pin" }
+      std.optional.Present { value: dist } => ToolchainGuestRecipeDeclared {
+        digest: toolchain_guest_recipe_digest(base_sha256: base, dist_sha256: dist, closure_rows: gunbc.runner.runner_revision_job_toolchain.toolchain_rows_canonical(rows: gunbc.runner.revision_job_toolchain_pins.toolchain_pinned_debs), commands: toolchain_guest_recipe_commands()),
       }
     }
   }
@@ -137,24 +101,24 @@ data toolchain_guest_build_entry: String = "dag/gunbc/compute/toolchain_guest_im
 data toolchain_guest_build_function: String = "toolchain_guest_image_build_wet"
 data toolchain_guest_build_root_argument: String = "root"
 
-fn toolchain_guest_image_build_wet(root: String) -> ProcessExit {
+fn toolchain_guest_image_build_wet(root: String) -> std.process.ProcessExit {
   match toolchain_guest_recipe() {
-    ToolchainGuestRecipeUndeclared { reason } => exit_failure(reason: concat("ToolchainGuestBuildRefused: ", reason))
+    ToolchainGuestRecipeUndeclared { reason } => std.process.exit_failure(reason: concat("ToolchainGuestBuildRefused: ", reason))
     ToolchainGuestRecipeDeclared { digest } => {
       let store = concat(root, "/closure-store")
       let index = concat(root, "/toolchain-index")
       let debs = concat(root, "/debs")
-      match guest_image_stage_inputs(root: root, label: "ToolchainGuestBuildRefused",
-        prepare: [mkdir_parents_command(path: store), mkdir_parents_command(path: index),
-          mkdir_parents_command(path: toolchain_guest_rust_dist_dir(root: root)), mkdir_parents_command(path: debs)],
-        downloads: [runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact]) {
-        ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-        ExitSuccess => match prove_toolchain_rows(store: store, dir: index, keyring: ubuntu_archive_keyring_path) {
-          ToolchainRowsRefused { reasons } => exit_failure(reason: concat("ToolchainGuestBuildRefused: toolchain rows unproven:\n", join(reasons, "\n")))
-          ToolchainRowsProven { receipt: _ } => match prepare_toolchain_closure(store: store, debs_dir: debs) {
-            PinnedRowsUnproven { rows_digest: d, expected_receipt: r } => exit_failure(reason: join(["ToolchainGuestBuildRefused: the pinned toolchain rows ", d, " are unproven; no receipt at ", r], ""))
-            ToolchainClosureRefused { reasons } => exit_failure(reason: concat("ToolchainGuestBuildRefused: the toolchain closure refused:\n", join(reasons, "\n")))
-            ToolchainClosurePrepared { closure } => toolchain_guest_pack(root: root, recipe: digest, closure: closure)
+      match gunbc.guest_image_delivery.guest_image_stage_inputs(root: root, label: "ToolchainGuestBuildRefused",
+        prepare: [extdeps.tools.mkdir.mkdir_parents_command(path: store), extdeps.tools.mkdir.mkdir_parents_command(path: index),
+          extdeps.tools.mkdir.mkdir_parents_command(path: toolchain_guest_rust_dist_dir(root: root)), extdeps.tools.mkdir.mkdir_parents_command(path: debs)],
+        downloads: [gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact, gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact]) {
+        std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+        std.process.ExitSuccess => match gunbc.runner.runner_revision_job_toolchain.prove_toolchain_rows(store: store, dir: index, keyring: extdeps.os.ubuntu_ports_archive.ubuntu_archive_keyring_path) {
+          gunbc.runner.runner_revision_job_toolchain.ToolchainRowsRefused { reasons } => std.process.exit_failure(reason: concat("ToolchainGuestBuildRefused: toolchain rows unproven:\n", join(reasons, "\n")))
+          gunbc.runner.runner_revision_job_toolchain.ToolchainRowsProven { receipt: _ } => match gunbc.runner.runner_revision_job_toolchain.prepare_toolchain_closure(store: store, debs_dir: debs) {
+            gunbc.runner.runner_revision_job_toolchain.PinnedRowsUnproven { rows_digest: d, expected_receipt: r } => std.process.exit_failure(reason: join(["ToolchainGuestBuildRefused: the pinned toolchain rows ", d, " are unproven; no receipt at ", r], ""))
+            gunbc.runner.runner_revision_job_toolchain.ToolchainClosureRefused { reasons } => std.process.exit_failure(reason: concat("ToolchainGuestBuildRefused: the toolchain closure refused:\n", join(reasons, "\n")))
+            gunbc.runner.runner_revision_job_toolchain.ToolchainClosurePrepared { closure } => toolchain_guest_pack(root: root, recipe: digest, closure: closure)
           }
         }
       }
@@ -162,70 +126,70 @@ fn toolchain_guest_image_build_wet(root: String) -> ProcessExit {
   }
 }
 
-fn toolchain_guest_pack(root: String, recipe: NonEmptyStr, closure: RevisionJobToolchainClosure) -> ProcessExit {
+fn toolchain_guest_pack(root: String, recipe: std.types.NonEmptyStr, closure: gunbc.runner.runner_revision_job_toolchain.RevisionJobToolchainClosure) -> std.process.ProcessExit {
   let tree = toolchain_guest_tree_path(root: root)
   let image = toolchain_guest_built_image_path(root: root)
-  if !guest_layer_input_matches_pin(artifact_path: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), artifact: runner_guest_base_rootfs_artifact) {
-    exit_failure(reason: "ToolchainGuestBuildRefused: the base rootfs does not match its pin")
-  } else if !guest_layer_input_matches_pin(artifact_path: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), artifact: guest_toolchain_rust_dist_artifact) {
-    exit_failure(reason: "ToolchainGuestBuildRefused: the Rust standalone dist does not match its upstream-published pin")
+  if !guest_layer_input_matches_pin(artifact_path: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact), artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact) {
+    std.process.exit_failure(reason: "ToolchainGuestBuildRefused: the base rootfs does not match its pin")
+  } else if !guest_layer_input_matches_pin(artifact_path: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact), artifact: gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact) {
+    std.process.exit_failure(reason: "ToolchainGuestBuildRefused: the Rust standalone dist does not match its upstream-published pin")
   } else {
-    match run_shell_commands(commands: toolchain_guest_tree_commands(root: root, tree: tree, rust_dist_dir: toolchain_guest_rust_dist_dir(root: root), toolchain: toolchain_tree_commands(tree: tree, closure: closure))
-        + [rm_force_command(path: image), mke2fs_populate_command(fs: Ext4, image_path: image, from_directory: tree, size: toolchain_guest_image_size)], transport: LocalExec) {
-      ExitFailure { code, reason } => ExitFailure { code: code, reason: concat("ToolchainGuestBuildRefused: a tree or pack step failed: ", reason) }
-      ExitSuccess => match sha256sum_file_digest_via_shell(path: image as NonEmptyStr) {
-        Sha256FileDigestUnavailable { path: _, reason } => exit_failure(reason: concat("ToolchainGuestBuildRefused: the packed image could not be measured: ", reason))
-        Sha256FileDigest { digest } => {
-          let written = Filesystem.Write(path: toolchain_guest_build_receipt_path(root: root),
+    match gunbc.command_runner.run_shell_commands(commands: toolchain_guest_tree_commands(root: root, tree: tree, rust_dist_dir: toolchain_guest_rust_dist_dir(root: root), toolchain: gunbc.runner.runner_revision_job_toolchain.toolchain_tree_commands(tree: tree, closure: closure))
+        + [extdeps.tools.gnu_coreutils.rm_force_command(path: image), extdeps.tools.e2fsprogs.mke2fs_populate_command(fs: extdeps.tools.e2fsprogs.Ext4, image_path: image, from_directory: tree, size: toolchain_guest_image_size)], transport: extdeps.exec.command.LocalExec) {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: concat("ToolchainGuestBuildRefused: a tree or pack step failed: ", reason) }
+      std.process.ExitSuccess => match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: image as std.types.NonEmptyStr) {
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason } => std.process.exit_failure(reason: concat("ToolchainGuestBuildRefused: the packed image could not be measured: ", reason))
+        extdeps.tools.sha256sum.Sha256FileDigest { digest } => {
+          let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: toolchain_guest_build_receipt_path(root: root),
             content: toolchain_guest_receipt_text(recipe: recipe as String, sha256: digest.hex as String, installed_at: none))
-          if written.success { ExitSuccess } else { exit_failure(reason: concat("ToolchainGuestBuildRefused: the receipt could not be written: ", written.error)) }
+          if written.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("ToolchainGuestBuildRefused: the receipt could not be written: ", written.error)) }
         }
       }
     }
   }
 }
 
-type ToolchainGuestReceipt { recipe: String, sha256: String, installed_at: EpochSecs? }
+type ToolchainGuestReceipt { recipe: String, sha256: String, installed_at: std.types.EpochSecs? }
 
 type ToolchainGuestReceiptReading
   = ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt }
   | ToolchainGuestReceiptAbsent
   | ToolchainGuestReceiptUnreadable { reason: String }
 
-fn toolchain_guest_receipt_text(recipe: String, sha256: String, installed_at: EpochSecs?) -> String {
+fn toolchain_guest_receipt_text(recipe: String, sha256: String, installed_at: std.types.EpochSecs?) -> String {
   join([concat("recipe=", recipe), concat("sha256=", sha256)] + match installed_at {
-    Present { value: t } => [concat("installed_at=", int_to_decimal_string(value: t))]
-    Absent => []
+    std.optional.Present { value: t } => [concat("installed_at=", std.integer.int_to_decimal_string(value: t))]
+    std.optional.Absent => []
   }, "\n") + "\n"
 }
 
 fn toolchain_guest_receipt_reading(text: String?) -> ToolchainGuestReceiptReading {
   match text {
-    Absent => ToolchainGuestReceiptAbsent
-    Present { value: t } => toolchain_guest_receipt_of_text(text: t)
+    std.optional.Absent => ToolchainGuestReceiptAbsent
+    std.optional.Present { value: t } => toolchain_guest_receipt_of_text(text: t)
   }
 }
 
-fn toolchain_guest_receipt_field(lines: List<String>, key: String) -> String? {
+fn toolchain_guest_receipt_field(lines: std.types.List<String>, key: String) -> String? {
   match filter(lines, l => starts_with(s: l, prefix: concat(key, "="))).first() {
-    Absent => none
-    Present { value: l } => Present { value: substring(s: l, start: length(key) + 1, end: length(l)) }
+    std.optional.Absent => none
+    std.optional.Present { value: l } => std.optional.Present { value: substring(s: l, start: length(key) + 1, end: length(l)) }
   }
 }
 
 fn toolchain_guest_receipt_of_text(text: String) -> ToolchainGuestReceiptReading {
-  let lines: List<String> = split(s: text, delimiter: "\n")
+  let lines: std.types.List<String> = split(s: text, delimiter: "\n")
   match toolchain_guest_receipt_field(lines: lines, key: "recipe") {
-    Absent => ToolchainGuestReceiptUnreadable { reason: "the receipt names no recipe" }
-    Present { value: recipe } => match toolchain_guest_receipt_field(lines: lines, key: "sha256") {
-      Absent => ToolchainGuestReceiptUnreadable { reason: "the receipt names no sha256" }
-      Present { value: sha } => match toolchain_guest_receipt_field(lines: lines, key: "installed_at") {
-        Absent => ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: recipe, sha256: sha, installed_at: none } }
-        Present { value: t } => match parse_int(s: t) {
-          Absent => ToolchainGuestReceiptUnreadable { reason: concat("installed_at is not an instant: ", t) }
-          Present { value: n } => match checked_int_to_epoch_secs(n: n) {
-            Absent => ToolchainGuestReceiptUnreadable { reason: concat("installed_at is not an instant: ", t) }
-            Present { value: e } => ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: recipe, sha256: sha, installed_at: Present { value: e } } }
+    std.optional.Absent => ToolchainGuestReceiptUnreadable { reason: "the receipt names no recipe" }
+    std.optional.Present { value: recipe } => match toolchain_guest_receipt_field(lines: lines, key: "sha256") {
+      std.optional.Absent => ToolchainGuestReceiptUnreadable { reason: "the receipt names no sha256" }
+      std.optional.Present { value: sha } => match toolchain_guest_receipt_field(lines: lines, key: "installed_at") {
+        std.optional.Absent => ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: recipe, sha256: sha, installed_at: none } }
+        std.optional.Present { value: t } => match parse_int(s: t) {
+          std.optional.Absent => ToolchainGuestReceiptUnreadable { reason: concat("installed_at is not an instant: ", t) }
+          std.optional.Present { value: n } => match std.types.checked_int_to_epoch_secs(n: n) {
+            std.optional.Absent => ToolchainGuestReceiptUnreadable { reason: concat("installed_at is not an instant: ", t) }
+            std.optional.Present { value: e } => ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: recipe, sha256: sha, installed_at: std.optional.Present { value: e } } }
           }
         }
       }
@@ -234,7 +198,7 @@ fn toolchain_guest_receipt_of_text(text: String) -> ToolchainGuestReceiptReading
 }
 
 fn toolchain_guest_supersession_bound_seconds() -> Int {
-  compute_reservation_term_seconds + compute_unit_lease_margin()
+  gunbc.compute.compute_seat_term.compute_reservation_term_seconds + gunbc.compute.unit_bounds.compute_unit_lease_margin()
 }
 
 type ToolchainGuestRetention
@@ -242,8 +206,8 @@ type ToolchainGuestRetention
   | ToolchainGuestRemove { recipe: String }
   | ToolchainGuestRetentionRefused { reason: String }
 
-fn toolchain_guest_retention(installed: String, declared_recipe: String, declared: ToolchainGuestReceiptReading, now: EpochSecs) -> ToolchainGuestRetention {
-  if installed == "" || installed == "." || installed == ".." || string_contains(s: installed, pattern: "/") {
+fn toolchain_guest_retention(installed: String, declared_recipe: String, declared: ToolchainGuestReceiptReading, now: std.types.EpochSecs) -> ToolchainGuestRetention {
+  if installed == "" || installed == "." || installed == ".." || std.algebra.string_contains(s: installed, pattern: "/") {
     ToolchainGuestRetentionRefused { reason: concat("the toolchain root holds an entry that is not one path segment: ", installed) }
   } else if installed == declared_recipe {
     ToolchainGuestKeep { recipe: installed, reason: "the declared recipe" }
@@ -256,44 +220,44 @@ fn toolchain_guest_retention(installed: String, declared_recipe: String, declare
           ToolchainGuestRetentionRefused { reason: join(["the declared recipe's receipt names ", receipt.recipe, ", not ", declared_recipe], "") }
         } else {
           match receipt.installed_at {
-            Absent => ToolchainGuestRetentionRefused { reason: "the declared recipe's receipt carries no installed_at, so no supersession instant" }
-            Present { value: t } =>
+            std.optional.Absent => ToolchainGuestRetentionRefused { reason: "the declared recipe's receipt carries no installed_at, so no supersession instant" }
+            std.optional.Present { value: t } =>
               if now - t >= toolchain_guest_supersession_bound_seconds() { ToolchainGuestRemove { recipe: installed } }
-              else { ToolchainGuestKeep { recipe: installed, reason: join(["superseded ", int_to_decimal_string(value: now - t), " s ago, under the lease bound of ", int_to_decimal_string(value: toolchain_guest_supersession_bound_seconds()), " s"], "") } }
+              else { ToolchainGuestKeep { recipe: installed, reason: join(["superseded ", std.integer.int_to_decimal_string(value: now - t), " s ago, under the lease bound of ", std.integer.int_to_decimal_string(value: toolchain_guest_supersession_bound_seconds()), " s"], "") } }
           }
         }
     }
   }
 }
 
-data toolchain_build_rust_dist_archive_bytes: ByteSize = byte_size(count: 169930452)
-data toolchain_build_rust_dist_unpacked_bytes: ByteSize = byte_size(count: 1424491640)
-data toolchain_build_rust_installed_bytes: ByteSize = byte_size(count: 1424630751)
-data toolchain_build_base_tree_bytes: ByteSize = byte_size(count: 278278787)
-data toolchain_build_closure_allowance: Mebibyte = mebibyte(count: 768)
+data toolchain_build_rust_dist_archive_bytes: std.measure.ByteSize = std.measure.byte_size(count: 169930452)
+data toolchain_build_rust_dist_unpacked_bytes: std.measure.ByteSize = std.measure.byte_size(count: 1424491640)
+data toolchain_build_rust_installed_bytes: std.measure.ByteSize = std.measure.byte_size(count: 1424630751)
+data toolchain_build_base_tree_bytes: std.measure.ByteSize = std.measure.byte_size(count: 278278787)
+data toolchain_build_closure_allowance: std.measure.Mebibyte = std.measure.mebibyte(count: 768)
 
-fn toolchain_guest_tree_bytes() -> ByteSize {
-  measure_add(measure_add(toolchain_build_base_tree_bytes, toolchain_build_rust_installed_bytes), mebibyte_to_byte_size(m: toolchain_build_closure_allowance))
+fn toolchain_guest_tree_bytes() -> std.measure.ByteSize {
+  std.measure.measure_add(std.measure.measure_add(toolchain_build_base_tree_bytes, toolchain_build_rust_installed_bytes), std.measure.mebibyte_to_byte_size(m: toolchain_build_closure_allowance))
 }
 
-fn toolchain_guest_build_peak() -> ByteSize {
-  measure_add(
-    measure_add(toolchain_build_rust_dist_archive_bytes, toolchain_build_rust_dist_unpacked_bytes),
-    measure_add(toolchain_guest_tree_bytes(), measure_add(toolchain_guest_tree_bytes(), toolchain_guest_tree_bytes())),
+fn toolchain_guest_build_peak() -> std.measure.ByteSize {
+  std.measure.measure_add(
+    std.measure.measure_add(toolchain_build_rust_dist_archive_bytes, toolchain_build_rust_dist_unpacked_bytes),
+    std.measure.measure_add(toolchain_guest_tree_bytes(), std.measure.measure_add(toolchain_guest_tree_bytes(), toolchain_guest_tree_bytes())),
   )
 }
 
 type ToolchainGuestDiskAdmission
   = ToolchainGuestDiskAdmitted
-  | ToolchainGuestDiskShort { path: String, available: ByteSize, needed: ByteSize }
+  | ToolchainGuestDiskShort { path: String, available: std.measure.ByteSize, needed: std.measure.ByteSize }
   | ToolchainGuestDiskUnread { path: String, detail: String }
 
-fn toolchain_guest_disk_admission(path: String, observed: HostDiskObservation) -> ToolchainGuestDiskAdmission {
+fn toolchain_guest_disk_admission(path: String, observed: gunbc.host.host_disk_observation.HostDiskObservation) -> ToolchainGuestDiskAdmission {
   match observed {
-    DiskObservationRefused { detail } => ToolchainGuestDiskUnread { path: path, detail: detail as String }
-    DiskUnobserved { reason } => ToolchainGuestDiskUnread { path: path, detail: reason }
-    DiskObserved { free_bytes, observed_on: _ } =>
-      if byte_size_count(b: free_bytes) >= byte_size_count(b: toolchain_guest_build_peak()) { ToolchainGuestDiskAdmitted }
+    gunbc.host.host_disk_observation.DiskObservationRefused { detail } => ToolchainGuestDiskUnread { path: path, detail: detail as String }
+    gunbc.host.host_disk_observation.DiskUnobserved { reason } => ToolchainGuestDiskUnread { path: path, detail: reason }
+    gunbc.host.host_disk_observation.DiskObserved { free_bytes, observed_on: _ } =>
+      if std.measure.byte_size_count(b: free_bytes) >= std.measure.byte_size_count(b: toolchain_guest_build_peak()) { ToolchainGuestDiskAdmitted }
       else { ToolchainGuestDiskShort { path: path, available: free_bytes, needed: toolchain_guest_build_peak() } }
   }
 }

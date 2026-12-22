@@ -1,41 +1,33 @@
 module test.claim.serving.router_realization_witness
 
-import std.types { Bool, String }
-import gunbc.serving.router_realization {
-  PermittedInRealization, ForbiddenInRealization, RouterCapability, NormaliseRequestToDemand,
-  AskPlacementAuthority, ProjectEndpointFromGrant, ProxyBytes, ReleaseSeatOnCompletion,
-  ComputeOwnLoadScore, SelectHostDirectly, MaintainAuthoritativeBindingLedger,
-  FabricatePlacementWhenUnreadable, ForwardWithoutPermit, router_capability_permission, router_capabilities,
-  router_realization_contract,
-}
 
-fn is_permitted(c: RouterCapability) -> Bool {
-  match router_capability_permission(c: c) {
-    PermittedInRealization => true
-    ForbiddenInRealization { because: _ } => false
+fn is_permitted(c: gunbc.serving.router_realization.RouterCapability) -> Bool {
+  match gunbc.serving.router_realization.router_capability_permission(c: c) {
+    gunbc.serving.router_realization.PermittedInRealization => true
+    gunbc.serving.router_realization.ForbiddenInRealization { because: _ } => false
   }
 }
 
-fn refusal_says(c: RouterCapability, pattern: String) -> Bool {
-  match router_capability_permission(c: c) {
-    ForbiddenInRealization { because: b } => string_contains(s: b as String, pattern: pattern)
-    PermittedInRealization => false
+fn refusal_says(c: gunbc.serving.router_realization.RouterCapability, pattern: String) -> Bool {
+  match gunbc.serving.router_realization.router_capability_permission(c: c) {
+    gunbc.serving.router_realization.ForbiddenInRealization { because: b } => string_contains(s: b as String, pattern: pattern)
+    gunbc.serving.router_realization.PermittedInRealization => false
   }
 }
 
 test fn the_router_may_not_select_a_host_or_fabricate_a_placement() -> Bool {
-  fold([NormaliseRequestToDemand, AskPlacementAuthority, ProjectEndpointFromGrant, ProxyBytes, ReleaseSeatOnCompletion], init: true, f: (acc, c) => acc && is_permitted(c: c))
-    && fold([ComputeOwnLoadScore, SelectHostDirectly, MaintainAuthoritativeBindingLedger, FabricatePlacementWhenUnreadable, ForwardWithoutPermit], init: true, f: (acc, c) => acc && !is_permitted(c: c))
-    && refusal_says(c: FabricatePlacementWhenUnreadable, pattern: "absorbing fallback")
-    && refusal_says(c: SelectHostDirectly, pattern: "gunbc.design_argument::conformance")
-    && refusal_says(c: ComputeOwnLoadScore, pattern: "second scoring function")
-    && refusal_says(c: ForwardWithoutPermit, pattern: "second door")
+  fold([gunbc.serving.router_realization.NormaliseRequestToDemand, gunbc.serving.router_realization.AskPlacementAuthority, gunbc.serving.router_realization.ProjectEndpointFromGrant, gunbc.serving.router_realization.ProxyBytes, gunbc.serving.router_realization.ReleaseSeatOnCompletion], init: true, f: (acc, c) => acc && is_permitted(c: c))
+    && fold([gunbc.serving.router_realization.ComputeOwnLoadScore, gunbc.serving.router_realization.SelectHostDirectly, gunbc.serving.router_realization.MaintainAuthoritativeBindingLedger, gunbc.serving.router_realization.FabricatePlacementWhenUnreadable, gunbc.serving.router_realization.ForwardWithoutPermit], init: true, f: (acc, c) => acc && !is_permitted(c: c))
+    && refusal_says(c: gunbc.serving.router_realization.FabricatePlacementWhenUnreadable, pattern: "absorbing fallback")
+    && refusal_says(c: gunbc.serving.router_realization.SelectHostDirectly, pattern: "gunbc.design_argument::conformance")
+    && refusal_says(c: gunbc.serving.router_realization.ComputeOwnLoadScore, pattern: "second scoring function")
+    && refusal_says(c: gunbc.serving.router_realization.ForwardWithoutPermit, pattern: "second door")
 }
 
 test fn every_capability_reaches_the_emitted_contract() -> Bool {
-  let contract = router_realization_contract()
-  length(router_capabilities) == 10
-    && fold(router_capabilities, init: true, f: (acc, c) => acc && string_contains(s: contract, pattern: match router_capability_permission(c: c) { PermittedInRealization => "permitted "  ForbiddenInRealization { because: _ } => "forbidden " }))
+  let contract = gunbc.serving.router_realization.router_realization_contract()
+  length(gunbc.serving.router_realization.router_capabilities) == 10
+    && fold(gunbc.serving.router_realization.router_capabilities, init: true, f: (acc, c) => acc && string_contains(s: contract, pattern: match gunbc.serving.router_realization.router_capability_permission(c: c) { gunbc.serving.router_realization.PermittedInRealization => "permitted "  gunbc.serving.router_realization.ForbiddenInRealization { because: _ } => "forbidden " }))
     && string_contains(s: contract, pattern: "forbidden select-host-directly")
     && string_contains(s: contract, pattern: "permitted proxy-bytes")
     && string_contains(s: contract, pattern: "forbidden forward-without-permit")

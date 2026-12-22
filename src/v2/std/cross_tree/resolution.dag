@@ -1,65 +1,60 @@
 module v2.std.cross_tree.resolution
-import v2.std.qualified_name { QualifiedName }
-import v2.std.cross_tree.import_model { CrossTreeAdmitted, CrossTreeDenied, SourceRootRef, SourceRootSet, cross_tree_roots_admitted, source_root_ref_eq, source_root_set_contains }
-import std.algebra { Cons, Empty, FreeMonoid, empty_map, map_insert, map_lookup }
-import std.types { Map }
-import std.optional { Absent, Present }
 
 type SourceRootIndex {
-  by_module: Map<QualifiedName, SourceRootLookup>
+  by_module: std.types.Map<v2.std.qualified_name.QualifiedName, SourceRootLookup>
 }
 
 fn source_root_index_empty() -> SourceRootIndex {
-  SourceRootIndex { by_module: empty_map() }
+  SourceRootIndex { by_module: std.algebra.empty_map() }
 }
 
 fn source_root_index_insert(
   index: SourceRootIndex,
-  module: QualifiedName,
-  root: SourceRootRef
+  module: v2.std.qualified_name.QualifiedName,
+  root: v2.std.cross_tree.import_model.SourceRootRef
 ) -> SourceRootIndex {
   SourceRootIndex {
-    by_module: map_insert(
+    by_module: std.algebra.map_insert(
       m: index.by_module,
       key: module,
-      value: match map_lookup(m: index.by_module, key: module) {
-        Absent => SourceRootResolved { root: root }
-        Present { value: SourceRootResolved { root: prev } } =>
-          if source_root_ref_eq(a: prev, b: root) {
+      value: match std.algebra.map_lookup(m: index.by_module, key: module) {
+        std.optional.Absent => SourceRootResolved { root: root }
+        std.optional.Present { value: SourceRootResolved { root: prev } } =>
+          if v2.std.cross_tree.import_model.source_root_ref_eq(a: prev, b: root) {
             SourceRootResolved { root: prev }
           } else {
             SourceRootAmbiguous
           }
-        Present { value: SourceRootAmbiguous } => SourceRootAmbiguous
-        Present { value: SourceRootAbsent } => SourceRootResolved { root: root }
+        std.optional.Present { value: SourceRootAmbiguous } => SourceRootAmbiguous
+        std.optional.Present { value: SourceRootAbsent } => SourceRootResolved { root: root }
       }
     )
   }
 }
 
 type SourceRootLookup
-  = SourceRootResolved { root: SourceRootRef }
+  = SourceRootResolved { root: v2.std.cross_tree.import_model.SourceRootRef }
   | SourceRootAbsent
   | SourceRootAmbiguous
 
 fn source_root_index_lookup(
   index: SourceRootIndex,
-  module: QualifiedName
+  module: v2.std.qualified_name.QualifiedName
 ) -> SourceRootLookup {
-  match map_lookup(m: index.by_module, key: module) {
-    Present { value: found } => found
-    Absent => SourceRootAbsent
+  match std.algebra.map_lookup(m: index.by_module, key: module) {
+    std.optional.Present { value: found } => found
+    std.optional.Absent => SourceRootAbsent
   }
 }
 
 fn source_root_set_insert(
-  roots: FreeMonoid<SourceRootRef>,
-  r: SourceRootRef
-) -> FreeMonoid<SourceRootRef> {
-  if source_root_set_contains(roots: roots, r: r) {
+  roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  r: v2.std.cross_tree.import_model.SourceRootRef
+) -> std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef> {
+  if v2.std.cross_tree.import_model.source_root_set_contains(roots: roots, r: r) {
     roots
   } else {
-    Cons { head: r, tail: roots }
+    std.algebra.Cons { head: r, tail: roots }
   }
 }
 
@@ -71,9 +66,9 @@ type CrossTreeEdgeDecision
 
 fn cross_tree_edge_decision(
   index: SourceRootIndex,
-  from_qn: QualifiedName,
-  to_qn: QualifiedName,
-  active_roots: SourceRootSet
+  from_qn: v2.std.qualified_name.QualifiedName,
+  to_qn: v2.std.qualified_name.QualifiedName,
+  active_roots: v2.std.cross_tree.import_model.SourceRootSet
 ) -> CrossTreeEdgeDecision {
   match source_root_index_lookup(index: index, module: from_qn) {
     SourceRootAbsent => EdgeNormalResolution
@@ -83,12 +78,12 @@ fn cross_tree_edge_decision(
         SourceRootAbsent => EdgeNormalResolution
         SourceRootAmbiguous => EdgeCrossAmbiguous
         SourceRootResolved { root: to_tree } =>
-          if source_root_ref_eq(a: from_tree, b: to_tree) {
+          if v2.std.cross_tree.import_model.source_root_ref_eq(a: from_tree, b: to_tree) {
             EdgeNormalResolution
           } else {
-            match cross_tree_roots_admitted(from_tree: from_tree, to_tree: to_tree, roots: active_roots) {
-              CrossTreeAdmitted => EdgeCrossAdmitted
-              CrossTreeDenied { reason: _ } => EdgeCrossDenied
+            match v2.std.cross_tree.import_model.cross_tree_roots_admitted(from_tree: from_tree, to_tree: to_tree, roots: active_roots) {
+              v2.std.cross_tree.import_model.CrossTreeAdmitted => EdgeCrossAdmitted
+              v2.std.cross_tree.import_model.CrossTreeDenied { reason: _ } => EdgeCrossDenied
             }
           }
       }
