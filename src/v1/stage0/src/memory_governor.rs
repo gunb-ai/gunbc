@@ -34,6 +34,14 @@ use crate::extdeps_linux_cgroup_v2_memory::{
     cgroup_read_count,
     CgroupCountResult::{CgroupCountRead, CgroupCountRefused},
 };
+use crate::extdeps_linux_proc_field_grammar::{
+    proc_meminfo_path, proc_self_cgroup_path, proc_self_stat_path, proc_self_status_path,
+    procfs_meminfo_total_bytes, procfs_self_cgroup_leaf_relative_path,
+    procfs_status_residency_bytes,
+};
+use crate::extdeps_linux_proc_pid_stat::{
+    proc_pid_stat_major_faults, proc_pid_stat_user_cpu_milliseconds,
+};
 use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -409,34 +417,20 @@ pub fn memory_stall_refusal_pressure_text(v: &MemoryStallVerdict) -> String {
     }
 }
 
-/// This process's cumulative major-fault count — `/proc/self/stat` majflt, proc.5 field 12
-/// (index 9 after the comm field, whose parentheses force the split on the LAST `)` —
-/// the same parse discipline as `v1_rt::trace_process_tree_cpu_ms`). `None` where the file
-/// is absent or unparsable (Darwin has no procfs): the stall check is inert for that
-/// sample and never fabricates a zero.
+/// Cumulative major-fault count: proc.5 field 12, counted after the split on the LAST `)`,
+/// digits only, `Absent` (never a zero) where `/proc/self/stat` is missing or unparsable.
 pub fn self_major_faults() -> Option<u64> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    let after_comm = stat.rsplit(')').next()?;
-    after_comm.split_whitespace().nth(9)?.parse().ok()
+    let stat = std::fs::read_to_string(proc_self_stat_path()).ok()?;
+    u64::try_from(proc_pid_stat_major_faults(stat)?).ok()
 }
 
-/// This process's own cumulative USER-CPU milliseconds — utime alone (`/proc/self/stat`
-/// field 14, index 11 after comm). Deliberately WITHOUT stime: the measured treadmill
-/// runs 34% stime while computing nothing, because the kernel bills reclaim and
-/// fault-handling labour to the faulting process as system time — utime is the only
-/// component that measures this program's own instructions retiring. And deliberately
-/// WITHOUT the reaped-child fields `v1_rt::trace_process_tree_cpu_ms` adds: a child's CPU
-/// landing at reap time would spike the share of a window the parent spent waiting. Same
-/// `None`-when-unreadable discipline as `self_major_faults`.
+/// Cumulative USER-CPU milliseconds: utime alone, proc.5 field 14 at the declared 100 ticks/s.
+/// WITHOUT stime (the treadmill runs 34% stime computing nothing) and WITHOUT the reaped-child
+/// fields `v1_rt::trace_process_tree_cpu_ms` adds, which would spike a window the parent spent
+/// waiting.
 pub fn self_user_cpu_ms() -> Option<u64> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    let after_comm = stat.rsplit(')').next()?;
-    after_comm
-        .split_whitespace()
-        .nth(11)?
-        .parse::<u64>()
-        .ok()
-        .map(|t| t * 1000 / 100)
+    let stat = std::fs::read_to_string(proc_self_stat_path()).ok()?;
+    u64::try_from(proc_pid_stat_user_cpu_milliseconds(stat)?).ok()
 }
 
 /// The typed budget SOURCE — seed mirror of `gunbc.host.host_budget_source` `HostBudgetSource`.
@@ -619,14 +613,12 @@ pub fn tightest_cgroup_dir_under(self_cg: &str, root: &Path, limit_file: &str) -
         .map(|(dir, _)| PathBuf::from(dir))
 }
 
-/// The process's own deepest (leaf) cgroup from `/proc/self/cgroup`.
+/// The process's own deepest (leaf) cgroup. The `/proc/self/cgroup` line grammar and the path are
+/// `extdeps.linux.proc_field_grammar`'s; the mount root is the physical layer's, and its `.dag`
+/// row lives in `extdeps.linux.cgroup_v2`, which the seed package does not admit.
 pub fn leaf_cgroup_dir() -> Option<PathBuf> {
-    let self_cg = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    let rel = self_cg
-        .lines()
-        .find_map(|l| l.strip_prefix("0::"))
-        .map(|p| p.trim().trim_start_matches('/').to_string())?;
-    Some(Path::new("/sys/fs/cgroup").join(rel))
+    let self_cg = std::fs::read_to_string(proc_self_cgroup_path()).ok()?;
+    Some(Path::new("/sys/fs/cgroup").join(procfs_self_cgroup_leaf_relative_path(self_cg)?))
 }
 
 // Retain the runtime's distinction between unlimited and unreadable through the budget join.
@@ -720,14 +712,11 @@ pub fn cgroup_bind_decision(
 /// A `memory.max` at or below what the process already holds kills the run before any later
 /// admission arm could report the bound as too small, so "an undersized bound refuses loudly
 /// later" is false at the bottom of the range unless this is checked first. Like
-/// `machine_memory_total_bytes`, it never becomes anybody's budget.
+/// `machine_memory_total_bytes`, it never becomes anybody's budget. Which line carries the
+/// residency and how its number is read is `extdeps.linux.proc_field_grammar`'s.
 pub fn self_resident_bytes() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    status.lines().find_map(|line| {
-        let rest = line.strip_prefix("VmRSS:")?;
-        let kib: u64 = rest.split_whitespace().next()?.parse().ok()?;
-        kib.checked_mul(1024)
-    })
+    let status = std::fs::read_to_string(proc_self_status_path()).ok()?;
+    u64::try_from(procfs_status_residency_bytes(status)?).ok()
 }
 
 pub fn cgroup_bind_refusal_diagnostic(decision: &CgroupBindDecision) -> Option<String> {
@@ -751,13 +740,11 @@ pub fn cgroup_bind_note(decision: &CgroupBindDecision) -> String {
 /// is what got `main_wet` SIGKILLed with no diagnostic. Nothing here reverses that: this number
 /// never becomes anybody's budget, and when it is absent the bind REFUSES rather than assuming
 /// the request fits.
+/// The field name, the line grammar, the digit test and the kibibyte scale are
+/// `extdeps.linux.proc_field_grammar`'s; only the read is here.
 pub fn machine_memory_total_bytes() -> Option<u64> {
-    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-    meminfo.lines().find_map(|line| {
-        let rest = line.strip_prefix("MemTotal:")?;
-        let kib: u64 = rest.split_whitespace().next()?.parse().ok()?;
-        kib.checked_mul(1024)
-    })
+    let meminfo = std::fs::read_to_string(proc_meminfo_path()).ok()?;
+    u64::try_from(procfs_meminfo_total_bytes(meminfo)?).ok()
 }
 
 /// Whether the cgroup2 tree root lists the `memory` controller.

@@ -357,13 +357,12 @@ mod tests {
     }
 
     fn vm_kib(field: &str) -> u64 {
-        std::fs::read_to_string("/proc/self/status")
-            .ok()
-            .and_then(|t| {
-                t.lines()
-                    .find(|l| l.starts_with(field))
-                    .and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse().ok()))
-            })
+        use crate::extdeps_linux_proc_field_grammar::{
+            proc_self_status_path, procfs_kibibyte_field_value,
+        };
+        let status = std::fs::read_to_string(proc_self_status_path()).unwrap_or_default();
+        procfs_kibibyte_field_value(status, field.to_string())
+            .and_then(|kib| u64::try_from(kib).ok())
             .unwrap_or(0)
     }
 
@@ -373,20 +372,20 @@ mod tests {
     #[ignore = "measurement: prints peak RSS after keyed reads, then after the census"]
     fn keyed_read_peak_rss_is_not_the_pool() {
         let roots = ["dag".to_string(), "src/v2".to_string()];
-        let base = vm_kib("VmHWM:");
+        let base = vm_kib("VmHWM");
         let fact = keyed_module_path(&roots, "gunbc.source_layout");
         let rows = keyed_decl_facts(
             &roots,
             &["gunbc.source_layout.layout_tree_directory".to_string()],
         )
         .unwrap_or_else(|refusal| panic!("keyed read refused: {refusal:?}"));
-        let keyed = vm_kib("VmHWM:");
+        let keyed = vm_kib("VmHWM");
         eprintln!(
             "RSS base_hwm_kib={base} after_keyed_hwm_kib={keyed} fact={fact:?} rows={}",
             rows.len()
         );
         let census = decl_facts_corpus_walk(&roots).facts.len();
-        let full = vm_kib("VmHWM:");
+        let full = vm_kib("VmHWM");
         eprintln!("RSS after_census_hwm_kib={full} census_rows={census}");
         assert!(
             keyed - base < (full - base) / 10,

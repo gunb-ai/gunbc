@@ -16,6 +16,7 @@
     clippy::type_complexity,  // 3
 )]
 
+use crate::extdeps_linux_proc_field_grammar::{proc_self_status_path, procfs_status_memory_fields};
 use crate::v1_interpreter::bounded_shell_host_drain::{
     default_shell_stderr_capture_policy, drain_stream, StreamCapturePolicy,
 };
@@ -1166,29 +1167,14 @@ fn cgroup_memory_diagnostic_line(dir: &Path, mount_root: &Path, phase: &str, pid
 /// high-water mark beside the current value, so a peak the allocator did not return is
 /// distinguishable from state the process still holds.
 fn status_memory_fields_from(status: &str) -> String {
-    let mut fields = Vec::new();
-    for name in ["VmRSS", "VmHWM", "VmSize"] {
-        // THE KEY AND THE VALUE ARE ONE WHITESPACE-FREE TOKEN APART: a status line is
-        // "VmRSS:\t  216968 kB", so the key arrives WITH its colon and the number is the second
-        // field. Stripping the bare name and taking the next token yields ":" and every number on
-        // the line reads as `VmRSS=:kB` -- an instrumentation bug that reports itself as a real
-        // reading, which is the one thing a measurement line must not do. `admit_generation_begin`'s
-        // own probe reads the same line by field position; this parses it the same way.
-        let key = format!("{name}:");
-        let value = status
-            .lines()
-            .find(|line| line.split_whitespace().next() == Some(key.as_str()))
-            .and_then(|line| line.split_whitespace().nth(1))
-            .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()));
-        if let Some(value) = value {
-            fields.push(format!("{name}={value}kB"));
-        }
-    }
-    fields.join(" ")
+    // The field list, its order, the colon-on-the-key reading and the digit-only test are
+    // `extdeps.linux.proc_field_grammar::procfs_status_memory_fields`, pinned field by field by
+    // dag/test/claim/proc_self_procfs_fields.dag.
+    procfs_status_memory_fields(status.to_string())
 }
 
 fn self_status_memory_fields() -> String {
-    status_memory_fields_from(&std::fs::read_to_string("/proc/self/status").unwrap_or_default())
+    status_memory_fields_from(&std::fs::read_to_string(proc_self_status_path()).unwrap_or_default())
 }
 
 /// OBSERVATION ONLY: prints the cgroup this process runs in, at a named point of the round, beside

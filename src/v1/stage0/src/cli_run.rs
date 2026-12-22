@@ -45,6 +45,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
+use crate::extdeps_linux_proc_field_grammar::{
+    proc_self_status_path, procfs_status_peak_residency_bytes, procfs_status_residency_bytes,
+};
 use crate::module_path_index::{
     parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
 };
@@ -13952,16 +13955,10 @@ pub struct DiscoveryRow {
     pub reads_live_tree: bool,
 }
 
-fn proc_status_kb_field(prefix: &str) -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let line = status.lines().find(|l| l.starts_with(prefix))?;
-    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kb.saturating_mul(1024))
-}
-
 /// Current resident set from `/proc/self/status` VmRSS, in bytes.
 pub fn current_rss_bytes() -> Option<u64> {
-    proc_status_kb_field("VmRSS")
+    let status = std::fs::read_to_string(proc_self_status_path()).ok()?;
+    u64::try_from(procfs_status_residency_bytes(status)?).ok()
 }
 
 /// Return freed-but-retained heap to the OS, and report how much came back.
@@ -14025,7 +14022,10 @@ pub fn peak_rss_vhwm_bytes() -> Option<u64> {
     // exec created and is not inherited. A missing field is None, never a fabricated zero.
     #[cfg(target_os = "linux")]
     {
-        proc_status_kb_field("VmHWM").filter(|b| *b > 0)
+        let status = std::fs::read_to_string(proc_self_status_path()).ok()?;
+        u64::try_from(procfs_status_peak_residency_bytes(status)?)
+            .ok()
+            .filter(|b| *b > 0)
     }
     #[cfg(target_os = "macos")]
     {
