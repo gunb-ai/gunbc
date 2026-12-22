@@ -1,53 +1,22 @@
 module test.claim.spark.spark_training_ready_witness
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import product.host_identity { HostIdentity }
-import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostB }
-import gunbc.spark.cell_role { SparkCellRole, SparkCellRoleAssignment, SparkTrainingCell, SparkServingCell }
-import gunbc.spark.training_ready {
-  SparkServingProbeCapture,
-  ProbeNeverRan,
-  ProbeFailed,
-  ProbeAnswered,
-  SparkServingAbsence,
-  ServingAbsent,
-  ServingStillPresent,
-  ServingAbsenceUnobserved,
-  SparkServingRetirementObservation,
-  SparkUnifiedPoolObservation,
-  SparkTrainingReadiness,
-  SparkTrainingReady,
-  SparkTrainingNotReady,
-  spark_training_readiness,
-  spark_training_readiness_in,
-  spark_serving_absence_from_probe,
-  spark_serving_absence_refusal,
-  SparkServingAbsenceEvidence,
-  spark_serving_endpoint_absence_evidence,
-  spark_serving_unit_absence_evidence,
-  spark_serving_retirement_observation_from_probes,
-  spark_unified_pool_observation_from_capture,
-  SparkUnifiedPoolReading,
-  SparkUnifiedPoolRead,
-  SparkUnifiedPoolUnread,
+
+data spark_fixture_b: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB)
+
+fn w_process_absent_capture() -> gunbc.spark.training_ready.SparkServingProbeCapture {
+  gunbc.spark.training_ready.ProbeFailed { exit_code: 1, stderr: "" }
 }
 
-data spark_fixture_b: HostIdentity = fixture_handle(key: SyntheticFixtureHostB)
-
-fn w_process_absent_capture() -> SparkServingProbeCapture {
-  ProbeFailed { exit_code: 1, stderr: "" }
+fn w_unit_absent_capture() -> gunbc.spark.training_ready.SparkServingProbeCapture {
+  gunbc.spark.training_ready.ProbeAnswered { stdout: "not-found" }
 }
 
-fn w_unit_absent_capture() -> SparkServingProbeCapture {
-  ProbeAnswered { stdout: "not-found" }
+fn w_endpoint_absent_capture() -> gunbc.spark.training_ready.SparkServingProbeCapture {
+  gunbc.spark.training_ready.ProbeAnswered { stdout: "" }
 }
 
-fn w_endpoint_absent_capture() -> SparkServingProbeCapture {
-  ProbeAnswered { stdout: "" }
-}
-
-fn w_retired(host: HostIdentity) -> SparkServingRetirementObservation {
-  spark_serving_retirement_observation_from_probes(
+fn w_retired(host: product.host_identity.HostIdentity) -> gunbc.spark.training_ready.SparkServingRetirementObservation {
+  gunbc.spark.training_ready.spark_serving_retirement_observation_from_probes(
     host: host,
     endpoint_capture: w_endpoint_absent_capture(),
     process_capture: w_process_absent_capture(),
@@ -55,16 +24,16 @@ fn w_retired(host: HostIdentity) -> SparkServingRetirementObservation {
   )
 }
 
-fn w_retired_fixture() -> SparkServingRetirementObservation {
+fn w_retired_fixture() -> gunbc.spark.training_ready.SparkServingRetirementObservation {
   w_retired(host: spark_fixture_b)
 }
 
-fn w_silent_capture() -> SparkServingProbeCapture {
-  ProbeNeverRan { cause: "ssh timed out" as NonEmptyStr }
+fn w_silent_capture() -> gunbc.spark.training_ready.SparkServingProbeCapture {
+  gunbc.spark.training_ready.ProbeNeverRan { cause: "ssh timed out" as std.types.NonEmptyStr }
 }
 
-fn w_retired_endpoint_silent() -> SparkServingRetirementObservation {
-  spark_serving_retirement_observation_from_probes(
+fn w_retired_endpoint_silent() -> gunbc.spark.training_ready.SparkServingRetirementObservation {
+  gunbc.spark.training_ready.spark_serving_retirement_observation_from_probes(
     host: spark_fixture_b,
     endpoint_capture: w_silent_capture(),
     process_capture: w_process_absent_capture(),
@@ -72,8 +41,8 @@ fn w_retired_endpoint_silent() -> SparkServingRetirementObservation {
   )
 }
 
-fn w_retired_process_silent() -> SparkServingRetirementObservation {
-  spark_serving_retirement_observation_from_probes(
+fn w_retired_process_silent() -> gunbc.spark.training_ready.SparkServingRetirementObservation {
+  gunbc.spark.training_ready.spark_serving_retirement_observation_from_probes(
     host: spark_fixture_b,
     endpoint_capture: w_endpoint_absent_capture(),
     process_capture: w_silent_capture(),
@@ -81,8 +50,8 @@ fn w_retired_process_silent() -> SparkServingRetirementObservation {
   )
 }
 
-fn w_retired_unit_silent() -> SparkServingRetirementObservation {
-  spark_serving_retirement_observation_from_probes(
+fn w_retired_unit_silent() -> gunbc.spark.training_ready.SparkServingRetirementObservation {
+  gunbc.spark.training_ready.spark_serving_retirement_observation_from_probes(
     host: spark_fixture_b,
     endpoint_capture: w_endpoint_absent_capture(),
     process_capture: w_process_absent_capture(),
@@ -92,41 +61,41 @@ fn w_retired_unit_silent() -> SparkServingRetirementObservation {
 
 fn w_pool_or_refused(
   meminfo_stdout: String,
-  after: SparkServingRetirementObservation,
-) -> SparkUnifiedPoolObservation? {
-  match spark_unified_pool_observation_from_capture(
-    capture: ProbeAnswered { stdout: meminfo_stdout },
+  after: gunbc.spark.training_ready.SparkServingRetirementObservation,
+) -> gunbc.spark.training_ready.SparkUnifiedPoolObservation? {
+  match gunbc.spark.training_ready.spark_unified_pool_observation_from_capture(
+    capture: (gunbc.spark.training_ready.ProbeAnswered { stdout: meminfo_stdout }),
     after: after,
   ) {
-    SparkUnifiedPoolRead { observation: o } => Present { value: o }
-    SparkUnifiedPoolUnread { cause: _ } => none
+    gunbc.spark.training_ready.SparkUnifiedPoolRead { observation: o } => Present { value: o }
+    gunbc.spark.training_ready.SparkUnifiedPoolUnread { cause: _ } => none
   }
 }
 
-fn w_roster(role: SparkCellRole) -> List<SparkCellRoleAssignment> {
-  [SparkCellRoleAssignment { host: spark_fixture_b, role: role }]
+fn w_roster(role: gunbc.spark.cell_role.SparkCellRole) -> std.types.List<gunbc.spark.cell_role.SparkCellRoleAssignment> {
+  [gunbc.spark.cell_role.SparkCellRoleAssignment { host: spark_fixture_b, role: role }]
 }
 
 fn w_readiness_as(
-  role: SparkCellRole,
-  retirement: SparkServingRetirementObservation,
+  role: gunbc.spark.cell_role.SparkCellRole,
+  retirement: gunbc.spark.training_ready.SparkServingRetirementObservation,
   meminfo_stdout: String,
 ) -> Bool {
   match w_pool_or_refused(meminfo_stdout: meminfo_stdout, after: retirement) {
     Absent => false
     Present { value: pool } =>
-      match spark_training_readiness_in(pool: pool, assignments: w_roster(role: role)) {
-        SparkTrainingReady { proof: _ } => true
-        SparkTrainingNotReady { cause: _ } => false
+      match gunbc.spark.training_ready.spark_training_readiness_in(pool: pool, assignments: w_roster(role: role)) {
+        gunbc.spark.training_ready.SparkTrainingReady { proof: _ } => true
+        gunbc.spark.training_ready.SparkTrainingNotReady { cause: _ } => false
       }
   }
 }
 
 fn w_readiness(
-  retirement: SparkServingRetirementObservation,
+  retirement: gunbc.spark.training_ready.SparkServingRetirementObservation,
   meminfo_stdout: String,
 ) -> Bool {
-  w_readiness_as(role: SparkTrainingCell, retirement: retirement, meminfo_stdout: meminfo_stdout)
+  w_readiness_as(role: gunbc.spark.cell_role.SparkTrainingCell, retirement: retirement, meminfo_stdout: meminfo_stdout)
 }
 
 test fn w_a_fully_retired_training_cell_is_ready() -> Bool {
@@ -138,15 +107,15 @@ test fn w_the_production_roster_holds_no_training_cell() -> Bool {
   match w_pool_or_refused(meminfo_stdout: "97656250", after: w_retired_fixture()) {
     Absent => false
     Present { value: pool } =>
-      match spark_training_readiness(pool: pool) {
-        SparkTrainingReady { proof: _ } => false
-        SparkTrainingNotReady { cause: _ } => true
+      match gunbc.spark.training_ready.spark_training_readiness(pool: pool) {
+        gunbc.spark.training_ready.SparkTrainingReady { proof: _ } => false
+        gunbc.spark.training_ready.SparkTrainingNotReady { cause: _ } => true
       }
   }
 }
 
 test fn w_a_serving_cell_refuses_even_with_a_perfect_retirement_observation() -> Bool {
-  !w_readiness_as(role: SparkServingCell, retirement: w_retired_fixture(), meminfo_stdout: "97656250")
+  !w_readiness_as(role: gunbc.spark.cell_role.SparkServingCell, retirement: w_retired_fixture(), meminfo_stdout: "97656250")
 }
 
 test fn w_an_unobserved_subject_refuses_on_every_axis() -> Bool {
@@ -157,9 +126,9 @@ test fn w_an_unobserved_subject_refuses_on_every_axis() -> Bool {
 
 test fn w_a_still_serving_endpoint_refuses() -> Bool {
   !w_readiness(
-    retirement: spark_serving_retirement_observation_from_probes(
+    retirement: gunbc.spark.training_ready.spark_serving_retirement_observation_from_probes(
       host: spark_fixture_b,
-      endpoint_capture: ProbeAnswered { stdout: "LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:*" },
+      endpoint_capture: gunbc.spark.training_ready.ProbeAnswered { stdout: "LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:*" },
       process_capture: w_process_absent_capture(),
       unit_capture: w_unit_absent_capture(),
     ),
@@ -168,22 +137,22 @@ test fn w_a_still_serving_endpoint_refuses() -> Bool {
 }
 
 test fn w_a_pool_over_an_unestablished_retirement_is_refused() -> Bool {
-  match spark_unified_pool_observation_from_capture(
-    capture: ProbeAnswered { stdout: "97656250" },
+  match gunbc.spark.training_ready.spark_unified_pool_observation_from_capture(
+    capture: (gunbc.spark.training_ready.ProbeAnswered { stdout: "97656250" }),
     after: w_retired_endpoint_silent(),
   ) {
-    SparkUnifiedPoolUnread { cause: c } => length(c as String) > 0
-    SparkUnifiedPoolRead { observation: _ } => false
+    gunbc.spark.training_ready.SparkUnifiedPoolUnread { cause: c } => length(c as String) > 0
+    gunbc.spark.training_ready.SparkUnifiedPoolRead { observation: _ } => false
   }
 }
 
 test fn w_a_capture_whose_body_is_not_a_count_is_refused() -> Bool {
-  match spark_unified_pool_observation_from_capture(
-    capture: ProbeAnswered { stdout: "MemAvailable:   97656250 kB" },
+  match gunbc.spark.training_ready.spark_unified_pool_observation_from_capture(
+    capture: (gunbc.spark.training_ready.ProbeAnswered { stdout: "MemAvailable:   97656250 kB" }),
     after: w_retired_fixture(),
   ) {
-    SparkUnifiedPoolUnread { cause: c } => length(c as String) > 0
-    SparkUnifiedPoolRead { observation: _ } => false
+    gunbc.spark.training_ready.SparkUnifiedPoolUnread { cause: c } => length(c as String) > 0
+    gunbc.spark.training_ready.SparkUnifiedPoolRead { observation: _ } => false
   }
 }
 
@@ -192,63 +161,63 @@ test fn w_a_non_positive_pool_refuses_rather_than_offering_nothing() -> Bool {
 }
 
 test fn w_a_pool_number_without_a_read_is_refused() -> Bool {
-  match spark_unified_pool_observation_from_capture(
-    capture: ProbeNeverRan { cause: "ssh timed out" as NonEmptyStr },
+  match gunbc.spark.training_ready.spark_unified_pool_observation_from_capture(
+    capture: (gunbc.spark.training_ready.ProbeNeverRan { cause: "ssh timed out" as std.types.NonEmptyStr }),
     after: w_retired_fixture(),
   ) {
-    SparkUnifiedPoolUnread { cause: _ } => true
-    SparkUnifiedPoolRead { observation: _ } => false
+    gunbc.spark.training_ready.SparkUnifiedPoolUnread { cause: _ } => true
+    gunbc.spark.training_ready.SparkUnifiedPoolRead { observation: _ } => false
   }
 }
 
-fn w_absence_established(a: SparkServingAbsence) -> Bool {
-  match spark_serving_absence_refusal(a: a) {
+fn w_absence_established(a: gunbc.spark.training_ready.SparkServingAbsence) -> Bool {
+  match gunbc.spark.training_ready.spark_serving_absence_refusal(a: a) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
-fn w_endpoint_absence(capture: SparkServingProbeCapture) -> SparkServingAbsence {
-  spark_serving_absence_from_probe(
-    subject: "endpoint" as NonEmptyStr,
-    evidence: spark_serving_endpoint_absence_evidence(),
+fn w_endpoint_absence(capture: gunbc.spark.training_ready.SparkServingProbeCapture) -> gunbc.spark.training_ready.SparkServingAbsence {
+  gunbc.spark.training_ready.spark_serving_absence_from_probe(
+    subject: "endpoint" as std.types.NonEmptyStr,
+    evidence: gunbc.spark.training_ready.spark_serving_endpoint_absence_evidence(),
     capture: capture,
   )
 }
 
 test fn w_only_a_completed_empty_enumeration_establishes_endpoint_absence() -> Bool {
-  w_absence_established(a: w_endpoint_absence(capture: ProbeAnswered { stdout: "" }))
-    && w_absence_established(a: w_endpoint_absence(capture: ProbeAnswered { stdout: "  \n " }))
-    && !w_absence_established(a: w_endpoint_absence(capture: ProbeAnswered { stdout: "LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:*" }))
+  w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeAnswered { stdout: "" }))
+    && w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeAnswered { stdout: "  \n " }))
+    && !w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeAnswered { stdout: "LISTEN 0 4096 127.0.0.1:11434 0.0.0.0:*" }))
 }
 
 test fn w_a_connect_failure_never_establishes_endpoint_absence() -> Bool {
-  !w_absence_established(a: w_endpoint_absence(capture: ProbeFailed { exit_code: 7, stderr: "failed to connect to host" }))
-    && !w_absence_established(a: w_endpoint_absence(capture: ProbeFailed { exit_code: 6, stderr: "could not resolve host" }))
-    && !w_absence_established(a: w_endpoint_absence(capture: ProbeFailed { exit_code: 28, stderr: "operation timed out" }))
-    && !w_absence_established(a: w_endpoint_absence(capture: ProbeFailed { exit_code: 1, stderr: "enumeration failed" }))
+  !w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeFailed { exit_code: 7, stderr: "failed to connect to host" }))
+    && !w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeFailed { exit_code: 6, stderr: "could not resolve host" }))
+    && !w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeFailed { exit_code: 28, stderr: "operation timed out" }))
+    && !w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeFailed { exit_code: 1, stderr: "enumeration failed" }))
 }
 
 test fn w_an_enumeration_that_never_ran_establishes_no_endpoint_absence() -> Bool {
-  !w_absence_established(a: w_endpoint_absence(capture: ProbeNeverRan { cause: "host unreachable" as NonEmptyStr }))
+  !w_absence_established(a: w_endpoint_absence(capture: gunbc.spark.training_ready.ProbeNeverRan { cause: "host unreachable" as std.types.NonEmptyStr }))
 }
 
-fn w_unit_absence(capture: SparkServingProbeCapture) -> SparkServingAbsence {
-  spark_serving_absence_from_probe(
-    subject: "unit" as NonEmptyStr,
-    evidence: spark_serving_unit_absence_evidence(),
+fn w_unit_absence(capture: gunbc.spark.training_ready.SparkServingProbeCapture) -> gunbc.spark.training_ready.SparkServingAbsence {
+  gunbc.spark.training_ready.spark_serving_absence_from_probe(
+    subject: "unit" as std.types.NonEmptyStr,
+    evidence: gunbc.spark.training_ready.spark_serving_unit_absence_evidence(),
     capture: capture,
   )
 }
 
 test fn w_the_unit_axis_establishes_absence_by_answering_not_by_failing() -> Bool {
-  w_absence_established(a: w_unit_absence(capture: ProbeAnswered { stdout: "not-found" }))
-    && !w_absence_established(a: w_unit_absence(capture: ProbeAnswered { stdout: "loaded" }))
-    && !w_absence_established(a: w_unit_absence(capture: ProbeFailed { exit_code: 1, stderr: "failed to connect to bus" }))
+  w_absence_established(a: w_unit_absence(capture: gunbc.spark.training_ready.ProbeAnswered { stdout: "not-found" }))
+    && !w_absence_established(a: w_unit_absence(capture: gunbc.spark.training_ready.ProbeAnswered { stdout: "loaded" }))
+    && !w_absence_established(a: w_unit_absence(capture: gunbc.spark.training_ready.ProbeFailed { exit_code: 1, stderr: "failed to connect to bus" }))
 }
 
 test fn w_the_refusal_carries_a_cause_rather_than_a_bare_negative() -> Bool {
-  match spark_serving_absence_refusal(a: w_endpoint_absence(capture: ProbeFailed { exit_code: 7, stderr: "failed to connect to host" })) {
+  match gunbc.spark.training_ready.spark_serving_absence_refusal(a: w_endpoint_absence(capture: (gunbc.spark.training_ready.ProbeFailed { exit_code: 7, stderr: "failed to connect to host" }))) {
     Present { value: c } => length(c as String) > 0
     Absent => false
   }

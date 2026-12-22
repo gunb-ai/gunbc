@@ -1,7 +1,5 @@
 module gunbc.constructor_binding_channel
 
-import std.types { List, String, Bool, Int }
-import std.decl_ref { DeclarationRef, decl_ref }
 
 type ReferenceKind
   = ConstructorReference { position: String }
@@ -21,7 +19,7 @@ type ChannelProbe {
   what_it_establishes: String
 }
 
-data constructor_binding_channel_probes: List<ChannelProbe> = [
+data constructor_binding_channel_probes: std.types.List<ChannelProbe> = [
   {
     case_name: "case1 -- constructor reference, one owner, no import",
     reference_kind: ConstructorReference { position: "let initializer and two match patterns" },
@@ -113,44 +111,44 @@ data constructor_binding_channel_probes: List<ChannelProbe> = [
 ]
 
 type ChannelStage {
-  site: DeclarationRef
+  site: std.decl_ref.DeclarationRef
   what_it_contributes: String
   is_governed_by_the_flat_ruling: Bool
 }
 
-data constructor_binding_channel_stages: List<ChannelStage> = [
+data constructor_binding_channel_stages: std.types.List<ChannelStage> = [
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "build_local_variants"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_local_variants"),
     what_it_contributes: "the module's own coproduct arms, inserted through insert_variant_owner_checked, which refuses a same-name different-owner pair as VariantCollision",
     is_governed_by_the_flat_ruling: true,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "build_imported_variants"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_imported_variants"),
     what_it_contributes: "the DIRECT imports' contributions, through the same checked insert",
     is_governed_by_the_flat_ruling: true,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "merge_global_bare_variant_locals"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "merge_global_bare_variant_locals"),
     what_it_contributes: "a whole-closure base merged UNDER the fold above by map_merge, so no collision arm runs over it at all -- the module's own and imported entries simply overlay it",
     is_governed_by_the_flat_ruling: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "build_global_bare_variant_locals"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_global_bare_variant_locals"),
     what_it_contributes: "that base: every corpus-census name whose GlobalBareUniqueBinding resolves to a Disj node owning a child of the same name. Uniqueness across the closure is the only admission test; import and containment are not consulted",
     is_governed_by_the_flat_ruling: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "build_module_context"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_module_context"),
     what_it_contributes: "folds the result into the module's ordinary locals, so a corpus-derived arm is an ordinary top-priority local binding rather than a fallback consulted last",
     is_governed_by_the_flat_ruling: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "binding_declares_name"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_env", decl_name: "binding_declares_name"),
     what_it_contributes: "THE DECIDING PREDICATE FOR case6 THROUGH case10, and it is one line: the resolved node's authored name equals the looked-up name. A foreign standalone `type Sq` satisfies it; a foreign coproduct owning an ARM spelled Sq does not, because the bare name resolves to the OWNER, whose authored name is its own. That single asymmetry is why a standalone competitor perturbs and an arm does not",
     is_governed_by_the_flat_ruling: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_record_lit_structural"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "infer_record_lit_structural"),
     what_it_contributes: "where that predicate is CONSUMED and the damage is done: `lookup_variant_parent_enum` has already found the correct LOCAL owner, and the `type_name_declares_own_type` arm then discards it and keeps the foreign declaration instead of widening to the parent. The else arm -- taken when the bare lookup is Ambiguous -- resolves the parent by name and is correct, which is why adding a second competitor REPAIRS the compile",
     is_governed_by_the_flat_ruling: false,
   },
@@ -162,7 +160,7 @@ type FixtureModule {
   module_source: String
 }
 
-data constructor_binding_channel_fixtures: List<FixtureModule> = [
+data constructor_binding_channel_fixtures: std.types.List<FixtureModule> = [
   {
     case_name: "case1, case3, case4, case5",
     file_name: "owner.dag",
@@ -201,7 +199,7 @@ type FixtureModuleFile {
   role: String
 }
 
-data constructor_binding_channel_indirect_fixture_files: List<FixtureModuleFile> = [
+data constructor_binding_channel_indirect_fixture_files: std.types.List<FixtureModuleFile> = [
   {
     case_name: "case6, case7, case8, case9, case10",
     path: "fixtures/constructor_binding_channel_indirect/uab/declaring.dag",
@@ -304,7 +302,7 @@ data constructor_binding_channel_indirect_fixture_files: List<FixtureModuleFile>
   },
 ]
 
-data regen_cannot_see_v2_corpus_emission_change: DeclarationRef = decl_ref(
+data regen_cannot_see_v2_corpus_emission_change: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "v1.compiler.emit_rust",
   decl_name: "reference_derived_use_lines_note",
 )
@@ -318,7 +316,7 @@ type MeasurementEpisode {
   re_measured: Bool
 }
 
-data constructor_binding_channel_measurements: List<MeasurementEpisode> = [
+data constructor_binding_channel_measurements: std.types.List<MeasurementEpisode> = [
   {
     cases: "case1 through case5",
     commit: "9917d4a9b3",
@@ -357,7 +355,7 @@ type NextRung {
   why_not_here: String
 }
 
-data constructor_binding_channel_next_rungs: List<NextRung> = [
+data constructor_binding_channel_next_rungs: std.types.List<NextRung> = [
   {
     what: "the in-closure ambiguity refusal must name ambiguity, not absence -- two declarations rendered as 'undefined variable' is the state-space conflation DESIGN's failure-mode roster names, with opposite remedies on either side of it",
     evidence_row: "case5",

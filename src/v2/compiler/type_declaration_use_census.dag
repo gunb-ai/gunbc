@@ -1,47 +1,7 @@
 module v2.compiler.type_declaration_use_census
 
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length, list_at_optional, list_head }
-import std.types { List }
-import v2.std.integer { Int }
-import v2.std.logic { Bool }
-import v2.std.text { String }
-import v2.std.node { positional_child_target_nodes,
-  Edge, Authored, StructuralLabel, Positional, Node, Symbol, symbol_lexeme, node_subtree_nodes,
-  TypeNode, ComputationNode, Atom, Conj, Disj, Arrow, Instantiation,
-  Transform, Value, Branch, Loop, Bind, Match
-}
-import v2.std.type_binder { GenericTypeDecl, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, RefinementDeclaration, TypeAlias, refinement_declaration_of_node, type_decl_view, type_param_names }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import std.optional { Optional, Present, Absent }
-import v2.std.grammar { node_atom_identity_optional }
 
-import v2.compiler.symbol_index_fill { symbol_index_binder_type_or_target }
-import v2.compiler.inferred_tree { InferredTree, authored_occurrence_id }
-import v2.compiler.infer { infer_branch_operand_resolved_type_in_tree, infer_transform_is_cast }
-import v2.compiler.resolve { ResolvedTree }
-import v2.std.type_binder { cast_target_optional }
-import v2.std.symbol_index { SymbolIndex, symbol_index_lookup }
-import v2.std.node_query { find_arrow_body_child }
 
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.std.witness { Holds, Violates }
-import std.compiler_entry { NativeClaimTerminal, NativeClaimHeld, NativeClaimNoObservation }
-import v2.std.compilers.target_model {
-  canonical_operation_wire_matches_operation, canonical_operation_op_eq, canonical_operation_op_ne,
-  canonical_operation_op_lt, canonical_operation_op_le, canonical_operation_op_gt, canonical_operation_op_ge,
-  canonical_operation_op_add
-}
-import v2.compiler.body_lowering_fold {
-  DeclaredRecord, DeclaredRefinement, DeclaredResource, DeclaredTypeKind, declared_resource_names,
-  DeclaredTypeModifiers, NominalOpaqueModifier, SoleConstructorModifier, TypeDeclModifier
-}
-import v2.compiler.emit_produced {
-  ModuleMemberClass, ModuleMemberBodiedArrow, ModuleMemberBodylessArrow, ModuleMemberCoproduct,
-  ModuleMemberRecord, ModuleMemberRefinement, ModuleMemberRecordOrRefinement, ModuleMemberAlias,
-  ModuleMemberOpaque, ModuleMemberGeneric, ModuleMemberUnsupported,
-  module_member_class, module_member_conj_class, module_bodies_in_tree, module_body_member_edges
-}
 
 type TypeDeclForm
   = AliasForm
@@ -57,9 +17,9 @@ type TypeDeclRow {
   symbol: String
   generic: Bool
   form: TypeDeclForm
-  modifiers: FreeMonoid<TypeDeclModifier>
+  modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.TypeDeclModifier>
   base: TypeRefText
-  predicates: FreeMonoid<String>
+  predicates: std.algebra.FreeMonoid<String>
 }
 
 type TypeRefText
@@ -69,55 +29,55 @@ type TypeRefText
   | StructuralRef
   | NoBase
 
-fn type_ref_text(n: Node) -> TypeRefText {
-  match declaration_reference_path_optional(node: n) {
-    Present { value: qn } => DeclaredRef { path: qualified_name_to_dotted_string(qn: qn) }
-    Absent =>
-      match node_atom_identity_optional(node: n) {
-        Present { value: id } => KernelRef { name: symbol_lexeme(sym: id) }
-        Absent => StructuralRef
+fn type_ref_text(n: v2.std.node.Node) -> TypeRefText {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    std.optional.Present { value: qn } => DeclaredRef { path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) }
+    std.optional.Absent =>
+      match v2.std.grammar.node_atom_identity_optional(node: n) {
+        std.optional.Present { value: id } => KernelRef { name: v2.std.node.symbol_lexeme(sym: id) }
+        std.optional.Absent => StructuralRef
       }
   }
 }
 
-fn where_clause_references(clause: Node) -> FreeMonoid<String> {
-  fold_list(xs: node_subtree_nodes(root: clause), empty: Empty, cons: fn(acc, n) {
-    match declaration_reference_path_optional(node: n) {
-      Present { value: qn } => list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: qn))
-      Absent => acc
+fn where_clause_references(clause: v2.std.node.Node) -> std.algebra.FreeMonoid<String> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: clause), empty: std.algebra.Empty, cons: fn(acc, n) {
+    match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: qn } => std.algebra.list_snoc_item(xs: acc, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn))
+      std.optional.Absent => acc
     }
   })
 }
 
 type TdcBaseRead {
   base: TypeRefText
-  predicates: FreeMonoid<String>
+  predicates: std.algebra.FreeMonoid<String>
 }
 
 fn tdc_no_base() -> TdcBaseRead {
-  TdcBaseRead { base: NoBase, predicates: Empty }
+  TdcBaseRead { base: NoBase, predicates: std.algebra.Empty }
 }
 
-fn tdc_base_read(form: TypeDeclForm, member: Node) -> TdcBaseRead {
+fn tdc_base_read(form: TypeDeclForm, member: v2.std.node.Node) -> TdcBaseRead {
   match form {
     AliasForm =>
-      match type_decl_view(target: member) {
-        TypeAlias { binders: _, aliased: a } => TdcBaseRead { base: type_ref_text(n: a), predicates: Empty }
-        GenericTypeDecl { binders: _, member: _ } => tdc_no_base()
-        OpaqueTypeDecl { binders: _ } => tdc_no_base()
-        NotATypeDecl => tdc_no_base()
-        PlainTypeDecl { member: _ } => tdc_no_base()
+      match v2.std.type_binder.type_decl_view(target: member) {
+        v2.std.type_binder.TypeAlias { binders: _, aliased: a } => TdcBaseRead { base: type_ref_text(n: a), predicates: std.algebra.Empty }
+        v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => tdc_no_base()
+        v2.std.type_binder.OpaqueTypeDecl { binders: _ } => tdc_no_base()
+        v2.std.type_binder.NotATypeDecl => tdc_no_base()
+        v2.std.type_binder.PlainTypeDecl { member: _ } => tdc_no_base()
       }
     RefinementForm =>
-      match refinement_declaration_of_node(decl: member) {
-        Present { value: r } => TdcBaseRead { base: type_ref_text(n: r.carrier), predicates: where_clause_references(clause: r.where_clause) }
-        Absent => tdc_no_base()
+      match v2.std.type_binder.refinement_declaration_of_node(decl: member) {
+        std.optional.Present { value: r } => TdcBaseRead { base: type_ref_text(n: r.carrier), predicates: where_clause_references(clause: r.where_clause) }
+        std.optional.Absent => tdc_no_base()
       }
     RecordForm { fields: f } =>
       if f == 1 {
-        match list_head(xs: member.children) {
-          Present { value: e } => TdcBaseRead { base: type_ref_text(n: symbol_index_binder_type_or_target(target: e.target)), predicates: Empty }
-          Absent => tdc_no_base()
+        match std.algebra.list_head(xs: member.children) {
+          std.optional.Present { value: e } => TdcBaseRead { base: type_ref_text(n: v2.compiler.symbol_index_fill.symbol_index_binder_type_or_target(target: e.target)), predicates: std.algebra.Empty }
+          std.optional.Absent => tdc_no_base()
         }
       } else { tdc_no_base() }
     BodylessForm => tdc_no_base()
@@ -127,66 +87,66 @@ fn tdc_base_read(form: TypeDeclForm, member: Node) -> TdcBaseRead {
   }
 }
 
-fn tdc_modifiers_of(name: Symbol, modifiers: FreeMonoid<DeclaredTypeModifiers>) -> FreeMonoid<TypeDeclModifier> {
-  fold_list(xs: modifiers, empty: Empty, cons: fn(acc, row) {
+fn tdc_modifiers_of(name: v2.std.node.Symbol, modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers>) -> std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.TypeDeclModifier> {
+  std.algebra.fold_list(xs: modifiers, empty: std.algebra.Empty, cons: fn(acc, row) {
     if row.name == name { row.modifiers } else { acc }
   })
 }
 
-fn tdc_is_resource(name: Symbol, kinds: FreeMonoid<DeclaredTypeKind>) -> Bool {
-  fold_list(xs: declared_resource_names(kinds: kinds), empty: false, cons: fn(acc, r) { acc || (r == name) })
+fn tdc_is_resource(name: v2.std.node.Symbol, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>) -> Bool {
+  std.algebra.fold_list(xs: v2.compiler.body_lowering_fold.declared_resource_names(kinds: kinds), empty: false, cons: fn(acc, r) { acc || (r == name) })
 }
 
-fn tdc_member_form(name: Symbol, member: Node, kinds: FreeMonoid<DeclaredTypeKind>) -> TypeDeclForm {
-  match module_member_conj_class(name: name, member: member, kinds: kinds) {
-    ModuleMemberRecord { name: _, record: r } => RecordForm { fields: count(r.children) }
-    ModuleMemberRefinement { name: _, refinement: _ } => RefinementForm
-    ModuleMemberRecordOrRefinement => FormUndecided
-    ModuleMemberUnsupported => if tdc_is_resource(name: name, kinds: kinds) { ResourceForm } else { FormUndecided }
-    ModuleMemberBodiedArrow => FormUndecided
-    ModuleMemberBodylessArrow => FormUndecided
-    ModuleMemberCoproduct { name: _, coproduct: _ } => FormUndecided
-    ModuleMemberAlias => FormUndecided
-    ModuleMemberOpaque => FormUndecided
-    ModuleMemberGeneric { name: _, params: _, member: _ } => FormUndecided
+fn tdc_member_form(name: v2.std.node.Symbol, member: v2.std.node.Node, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>) -> TypeDeclForm {
+  match v2.compiler.emit_produced.module_member_conj_class(name: name, member: member, kinds: kinds) {
+    v2.compiler.emit_produced.ModuleMemberRecord { name: _, record: r } => RecordForm { fields: count(r.children) }
+    v2.compiler.emit_produced.ModuleMemberRefinement { name: _, refinement: _ } => RefinementForm
+    v2.compiler.emit_produced.ModuleMemberRecordOrRefinement => FormUndecided
+    v2.compiler.emit_produced.ModuleMemberUnsupported => if tdc_is_resource(name: name, kinds: kinds) { ResourceForm } else { FormUndecided }
+    v2.compiler.emit_produced.ModuleMemberBodiedArrow => FormUndecided
+    v2.compiler.emit_produced.ModuleMemberBodylessArrow => FormUndecided
+    v2.compiler.emit_produced.ModuleMemberCoproduct { name: _, coproduct: _ } => FormUndecided
+    v2.compiler.emit_produced.ModuleMemberAlias => FormUndecided
+    v2.compiler.emit_produced.ModuleMemberOpaque => FormUndecided
+    v2.compiler.emit_produced.ModuleMemberGeneric { name: _, params: _, member: _ } => FormUndecided
   }
 }
 
-fn tdc_generic_form(name: Symbol, target: Node, kinds: FreeMonoid<DeclaredTypeKind>) -> TypeDeclForm {
-  match type_decl_view(target: target) {
-    GenericTypeDecl { binders: _, member: m } =>
+fn tdc_generic_form(name: v2.std.node.Symbol, target: v2.std.node.Node, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>) -> TypeDeclForm {
+  match v2.std.type_binder.type_decl_view(target: target) {
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: m } =>
       match m.kind {
-        TypeNode { connective: c } =>
+        v2.std.node.TypeNode { connective: c } =>
           match c {
-            Disj => CoproductForm { variants: count(m.children) }
-            Conj => tdc_member_form(name: name, member: m, kinds: kinds)
-            Atom { identity: _ } => FormUndecided
-            Arrow => FormUndecided
-            Instantiation => FormUndecided
+            v2.std.node.Disj => CoproductForm { variants: count(m.children) }
+            v2.std.node.Conj => tdc_member_form(name: name, member: m, kinds: kinds)
+            v2.std.node.Atom { identity: _ } => FormUndecided
+            v2.std.node.Arrow => FormUndecided
+            v2.std.node.Instantiation => FormUndecided
           }
-        ComputationNode { behavior: _ } => FormUndecided
+        v2.std.node.ComputationNode { behavior: _ } => FormUndecided
       }
-    TypeAlias { binders: _, aliased: _ } => FormUndecided
-    OpaqueTypeDecl { binders: _ } => FormUndecided
-    NotATypeDecl => FormUndecided
-    PlainTypeDecl { member: _ } => FormUndecided
+    v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => FormUndecided
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => FormUndecided
+    v2.std.type_binder.NotATypeDecl => FormUndecided
+    v2.std.type_binder.PlainTypeDecl { member: _ } => FormUndecided
   }
 }
 
-fn tdc_generic_member(target: Node) -> Node {
-  match type_decl_view(target: target) {
-    GenericTypeDecl { binders: _, member: m } => m
-    TypeAlias { binders: _, aliased: _ } => target
-    OpaqueTypeDecl { binders: _ } => target
-    NotATypeDecl => target
-    PlainTypeDecl { member: m } => m
+fn tdc_generic_member(target: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.std.type_binder.type_decl_view(target: target) {
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: m } => m
+    v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => target
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => target
+    v2.std.type_binder.NotATypeDecl => target
+    v2.std.type_binder.PlainTypeDecl { member: m } => m
   }
 }
 
-fn tdc_base_as_param(read: TdcBaseRead, params: List<Symbol>) -> TdcBaseRead {
+fn tdc_base_as_param(read: TdcBaseRead, params: std.types.List<v2.std.node.Symbol>) -> TdcBaseRead {
   match read.base {
     KernelRef { name: n } =>
-      if fold(params, init: false, f: fn(acc, p) { acc || (symbol_lexeme(sym: p) == n) }) {
+      if fold(params, init: false, f: fn(acc, p) { acc || (v2.std.node.symbol_lexeme(sym: p) == n) }) {
         TdcBaseRead { base: ParamRef { name: n }, predicates: read.predicates }
       } else { read }
     DeclaredRef { path: _ } => read
@@ -198,43 +158,43 @@ fn tdc_base_as_param(read: TdcBaseRead, params: List<Symbol>) -> TdcBaseRead {
 
 type TdcMemberRead
   = TdcNotAType
-  | TdcTypeDecl { generic: Bool, form: TypeDeclForm, member: Node }
+  | TdcTypeDecl { generic: Bool, form: TypeDeclForm, member: v2.std.node.Node }
 
-fn tdc_member_read(name: Symbol, edge: Edge, kinds: FreeMonoid<DeclaredTypeKind>) -> TdcMemberRead {
-  match module_member_class(edge: edge, kinds: kinds) {
-    ModuleMemberBodiedArrow => TdcNotAType
-    ModuleMemberBodylessArrow => TdcNotAType
-    ModuleMemberCoproduct { name: _, coproduct: c } => TdcTypeDecl { generic: false, form: CoproductForm { variants: count(c.children) }, member: c }
-    ModuleMemberRecord { name: _, record: r } => TdcTypeDecl { generic: false, form: RecordForm { fields: count(r.children) }, member: r }
-    ModuleMemberRefinement { name: _, refinement: m } => TdcTypeDecl { generic: false, form: RefinementForm, member: m }
-    ModuleMemberRecordOrRefinement => TdcTypeDecl { generic: false, form: FormUndecided, member: edge.target }
-    ModuleMemberAlias => TdcTypeDecl { generic: false, form: AliasForm, member: edge.target }
-    ModuleMemberOpaque => TdcTypeDecl { generic: false, form: BodylessForm, member: edge.target }
-    ModuleMemberGeneric { name: _, params: _, member: _ } => TdcTypeDecl { generic: true, form: tdc_generic_form(name: name, target: edge.target, kinds: kinds), member: tdc_generic_member(target: edge.target) }
-    ModuleMemberUnsupported =>
+fn tdc_member_read(name: v2.std.node.Symbol, edge: v2.std.node.Edge, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>) -> TdcMemberRead {
+  match v2.compiler.emit_produced.module_member_class(edge: edge, kinds: kinds) {
+    v2.compiler.emit_produced.ModuleMemberBodiedArrow => TdcNotAType
+    v2.compiler.emit_produced.ModuleMemberBodylessArrow => TdcNotAType
+    v2.compiler.emit_produced.ModuleMemberCoproduct { name: _, coproduct: c } => TdcTypeDecl { generic: false, form: CoproductForm { variants: count(c.children) }, member: c }
+    v2.compiler.emit_produced.ModuleMemberRecord { name: _, record: r } => TdcTypeDecl { generic: false, form: RecordForm { fields: count(r.children) }, member: r }
+    v2.compiler.emit_produced.ModuleMemberRefinement { name: _, refinement: m } => TdcTypeDecl { generic: false, form: RefinementForm, member: m }
+    v2.compiler.emit_produced.ModuleMemberRecordOrRefinement => TdcTypeDecl { generic: false, form: FormUndecided, member: edge.target }
+    v2.compiler.emit_produced.ModuleMemberAlias => TdcTypeDecl { generic: false, form: AliasForm, member: edge.target }
+    v2.compiler.emit_produced.ModuleMemberOpaque => TdcTypeDecl { generic: false, form: BodylessForm, member: edge.target }
+    v2.compiler.emit_produced.ModuleMemberGeneric { name: _, params: _, member: _ } => TdcTypeDecl { generic: true, form: tdc_generic_form(name: name, target: edge.target, kinds: kinds), member: tdc_generic_member(target: edge.target) }
+    v2.compiler.emit_produced.ModuleMemberUnsupported =>
       if tdc_is_resource(name: name, kinds: kinds) { TdcTypeDecl { generic: false, form: ResourceForm, member: edge.target } } else { TdcNotAType }
   }
 }
 
 fn type_declaration_rows(
   module: String,
-  root: Node,
-  kinds: FreeMonoid<DeclaredTypeKind>,
-  modifiers: FreeMonoid<DeclaredTypeModifiers>
-) -> FreeMonoid<TypeDeclRow> {
-  let members = fold(module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
-    concat(acc, module_body_member_edges(body: b))
+  root: v2.std.node.Node,
+  kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>,
+  modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers>
+) -> std.algebra.FreeMonoid<TypeDeclRow> {
+  let members = fold(v2.compiler.emit_produced.module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
+    concat(acc, v2.compiler.emit_produced.module_body_member_edges(body: b))
   })
-  fold_list(xs: members, empty: Empty, cons: fn(acc, edge) {
+  std.algebra.fold_list(xs: members, empty: std.algebra.Empty, cons: fn(acc, edge) {
     match edge.label {
-      Authored { name: n } =>
+      v2.std.node.Authored { name: n } =>
         match tdc_member_read(name: n, edge: edge, kinds: kinds) {
           TdcNotAType => acc
           TdcTypeDecl { generic: g, form: f, member: m } =>
-            let based = tdc_base_as_param(read: tdc_base_read(form: f, member: m), params: type_param_names(n: edge.target))
-            list_snoc_item(xs: acc, item: TypeDeclRow {
+            let based = tdc_base_as_param(read: tdc_base_read(form: f, member: m), params: v2.std.type_binder.type_param_names(n: edge.target))
+            std.algebra.list_snoc_item(xs: acc, item: TypeDeclRow {
               module: module,
-              symbol: symbol_lexeme(sym: n),
+              symbol: v2.std.node.symbol_lexeme(sym: n),
               generic: g,
               form: f,
               modifiers: tdc_modifiers_of(name: n, modifiers: modifiers),
@@ -242,8 +202,8 @@ fn type_declaration_rows(
               predicates: based.predicates
             })
         }
-      StructuralLabel { label: _ } => acc
-      Positional => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Positional => acc
     }
   })
 }
@@ -270,54 +230,54 @@ type AsSiteRow {
 }
 
 type AsTyping
-  = AsTypedBy { tree: InferredTree, resolved: ResolvedTree }
+  = AsTypedBy { tree: v2.compiler.inferred_tree.InferredTree, resolved: v2.compiler.resolve.ResolvedTree }
   | AsUntyped { cause: String }
 
-fn as_occurrence(n: Node, operand: Node, target: Node) -> Int {
-  match authored_occurrence_id(n: n) {
-    Present { value: id } => id.value
-    Absent =>
-      match authored_occurrence_id(n: operand) {
-        Present { value: id } => id.value
-        Absent =>
-          match authored_occurrence_id(n: target) {
-            Present { value: id } => id.value
-            Absent => 0 - 1
+fn as_occurrence(n: v2.std.node.Node, operand: v2.std.node.Node, target: v2.std.node.Node) -> Int {
+  match v2.compiler.inferred_tree.authored_occurrence_id(n: n) {
+    std.optional.Present { value: id } => id.value
+    std.optional.Absent =>
+      match v2.compiler.inferred_tree.authored_occurrence_id(n: operand) {
+        std.optional.Present { value: id } => id.value
+        std.optional.Absent =>
+          match v2.compiler.inferred_tree.authored_occurrence_id(n: target) {
+            std.optional.Present { value: id } => id.value
+            std.optional.Absent => 0 - 1
           }
       }
   }
 }
 
-fn as_operand_read(typing: AsTyping, operand: Node) -> AsOperandRead {
+fn as_operand_read(typing: AsTyping, operand: v2.std.node.Node) -> AsOperandRead {
   match typing {
     AsUntyped { cause: c } => OperandTypeUndecided { cause: c }
     AsTypedBy { tree: t, resolved: r } =>
       match t.facts.lookup(operand) {
-        Absent => OperandTypeUndecided { cause: "infer_facts_lookup_miss" }
-        Present { value: facts } =>
-          match infer_branch_operand_resolved_type_in_tree(node: operand, facts: facts, resolved: r) {
-            Holds { value: ty } => OperandTyped { type_ref: type_ref_text(n: ty) }
-            Violates { diagnostic: d } => OperandTypeUndecided { cause: symbol_lexeme(sym: d.reason) }
+        std.optional.Absent => OperandTypeUndecided { cause: "infer_facts_lookup_miss" }
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.infer_branch_operand_resolved_type_in_tree(node: operand, facts: facts, resolved: r) {
+            v2.std.witness.Holds { value: ty } => OperandTyped { type_ref: type_ref_text(n: ty) }
+            v2.std.witness.Violates { diagnostic: d } => OperandTypeUndecided { cause: v2.std.node.symbol_lexeme(sym: d.reason) }
           }
       }
   }
 }
 
-fn as_callee_param_type(index: SymbolIndex, callee: Node, param: Symbol) -> TypeRefText {
-  match declaration_reference_path_optional(node: callee) {
-    Absent => NoBase
-    Present { value: qn } =>
-      match symbol_index_lookup(index: index, qualified_path: qn) {
-        Absent => NoBase
-        Present { value: decl } =>
-          match list_head(xs: decl.children) {
-            Absent => NoBase
-            Present { value: domain_edge } =>
+fn as_callee_param_type(index: v2.std.symbol_index.SymbolIndex, callee: v2.std.node.Node, param: v2.std.node.Symbol) -> TypeRefText {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+    std.optional.Absent => NoBase
+    std.optional.Present { value: qn } =>
+      match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: qn) {
+        std.optional.Absent => NoBase
+        std.optional.Present { value: decl } =>
+          match std.algebra.list_head(xs: decl.children) {
+            std.optional.Absent => NoBase
+            std.optional.Present { value: domain_edge } =>
               fold(domain_edge.target.children, init: NoBase, f: fn(acc, e) {
                 match e.label {
-                  Authored { name: n } => if n == param { type_ref_text(n: symbol_index_binder_type_or_target(target: e.target)) } else { acc }
-                  StructuralLabel { label: _ } => acc
-                  Positional => acc
+                  v2.std.node.Authored { name: n } => if n == param { type_ref_text(n: v2.compiler.symbol_index_fill.symbol_index_binder_type_or_target(target: e.target)) } else { acc }
+                  v2.std.node.StructuralLabel { label: _ } => acc
+                  v2.std.node.Positional => acc
                 }
               })
           }
@@ -325,25 +285,25 @@ fn as_callee_param_type(index: SymbolIndex, callee: Node, param: Symbol) -> Type
   }
 }
 
-fn as_parent_of_transform(index: SymbolIndex, parent: Node, edge: Edge) -> AsParentRead {
-  match list_head(xs: positional_child_target_nodes(node: parent)) {
-    Absent => ParentOther
-    Present { value: op } =>
-      if canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_eq())
-        || canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_ne()) {
+fn as_parent_of_transform(index: v2.std.symbol_index.SymbolIndex, parent: v2.std.node.Node, edge: v2.std.node.Edge) -> AsParentRead {
+  match std.algebra.list_head(xs: v2.std.node.positional_child_target_nodes(node: parent)) {
+    std.optional.Absent => ParentOther
+    std.optional.Present { value: op } =>
+      if v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_eq())
+        || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_ne()) {
         ParentCompare
-      } else if canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_lt())
-        || canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_le())
-        || canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_gt())
-        || canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_ge()) {
+      } else if v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_lt())
+        || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_le())
+        || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_gt())
+        || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_ge()) {
         ParentOrder
-      } else if canonical_operation_wire_matches_operation(wire: op, operation: canonical_operation_op_add()) {
+      } else if v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_add()) {
         ParentAdd
       } else {
         match edge.label {
-          Authored { name: param } => ParentCall { callee: type_ref_text(n: op), declared: as_callee_param_type(index: index, callee: op, param: param) }
-          Positional => ParentCall { callee: type_ref_text(n: op), declared: NoBase }
-          StructuralLabel { label: _ } => ParentOther
+          v2.std.node.Authored { name: param } => ParentCall { callee: type_ref_text(n: op), declared: as_callee_param_type(index: index, callee: op, param: param) }
+          v2.std.node.Positional => ParentCall { callee: type_ref_text(n: op), declared: NoBase }
+          v2.std.node.StructuralLabel { label: _ } => ParentOther
         }
       }
   }
@@ -353,19 +313,19 @@ fn as_walk(
   module: String,
   enclosing: String,
   typing: AsTyping,
-  index: SymbolIndex,
-  n: Node,
+  index: v2.std.symbol_index.SymbolIndex,
+  n: v2.std.node.Node,
   parent: AsParentRead,
-  acc: FreeMonoid<AsSiteRow>
-) -> FreeMonoid<AsSiteRow> {
-  let here = if infer_transform_is_cast(node: n) {
-    match cast_target_optional(n: n) {
-      Absent => acc
-      Present { value: target } =>
-        match list_at_optional(xs: positional_child_target_nodes(node: n), index: 1) {
-          Absent => acc
-          Present { value: operand } =>
-            list_snoc_item(xs: acc, item: AsSiteRow {
+  acc: std.algebra.FreeMonoid<AsSiteRow>
+) -> std.algebra.FreeMonoid<AsSiteRow> {
+  let here = if v2.compiler.infer.infer_transform_is_cast(node: n) {
+    match v2.std.type_binder.cast_target_optional(n: n) {
+      std.optional.Absent => acc
+      std.optional.Present { value: target } =>
+        match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 1) {
+          std.optional.Absent => acc
+          std.optional.Present { value: operand } =>
+            std.algebra.list_snoc_item(xs: acc, item: AsSiteRow {
               module: module,
               enclosing: enclosing,
               occurrence: as_occurrence(n: n, operand: operand, target: target),
@@ -378,77 +338,77 @@ fn as_walk(
   } else { acc }
   fold(n.children, init: here, f: fn(a, e) {
     let child_parent = match n.kind {
-      ComputationNode { behavior: b } =>
+      v2.std.node.ComputationNode { behavior: b } =>
         match b {
-          Transform => as_parent_of_transform(index: index, parent: n, edge: e)
-          Value => ParentOther
-          Branch => ParentOther
-          Loop => ParentOther
-          Bind => ParentOther
-          Match => ParentOther
+          v2.std.node.Transform => as_parent_of_transform(index: index, parent: n, edge: e)
+          v2.std.node.Value => ParentOther
+          v2.std.node.Branch => ParentOther
+          v2.std.node.Loop => ParentOther
+          v2.std.node.Bind => ParentOther
+          v2.std.node.Match => ParentOther
         }
-      TypeNode { connective: _ } => ParentOther
+      v2.std.node.TypeNode { connective: _ } => ParentOther
     }
     as_walk(module: module, enclosing: enclosing, typing: typing, index: index, n: e.target, parent: child_parent, acc: a)
   })
 }
 
-fn as_site_rows(module: String, root: Node, typing: AsTyping, index: SymbolIndex) -> FreeMonoid<AsSiteRow> {
-  let members = fold(module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
-    concat(acc, module_body_member_edges(body: b))
+fn as_site_rows(module: String, root: v2.std.node.Node, typing: AsTyping, index: v2.std.symbol_index.SymbolIndex) -> std.algebra.FreeMonoid<AsSiteRow> {
+  let members = fold(v2.compiler.emit_produced.module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
+    concat(acc, v2.compiler.emit_produced.module_body_member_edges(body: b))
   })
-  fold_list(xs: members, empty: Empty, cons: fn(acc, edge) {
+  std.algebra.fold_list(xs: members, empty: std.algebra.Empty, cons: fn(acc, edge) {
     match edge.label {
-      Authored { name: n } =>
-        match find_arrow_body_child(root: edge.target) {
-          Accepted { value: body, diagnostics: _ } =>
+      v2.std.node.Authored { name: n } =>
+        match v2.std.node_query.find_arrow_body_child(root: edge.target) {
+          v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
             as_walk(
               module: module,
-              enclosing: symbol_lexeme(sym: n),
+              enclosing: v2.std.node.symbol_lexeme(sym: n),
               typing: typing,
               index: index,
               n: body,
               parent: ParentReturn { declared: as_arrow_return(arrow: edge.target) },
               acc: acc
             )
-          Rejected { diagnostics: _ } => acc
+          v2.std.diagnostic.Rejected { diagnostics: _ } => acc
         }
-      StructuralLabel { label: _ } => acc
-      Positional => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Positional => acc
     }
   })
 }
 
-fn as_arrow_return(arrow: Node) -> TypeRefText {
-  match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1) {
-    Present { value: r } => type_ref_text(n: r)
-    Absent => NoBase
+fn as_arrow_return(arrow: v2.std.node.Node) -> TypeRefText {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1) {
+    std.optional.Present { value: r } => type_ref_text(n: r)
+    std.optional.Absent => NoBase
   }
 }
 
-fn module_referenced_paths(root: Node) -> Map<String, Bool> {
-  fold_list(xs: node_subtree_nodes(root: root), empty: empty_map(), cons: fn(acc, n) {
-    match declaration_reference_path_optional(node: n) {
-      Present { value: qn } => map_insert(acc, qualified_name_to_dotted_string(qn: qn), true)
-      Absent => acc
+fn module_referenced_paths(root: v2.std.node.Node) -> Map<String, Bool> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: root), empty: empty_map(), cons: fn(acc, n) {
+    match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: qn } => map_insert(acc, v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn), true)
+      std.optional.Absent => acc
     }
   })
 }
 
 type TypeCensusModule {
   module: String
-  declarations: FreeMonoid<TypeDeclRow>
-  casts: FreeMonoid<AsSiteRow>
+  declarations: std.algebra.FreeMonoid<TypeDeclRow>
+  casts: std.algebra.FreeMonoid<AsSiteRow>
   references: Map<String, Bool>
 }
 
 fn type_census_module(
   module: String,
-  root: Node,
-  kinds: FreeMonoid<DeclaredTypeKind>,
-  modifiers: FreeMonoid<DeclaredTypeModifiers>,
+  root: v2.std.node.Node,
+  kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>,
+  modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers>,
   typing: AsTyping,
-  index: SymbolIndex
+  index: v2.std.symbol_index.SymbolIndex
 ) -> TypeCensusModule {
   TypeCensusModule {
     module: module,
@@ -478,17 +438,17 @@ type DeclarationVerdict {
 
 data brand_marker_path: String = "std.types.brand"
 
-fn has_nominal_opaque(ms: FreeMonoid<TypeDeclModifier>) -> Bool {
-  fold_list(xs: ms, empty: false, cons: fn(acc, m) {
+fn has_nominal_opaque(ms: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.TypeDeclModifier>) -> Bool {
+  std.algebra.fold_list(xs: ms, empty: false, cons: fn(acc, m) {
     match m {
-      NominalOpaqueModifier => true
-      SoleConstructorModifier => acc
+      v2.compiler.body_lowering_fold.NominalOpaqueModifier => true
+      v2.compiler.body_lowering_fold.SoleConstructorModifier => acc
     }
   })
 }
 
-fn only_brand(predicates: FreeMonoid<String>) -> Bool {
-  fold_list(xs: predicates, empty: true, cons: fn(acc, p) { acc && (p == brand_marker_path) })
+fn only_brand(predicates: std.algebra.FreeMonoid<String>) -> Bool {
+  std.algebra.fold_list(xs: predicates, empty: true, cons: fn(acc, p) { acc && (p == brand_marker_path) })
     && (count(predicates) > 0)
 }
 
@@ -504,7 +464,7 @@ fn declaration_verdict(row: TypeDeclRow, consumed: Bool) -> DeclarationVerdict {
         if only_brand(predicates: row.predicates) {
           DeclarationVerdict { row: row, class: UnconstrainedNominal, evidence: "where-clause resolves only to " + brand_marker_path }
         } else {
-          DeclarationVerdict { row: row, class: CheckedConstructionStage, evidence: "where-clause predicates resolve to " + fold_list(xs: row.predicates, empty: "", cons: fn(a, p) { a + p + " " }) }
+          DeclarationVerdict { row: row, class: CheckedConstructionStage, evidence: "where-clause predicates resolve to " + std.algebra.fold_list(xs: row.predicates, empty: "", cons: fn(a, p) { a + p + " " }) }
         }
       RecordForm { fields: f } =>
         if f > 1 {
@@ -591,13 +551,13 @@ fn nominal_over(v: DeclarationVerdict) -> Bool {
   }
 }
 
-fn declared_verdict(index: Map<String, DeclarationVerdict>, t: TypeRefText) -> Optional<DeclarationVerdict> {
+fn declared_verdict(index: Map<String, DeclarationVerdict>, t: TypeRefText) -> std.optional.Optional<DeclarationVerdict> {
   match t {
     DeclaredRef { path: p } => map_get(index, p)
-    KernelRef { name: _ } => Absent
-    ParamRef { name: _ } => Absent
-    StructuralRef => Absent
-    NoBase => Absent
+    KernelRef { name: _ } => std.optional.Absent
+    ParamRef { name: _ } => std.optional.Absent
+    StructuralRef => std.optional.Absent
+    NoBase => std.optional.Absent
   }
 }
 
@@ -651,7 +611,7 @@ fn cast_verdict(index: Map<String, DeclarationVerdict>, row: AsSiteRow) -> CastV
     OperandTypeUndecided { cause: c } => CastVerdict { row: row, class: CastOperandTypeUndecided, evidence: c }
     OperandTyped { type_ref: source } =>
       match declared_verdict(index: index, t: row.target) {
-        Present { value: tv } =>
+        std.optional.Present { value: tv } =>
           if is_true_alias(v: tv) && ref_equal(a: tv.row.base, b: source) {
             CastVerdict { row: row, class: AliasNoOp, evidence: ref_text(t: row.target) + " is an alias of " + ref_text(t: source) }
           } else if nominal_over(v: tv) && ref_equal(a: tv.row.base, b: source) {
@@ -659,26 +619,26 @@ fn cast_verdict(index: Map<String, DeclarationVerdict>, row: AsSiteRow) -> CastV
           } else {
             cast_from_source(index: index, row: row, source: source)
           }
-        Absent => cast_from_source(index: index, row: row, source: source)
+        std.optional.Absent => cast_from_source(index: index, row: row, source: source)
       }
   }
 }
 
 fn cast_from_source(index: Map<String, DeclarationVerdict>, row: AsSiteRow, source: TypeRefText) -> CastVerdict {
   match declared_verdict(index: index, t: source) {
-    Present { value: sv } =>
+    std.optional.Present { value: sv } =>
       if nominal_over(v: sv) && ref_equal(a: sv.row.base, b: row.target) {
         projection_verdict(row: row, target: row.target)
       } else {
         CastVerdict { row: row, class: CastException, evidence: ref_text(t: source) + " to " + ref_text(t: row.target) + ": neither is the other's base" }
       }
-    Absent =>
+    std.optional.Absent =>
       if ref_equal(a: source, b: row.target) {
         CastVerdict { row: row, class: AliasNoOp, evidence: "identity cast " + ref_text(t: source) }
       } else {
         match declared_verdict(index: index, t: row.target) {
-          Present { value: _ } => CastVerdict { row: row, class: CastException, evidence: ref_text(t: source) + " into " + ref_text(t: row.target) + ", which is not over it" }
-          Absent => CastVerdict { row: row, class: GenuineConversion, evidence: ref_text(t: source) + " to " + ref_text(t: row.target) + ", admitted by infer's coercion" }
+          std.optional.Present { value: _ } => CastVerdict { row: row, class: CastException, evidence: ref_text(t: source) + " into " + ref_text(t: row.target) + ", which is not over it" }
+          std.optional.Absent => CastVerdict { row: row, class: GenuineConversion, evidence: ref_text(t: source) + " to " + ref_text(t: row.target) + ", admitted by infer's coercion" }
         }
       }
   }
@@ -691,22 +651,22 @@ type UnreachedModule {
 }
 
 type TypeCensusRun {
-  modules: FreeMonoid<TypeCensusModule>
-  unreached: FreeMonoid<UnreachedModule>
+  modules: std.algebra.FreeMonoid<TypeCensusModule>
+  unreached: std.algebra.FreeMonoid<UnreachedModule>
 }
 
 type TypeCensusReceipt {
-  lines: FreeMonoid<String>
-  terminal: NativeClaimTerminal
+  lines: std.algebra.FreeMonoid<String>
+  terminal: std.compiler_entry.NativeClaimTerminal
 }
 
-fn declaration_index(vs: FreeMonoid<DeclarationVerdict>) -> Map<String, DeclarationVerdict> {
-  fold_list(xs: vs, empty: empty_map(), cons: fn(acc, v) { map_insert(acc, v.row.module + "." + v.row.symbol, v) })
+fn declaration_index(vs: std.algebra.FreeMonoid<DeclarationVerdict>) -> Map<String, DeclarationVerdict> {
+  std.algebra.fold_list(xs: vs, empty: empty_map(), cons: fn(acc, v) { map_insert(acc, v.row.module + "." + v.row.symbol, v) })
 }
 
 fn referenced_anywhere(run: TypeCensusRun, path: String) -> Bool {
-  fold_list(xs: run.modules, empty: false, cons: fn(acc, m) {
-    acc || match map_get(m.references, path) { Present { value: _ } => true  Absent => false }
+  std.algebra.fold_list(xs: run.modules, empty: false, cons: fn(acc, m) {
+    acc || match map_get(m.references, path) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
   })
 }
 
@@ -757,17 +717,17 @@ fn form_text(f: TypeDeclForm) -> String {
 
 fn tally(acc: Map<String, Int>, key: String) -> Map<String, Int> {
   match map_get(acc, key) {
-    Present { value: n } => map_insert(acc, key, n + 1)
-    Absent => map_insert(acc, key, 1)
+    std.optional.Present { value: n } => map_insert(acc, key, n + 1)
+    std.optional.Absent => map_insert(acc, key, 1)
   }
 }
 
-fn tally_lines(kind: String, m: Map<String, Int>) -> List<String> {
-  map(map_keys(m), k => "summary " + kind + " " + k + " " + to_string(match map_get(m, k) { Present { value: n } => n  Absent => 0 }))
+fn tally_lines(kind: String, m: Map<String, Int>) -> std.types.List<String> {
+  map(map_keys(m), k => "summary " + kind + " " + k + " " + to_string(match map_get(m, k) { std.optional.Present { value: n } => n  std.optional.Absent => 0 }))
 }
 
-fn affected_modules(decls: FreeMonoid<DeclarationVerdict>, casts: FreeMonoid<CastVerdict>) -> List<String> {
-  let affected = fold_list(xs: casts, empty: fold_list(xs: decls, empty: empty_map(), cons: fn(acc, v) {
+fn affected_modules(decls: std.algebra.FreeMonoid<DeclarationVerdict>, casts: std.algebra.FreeMonoid<CastVerdict>) -> std.types.List<String> {
+  let affected = std.algebra.fold_list(xs: casts, empty: std.algebra.fold_list(xs: decls, empty: empty_map(), cons: fn(acc, v) {
     match v.class {
       UnconstrainedNominal => map_insert(acc, v.row.module, true)
       CheckedConstructionStage => map_insert(acc, v.row.module, true)
@@ -795,29 +755,29 @@ fn affected_modules(decls: FreeMonoid<DeclarationVerdict>, casts: FreeMonoid<Cas
 }
 
 fn type_census_receipt(run: TypeCensusRun) -> TypeCensusReceipt {
-  let decl_rows: FreeMonoid<TypeDeclRow> = fold_list(xs: run.modules, empty: Empty, cons: fn(acc, m) {
-    fold_list(xs: m.declarations, empty: acc, cons: fn(a, r) { list_snoc_item(xs: a, item: r) })
+  let decl_rows: std.algebra.FreeMonoid<TypeDeclRow> = std.algebra.fold_list(xs: run.modules, empty: std.algebra.Empty, cons: fn(acc, m) {
+    std.algebra.fold_list(xs: m.declarations, empty: acc, cons: fn(a, r) { std.algebra.list_snoc_item(xs: a, item: r) })
   })
-  let decls: FreeMonoid<DeclarationVerdict> = fold_list(xs: decl_rows, empty: Empty, cons: fn(acc, r) {
-    list_snoc_item(xs: acc, item: declaration_verdict(row: r, consumed: referenced_anywhere(run: run, path: r.module + "." + r.symbol)))
+  let decls: std.algebra.FreeMonoid<DeclarationVerdict> = std.algebra.fold_list(xs: decl_rows, empty: std.algebra.Empty, cons: fn(acc, r) {
+    std.algebra.list_snoc_item(xs: acc, item: declaration_verdict(row: r, consumed: referenced_anywhere(run: run, path: r.module + "." + r.symbol)))
   })
   let index: Map<String, DeclarationVerdict> = declaration_index(vs: decls)
-  let casts: FreeMonoid<CastVerdict> = fold_list(xs: run.modules, empty: Empty, cons: fn(acc, m) {
-    fold_list(xs: m.casts, empty: acc, cons: fn(a, r) { list_snoc_item(xs: a, item: cast_verdict(index: index, row: r)) })
+  let casts: std.algebra.FreeMonoid<CastVerdict> = std.algebra.fold_list(xs: run.modules, empty: std.algebra.Empty, cons: fn(acc, m) {
+    std.algebra.fold_list(xs: m.casts, empty: acc, cons: fn(a, r) { std.algebra.list_snoc_item(xs: a, item: cast_verdict(index: index, row: r)) })
   })
-  let unreached_lines: FreeMonoid<String> = fold_list(xs: run.unreached, empty: Empty, cons: fn(acc, u) { list_snoc_item(xs: acc, item: "unreached " + u.module + " stage=" + u.stage + " cause=" + u.cause) })
-  let with_decls: FreeMonoid<String> = fold_list(xs: decls, empty: unreached_lines, cons: fn(acc, v) {
-    list_snoc_item(xs: acc, item: "decl " + v.row.module + " " + v.row.symbol + " form=" + form_text(f: v.row.form) + " class=" + decl_class_text(c: v.class) + " witness=" + v.row.module + "." + v.row.symbol + " evidence=" + v.evidence)
+  let unreached_lines: std.algebra.FreeMonoid<String> = std.algebra.fold_list(xs: run.unreached, empty: std.algebra.Empty, cons: fn(acc, u) { std.algebra.list_snoc_item(xs: acc, item: "unreached " + u.module + " stage=" + u.stage + " cause=" + u.cause) })
+  let with_decls: std.algebra.FreeMonoid<String> = std.algebra.fold_list(xs: decls, empty: unreached_lines, cons: fn(acc, v) {
+    std.algebra.list_snoc_item(xs: acc, item: "decl " + v.row.module + " " + v.row.symbol + " form=" + form_text(f: v.row.form) + " class=" + decl_class_text(c: v.class) + " witness=" + v.row.module + "." + v.row.symbol + " evidence=" + v.evidence)
   })
-  let with_casts: FreeMonoid<String> = fold_list(xs: casts, empty: with_decls, cons: fn(acc, v) {
-    list_snoc_item(xs: acc, item: "cast " + v.row.module + " " + v.row.enclosing + "@" + to_string(v.row.occurrence) + " target=" + ref_text(t: v.row.target) + " class=" + cast_class_text(c: v.class) + " witness=" + v.row.module + "." + v.row.enclosing + "@" + to_string(v.row.occurrence) + " evidence=" + v.evidence)
+  let with_casts: std.algebra.FreeMonoid<String> = std.algebra.fold_list(xs: casts, empty: with_decls, cons: fn(acc, v) {
+    std.algebra.list_snoc_item(xs: acc, item: "cast " + v.row.module + " " + v.row.enclosing + "@" + to_string(v.row.occurrence) + " target=" + ref_text(t: v.row.target) + " class=" + cast_class_text(c: v.class) + " witness=" + v.row.module + "." + v.row.enclosing + "@" + to_string(v.row.occurrence) + " evidence=" + v.evidence)
   })
-  let with_affected: FreeMonoid<String> = fold(affected_modules(decls: decls, casts: casts), init: with_casts, f: fn(acc, m) { list_snoc_item(xs: acc, item: "affected " + m) })
-  let decl_tally: Map<String, Int> = fold_list(xs: decls, empty: empty_map(), cons: fn(acc, v) { tally(acc: acc, key: decl_class_text(c: v.class)) })
-  let cast_tally: Map<String, Int> = fold_list(xs: casts, empty: empty_map(), cons: fn(acc, v) { tally(acc: acc, key: cast_class_text(c: v.class)) })
-  let with_tallies: FreeMonoid<String> = fold(concat(tally_lines(kind: "decl", m: decl_tally), tally_lines(kind: "cast", m: cast_tally)), init: with_affected, f: fn(acc, l) { list_snoc_item(xs: acc, item: l) })
-  let lines: FreeMonoid<String> = list_snoc_item(xs: with_tallies, item: "summary modules " + to_string(length(xs: run.modules)) + " unreached " + to_string(length(xs: run.unreached)))
-  let undecided: Int = fold_list(xs: decls, empty: 0, cons: fn(acc, v) {
+  let with_affected: std.algebra.FreeMonoid<String> = fold(affected_modules(decls: decls, casts: casts), init: with_casts, f: fn(acc, m) { std.algebra.list_snoc_item(xs: acc, item: "affected " + m) })
+  let decl_tally: Map<String, Int> = std.algebra.fold_list(xs: decls, empty: empty_map(), cons: fn(acc, v) { tally(acc: acc, key: decl_class_text(c: v.class)) })
+  let cast_tally: Map<String, Int> = std.algebra.fold_list(xs: casts, empty: empty_map(), cons: fn(acc, v) { tally(acc: acc, key: cast_class_text(c: v.class)) })
+  let with_tallies: std.algebra.FreeMonoid<String> = fold(concat(tally_lines(kind: "decl", m: decl_tally), tally_lines(kind: "cast", m: cast_tally)), init: with_affected, f: fn(acc, l) { std.algebra.list_snoc_item(xs: acc, item: l) })
+  let lines: std.algebra.FreeMonoid<String> = std.algebra.list_snoc_item(xs: with_tallies, item: "summary modules " + to_string(std.algebra.length(xs: run.modules)) + " unreached " + to_string(std.algebra.length(xs: run.unreached)))
+  let undecided: Int = std.algebra.fold_list(xs: decls, empty: 0, cons: fn(acc, v) {
     match v.class {
       DeclarationUndecided => acc + 1
       TrueAlias => acc
@@ -831,12 +791,12 @@ fn type_census_receipt(run: TypeCensusRun) -> TypeCensusReceipt {
       ResourceUnclassified => acc
     }
   })
-  if length(xs: run.unreached) > 0 {
-    TypeCensusReceipt { lines: lines, terminal: NativeClaimNoObservation { reason: to_string(length(xs: run.unreached)) + " modules have no reference index (listed as unreached)" } }
+  if std.algebra.length(xs: run.unreached) > 0 {
+    TypeCensusReceipt { lines: lines, terminal: std.compiler_entry.NativeClaimNoObservation { reason: to_string(std.algebra.length(xs: run.unreached)) + " modules have no reference index (listed as unreached)" } }
   } else if undecided > 0 {
-    TypeCensusReceipt { lines: lines, terminal: NativeClaimNoObservation { reason: to_string(undecided) + " declarations have an undecided form" } }
+    TypeCensusReceipt { lines: lines, terminal: std.compiler_entry.NativeClaimNoObservation { reason: to_string(undecided) + " declarations have an undecided form" } }
   } else {
-    TypeCensusReceipt { lines: lines, terminal: NativeClaimHeld }
+    TypeCensusReceipt { lines: lines, terminal: std.compiler_entry.NativeClaimHeld }
   }
 }
 
@@ -846,14 +806,14 @@ type TypeCensusContribution
 
 fn type_census_contribution(
   module: String,
-  resolved: ResolvedTree,
-  normalized: Optional<NormalizedTree>,
+  resolved: v2.compiler.resolve.ResolvedTree,
+  normalized: std.optional.Optional<v2.compiler.normalized_tree.NormalizedTree>,
   typing: AsTyping
 ) -> TypeCensusContribution {
   match normalized {
-    Absent =>
+    std.optional.Absent =>
       TypeCensusUnreached { unreached: UnreachedModule { module: module, stage: "normalize", cause: "resolved, but the context holds no normalized tree under this name" } }
-    Present { value: nt } =>
+    std.optional.Present { value: nt } =>
       TypeCensusContributed { module: type_census_module(
         module: module,
         root: resolved.root,
@@ -871,11 +831,11 @@ fn type_census_unreached(module: String, stage: String, cause: String) -> TypeCe
 
 fn type_census_run_add(run: TypeCensusRun, c: TypeCensusContribution) -> TypeCensusRun {
   match c {
-    TypeCensusContributed { module: m } => TypeCensusRun { modules: list_snoc_item(xs: run.modules, item: m), unreached: run.unreached }
-    TypeCensusUnreached { unreached: u } => TypeCensusRun { modules: run.modules, unreached: list_snoc_item(xs: run.unreached, item: u) }
+    TypeCensusContributed { module: m } => TypeCensusRun { modules: std.algebra.list_snoc_item(xs: run.modules, item: m), unreached: run.unreached }
+    TypeCensusUnreached { unreached: u } => TypeCensusRun { modules: run.modules, unreached: std.algebra.list_snoc_item(xs: run.unreached, item: u) }
   }
 }
 
 fn type_census_run_empty() -> TypeCensusRun {
-  TypeCensusRun { modules: Empty, unreached: Empty }
+  TypeCensusRun { modules: std.algebra.Empty, unreached: std.algebra.Empty }
 }

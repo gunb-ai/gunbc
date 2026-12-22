@@ -1,85 +1,35 @@
 module product.printed_chassis.cadquery_realization
-import product.printed_chassis.assembly_geometry {Primitive,Block,RoundPrism,ProfilePrism,ProfileVertex,AssemblyPart}
-import product.printed_chassis.assembly_review_checks {primitive_positive,component}
-import std.euclidean_geometry {Axis3X,Axis3Y,Axis3Z}
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import std.decimal {
-  ExactDecimal,
-  ExactDecimalAdmission,
-  ExactDecimalAdmitted,
-  ExactDecimalScaleRefused,
-  admit_exact_decimal,
-  exact_decimal_wire,
-}
-import product.printed_chassis.coupon {
-  CouponOperation,
-  OpThroughHole,
-  PlateDimensions,
-  HoleDiameterCouponGeometry,
-  LengthLadder,
-  LadderConstruction,
-  LadderReady,
-  LadderStepIsZero,
-  LadderTooFewRungs,
-  hole_ladder_spec,
-}
-import product.printed_chassis.realization_contract {
-  AdmittedRealizationV0,
-  admitted_realization_geometry,
-  realization_contract,
-  judge_realization,
-  RealizationVerdict,
-  RealizationAccepted,
-  RealizationRejected,
-  RealizationRefusedAtWire,
-  RawRealizationEnvelope,
-  raw_realization_envelope,
-  RawOperationRow,
-  raw_operation_row,
-  contract_schema_version,
-}
-import product.printed_chassis.fan_mount {
-  FanMountGeometry, fan_mount_plate, fan_mount_bore, fan_mount_mounting_holes,
-}
-import product.printed_chassis.standoff_gauge {
-  StandoffGaugeGeometry, standoff_gauge_plate, standoff_gauge_holes,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { CouponCadQueryProgramArtifact }
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type MillimetreRendering
-  = MillimetreRendered { wire: NonEmptyStr }
+  = MillimetreRendered { wire: std.types.NonEmptyStr }
   | MillimetreScaleRefused { micrometres: Int }
 
-fn micrometre_millimetre_wire(m: Micrometer) -> MillimetreRendering {
-  match admit_exact_decimal(units: micrometer_count(m: m), fraction_digits: 3) {
-    ExactDecimalAdmitted { canonical: c } =>
-      MillimetreRendered { wire: exact_decimal_wire(d: c) as NonEmptyStr }
-    ExactDecimalScaleRefused { observed_fraction_digits: _ } =>
-      MillimetreScaleRefused { micrometres: micrometer_count(m: m) }
+fn micrometre_millimetre_wire(m: std.measure.Micrometer) -> MillimetreRendering {
+  match std.decimal.admit_exact_decimal(units: std.measure.micrometer_count(m: m), fraction_digits: 3) {
+    std.decimal.ExactDecimalAdmitted { canonical: c } =>
+      MillimetreRendered { wire: std.decimal.exact_decimal_wire(d: c) as std.types.NonEmptyStr }
+    std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } =>
+      MillimetreScaleRefused { micrometres: std.measure.micrometer_count(m: m) }
   }
 }
 
-fn micrometre_half_millimetre_wire(m: Micrometer) -> MillimetreRendering {
-  match admit_exact_decimal(units: micrometer_count(m: m) * 5, fraction_digits: 4) {
-    ExactDecimalAdmitted { canonical: c } =>
-      MillimetreRendered { wire: exact_decimal_wire(d: c) as NonEmptyStr }
-    ExactDecimalScaleRefused { observed_fraction_digits: _ } =>
-      MillimetreScaleRefused { micrometres: micrometer_count(m: m) }
+fn micrometre_half_millimetre_wire(m: std.measure.Micrometer) -> MillimetreRendering {
+  match std.decimal.admit_exact_decimal(units: std.measure.micrometer_count(m: m) * 5, fraction_digits: 4) {
+    std.decimal.ExactDecimalAdmitted { canonical: c } =>
+      MillimetreRendered { wire: std.decimal.exact_decimal_wire(d: c) as std.types.NonEmptyStr }
+    std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } =>
+      MillimetreScaleRefused { micrometres: std.measure.micrometer_count(m: m) }
   }
 }
 
-data cut_overtravel: Micrometer = micrometer(count: 1000)
+data cut_overtravel: std.measure.Micrometer = std.measure.micrometer(count: 1000)
 
 type CadQueryProgram sole_constructor {
-  source: NonEmptyStr
+  source: std.types.NonEmptyStr
 }
 
-fn cadquery_program_source(p: CadQueryProgram) -> NonEmptyStr {
+fn cadquery_program_source(p: CadQueryProgram) -> std.types.NonEmptyStr {
   p.source
 }
 
@@ -117,7 +67,7 @@ fn build_substitution(acc: LineBuild, s: SourceSubstitution) -> LineBuild {
   }
 }
 
-fn emit_line(substitutions: List<SourceSubstitution>, tail: String) -> LineEmission {
+fn emit_line(substitutions: std.types.List<SourceSubstitution>, tail: String) -> LineEmission {
   let b = fold(substitutions, init: LineBuild { text: "", refusal: NoDimensionRefused }, f: build_substitution)
   match b.refusal {
     DimensionRefused { micrometres: um } => LineDimensionUnrenderable { micrometres: um }
@@ -126,15 +76,15 @@ fn emit_line(substitutions: List<SourceSubstitution>, tail: String) -> LineEmiss
 }
 
 type InstructionSubjectV0
-  = RealizePlateV0 { plate: PlateDimensions }
-  | RealizeThroughHoleV0 { operation: CouponOperation, plate_thickness: Micrometer }
+  = RealizePlateV0 { plate: product.printed_chassis.coupon.PlateDimensions }
+  | RealizeThroughHoleV0 { operation: product.printed_chassis.coupon.CouponOperation, plate_thickness: std.measure.Micrometer }
 
 type CadQueryInstructionV0 sole_constructor {
   subject: InstructionSubjectV0
 }
 
 type CadQueryEmissionPlanV0 sole_constructor {
-  instructions: List<CadQueryInstructionV0>
+  instructions: std.types.List<CadQueryInstructionV0>
 }
 
 fn instruction_line(i: CadQueryInstructionV0) -> LineEmission {
@@ -150,7 +100,7 @@ fn instruction_line(i: CadQueryInstructionV0) -> LineEmission {
       )
     RealizeThroughHoleV0 { operation: op, plate_thickness: t } =>
       match op {
-        OpThroughHole { diameter: d, center_x: cx, center_y: cy } =>
+        product.printed_chassis.coupon.OpThroughHole { diameter: d, center_x: cx, center_y: cy } =>
           emit_line(
             substitutions: [
               SourceSubstitution { prefix: "result = result.cut(cq.Workplane(\"XY\", origin=(0, 0, -", rendering: micrometre_millimetre_wire(m: cut_overtravel) },
@@ -160,7 +110,7 @@ fn instruction_line(i: CadQueryInstructionV0) -> LineEmission {
               SourceSubstitution {
                 prefix: ").extrude(",
                 rendering: micrometre_millimetre_wire(
-                  m: micrometer(count: micrometer_count(m: t) + 2 * micrometer_count(m: cut_overtravel)),
+                  m: std.measure.micrometer(count: std.measure.micrometer_count(m: t) + 2 * std.measure.micrometer_count(m: cut_overtravel)),
                 ),
               },
             ],
@@ -170,8 +120,8 @@ fn instruction_line(i: CadQueryInstructionV0) -> LineEmission {
   }
 }
 
-fn cadquery_emission_plan(a: AdmittedRealizationV0) -> CadQueryEmissionPlanV0 {
-  let g = admitted_realization_geometry(a: a)
+fn cadquery_emission_plan(a: product.printed_chassis.realization_contract.AdmittedRealizationV0) -> CadQueryEmissionPlanV0 {
+  let g = product.printed_chassis.realization_contract.admitted_realization_geometry(a: a)
   CadQueryEmissionPlanV0 {
     instructions: concat(
       [
@@ -186,7 +136,7 @@ fn cadquery_emission_plan(a: AdmittedRealizationV0) -> CadQueryEmissionPlanV0 {
 }
 
 type LineScan sole_constructor {
-  lines: List<String>
+  lines: std.types.List<String>
   refusal: DimensionRefusal
 }
 
@@ -203,7 +153,7 @@ fn scan_line(acc: LineScan, e: LineEmission) -> LineScan {
 
 data cadquery_preamble: String = "import cadquery as cq\n"
 
-fn realize_admitted(a: AdmittedRealizationV0) -> CadQueryEmission {
+fn realize_admitted(a: product.printed_chassis.realization_contract.AdmittedRealizationV0) -> CadQueryEmission {
   emit_instruction_plan(plan: cadquery_emission_plan(a: a))
 }
 
@@ -218,7 +168,7 @@ fn emit_instruction_plan(plan: CadQueryEmissionPlanV0) -> CadQueryEmission {
     NoDimensionRefused =>
       CadQueryEmitted {
         program: CadQueryProgram {
-          source: join([cadquery_preamble, join(scan.lines, "")], "") as NonEmptyStr,
+          source: join([cadquery_preamble, join(scan.lines, "")], "") as std.types.NonEmptyStr,
         },
       }
   }
@@ -228,29 +178,29 @@ type CouponProgramGeneration
   = CouponProgramGenerated { content: String }
   | CouponProgramRefused { reason: String }
 
-fn coupon_wire_row(op: CouponOperation) -> RawOperationRow {
+fn coupon_wire_row(op: product.printed_chassis.coupon.CouponOperation) -> product.printed_chassis.realization_contract.RawOperationRow {
   match op {
-    OpThroughHole { diameter: d, center_x: x, center_y: y } =>
-      raw_operation_row(
+    product.printed_chassis.coupon.OpThroughHole { diameter: d, center_x: x, center_y: y } =>
+      product.printed_chassis.realization_contract.raw_operation_row(
         kind: "through_hole",
         diameter_um: d,
-        center_x_um: micrometer_count(m: x),
-        center_y_um: micrometer_count(m: y),
+        center_x_um: std.measure.micrometer_count(m: x),
+        center_y_um: std.measure.micrometer_count(m: y),
       )
   }
 }
 
 fn expected_coupon_cadquery_program() -> CouponProgramGeneration {
-  match hole_ladder_spec {
-    LadderStepIsZero =>
+  match product.printed_chassis.coupon.hole_ladder_spec {
+    product.printed_chassis.coupon.LadderStepIsZero =>
       CouponProgramRefused { reason: "coupon ladder declaration refused: step is zero" }
-    LadderTooFewRungs { supplied: _ } =>
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } =>
       CouponProgramRefused { reason: "coupon ladder declaration refused: too few rungs" }
-    LadderReady { ladder: l } => {
-      let contract = realization_contract(declaration: l)
+    product.printed_chassis.coupon.LadderReady { ladder: l } => {
+      let contract = product.printed_chassis.realization_contract.realization_contract(declaration: l)
       let g = contract.specimen.geometry
-      let envelope = raw_realization_envelope(
-        schema_version: contract_schema_version,
+      let envelope = product.printed_chassis.realization_contract.raw_realization_envelope(
+        schema_version: product.printed_chassis.realization_contract.contract_schema_version,
         plate_x_um: g.plate.size_x,
         plate_y_um: g.plate.size_y,
         plate_z_um: g.plate.size_z,
@@ -259,12 +209,12 @@ fn expected_coupon_cadquery_program() -> CouponProgramGeneration {
           concat(acc, [coupon_wire_row(op: op)])
         }),
       )
-      match judge_realization(contract: contract, envelope: envelope) {
-        RealizationRefusedAtWire { refusal: _ } =>
+      match product.printed_chassis.realization_contract.judge_realization(contract: contract, envelope: envelope) {
+        product.printed_chassis.realization_contract.RealizationRefusedAtWire { refusal: _ } =>
           CouponProgramRefused { reason: "canonical coupon envelope refused at the wire" }
-        RealizationRejected { divergence: _ } =>
+        product.printed_chassis.realization_contract.RealizationRejected { divergence: _ } =>
           CouponProgramRefused { reason: "canonical coupon envelope diverged from its own contract" }
-        RealizationAccepted { admitted: a } =>
+        product.printed_chassis.realization_contract.RealizationAccepted { admitted: a } =>
           match realize_admitted(a: a) {
             CadQueryDimensionUnrenderable { micrometres: _ } =>
               CouponProgramRefused { reason: "a coupon dimension could not be rendered as an exact decimal" }
@@ -278,17 +228,17 @@ fn expected_coupon_cadquery_program() -> CouponProgramGeneration {
 
 
 type AdmittedPlatePartV0 sole_constructor {
-  plate: PlateDimensions
-  holes: List<CouponOperation>
+  plate: product.printed_chassis.coupon.PlateDimensions
+  holes: std.types.List<product.printed_chassis.coupon.CouponOperation>
 }
 
-fn admitted_plate_part_holes(p: AdmittedPlatePartV0) -> List<CouponOperation> { p.holes }
+fn admitted_plate_part_holes(p: AdmittedPlatePartV0) -> std.types.List<product.printed_chassis.coupon.CouponOperation> { p.holes }
 
 
-fn plate_part_from_fan_mount(g: FanMountGeometry) -> AdmittedPlatePartV0 {
+fn plate_part_from_fan_mount(g: product.printed_chassis.fan_mount.FanMountGeometry) -> AdmittedPlatePartV0 {
   AdmittedPlatePartV0 {
-    plate: fan_mount_plate(g: g),
-    holes: concat([fan_mount_bore(g: g)], fan_mount_mounting_holes(g: g)),
+    plate: product.printed_chassis.fan_mount.fan_mount_plate(g: g),
+    holes: concat([product.printed_chassis.fan_mount.fan_mount_bore(g: g)], product.printed_chassis.fan_mount.fan_mount_mounting_holes(g: g)),
   }
 }
 
@@ -309,87 +259,87 @@ fn realize_plate_part(p: AdmittedPlatePartV0) -> CadQueryEmission {
   emit_instruction_plan(plan: plate_part_emission_plan(p: p))
 }
 
-fn plate_part_from_standoff_gauge(g: StandoffGaugeGeometry) -> AdmittedPlatePartV0 {
+fn plate_part_from_standoff_gauge(g: product.printed_chassis.standoff_gauge.StandoffGaugeGeometry) -> AdmittedPlatePartV0 {
   AdmittedPlatePartV0 {
-    plate: standoff_gauge_plate(g: g),
-    holes: standoff_gauge_holes(g: g),
+    plate: product.printed_chassis.standoff_gauge.standoff_gauge_plate(g: g),
+    holes: product.printed_chassis.standoff_gauge.standoff_gauge_holes(g: g),
   }
 }
 
 type ReviewCsgAction = BeginReviewSolid | UnionReviewSolid | CutReviewSolid
-type ReviewCadQueryProgram sole_constructor {source:NonEmptyStr}
+type ReviewCadQueryProgram sole_constructor {source:std.types.NonEmptyStr}
 type ReviewCadQueryEmission = ReviewCadQueryEmitted {program:ReviewCadQueryProgram} | ReviewCadQueryRefused {reason:String}
 fn review_program_source(p:ReviewCadQueryProgram) -> String {p.source as String}
-fn review_dimension(prefix:String,n:Int) -> SourceSubstitution {SourceSubstitution {prefix:prefix,rendering:micrometre_millimetre_wire(m:micrometer(count:n))}}
-fn review_primitive_line(p:Primitive,action:ReviewCsgAction) -> LineEmission {
+fn review_dimension(prefix:String,n:Int) -> SourceSubstitution {SourceSubstitution {prefix:prefix,rendering:micrometre_millimetre_wire(m:std.measure.micrometer(count:n))}}
+fn review_primitive_line(p:product.printed_chassis.assembly_geometry.Primitive,action:ReviewCsgAction) -> LineEmission {
  let start=match action {BeginReviewSolid=>"result = " UnionReviewSolid=>"result = result.fuse(" CutReviewSolid=>"result = result.cut("}
  let end=match action {BeginReviewSolid=>"\n" UnionReviewSolid=>")\n" CutReviewSolid=>")\n"}
  match p {
- Block {size:s,center:c}=>emit_line(substitutions:[
+ product.printed_chassis.assembly_geometry.Block {size:s,center:c}=>emit_line(substitutions:[
  SourceSubstitution {prefix:concat(start,"cq.Workplane('XY').box("),rendering:micrometre_millimetre_wire(m:s.size_x)},
  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:s.size_y)},
  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:s.size_z)},
- review_dimension(prefix:", centered=(True,True,True)).val().translate((",n:component(p:c,a:Axis3X)),
- review_dimension(prefix:",",n:component(p:c,a:Axis3Y)),review_dimension(prefix:",",n:component(p:c,a:Axis3Z))],tail:concat("))",end))
- ProfilePrism {outline:o,axis:a,length:l,center:c}=>{
- let cx=component(p:c,a:Axis3X)
- let cy=component(p:c,a:Axis3Y)
- let cz=component(p:c,a:Axis3Z)
- let lx=match a {Axis3X=>micrometer_count(m:l) Axis3Y=>0 Axis3Z=>0}
- let ly=match a {Axis3Y=>micrometer_count(m:l) Axis3X=>0 Axis3Z=>0}
- let lz=match a {Axis3Z=>micrometer_count(m:l) Axis3X=>0 Axis3Y=>0}
+ review_dimension(prefix:", centered=(True,True,True)).val().translate((",n:product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3X)),
+ review_dimension(prefix:",",n:product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3Y)),review_dimension(prefix:",",n:product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3Z))],tail:concat("))",end))
+ product.printed_chassis.assembly_geometry.ProfilePrism {outline:o,axis:a,length:l,center:c}=>{
+ let cx=product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3X)
+ let cy=product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3Y)
+ let cz=product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3Z)
+ let lx=match a {std.euclidean_geometry.Axis3X=>std.measure.micrometer_count(m:l) std.euclidean_geometry.Axis3Y=>0 std.euclidean_geometry.Axis3Z=>0}
+ let ly=match a {std.euclidean_geometry.Axis3Y=>std.measure.micrometer_count(m:l) std.euclidean_geometry.Axis3X=>0 std.euclidean_geometry.Axis3Z=>0}
+ let lz=match a {std.euclidean_geometry.Axis3Z=>std.measure.micrometer_count(m:l) std.euclidean_geometry.Axis3X=>0 std.euclidean_geometry.Axis3Y=>0}
  let vertex_subs=flat_map(enumerate(o),r=>{
   let v=r.second
-  let x=match a {Axis3X=>cx Axis3Y=>cx+v.u Axis3Z=>cx+v.u}
-  let y=match a {Axis3X=>cy+v.u Axis3Y=>cy Axis3Z=>cy+v.v}
-  let z=match a {Axis3X=>cz+v.v Axis3Y=>cz+v.v Axis3Z=>cz}
+  let x=match a {std.euclidean_geometry.Axis3X=>cx std.euclidean_geometry.Axis3Y=>cx+v.u std.euclidean_geometry.Axis3Z=>cx+v.u}
+  let y=match a {std.euclidean_geometry.Axis3X=>cy+v.u std.euclidean_geometry.Axis3Y=>cy std.euclidean_geometry.Axis3Z=>cy+v.v}
+  let z=match a {std.euclidean_geometry.Axis3X=>cz+v.v std.euclidean_geometry.Axis3Y=>cz+v.v std.euclidean_geometry.Axis3Z=>cz}
   [review_dimension(prefix:if r.first==0 {concat(start,"cq.Solid.extrudeLinear(cq.Face.makeFromWires(cq.Wire.makePolygon([cq.Vector(")} else {"),cq.Vector("},n:x),
-   SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:micrometer(count:lx))},
+   SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:std.measure.micrometer(count:lx))},
    review_dimension(prefix:",",n:y),
-   SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:micrometer(count:ly))},
+   SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:std.measure.micrometer(count:ly))},
    review_dimension(prefix:",",n:z),
-   SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:micrometer(count:lz))}]
+   SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:std.measure.micrometer(count:lz))}]
  })
  emit_line(substitutions:concat(vertex_subs,[
-  SourceSubstitution {prefix:")],close=True)),cq.Vector(",rendering:micrometre_millimetre_wire(m:micrometer(count:lx))},
-  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:micrometer(count:ly))},
-  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:micrometer(count:lz))}]),tail:concat("))",end))
+  SourceSubstitution {prefix:")],close=True)),cq.Vector(",rendering:micrometre_millimetre_wire(m:std.measure.micrometer(count:lx))},
+  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:std.measure.micrometer(count:ly))},
+  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:std.measure.micrometer(count:lz))}]),tail:concat("))",end))
  }
- RoundPrism {diameter:d,length:l,axis:a,center:c}=>{
- let axis=match a {Axis3X=>"(1,0,0)" Axis3Y=>"(0,1,0)" Axis3Z=>"(0,0,1)"}
+ product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:l,axis:a,center:c}=>{
+ let axis=match a {std.euclidean_geometry.Axis3X=>"(1,0,0)" std.euclidean_geometry.Axis3Y=>"(0,1,0)" std.euclidean_geometry.Axis3Z=>"(0,0,1)"}
  emit_line(substitutions:[
  SourceSubstitution {prefix:concat(start,"cq.Solid.makeCylinder("),rendering:micrometre_half_millimetre_wire(m:d)},
  SourceSubstitution {prefix:",",rendering:micrometre_millimetre_wire(m:l)},
- SourceSubstitution {prefix:",cq.Vector(0,0,0),cq.Vector",rendering:MillimetreRendered {wire:axis as NonEmptyStr}},
- review_dimension(prefix:").translate((",n:component(p:c,a:Axis3X)),
- SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:micrometer(count:match a {Axis3X=>micrometer_count(m:l) Axis3Y=>0 Axis3Z=>0}))},
- review_dimension(prefix:",",n:component(p:c,a:Axis3Y)),
- SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:micrometer(count:match a {Axis3Y=>micrometer_count(m:l) Axis3X=>0 Axis3Z=>0}))},
- review_dimension(prefix:",",n:component(p:c,a:Axis3Z)),
- SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:micrometer(count:match a {Axis3Z=>micrometer_count(m:l) Axis3X=>0 Axis3Y=>0}))}
+ SourceSubstitution {prefix:",cq.Vector(0,0,0),cq.Vector",rendering:MillimetreRendered {wire:axis as std.types.NonEmptyStr}},
+ review_dimension(prefix:").translate((",n:product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3X)),
+ SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:std.measure.micrometer(count:match a {std.euclidean_geometry.Axis3X=>std.measure.micrometer_count(m:l) std.euclidean_geometry.Axis3Y=>0 std.euclidean_geometry.Axis3Z=>0}))},
+ review_dimension(prefix:",",n:product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3Y)),
+ SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:std.measure.micrometer(count:match a {std.euclidean_geometry.Axis3Y=>std.measure.micrometer_count(m:l) std.euclidean_geometry.Axis3X=>0 std.euclidean_geometry.Axis3Z=>0}))},
+ review_dimension(prefix:",",n:product.printed_chassis.assembly_review_checks.component(p:c,a:std.euclidean_geometry.Axis3Z)),
+ SourceSubstitution {prefix:"-",rendering:micrometre_half_millimetre_wire(m:std.measure.micrometer(count:match a {std.euclidean_geometry.Axis3Z=>std.measure.micrometer_count(m:l) std.euclidean_geometry.Axis3X=>0 std.euclidean_geometry.Axis3Y=>0}))}
  ],tail:concat("))",end))
  }
  }
 }
-fn review_part_lines(p:AssemblyPart) -> List<LineEmission> {
+fn review_part_lines(p:product.printed_chassis.assembly_geometry.AssemblyPart) -> std.types.List<LineEmission> {
  concat(map(enumerate(p.adds),r=>review_primitive_line(p:r.second,action:if r.first==0 {BeginReviewSolid} else {UnionReviewSolid})),concat(map(p.cuts,c=>review_primitive_line(p:c,action:CutReviewSolid)),[LineEmitted {text:"_review_shapes.append(result.clean())\n"}]))
 }
-fn realize_review_parts(parts:List<AssemblyPart>) -> ReviewCadQueryEmission {
- if length(parts)==0||!all(parts,p=>length(p.adds)>0&&all(concat(p.adds,p.cuts),q=>primitive_positive(p:q))) {return ReviewCadQueryRefused {reason:"Empty or non-positive review geometry"}}
+fn realize_review_parts(parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> ReviewCadQueryEmission {
+ if length(parts)==0||!all(parts,p=>length(p.adds)>0&&all(concat(p.adds,p.cuts),q=>product.printed_chassis.assembly_review_checks.primitive_positive(p:q))) {return ReviewCadQueryRefused {reason:"Empty or non-positive review geometry"}}
  let scan=fold(flat_map(parts,p=>review_part_lines(p:p)),init:LineScan {lines:[],refusal:NoDimensionRefused},f:scan_line)
- match scan.refusal {DimensionRefused {micrometres:_}=>ReviewCadQueryRefused {reason:"Dimension unrenderable"} NoDimensionRefused=>ReviewCadQueryEmitted {program:ReviewCadQueryProgram {source:join([cadquery_preamble,"_review_shapes = []\n",join(scan.lines,"")],"") as NonEmptyStr}}}
+ match scan.refusal {DimensionRefused {micrometres:_}=>ReviewCadQueryRefused {reason:"Dimension unrenderable"} NoDimensionRefused=>ReviewCadQueryEmitted {program:ReviewCadQueryProgram {source:join([cadquery_preamble,"_review_shapes = []\n",join(scan.lines,"")],"") as std.types.NonEmptyStr}}}
 }
 
-fn coupon_cad_query_program_artifact_generated() -> ArtifactGenerationOutcome {
+fn coupon_cad_query_program_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_coupon_cadquery_program() {
-      CouponProgramGenerated { content } => ArtifactGenerated { content: content }
-      CouponProgramRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      CouponProgramGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      CouponProgramRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-data coupon_cad_query_program_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: CouponCadQueryProgramArtifact,
+data coupon_cad_query_program_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.CouponCadQueryProgramArtifact,
   generate: coupon_cad_query_program_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

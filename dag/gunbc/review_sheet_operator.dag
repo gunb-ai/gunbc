@@ -1,45 +1,18 @@
 module gunbc.review_sheet_operator
 
-import std.types { NonEmptyStr, String, Bool }
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionIdentity,
-  FleetOnce,
-  DeviceOnce,
-  NoDischargeSiteModeled,
-  DischargedAt,
-}
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly }
-import gunbc.gcp_service_enablement {
-  ServiceEnablementDesire,
-  ServiceDesiredEnabled,
-  ServiceEnablementObservation,
-  EnableApiPlan,
-  decide_service_enablement,
-}
-import extdeps.cloud.gcp.gcp { GcpProjectId, ServiceAccountEmail }
-import extdeps.google.sheets { sheets_serviceusage_api_id }
-import extdeps.google.workspace { google_workspace_product }
-import gunbc.gcp.gcp_estate_observation {
-  sheets_calling_home,
-  SheetsCallingHomeUnresolved,
-  SheetsCallingHomeSelected,
-}
-import gunbc.gcp_service_enablement { ServiceEnablementUnobserved }
 
-data serviceusage_services_enable_permission: NonEmptyStr = "serviceusage.services.enable"
+data serviceusage_services_enable_permission: std.types.NonEmptyStr = "serviceusage.services.enable"
 
-fn sheets_api_desired_enablement(project: GcpProjectId) -> ServiceEnablementDesire {
-  ServiceDesiredEnabled { project: project, service_id: sheets_serviceusage_api_id }
+fn sheets_api_desired_enablement(project: extdeps.cloud.gcp.gcp.GcpProjectId) -> gunbc.gcp_service_enablement.ServiceEnablementDesire {
+  gunbc.gcp_service_enablement.ServiceDesiredEnabled { project: project, service_id: extdeps.google.sheets.sheets_serviceusage_api_id }
 }
 
 fn sheets_api_enablement_decision(
-  policy: EnsurePolicy,
-  project: GcpProjectId,
-  observed: ServiceEnablementObservation,
-) -> UpsertDecision<EnableApiPlan> {
-  decide_service_enablement(
+  policy: gunbc.ensure.EnsurePolicy,
+  project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  observed: gunbc.gcp_service_enablement.ServiceEnablementObservation,
+) -> std.upsert_decision.UpsertDecision<gunbc.gcp_service_enablement.EnableApiPlan> {
+  gunbc.gcp_service_enablement.decide_service_enablement(
     policy: policy,
     desired: sheets_api_desired_enablement(project: project),
     observed: observed,
@@ -47,10 +20,10 @@ fn sheets_api_enablement_decision(
 }
 
 fn serviceusage_enable_iam_grant_intervention(
-  project: GcpProjectId,
-  writer: ServiceAccountEmail,
-) -> HumanIntervention {
-  HumanIntervention {
+  project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
     identity: join(
       [
         "gcp-serviceusage-enable-iam-",
@@ -59,8 +32,8 @@ fn serviceusage_enable_iam_grant_intervention(
         writer as String,
       ],
       "",
-    ) as HumanInterventionIdentity,
-    frequency: FleetOnce,
+    ) as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
     subject: project as String,
     instruction: join(
       [
@@ -74,13 +47,13 @@ fn serviceusage_enable_iam_grant_intervention(
       ],
       "",
     ),
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
 type BuyerReviewSpreadsheet
   = SpreadsheetAwaitingCreation
-  | SpreadsheetIdentified { spreadsheet_id: NonEmptyStr, owner: NonEmptyStr }
+  | SpreadsheetIdentified { spreadsheet_id: std.types.NonEmptyStr, owner: std.types.NonEmptyStr }
 
 data buyer_review_spreadsheet: BuyerReviewSpreadsheet = SpreadsheetAwaitingCreation
 
@@ -98,39 +71,39 @@ type WorkspaceDomainSharingPolicy
 
 type BuyerReviewWorkspaceSharingReading {
   policy: WorkspaceDomainSharingPolicy
-  read_on: NonEmptyStr
-  source: NonEmptyStr
-  quoted_selection: NonEmptyStr
+  read_on: std.types.NonEmptyStr
+  source: std.types.NonEmptyStr
+  quoted_selection: std.types.NonEmptyStr
 }
 
 data buyer_review_workspace_sharing_reading: BuyerReviewWorkspaceSharingReading = {
   policy: DomainSharingAllowsServiceAccountShare,
-  read_on: "2026-09-11" as NonEmptyStr,
-  source: "Google Admin console, Apps > Google Workspace > Drive and Docs > Sharing settings, applied at gunb.ai" as NonEmptyStr,
-  quoted_selection: "ON - Files owned by users or shared drives in gunb.ai can be shared outside of gunb.ai" as NonEmptyStr,
+  read_on: "2026-09-11" as std.types.NonEmptyStr,
+  source: "Google Admin console, Apps > Google Workspace > Drive and Docs > Sharing settings, applied at gunb.ai" as std.types.NonEmptyStr,
+  quoted_selection: "ON - Files owned by users or shared drives in gunb.ai can be shared outside of gunb.ai" as std.types.NonEmptyStr,
 }
 
 type ReviewSheetResidency
   = ResidencyUnobserved
   | SheetInOwnerMyDrive
-  | SheetInSharedDrive { drive_id: NonEmptyStr, drive_name: NonEmptyStr }
+  | SheetInSharedDrive { drive_id: std.types.NonEmptyStr, drive_name: std.types.NonEmptyStr }
 
 data review_sheet_residency: ReviewSheetResidency = SheetInSharedDrive {
-  drive_id: "0ANpu9VSqUzO-Uk9PVA" as NonEmptyStr,
-  drive_name: "Customer Acquisition" as NonEmptyStr,
+  drive_id: "0ANpu9VSqUzO-Uk9PVA" as std.types.NonEmptyStr,
+  drive_name: "Customer Acquisition" as std.types.NonEmptyStr,
 }
 
 fn shared_drive_member_intervention(
-  drive_id: NonEmptyStr,
-  drive_name: NonEmptyStr,
-  writer: ServiceAccountEmail,
-) -> HumanIntervention {
-  HumanIntervention {
+  drive_id: std.types.NonEmptyStr,
+  drive_name: std.types.NonEmptyStr,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
     identity: join(
       ["review-sheet-shared-drive-member-", drive_id as String, "-", writer as String],
       "",
-    ) as HumanInterventionIdentity,
-    frequency: FleetOnce,
+    ) as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
     subject: drive_name as String,
     instruction: join(
       [
@@ -144,25 +117,25 @@ fn shared_drive_member_intervention(
       ],
       "",
     ),
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn shared_drive_create_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: "review-sheet-shared-drive-create" as HumanInterventionIdentity,
-    frequency: FleetOnce,
+fn shared_drive_create_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: "review-sheet-shared-drive-create" as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
     subject: "review sheet shared drive",
     instruction: "Create the shared drive that will hold the review sheets, then replace review_sheet_residency with SheetInSharedDrive carrying its drive_id and name. The drive id is the part after /drive/folders/ in its URL and is a declared fact, not a caller string.",
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
 fn review_sheet_access_intervention(
   residency: ReviewSheetResidency,
   spreadsheet: BuyerReviewSpreadsheet,
-  writer: ServiceAccountEmail,
-) -> HumanIntervention {
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+) -> std.human_intervention.HumanIntervention {
   match residency {
     ResidencyUnobserved => shared_drive_create_intervention()
     SheetInSharedDrive { drive_id: id, drive_name: n } =>
@@ -176,18 +149,18 @@ fn buyer_review_workspace_domain_sharing() -> WorkspaceDomainSharingPolicy {
   buyer_review_workspace_sharing_reading.policy
 }
 
-fn spreadsheet_create_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: "buyer-review-spreadsheet-create" as HumanInterventionIdentity,
-    frequency: FleetOnce,
+fn spreadsheet_create_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: "buyer-review-spreadsheet-create" as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
     subject: "buyer review spreadsheet",
     instruction: "Create the buyer review Google Sheet, then replace buyer_review_spreadsheet with SpreadsheetIdentified carrying its spreadsheet_id and the operator who owns it. The id is a declared fact, not a caller string.",
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn spreadsheet_share_intervention(spreadsheet_id: NonEmptyStr, writer: ServiceAccountEmail) -> HumanIntervention {
-  HumanIntervention {
+fn spreadsheet_share_intervention(spreadsheet_id: std.types.NonEmptyStr, writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
     identity: join(
       [
         "buyer-review-spreadsheet-share-",
@@ -196,8 +169,8 @@ fn spreadsheet_share_intervention(spreadsheet_id: NonEmptyStr, writer: ServiceAc
         writer as String,
       ],
       "",
-    ) as HumanInterventionIdentity,
-    frequency: DeviceOnce,
+    ) as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.DeviceOnce,
     subject: spreadsheet_id,
     instruction: join(
       [
@@ -209,20 +182,20 @@ fn spreadsheet_share_intervention(spreadsheet_id: NonEmptyStr, writer: ServiceAc
       ],
       "",
     ),
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
 type ReviewSheetOperatorAdmission
-  = ReviewSheetOperatorAdmitted { spreadsheet_id: NonEmptyStr }
-  | ReviewSheetAwaitingHuman { intervention: HumanIntervention }
-  | ReviewSheetNeedsApiEnable { plan: EnableApiPlan }
-  | ReviewSheetEstateUnresolved { subject: NonEmptyStr, reason: NonEmptyStr }
-  | ReviewSheetOperatorRefused { reason: NonEmptyStr }
+  = ReviewSheetOperatorAdmitted { spreadsheet_id: std.types.NonEmptyStr }
+  | ReviewSheetAwaitingHuman { intervention: std.human_intervention.HumanIntervention }
+  | ReviewSheetNeedsApiEnable { plan: gunbc.gcp_service_enablement.EnableApiPlan }
+  | ReviewSheetEstateUnresolved { subject: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | ReviewSheetOperatorRefused { reason: std.types.NonEmptyStr }
 
 fn review_sheet_estate_unresolved_calling_home() -> ReviewSheetOperatorAdmission {
-  match sheets_calling_home() {
-    SheetsCallingHomeSelected {
+  match gunbc.gcp.gcp_estate_observation.sheets_calling_home() {
+    gunbc.gcp.gcp_estate_observation.SheetsCallingHomeSelected {
       project_id: p,
       writer: _,
       refused_api_surface_project: _,
@@ -236,9 +209,9 @@ fn review_sheet_estate_unresolved_calling_home() -> ReviewSheetOperatorAdmission
             "; this arm answers only for the unresolved home",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    SheetsCallingHomeUnresolved {
+    gunbc.gcp.gcp_estate_observation.SheetsCallingHomeUnresolved {
       refused_api_surface_project: surface,
       refused_writer: writer,
       candidate_writer_in_secrets: _,
@@ -247,7 +220,7 @@ fn review_sheet_estate_unresolved_calling_home() -> ReviewSheetOperatorAdmission
       sts_host_without_sheets: _,
     } =>
       ReviewSheetEstateUnresolved {
-        subject: "sheets_calling_home" as NonEmptyStr,
+        subject: "sheets_calling_home" as std.types.NonEmptyStr,
         reason: join(
           [
             "Sheets calling home unresolved; refused API surface ",
@@ -257,17 +230,17 @@ fn review_sheet_estate_unresolved_calling_home() -> ReviewSheetOperatorAdmission
             "; no selected project",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
   }
 }
 
 fn admit_identified_spreadsheet_share(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   spreadsheet: BuyerReviewSpreadsheet,
   residency: ReviewSheetResidency,
-  writer: ServiceAccountEmail,
-  share: HumanIntervention,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  share: std.human_intervention.HumanIntervention,
 ) -> ReviewSheetOperatorAdmission {
   let expected = review_sheet_access_intervention(
     residency: residency,
@@ -276,9 +249,9 @@ fn admit_identified_spreadsheet_share(
   )
   if (share.identity as String) == (expected.identity as String) {
     match share.completion_evidence {
-      DischargedAt { evidence: _ } =>
+      std.human_intervention.DischargedAt { evidence: _ } =>
         ReviewSheetOperatorAdmitted { spreadsheet_id: spreadsheet_id }
-      NoDischargeSiteModeled =>
+      std.human_intervention.NoDischargeSiteModeled =>
         ReviewSheetAwaitingHuman { intervention: expected }
     }
   } else {
@@ -291,7 +264,7 @@ fn admit_identified_spreadsheet_share(
           writer as String,
         ],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   }
 }
@@ -299,8 +272,8 @@ fn admit_identified_spreadsheet_share(
 fn admit_review_sheet_after_enablement_ready(
   spreadsheet: BuyerReviewSpreadsheet,
   residency: ReviewSheetResidency,
-  writer: ServiceAccountEmail,
-  share: HumanIntervention,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  share: std.human_intervention.HumanIntervention,
   sharing_policy: WorkspaceDomainSharingPolicy,
   tenancy: ReviewSheetAccountTenancy,
 ) -> ReviewSheetOperatorAdmission {
@@ -311,7 +284,7 @@ fn admit_review_sheet_after_enablement_ready(
       match tenancy {
         AccountTenancyUnobserved =>
           ReviewSheetOperatorRefused {
-            reason: "Google account tenancy unread" as NonEmptyStr
+            reason: "Google account tenancy unread" as std.types.NonEmptyStr
           }
         ReviewSheetPlainGoogleAccount =>
           admit_identified_spreadsheet_share(
@@ -326,16 +299,16 @@ fn admit_review_sheet_after_enablement_ready(
             DomainSharingPolicyUnobserved =>
               ReviewSheetOperatorRefused {
                 reason: concat(
-                  google_workspace_product as String,
+                  extdeps.google.workspace.google_workspace_product as String,
                   " domain sharing policy unread; the operator is admin and the policy is readable",
-                ) as NonEmptyStr
+                ) as std.types.NonEmptyStr
               }
             DomainSharingForbidsExternalPrincipals =>
               ReviewSheetOperatorRefused {
                 reason: concat(
-                  google_workspace_product as String,
+                  extdeps.google.workspace.google_workspace_product as String,
                   " domain sharing policy forbids sharing with a service-account principal",
-                ) as NonEmptyStr
+                ) as std.types.NonEmptyStr
               }
             DomainSharingAllowsServiceAccountShare =>
               admit_identified_spreadsheet_share(
@@ -351,17 +324,17 @@ fn admit_review_sheet_after_enablement_ready(
 }
 
 fn admit_serviceusage_enable_iam_for_apply(
-  project: GcpProjectId,
-  writer: ServiceAccountEmail,
-  serviceusage_enable_iam: HumanIntervention,
-  plan: EnableApiPlan,
+  project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  serviceusage_enable_iam: std.human_intervention.HumanIntervention,
+  plan: gunbc.gcp_service_enablement.EnableApiPlan,
 ) -> ReviewSheetOperatorAdmission {
   let expected = serviceusage_enable_iam_grant_intervention(project: project, writer: writer)
   if (serviceusage_enable_iam.identity as String) == (expected.identity as String) {
     match serviceusage_enable_iam.completion_evidence {
-      NoDischargeSiteModeled =>
+      std.human_intervention.NoDischargeSiteModeled =>
         ReviewSheetAwaitingHuman { intervention: expected }
-      DischargedAt { evidence: _ } => ReviewSheetNeedsApiEnable { plan: plan }
+      std.human_intervention.DischargedAt { evidence: _ } => ReviewSheetNeedsApiEnable { plan: plan }
     }
   } else {
     ReviewSheetOperatorRefused {
@@ -373,20 +346,20 @@ fn admit_serviceusage_enable_iam_for_apply(
           writer as String,
         ],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   }
 }
 
 fn admit_review_sheet_operator(
-  project: GcpProjectId,
-  writer: ServiceAccountEmail,
-  enablement: ServiceEnablementObservation,
-  enablement_policy: EnsurePolicy,
+  project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+  enablement: gunbc.gcp_service_enablement.ServiceEnablementObservation,
+  enablement_policy: gunbc.ensure.EnsurePolicy,
   spreadsheet: BuyerReviewSpreadsheet,
   residency: ReviewSheetResidency,
-  serviceusage_enable_iam: HumanIntervention,
-  share: HumanIntervention,
+  serviceusage_enable_iam: std.human_intervention.HumanIntervention,
+  share: std.human_intervention.HumanIntervention,
   sharing_policy: WorkspaceDomainSharingPolicy,
   tenancy: ReviewSheetAccountTenancy,
 ) -> ReviewSheetOperatorAdmission {
@@ -395,15 +368,15 @@ fn admit_review_sheet_operator(
     project: project,
     observed: enablement,
   ) {
-    Refuse { reason: r } => ReviewSheetOperatorRefused { reason: r }
-    Apply { plan: plan } =>
+    std.upsert_decision.Refuse { reason: r } => ReviewSheetOperatorRefused { reason: r }
+    std.upsert_decision.Apply { plan: plan } =>
       admit_serviceusage_enable_iam_for_apply(
         project: project,
         writer: writer,
         serviceusage_enable_iam: serviceusage_enable_iam,
         plan: plan,
       )
-    Noop =>
+    std.upsert_decision.Noop =>
       admit_review_sheet_after_enablement_ready(
         spreadsheet: spreadsheet,
         residency: residency,
@@ -417,8 +390,8 @@ fn admit_review_sheet_operator(
 
 fn share_intervention_for_spreadsheet(
   spreadsheet: BuyerReviewSpreadsheet,
-  writer: ServiceAccountEmail,
-) -> HumanIntervention {
+  writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
+) -> std.human_intervention.HumanIntervention {
   match spreadsheet {
     SpreadsheetAwaitingCreation => spreadsheet_create_intervention()
     SpreadsheetIdentified { spreadsheet_id: id, owner: _ } =>
@@ -427,8 +400,8 @@ fn share_intervention_for_spreadsheet(
 }
 
 fn fleet_review_sheet_operator_admission() -> ReviewSheetOperatorAdmission {
-  match sheets_calling_home() {
-    SheetsCallingHomeUnresolved {
+  match gunbc.gcp.gcp_estate_observation.sheets_calling_home() {
+    gunbc.gcp.gcp_estate_observation.SheetsCallingHomeUnresolved {
       refused_api_surface_project: _,
       refused_writer: _,
       candidate_writer_in_secrets: _,
@@ -436,7 +409,7 @@ fn fleet_review_sheet_operator_admission() -> ReviewSheetOperatorAdmission {
       pool_host_without_sts: _,
       sts_host_without_sheets: _,
     } => review_sheet_estate_unresolved_calling_home()
-    SheetsCallingHomeSelected {
+    gunbc.gcp.gcp_estate_observation.SheetsCallingHomeSelected {
       project_id: p,
       writer: w,
       refused_api_surface_project: _,
@@ -445,12 +418,12 @@ fn fleet_review_sheet_operator_admission() -> ReviewSheetOperatorAdmission {
       admit_review_sheet_operator(
         project: p,
         writer: w,
-        enablement: ServiceEnablementUnobserved {
+        enablement: gunbc.gcp_service_enablement.ServiceEnablementUnobserved {
           project: p,
-          service_id: sheets_serviceusage_api_id,
-          cause: "no serviceusage read has been performed against this project by this fleet; the home was selected from the estate, which settles where Sheets is called from and nothing about what is enabled there" as NonEmptyStr,
+          service_id: extdeps.google.sheets.sheets_serviceusage_api_id,
+          cause: "no serviceusage read has been performed against this project by this fleet; the home was selected from the estate, which settles where Sheets is called from and nothing about what is enabled there" as std.types.NonEmptyStr,
         },
-        enablement_policy: EnsureObserveOnly,
+        enablement_policy: gunbc.ensure.EnsureObserveOnly,
         spreadsheet: buyer_review_spreadsheet,
         residency: review_sheet_residency,
         serviceusage_enable_iam: serviceusage_enable_iam_grant_intervention(project: p, writer: w),

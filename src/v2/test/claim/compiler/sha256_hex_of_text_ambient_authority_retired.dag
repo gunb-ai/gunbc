@@ -1,20 +1,13 @@
 module v2.test.claim.compiler.sha256_hex_of_text_ambient_authority_retired
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source, bla_q_artifact }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import extdeps.filesystem.filesystem_io
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn shr_peer(path: String) -> DagSourceReadWitness {
-  bla_source(src: filesystem_read(path: path).content, artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu)
+fn shr_peer(path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.test.claim.body_let_annotation.bla_source(src: filesystem_read(path: path).content, artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu)
 }
 
-fn shr_closure() -> List<DagSourceReadWitness> {
+fn shr_closure() -> List<v2.compiler.source_authority.DagSourceReadWitness> {
   [
     shr_peer(path: "dag/std/primitives.dag"),
     shr_peer(path: "dag/std/types.dag"),
@@ -28,9 +21,9 @@ fn shr_closure() -> List<DagSourceReadWitness> {
 }
 
 fn shr_resolve_reason(p_src: String) -> Symbol {
-  match bla_assemble_with_peers(p_src: p_src, peers: shr_closure()) {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
-    Accepted { value: tree, diagnostics: _ } => ^accepted
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: p_src, peers: shr_closure()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => ^accepted
   }
 }
 

@@ -1,42 +1,16 @@
 module v2.std.node_reflection
-import std.algebra { list_head, length, collection_concat_shape }
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { List, String }
-import std.decl_ref { DeclarationRef }
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  textual_whole_file_diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile,
-  bind_outcome,
-  invariant_port_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.compiler.lexical_scope { declaration_names_value }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.node { Node, Symbol, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
-import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 
 fn coproduct_nullary_inhabitants<T>(
-  type_name: Symbol,
-  discriminant_of: fn(T) -> Symbol
-) -> Outcome<List<T>> {
-  let not_realized: Outcome<List<T>> = outcome_rejected(d: textual_whole_file_diagnostic(
+  type_name: v2.std.node.Symbol,
+  discriminant_of: fn(T) -> v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<std.types.List<T>> {
+  let not_realized: v2.std.diagnostic.Outcome<std.types.List<T>> = v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.textual_whole_file_diagnostic(
     reason: ^coproduct_nullary_inhabitants_not_compiler_realized,
     module_file: ^v2_std_node_reflection,
-    correction: Unavailable { reason: ExternalContractUnknown }))
-  bind_outcome(
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }))
+  v2.std.diagnostic.bind_outcome(
     o: coproduct_inhabitants_checked(
       type_name: type_name,
       expected: ^coproduct_nullary_inhabitants_not_compiler_realized,
@@ -46,102 +20,102 @@ fn coproduct_nullary_inhabitants<T>(
 }
 
 fn coproduct_inhabitants_checked<T>(
-  type_name: Symbol,
-  expected: Symbol,
-  module_file: Symbol,
-  inhabitants: List<T>
-) -> Outcome<List<T>> {
-  if symbol_eq(a: type_name, b: expected) {
-    outcome_accepted(value: inhabitants)
+  type_name: v2.std.node.Symbol,
+  expected: v2.std.node.Symbol,
+  module_file: v2.std.node.Symbol,
+  inhabitants: std.types.List<T>
+) -> v2.std.diagnostic.Outcome<std.types.List<T>> {
+  if v2.std.node.symbol_eq(a: type_name, b: expected) {
+    v2.std.diagnostic.outcome_accepted(value: inhabitants)
   } else {
-    outcome_rejected(d: textual_whole_file_diagnostic(
+    v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.textual_whole_file_diagnostic(
       reason: ^coproduct_nullary_inhabitants_type_name_mismatch,
       module_file: module_file,
-      correction: Unavailable { reason: ExternalContractUnknown }))
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }))
   }
 }
 
-fn resolve_type_node_at(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<Node> {
-  let type_name = symbol_intern_lexeme(lexeme: ref.decl_name as String)
+fn resolve_type_node_at(ref: std.decl_ref.DeclarationRef, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  let type_name = v2.std.node.symbol_intern_lexeme(lexeme: ref.decl_name as String)
   resolve_type_node_in(
     type_name: type_name,
-    read: home_module_read(home: ref.module_path as String, prepared: prepared, lex: lex)
+    read: v2.compiler.module_file_read.home_module_read(home: ref.module_path as String, prepared: prepared, lex: lex)
   )
 }
 
-fn resolve_type_node_in(type_name: Symbol, read: HomeModuleRead) -> Outcome<Node> {
+fn resolve_type_node_in(type_name: v2.std.node.Symbol, read: v2.compiler.module_file_read.HomeModuleRead) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match read {
-    HomeModuleUnread { home: home, file: file, cause: cause } =>
-      Rejected { diagnostics: cited_module_unread_diagnostics(type_name: type_name, home: home, file: file, cause: cause) }
-    HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _, tree: _ } => {
+    v2.compiler.module_file_read.HomeModuleUnread { home: home, file: file, cause: cause } =>
+      v2.std.diagnostic.Rejected { diagnostics: cited_module_unread_diagnostics(type_name: type_name, home: home, file: file, cause: cause) }
+    v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _, tree: _ } => {
       let types = filter(
-        xs: home_module_bindings_named(read: read, name: symbol_lexeme(sym: type_name)),
-        predicate: fn(b) { !declaration_names_value(declaration: b.declaration) }
+        xs: v2.compiler.module_file_read.home_module_bindings_named(read: read, name: v2.std.node.symbol_lexeme(sym: type_name)),
+        predicate: fn(b) { !v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) }
       )
-      if length(xs: types) == 0 {
-        outcome_rejected(
+      if std.algebra.length(xs: types) == 0 {
+        v2.std.diagnostic.outcome_rejected(
           d: scoped_type_reflection_diagnostic(
             type_name: type_name,
             invariant: ^cited_type_declaration_absent
           )
         )
-      } else if length(xs: types) > 1 {
-        outcome_rejected(
+      } else if std.algebra.length(xs: types) > 1 {
+        v2.std.diagnostic.outcome_rejected(
           d: scoped_type_reflection_diagnostic(
             type_name: type_name,
             invariant: ^cited_type_qualified_name_ambiguous
           )
         )
       } else {
-        match list_head(xs: types) {
-          Absent =>
-            outcome_rejected(
+        match std.algebra.list_head(xs: types) {
+          std.optional.Absent =>
+            v2.std.diagnostic.outcome_rejected(
               d: scoped_type_reflection_diagnostic(
                 type_name: type_name,
                 invariant: ^cited_type_declaration_absent
               )
             )
-          Present { value: sole } => accept_sole_type_declaration(type_name: type_name, declaration: sole.declaration)
+          std.optional.Present { value: sole } => accept_sole_type_declaration(type_name: type_name, declaration: sole.declaration)
         }
       }
     }
   }
 }
 
-fn scoped_type_reflection_diagnostic(type_name: Symbol, invariant: Symbol) -> Diagnostic {
-  Diagnostic {
+fn scoped_type_reflection_diagnostic(type_name: v2.std.node.Symbol, invariant: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: invariant,
-    at: invariant_port_locus(port: type_name, invariant: invariant),
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.invariant_port_locus(port: type_name, invariant: invariant),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn cited_module_unread_diagnostics(type_name: Symbol, home: String, file: Optional<String>, cause: String) -> NonEmptyDiagnostics {
+fn cited_module_unread_diagnostics(type_name: v2.std.node.Symbol, home: String, file: std.optional.Optional<String>, cause: String) -> v2.std.diagnostic.NonEmptyDiagnostics {
   let carried = match file {
-    Present { value: f } =>
-      Diagnostic {
-        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " file ", f, ": ", cause)),
-        at: Textual { file: symbol_intern_lexeme(lexeme: f), extent: WholeFile },
-        correction: Unavailable { reason: ExternalContractUnknown }
+    std.optional.Present { value: f } =>
+      v2.std.diagnostic.Diagnostic {
+        reason: v2.std.node.symbol_intern_lexeme(lexeme: concat("cited module ", home, " file ", f, ": ", cause)),
+        at: v2.std.diagnostic.Textual { file: v2.std.node.symbol_intern_lexeme(lexeme: f), extent: v2.std.diagnostic.WholeFile },
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
-    Absent =>
-      Diagnostic {
-        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " has no derived file: ", cause)),
-        at: invariant_port_locus(port: type_name, invariant: ^cited_type_module_unread),
-        correction: Unavailable { reason: ExternalContractUnknown }
+    std.optional.Absent =>
+      v2.std.diagnostic.Diagnostic {
+        reason: v2.std.node.symbol_intern_lexeme(lexeme: concat("cited module ", home, " has no derived file: ", cause)),
+        at: v2.std.diagnostic.invariant_port_locus(port: type_name, invariant: ^cited_type_module_unread),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
   }
-  NonEmptyDiagnostics {
+  v2.std.diagnostic.NonEmptyDiagnostics {
     head: scoped_type_reflection_diagnostic(type_name: type_name, invariant: ^cited_type_module_unread),
     tail: [ carried ]
   }
 }
 
-fn accept_sole_type_declaration(type_name: Symbol, declaration: Node) -> Outcome<Node> {
-  if node_is_coproduct(node: declaration) {
-    outcome_accepted(value: declaration)
+fn accept_sole_type_declaration(type_name: v2.std.node.Symbol, declaration: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  if v2.std.node_query.node_is_coproduct(node: declaration) {
+    v2.std.diagnostic.outcome_accepted(value: declaration)
   } else {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       d: scoped_type_reflection_diagnostic(
         type_name: type_name,
         invariant: ^type_spelling_is_not_a_closed_coproduct
@@ -150,11 +124,11 @@ fn accept_sole_type_declaration(type_name: Symbol, declaration: Node) -> Outcome
   }
 }
 
-fn coproduct_arm_keys_at(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<List<Symbol>> {
-  bind_outcome(
+fn coproduct_arm_keys_at(ref: std.decl_ref.DeclarationRef, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
+  v2.std.diagnostic.bind_outcome(
     o: resolve_type_node_at(ref: ref, prepared: prepared, lex: lex),
     f: fn(node) {
-      outcome_accepted(value: coproduct_arm_key_list_from_node(node: node))
+      v2.std.diagnostic.outcome_accepted(value: v2.std.node_query.coproduct_arm_key_list_from_node(node: node))
     }
   )
 }

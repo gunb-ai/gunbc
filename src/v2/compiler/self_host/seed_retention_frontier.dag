@@ -1,21 +1,5 @@
 module v2.compiler.self_host.seed_retention_frontier
 
-import std.types { List, Map, FilePathParts }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.algebra { length, list_map, collection_join_shape }
-import std.optional { Absent, Present }
-import std.integer { int_to_decimal_string }
-import gunbc.rust_emitted_edge { rust_module_emit_filename }
-import extdeps.rust.cargo { CargoTarget, Lib, Bin, cargo_target_source_path }
-import gunbc.stage0.stage0_emitted_population_manifest {
-  emitted_population_paths_from_manifest,
-  emitted_population_manifest_basename,
-  self_host_frontier_verdict_passed_word,
-  self_host_frontier_verdict_not_passed_word
-}
-import v2.compiler.self_host.stage0_crate_layout { emitter_produced_divergent_stage0_files }
-import v2.std.integer { Int }
-import v2.std.text { String }
 
 type SeedRetentionCause
   = SeedRetainedIntrinsicSource
@@ -29,18 +13,18 @@ type SeedRetentionCause
 type SeedRetentionFrontierRow {
   crate_relative_path: String
   cause: SeedRetentionCause
-  ended_by: DeclarationRef
+  ended_by: std.decl_ref.DeclarationRef
 }
 
 fn retained(path: String, cause: SeedRetentionCause, ended_by: String) -> SeedRetentionFrontierRow {
   SeedRetentionFrontierRow {
     crate_relative_path: path,
     cause: cause,
-    ended_by: decl_ref(module_path: concat("gunbc.planning.piece.", ended_by), decl_name: ended_by)
+    ended_by: std.decl_ref.decl_ref(module_path: concat("gunbc.planning.piece.", ended_by), decl_name: ended_by)
   }
 }
 
-data seed_retention_frontier_hand_maintained_hosts: List<SeedRetentionFrontierRow> = [
+data seed_retention_frontier_hand_maintained_hosts: std.types.List<SeedRetentionFrontierRow> = [
   retained(path: "src/citation_site_roster_seed_projection_generated.rs", cause: WetActuatorGeneratedSource, ended_by: "seed_host_rust_replaced"),
   retained(path: "src/emitted_closure_compile_host.rs", cause: SeedRetainedIntrinsicSource, ended_by: "seed_host_routes_deleted"),
   retained(path: "src/evaluation_budget_consequence_generated.rs", cause: WetActuatorGeneratedSource, ended_by: "seed_host_rust_replaced"),
@@ -53,7 +37,7 @@ data seed_retention_frontier_hand_maintained_hosts: List<SeedRetentionFrontierRo
   retained(path: "src/target_invocation_host.rs", cause: SeedRetainedIntrinsicSource, ended_by: "seed_host_rust_replaced")
 ]
 
-data seed_retention_frontier_join_roster: List<SeedRetentionFrontierRow> = [
+data seed_retention_frontier_join_roster: std.types.List<SeedRetentionFrontierRow> = [
   retained(path: "build.rs", cause: CargoBuildScriptSource, ended_by: "v1_products_v1_free"),
   retained(path: "src/bin/auth_declared_but_unwired_witness.rs", cause: HostBinaryEntryPointSource, ended_by: "seed_witness_binaries_deleted"),
   retained(path: "src/bin/bootstrap_witness.rs", cause: HostBinaryEntryPointSource, ended_by: "seed_witness_binaries_deleted"),
@@ -174,7 +158,7 @@ data seed_retention_frontier_join_roster: List<SeedRetentionFrontierRow> = [
   retained(path: "tests/unread_string_data.rs", cause: CrateTestHarnessSource, ended_by: "seed_cargo_tests_end_with_their_subject")
 ]
 
-data seed_retention_frontier_roster: List<SeedRetentionFrontierRow> = concat(seed_retention_frontier_join_roster, seed_retention_frontier_hand_maintained_hosts)
+data seed_retention_frontier_roster: std.types.List<SeedRetentionFrontierRow> = concat(seed_retention_frontier_join_roster, seed_retention_frontier_hand_maintained_hosts)
 
 type SeedRetentionCensusRow
   = RetainedRostered { crate_relative_path: String }
@@ -183,17 +167,17 @@ type SeedRetentionCensusRow
   | RosteredPathIsCompared { crate_relative_path: String }
 
 type SeedRetentionCensus {
-  rostered: List<SeedRetentionCensusRow>
-  unrostered: List<SeedRetentionCensusRow>
-  stale_rows: List<SeedRetentionCensusRow>
-  compared_collisions: List<SeedRetentionCensusRow>
+  rostered: std.types.List<SeedRetentionCensusRow>
+  unrostered: std.types.List<SeedRetentionCensusRow>
+  stale_rows: std.types.List<SeedRetentionCensusRow>
+  compared_collisions: std.types.List<SeedRetentionCensusRow>
 }
 
-fn path_in(path: String, paths: List<String>) -> Bool {
+fn path_in(path: String, paths: std.types.List<String>) -> Bool {
   any(xs: paths, predicate: fn(candidate) { candidate == path })
 }
 
-fn roster_paths(roster: List<SeedRetentionFrontierRow>) -> List<String> {
+fn roster_paths(roster: std.types.List<SeedRetentionFrontierRow>) -> std.types.List<String> {
   fold(
     roster,
     init: [],
@@ -201,7 +185,7 @@ fn roster_paths(roster: List<SeedRetentionFrontierRow>) -> List<String> {
   )
 }
 
-fn seed_retention_frontier_crate_relative_paths() -> List<String> {
+fn seed_retention_frontier_crate_relative_paths() -> std.types.List<String> {
   roster_paths(roster: seed_retention_frontier_roster)
 }
 
@@ -218,9 +202,9 @@ fn top_level_src_basename(path: String) -> String {
   }
 }
 
-fn seed_retention_frontier_top_level_src_basenames() -> List<String> {
+fn seed_retention_frontier_top_level_src_basenames() -> std.types.List<String> {
   filter(
-    xs: list_map(
+    xs: std.algebra.list_map(
       xs: roster_paths(roster: seed_retention_frontier_join_roster),
       f: fn(path) { top_level_src_basename(path: path) }
     ),
@@ -229,9 +213,9 @@ fn seed_retention_frontier_top_level_src_basenames() -> List<String> {
 }
 
 fn seed_retention_census(
-  roster: List<SeedRetentionFrontierRow>,
-  observed_crate_rust_paths: List<String>,
-  compared_crate_rust_paths: List<String>
+  roster: std.types.List<SeedRetentionFrontierRow>,
+  observed_crate_rust_paths: std.types.List<String>,
+  compared_crate_rust_paths: std.types.List<String>
 ) -> SeedRetentionCensus {
   let rostered_paths = roster_paths(roster: roster)
   let retained_rows = fold(
@@ -293,23 +277,23 @@ fn seed_retention_census(
 }
 
 fn seed_retention_frontier_total_holds(
-  roster: List<SeedRetentionFrontierRow>,
-  observed_crate_rust_paths: List<String>,
-  compared_crate_rust_paths: List<String>
+  roster: std.types.List<SeedRetentionFrontierRow>,
+  observed_crate_rust_paths: std.types.List<String>,
+  compared_crate_rust_paths: std.types.List<String>
 ) -> Bool {
   let census = seed_retention_census(
     roster: roster,
     observed_crate_rust_paths: observed_crate_rust_paths,
     compared_crate_rust_paths: compared_crate_rust_paths
   )
-  (length(xs: census.unrostered) == 0)
-    && (length(xs: census.stale_rows) == 0)
-    && (length(xs: census.compared_collisions) == 0)
+  (std.algebra.length(xs: census.unrostered) == 0)
+    && (std.algebra.length(xs: census.stale_rows) == 0)
+    && (std.algebra.length(xs: census.compared_collisions) == 0)
 }
 
 fn seed_retention_frontier_census(
-  observed_crate_rust_paths: List<String>,
-  compared_crate_rust_paths: List<String>
+  observed_crate_rust_paths: std.types.List<String>,
+  compared_crate_rust_paths: std.types.List<String>
 ) -> SeedRetentionCensus {
   seed_retention_census(
     roster: seed_retention_frontier_roster,
@@ -355,29 +339,29 @@ type FrontierStanding
   | Unclassified { crate_relative_path: String }
 
 type SelfHostFrontier {
-  standings: List<FrontierStanding>
-  stale_rows: List<SeedRetentionCensusRow>
-  compared_collisions: List<SeedRetentionCensusRow>
-  duplicate_paths: List<String>
+  standings: std.types.List<FrontierStanding>
+  stale_rows: std.types.List<SeedRetentionCensusRow>
+  compared_collisions: std.types.List<SeedRetentionCensusRow>
+  duplicate_paths: std.types.List<String>
 }
 
 type FrontierIndexScan<V> {
-  by_path: Map<String, V>
-  duplicate_paths: List<String>
+  by_path: std.types.Map<String, V>
+  duplicate_paths: std.types.List<String>
 }
 
-fn frontier_index_scan<V>(rows: List<V>, path_of: fn(V) -> String) -> FrontierIndexScan<V> {
+fn frontier_index_scan<V>(rows: std.types.List<V>, path_of: fn(V) -> String) -> FrontierIndexScan<V> {
   fold(rows, init: FrontierIndexScan { by_path: empty_map(), duplicate_paths: [] }, f: fn(acc, row) {
     match map_get(acc.by_path, path_of(row)) {
-      Present { value: _ } => FrontierIndexScan { by_path: acc.by_path, duplicate_paths: concat(acc.duplicate_paths, [path_of(row)]) }
-      Absent => FrontierIndexScan { by_path: map_insert(acc.by_path, path_of(row), row), duplicate_paths: acc.duplicate_paths }
+      std.optional.Present { value: _ } => FrontierIndexScan { by_path: acc.by_path, duplicate_paths: concat(acc.duplicate_paths, [path_of(row)]) }
+      std.optional.Absent => FrontierIndexScan { by_path: map_insert(acc.by_path, path_of(row), row), duplicate_paths: acc.duplicate_paths }
     }
   })
 }
 
 fn frontier_emitted_standing(
   row: EmittedPopulationRow,
-  executed_closure_modules: List<String>,
+  executed_closure_modules: std.types.List<String>,
   controls: FrontierControlsVerdict
 ) -> FrontierStanding {
   match controls {
@@ -395,18 +379,18 @@ fn frontier_emitted_standing(
 }
 
 fn frontier_path_standing(
-  emitted_by_path: Map<String, EmittedPopulationRow>,
-  roster_by_path: Map<String, SeedRetentionFrontierRow>,
-  executed_closure_modules: List<String>,
+  emitted_by_path: std.types.Map<String, EmittedPopulationRow>,
+  roster_by_path: std.types.Map<String, SeedRetentionFrontierRow>,
+  executed_closure_modules: std.types.List<String>,
   controls: FrontierControlsVerdict,
-  declared_divergent_paths: List<String>,
+  declared_divergent_paths: std.types.List<String>,
   path: String
 ) -> FrontierStanding {
   match map_get(emitted_by_path, path) {
-    Present { value: row } => if path_in(path: path, paths: declared_divergent_paths) {
+    std.optional.Present { value: row } => if path_in(path: path, paths: declared_divergent_paths) {
       match map_get(roster_by_path, path) {
-        Present { value: retained } => SeedRetained { row: retained }
-        Absent => Unclassified { crate_relative_path: path }
+        std.optional.Present { value: retained } => SeedRetained { row: retained }
+        std.optional.Absent => Unclassified { crate_relative_path: path }
       }
     } else if path == frontier_census_manifest_path() {
       GeneratedCensusArtifact { crate_relative_path: path }
@@ -419,33 +403,33 @@ fn frontier_path_standing(
         controls: controls
       )
     }
-    Absent => match map_get(roster_by_path, path) {
-      Present { value: row } => SeedRetained { row: row }
-      Absent => Unclassified { crate_relative_path: path }
+    std.optional.Absent => match map_get(roster_by_path, path) {
+      std.optional.Present { value: row } => SeedRetained { row: row }
+      std.optional.Absent => Unclassified { crate_relative_path: path }
     }
   }
 }
 
 fn self_host_frontier(
-  roster: List<SeedRetentionFrontierRow>,
-  observed_crate_rust_paths: List<String>,
-  emitted: List<EmittedPopulationRow>,
-  executed_closure_modules: List<String>,
+  roster: std.types.List<SeedRetentionFrontierRow>,
+  observed_crate_rust_paths: std.types.List<String>,
+  emitted: std.types.List<EmittedPopulationRow>,
+  executed_closure_modules: std.types.List<String>,
   controls: FrontierControlsVerdict,
-  declared_divergent_paths: List<String>
+  declared_divergent_paths: std.types.List<String>
 ) -> SelfHostFrontier {
   let census = seed_retention_census(
     roster: roster,
     observed_crate_rust_paths: observed_crate_rust_paths,
     compared_crate_rust_paths: filter(
-      xs: list_map(xs: emitted, f: fn(row) { row.crate_relative_path }),
+      xs: std.algebra.list_map(xs: emitted, f: fn(row) { row.crate_relative_path }),
       predicate: fn(p) { !path_in(path: p, paths: declared_divergent_paths) }
     )
   )
   let emitted_scan = frontier_index_scan(rows: emitted, path_of: fn(row) { row.crate_relative_path })
   let roster_scan = frontier_index_scan(rows: roster, path_of: fn(row) { row.crate_relative_path })
   SelfHostFrontier {
-    standings: list_map(
+    standings: std.algebra.list_map(
       xs: observed_crate_rust_paths,
       f: fn(path) {
         frontier_path_standing(
@@ -490,45 +474,45 @@ fn frontier_counts(frontier: SelfHostFrontier) -> FrontierCounts {
 
 fn self_host_frontier_holds(frontier: SelfHostFrontier) -> Bool {
   (frontier_counts(frontier: frontier).unclassified == 0)
-    && (length(xs: frontier.stale_rows) == 0)
-    && (length(xs: frontier.compared_collisions) == 0)
-    && (length(xs: frontier.duplicate_paths) == 0)
+    && (std.algebra.length(xs: frontier.stale_rows) == 0)
+    && (std.algebra.length(xs: frontier.compared_collisions) == 0)
+    && (std.algebra.length(xs: frontier.duplicate_paths) == 0)
 }
 
 type SelfHostFrontierReport {
-  lines: List<String>
+  lines: std.types.List<String>
   exit: Int
 }
 
 
-fn frontier_nonempty_lines(text: String) -> List<String> {
+fn frontier_nonempty_lines(text: String) -> std.types.List<String> {
   filter(xs: split(s: text, delimiter: "\n"), predicate: fn(line) { string_length(s: line) > 0 })
 }
 
-fn frontier_file_path(parts: FilePathParts) -> String {
+fn frontier_file_path(parts: std.types.FilePathParts) -> String {
   parts.segments |> join(separator: "/")
 }
 
-fn frontier_crate_entry_paths() -> List<String> {
-  list_map(
+fn frontier_crate_entry_paths() -> std.types.List<String> {
+  std.algebra.list_map(
     xs: [
-      cargo_target_source_path(target: Lib, package_name: "p"),
-      cargo_target_source_path(target: Bin { name: "p" }, package_name: "p")
+      extdeps.rust.cargo.cargo_target_source_path(target: extdeps.rust.cargo.Lib, package_name: "p"),
+      extdeps.rust.cargo.cargo_target_source_path(target: extdeps.rust.cargo.Bin { name: "p" }, package_name: "p")
     ],
     f: fn(parts) { frontier_file_path(parts: parts) }
   )
 }
 
 fn frontier_census_manifest_path() -> String {
-  concat("src/", emitted_population_manifest_basename)
+  concat("src/", gunbc.stage0.stage0_emitted_population_manifest.emitted_population_manifest_basename)
 }
 
 fn frontier_path_is_crate_entry(path: String) -> Bool {
-  length(xs: filter(xs: frontier_crate_entry_paths(), predicate: fn(entry) { entry == path })) > 0
+  std.algebra.length(xs: filter(xs: frontier_crate_entry_paths(), predicate: fn(entry) { entry == path })) > 0
 }
 
 fn frontier_path_is_emit_shaped(path: String) -> Bool {
-  if length(xs: filter(xs: frontier_crate_entry_paths(), predicate: fn(entry) { entry == path })) > 0 {
+  if std.algebra.length(xs: filter(xs: frontier_crate_entry_paths(), predicate: fn(entry) { entry == path })) > 0 {
     true
   } else {
     frontier_module_path_is_emit_shaped(path: path)
@@ -539,7 +523,7 @@ fn frontier_module_path_is_emit_shaped(path: String) -> Bool {
   let len = string_length(s: path)
   if (len > 7) && (substring(s: path, start: 0, end: 4) == "src/") && (substring(s: path, start: len - 3, end: len) == ".rs") {
     let stem = substring(s: path, start: 4, end: len - 3)
-    !string_contains(s: stem, pattern: "/") && (rust_module_emit_filename(module_name: stem) == stem)
+    !string_contains(s: stem, pattern: "/") && (gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: stem) == stem)
   } else {
     false
   }
@@ -549,8 +533,8 @@ fn frontier_emit_basename(path: String) -> String {
   substring(s: path, start: 4, end: string_length(s: path) - 3)
 }
 
-fn frontier_emitted_rows(paths: List<String>) -> List<EmittedPopulationRow> {
-  list_map(
+fn frontier_emitted_rows(paths: std.types.List<String>) -> std.types.List<EmittedPopulationRow> {
+  std.algebra.list_map(
     xs: paths,
     f: fn(path) { EmittedPopulationRow { crate_relative_path: path, source_module: frontier_emit_basename(path: path) } }
   )
@@ -563,13 +547,13 @@ fn frontier_no_observation(detail: String) -> SelfHostFrontierReport {
 fn frontier_summary_line(frontier: SelfHostFrontier) -> String {
   let counts = frontier_counts(frontier: frontier)
   concat(
-    "[self-host-frontier] self_emitted=", int_to_decimal_string(value: counts.self_emitted),
-    " emitted_unexecuted=", int_to_decimal_string(value: counts.emitted_unexecuted),
-    " seed_retained=", int_to_decimal_string(value: counts.seed_retained),
-    " unclassified=", int_to_decimal_string(value: counts.unclassified),
-    " stale_rows=", int_to_decimal_string(value: length(xs: frontier.stale_rows)),
-    " compared_collisions=", int_to_decimal_string(value: length(xs: frontier.compared_collisions)),
-    " generated_census_artifacts=", int_to_decimal_string(value: counts.generated_census_artifacts)
+    "[self-host-frontier] self_emitted=", std.integer.int_to_decimal_string(value: counts.self_emitted),
+    " emitted_unexecuted=", std.integer.int_to_decimal_string(value: counts.emitted_unexecuted),
+    " seed_retained=", std.integer.int_to_decimal_string(value: counts.seed_retained),
+    " unclassified=", std.integer.int_to_decimal_string(value: counts.unclassified),
+    " stale_rows=", std.integer.int_to_decimal_string(value: std.algebra.length(xs: frontier.stale_rows)),
+    " compared_collisions=", std.integer.int_to_decimal_string(value: std.algebra.length(xs: frontier.compared_collisions)),
+    " generated_census_artifacts=", std.integer.int_to_decimal_string(value: counts.generated_census_artifacts)
   )
 }
 
@@ -605,7 +589,7 @@ fn frontier_standing_file_line(standing: FrontierStanding) -> String {
   }
 }
 
-fn frontier_standing_lines(frontier: SelfHostFrontier) -> List<String> {
+fn frontier_standing_lines(frontier: SelfHostFrontier) -> std.types.List<String> {
   concat(
     fold(
       frontier.standings,
@@ -621,8 +605,8 @@ fn frontier_standing_lines(frontier: SelfHostFrontier) -> List<String> {
       }
     ),
     concat(
-      list_map(xs: frontier.duplicate_paths, f: fn(path) { concat("[self-host-frontier] REFUSED duplicate path in an input: ", path) }),
-      list_map(
+      std.algebra.list_map(xs: frontier.duplicate_paths, f: fn(path) { concat("[self-host-frontier] REFUSED duplicate path in an input: ", path) }),
+      std.algebra.list_map(
       xs: concat(frontier.stale_rows, frontier.compared_collisions),
       f: fn(row) {
         match row {
@@ -639,27 +623,27 @@ fn frontier_standing_lines(frontier: SelfHostFrontier) -> List<String> {
 fn self_host_frontier_report(manifest_text: String, verdict_text: String, observed_text: String) -> SelfHostFrontierReport {
   self_host_frontier_report_over(
     roster: seed_retention_frontier_roster,
-    declared_divergent_paths: list_map(xs: emitter_produced_divergent_stage0_files(), f: fn(b) { concat("src/", b) }),
+    declared_divergent_paths: std.algebra.list_map(xs: v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files(), f: fn(b) { concat("src/", b) }),
     manifest_text: manifest_text,
     verdict_text: verdict_text,
     observed_text: observed_text
   )
 }
 
-fn self_host_frontier_report_over(roster: List<SeedRetentionFrontierRow>, declared_divergent_paths: List<String>, manifest_text: String, verdict_text: String, observed_text: String) -> SelfHostFrontierReport {
+fn self_host_frontier_report_over(roster: std.types.List<SeedRetentionFrontierRow>, declared_divergent_paths: std.types.List<String>, manifest_text: String, verdict_text: String, observed_text: String) -> SelfHostFrontierReport {
   let verdict_lines = frontier_nonempty_lines(text: verdict_text)
   let observed = frontier_nonempty_lines(text: observed_text)
-  let manifest_paths = emitted_population_paths_from_manifest(content: manifest_text)
+  let manifest_paths = gunbc.stage0.stage0_emitted_population_manifest.emitted_population_paths_from_manifest(content: manifest_text)
   match verdict_lines {
     Empty => frontier_no_observation(detail: "the controls verdict file is empty")
     Cons { head: word, tail: closure } =>
-      if length(xs: manifest_paths) == 0 {
+      if std.algebra.length(xs: manifest_paths) == 0 {
         frontier_no_observation(detail: "the emitted-population manifest carried no declared paths")
-      } else if length(xs: observed) == 0 {
+      } else if std.algebra.length(xs: observed) == 0 {
         frontier_no_observation(detail: "no observed stage0 .rs paths were given")
-      } else if length(xs: filter(xs: manifest_paths, predicate: fn(p) { !frontier_path_is_emit_shaped(path: p) })) > 0 {
+      } else if std.algebra.length(xs: filter(xs: manifest_paths, predicate: fn(p) { !frontier_path_is_emit_shaped(path: p) })) > 0 {
         frontier_no_observation(detail: concat("a manifest path is not emission-shaped src/<stem>.rs: ", match filter(xs: manifest_paths, predicate: fn(p) { !frontier_path_is_emit_shaped(path: p) }) { Cons { head: h, tail: _ } => h Empty => "" }))
-      } else if (word != self_host_frontier_verdict_passed_word) && (word != self_host_frontier_verdict_not_passed_word) {
+      } else if (word != gunbc.stage0.stage0_emitted_population_manifest.self_host_frontier_verdict_passed_word) && (word != gunbc.stage0.stage0_emitted_population_manifest.self_host_frontier_verdict_not_passed_word) {
         frontier_no_observation(detail: concat("unknown controls verdict word ", word))
       } else {
         let frontier = self_host_frontier(
@@ -667,7 +651,7 @@ fn self_host_frontier_report_over(roster: List<SeedRetentionFrontierRow>, declar
           observed_crate_rust_paths: observed,
           emitted: frontier_emitted_rows(paths: manifest_paths),
           executed_closure_modules: closure,
-          controls: if word == self_host_frontier_verdict_passed_word { ControlsPassed } else { ControlsNotPassed },
+          controls: if word == gunbc.stage0.stage0_emitted_population_manifest.self_host_frontier_verdict_passed_word { ControlsPassed } else { ControlsNotPassed },
           declared_divergent_paths: declared_divergent_paths
         )
         SelfHostFrontierReport {

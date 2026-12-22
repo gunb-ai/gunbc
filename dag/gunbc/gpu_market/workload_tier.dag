@@ -1,42 +1,37 @@
 module gunbc.gpu_market.workload_tier
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size_count, gibibyte, gibibyte_to_byte_size }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.gpu_market.census { CensusCard, census_cards }
 
 type GpuWorkloadTier = LongContextTier | ExperimentalSmallTier | SmallModelOnlyTier | BelowWorkloadFloor
 
 type GpuWorkloadTierPolicy {
-  launch_cutoff_year: Nat
-  long_context_floor: ByteSize
-  experimental_floor: ByteSize
-  small_model_floor: ByteSize
+  launch_cutoff_year: std.nat.Nat
+  long_context_floor: std.measure.ByteSize
+  experimental_floor: std.measure.ByteSize
+  small_model_floor: std.measure.ByteSize
 }
 
 data warm_agent_tier_policy: GpuWorkloadTierPolicy = GpuWorkloadTierPolicy {
   launch_cutoff_year: 2011,
-  long_context_floor: gibibyte_to_byte_size(g: gibibyte(count: 16)),
-  experimental_floor: gibibyte_to_byte_size(g: gibibyte(count: 8)),
-  small_model_floor: gibibyte_to_byte_size(g: gibibyte(count: 6)),
+  long_context_floor: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)),
+  experimental_floor: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 8)),
+  small_model_floor: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)),
 }
 
-type GpuTierRefusal = TierLaunchUnread | TierLaunchBeforeCutoff { year: Nat }
+type GpuTierRefusal = TierLaunchUnread | TierLaunchBeforeCutoff { year: std.nat.Nat }
 
 type GpuTierVerdict
-  = GpuTiered { card: CensusCard, tier: GpuWorkloadTier }
-  | GpuTierRefused { card: CensusCard, refusal: GpuTierRefusal }
+  = GpuTiered { card: gunbc.gpu_market.census.CensusCard, tier: GpuWorkloadTier }
+  | GpuTierRefused { card: gunbc.gpu_market.census.CensusCard, refusal: GpuTierRefusal }
 
-fn gpu_workload_tier_of(policy: GpuWorkloadTierPolicy, memory: ByteSize) -> GpuWorkloadTier {
-  let m = byte_size_count(b: memory)
-  if m >= byte_size_count(b: policy.long_context_floor) { LongContextTier }
-  else if m >= byte_size_count(b: policy.experimental_floor) { ExperimentalSmallTier }
-  else if m >= byte_size_count(b: policy.small_model_floor) { SmallModelOnlyTier }
+fn gpu_workload_tier_of(policy: GpuWorkloadTierPolicy, memory: std.measure.ByteSize) -> GpuWorkloadTier {
+  let m = std.measure.byte_size_count(b: memory)
+  if m >= std.measure.byte_size_count(b: policy.long_context_floor) { LongContextTier }
+  else if m >= std.measure.byte_size_count(b: policy.experimental_floor) { ExperimentalSmallTier }
+  else if m >= std.measure.byte_size_count(b: policy.small_model_floor) { SmallModelOnlyTier }
   else { BelowWorkloadFloor }
 }
 
-fn gpu_workload_tier(policy: GpuWorkloadTierPolicy, card: CensusCard) -> GpuTierVerdict {
+fn gpu_workload_tier(policy: GpuWorkloadTierPolicy, card: gunbc.gpu_market.census.CensusCard) -> GpuTierVerdict {
   match card.launch_year {
     Absent => GpuTierRefused { card: card, refusal: TierLaunchUnread }
     Present { value: y } => if y < policy.launch_cutoff_year {
@@ -47,8 +42,8 @@ fn gpu_workload_tier(policy: GpuWorkloadTierPolicy, card: CensusCard) -> GpuTier
   }
 }
 
-fn gpu_workload_verdicts(policy: GpuWorkloadTierPolicy) -> List<GpuTierVerdict> {
-  census_cards() |> map(c => gpu_workload_tier(policy: policy, card: c))
+fn gpu_workload_verdicts(policy: GpuWorkloadTierPolicy) -> std.types.List<GpuTierVerdict> {
+  gunbc.gpu_market.census.census_cards() |> map(c => gpu_workload_tier(policy: policy, card: c))
 }
 
 fn gpu_tier_eq(a: GpuWorkloadTier, b: GpuWorkloadTier) -> Bool {
@@ -60,13 +55,13 @@ fn gpu_tier_eq(a: GpuWorkloadTier, b: GpuWorkloadTier) -> Bool {
   }
 }
 
-fn gpu_workload_tier_cards(policy: GpuWorkloadTierPolicy, tier: GpuWorkloadTier) -> List<CensusCard> {
+fn gpu_workload_tier_cards(policy: GpuWorkloadTierPolicy, tier: GpuWorkloadTier) -> std.types.List<gunbc.gpu_market.census.CensusCard> {
   gpu_workload_verdicts(policy: policy) |> flat_map(v => match v {
     GpuTiered { card: c, tier: t } => if gpu_tier_eq(a: t, b: tier) { [c] } else { [] }
     GpuTierRefused { card: _, refusal: _ } => []
   })
 }
 
-data gpu_workload_tier_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: the dated sold-listing census (step 7 of the GPU catalogue program) prices the cards gpu_workload_tier_cards returns for LongContextTier and ExperimentalSmallTier, joining each listing to a census card by its source row. SUFFICIENT FOR: the tiers have a production consumer; until then only test.claim.gpu_market_census_witness reads them." as NonEmptyStr
+data gpu_workload_tier_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: the dated sold-listing census (step 7 of the GPU catalogue program) prices the cards gpu_workload_tier_cards returns for LongContextTier and ExperimentalSmallTier, joining each listing to a census card by its source row. SUFFICIENT FOR: the tiers have a production consumer; until then only test.claim.gpu_market_census_witness reads them." as std.types.NonEmptyStr
 )

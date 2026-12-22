@@ -1,28 +1,14 @@
 module gunbc.native_route_universe
 
-import std.algebra { fold_list }
-import std.types { NonEmptyStr, String }
-import extdeps.bazel.label {
-  LabelParse,
-  LabelParsed,
-  LabelRefused,
-  PackagePath,
-  parse_label,
-}
-import extdeps.bazel.target_pattern {
-  SubtreeTargets,
-  TargetPattern,
-  target_pattern_matches,
-}
 
-fn native_route_default_pattern() -> TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
+fn native_route_default_pattern() -> extdeps.bazel.target_pattern.TargetPattern {
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2" as std.types.NonEmptyStr] } }
 }
 
 data native_route_module_probe_declaration: String = "any_declaration"
 
 fn native_route_module_package_text(module_qn: String) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: split(s: module_qn, delimiter: "."),
     empty: "",
     cons: fn(acc, segment) {
@@ -31,8 +17,8 @@ fn native_route_module_package_text(module_qn: String) -> String {
   )
 }
 
-fn native_route_label_in_package(package_text: String, declaration: String) -> LabelParse {
-  parse_label(text: concat(concat(concat("//", package_text), ":"), declaration))
+fn native_route_label_in_package(package_text: String, declaration: String) -> extdeps.bazel.label.LabelParse {
+  extdeps.bazel.label.parse_label(text: concat(concat(concat("//", package_text), ":"), declaration))
 }
 
 fn native_route_universe_member(module_qn: String) -> Bool {
@@ -40,7 +26,7 @@ fn native_route_universe_member(module_qn: String) -> Bool {
     package_text: native_route_module_package_text(module_qn: module_qn),
     declaration: native_route_module_probe_declaration
   ) {
-    LabelRefused { cause: _ } => false
-    LabelParsed { label: label } => target_pattern_matches(pattern: native_route_default_pattern(), target: label)
+    extdeps.bazel.label.LabelRefused { cause: _ } => false
+    extdeps.bazel.label.LabelParsed { label: label } => extdeps.bazel.target_pattern.target_pattern_matches(pattern: native_route_default_pattern(), target: label)
   }
 }

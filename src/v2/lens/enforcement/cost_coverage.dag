@@ -1,11 +1,5 @@
 module v2.lens.enforcement.cost_coverage
 
-import v2.std.diagnostic { diagnostics_fatal_reason }
-import v2.lens.cost { ClassConstant, ClassExponential, ClassFactorial, ClassLinear, ClassLinearithmic, ClassLog }
-import v2.compiler.normalized_tree { NormalizedTree }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import v2.lens.cost { asymptotic_class_of_cost }
-import v2.lens.enforcement.receipts { judge_subject_node }
 
 type CostCoverageIngestVerdict
   = IngestParsedClean
@@ -87,7 +81,7 @@ fn cost_coverage_fn_body_from_decl(fn_decl: Node) -> Optional<Node> {
 }
 
 fn cost_coverage_fn_verdict_from_body(body: Node) -> CostCoverageFnVerdict {
-  match judge_subject_node(n: body) {
+  match v2.lens.enforcement.receipts.judge_subject_node(n: body) {
     BodyUnavailable =>
       FnBodyParseTreeOpaque
     BodyJudged { verdict: witness } =>
@@ -95,15 +89,15 @@ fn cost_coverage_fn_verdict_from_body(body: Node) -> CostCoverageFnVerdict {
         Violates { diagnostic: d } =>
           FnCostUnknown { reason: d.reason }
         Holds { value: cost } =>
-          match asymptotic_class_of_cost(cost: cost) {
+          match v2.lens.cost.asymptotic_class_of_cost(cost: cost) {
             ClassUnknown =>
               FnCostUnknown { reason: cost_coverage_unknown_asymptotic_class }
-            ClassConstant => FnCostKnown { asymptotic_class: ClassConstant }
-            ClassLog => FnCostKnown { asymptotic_class: ClassLog }
-            ClassLinear => FnCostKnown { asymptotic_class: ClassLinear }
-            ClassLinearithmic => FnCostKnown { asymptotic_class: ClassLinearithmic }
-            ClassExponential => FnCostKnown { asymptotic_class: ClassExponential }
-            ClassFactorial => FnCostKnown { asymptotic_class: ClassFactorial }
+            v2.lens.cost.ClassConstant => FnCostKnown { asymptotic_class: v2.lens.cost.ClassConstant }
+            v2.lens.cost.ClassLog => FnCostKnown { asymptotic_class: v2.lens.cost.ClassLog }
+            v2.lens.cost.ClassLinear => FnCostKnown { asymptotic_class: v2.lens.cost.ClassLinear }
+            v2.lens.cost.ClassLinearithmic => FnCostKnown { asymptotic_class: v2.lens.cost.ClassLinearithmic }
+            v2.lens.cost.ClassExponential => FnCostKnown { asymptotic_class: v2.lens.cost.ClassExponential }
+            v2.lens.cost.ClassFactorial => FnCostKnown { asymptotic_class: v2.lens.cost.ClassFactorial }
             class =>
               FnCostKnown { asymptotic_class: class }
           }
@@ -257,7 +251,7 @@ fn cost_coverage_file_receipt_from_module(
 fn cost_coverage_ingest_source_text(
   source_text: String,
   file: Symbol
-) -> Outcome<NormalizedTree> {
+) -> Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   let lm = dag_language_model()
   match tokenize(text: source_text, file: file, rules: lm.lex) {
     Rejected { diagnostics: d } =>
@@ -297,7 +291,7 @@ fn cost_coverage_file_receipt(rel_path: String) -> CostCoverageFileReceipt {
       cost_coverage_rejected_file_receipt(
         rel_path: rel_path,
         stage: "ingest",
-        reason: diagnostics_fatal_reason(d: d)
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       )
     Accepted { value: module_root, diagnostics: _ } =>
       cost_coverage_file_receipt_from_module(rel_path: rel_path, module_root: module_root.root)

@@ -1,7 +1,5 @@
 module std.goal_assessment
 
-import std.types { List }
-import std.algebra { FreeMonoid, Empty, Cons, FreeSemigroup }
 
 type ObservationAttempt<Observed, ObserveRefusal>
   = ObservationEstablished { observed: Observed }
@@ -9,10 +7,10 @@ type ObservationAttempt<Observed, ObserveRefusal>
 
 type GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal>
   = GoalSatisfied { evidence: Evidence }
-  | GoalDiverged { deviations: FreeSemigroup<Deviation> }
+  | GoalDiverged { deviations: std.algebra.FreeSemigroup<Deviation> }
   | GoalIndeterminate {
-      known_deviations: List<Deviation>,
-      unknowns: FreeSemigroup<UnknownFact>,
+      known_deviations: std.types.List<Deviation>,
+      unknowns: std.algebra.FreeSemigroup<UnknownFact>,
     }
   | GoalAssessmentRefused { cause: AssessRefusal }
 
@@ -57,26 +55,26 @@ fn inspect_goal<Subject, Goal, ObservationRequest, Observed, Evidence, Deviation
 
 fn assess_by_deviations<Evidence, Deviation, UnknownFact, AssessRefusal>(
   evidence: Evidence,
-  deviations: FreeMonoid<Deviation>,
+  deviations: std.algebra.FreeMonoid<Deviation>,
 ) -> GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal> {
   match deviations {
-    Empty => GoalSatisfied { evidence: evidence }
-    Cons { head: first, tail: rest } => GoalDiverged {
-      deviations: FreeSemigroup { head: first, tail: rest },
+    std.algebra.Empty => GoalSatisfied { evidence: evidence }
+    std.algebra.Cons { head: first, tail: rest } => GoalDiverged {
+      deviations: std.algebra.FreeSemigroup { head: first, tail: rest },
     }
   }
 }
 
 fn assess_by_deviations_and_unknowns<Evidence, Deviation, UnknownFact, AssessRefusal>(
   evidence: Evidence,
-  deviations: FreeMonoid<Deviation>,
-  unknowns: FreeMonoid<UnknownFact>,
+  deviations: std.algebra.FreeMonoid<Deviation>,
+  unknowns: std.algebra.FreeMonoid<UnknownFact>,
 ) -> GoalAssessment<Evidence, Deviation, UnknownFact, AssessRefusal> {
   match unknowns {
-    Empty => assess_by_deviations(evidence: evidence, deviations: deviations)
-    Cons { head: first, tail: rest } => GoalIndeterminate {
+    std.algebra.Empty => assess_by_deviations(evidence: evidence, deviations: deviations)
+    std.algebra.Cons { head: first, tail: rest } => GoalIndeterminate {
       known_deviations: deviations,
-      unknowns: FreeSemigroup { head: first, tail: rest },
+      unknowns: std.algebra.FreeSemigroup { head: first, tail: rest },
     }
   }
 }

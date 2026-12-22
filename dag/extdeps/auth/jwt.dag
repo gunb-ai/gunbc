@@ -1,22 +1,16 @@
 module extdeps.auth.jwt
 
-import std.types { String, NonEmptyStr, Int, Bool, List, brand }
-import std.measure { Second, second }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "datatracker.ietf.org/doc/html/rfc7519"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.auth.jwt", decl_name: "JwtStringOrUri", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.auth.jwt", decl_name: "JwtStringOrUri", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
@@ -27,11 +21,11 @@ type NumericDate
   = NumericDateWholeSeconds { seconds: Int }
   | NumericDateFractionalSeconds {
       whole_seconds: Int,
-      fractional_digits: NonEmptyStr,
+      fractional_digits: std.types.NonEmptyStr,
     }
 
 type NumericDateLifetime
-  = LifetimeWholeSeconds { seconds: Second }
+  = LifetimeWholeSeconds { seconds: std.measure.Second }
   | LifetimeNotWholeSeconds { reason: String }
   | LifetimeExpiryPrecedesIssuance { issued_at: Int, expires_at: Int }
 
@@ -54,21 +48,21 @@ fn numeric_date_lifetime(
           if until < from {
             LifetimeExpiryPrecedesIssuance { issued_at: from, expires_at: until }
           } else {
-            LifetimeWholeSeconds { seconds: second(count: until - from) }
+            LifetimeWholeSeconds { seconds: std.measure.second(count: until - from) }
           }
       }
   }
 }
 
-type JwtCompactSerialization = NonEmptyStr where brand("JwtCompactSerialization")
+type JwtCompactSerialization = std.types.NonEmptyStr where brand("JwtCompactSerialization")
 
 type JwtStringOrUri
-  = JwtBareString { value: NonEmptyStr }
-  | JwtUriString { value: NonEmptyStr, scheme: NonEmptyStr }
+  = JwtBareString { value: std.types.NonEmptyStr }
+  | JwtUriString { value: std.types.NonEmptyStr, scheme: std.types.NonEmptyStr }
 
 type JwtStringOrUriDecode
   = StringOrUriDecoded { value: JwtStringOrUri }
-  | StringOrUriRefused { raw: NonEmptyStr, reason: String }
+  | StringOrUriRefused { raw: std.types.NonEmptyStr, reason: String }
 
 type JwtColonPosition
   = NoColonPresent
@@ -122,7 +116,7 @@ fn jwt_scheme_valid(s: String, end: Int) -> Bool {
   }
 }
 
-fn jwt_string_or_uri_of_wire(raw: NonEmptyStr) -> JwtStringOrUriDecode {
+fn jwt_string_or_uri_of_wire(raw: std.types.NonEmptyStr) -> JwtStringOrUriDecode {
   let s = raw as String
   match jwt_first_colon(s: s) {
     NoColonPresent =>
@@ -132,7 +126,7 @@ fn jwt_string_or_uri_of_wire(raw: NonEmptyStr) -> JwtStringOrUriDecode {
         StringOrUriDecoded {
           value: JwtUriString {
             value: raw,
-            scheme: substring(s: s, start: 0, end: index) as NonEmptyStr,
+            scheme: substring(s: s, start: 0, end: index) as std.types.NonEmptyStr,
           },
         }
       } else {
@@ -144,7 +138,7 @@ fn jwt_string_or_uri_of_wire(raw: NonEmptyStr) -> JwtStringOrUriDecode {
   }
 }
 
-fn jwt_string_or_uri_wire(value: JwtStringOrUri) -> NonEmptyStr {
+fn jwt_string_or_uri_wire(value: JwtStringOrUri) -> std.types.NonEmptyStr {
   match value {
     JwtBareString { value: raw } => raw
     JwtUriString { value: raw, scheme: _ } => raw
@@ -153,9 +147,9 @@ fn jwt_string_or_uri_wire(value: JwtStringOrUri) -> NonEmptyStr {
 
 type JwtAudience
   = JwtAudienceSingle { value: JwtStringOrUri }
-  | JwtAudienceMultiple { values: List<JwtStringOrUri> }
+  | JwtAudienceMultiple { values: std.types.List<JwtStringOrUri> }
 
-fn jwt_audience_values(audience: JwtAudience) -> List<JwtStringOrUri> {
+fn jwt_audience_values(audience: JwtAudience) -> std.types.List<JwtStringOrUri> {
   match audience {
     JwtAudienceSingle { value } => [value]
     JwtAudienceMultiple { values } => values
@@ -169,5 +163,5 @@ type JwtRegisteredClaims {
   expires_at: NumericDate?
   not_before: NumericDate?
   issued_at: NumericDate?
-  jwt_id: NonEmptyStr?
+  jwt_id: std.types.NonEmptyStr?
 }

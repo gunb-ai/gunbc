@@ -1,33 +1,26 @@
 module v2.compiler.self_host.emit_coverage_frontier
 
-import std.types { List }
-import v2.std.text { String }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.realization_schedule { ScheduleWitnessEntry }
-import v2.compiler.self_host.wet_receipt_enrollment { falsifier_self_host_wet_template_entries }
-import std.dissolution { DissolutionCondition }
 
 type EmitCoverageDisposition
   = SelfEmittedNative { backing_entry: String, backing_function: String }
-  | InterpreterRetained { reason: String, dissolution: DissolutionCondition }
+  | InterpreterRetained { reason: String, dissolution: std.dissolution.DissolutionCondition }
 
 type EmitCoverageFrontierRow {
-  subject: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
   witness_entry: String
   witness_function: String
   disposition: EmitCoverageDisposition
 }
 
-fn coverage_subject(module_path: String, decl_name: String) -> DeclarationRef {
-  DeclarationRef {
+fn coverage_subject(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: module_path,
     decl_name: decl_name,
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data emit_coverage_frontier_roster: List<EmitCoverageFrontierRow> = [
+data emit_coverage_frontier_roster: std.types.List<EmitCoverageFrontierRow> = [
   EmitCoverageFrontierRow {
     subject: coverage_subject(
       module_path: "v2.test.claim.manual.rust_add_emit_translate",
@@ -211,8 +204,8 @@ data emit_coverage_frontier_roster: List<EmitCoverageFrontierRow> = [
 ]
 
 fn coverage_frontier_total_holds() -> Bool {
-  let roster_len = length(xs: emit_coverage_frontier_roster)
-  let split_total = length(xs: self_emitted_native_rows()) + length(xs: interpreter_retained_rows())
+  let roster_len = std.algebra.length(xs: emit_coverage_frontier_roster)
+  let split_total = std.algebra.length(xs: self_emitted_native_rows()) + std.algebra.length(xs: interpreter_retained_rows())
   split_total == roster_len
 }
 
@@ -223,7 +216,7 @@ fn coverage_row_is_native(row: EmitCoverageFrontierRow) -> Bool {
   }
 }
 
-fn self_emitted_native_rows() -> List<EmitCoverageFrontierRow> {
+fn self_emitted_native_rows() -> std.types.List<EmitCoverageFrontierRow> {
   fold(
     emit_coverage_frontier_roster,
     init: [],
@@ -237,7 +230,7 @@ fn self_emitted_native_rows() -> List<EmitCoverageFrontierRow> {
   )
 }
 
-fn interpreter_retained_rows() -> List<EmitCoverageFrontierRow> {
+fn interpreter_retained_rows() -> std.types.List<EmitCoverageFrontierRow> {
   fold(
     emit_coverage_frontier_roster,
     init: [],
@@ -251,11 +244,11 @@ fn interpreter_retained_rows() -> List<EmitCoverageFrontierRow> {
   )
 }
 
-fn coverage_subject_eq(a: DeclarationRef, b: DeclarationRef) -> Bool {
+fn coverage_subject_eq(a: std.decl_ref.DeclarationRef, b: std.decl_ref.DeclarationRef) -> Bool {
   (a.module_path == b.module_path) && (a.decl_name == b.decl_name)
 }
 
-fn coverage_frontier_row_for_subject(subject: DeclarationRef) -> List<EmitCoverageFrontierRow> {
+fn coverage_frontier_row_for_subject(subject: std.decl_ref.DeclarationRef) -> std.types.List<EmitCoverageFrontierRow> {
   fold(
     emit_coverage_frontier_roster,
     init: [],
@@ -269,7 +262,7 @@ fn coverage_frontier_row_for_subject(subject: DeclarationRef) -> List<EmitCovera
   )
 }
 
-fn schedule_entry_matches(entry: ScheduleWitnessEntry, backing_entry: String, backing_function: String) -> Bool {
+fn schedule_entry_matches(entry: std.realization_schedule.ScheduleWitnessEntry, backing_entry: String, backing_function: String) -> Bool {
   (entry.entry == backing_entry) && (
     (entry.function == backing_function) || (entry.function == "")
   )
@@ -278,7 +271,7 @@ fn schedule_entry_matches(entry: ScheduleWitnessEntry, backing_entry: String, ba
 fn coverage_row_backing_is_enrolled(row: EmitCoverageFrontierRow) -> Bool {
   match row.disposition {
     SelfEmittedNative { backing_entry: be, backing_function: bf } => any(
-      xs: falsifier_self_host_wet_template_entries,
+      xs: v2.compiler.self_host.wet_receipt_enrollment.falsifier_self_host_wet_template_entries,
       predicate: fn(entry) { schedule_entry_matches(entry: entry, backing_entry: be, backing_function: bf) }
     )
     InterpreterRetained { reason: _, dissolution: _ } => true

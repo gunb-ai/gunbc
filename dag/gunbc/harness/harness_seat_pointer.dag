@@ -1,15 +1,10 @@
 module gunbc.harness.harness_seat_pointer
 
-import std.types { String, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_kv, json_string, json_object, serialize_json }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject, parse_json_document, json_object_unique_member }
-import product.capacity.event_chain { PartitionId }
 
 type HarnessSeatPointer {
-  partition: PartitionId
-  reference: NonEmptyStr
-  owner: NonEmptyStr
+  partition: product.capacity.event_chain.PartitionId
+  reference: std.types.NonEmptyStr
+  owner: std.types.NonEmptyStr
 }
 
 fn harness_seat_pointer_path(events_path: String) -> String {
@@ -17,10 +12,10 @@ fn harness_seat_pointer_path(events_path: String) -> String {
 }
 
 fn harness_seat_pointer_json(pointer: HarnessSeatPointer) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "partition", value: json_string(s: pointer.partition as String)),
-    json_kv(key: "reference", value: json_string(s: pointer.reference as String)),
-    json_kv(key: "owner", value: json_string(s: pointer.owner as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "partition", value: extdeps.languages.json.emit.json_string(s: pointer.partition as String)),
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: pointer.reference as String)),
+    extdeps.languages.json.emit.json_kv(key: "owner", value: extdeps.languages.json.emit.json_string(s: pointer.owner as String)),
   ]))
 }
 
@@ -28,37 +23,37 @@ type HarnessSeatPointerDecode
   = HarnessSeatPointerDecoded { pointer: HarnessSeatPointer }
   | HarnessSeatPointerUndecodable { cause: String }
 
-fn harness_seat_pointer_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn harness_seat_pointer_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: t } => if t == "" { none } else { Present { value: t } }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonString { value: t } => if t == "" { none } else { std.optional.Present { value: t } }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 fn harness_seat_pointer_decode(raw: String) -> HarnessSeatPointerDecode {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: _ } => HarnessSeatPointerUndecodable { cause: "the seat pointer is not a JSON document" }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => HarnessSeatPointerUndecodable { cause: "the seat pointer is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match harness_seat_pointer_member(doc: doc, key: "partition") {
-        Absent => HarnessSeatPointerUndecodable { cause: "the seat pointer carries no single non-empty string 'partition'" }
-        Present { value: p } =>
+        std.optional.Absent => HarnessSeatPointerUndecodable { cause: "the seat pointer carries no single non-empty string 'partition'" }
+        std.optional.Present { value: p } =>
           match harness_seat_pointer_member(doc: doc, key: "reference") {
-            Absent => HarnessSeatPointerUndecodable { cause: "the seat pointer carries no single non-empty string 'reference'" }
-            Present { value: r } =>
+            std.optional.Absent => HarnessSeatPointerUndecodable { cause: "the seat pointer carries no single non-empty string 'reference'" }
+            std.optional.Present { value: r } =>
               match harness_seat_pointer_member(doc: doc, key: "owner") {
-                Absent => HarnessSeatPointerUndecodable { cause: "the seat pointer carries no single non-empty string 'owner'" }
-                Present { value: o } =>
-                  HarnessSeatPointerDecoded { pointer: HarnessSeatPointer { partition: p as NonEmptyStr as PartitionId, reference: r as NonEmptyStr, owner: o as NonEmptyStr } }
+                std.optional.Absent => HarnessSeatPointerUndecodable { cause: "the seat pointer carries no single non-empty string 'owner'" }
+                std.optional.Present { value: o } =>
+                  HarnessSeatPointerDecoded { pointer: HarnessSeatPointer { partition: p as std.types.NonEmptyStr as product.capacity.event_chain.PartitionId, reference: r as std.types.NonEmptyStr, owner: o as std.types.NonEmptyStr } }
               }
           }
       }

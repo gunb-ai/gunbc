@@ -1,79 +1,32 @@
 module test.claim.scm.scm_squash_merge_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.minted_identity { MintedId, MintedIdAllocator }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.object_store {
-  ObjectId, object_id_eq,
-  ObjectStore, empty_store,
-  AuthoredSourceTarget, authored_source_target_of,
-  SourceStored, SourceLocatorCollision, store_authored_source,
-  CorpusManifestEntry, CorpusManifestObjectRef, CorpusManifestTarget,
-  CorpusManifestStored, CorpusManifestDuplicatePath, CorpusManifestLocatorCollision,
-  store_corpus_manifest,
-  CorpusEntrySourceRefusal,
-  CorpusEntrySourceMissing, CorpusEntrySourceIsSemanticNode, CorpusEntrySourceIsCorpusManifest,
-}
-import gunbc.scm.integration { NoSquashIntegration, SquashIntegrated, SquashIntegratedSuperseding }
-import gunbc.scm.ancestry { RepositoryCommitRef, RootCommit, DescendsFrom, repository_commit_ref_eq }
-import gunbc.scm.repository_envelope {
-  MergeSideName, MergeBaseCommit, MergeSourceCommit, MergeTargetCommit, RepositoryEnvelope,
-  commit_at_reference,
-  RepositoryCommitMint, RepositoryCommitMinted, RepositoryCommitMintAllocatorInvalid,
-  RepositoryCommitMintRootMissing, RepositoryCommitMintRootIsAuthoredSource,
-  RepositoryCommitMintRootIsSemanticNode, RepositoryCommitMintParentMissing,
-  mint_repository_commit,
-}
-import gunbc.scm.staging { StagedEntries, StagedEntriesRefused, staged_entries }
-import gunbc.scm.repository_envelope {
-  MergeBaseRefusal, MergeBaseSourceAlreadyConsumed,
-  MergeBaseHistoryUnwalkable, MergeBaseHistoriesDisjoint, MergeBaseSourceIsAncestorOfTarget,
-}
-import gunbc.scm.manifest_merge { ManifestPathConflict, PathState, PathAbsent, PathPresent }
-import gunbc.scm.squash_merge {
-  SquashMergeOutcome,
-  SquashMerged,
-  SquashMergeBaseRefused,
-  SquashMergeConflicted,
-  SquashMergeRootMissing,
-  SquashMergeRootIsAuthoredSource,
-  SquashMergeRootIsSemanticNode,
-  SquashMergeResultLocatorCollision,
-  SquashMergeSourceUnrecoverable,
-  SquashMergeAllocatorInvalid,
-  squash_merge,
-}
-import test.fixture.scm_repository_builder {
-  MbBuild, MbBuilt, MbSetupFailed,
-  mb_start, mb_stage, mb_commit, mb_at, mb_head, mb_root_of,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type Scene
-  = Scene { build: MbBuild, base: RepositoryCommitRef, target: RepositoryCommitRef, source: RepositoryCommitRef }
+  = Scene { build: test.fixture.scm_repository_builder.MbBuild, base: gunbc.scm.ancestry.RepositoryCommitRef, target: gunbc.scm.ancestry.RepositoryCommitRef, source: gunbc.scm.ancestry.RepositoryCommitRef }
   | SceneUnavailable
 
 fn scene() -> Scene {
-  let c0 = mb_commit(
-    build: mb_stage(build: mb_start(), path: "a", text: "A0"),
+  let c0 = test.fixture.scm_repository_builder.mb_commit(
+    build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "a", text: "A0"),
     message: "base",
   )
-  match mb_head(build: c0) {
+  match test.fixture.scm_repository_builder.mb_head(build: c0) {
     Absent => SceneUnavailable
     Present { value: base } =>
-      let t1 = mb_commit(
-        build: mb_stage(build: c0, path: "t", text: "T0"),
+      let t1 = test.fixture.scm_repository_builder.mb_commit(
+        build: test.fixture.scm_repository_builder.mb_stage(build: c0, path: "t", text: "T0"),
         message: "target",
       )
-      match mb_head(build: t1) {
+      match test.fixture.scm_repository_builder.mb_head(build: t1) {
         Absent => SceneUnavailable
         Present { value: target } =>
-          let s1 = mb_commit(
-            build: mb_stage(build: mb_at(build: t1, target: base), path: "s", text: "S0"),
+          let s1 = test.fixture.scm_repository_builder.mb_commit(
+            build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: t1, target: base), path: "s", text: "S0"),
             message: "source",
           )
-          match mb_head(build: s1) {
+          match test.fixture.scm_repository_builder.mb_head(build: s1) {
             Absent => SceneUnavailable
             Present { value: source } =>
               Scene { build: s1, base: base, target: target, source: source }
@@ -82,51 +35,51 @@ fn scene() -> Scene {
   }
 }
 
-fn scene_repository(s: Scene) -> RepositoryEnvelope? {
+fn scene_repository(s: Scene) -> gunbc.scm.repository_envelope.RepositoryEnvelope? {
   match s {
     SceneUnavailable => none
     Scene { build: b, base: _, target: _, source: _ } =>
       match b {
-        MbSetupFailed => none
-        MbBuilt { repository: r, at: _ } => Present { value: r }
+        test.fixture.scm_repository_builder.MbSetupFailed => none
+        test.fixture.scm_repository_builder.MbBuilt { repository: r, at: _ } => Present { value: r }
       }
   }
 }
 
-fn paths_after(repository: RepositoryEnvelope, at: RepositoryCommitRef) -> List<String> {
-  match commit_at_reference(commits: repository.commits, reference: at) {
+fn paths_after(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, at: gunbc.scm.ancestry.RepositoryCommitRef) -> std.types.List<String> {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: at) {
     Absent => []
     Present { value: c } =>
-      match staged_entries(
-        repository: RepositoryEnvelope {
+      match gunbc.scm.staging.staged_entries(
+        repository: (gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: repository.store,
           commits: repository.commits,
           commit_allocator: repository.commit_allocator,
           checked_out: repository.checked_out,
           staged: Present { value: c.root },
-        }
+        })
       ) {
-        StagedEntriesRefused { cause: _ } => []
-        StagedEntries { entries: entries } => map(entries, e => e.path as String)
+        gunbc.scm.staging.StagedEntriesRefused { cause: _ } => []
+        gunbc.scm.staging.StagedEntries { entries: entries } => map(entries, e => e.path as String)
       }
   }
 }
 
-fn state_is_present(state: PathState) -> Bool {
+fn state_is_present(state: gunbc.scm.manifest_merge.PathState) -> Bool {
   match state {
-    PathAbsent => false
-    PathPresent { source: _ } => true
+    gunbc.scm.manifest_merge.PathAbsent => false
+    gunbc.scm.manifest_merge.PathPresent { source: _ } => true
   }
 }
 
-fn conflict_is_all_present(conflict: ManifestPathConflict, path: String) -> Bool {
+fn conflict_is_all_present(conflict: gunbc.scm.manifest_merge.ManifestPathConflict, path: String) -> Bool {
   (conflict.path as String) == path
     && state_is_present(state: conflict.base)
     && state_is_present(state: conflict.source)
     && state_is_present(state: conflict.target)
 }
 
-fn holds(paths: List<String>, path: String) -> Bool {
+fn holds(paths: std.types.List<String>, path: String) -> Bool {
   fold(paths, init: false, f: fn(found, p) { found || p == path })
 }
 
@@ -137,26 +90,26 @@ test fn scm_sm_a_merge_carries_both_sides_paths() -> Bool {
       match scene_repository(s: scene()) {
         Absent => false
         Present { value: repository } =>
-          match squash_merge(
+          match gunbc.scm.squash_merge.squash_merge(
             repository: repository,
             target: target,
             source: source,
             message: "merge",
           ) {
-            SquashMerged { repository: merged, reference: at } =>
+            gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: at } =>
               let paths = paths_after(repository: merged, at: at)
               count(paths) == 3
                 && holds(paths: paths, path: "a")
                 && holds(paths: paths, path: "t")
                 && holds(paths: paths, path: "s")
-            SquashMergeConflicted { conflicts: _ } => false
-            SquashMergeBaseRefused { refusal: _ } => false
-            SquashMergeRootMissing { side: _, root: _ } => false
-            SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-            SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-            SquashMergeSourceUnrecoverable { cause: _ } => false
-            SquashMergeResultLocatorCollision { identity: _ } => false
-            SquashMergeAllocatorInvalid => false
+            gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+            gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+            gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
           }
       }
   }
@@ -169,36 +122,36 @@ test fn scm_sm_the_result_parents_the_target_and_records_the_source_consumed() -
       match scene_repository(s: scene()) {
         Absent => false
         Present { value: repository } =>
-          match squash_merge(
+          match gunbc.scm.squash_merge.squash_merge(
             repository: repository,
             target: target,
             source: source,
             message: "merge",
           ) {
-            SquashMerged { repository: merged, reference: at } =>
-              match commit_at_reference(commits: merged.commits, reference: at) {
+            gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: at } =>
+              match gunbc.scm.repository_envelope.commit_at_reference(commits: merged.commits, reference: at) {
                 Absent => false
                 Present { value: c } =>
                   match c.integration {
-                    NoSquashIntegration => false
-                    SquashIntegratedSuperseding { source: _, supersedes: _ } => false
-                    SquashIntegrated { source: recorded } =>
-                      repository_commit_ref_eq(left: recorded, right: source)
+                    gunbc.scm.integration.NoSquashIntegration => false
+                    gunbc.scm.integration.SquashIntegratedSuperseding { source: _, supersedes: _ } => false
+                    gunbc.scm.integration.SquashIntegrated { source: recorded } =>
+                      gunbc.scm.ancestry.repository_commit_ref_eq(left: recorded, right: source)
                         && match c.ancestry {
-                             RootCommit => false
-                             DescendsFrom { parent: p } =>
-                               repository_commit_ref_eq(left: p, right: target)
+                             gunbc.scm.ancestry.RootCommit => false
+                             gunbc.scm.ancestry.DescendsFrom { parent: p } =>
+                               gunbc.scm.ancestry.repository_commit_ref_eq(left: p, right: target)
                            }
                   }
               }
-            SquashMergeConflicted { conflicts: _ } => false
-            SquashMergeBaseRefused { refusal: _ } => false
-            SquashMergeRootMissing { side: _, root: _ } => false
-            SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-            SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-            SquashMergeSourceUnrecoverable { cause: _ } => false
-            SquashMergeResultLocatorCollision { identity: _ } => false
-            SquashMergeAllocatorInvalid => false
+            gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+            gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+            gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
           }
       }
   }
@@ -211,96 +164,96 @@ test fn scm_sm_merging_the_same_source_twice_is_refused_by_the_first_merges_rece
       match scene_repository(s: scene()) {
         Absent => false
         Present { value: repository } =>
-          match squash_merge(
+          match gunbc.scm.squash_merge.squash_merge(
             repository: repository,
             target: target,
             source: source,
             message: "merge",
           ) {
-            SquashMerged { repository: merged, reference: at } =>
-              match squash_merge(
+            gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: at } =>
+              match gunbc.scm.squash_merge.squash_merge(
                 repository: merged,
                 target: at,
                 source: source,
                 message: "merge again",
               ) {
-                SquashMergeBaseRefused { refusal: r } =>
+                gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: r } =>
                   match r {
-                    MergeBaseSourceAlreadyConsumed { recorded_at: rec, consumed: cons, source: _ } =>
-                      repository_commit_ref_eq(left: rec, right: at)
-                        && repository_commit_ref_eq(left: cons, right: source)
-                    MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-                    MergeBaseHistoriesDisjoint { target: _, source: _ } => false
-                    MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
+                    gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: rec, consumed: cons, source: _ } =>
+                      gunbc.scm.ancestry.repository_commit_ref_eq(left: rec, right: at)
+                        && gunbc.scm.ancestry.repository_commit_ref_eq(left: cons, right: source)
+                    gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+                    gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+                    gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
                   }
-                SquashMerged { repository: _, reference: _ } => false
-                SquashMergeConflicted { conflicts: _ } => false
-                SquashMergeRootMissing { side: _, root: _ } => false
-                SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-                SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-                SquashMergeSourceUnrecoverable { cause: _ } => false
-            SquashMergeResultLocatorCollision { identity: _ } => false
-                SquashMergeAllocatorInvalid => false
+                gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } => false
+                gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+                gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+                gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+                gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+                gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+                gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
               }
-            SquashMergeConflicted { conflicts: _ } => false
-            SquashMergeBaseRefused { refusal: _ } => false
-            SquashMergeRootMissing { side: _, root: _ } => false
-            SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-            SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-            SquashMergeSourceUnrecoverable { cause: _ } => false
-            SquashMergeResultLocatorCollision { identity: _ } => false
-            SquashMergeAllocatorInvalid => false
+            gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+            gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+            gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
           }
       }
   }
 }
 
 test fn scm_sm_a_conflicting_path_mints_no_commit() -> Bool {
-  let c0 = mb_commit(
-    build: mb_stage(build: mb_start(), path: "a", text: "A0"),
+  let c0 = test.fixture.scm_repository_builder.mb_commit(
+    build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "a", text: "A0"),
     message: "base",
   )
-  match mb_head(build: c0) {
+  match test.fixture.scm_repository_builder.mb_head(build: c0) {
     Absent => false
     Present { value: base } =>
-      let t1 = mb_commit(
-        build: mb_stage(build: c0, path: "a", text: "TARGET"),
+      let t1 = test.fixture.scm_repository_builder.mb_commit(
+        build: test.fixture.scm_repository_builder.mb_stage(build: c0, path: "a", text: "TARGET"),
         message: "target",
       )
-      match mb_head(build: t1) {
+      match test.fixture.scm_repository_builder.mb_head(build: t1) {
         Absent => false
         Present { value: target } =>
-          let s1 = mb_commit(
-            build: mb_stage(build: mb_at(build: t1, target: base), path: "a", text: "SOURCE"),
+          let s1 = test.fixture.scm_repository_builder.mb_commit(
+            build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: t1, target: base), path: "a", text: "SOURCE"),
             message: "source",
           )
-          match mb_head(build: s1) {
+          match test.fixture.scm_repository_builder.mb_head(build: s1) {
             Absent => false
             Present { value: source } =>
               match s1 {
-                MbSetupFailed => false
-                MbBuilt { repository: repository, at: _ } =>
+                test.fixture.scm_repository_builder.MbSetupFailed => false
+                test.fixture.scm_repository_builder.MbBuilt { repository: repository, at: _ } =>
                   let before = count(repository.commits)
-                  match squash_merge(
+                  match gunbc.scm.squash_merge.squash_merge(
                     repository: repository,
                     target: target,
                     source: source,
                     message: "merge",
                   ) {
-                    SquashMergeConflicted { conflicts: conflicts } =>
+                    gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: conflicts } =>
                       count(conflicts) == 1
                         && count(repository.commits) == before
                         && fold(conflicts, init: false, f: fn(seen, c) {
                              seen || conflict_is_all_present(conflict: c, path: "a")
                            })
-                    SquashMerged { repository: _, reference: _ } => false
-                    SquashMergeBaseRefused { refusal: _ } => false
-                    SquashMergeRootMissing { side: _, root: _ } => false
-                    SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-                    SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-                    SquashMergeSourceUnrecoverable { cause: _ } => false
-            SquashMergeResultLocatorCollision { identity: _ } => false
-                    SquashMergeAllocatorInvalid => false
+                    gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } => false
+                    gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+                    gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+                    gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+                    gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+                    gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+                    gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
                   }
               }
           }
@@ -310,28 +263,28 @@ test fn scm_sm_a_conflicting_path_mints_no_commit() -> Bool {
 
 type SmPartial
   = SmPartialReady {
-      repository: RepositoryEnvelope,
-      target: RepositoryCommitRef,
-      source: RepositoryCommitRef,
+      repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+      target: gunbc.scm.ancestry.RepositoryCommitRef,
+      source: gunbc.scm.ancestry.RepositoryCommitRef,
     }
   | SmPartialUnavailable
 
-fn sm_ghost_target() -> AuthoredSourceTarget? {
-  match store_authored_source(store: empty_store(), text: "module ghost") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
-    SourceStored { store: _, source: source } =>
-      Present { value: authored_source_target_of(reference: source) }
+fn sm_ghost_target() -> gunbc.scm.object_store.AuthoredSourceTarget? {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module ghost") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
+    gunbc.scm.object_store.SourceStored { store: _, source: source } =>
+      Present { value: gunbc.scm.object_store.authored_source_target_of(reference: source) }
   }
 }
 
-fn sm_seeded_store(present: Bool) -> ObjectStore {
+fn sm_seeded_store(present: Bool) -> gunbc.scm.object_store.ObjectStore {
   if present {
-    match store_authored_source(store: empty_store(), text: "module ghost") {
-      SourceLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-      SourceStored { store: next, source: _ } => next
+    match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module ghost") {
+      gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+      gunbc.scm.object_store.SourceStored { store: next, source: _ } => next
     }
   } else {
-    empty_store()
+    gunbc.scm.object_store.empty_store()
   }
 }
 
@@ -339,17 +292,17 @@ fn sm_partial_scene(present: Bool) -> SmPartial {
   match sm_ghost_target() {
     Absent => SmPartialUnavailable
     Present { value: ghost } =>
-      match store_authored_source(store: sm_seeded_store(present: present), text: "module t") {
-        SourceLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
-        SourceStored { store: s1, source: t_src } =>
-          match store_authored_source(store: s1, text: "module s") {
-            SourceLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
-            SourceStored { store: s2, source: s_src } =>
+      match gunbc.scm.object_store.store_authored_source(store: sm_seeded_store(present: present), text: "module t") {
+        gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
+        gunbc.scm.object_store.SourceStored { store: s1, source: t_src } =>
+          match gunbc.scm.object_store.store_authored_source(store: s1, text: "module s") {
+            gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
+            gunbc.scm.object_store.SourceStored { store: s2, source: s_src } =>
               sm_partial_manifests(
                 store: s2,
                 ghost: ghost,
-                t_src: authored_source_target_of(reference: t_src),
-                s_src: authored_source_target_of(reference: s_src),
+                t_src: gunbc.scm.object_store.authored_source_target_of(reference: t_src),
+                s_src: gunbc.scm.object_store.authored_source_target_of(reference: s_src),
               )
           }
       }
@@ -357,36 +310,36 @@ fn sm_partial_scene(present: Bool) -> SmPartial {
 }
 
 fn sm_partial_manifests(
-  store: ObjectStore,
-  ghost: AuthoredSourceTarget,
-  t_src: AuthoredSourceTarget,
-  s_src: AuthoredSourceTarget,
+  store: gunbc.scm.object_store.ObjectStore,
+  ghost: gunbc.scm.object_store.AuthoredSourceTarget,
+  t_src: gunbc.scm.object_store.AuthoredSourceTarget,
+  s_src: gunbc.scm.object_store.AuthoredSourceTarget,
 ) -> SmPartial {
-  let ghost_entry = CorpusManifestEntry { path: "ghost.dag" as NonEmptyStr, source: ghost }
-  match store_corpus_manifest(store: store, entries: [ghost_entry]) {
-    CorpusManifestDuplicatePath { path: _ } => SmPartialUnavailable
-    CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
-    CorpusManifestStored { store: m0s, manifest: m0 } =>
-      match store_corpus_manifest(
+  let ghost_entry = gunbc.scm.object_store.CorpusManifestEntry { path: "ghost.dag" as std.types.NonEmptyStr, source: ghost }
+  match gunbc.scm.object_store.store_corpus_manifest(store: store, entries: [ghost_entry]) {
+    gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => SmPartialUnavailable
+    gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
+    gunbc.scm.object_store.CorpusManifestStored { store: m0s, manifest: m0 } =>
+      match gunbc.scm.object_store.store_corpus_manifest(
         store: m0s,
-        entries: [ghost_entry, CorpusManifestEntry { path: "t.dag" as NonEmptyStr, source: t_src }],
+        entries: [ghost_entry, (gunbc.scm.object_store.CorpusManifestEntry { path: "t.dag" as std.types.NonEmptyStr, source: t_src })],
       ) {
-        CorpusManifestDuplicatePath { path: _ } => SmPartialUnavailable
-        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
-        CorpusManifestStored { store: m1s, manifest: m1 } =>
-          match store_corpus_manifest(
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => SmPartialUnavailable
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => SmPartialUnavailable
+        gunbc.scm.object_store.CorpusManifestStored { store: m1s, manifest: m1 } =>
+          match gunbc.scm.object_store.store_corpus_manifest(
             store: m1s,
-            entries: [ghost_entry, CorpusManifestEntry { path: "s.dag" as NonEmptyStr, source: s_src }],
+            entries: [ghost_entry, (gunbc.scm.object_store.CorpusManifestEntry { path: "s.dag" as std.types.NonEmptyStr, source: s_src })],
           ) {
-            CorpusManifestDuplicatePath { path: _ } => SmPartialUnavailable
-            CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
+            gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => SmPartialUnavailable
+            gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
               SmPartialUnavailable
-            CorpusManifestStored { store: m2s, manifest: m2 } =>
+            gunbc.scm.object_store.CorpusManifestStored { store: m2s, manifest: m2 } =>
               sm_partial_commits(
-                repository: RepositoryEnvelope {
+                repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
                   store: m2s,
                   commits: [],
-                  commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+                  commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
                   checked_out: none,
                   staged: none,
                 },
@@ -400,58 +353,58 @@ fn sm_partial_manifests(
 }
 
 fn sm_partial_commits(
-  repository: RepositoryEnvelope,
-  m0: CorpusManifestObjectRef,
-  m1: CorpusManifestObjectRef,
-  m2: CorpusManifestObjectRef,
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  m0: gunbc.scm.object_store.CorpusManifestObjectRef,
+  m1: gunbc.scm.object_store.CorpusManifestObjectRef,
+  m2: gunbc.scm.object_store.CorpusManifestObjectRef,
 ) -> SmPartial {
-  match mint_repository_commit(
+  match gunbc.scm.repository_envelope.mint_repository_commit(
     repository: repository,
-    root: CorpusManifestTarget { locator: m0.locator },
+    root: (gunbc.scm.object_store.CorpusManifestTarget { locator: m0.locator }),
     message: "base",
     parent: none,
   ) {
-    RepositoryCommitMinted { repository: r0, reference: c0 } =>
-      match mint_repository_commit(
+    gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: r0, reference: c0 } =>
+      match gunbc.scm.repository_envelope.mint_repository_commit(
         repository: r0,
-        root: CorpusManifestTarget { locator: m1.locator },
+        root: (gunbc.scm.object_store.CorpusManifestTarget { locator: m1.locator }),
         message: "target",
         parent: Present { value: c0 },
       ) {
-        RepositoryCommitMinted { repository: r1, reference: t1 } =>
-          match mint_repository_commit(
+        gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: r1, reference: t1 } =>
+          match gunbc.scm.repository_envelope.mint_repository_commit(
             repository: r1,
-            root: CorpusManifestTarget { locator: m2.locator },
+            root: (gunbc.scm.object_store.CorpusManifestTarget { locator: m2.locator }),
             message: "source",
             parent: Present { value: c0 },
           ) {
-            RepositoryCommitMinted { repository: r2, reference: s1 } =>
+            gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: r2, reference: s1 } =>
               SmPartialReady { repository: r2, target: t1, source: s1 }
-            RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => SmPartialUnavailable
-            RepositoryCommitMintRootMissing { root: _ } => SmPartialUnavailable
-            RepositoryCommitMintRootIsAuthoredSource { root: _ } => SmPartialUnavailable
-            RepositoryCommitMintRootIsSemanticNode { root: _ } => SmPartialUnavailable
-            RepositoryCommitMintParentMissing { parent: _ } => SmPartialUnavailable
+            gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => SmPartialUnavailable
+            gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => SmPartialUnavailable
+            gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => SmPartialUnavailable
+            gunbc.scm.repository_envelope.RepositoryCommitMintRootIsSemanticNode { root: _ } => SmPartialUnavailable
+            gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => SmPartialUnavailable
           }
-        RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => SmPartialUnavailable
-        RepositoryCommitMintRootMissing { root: _ } => SmPartialUnavailable
-        RepositoryCommitMintRootIsAuthoredSource { root: _ } => SmPartialUnavailable
-        RepositoryCommitMintRootIsSemanticNode { root: _ } => SmPartialUnavailable
-        RepositoryCommitMintParentMissing { parent: _ } => SmPartialUnavailable
+        gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => SmPartialUnavailable
+        gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => SmPartialUnavailable
+        gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => SmPartialUnavailable
+        gunbc.scm.repository_envelope.RepositoryCommitMintRootIsSemanticNode { root: _ } => SmPartialUnavailable
+        gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => SmPartialUnavailable
       }
-    RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => SmPartialUnavailable
-    RepositoryCommitMintRootMissing { root: _ } => SmPartialUnavailable
-    RepositoryCommitMintRootIsAuthoredSource { root: _ } => SmPartialUnavailable
-    RepositoryCommitMintRootIsSemanticNode { root: _ } => SmPartialUnavailable
-    RepositoryCommitMintParentMissing { parent: _ } => SmPartialUnavailable
+    gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => SmPartialUnavailable
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => SmPartialUnavailable
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => SmPartialUnavailable
+    gunbc.scm.repository_envelope.RepositoryCommitMintRootIsSemanticNode { root: _ } => SmPartialUnavailable
+    gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => SmPartialUnavailable
   }
 }
 
-fn sm_names_the_ghost(cause: CorpusEntrySourceRefusal) -> Bool {
+fn sm_names_the_ghost(cause: gunbc.scm.object_store.CorpusEntrySourceRefusal) -> Bool {
   match cause {
-    CorpusEntrySourceMissing { path: p, source: _ } => (p as String) == "ghost.dag"
-    CorpusEntrySourceIsSemanticNode { path: _, source: _ } => false
-    CorpusEntrySourceIsCorpusManifest { path: _, source: _ } => false
+    gunbc.scm.object_store.CorpusEntrySourceMissing { path: p, source: _ } => (p as String) == "ghost.dag"
+    gunbc.scm.object_store.CorpusEntrySourceIsSemanticNode { path: _, source: _ } => false
+    gunbc.scm.object_store.CorpusEntrySourceIsCorpusManifest { path: _, source: _ } => false
   }
 }
 
@@ -459,16 +412,16 @@ test fn scm_sm_a_conflict_free_merge_over_an_absent_source_refuses_naming_the_pa
   match sm_partial_scene(present: false) {
     SmPartialUnavailable => false
     SmPartialReady { repository: r, target: t, source: sc } =>
-      match squash_merge(repository: r, target: t, source: sc, message: "merge the unrecoverable") {
-        SquashMergeSourceUnrecoverable { cause: c } => sm_names_the_ghost(cause: c)
-        SquashMerged { repository: _, reference: _ } => false
-        SquashMergeConflicted { conflicts: _ } => false
-        SquashMergeBaseRefused { refusal: _ } => false
-        SquashMergeRootMissing { side: _, root: _ } => false
-        SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-        SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-        SquashMergeResultLocatorCollision { identity: _ } => false
-        SquashMergeAllocatorInvalid => false
+      match gunbc.scm.squash_merge.squash_merge(repository: r, target: t, source: sc, message: "merge the unrecoverable") {
+        gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: c } => sm_names_the_ghost(cause: c)
+        gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } => false
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+        gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+        gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
       }
   }
 }
@@ -477,16 +430,16 @@ test fn scm_sm_the_same_merge_succeeds_once_the_source_is_present() -> Bool {
   match sm_partial_scene(present: true) {
     SmPartialUnavailable => false
     SmPartialReady { repository: r, target: t, source: sc } =>
-      match squash_merge(repository: r, target: t, source: sc, message: "merge the recoverable") {
-        SquashMerged { repository: _, reference: _ } => true
-        SquashMergeSourceUnrecoverable { cause: _ } => false
-        SquashMergeConflicted { conflicts: _ } => false
-        SquashMergeBaseRefused { refusal: _ } => false
-        SquashMergeRootMissing { side: _, root: _ } => false
-        SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-        SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-        SquashMergeResultLocatorCollision { identity: _ } => false
-        SquashMergeAllocatorInvalid => false
+      match gunbc.scm.squash_merge.squash_merge(repository: r, target: t, source: sc, message: "merge the recoverable") {
+        gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } => true
+        gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+        gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+        gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
       }
   }
 }

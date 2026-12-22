@@ -1,77 +1,59 @@
 module extdeps.github.effect
 
-import std.types { NonEmptyStr, CommitSha }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.app {
-  GitHubAppPermission,
-  GitHubPermissionAxis,
-  ContentsAxis,
-  PullRequestsAxis,
-  WorkflowsAxis,
-  ActionsAxis,
-  MetadataAxis,
-  OrganizationSelfHostedRunnersAxis,
-  AppAccessRead,
-  AppAccessWrite
-}
-import extdeps.github.github { Repository }
-import std.algebra { fold_list }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/authentication/permissions-required-for-github-apps"
   }
 }
 
-data contents_write_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data contents_write_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/git/refs#update-a-reference"
   }
 }
 
-data workflow_dispatch_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data workflow_dispatch_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event"
   }
 }
 
-data organization_runner_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data organization_runner_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/self-hosted-runners#create-a-registration-token-for-an-organization"
   }
 }
 
-data organization_jit_runner_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data organization_jit_runner_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-an-organization"
   }
 }
 
-type RepositoryPath { value: NonEmptyStr }
+type RepositoryPath { value: std.types.NonEmptyStr }
 
-type GitHubOrganizationRef { login: NonEmptyStr }
+type GitHubOrganizationRef { login: std.types.NonEmptyStr }
 
-type GitBranchRef { name: NonEmptyStr }
+type GitBranchRef { name: std.types.NonEmptyStr }
 
-type GitHubWorkflowRef { file_name: NonEmptyStr }
+type GitHubWorkflowRef { file_name: std.types.NonEmptyStr }
 
 type GitHubEffect
   = AdvanceRepositoryBranch {
-      repository: Repository
+      repository: extdeps.github.github.Repository
       branch: GitBranchRef
       changed_paths: List<RepositoryPath>
     }
   | DispatchWorkflow {
-      repository: Repository
+      repository: extdeps.github.github.Repository
       workflow: GitHubWorkflowRef
-      subject: CommitSha
+      subject: std.types.CommitSha
     }
   | RegisterOrganizationRunner {
       organization: GitHubOrganizationRef
@@ -83,9 +65,9 @@ type GitHubEffect
       organization: GitHubOrganizationRef
     }
 
-data workflow_directory_prefix: NonEmptyStr = ".github/workflows/"
+data workflow_directory_prefix: std.types.NonEmptyStr = ".github/workflows/"
 
-fn path_has_prefix(path: NonEmptyStr, prefix: NonEmptyStr) -> Bool {
+fn path_has_prefix(path: std.types.NonEmptyStr, prefix: std.types.NonEmptyStr) -> Bool {
   let prefix_len = string_length(s: prefix)
   if string_length(s: path) < prefix_len {
     false
@@ -99,7 +81,7 @@ fn is_workflow_projection_path(path: RepositoryPath) -> Bool {
 }
 
 fn any_workflow_projection_path(paths: List<RepositoryPath>) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: paths,
     empty: false,
     cons: fn(found, p) { found || is_workflow_projection_path(path: p) }
@@ -110,37 +92,37 @@ fn workflow_projection_paths(paths: List<RepositoryPath>) -> List<RepositoryPath
   filter(paths, p => is_workflow_projection_path(path: p))
 }
 
-data contents_write: GitHubAppPermission = GitHubAppPermission {
-  name: ContentsAxis,
-  access: AppAccessWrite
+data contents_write: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.ContentsAxis,
+  access: extdeps.github.app.AppAccessWrite
 }
 
-data pull_requests_write: GitHubAppPermission = GitHubAppPermission {
-  name: PullRequestsAxis,
-  access: AppAccessWrite
+data pull_requests_write: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.PullRequestsAxis,
+  access: extdeps.github.app.AppAccessWrite
 }
 
-data workflows_write: GitHubAppPermission = GitHubAppPermission {
-  name: WorkflowsAxis,
-  access: AppAccessWrite
+data workflows_write: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.WorkflowsAxis,
+  access: extdeps.github.app.AppAccessWrite
 }
 
-data actions_write: GitHubAppPermission = GitHubAppPermission {
-  name: ActionsAxis,
-  access: AppAccessWrite
+data actions_write: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.ActionsAxis,
+  access: extdeps.github.app.AppAccessWrite
 }
 
-data metadata_read: GitHubAppPermission = GitHubAppPermission {
-  name: MetadataAxis,
-  access: AppAccessRead
+data metadata_read: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.MetadataAxis,
+  access: extdeps.github.app.AppAccessRead
 }
 
-data organization_self_hosted_runners_write: GitHubAppPermission = GitHubAppPermission {
-  name: OrganizationSelfHostedRunnersAxis,
-  access: AppAccessWrite
+data organization_self_hosted_runners_write: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.OrganizationSelfHostedRunnersAxis,
+  access: extdeps.github.app.AppAccessWrite
 }
 
-fn advance_branch_required_permissions(paths: List<RepositoryPath>) -> List<GitHubAppPermission> {
+fn advance_branch_required_permissions(paths: List<RepositoryPath>) -> List<extdeps.github.app.GitHubAppPermission> {
   if any_workflow_projection_path(paths: paths) {
     [contents_write, workflows_write]
   } else {
@@ -148,7 +130,7 @@ fn advance_branch_required_permissions(paths: List<RepositoryPath>) -> List<GitH
   }
 }
 
-fn github_effect_required_permissions(effect: GitHubEffect) -> List<GitHubAppPermission> {
+fn github_effect_required_permissions(effect: GitHubEffect) -> List<extdeps.github.app.GitHubAppPermission> {
   match effect {
     AdvanceRepositoryBranch { repository: _, branch: _, changed_paths } =>
       advance_branch_required_permissions(paths: changed_paths)
@@ -163,12 +145,12 @@ fn github_effect_required_permissions(effect: GitHubEffect) -> List<GitHubAppPer
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.effect",
       decl_name: "GitHubEffect",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.effect.extdeps_external_authority_anchor,

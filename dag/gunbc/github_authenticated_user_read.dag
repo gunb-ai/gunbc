@@ -1,32 +1,23 @@
 module gunbc.github_authenticated_user_read
 
-import std.types { NonEmptyStr, Secret }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused,
-  classify_rest_refusal, RestExchangeRefusal,
-  RestReadExchange,
-}
-import extdeps.github.users
-import extdeps.github.github { GitHubUser }
 
-data github_authenticated_user_read_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "NAMED CONSUMER: a production func that calls perform_github_authenticated_user_read. TRIGGER: that import and call exist outside test.claim. SUFFICIENT FOR deleting this row. NOT satisfied by another witness importing it." as NonEmptyStr)
+data github_authenticated_user_read_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMED CONSUMER: a production func that calls perform_github_authenticated_user_read. TRIGGER: that import and call exist outside test.claim. SUFFICIENT FOR deleting this row. NOT satisfied by another witness importing it." as std.types.NonEmptyStr)
 
 type GitHubAuthenticatedUserRead
-  = GitHubAuthenticatedUserObserved { user: GitHubUser }
-  | GitHubAuthenticatedUserRefused { performance: RestExchangeRefusal }
-  | GitHubAuthenticatedUserLoginAbsent { user: GitHubUser }
+  = GitHubAuthenticatedUserObserved { user: extdeps.github.github.GitHubUser }
+  | GitHubAuthenticatedUserRefused { performance: extdeps.transports.rest.RestExchangeRefusal }
+  | GitHubAuthenticatedUserLoginAbsent { user: extdeps.github.github.GitHubUser }
 
 fn perform_github_authenticated_user_read(auth_token: Secret) -> GitHubAuthenticatedUserRead {
-  match github.Users.GetAuthenticatedUser(auth_token: auth_token) {
-    RestAnswered { answer } =>
+  match extdeps.github.users.github.Users.GetAuthenticatedUser(auth_token: auth_token) {
+    extdeps.transports.rest.RestAnswered { answer } =>
       if answer.user.login == "" {
         GitHubAuthenticatedUserLoginAbsent { user: answer.user }
       } else {
         GitHubAuthenticatedUserObserved { user: answer.user }
       }
-    RestRefused { refusal } => GitHubAuthenticatedUserRefused {
-      performance: classify_rest_refusal(standing: RestReadExchange { refusal: refusal }),
+    extdeps.transports.rest.RestRefused { refusal } => GitHubAuthenticatedUserRefused {
+      performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal }),
     }
   }
 }

@@ -1,29 +1,19 @@
 module extdeps.cron.schedule_model
 
-import std.integer { NonNegativeInt, PositiveInt }
-import std.optional { Absent, Present }
-import std.types { List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.nat { Nat, nat_to_decimal_string }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.algebra { list_head, list_tail, list_append }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/crontab.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cron.schedule_model",
       decl_name: "CronField",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -32,10 +22,10 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type CronField
   = Wildcard
-  | Exact { value: NonNegativeInt }
-  | Listed { values: List<NonNegativeInt> }
-  | Ranged { start: NonNegativeInt, end: NonNegativeInt }
-  | Step { start: NonNegativeInt, step: PositiveInt }
+  | Exact { value: std.integer.NonNegativeInt }
+  | Listed { values: std.types.List<std.integer.NonNegativeInt> }
+  | Ranged { start: std.integer.NonNegativeInt, end: std.integer.NonNegativeInt }
+  | Step { start: std.integer.NonNegativeInt, step: std.integer.PositiveInt }
 
 type CronSchedule {
   minute: CronField
@@ -54,13 +44,13 @@ type CronEntry {
 fn render_cron_field(f: CronField) -> String {
   match f {
     Wildcard => "*"
-    Exact { value: v } => nat_to_decimal_string(value: v)
-    Listed { values } => values |> map(v => nat_to_decimal_string(value: v)) |> join(separator: ",")
-    Ranged { start: s, end: e } => concat(nat_to_decimal_string(value: s), concat("-", nat_to_decimal_string(value: e)))
+    Exact { value: v } => std.nat.nat_to_decimal_string(value: v)
+    Listed { values } => values |> map(v => std.nat.nat_to_decimal_string(value: v)) |> join(separator: ",")
+    Ranged { start: s, end: e } => concat(std.nat.nat_to_decimal_string(value: s), concat("-", std.nat.nat_to_decimal_string(value: e)))
     Step { start: st, step: sp } =>
       match st {
-        0 => concat("*/", nat_to_decimal_string(value: sp))
-        _ => concat(nat_to_decimal_string(value: st), concat("/", nat_to_decimal_string(value: sp)))
+        0 => concat("*/", std.nat.nat_to_decimal_string(value: sp))
+        _ => concat(std.nat.nat_to_decimal_string(value: st), concat("/", std.nat.nat_to_decimal_string(value: sp)))
       }
   }
 }
@@ -74,17 +64,17 @@ fn render_cron_schedule(s: CronSchedule) -> String {
   "{m} {h} {dom} {mon} {dow}"
 }
 
-fn parse_cron_nat(token: String) -> Nat? {
+fn parse_cron_nat(token: String) -> std.nat.Nat? {
   match parse_int(s: token) {
-    Absent => Absent
-    Present { value: i } => checked_int_to_nat(n: i)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: i } => std.checked_arithmetic.checked_int_to_nat(n: i)
   }
 }
 
-fn parse_cron_step_value(n: Nat) -> PositiveInt? {
+fn parse_cron_step_value(n: std.nat.Nat) -> std.integer.PositiveInt? {
   match n {
-    0 => Absent
-    _ => Present { value: n }
+    0 => std.optional.Absent
+    _ => std.optional.Present { value: n }
   }
 }
 
@@ -93,17 +83,17 @@ fn parse_cron_two_parts(
   delimiter: String
 ) -> Optional<{ first: String, second: String }> {
   let parts = split(s: token, delimiter: delimiter)
-  match list_head(xs: parts) {
-    Absent => Absent
-    Present { value: first } => match list_tail(xs: parts) {
-      Absent => Absent
-      Present { value: rest } => match list_head(xs: rest) {
-        Absent => Absent
-        Present { value: second } => match list_tail(xs: rest) {
-          Absent => Present { value: { first: first, second: second } }
-          Present { value: rest2 } => match list_head(xs: rest2) {
-            Absent => Present { value: { first: first, second: second } }
-            Present { value: _ } => Absent
+  match std.algebra.list_head(xs: parts) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: first } => match std.algebra.list_tail(xs: parts) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: rest } => match std.algebra.list_head(xs: rest) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: second } => match std.algebra.list_tail(xs: rest) {
+          std.optional.Absent => std.optional.Present { value: { first: first, second: second } }
+          std.optional.Present { value: rest2 } => match std.algebra.list_head(xs: rest2) {
+            std.optional.Absent => std.optional.Present { value: { first: first, second: second } }
+            std.optional.Present { value: _ } => std.optional.Absent
           }
         }
       }
@@ -113,16 +103,16 @@ fn parse_cron_two_parts(
 
 fn parse_cron_step_field(token: String) -> CronField? {
   match parse_cron_two_parts(token: token, delimiter: "/") {
-    Absent => Absent
-    Present { value: pair } => match parse_cron_nat(token: pair.second) {
-      Absent => Absent
-      Present { value: step_nat } => match parse_cron_step_value(n: step_nat) {
-        Absent => Absent
-        Present { value: step } => match pair.first {
-          "*" => Present { value: Step { start: 0, step: step } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: pair } => match parse_cron_nat(token: pair.second) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: step_nat } => match parse_cron_step_value(n: step_nat) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: step } => match pair.first {
+          "*" => std.optional.Present { value: Step { start: 0, step: step } }
           _ => match parse_cron_nat(token: pair.first) {
-            Absent => Absent
-            Present { value: start_nat } => Present { value: Step { start: start_nat, step: step } }
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: start_nat } => std.optional.Present { value: Step { start: start_nat, step: step } }
           }
         }
       }
@@ -132,31 +122,31 @@ fn parse_cron_step_field(token: String) -> CronField? {
 
 fn parse_cron_range_field(token: String) -> CronField? {
   match parse_cron_two_parts(token: token, delimiter: "-") {
-    Absent => Absent
-    Present { value: pair } => match parse_cron_nat(token: pair.first) {
-      Absent => Absent
-      Present { value: start_nat } => match parse_cron_nat(token: pair.second) {
-        Absent => Absent
-        Present { value: end_nat } => Present { value: Ranged { start: start_nat, end: end_nat } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: pair } => match parse_cron_nat(token: pair.first) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: start_nat } => match parse_cron_nat(token: pair.second) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: end_nat } => std.optional.Present { value: Ranged { start: start_nat, end: end_nat } }
       }
     }
   }
 }
 
 fn parse_cron_nat_list(
-  tokens: List<String>
-) -> List<NonNegativeInt>? {
-  match list_head(xs: tokens) {
-    Absent => Absent
-    Present { value: hd } => match list_tail(xs: tokens) {
-      Absent => Absent
-      Present { value: rest } => match parse_cron_nat(token: hd) {
-        Absent => Absent
-        Present { value: v } => match list_head(xs: rest) {
-          Absent => Present { value: [v] }
-          Present { value: _ } => match parse_cron_nat_list(tokens: rest) {
-            Absent => Absent
-            Present { value: vs } => Present { value: list_append(left: [v], right: vs) }
+  tokens: std.types.List<String>
+) -> std.types.List<std.integer.NonNegativeInt>? {
+  match std.algebra.list_head(xs: tokens) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: hd } => match std.algebra.list_tail(xs: tokens) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: rest } => match parse_cron_nat(token: hd) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: v } => match std.algebra.list_head(xs: rest) {
+          std.optional.Absent => std.optional.Present { value: [v] }
+          std.optional.Present { value: _ } => match parse_cron_nat_list(tokens: rest) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: vs } => std.optional.Present { value: std.algebra.list_append(left: [v], right: vs) }
           }
         }
       }
@@ -167,14 +157,14 @@ fn parse_cron_nat_list(
 fn parse_cron_listed_field(token: String) -> CronField? {
   let parts = split(s: token, delimiter: ",")
   match parse_cron_nat_list(tokens: parts) {
-    Absent => Absent
-    Present { value: vs } => Present { value: Listed { values: vs } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: vs } => std.optional.Present { value: Listed { values: vs } }
   }
 }
 
 fn parse_cron_field(token: String) -> CronField? {
   if token == "*" {
-    Present { value: Wildcard }
+    std.optional.Present { value: Wildcard }
   } else if string_contains(s: token, pattern: "/") {
     parse_cron_step_field(token: token)
   } else if string_contains(s: token, pattern: "-") {
@@ -183,46 +173,46 @@ fn parse_cron_field(token: String) -> CronField? {
     parse_cron_listed_field(token: token)
   } else {
     match parse_cron_nat(token: token) {
-      Absent => Absent
-      Present { value: n } => Present { value: Exact { value: n } }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: n } => std.optional.Present { value: Exact { value: n } }
     }
   }
 }
 
 fn parse_cron_schedule(s: String) -> CronSchedule? {
   let t = split(s: s, delimiter: " ")
-  match list_head(xs: t) {
-    Absent => Absent
-    Present { value: f0 } => match list_tail(xs: t) {
-      Absent => Absent
-      Present { value: r0 } => match parse_cron_field(token: f0) {
-        Absent => Absent
-        Present { value: minute } => match list_head(xs: r0) {
-          Absent => Absent
-          Present { value: f1 } => match list_tail(xs: r0) {
-            Absent => Absent
-            Present { value: r1 } => match parse_cron_field(token: f1) {
-              Absent => Absent
-              Present { value: hour } => match list_head(xs: r1) {
-                Absent => Absent
-                Present { value: f2 } => match list_tail(xs: r1) {
-                  Absent => Absent
-                  Present { value: r2 } => match parse_cron_field(token: f2) {
-                    Absent => Absent
-                    Present { value: dom } => match list_head(xs: r2) {
-                      Absent => Absent
-                      Present { value: f3 } => match list_tail(xs: r2) {
-                        Absent => Absent
-                        Present { value: r3 } => match parse_cron_field(token: f3) {
-                          Absent => Absent
-                          Present { value: mon } => match list_head(xs: r3) {
-                            Absent => Absent
-                            Present { value: f4 } => match list_tail(xs: r3) {
-                              Absent => Absent
-                              Present { value: r4 } => match parse_cron_field(token: f4) {
-                                Absent => Absent
-                                Present { value: dow } => match list_head(xs: r4) {
-                                  Absent => Present {
+  match std.algebra.list_head(xs: t) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: f0 } => match std.algebra.list_tail(xs: t) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r0 } => match parse_cron_field(token: f0) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: minute } => match std.algebra.list_head(xs: r0) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: f1 } => match std.algebra.list_tail(xs: r0) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: r1 } => match parse_cron_field(token: f1) {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: hour } => match std.algebra.list_head(xs: r1) {
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: f2 } => match std.algebra.list_tail(xs: r1) {
+                  std.optional.Absent => std.optional.Absent
+                  std.optional.Present { value: r2 } => match parse_cron_field(token: f2) {
+                    std.optional.Absent => std.optional.Absent
+                    std.optional.Present { value: dom } => match std.algebra.list_head(xs: r2) {
+                      std.optional.Absent => std.optional.Absent
+                      std.optional.Present { value: f3 } => match std.algebra.list_tail(xs: r2) {
+                        std.optional.Absent => std.optional.Absent
+                        std.optional.Present { value: r3 } => match parse_cron_field(token: f3) {
+                          std.optional.Absent => std.optional.Absent
+                          std.optional.Present { value: mon } => match std.algebra.list_head(xs: r3) {
+                            std.optional.Absent => std.optional.Absent
+                            std.optional.Present { value: f4 } => match std.algebra.list_tail(xs: r3) {
+                              std.optional.Absent => std.optional.Absent
+                              std.optional.Present { value: r4 } => match parse_cron_field(token: f4) {
+                                std.optional.Absent => std.optional.Absent
+                                std.optional.Present { value: dow } => match std.algebra.list_head(xs: r4) {
+                                  std.optional.Absent => std.optional.Present {
                                     value: CronSchedule {
                                       minute: minute,
                                       hour: hour,
@@ -231,7 +221,7 @@ fn parse_cron_schedule(s: String) -> CronSchedule? {
                                       day_of_week: dow
                                     }
                                   }
-                                  Present { value: _ } => Absent
+                                  std.optional.Present { value: _ } => std.optional.Absent
                                 }
                               }
                             }

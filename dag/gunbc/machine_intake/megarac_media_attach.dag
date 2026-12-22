@@ -1,61 +1,11 @@
 module gunbc.machine_intake.megarac_media_attach
 
-import std.decl_ref { decl_ref }
-import std.types { Bool, EpochMs, Int, List, Milliseconds, NonEmptyStr, Secret, String }
-import std.content_hash { content_hash_of_value }
-import std.measure { Second, second, second_count }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq }
-import extdeps.bmc.megarac
-import extdeps.bmc.megarac {
-  megarac_firmware_0_32, megarac_firmware_0_45_reported, megarac_no_redirection_session_index, megarac_redirection_status_of_row,
-  megarac_csrf_header_content, megarac_csrf_header_file_name,
-}
-import gunbc.auth.private_secret_file {
-  with_private_secret_file,
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import std.algebra { FreeSemigroup, non_empty_to_list, string_contains }
-import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read }
-import extdeps.provisioning.ubuntu_seeded_install_media { ubuntu_seeded_install_media_name_digest_prefix }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import gunbc.host.bmc_release_capability_catalog { megarac_committed_hpm_check_identity }
-import gunbc.machine_intake.mount_establishment {
-  MediaImageAbsentFromListing,
-  MediaImageListed,
-  MountEstablished,
-  MountEvaluationBoundary,
-  MountObservationContradictory,
-  MountPending,
-  MountRequested,
-  MountTimedOut,
-  RemoteMediaListing,
-  RemoteMediaListingObservation,
-  RemoteMediaMountStanding,
-  RemoteMediaMountWindow,
-  mount_standing_as_of,
-}
-import extdeps.languages.json.parse {
-  JsonArray,
-  JsonDocumentParse,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonMemberFound,
-  JsonNumber,
-  JsonString,
-  JsonValue,
-  json_object_unique_member,
-  parse_json_document,
-  some_json_value,
-}
 
 type SessionRelease
   = SessionReleased
   | SessionReleaseRefused { detail: String }
   | SessionReleaseNotAttempted
-  | SessionCloseNeverRan { detail: NonEmptyStr }
+  | SessionCloseNeverRan { detail: std.types.NonEmptyStr }
 
 type MegaRacSecretFileStanding = SecretFileRemoved | SecretFileResidueRemains
 
@@ -82,37 +32,37 @@ type MegaRacAttachResult {
 
 type MegaRacAttachOutcome
   = MegaRacPresentationReady { route: MegaRacAttachRoute, evidence: MegaRacPresentationEvidence }
-  | MegaRacReadinessTimedOut { image_name: NonEmptyStr, route: MegaRacAttachRoute, last: ReadinessLook, deadline: EpochMs, looks: Int, cd_before_any_write: CdErrorReading, cd_at_refusal: CdErrorReading }
-  | MegaRacMediaStateUnestablished { image_name: NonEmptyStr, route: MegaRacAttachRoute, look: ReadinessLook, looks: Int, cd_before_any_write: CdErrorReading, cd_at_ready: CdErrorReading, general_at_ready: MegaRacRawRead }
-  | MegaRacMediaStateUnestablishedBeforeWrite { cd_before_any_write: CdErrorReading, reason: NonEmptyStr }
-  | MegaRacReadinessRefused { image_name: NonEmptyStr, route: MegaRacAttachRoute, look: ReadinessLook, looks: Int, cd_before_any_write: CdErrorReading, cd_at_refusal: CdErrorReading }
-  | MegaRacReadinessClockUnreadable { image_name: NonEmptyStr, route: MegaRacAttachRoute, detail: String }
-  | MegaRacReadinessClockIncoherent { image_name: NonEmptyStr, route: MegaRacAttachRoute, opened_at: EpochMs, previous: EpochMs?, look: ReadinessLook, looks: Int }
+  | MegaRacReadinessTimedOut { image_name: std.types.NonEmptyStr, route: MegaRacAttachRoute, last: ReadinessLook, deadline: std.types.EpochMs, looks: Int, cd_before_any_write: CdErrorReading, cd_at_refusal: CdErrorReading }
+  | MegaRacMediaStateUnestablished { image_name: std.types.NonEmptyStr, route: MegaRacAttachRoute, look: ReadinessLook, looks: Int, cd_before_any_write: CdErrorReading, cd_at_ready: CdErrorReading, general_at_ready: MegaRacRawRead }
+  | MegaRacMediaStateUnestablishedBeforeWrite { cd_before_any_write: CdErrorReading, reason: std.types.NonEmptyStr }
+  | MegaRacReadinessRefused { image_name: std.types.NonEmptyStr, route: MegaRacAttachRoute, look: ReadinessLook, looks: Int, cd_before_any_write: CdErrorReading, cd_at_refusal: CdErrorReading }
+  | MegaRacReadinessClockUnreadable { image_name: std.types.NonEmptyStr, route: MegaRacAttachRoute, detail: String }
+  | MegaRacReadinessClockIncoherent { image_name: std.types.NonEmptyStr, route: MegaRacAttachRoute, opened_at: std.types.EpochMs, previous: std.types.EpochMs?, look: ReadinessLook, looks: Int }
   | MegaRacConfigurationsUnreadable { detail: String }
   | MegaRacShareMismatch { expected: MegaRacShareBinding, observed: MegaRacObservedShare }
   | MegaRacShareUnreadable { detail: String }
   | MegaRacPresentationObserved { share: ShareBindingStanding, readiness: AttachReadiness, cd_error: CdErrorReading, general: MegaRacRawRead, configurations: MegaRacRawRead, listing: MegaRacRawRead, admitted_route: MegaRacAttachRoute? }
   | MegaRacSessionRefused { detail: String }
   | MegaRacSessionTokenUnreadable { detail: String }
-  | MegaRacSecretFileNotEntered { detail: NonEmptyStr }
+  | MegaRacSecretFileNotEntered { detail: std.types.NonEmptyStr }
   | MegaRacImagesUnreadable { detail: String }
   | MegaRacImageListingEmpty
   | MegaRacImageListingUnparseable { detail: String }
-  | MegaRacImageNotEnumerated { image_name: NonEmptyStr, offered: List<String> }
-  | MegaRacShareCycleNotPresented { image_name: NonEmptyStr, cycled: String, start: MegaRacWriteAnswer, reason: NonEmptyStr, configurations: String }
-  | MegaRacShareCycleNotAdmitted { image_name: NonEmptyStr, cycled: String, reason: NonEmptyStr, offered: List<String> }
-  | MegaRacShareCycleAmbiguous { image_name: NonEmptyStr, cycled: String, image_indices: List<String> }
-  | MegaRacImageOfferedAmbiguously { image_name: NonEmptyStr, image_indices: List<String> }
+  | MegaRacImageNotEnumerated { image_name: std.types.NonEmptyStr, offered: std.types.List<String> }
+  | MegaRacShareCycleNotPresented { image_name: std.types.NonEmptyStr, cycled: String, start: MegaRacWriteAnswer, reason: std.types.NonEmptyStr, configurations: String }
+  | MegaRacShareCycleNotAdmitted { image_name: std.types.NonEmptyStr, cycled: String, reason: std.types.NonEmptyStr, offered: std.types.List<String> }
+  | MegaRacShareCycleAmbiguous { image_name: std.types.NonEmptyStr, cycled: String, image_indices: std.types.List<String> }
+  | MegaRacImageOfferedAmbiguously { image_name: std.types.NonEmptyStr, image_indices: std.types.List<String> }
   | MegaRacForeignImagePresented { image_name: String, configurations: String }
   | MegaRacSeveralImagesPresented { configurations: String }
-  | MegaRacStaleDetachNotAdmitted { stale_image: String, reason: NonEmptyStr }
-  | MegaRacPresentedRowNotServing { image_name: NonEmptyStr, configurations: String, cd_error: CdErrorReading, not_replaced: NonEmptyStr }
-  | MegaRacStaleDetachUnconfirmed { detach: MegaRacDetachEvidence, reason: NonEmptyStr }
+  | MegaRacStaleDetachNotAdmitted { stale_image: String, reason: std.types.NonEmptyStr }
+  | MegaRacPresentedRowNotServing { image_name: std.types.NonEmptyStr, configurations: String, cd_error: CdErrorReading, not_replaced: std.types.NonEmptyStr }
+  | MegaRacStaleDetachUnconfirmed { detach: MegaRacDetachEvidence, reason: std.types.NonEmptyStr }
   | MegaRacRedirectionUncatalogued { image_name: String, unread: MegaRacRedirectionUnread, refusal: UnreadRowStopRefusal, configurations: String }
   | MegaRacRefreshClockUnreadable { detail: String, detach: MegaRacDetachEvidence }
   | MegaRacListingUnparseableAfterDetach { detail: String, detach: MegaRacDetachEvidence }
-  | MegaRacOfferedAmbiguouslyAfterDetach { image_name: NonEmptyStr, image_indices: List<String>, detach: MegaRacDetachEvidence }
-  | MegaRacNotEnumeratedAfterRefresh { image_name: NonEmptyStr, detach: MegaRacDetachEvidence, standing: RemoteMediaMountStanding, offered: List<String> }
+  | MegaRacOfferedAmbiguouslyAfterDetach { image_name: std.types.NonEmptyStr, image_indices: std.types.List<String>, detach: MegaRacDetachEvidence }
+  | MegaRacNotEnumeratedAfterRefresh { image_name: std.types.NonEmptyStr, detach: MegaRacDetachEvidence, standing: gunbc.machine_intake.mount_establishment.RemoteMediaMountStanding, offered: std.types.List<String> }
   | MegaRacOwnSessionEnded { end: OwnSessionEnd }
 
 type MegaRacAttachRoute
@@ -121,12 +71,12 @@ type MegaRacAttachRoute
   | RouteReplaced { image_list_index: String, detach: MegaRacDetachEvidence, start: MegaRacWriteAnswer }
 
 type MegaRacPresentationEvidence {
-  firmware: BmcFirmwareReleaseIdentity
-  image_name: NonEmptyStr
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+  image_name: std.types.NonEmptyStr
   media_index: String?
   session_index: String?
   redirection_wire: Int
-  established_at: EpochMs
+  established_at: std.types.EpochMs
   looks: Int
   cd_before_any_write: CdErrorReading
   cd_at_ready: CdErrorReading
@@ -135,7 +85,7 @@ type MegaRacPresentationEvidence {
 }
 
 type MegaRacWriteAnswer
-  = WriteNotIssued { reason: NonEmptyStr }
+  = WriteNotIssued { reason: std.types.NonEmptyStr }
   | WriteAccepted { body: String }
   | WriteAnsweredHttpError { body: String, stderr: String }
   | WriteEffectUncertain { exit_code: Int, partial_body: String, stderr: String }
@@ -165,7 +115,7 @@ type MegaRacDetachEvidence {
 
 type MegaRacDetachAdmission
   = MegaRacDetachAdmitted
-  | MegaRacDetachNotAdmitted { reason: NonEmptyStr }
+  | MegaRacDetachNotAdmitted { reason: std.types.NonEmptyStr }
 
 type MegaRacSessionTask
   = MegaRacConverge { policy: MegaRacReplacementPolicy }
@@ -173,12 +123,12 @@ type MegaRacSessionTask
   | MegaRacReleaseOwn { policy: MegaRacOwnReleasePolicy }
 
 type MegaRacOwnReleasePolicy {
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>
   detach: MegaRacDetachAdmission
 }
 
 type MegaRacReplacementPolicy {
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>
   detach: MegaRacDetachAdmission
   share: MegaRacShareBinding
 }
@@ -195,8 +145,8 @@ fn megarac_share_type_wire(t: MegaRacShareType) -> String {
 }
 
 type MegaRacShareBinding {
-  server_address: NonEmptyStr
-  source_path: NonEmptyStr
+  server_address: std.types.NonEmptyStr
+  source_path: std.types.NonEmptyStr
   share_type: MegaRacShareType
 }
 
@@ -219,18 +169,18 @@ type MediaGeneralShareRead
 
 type MegaRacCdErrorCode
   = CdErrorNone
-  | CdErrorNonzero { wire: Int, firmware: BmcFirmwareReleaseIdentity }
+  | CdErrorNonzero { wire: Int, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
 
 data cd_error_attach_policy_wire: Int = 16
 
 fn cd_error_attach_policy_admits(code: MegaRacCdErrorCode) -> Bool {
   match code {
     CdErrorNone => true
-    CdErrorNonzero { wire: w, firmware: f } => w == cd_error_attach_policy_wire && bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_32)
+    CdErrorNonzero { wire: w, firmware: f } => w == cd_error_attach_policy_wire && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_32)
   }
 }
 
-fn megarac_cd_error_code_of_wire(firmware: BmcFirmwareReleaseIdentity, wire: Int) -> MegaRacCdErrorCode {
+fn megarac_cd_error_code_of_wire(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, wire: Int) -> MegaRacCdErrorCode {
   if wire == 0 { CdErrorNone }
   else { CdErrorNonzero { wire: wire, firmware: firmware } }
 }
@@ -239,10 +189,10 @@ type CdErrorReading
   = CdErrorRead { code: MegaRacCdErrorCode }
   | CdErrorUnread { detail: String }
 
-fn cd_error_reading(body: String, firmware: BmcFirmwareReleaseIdentity) -> CdErrorReading {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => CdErrorUnread { detail: body }
-    JsonDocumentParsed { value: v } =>
+fn cd_error_reading(body: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> CdErrorReading {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => CdErrorUnread { detail: body }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match json_number_member(doc: v, key: "cd_error_code") {
         Absent => CdErrorUnread { detail: concat("cd_error_code missing: ", body) }
         Present { value: w } =>
@@ -255,9 +205,9 @@ fn cd_error_reading(body: String, firmware: BmcFirmwareReleaseIdentity) -> CdErr
 }
 
 fn observe_media_general_share(body: String) -> MediaGeneralShareRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => MediaGeneralShareUnreadable { detail: body }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => MediaGeneralShareUnreadable { detail: body }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match json_string_member(doc: v, key: "cd_remote_server_address") {
         Absent => MediaGeneralShareUnreadable { detail: concat("cd_remote_server_address missing: ", body) }
         Present { value: server } =>
@@ -305,15 +255,15 @@ fn share_binding_standing(body: String, expected: MegaRacShareBinding) -> ShareB
   }
 }
 
-fn json_string_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn json_string_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: s } => Present { value: s }
+        extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }
         JsonNull => none
         JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
         JsonObject { members: _ } => none
       }
     JsonMemberAbsent => none
@@ -322,15 +272,15 @@ fn json_string_member(doc: JsonValue, key: String) -> String? {
   }
 }
 
-fn json_number_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } =>
+fn json_number_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonNumber { lexeme: n } => Present { value: n }
+        extdeps.languages.json.emit.JsonNumber { lexeme: n } => Present { value: n }
         JsonNull => none
         JsonBool { value: _ } => none
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
         JsonObject { members: _ } => none
       }
     JsonMemberAbsent => none
@@ -342,10 +292,10 @@ fn json_number_member(doc: JsonValue, key: String) -> String? {
 type ImageIndexLookup
   = ImageIndexUnique { image_index: String }
   | ImageIndexAbsent
-  | ImageIndexAmbiguous { image_indices: List<String> }
+  | ImageIndexAmbiguous { image_indices: std.types.List<String> }
   | ImageIndexUnreadable
 
-fn image_index_named(elements: List<JsonValue>, image_name: String) -> ImageIndexLookup {
+fn image_index_named(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, image_name: String) -> ImageIndexLookup {
   let unread = elements |> filter(e => match json_string_member(doc: e, key: "image_name") { Present { value: _ } => false  Absent => true })
   if (unread |> count) > 0 {
     ImageIndexUnreadable
@@ -369,23 +319,23 @@ fn image_index_named(elements: List<JsonValue>, image_name: String) -> ImageInde
   }
 }
 
-fn images_array_elements(doc: JsonValue) -> List<JsonValue>? {
+fn images_array_elements(doc: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonValue>? {
   match doc {
-    JsonArray { elements: es } => Present { value: es }
+    extdeps.languages.json.emit.JsonArray { elements: es } => Present { value: es }
     JsonNull => none
     JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
     JsonObject { members: _ } => none
   }
 }
 
-fn start_media_body(image_name: NonEmptyStr, image_index: String) -> NonEmptyStr {
+fn start_media_body(image_name: std.types.NonEmptyStr, image_index: String) -> std.types.NonEmptyStr {
   join([
     "{\"image_name\":\"", image_name as String,
     "\",\"image_type\":1,\"image_index\":", image_index,
     ",\"image_redirection\":1}"
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 type SessionCsrfStanding
@@ -445,26 +395,26 @@ fn megarac_session_release_by_reobservation(
 }
 
 fn megarac_close_and_reobserve(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
   csrf: SessionCsrfStanding,
 ) -> SessionRelease
 {
-  let before_get = megarac.Media.ProbeSessionOnMediaRoute(
+  let before_get = extdeps.bmc.megarac.megarac.Media.ProbeSessionOnMediaRoute(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
   let before = megarac_session_presence(get_succeeded: before_get.success, get_body: before_get.body)
-  let _closed = megarac.Media.CloseSession(
+  let _closed = extdeps.bmc.megarac.megarac.Media.CloseSession(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
-  let after_get = megarac.Media.ProbeSessionOnMediaRoute(
+  let after_get = extdeps.bmc.megarac.megarac.Media.ProbeSessionOnMediaRoute(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -475,9 +425,9 @@ fn megarac_close_and_reobserve(
 }
 
 fn megarac_session_csrf(session_body: String) -> String? {
-  let session_doc = match parse_json_document(s: session_body) {
-    JsonDocumentParsed { value: v } => some_json_value(v)
-    JsonDocumentUnreadable { gap: _ } => none
+  let session_doc = match extdeps.languages.json.parse.parse_json_document(s: session_body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => extdeps.languages.json.parse.some_json_value(v)
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
   }
   return match session_doc {
     Absent => none
@@ -485,32 +435,32 @@ fn megarac_session_csrf(session_body: String) -> String? {
       match json_string_member(doc: doc, key: "CSRFToken") {
         Absent => none
         Present { value: t } =>
-          if string_contains(s: t, pattern: "\n") || string_contains(s: t, pattern: "\r") { none } else { Present { value: t } }
+          if std.algebra.string_contains(s: t, pattern: "\n") || std.algebra.string_contains(s: t, pattern: "\r") { none } else { Present { value: t } }
       }
   }
 }
 
-fn megarac_close_never_ran(cause: NonEmptyStr) -> SessionRelease {
-  SessionCloseNeverRan { detail: concat("the session was opened, but the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as NonEmptyStr }
+fn megarac_close_never_ran(cause: std.types.NonEmptyStr) -> SessionRelease {
+  SessionCloseNeverRan { detail: concat("the session was opened, but the CSRF header file could not be staged, so CloseSession never ran: ", cause as String) as std.types.NonEmptyStr }
 }
 
 fn megarac_attach_remote_image(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   task: MegaRacSessionTask,
 ) -> MegaRacAttachResult
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_observe_boot_presentation"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off"),
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_release_boot_session"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_observe_boot_presentation"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_stale_power_off"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_release_boot_session"),
   ]
 {
-  session = megarac.Media.OpenSession(
+  session = extdeps.bmc.megarac.megarac.Media.OpenSession(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
@@ -534,9 +484,9 @@ fn megarac_attach_remote_image(
         session_body: session.body,
       )
     Present { value: token } =>
-      match with_private_secret_file(
-        file_name: megarac_csrf_header_file_name,
-        content: megarac_csrf_header_content(token: token) as Secret,
+      match gunbc.auth.private_secret_file.with_private_secret_file(
+        file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
+        content: extdeps.bmc.megarac.megarac_csrf_header_content(token: token) as Secret,
         use: fn(csrf_header_file) {
           megarac_attach_then_release(
             bmc_host: bmc_host,
@@ -548,22 +498,22 @@ fn megarac_attach_remote_image(
           )
         },
       ) {
-        PrivateSecretFileCompleted { value: r } => r
-        PrivateSecretFileCompletedResidueRemains { value: r } =>
+        gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: r } => r
+        gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: r } =>
           MegaRacAttachResult {
             outcome: r.outcome,
             session_release: r.session_release,
             baseline: r.baseline,
             secret_file: SecretFileResidueRemains,
           }
-        PrivateSecretFileNotEntered { cause: c } =>
+        gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
           MegaRacAttachResult {
             outcome: MegaRacSecretFileNotEntered { detail: c },
             session_release: megarac_close_never_ran(cause: c),
             baseline: none,
             secret_file: SecretFileRemoved,
           }
-        PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
+        gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
           MegaRacAttachResult {
             outcome: MegaRacSecretFileNotEntered { detail: c },
             session_release: megarac_close_never_ran(cause: c),
@@ -575,16 +525,16 @@ fn megarac_attach_remote_image(
 }
 
 fn megarac_release_unreadable_session(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
   session_body: String,
 ) -> MegaRacAttachResult
 {
-  return match with_private_secret_file(
-    file_name: megarac_csrf_header_file_name,
-    content: megarac_csrf_header_content(token: "unreadable") as Secret,
+  return match gunbc.auth.private_secret_file.with_private_secret_file(
+    file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
+    content: extdeps.bmc.megarac.megarac_csrf_header_content(token: "unreadable") as Secret,
     use: fn(csrf_header_file) {
-      megarac.Media.CloseSession(
+      extdeps.bmc.megarac.megarac.Media.CloseSession(
         bmc_host: bmc_host,
         cookie_jar: cookie_jar,
         csrf_header_file: csrf_header_file,
@@ -592,28 +542,28 @@ fn megarac_release_unreadable_session(
       ).success
     },
   ) {
-    PrivateSecretFileCompleted { value: _ } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: _ } =>
       MegaRacAttachResult {
         outcome: MegaRacSessionTokenUnreadable { detail: session_body },
         session_release: megarac_sentinel_csrf_release_refusal,
         baseline: none,
         secret_file: SecretFileRemoved,
       }
-    PrivateSecretFileCompletedResidueRemains { value: _ } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } =>
       MegaRacAttachResult {
         outcome: MegaRacSessionTokenUnreadable { detail: session_body },
         session_release: megarac_sentinel_csrf_release_refusal,
         baseline: none,
         secret_file: SecretFileResidueRemains,
       }
-    PrivateSecretFileNotEntered { cause: c } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
       MegaRacAttachResult {
         outcome: MegaRacSecretFileNotEntered { detail: c },
         session_release: megarac_close_never_ran(cause: c),
         baseline: none,
         secret_file: SecretFileRemoved,
       }
-    PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
       MegaRacAttachResult {
         outcome: MegaRacSecretFileNotEntered { detail: c },
         session_release: megarac_close_never_ran(cause: c),
@@ -624,11 +574,11 @@ fn megarac_release_unreadable_session(
 }
 
 fn megarac_attach_then_release(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   task: MegaRacSessionTask,
 ) -> MegaRacAttachResult
 {
@@ -684,21 +634,21 @@ fn megarac_attach_then_release(
 }
 
 fn megarac_attach_with_token(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   policy: MegaRacReplacementPolicy,
 ) -> MegaRacConvergence
 {
-  let general = megarac.Media.GetMediaGeneral(
+  let general = extdeps.bmc.megarac.megarac.Media.GetMediaGeneral(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
-  let presented = megarac.Media.GetRemoteConfigurations(
+  let presented = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -729,18 +679,18 @@ fn megarac_attach_with_token(
 type MegaRacRawRead {
   answered: Bool
   body: String
-  observed_at: EpochMs?
+  observed_at: std.types.EpochMs?
 }
 
-fn megarac_clock_at() -> EpochMs? {
-  match clock_unix_millis_read() {
-    ClockUnixMillisObserved { millis: m } => Present { value: m }
-    ClockUnixMillisRefused { detail: _ } => none
+fn megarac_clock_at() -> std.types.EpochMs? {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisObserved { millis: m } => Present { value: m }
+    extdeps.clock.ClockUnixMillisRefused { detail: _ } => none
   }
 }
 
-fn megarac_raw_general(bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_header_file: NonEmptyStr) -> MegaRacRawRead {
-  let g = megarac.Media.GetMediaGeneral(
+fn megarac_raw_general(bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_header_file: std.types.NonEmptyStr) -> MegaRacRawRead {
+  let g = extdeps.bmc.megarac.megarac.Media.GetMediaGeneral(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -749,7 +699,7 @@ fn megarac_raw_general(bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_head
   MegaRacRawRead { answered: g.success, body: g.body, observed_at: megarac_clock_at() }
 }
 
-fn cd_error_of_raw(r: MegaRacRawRead, firmware: BmcFirmwareReleaseIdentity) -> CdErrorReading {
+fn cd_error_of_raw(r: MegaRacRawRead, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> CdErrorReading {
   if r.answered { cd_error_reading(body: r.body, firmware: firmware) } else { CdErrorUnread { detail: r.body } }
 }
 
@@ -766,11 +716,11 @@ type MegaRacConvergence {
 }
 
 fn megarac_converge_from_baseline(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   policy: MegaRacReplacementPolicy,
   general_read: Bool,
   general: String,
@@ -833,24 +783,24 @@ fn megarac_converge_from_baseline(
   }
 }
 
-data megarac_media_read_max_time: Second = second(count: 10)
+data megarac_media_read_max_time: std.measure.Second = std.measure.second(count: 10)
 
-fn megarac_media_read_max_time_operand() -> NonEmptyStr {
-  to_string(second_count(s: megarac_media_read_max_time)) as NonEmptyStr
+fn megarac_media_read_max_time_operand() -> std.types.NonEmptyStr {
+  to_string(std.measure.second_count(s: megarac_media_read_max_time)) as std.types.NonEmptyStr
 }
 
 fn megarac_attach_from_listing(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
   detach: MegaRacDetachAdmission,
   cd_before: CdErrorReading,
 ) -> MegaRacAttachOutcome
 {
-  images = megarac.Media.GetRemoteImages(
+  images = extdeps.bmc.megarac.megarac.Media.GetRemoteImages(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -889,10 +839,10 @@ fn megarac_attach_from_listing(
   }
 }
 
-fn images_listing_offered_names(body: String) -> List<String> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => []
-    JsonDocumentParsed { value: v } =>
+fn images_listing_offered_names(body: String) -> std.types.List<String> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => []
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match images_array_elements(doc: v) {
         Absent => []
         Present { value: elements } => elements |> flat_map(el => match json_string_member(doc: el, key: "image_name") { Present { value: n } => [n]  Absent => [] })
@@ -901,15 +851,15 @@ fn images_listing_offered_names(body: String) -> List<String> {
 }
 
 type ShareCycleCandidate
-  = ShareCycleThrough { cycled: NonEmptyStr, image_index: String }
-  | ShareCycleNoCandidate { offered: List<String> }
-  | ShareCycleAmbiguous { cycled: NonEmptyStr, image_indices: List<String> }
+  = ShareCycleThrough { cycled: std.types.NonEmptyStr, image_index: String }
+  | ShareCycleNoCandidate { offered: std.types.List<String> }
+  | ShareCycleAmbiguous { cycled: std.types.NonEmptyStr, image_indices: std.types.List<String> }
   | ShareCycleListingUnreadable { detail: String }
 
-fn share_cycle_candidate(listing: String, image_name: NonEmptyStr, replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>) -> ShareCycleCandidate {
-  match parse_json_document(s: listing) {
-    JsonDocumentUnreadable { gap: _ } => ShareCycleListingUnreadable { detail: listing }
-    JsonDocumentParsed { value: v } =>
+fn share_cycle_candidate(listing: String, image_name: std.types.NonEmptyStr, replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> ShareCycleCandidate {
+  match extdeps.languages.json.parse.parse_json_document(s: listing) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ShareCycleListingUnreadable { detail: listing }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match images_array_elements(doc: v) {
         Absent => ShareCycleListingUnreadable { detail: listing }
         Present { value: elements } => {
@@ -920,8 +870,8 @@ fn share_cycle_candidate(listing: String, image_name: NonEmptyStr, replaceable_s
             Present { value: first } => {
               let least = fold(ours, init: first, f: (acc, n) => if n < acc { n } else { acc })
               match image_index_named(elements: elements, image_name: least) {
-                ImageIndexUnique { image_index: idx } => ShareCycleThrough { cycled: least as NonEmptyStr, image_index: idx }
-                ImageIndexAmbiguous { image_indices: ids } => ShareCycleAmbiguous { cycled: least as NonEmptyStr, image_indices: ids }
+                ImageIndexUnique { image_index: idx } => ShareCycleThrough { cycled: least as std.types.NonEmptyStr, image_index: idx }
+                ImageIndexAmbiguous { image_indices: ids } => ShareCycleAmbiguous { cycled: least as std.types.NonEmptyStr, image_indices: ids }
                 ImageIndexUnreadable => ShareCycleListingUnreadable { detail: listing }
                 ImageIndexAbsent => ShareCycleListingUnreadable { detail: listing }
               }
@@ -935,9 +885,9 @@ fn share_cycle_candidate(listing: String, image_name: NonEmptyStr, replaceable_s
 type ShareCyclePresentation
   = ShareCyclePresenting { row: PresentingRow }
   | ShareCycleNotYetPresented
-  | ShareCycleRefused { reason: NonEmptyStr }
+  | ShareCycleRefused { reason: std.types.NonEmptyStr }
 
-fn share_cycle_presentation(answered: Bool, body: String, cycled: NonEmptyStr, firmware: BmcFirmwareReleaseIdentity, replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>) -> ShareCyclePresentation {
+fn share_cycle_presentation(answered: Bool, body: String, cycled: std.types.NonEmptyStr, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> ShareCyclePresentation {
   if answered == false {
     ShareCycleNotYetPresented
   } else {
@@ -948,10 +898,10 @@ fn share_cycle_presentation(answered: Bool, body: String, cycled: NonEmptyStr, f
     ) {
       ConvergeDesiredPresented { row: r } => ShareCyclePresenting { row: r }
       ConvergeNothingPresented => ShareCycleNotYetPresented
-      ConvergeUnreadable { detail: d } => ShareCycleRefused { reason: concat("the configurations after the cycle's start could not be read as a presentation: ", d) as NonEmptyStr }
-      ConvergeUncatalogued { image_name: n, unread: u, refusal: _ } => ShareCycleRefused { reason: join(["the row naming '", n, "' after the cycle's start reports ", redirection_unread_text(unread: u)], "") as NonEmptyStr }
-      ConvergeStalePresented { row: r } => ShareCycleRefused { reason: join(["after the cycle's start the controller presents '", r.image_name, "', not the cycled image"], "") as NonEmptyStr }
-      ConvergeForeignPresented { image_name: n } => ShareCycleRefused { reason: join(["after the cycle's start the controller presents '", n, "', which is not this lane's"], "") as NonEmptyStr }
+      ConvergeUnreadable { detail: d } => ShareCycleRefused { reason: concat("the configurations after the cycle's start could not be read as a presentation: ", d) as std.types.NonEmptyStr }
+      ConvergeUncatalogued { image_name: n, unread: u, refusal: _ } => ShareCycleRefused { reason: join(["the row naming '", n, "' after the cycle's start reports ", redirection_unread_text(unread: u)], "") as std.types.NonEmptyStr }
+      ConvergeStalePresented { row: r } => ShareCycleRefused { reason: join(["after the cycle's start the controller presents '", r.image_name, "', not the cycled image"], "") as std.types.NonEmptyStr }
+      ConvergeForeignPresented { image_name: n } => ShareCycleRefused { reason: join(["after the cycle's start the controller presents '", n, "', which is not this lane's"], "") as std.types.NonEmptyStr }
       ConvergeSeveralPresented => ShareCycleRefused { reason: "after the cycle's start more than one row presents an image" }
     }
   }
@@ -959,19 +909,19 @@ fn share_cycle_presentation(answered: Bool, body: String, cycled: NonEmptyStr, f
 
 type ShareCycleWait
   = ShareCycleWaitPresented { row: PresentingRow }
-  | ShareCycleWaitNotPresented { reason: NonEmptyStr, configurations: String }
+  | ShareCycleWaitNotPresented { reason: std.types.NonEmptyStr, configurations: String }
 
 fn megarac_await_cycle_presented(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  cycled: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  cycled: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
   remaining: Int,
 ) -> ShareCycleWait
 {
-  let got = megarac.Media.GetRemoteConfigurations(
+  let got = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -982,21 +932,21 @@ fn megarac_await_cycle_presented(
     ShareCycleRefused { reason: why } => ShareCycleWaitNotPresented { reason: why, configurations: got.body }
     ShareCycleNotYetPresented =>
       if remaining <= 1 {
-        ShareCycleWaitNotPresented { reason: join(["no configurations look presented '", cycled as String, "' within ", to_string(megarac_readiness_max_looks()), " looks after its start"], "") as NonEmptyStr, configurations: got.body }
+        ShareCycleWaitNotPresented { reason: join(["no configurations look presented '", cycled as String, "' within ", to_string(megarac_readiness_max_looks()), " looks after its start"], "") as std.types.NonEmptyStr, configurations: got.body }
       } else {
-        let _paced = sleep_delay_seconds_second_carrier_projection(duration: megarac_readiness_interval)
+        let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: megarac_readiness_interval)
         megarac_await_cycle_presented(bmc_host: bmc_host, cookie_jar: cookie_jar, csrf_header_file: csrf_header_file, cycled: cycled, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems, remaining: remaining - 1)
       }
   }
 }
 
 fn megarac_reenumerate_share(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
   detach: MegaRacDetachAdmission,
   listing: String,
   cd_before: CdErrorReading,
@@ -1024,7 +974,7 @@ fn megarac_reenumerate_share(
   }
 }
 
-fn share_cycle_admission(detach: MegaRacDetachAdmission) -> NonEmptyStr? {
+fn share_cycle_admission(detach: MegaRacDetachAdmission) -> std.types.NonEmptyStr? {
   match detach {
     MegaRacDetachAdmitted => none
     MegaRacDetachNotAdmitted { reason: why } => Present { value: why }
@@ -1032,21 +982,21 @@ fn share_cycle_admission(detach: MegaRacDetachAdmission) -> NonEmptyStr? {
 }
 
 fn megarac_cycle_admitted(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
-  cycled: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
+  cycled: std.types.NonEmptyStr,
   image_index: String,
   cd_before: CdErrorReading,
 ) -> MegaRacAttachOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_media_attach", decl_name: "megarac_reenumerate_share"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_media_attach", decl_name: "megarac_reenumerate_share"),
   ]
 {
-  let started = megarac.Media.StartMedia(
+  let started = extdeps.bmc.megarac.megarac.Media.StartMedia(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -1081,11 +1031,11 @@ fn megarac_cycle_admitted(
 }
 
 fn megarac_detach_then_attach(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   policy: MegaRacReplacementPolicy,
   stale: PresentingRow,
   cd_before: CdErrorReading,
@@ -1127,23 +1077,23 @@ fn megarac_detach_then_attach(
 }
 
 fn megarac_stop_row_and_read_back(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   image_name: String,
   media_index: String,
   share_cycle_start: MegaRacWriteAnswer?,
 ) -> MegaRacDetachEvidence
 {
-  let stopped = megarac.Media.StopMedia(
+  let stopped = extdeps.bmc.megarac.megarac.Media.StopMedia(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     json_body: stop_media_body(image_name: image_name, media_index: media_index),
     max_time: megarac_media_read_max_time_operand(),
   )
-  let after = megarac.Media.GetRemoteConfigurations(
+  let after = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -1165,15 +1115,15 @@ fn megarac_stop_row_and_read_back(
 type OwnSessionEnd
   = OwnSessionNothingPresented { configurations: String }
   | OwnSessionStopped { detach: MegaRacDetachEvidence }
-  | OwnSessionStopUnconfirmed { detach: MegaRacDetachEvidence, reason: NonEmptyStr }
-  | OwnSessionNotStopped { reason: NonEmptyStr, configurations: String }
+  | OwnSessionStopUnconfirmed { detach: MegaRacDetachEvidence, reason: std.types.NonEmptyStr }
+  | OwnSessionNotStopped { reason: std.types.NonEmptyStr, configurations: String }
 
 type OwnReleaseStep
   = OwnReleaseStop { row: PresentingRow }
   | OwnReleaseEnd { end: OwnSessionEnd }
 
 fn own_release_left(reason: String, configurations: String) -> OwnReleaseStep {
-  OwnReleaseEnd { end: OwnSessionNotStopped { reason: reason as NonEmptyStr, configurations: configurations } }
+  OwnReleaseEnd { end: OwnSessionNotStopped { reason: reason as std.types.NonEmptyStr, configurations: configurations } }
 }
 
 fn own_session_release_step(
@@ -1198,15 +1148,15 @@ fn own_session_release_step(
 }
 
 fn megarac_release_own_with_token(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   policy: MegaRacOwnReleasePolicy,
 ) -> MegaRacAttachOutcome
 {
-  let presented = megarac.Media.GetRemoteConfigurations(
+  let presented = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -1239,9 +1189,9 @@ fn megarac_release_own_with_token(
 
 fn own_session_end_of_detach(
   evidence: MegaRacDetachEvidence,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
 ) -> OwnSessionEnd {
   match detach_verdict(evidence: evidence, image_name: image_name, firmware: firmware, replaceable_seeded_stems: replaceable_seeded_stems) {
     DetachEstablished => OwnSessionStopped { detach: evidence }
@@ -1251,13 +1201,13 @@ fn own_session_end_of_detach(
 
 type DetachVerdict
   = DetachEstablished
-  | DetachNotEstablished { reason: NonEmptyStr }
+  | DetachNotEstablished { reason: std.types.NonEmptyStr }
 
 fn detach_verdict(
   evidence: MegaRacDetachEvidence,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
 ) -> DetachVerdict {
   if evidence.readback_read == false {
     DetachNotEstablished { reason: "the configurations read-back after stop-media failed, so the stop is unestablished whatever stop-media answered" }
@@ -1271,7 +1221,7 @@ fn detach_verdict(
       ConvergeNothingPresented => DetachEstablished
       ConvergeUnreadable { detail: _ } => still_presenting
       ConvergeUncatalogued { image_name: n, unread: u, refusal: _ } =>
-        DetachNotEstablished { reason: join(["the configurations read-back after stop-media carries an unread status on '", n, "': ", redirection_unread_text(unread: u), "; the stop is unestablished until that reading is catalogued"], "") as NonEmptyStr }
+        DetachNotEstablished { reason: join(["the configurations read-back after stop-media carries an unread status on '", n, "': ", redirection_unread_text(unread: u), "; the stop is unestablished until that reading is catalogued"], "") as std.types.NonEmptyStr }
       ConvergeDesiredPresented { row: _ } => still_presenting
       ConvergeStalePresented { row: _ } => still_presenting
       ConvergeForeignPresented { image_name: _ } => still_presenting
@@ -1281,24 +1231,24 @@ fn detach_verdict(
 }
 
 fn megarac_enumerate_then_attach(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   detach: MegaRacDetachEvidence,
   cd_before: CdErrorReading,
 ) -> MegaRacAttachOutcome
 {
-  return match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => MegaRacRefreshClockUnreadable { detail: d, detach: detach }
-    ClockUnixMillisObserved { millis: requested_at } =>
+  return match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => MegaRacRefreshClockUnreadable { detail: d, detach: detach }
+    extdeps.clock.ClockUnixMillisObserved { millis: requested_at } =>
       match megarac_await_enumeration(
         bmc_host: bmc_host,
         cookie_jar: cookie_jar,
         csrf_header_file: csrf_header_file,
         image_name: image_name,
-        window: RemoteMediaMountWindow { requested_at: requested_at, budget: megarac_refresh_enumeration_budget_ms() },
+        window: (gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow { requested_at: requested_at, budget: megarac_refresh_enumeration_budget_ms() }),
         observations: [],
         remaining: megarac_refresh_enumeration_ticks(),
       ) {
@@ -1321,75 +1271,75 @@ fn megarac_enumerate_then_attach(
   }
 }
 
-fn stop_media_body(image_name: String, media_index: String) -> NonEmptyStr {
+fn stop_media_body(image_name: String, media_index: String) -> std.types.NonEmptyStr {
   join([
     "{\"image_name\":\"", image_name,
     "\",\"image_type\":1,\"image_index\":", media_index,
     ",\"image_redirection\":1}"
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-data megarac_refresh_poll_interval: Second = second(count: 5)
+data megarac_refresh_poll_interval: std.measure.Second = std.measure.second(count: 5)
 
-data megarac_refresh_enumeration_budget: Second = second(count: 90)
+data megarac_refresh_enumeration_budget: std.measure.Second = std.measure.second(count: 90)
 
-fn megarac_refresh_enumeration_budget_ms() -> Milliseconds {
-  (second_count(s: megarac_refresh_enumeration_budget) as Int) * 1000
+fn megarac_refresh_enumeration_budget_ms() -> std.types.Milliseconds {
+  (std.measure.second_count(s: megarac_refresh_enumeration_budget) as Int) * 1000
 }
 
 fn megarac_refresh_enumeration_ticks() -> Int {
-  (second_count(s: megarac_refresh_enumeration_budget) as Int) / (second_count(s: megarac_refresh_poll_interval) as Int) + 2
+  (std.measure.second_count(s: megarac_refresh_enumeration_budget) as Int) / (std.measure.second_count(s: megarac_refresh_poll_interval) as Int) + 2
 }
 
-fn megarac_presentation_look_allowance() -> Second {
-  second(count: 7 * (second_count(s: megarac_media_read_max_time) as Int))
+fn megarac_presentation_look_allowance() -> std.measure.Second {
+  std.measure.second(count: 7 * (std.measure.second_count(s: megarac_media_read_max_time) as Int))
 }
 
 data megarac_convergence_fixed_calls: Int = 11
 
 data megarac_share_cycle_fixed_calls: Int = 2
 
-fn megarac_share_cycle_allowance() -> Second {
-  let read = second_count(s: megarac_media_read_max_time) as Int
-  second(count: megarac_share_cycle_fixed_calls * read
-    + megarac_readiness_max_looks() * (read + (second_count(s: megarac_readiness_interval) as Int)))
+fn megarac_share_cycle_allowance() -> std.measure.Second {
+  let read = std.measure.second_count(s: megarac_media_read_max_time) as Int
+  std.measure.second(count: megarac_share_cycle_fixed_calls * read
+    + megarac_readiness_max_looks() * (read + (std.measure.second_count(s: megarac_readiness_interval) as Int)))
 }
 
-fn megarac_convergence_allowance() -> Second {
-  let read = second_count(s: megarac_media_read_max_time) as Int
-  second(count: (second_count(s: megarac_refresh_enumeration_budget) as Int) + (second_count(s: megarac_refresh_poll_interval) as Int) + read
-    + (second_count(s: megarac_readiness_budget) as Int) + (second_count(s: megarac_readiness_interval) as Int) + read
+fn megarac_convergence_allowance() -> std.measure.Second {
+  let read = std.measure.second_count(s: megarac_media_read_max_time) as Int
+  std.measure.second(count: (std.measure.second_count(s: megarac_refresh_enumeration_budget) as Int) + (std.measure.second_count(s: megarac_refresh_poll_interval) as Int) + read
+    + (std.measure.second_count(s: megarac_readiness_budget) as Int) + (std.measure.second_count(s: megarac_readiness_interval) as Int) + read
     + megarac_convergence_fixed_calls * read
-    + (second_count(s: megarac_share_cycle_allowance()) as Int))
+    + (std.measure.second_count(s: megarac_share_cycle_allowance()) as Int))
 }
 
 type EnumerationAfterRefresh
   = EnumeratedAfterRefresh { image_index: String }
-  | NotEnumeratedAfterRefresh { standing: RemoteMediaMountStanding, offered: List<String> }
+  | NotEnumeratedAfterRefresh { standing: gunbc.machine_intake.mount_establishment.RemoteMediaMountStanding, offered: std.types.List<String> }
   | EnumerationUnparseable { detail: String }
-  | EnumerationAmbiguous { image_indices: List<String> }
+  | EnumerationAmbiguous { image_indices: std.types.List<String> }
   | EnumerationClockUnreadable { detail: String }
 
 fn megarac_await_enumeration(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  window: RemoteMediaMountWindow,
-  observations: List<RemoteMediaListingObservation>,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  window: gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow,
+  observations: std.types.List<gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation>,
   remaining: Int,
 ) -> EnumerationAfterRefresh
 {
-  let images = megarac.Media.GetRemoteImages(
+  let images = extdeps.bmc.megarac.megarac.Media.GetRemoteImages(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
   let reading = if images.success { images_listing_reading(body: images.body, image_name: image_name) } else { ImagesListingLacks }
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => EnumerationClockUnreadable { detail: d }
-    ClockUnixMillisObserved { millis: now } => {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => EnumerationClockUnreadable { detail: d }
+    extdeps.clock.ClockUnixMillisObserved { millis: now } => {
       let step = match reading {
         ImagesListingUnparseable { detail: d } => ListedEnumerationDone { result: EnumerationUnparseable { detail: d } }
         ImagesListingOffersAmbiguously { image_indices: ids } => ListedEnumerationDone { result: EnumerationAmbiguous { image_indices: ids } }
@@ -1400,7 +1350,7 @@ fn megarac_await_enumeration(
       match step {
         ListedEnumerationDone { result: r } => r
         ListedEnumerationLookAgain { observations: seen } => {
-          let _paced = sleep_delay_seconds_second_carrier_projection(duration: megarac_refresh_poll_interval)
+          let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: megarac_refresh_poll_interval)
           megarac_await_enumeration(
             bmc_host: bmc_host,
             cookie_jar: cookie_jar,
@@ -1418,26 +1368,26 @@ fn megarac_await_enumeration(
 
 type ListedEnumerationStep
   = ListedEnumerationDone { result: EnumerationAfterRefresh }
-  | ListedEnumerationLookAgain { observations: List<RemoteMediaListingObservation> }
+  | ListedEnumerationLookAgain { observations: std.types.List<gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation> }
 
 fn megarac_listed_enumeration_step(
   body: String,
   reading: ImagesListingReading,
-  now: EpochMs,
-  window: RemoteMediaMountWindow,
-  observations: List<RemoteMediaListingObservation>,
+  now: std.types.EpochMs,
+  window: gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow,
+  observations: std.types.List<gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation>,
   remaining: Int,
 ) -> ListedEnumerationStep {
-  let evidence = content_hash_of_value(value: concat("megarac-remote-images:", body) as NonEmptyStr)
-  let seen = observations.append(RemoteMediaListingObservation {
+  let evidence = std.content_hash.content_hash_of_value(value: concat("megarac-remote-images:", body) as std.types.NonEmptyStr)
+  let seen = observations.append(gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation {
     observed_at: now,
     listing: images_listing_presence(reading: reading),
     raw_response: evidence,
   })
-  let standing = mount_standing_as_of(
+  let standing = gunbc.machine_intake.mount_establishment.mount_standing_as_of(
     window: window,
     observations: seen,
-    boundary: MountEvaluationBoundary { observed_through: now, clock_evidence: evidence },
+    boundary: gunbc.machine_intake.mount_establishment.MountEvaluationBoundary { observed_through: now, clock_evidence: evidence },
   )
   return match enumeration_decision(standing: standing, reading: reading, offered: images_listing_offered_names(body: body), remaining: remaining) {
     EnumerationDecided { result: r } => ListedEnumerationDone { result: r }
@@ -1449,9 +1399,9 @@ type EnumerationDecision
   = EnumerationDecided { result: EnumerationAfterRefresh }
   | EnumerationLookAgain
 
-fn enumeration_decision(standing: RemoteMediaMountStanding, reading: ImagesListingReading, offered: List<String>, remaining: Int) -> EnumerationDecision {
+fn enumeration_decision(standing: gunbc.machine_intake.mount_establishment.RemoteMediaMountStanding, reading: ImagesListingReading, offered: std.types.List<String>, remaining: Int) -> EnumerationDecision {
   match standing {
-    MountEstablished { established_at: _, establishing_evidence: _ } =>
+    gunbc.machine_intake.mount_establishment.MountEstablished { established_at: _, establishing_evidence: _ } =>
       match reading {
         ImagesListingOffers { image_index: idx } => EnumerationDecided { result: EnumeratedAfterRefresh { image_index: idx } }
         ImagesListingUnparseable { detail: _ } => EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } }
@@ -1459,12 +1409,12 @@ fn enumeration_decision(standing: RemoteMediaMountStanding, reading: ImagesListi
         ImagesListingLacks => EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } }
         ImagesListingOffersAmbiguously { image_indices: ids } => EnumerationDecided { result: EnumerationAmbiguous { image_indices: ids } }
       }
-    MountRequested { window: _ } =>
+    gunbc.machine_intake.mount_establishment.MountRequested { window: _ } =>
       if remaining > 1 { EnumerationLookAgain } else { EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } } }
-    MountPending { window: _, last_observed_at: _, observations: _ } =>
+    gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: _, observations: _ } =>
       if remaining > 1 { EnumerationLookAgain } else { EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } } }
-    MountTimedOut { window: _, basis: _ } => EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } }
-    MountObservationContradictory { cause: _ } => EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } }
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } }
+    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => EnumerationDecided { result: NotEnumeratedAfterRefresh { standing: standing, offered: offered } }
   }
 }
 
@@ -1473,12 +1423,12 @@ type ImagesListingReading
   | ImagesListingEmpty
   | ImagesListingLacks
   | ImagesListingOffers { image_index: String }
-  | ImagesListingOffersAmbiguously { image_indices: List<String> }
+  | ImagesListingOffersAmbiguously { image_indices: std.types.List<String> }
 
-fn images_listing_reading(body: String, image_name: NonEmptyStr) -> ImagesListingReading {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ImagesListingUnparseable { detail: body }
-    JsonDocumentParsed { value: v } =>
+fn images_listing_reading(body: String, image_name: std.types.NonEmptyStr) -> ImagesListingReading {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ImagesListingUnparseable { detail: body }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match images_array_elements(doc: v) {
         Absent => ImagesListingUnparseable { detail: body }
         Present { value: elements } =>
@@ -1496,13 +1446,13 @@ fn images_listing_reading(body: String, image_name: NonEmptyStr) -> ImagesListin
   }
 }
 
-fn images_listing_presence(reading: ImagesListingReading) -> RemoteMediaListing {
+fn images_listing_presence(reading: ImagesListingReading) -> gunbc.machine_intake.mount_establishment.RemoteMediaListing {
   match reading {
-    ImagesListingOffers { image_index: _ } => MediaImageListed
-    ImagesListingUnparseable { detail: _ } => MediaImageAbsentFromListing
-    ImagesListingEmpty => MediaImageAbsentFromListing
-    ImagesListingLacks => MediaImageAbsentFromListing
-    ImagesListingOffersAmbiguously { image_indices: _ } => MediaImageListed
+    ImagesListingOffers { image_index: _ } => gunbc.machine_intake.mount_establishment.MediaImageListed
+    ImagesListingUnparseable { detail: _ } => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
+    ImagesListingEmpty => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
+    ImagesListingLacks => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
+    ImagesListingOffersAmbiguously { image_indices: _ } => gunbc.machine_intake.mount_establishment.MediaImageListed
   }
 }
 
@@ -1511,12 +1461,12 @@ type PresentingRow {
   media_index: String?
   session_index: String?
   redirection_wire: Int
-  redirection: MegaRacRedirectionStatus
+  redirection: extdeps.bmc.megarac.MegaRacRedirectionStatus
 }
 
 type MegaRacRedirectionUnread
-  = RedirectionUnreadFirmware { firmware: BmcFirmwareReleaseIdentity, wire: Int }
-  | RedirectionUnreadCode { firmware: BmcFirmwareReleaseIdentity, wire: Int }
+  = RedirectionUnreadFirmware { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, wire: Int }
+  | RedirectionUnreadCode { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, wire: Int }
 
 fn redirection_unread_wire(unread: MegaRacRedirectionUnread) -> Int {
   match unread {
@@ -1534,17 +1484,17 @@ fn redirection_unread_text(unread: MegaRacRedirectionUnread) -> String {
   }
 }
 
-fn seeded_stems_recognise(stems: FreeSemigroup<NonEmptyStr>, image_name: String) -> Bool {
-  (non_empty_to_list(xs: stems) |> filter(st => match ubuntu_seeded_install_media_name_digest_prefix(image_stem: st, image_name: image_name) { Absent => false  Present { value: _ } => true }) |> count) > 0
+fn seeded_stems_recognise(stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, image_name: String) -> Bool {
+  (std.algebra.non_empty_to_list(xs: stems) |> filter(st => match extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_name_digest_prefix(image_stem: st, image_name: image_name) { Absent => false  Present { value: _ } => true }) |> count) > 0
 }
 
-fn evidenced_release_of_a_stop() -> BmcFirmwareReleaseIdentity? = megarac_committed_hpm_check_identity
+fn evidenced_release_of_a_stop() -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity? = gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_identity
 
 fn unread_code_on_the_evidenced_release(unread: MegaRacRedirectionUnread) -> Bool {
   match unread {
     RedirectionUnreadFirmware { firmware: _, wire: _ } => false
     RedirectionUnreadCode { firmware: f, wire: _ } => match evidenced_release_of_a_stop() {
-      Present { value: read } => bmc_firmware_release_identity_eq(a: f, b: read)
+      Present { value: read } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
       Absent => false
     }
   }
@@ -1572,11 +1522,11 @@ fn unread_row_stop_refusal_text(refusal: UnreadRowStopRefusal) -> String {
 }
 
 fn unread_row_replaceable(
-  row: JsonValue,
+  row: extdeps.languages.json.emit.JsonValue,
   image_name: String,
-  desired: NonEmptyStr,
+  desired: std.types.NonEmptyStr,
   unread: MegaRacRedirectionUnread,
-  replaceable: FreeSemigroup<NonEmptyStr>?,
+  replaceable: std.algebra.FreeSemigroup<std.types.NonEmptyStr>?,
 ) -> UnreadRowStop {
   match replaceable {
     Absent => UnreadRowNotStoppable { refusal: UnreadStopOnReadOnlyLook }
@@ -1596,18 +1546,18 @@ fn unread_row_replaceable(
             media_index: json_number_member(doc: row, key: "media_index"),
             session_index: json_number_member(doc: row, key: "session_index"),
             redirection_wire: redirection_unread_wire(unread: unread),
-            redirection: RedirectionWireUncatalogued { wire: redirection_unread_wire(unread: unread) },
+            redirection: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: redirection_unread_wire(unread: unread) },
           },
         }
       }
   }
 }
 
-fn megarac_media_row_named_medium(name: String) -> NonEmptyStr? {
+fn megarac_media_row_named_medium(name: String) -> std.types.NonEmptyStr? {
   if name == "" {
     Absent
   } else {
-    Present { value: name as NonEmptyStr }
+    Present { value: name as std.types.NonEmptyStr }
   }
 }
 
@@ -1625,9 +1575,9 @@ type ConfigurationRowReading
   | ConfigurationRowIdle
 
 fn configuration_row_reading(
-  row: JsonValue,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  row: extdeps.languages.json.emit.JsonValue,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
 ) -> ConfigurationRowReading {
   match json_string_member(doc: row, key: "image_name") {
     Absent => ConfigurationRowUnreadable { detail: "a configurations row has no single string image_name (missing, duplicated or not a string)" }
@@ -1655,19 +1605,19 @@ fn configuration_row_reading(
                       ConfigurationRowIdle
                     }
                   } else {
-                    match megarac_redirection_status_of_row(
+                    match extdeps.bmc.megarac.megarac_redirection_status_of_row(
                       firmware: firmware,
                       wire: wire,
                       session_index: session_index,
                     ) {
-                      RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } => ConfigurationRowUncatalogued { image_name: name, unread: RedirectionUnreadFirmware { firmware: f, wire: w } }
-                      RedirectionStatusKnown { firmware: f, status: status } =>
+                      extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } => ConfigurationRowUncatalogued { image_name: name, unread: RedirectionUnreadFirmware { firmware: f, wire: w } }
+                      extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: status } =>
                         match status {
-                          RedirectionStopped => ConfigurationRowIdle
-                          RedirectionNotActive => ConfigurationRowIdle
-                          RedirectionWireUncatalogued { wire: w } => ConfigurationRowUncatalogued { image_name: name, unread: RedirectionUnreadCode { firmware: f, wire: w } }
-                          RedirectionStartedConnectionAccepted => configuration_row_presenting_reading(row: row, name: name, wire: wire, status: status)
-                          RedirectionConnecting => configuration_row_presenting_reading(row: row, name: name, wire: wire, status: status)
+                          extdeps.bmc.megarac.RedirectionStopped => ConfigurationRowIdle
+                          extdeps.bmc.megarac.RedirectionNotActive => ConfigurationRowIdle
+                          extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } => ConfigurationRowUncatalogued { image_name: name, unread: RedirectionUnreadCode { firmware: f, wire: w } }
+                          extdeps.bmc.megarac.RedirectionStartedConnectionAccepted => configuration_row_presenting_reading(row: row, name: name, wire: wire, status: status)
+                          extdeps.bmc.megarac.RedirectionConnecting => configuration_row_presenting_reading(row: row, name: name, wire: wire, status: status)
                         }
                     }
                   }
@@ -1678,10 +1628,10 @@ fn configuration_row_reading(
 }
 
 fn configuration_row_presenting_reading(
-  row: JsonValue,
+  row: extdeps.languages.json.emit.JsonValue,
   name: String,
   wire: Int,
-  status: MegaRacRedirectionStatus,
+  status: extdeps.bmc.megarac.MegaRacRedirectionStatus,
 ) -> ConfigurationRowReading {
   if megarac_media_row_names_no_medium(name: name) {
     ConfigurationRowUnreadable { detail: "a CD row is presenting but names no image" }
@@ -1701,17 +1651,17 @@ fn configuration_row_presenting_reading(
 type PresentedMedia
   = PresentedMediaDocumentUnreadable { detail: String }
   | PresentedMediaUncatalogued { image_name: String, unread: MegaRacRedirectionUnread, refusal: UnreadRowStopRefusal }
-  | PresentedMediaRead { presenting: List<PresentingRow> }
+  | PresentedMediaRead { presenting: std.types.List<PresentingRow> }
 
 fn presented_media(
   body: String,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
-  replaceable: FreeSemigroup<NonEmptyStr>?,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  replaceable: std.algebra.FreeSemigroup<std.types.NonEmptyStr>?,
 ) -> PresentedMedia {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => PresentedMediaDocumentUnreadable { detail: body }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => PresentedMediaDocumentUnreadable { detail: body }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match images_array_elements(doc: v) {
         Absent => PresentedMediaDocumentUnreadable { detail: body }
         Present { value: rows } =>
@@ -1747,8 +1697,8 @@ type PresentedConvergence
 
 fn presented_convergence(
   presented: PresentedMedia,
-  image_name: NonEmptyStr,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  image_name: std.types.NonEmptyStr,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
 ) -> PresentedConvergence {
   match presented {
     PresentedMediaDocumentUnreadable { detail: d } => ConvergeUnreadable { detail: d }
@@ -1758,9 +1708,9 @@ fn presented_convergence(
 }
 
 fn presented_population_convergence(
-  presenting: List<PresentingRow>,
-  image_name: NonEmptyStr,
-  replaceable_seeded_stems: FreeSemigroup<NonEmptyStr>,
+  presenting: std.types.List<PresentingRow>,
+  image_name: std.types.NonEmptyStr,
+  replaceable_seeded_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>,
 ) -> PresentedConvergence {
   let desired = presenting |> filter(r => r.image_name == (image_name as String))
   let others = presenting |> filter(r => r.image_name != (image_name as String))
@@ -1810,7 +1760,7 @@ fn megarac_convergence_step(
             CdErrorRead { code: _ } =>
               match detach {
                 MegaRacDetachAdmitted => ConvergeStepDetachStale { row: r }
-                MegaRacDetachNotAdmitted { reason: why } => ConvergeStepRefuse { outcome: MegaRacPresentedRowNotServing { image_name: r.image_name as NonEmptyStr, configurations: configurations, cd_error: cd_before, not_replaced: why } }
+                MegaRacDetachNotAdmitted { reason: why } => ConvergeStepRefuse { outcome: MegaRacPresentedRowNotServing { image_name: r.image_name as std.types.NonEmptyStr, configurations: configurations, cd_error: cd_before, not_replaced: why } }
               }
           }
       }
@@ -1849,21 +1799,21 @@ fn presented_row_serving(cd: CdErrorReading) -> Bool {
 }
 
 fn unestablished_before_write(cd_before: CdErrorReading, reason: String) -> MegaRacAttachOutcome {
-  MegaRacMediaStateUnestablishedBeforeWrite { cd_before_any_write: cd_before, reason: reason as NonEmptyStr }
+  MegaRacMediaStateUnestablishedBeforeWrite { cd_before_any_write: cd_before, reason: reason as std.types.NonEmptyStr }
 }
 
 fn megarac_start_then_readiness(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
   image_list_index: String,
-  firmware: BmcFirmwareReleaseIdentity,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   detach: MegaRacDetachEvidence?,
   cd_before: CdErrorReading,
 ) -> MegaRacAttachOutcome
 {
-  let started = megarac.Media.StartMedia(
+  let started = extdeps.bmc.megarac.megarac.Media.StartMedia(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -1902,7 +1852,7 @@ type AttachReadiness
   | ReadinessWrongPresentation { image_name: String, configurations: String }
 
 type ReadinessLook {
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
   reading: AttachReadiness
 }
 
@@ -1922,8 +1872,8 @@ fn presenting_session_bound(row: PresentingRow) -> Bool {
 fn attach_readiness(
   answered: Bool,
   body: String,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
 ) -> AttachReadiness {
   if answered == false {
     ReadinessUnanswered { detail: body }
@@ -1946,16 +1896,16 @@ fn attach_readiness(
             Absent => ReadinessNotPresented { configurations: body }
             Present { value: r } =>
               match r.redirection {
-                RedirectionStartedConnectionAccepted =>
+                extdeps.bmc.megarac.RedirectionStartedConnectionAccepted =>
                   if presenting_session_bound(row: r) {
                     ReadinessStarted { row: r, configurations: body }
                   } else {
                     ReadinessStartedUnbound { row: r, configurations: body }
                   }
-                RedirectionStopped => ReadinessConnecting { row: r, configurations: body }
-                RedirectionNotActive => ReadinessConnecting { row: r, configurations: body }
-                RedirectionConnecting => ReadinessConnecting { row: r, configurations: body }
-                RedirectionWireUncatalogued { wire: _ } => ReadinessConnecting { row: r, configurations: body }
+                extdeps.bmc.megarac.RedirectionStopped => ReadinessConnecting { row: r, configurations: body }
+                extdeps.bmc.megarac.RedirectionNotActive => ReadinessConnecting { row: r, configurations: body }
+                extdeps.bmc.megarac.RedirectionConnecting => ReadinessConnecting { row: r, configurations: body }
+                extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: _ } => ReadinessConnecting { row: r, configurations: body }
               }
           }
         }
@@ -1990,14 +1940,14 @@ fn readiness_standing(look: ReadinessLook, phase: ReadinessPhase) -> ReadinessSt
 type ReadinessVerdict
   = ReadinessReady { look: ReadinessLook, looks: Int }
   | ReadinessLookAgain
-  | ReadinessWindowClosed { last: ReadinessLook, deadline: EpochMs, looks: Int }
+  | ReadinessWindowClosed { last: ReadinessLook, deadline: std.types.EpochMs, looks: Int }
   | ReadinessRefusedVerdict { look: ReadinessLook, looks: Int }
-  | ReadinessClockIncoherent { opened_at: EpochMs, previous: EpochMs?, look: ReadinessLook, looks: Int }
+  | ReadinessClockIncoherent { opened_at: std.types.EpochMs, previous: std.types.EpochMs?, look: ReadinessLook, looks: Int }
 
 fn readiness_verdict(
-  opened_at: EpochMs,
-  budget: Milliseconds,
-  previous: EpochMs?,
+  opened_at: std.types.EpochMs,
+  budget: std.types.Milliseconds,
+  previous: std.types.EpochMs?,
   look: ReadinessLook,
   phase: ReadinessPhase,
   looks: Int,
@@ -2018,46 +1968,46 @@ fn readiness_verdict(
 }
 
 fn megarac_readiness_max_looks() -> Int {
-  (second_count(s: megarac_readiness_budget) as Int) / (second_count(s: megarac_readiness_interval) as Int) + 1
+  (std.measure.second_count(s: megarac_readiness_budget) as Int) / (std.measure.second_count(s: megarac_readiness_interval) as Int) + 1
 }
 
-data megarac_readiness_budget: Second = second(count: 30)
+data megarac_readiness_budget: std.measure.Second = std.measure.second(count: 30)
 
-data megarac_readiness_interval: Second = second(count: 2)
+data megarac_readiness_interval: std.measure.Second = std.measure.second(count: 2)
 
-fn megarac_readiness_budget_ms() -> Milliseconds {
-  (second_count(s: megarac_readiness_budget) as Int) * 1000
+fn megarac_readiness_budget_ms() -> std.types.Milliseconds {
+  (std.measure.second_count(s: megarac_readiness_budget) as Int) * 1000
 }
 
 type ReadinessWait
   = ReadinessWaitReady { look: ReadinessLook, looks: Int, in_interval: ReadinessLook }
-  | ReadinessWaitClosed { last: ReadinessLook, deadline: EpochMs, looks: Int }
+  | ReadinessWaitClosed { last: ReadinessLook, deadline: std.types.EpochMs, looks: Int }
   | ReadinessWaitRefused { look: ReadinessLook, looks: Int }
   | ReadinessWaitClockUnreadable { detail: String }
-  | ReadinessWaitClockIncoherent { opened_at: EpochMs, previous: EpochMs?, look: ReadinessLook, looks: Int }
+  | ReadinessWaitClockIncoherent { opened_at: std.types.EpochMs, previous: std.types.EpochMs?, look: ReadinessLook, looks: Int }
 
 fn megarac_await_readiness(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   phase: ReadinessPhase,
-  opened_at: EpochMs,
-  previous: EpochMs?,
+  opened_at: std.types.EpochMs,
+  previous: std.types.EpochMs?,
   looks: Int,
   in_interval: ReadinessLook?,
 ) -> ReadinessWait
 {
-  let got = megarac.Media.GetRemoteConfigurations(
+  let got = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => ReadinessWaitClockUnreadable { detail: d }
-    ClockUnixMillisObserved { millis: now } => {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => ReadinessWaitClockUnreadable { detail: d }
+    extdeps.clock.ClockUnixMillisObserved { millis: now } => {
       let look = ReadinessLook { observed_at: now, reading: attach_readiness(answered: got.success, body: got.body, image_name: image_name, firmware: firmware) }
       let first_look = match in_interval {
         Absent => look
@@ -2069,7 +2019,7 @@ fn megarac_await_readiness(
         ReadinessRefusedVerdict { look: l, looks: n } => ReadinessWaitRefused { look: l, looks: n }
         ReadinessClockIncoherent { opened_at: o, previous: p, look: l, looks: n } => ReadinessWaitClockIncoherent { opened_at: o, previous: p, look: l, looks: n }
         ReadinessLookAgain => {
-          let _paced = sleep_delay_seconds_second_carrier_projection(duration: megarac_readiness_interval)
+          let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: megarac_readiness_interval)
           megarac_await_readiness(
             bmc_host: bmc_host,
             cookie_jar: cookie_jar,
@@ -2089,19 +2039,19 @@ fn megarac_await_readiness(
 }
 
 fn megarac_readiness_outcome(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   route: MegaRacAttachRoute,
   phase: ReadinessPhase,
   cd_before: CdErrorReading,
 ) -> MegaRacAttachOutcome
 {
-  return match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => MegaRacReadinessClockUnreadable { image_name: image_name, route: route, detail: d }
-    ClockUnixMillisObserved { millis: opened_at } => {
+  return match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => MegaRacReadinessClockUnreadable { image_name: image_name, route: route, detail: d }
+    extdeps.clock.ClockUnixMillisObserved { millis: opened_at } => {
       let wait = megarac_await_readiness(
         bmc_host: bmc_host,
         cookie_jar: cookie_jar,
@@ -2137,8 +2087,8 @@ fn attach_route_is_already_presented(route: MegaRacAttachRoute) -> Bool {
 
 fn readiness_wait_outcome(
   wait: ReadinessWait,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   route: MegaRacAttachRoute,
   cd_before: CdErrorReading,
   general_at_end: MegaRacRawRead,
@@ -2194,24 +2144,24 @@ fn readiness_wait_outcome(
 }
 
 fn megarac_observe_with_token(
-  bmc_host: NonEmptyStr,
-  cookie_jar: NonEmptyStr,
-  csrf_header_file: NonEmptyStr,
-  image_name: NonEmptyStr,
-  firmware: BmcFirmwareReleaseIdentity,
+  bmc_host: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  csrf_header_file: std.types.NonEmptyStr,
+  image_name: std.types.NonEmptyStr,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   share: MegaRacShareBinding,
   admitted_route: MegaRacAttachRoute?,
 ) -> MegaRacAttachOutcome
 {
   let general = megarac_raw_general(bmc_host: bmc_host, cookie_jar: cookie_jar, csrf_header_file: csrf_header_file)
-  let c = megarac.Media.GetRemoteConfigurations(
+  let c = extdeps.bmc.megarac.megarac.Media.GetRemoteConfigurations(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
   let configurations = MegaRacRawRead { answered: c.success, body: c.body, observed_at: megarac_clock_at() }
-  let images = megarac.Media.GetRemoteImages(
+  let images = extdeps.bmc.megarac.megarac.Media.GetRemoteImages(
     bmc_host: bmc_host,
     cookie_jar: cookie_jar,
     csrf_header_file: csrf_header_file,
@@ -2233,9 +2183,9 @@ type PresentationStillServed
   = PresentationStillReady
   | PresentationReadyButSessionHeld { held: SessionRelease }
   | PresentationReadyButSecretFileLeft
-  | PresentationNoLongerReady { reason: NonEmptyStr }
+  | PresentationNoLongerReady { reason: std.types.NonEmptyStr }
   | PresentationServingConditionUnsatisfied { cd_error: CdErrorReading }
-  | PresentationUnobserved { reason: NonEmptyStr }
+  | PresentationUnobserved { reason: std.types.NonEmptyStr }
 
 fn presentation_still_served(result: MegaRacAttachResult) -> PresentationStillServed {
   match result.outcome {

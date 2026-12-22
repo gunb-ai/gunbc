@@ -1,68 +1,42 @@
 module v2.test.claim.tokenize.lex_eof_mode_check
 
-import v2.std.text { String }
-import v2.std.compilers.lexing {
-  CharClassPattern,
-  CharPattern,
-  IdentContinueChar,
-  IdentStartChar,
-  LexMode,
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  ModeTransitionTokenRule,
-  ModeledLexRules,
-  OneOrMorePattern,
-  PopLexMode,
-  PushLexMode,
-  RepeatPattern,
-  SequencePattern,
-  TokenRule,
-  TokenStream,
-  TriviaRule,
-  WhitespaceChar
-}
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_lex }
-import v2.std.diagnostic { ByteRange, DeclarationLocus, Textual, WholeFile , diagnostics_fatal, diagnostics_fatal_reason}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ident_rule() -> LexRule {
-  TokenRule {
+fn ident_rule() -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule {
     token_class: ^p_ident,
-    pattern: SequencePattern { left: CharClassPattern { class: IdentStartChar }, right: RepeatPattern { element: CharClassPattern { class: IdentContinueChar } } }
+    pattern: v2.std.compilers.lexing.SequencePattern { left: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentStartChar }, right: v2.std.compilers.lexing.RepeatPattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentContinueChar } } }
   }
 }
 
-fn space_rule() -> LexRule {
-  TriviaRule { pattern: OneOrMorePattern { element: CharClassPattern { class: WhitespaceChar } } }
+fn space_rule() -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TriviaRule { pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.WhitespaceChar } } }
 }
 
-fn push_rule() -> LexRule {
-  ModeTransitionTokenRule { token_class: ^p_open, pattern: CharPattern { char: 40 }, transition: PushLexMode { mode: ^p_inner } }
+fn push_rule() -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.ModeTransitionTokenRule { token_class: ^p_open, pattern: v2.std.compilers.lexing.CharPattern { char: 40 }, transition: v2.std.compilers.lexing.PushLexMode { mode: ^p_inner } }
 }
 
-fn paren_rules() -> LexRuleSet {
-  LexRuleSet {
+fn paren_rules() -> v2.std.compilers.lexing.LexRuleSet {
+  v2.std.compilers.lexing.LexRuleSet {
     rules: [space_rule(), ident_rule(), push_rule()],
     modes: [
-      LexMode {
+      v2.std.compilers.lexing.LexMode {
         mode: ^p_inner,
         rules: [
           space_rule(),
           ident_rule(),
           push_rule(),
-          ModeTransitionTokenRule { token_class: ^p_close, pattern: CharPattern { char: 41 }, transition: PopLexMode }
+          v2.std.compilers.lexing.ModeTransitionTokenRule { token_class: ^p_close, pattern: v2.std.compilers.lexing.CharPattern { char: 41 }, transition: v2.std.compilers.lexing.PopLexMode }
         ]
       }
     ]
   }
 }
 
-fn lex_with(rules: LexRules, src: String) -> Outcome<TokenStream> {
-  tokenize(text: src, file: ^probe, rules: rules)
+fn lex_with(rules: v2.std.compilers.lexing.LexRules, src: String) -> Outcome<v2.std.compilers.lexing.TokenStream> {
+  v2.compiler.tokenize.tokenize(text: src, file: ^probe, rules: rules)
 }
 
 type RefusalAt {
@@ -71,29 +45,29 @@ type RefusalAt {
   end: Int
 }
 
-fn refusal_of(rules: LexRules, src: String) -> RefusalAt {
+fn refusal_of(rules: v2.std.compilers.lexing.LexRules, src: String) -> RefusalAt {
   match lex_with(rules: rules, src: src) {
     Accepted { value: _, diagnostics: _ } => RefusalAt { reason: ^p_accepted, start: -1, end: -1 }
     Rejected { diagnostics: ds } =>
-      match diagnostics_fatal(d: ds).at {
-        Textual { file: _, extent: e } =>
+      match v2.std.diagnostic.diagnostics_fatal(d: ds).at {
+        v2.std.diagnostic.Textual { file: _, extent: e } =>
           match e {
-            ByteRange { start: s, end: b } => RefusalAt { reason: diagnostics_fatal_reason(d: ds), start: s, end: b }
-            WholeFile => RefusalAt { reason: diagnostics_fatal_reason(d: ds), start: -1, end: -1 }
+            v2.std.diagnostic.ByteRange { start: s, end: b } => RefusalAt { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds), start: s, end: b }
+            v2.std.diagnostic.WholeFile => RefusalAt { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds), start: -1, end: -1 }
           }
-        NodeLocus { anchor: _ } => RefusalAt { reason: diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
-        SourcePortLocus { anchor: _, file: _, extent: _ } => RefusalAt { reason: diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
-        InvariantPortLocus { anchor: _, invariant: _ } => RefusalAt { reason: diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
-        DeclarationLocus { declaration: _ } => RefusalAt { reason: diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
+        NodeLocus { anchor: _ } => RefusalAt { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
+        SourcePortLocus { anchor: _, file: _, extent: _ } => RefusalAt { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
+        InvariantPortLocus { anchor: _, invariant: _ } => RefusalAt { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
+        v2.std.diagnostic.DeclarationLocus { declaration: _ } => RefusalAt { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds), start: -2, end: -2 }
       }
   }
 }
 
-fn paren() -> LexRules {
-  ModeledLexRules { root: paren_rules() }
+fn paren() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules { root: paren_rules() }
 }
 
-fn refused_unterminated_at(rules: LexRules, src: String, start: Int, end: Int) -> Bool {
+fn refused_unterminated_at(rules: v2.std.compilers.lexing.LexRules, src: String, start: Int, end: Int) -> Bool {
   let r = refusal_of(rules: rules, src: src)
   (r.reason == ^tokenize_lex_e4_mode_unterminated) && (r.start == start) && (r.end == end)
 }
@@ -127,13 +101,13 @@ test fn a_closed_context_around_a_single_scalar_ident_lexes_holds() -> Bool {
 }
 
 test fn a_dag_text_ending_inside_a_string_literal_refuses_holds() -> Bool {
-  refusal_of(rules: dag_lex(), src: "module m\ndata a: String = \"abc").reason == ^tokenize_lex_e1_unrecognized_char
+  refusal_of(rules: v2.extdeps.languages.dag.dag_lex(), src: "module m\ndata a: String = \"abc").reason == ^tokenize_lex_e1_unrecognized_char
 }
 
 test fn a_dag_text_ending_inside_a_template_hole_refuses_holds() -> Bool {
-  refusal_of(rules: dag_lex(), src: "module m\ndata a: String = \"x\{a").reason == ^tokenize_lex_e4_mode_unterminated
+  refusal_of(rules: v2.extdeps.languages.dag.dag_lex(), src: "module m\ndata a: String = \"x\{a").reason == ^tokenize_lex_e4_mode_unterminated
 }
 
 test fn a_dag_text_ending_in_a_line_annotation_without_a_newline_lexes_holds() -> Bool {
-  refusal_of(rules: dag_lex(), src: "module m\n// note").reason == ^p_accepted
+  refusal_of(rules: v2.extdeps.languages.dag.dag_lex(), src: "module m\n// note").reason == ^p_accepted
 }

@@ -1,167 +1,112 @@
 module gunbc.auth.approval_decision_store
 
-import gunbc.auth.mac_keyring { ApprovalKeyringRefusal, ApprovalKeyFileAbsent, ApprovalKeyFileUnreadable, ApprovalKeyMalformed, ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, is_lower_hex, approval_keyring_from_content, approval_keyring_from_exact_read, read_mac_keyring, approval_mac_key_suite }
 
-import extdeps.numeric.base16 { base16_is_lower_digit_code_point }
-import std.types { Bool, Int, List, NonEmptyStr, String, Timestamp, Secret }
-import std.content_hash { ContentHash, serialize_content_hash }
-import std.scoped_authorization {
-  AttemptIdentity,
-  AuthorizationRequest,
-  AuthorizationClaimState,
-  OperatorGrant,
-  ScopedAuthorization,
-  AuthorizationGranted,
-  AuthorizationDenied,
-  Unclaimed,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, filesystem_exact_read }
-import extdeps.network.address { IpV4, ip_address_is_loopback }
-import extdeps.network.ipv4 { parse_ipv4_address, Ipv4Parsed, Ipv4ParseFailed }
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_host }
-import extdeps.crypto.mac { MacKey, MacKeyId, MacSuite, HmacSha256, mac_key_material_hex_length }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonBool, serialize_json, json_object, json_kv, json_string, json_bool }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject, parse_json_document, json_object_unique_member }
-import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
-import gunbc.fleet.fleet_posix_accounts { fleet_operator_email }
-import gunbc.durable_cas_file_store {
-  CasSlotKeysAbsent, OwnerOnlyCreateOnly,
-  admit_cas_attempt_for_derived_payload,
-  DerivedPayloadAdmitted,
-  DerivedPayloadKeyNotSlotAddressable,
-  file_compare_and_set,
-  observe_cas_slot_state,
-  CasSlotKeys, CasSlotKeysListed, CasSlotKeysListingRefused, CasSlotKeysSubjectRefused, cas_slot_keys,
-}
-import std.durable_compare_and_set {
-  cas_unreadable_slot_detail,
-  CasOutcome, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasSlotObservation, CasObservedReadable, CasObservedUnreadable,
-  CasReadableSlot, CasReadableAbsent, CasReadablePresent,
-  ExpectSlotAbsent, ExpectSlotGeneration, cas_generation_first, cas_generation_count,
-}
-import gunbc.auth.approval_capability {
-  ApprovalCapabilityClaims,
-  CapabilityExpectation,
-  ProposedDecision,
-  ProposeApprove,
-  utc_instant_is_canonical,
-  capability_live_at,
-}
-import gunbc.auth.approval_broker {
-  BrokerDecision,
-  BrokerApproved,
-  BrokerDenied,
-  ExecutionObligation,
-}
-import std.algebra { collection_concat_shape, collection_count_shape, collection_join_shape, list_push }
 
-data approval_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "approval-capability-mac-key"),
+data approval_mac_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
+  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "approval-capability-mac-key"),
   version: "1",
 )
 
-data approval_mac_key_id: MacKeyId = "approval-capability-mac-key/1" as MacKeyId
+data approval_mac_key_id: extdeps.crypto.mac.MacKeyId = "approval-capability-mac-key/1" as extdeps.crypto.mac.MacKeyId
 
 
-data approval_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/approval-mac-key"
+data approval_mac_key_path: std.types.NonEmptyStr = "/etc/gunbc-roadmap/approval-mac-key"
 
-fn read_approval_keyring() -> ApprovalKeyringRead {
-  read_mac_keyring(path: approval_mac_key_path, key_id: approval_mac_key_id)
+fn read_approval_keyring() -> gunbc.auth.mac_keyring.ApprovalKeyringRead {
+  gunbc.auth.mac_keyring.read_mac_keyring(path: approval_mac_key_path, key_id: approval_mac_key_id)
 }
 
-data approval_capability_issuer: NonEmptyStr = "gunbc.roadmap_serve"
-data approval_capability_audience: NonEmptyStr = "gunbc.auth.approval_broker"
-data approval_capability_authority: NonEmptyStr = "gunbc.auth.scoped_authorization"
+data approval_capability_issuer: std.types.NonEmptyStr = "gunbc.roadmap_serve"
+data approval_capability_audience: std.types.NonEmptyStr = "gunbc.auth.approval_broker"
+data approval_capability_authority: std.types.NonEmptyStr = "gunbc.auth.scoped_authorization"
 
-data approval_capability_expectation: CapabilityExpectation = CapabilityExpectation {
+data approval_capability_expectation: gunbc.auth.approval_capability.CapabilityExpectation = gunbc.auth.approval_capability.CapabilityExpectation {
   issuer: approval_capability_issuer,
   audience: approval_capability_audience,
   authority: approval_capability_authority,
-  suite: HmacSha256,
+  suite: extdeps.crypto.mac.HmacSha256,
 }
 
-data approval_operator_login: NonEmptyStr = fleet_operator_email
+data approval_operator_login: std.types.NonEmptyStr = gunbc.fleet.fleet_posix_accounts.fleet_operator_email
 
-data approval_google_approver_emails: List<NonEmptyStr> = ["brian@gunb.ai" as NonEmptyStr]
+data approval_google_approver_emails: std.types.List<std.types.NonEmptyStr> = ["brian@gunb.ai" as std.types.NonEmptyStr]
 
 type IdentityTrustStanding
-  = IdentityHeaderTrustEstablished { evidence: NonEmptyStr }
-  | IdentityHeaderUnattributed { residual: NonEmptyStr }
-  | IdentityHeaderTrustNotEstablished { blocker: NonEmptyStr }
+  = IdentityHeaderTrustEstablished { evidence: std.types.NonEmptyStr }
+  | IdentityHeaderUnattributed { residual: std.types.NonEmptyStr }
+  | IdentityHeaderTrustNotEstablished { blocker: std.types.NonEmptyStr }
 
-fn approval_identity_trust_for(listen_host: NonEmptyStr) -> IdentityTrustStanding {
-  match parse_ipv4_address(text: listen_host as String) {
-    Ipv4Parsed { address: a } =>
-      if ip_address_is_loopback(addr: IpV4 { v4: a }) {
+fn approval_identity_trust_for(listen_host: std.types.NonEmptyStr) -> IdentityTrustStanding {
+  match extdeps.network.ipv4.parse_ipv4_address(text: listen_host as String) {
+    extdeps.network.ipv4.Ipv4Parsed { address: a } =>
+      if extdeps.network.address.ip_address_is_loopback(addr: (extdeps.network.address.IpV4 { v4: a })) {
         IdentityHeaderUnattributed {
-          residual: join(["gunbc-approval-broker.service binds --host ", listen_host as String, " (gunbc.auth.approval_broker_endpoint approval_broker_listen_host) behind its tailscale serve front door, so off-host callers cannot reach it; an on-host process under another POSIX user still can, so the header is not attributed and the operator routes refuse"], "") as NonEmptyStr,
+          residual: join(["gunbc-approval-broker.service binds --host ", listen_host as String, " (gunbc.auth.approval_broker_endpoint approval_broker_listen_host) behind its tailscale serve front door, so off-host callers cannot reach it; an on-host process under another POSIX user still can, so the header is not attributed and the operator routes refuse"], "") as std.types.NonEmptyStr,
         }
       } else {
         IdentityHeaderTrustNotEstablished {
-          blocker: join(["gunbc-approval-broker.service binds --host ", listen_host as String, " (gunbc.auth.approval_broker_endpoint approval_broker_listen_host), so a Tailscale-User-Login header can be set by anyone who reaches the port; the gate opens when the row binds loopback"], "") as NonEmptyStr,
+          blocker: join(["gunbc-approval-broker.service binds --host ", listen_host as String, " (gunbc.auth.approval_broker_endpoint approval_broker_listen_host), so a Tailscale-User-Login header can be set by anyone who reaches the port; the gate opens when the row binds loopback"], "") as std.types.NonEmptyStr,
         }
       }
-    Ipv4ParseFailed { error: _ } =>
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
       IdentityHeaderTrustNotEstablished {
-        blocker: join(["approval_broker_listen_host '", listen_host as String, "' is not an IPv4 address, so the bind cannot be classified as loopback"], "") as NonEmptyStr,
+        blocker: join(["approval_broker_listen_host '", listen_host as String, "' is not an IPv4 address, so the bind cannot be classified as loopback"], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-data approval_identity_trust: IdentityTrustStanding = approval_identity_trust_for(listen_host: approval_broker_listen_host)
+data approval_identity_trust: IdentityTrustStanding = approval_identity_trust_for(listen_host: gunbc.auth.approval_broker_endpoint.approval_broker_listen_host)
 
-data approval_decision_store_root: NonEmptyStr = "/var/lib/gunbc/approvals"
+data approval_decision_store_root: std.types.NonEmptyStr = "/var/lib/gunbc/approvals"
 
 type StoredApprovalRequest {
-  escalation_id: NonEmptyStr
-  request_revision: NonEmptyStr
-  attempt: AttemptIdentity
-  requester: NonEmptyStr
-  purpose: NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  request_revision: std.types.NonEmptyStr
+  attempt: std.scoped_authorization.AttemptIdentity
+  requester: std.types.NonEmptyStr
+  purpose: std.types.NonEmptyStr
   destructive: Bool
-  issued_at: Timestamp
-  expires_at: Timestamp
-  key_id: MacKeyId
+  issued_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
+  key_id: extdeps.crypto.mac.MacKeyId
 }
 
 fn stored_request_json(r: StoredApprovalRequest) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "kind", value: json_string(s: "request")),
-    json_kv(key: "escalation_id", value: json_string(s: r.escalation_id as String)),
-    json_kv(key: "request_revision", value: json_string(s: r.request_revision as String)),
-    json_kv(key: "attempt", value: json_string(s: r.attempt as String)),
-    json_kv(key: "requester", value: json_string(s: r.requester as String)),
-    json_kv(key: "purpose", value: json_string(s: r.purpose as String)),
-    json_kv(key: "destructive", value: json_bool(b: r.destructive)),
-    json_kv(key: "issued_at", value: json_string(s: r.issued_at)),
-    json_kv(key: "expires_at", value: json_string(s: r.expires_at)),
-    json_kv(key: "key_id", value: json_string(s: r.key_id as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "request")),
+    extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: r.escalation_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "request_revision", value: extdeps.languages.json.emit.json_string(s: r.request_revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: r.attempt as String)),
+    extdeps.languages.json.emit.json_kv(key: "requester", value: extdeps.languages.json.emit.json_string(s: r.requester as String)),
+    extdeps.languages.json.emit.json_kv(key: "purpose", value: extdeps.languages.json.emit.json_string(s: r.purpose as String)),
+    extdeps.languages.json.emit.json_kv(key: "destructive", value: extdeps.languages.json.emit.json_bool(b: r.destructive)),
+    extdeps.languages.json.emit.json_kv(key: "issued_at", value: extdeps.languages.json.emit.json_string(s: r.issued_at)),
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_string(s: r.expires_at)),
+    extdeps.languages.json.emit.json_kv(key: "key_id", value: extdeps.languages.json.emit.json_string(s: r.key_id as String)),
   ]))
 }
 
-fn stored_decision_json(d: BrokerDecision) -> String {
+fn stored_decision_json(d: gunbc.auth.approval_broker.BrokerDecision) -> String {
   match d {
-    BrokerApproved { escalation_id: e, revision: r, decided_by: by, decided_at: at, obligation: o } =>
-      serialize_json(v: json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "approved")),
-        json_kv(key: "escalation_id", value: json_string(s: e as String)),
-        json_kv(key: "revision", value: json_string(s: r as String)),
-        json_kv(key: "decided_by", value: json_string(s: by as String)),
-        json_kv(key: "decided_at", value: json_string(s: at)),
-        json_kv(key: "obligation_authority", value: json_string(s: o.authority as String)),
-        json_kv(key: "obligation_intent_revision", value: json_string(s: o.intent_revision as String)),
-        json_kv(key: "obligation_execute_by", value: json_string(s: o.execute_by)),
+    gunbc.auth.approval_broker.BrokerApproved { escalation_id: e, revision: r, decided_by: by, decided_at: at, obligation: o } =>
+      extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "approved")),
+        extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: e as String)),
+        extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: r as String)),
+        extdeps.languages.json.emit.json_kv(key: "decided_by", value: extdeps.languages.json.emit.json_string(s: by as String)),
+        extdeps.languages.json.emit.json_kv(key: "decided_at", value: extdeps.languages.json.emit.json_string(s: at)),
+        extdeps.languages.json.emit.json_kv(key: "obligation_authority", value: extdeps.languages.json.emit.json_string(s: o.authority as String)),
+        extdeps.languages.json.emit.json_kv(key: "obligation_intent_revision", value: extdeps.languages.json.emit.json_string(s: o.intent_revision as String)),
+        extdeps.languages.json.emit.json_kv(key: "obligation_execute_by", value: extdeps.languages.json.emit.json_string(s: o.execute_by)),
       ]))
-    BrokerDenied { escalation_id: e, revision: r, decided_by: by, decided_at: at, reason: why } =>
-      serialize_json(v: json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "denied")),
-        json_kv(key: "escalation_id", value: json_string(s: e as String)),
-        json_kv(key: "revision", value: json_string(s: r as String)),
-        json_kv(key: "decided_by", value: json_string(s: by as String)),
-        json_kv(key: "decided_at", value: json_string(s: at)),
-        json_kv(key: "reason", value: json_string(s: why as String)),
+    gunbc.auth.approval_broker.BrokerDenied { escalation_id: e, revision: r, decided_by: by, decided_at: at, reason: why } =>
+      extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "denied")),
+        extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: e as String)),
+        extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: r as String)),
+        extdeps.languages.json.emit.json_kv(key: "decided_by", value: extdeps.languages.json.emit.json_string(s: by as String)),
+        extdeps.languages.json.emit.json_kv(key: "decided_at", value: extdeps.languages.json.emit.json_string(s: at)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: why as String)),
       ]))
   }
 }
@@ -171,18 +116,18 @@ type JsonFieldRead
   | FieldBool { value: Bool }
   | FieldMissing { key: String }
 
-fn json_field(v: JsonValue, key: String) -> JsonFieldRead {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => FieldString { value: s }
-    JsonMemberFound { value: JsonBool { value: b } } => FieldBool { value: b }
-    JsonMemberFound { value: _ } => FieldMissing { key: key }
-    JsonMemberAbsent => FieldMissing { key: key }
-    JsonMemberDuplicated { count: _ } => FieldMissing { key: key }
-    JsonMemberNotAnObject => FieldMissing { key: key }
+fn json_field(v: extdeps.languages.json.emit.JsonValue, key: String) -> JsonFieldRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => FieldString { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: b } } => FieldBool { value: b }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => FieldMissing { key: key }
+    extdeps.languages.json.parse.JsonMemberAbsent => FieldMissing { key: key }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => FieldMissing { key: key }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => FieldMissing { key: key }
   }
 }
 
-fn json_field_string(v: JsonValue, key: String) -> String? {
+fn json_field_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
   match json_field(v: v, key: key) {
     FieldString { value: s } => if s == "" { none } else { Present { value: s } }
     FieldBool { value: _ } => none
@@ -190,7 +135,7 @@ fn json_field_string(v: JsonValue, key: String) -> String? {
   }
 }
 
-fn json_field_bool(v: JsonValue, key: String) -> Bool? {
+fn json_field_bool(v: extdeps.languages.json.emit.JsonValue, key: String) -> Bool? {
   match json_field(v: v, key: key) {
     FieldBool { value: b } => Present { value: b }
     FieldString { value: _ } => none
@@ -200,10 +145,10 @@ fn json_field_bool(v: JsonValue, key: String) -> Bool? {
 
 type StoredRecordParse
   = StoredRequestParsed { request: StoredApprovalRequest }
-  | StoredDecisionParsed { decision: BrokerDecision }
-  | StoredRecordUnreadable { detail: NonEmptyStr }
+  | StoredDecisionParsed { decision: gunbc.auth.approval_broker.BrokerDecision }
+  | StoredRecordUnreadable { detail: std.types.NonEmptyStr }
 
-fn parse_stored_request(v: JsonValue) -> StoredRecordParse {
+fn parse_stored_request(v: extdeps.languages.json.emit.JsonValue) -> StoredRecordParse {
   match json_field_string(v: v, key: "escalation_id") {
     Absent => StoredRecordUnreadable { detail: "stored request lacks escalation_id" }
     Present { value: e } => match json_field_string(v: v, key: "request_revision") {
@@ -223,21 +168,21 @@ fn parse_stored_request(v: JsonValue) -> StoredRecordParse {
                   Present { value: expires } => match json_field_string(v: v, key: "key_id") {
                     Absent => StoredRecordUnreadable { detail: "stored request lacks key_id" }
                     Present { value: kid } =>
-                      if !utc_instant_is_canonical(t: issued as Timestamp) {
+                      if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: issued as std.types.Timestamp) {
                         StoredRecordUnreadable { detail: "stored request issued_at is not a canonical UTC instant" }
-                      } else if !utc_instant_is_canonical(t: expires as Timestamp) {
+                      } else if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: expires as std.types.Timestamp) {
                         StoredRecordUnreadable { detail: "stored request expires_at is not a canonical UTC instant" }
                       } else {
                         StoredRequestParsed { request: StoredApprovalRequest {
-                          escalation_id: e as NonEmptyStr,
-                          request_revision: rev as NonEmptyStr,
-                          attempt: att as AttemptIdentity,
-                          requester: req as NonEmptyStr,
-                          purpose: purpose as NonEmptyStr,
+                          escalation_id: e as std.types.NonEmptyStr,
+                          request_revision: rev as std.types.NonEmptyStr,
+                          attempt: att as std.scoped_authorization.AttemptIdentity,
+                          requester: req as std.types.NonEmptyStr,
+                          purpose: purpose as std.types.NonEmptyStr,
                           destructive: destructive,
                           issued_at: issued,
                           expires_at: expires,
-                          key_id: kid as MacKeyId,
+                          key_id: kid as extdeps.crypto.mac.MacKeyId,
                         } }
                       }
                   }
@@ -251,7 +196,7 @@ fn parse_stored_request(v: JsonValue) -> StoredRecordParse {
   }
 }
 
-fn parse_stored_decision(v: JsonValue, kind: String) -> StoredRecordParse {
+fn parse_stored_decision(v: extdeps.languages.json.emit.JsonValue, kind: String) -> StoredRecordParse {
   match json_field_string(v: v, key: "escalation_id") {
     Absent => StoredRecordUnreadable { detail: "stored decision lacks escalation_id" }
     Present { value: e } => match json_field_string(v: v, key: "revision") {
@@ -261,7 +206,7 @@ fn parse_stored_decision(v: JsonValue, kind: String) -> StoredRecordParse {
         Present { value: by } => match json_field_string(v: v, key: "decided_at") {
           Absent => StoredRecordUnreadable { detail: "stored decision lacks decided_at" }
           Present { value: at } =>
-            if !utc_instant_is_canonical(t: at as Timestamp) {
+            if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: at as std.types.Timestamp) {
               StoredRecordUnreadable { detail: "stored decision decided_at is not a canonical UTC instant" }
             } else if kind == "approved" {
               match json_field_string(v: v, key: "obligation_authority") {
@@ -271,12 +216,12 @@ fn parse_stored_decision(v: JsonValue, kind: String) -> StoredRecordParse {
                   Present { value: oi } => match json_field_string(v: v, key: "obligation_execute_by") {
                     Absent => StoredRecordUnreadable { detail: "stored approval lacks obligation_execute_by" }
                     Present { value: ob } =>
-                      if !utc_instant_is_canonical(t: ob as Timestamp) {
+                      if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: ob as std.types.Timestamp) {
                         StoredRecordUnreadable { detail: "stored approval obligation_execute_by is not a canonical UTC instant" }
                       } else {
-                        StoredDecisionParsed { decision: BrokerApproved {
-                          escalation_id: e as NonEmptyStr, revision: rev as NonEmptyStr, decided_by: by as NonEmptyStr, decided_at: at,
-                          obligation: ExecutionObligation { authority: oa as NonEmptyStr, intent_revision: oi as NonEmptyStr, execute_by: ob },
+                        StoredDecisionParsed { decision: gunbc.auth.approval_broker.BrokerApproved {
+                          escalation_id: e as std.types.NonEmptyStr, revision: rev as std.types.NonEmptyStr, decided_by: by as std.types.NonEmptyStr, decided_at: at,
+                          obligation: gunbc.auth.approval_broker.ExecutionObligation { authority: oa as std.types.NonEmptyStr, intent_revision: oi as std.types.NonEmptyStr, execute_by: ob },
                         } }
                       }
                   }
@@ -289,8 +234,8 @@ fn parse_stored_decision(v: JsonValue, kind: String) -> StoredRecordParse {
                   if (why as String).contains("\n") || (why as String).contains("\r") {
                     StoredRecordUnreadable { detail: "stored denial reason is not a single kv line" }
                   } else {
-                    StoredDecisionParsed { decision: BrokerDenied {
-                      escalation_id: e as NonEmptyStr, revision: rev as NonEmptyStr, decided_by: by as NonEmptyStr, decided_at: at, reason: why as NonEmptyStr,
+                    StoredDecisionParsed { decision: gunbc.auth.approval_broker.BrokerDenied {
+                      escalation_id: e as std.types.NonEmptyStr, revision: rev as std.types.NonEmptyStr, decided_by: by as std.types.NonEmptyStr, decided_at: at, reason: why as std.types.NonEmptyStr,
                     } }
                   }
               }
@@ -302,14 +247,14 @@ fn parse_stored_decision(v: JsonValue, kind: String) -> StoredRecordParse {
 }
 
 fn parse_stored_record(text: String) -> StoredRecordParse {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => StoredRecordUnreadable { detail: "stored record is not a JSON document" }
-    JsonDocumentParsed { value: v } => match json_field_string(v: v, key: "kind") {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => StoredRecordUnreadable { detail: "stored record is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match json_field_string(v: v, key: "kind") {
       Absent => StoredRecordUnreadable { detail: "stored record lacks kind" }
       Present { value: kind } =>
         if kind == "request" { parse_stored_request(v: v) }
         else if kind == "approved" || kind == "denied" { parse_stored_decision(v: v, kind: kind) }
-        else { StoredRecordUnreadable { detail: concat("stored record kind is not request, approved or denied: ", kind) as NonEmptyStr } }
+        else { StoredRecordUnreadable { detail: concat("stored record kind is not request, approved or denied: ", kind) as std.types.NonEmptyStr } }
     }
   }
 }
@@ -317,21 +262,21 @@ fn parse_stored_record(text: String) -> StoredRecordParse {
 type EscalationSlot
   = EscalationNotFiled
   | EscalationPending { request: StoredApprovalRequest }
-  | EscalationDecided { decision: BrokerDecision }
-  | EscalationUnreadable { detail: NonEmptyStr }
+  | EscalationDecided { decision: gunbc.auth.approval_broker.BrokerDecision }
+  | EscalationUnreadable { detail: std.types.NonEmptyStr }
 
-fn observe_escalation(root: NonEmptyStr, escalation_id: NonEmptyStr) -> EscalationSlot {
-  match observe_cas_slot_state(root: root, key: escalation_id) {
-    CasObservedUnreadable { cause: c } => EscalationUnreadable { detail: concat("approval store slot unreadable: ", cas_unreadable_slot_detail(cause: c)) as NonEmptyStr }
-    CasObservedReadable { readable: r } => match r {
-      CasReadableAbsent => EscalationNotFiled
-      CasReadablePresent { version: v } => match parse_stored_record(text: v.value as String) {
+fn observe_escalation(root: std.types.NonEmptyStr, escalation_id: std.types.NonEmptyStr) -> EscalationSlot {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: escalation_id) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => EscalationUnreadable { detail: concat("approval store slot unreadable: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)) as std.types.NonEmptyStr }
+    std.durable_compare_and_set.CasObservedReadable { readable: r } => match r {
+      std.durable_compare_and_set.CasReadableAbsent => EscalationNotFiled
+      std.durable_compare_and_set.CasReadablePresent { version: v } => match parse_stored_record(text: v.value as String) {
         StoredRecordUnreadable { detail: d } => EscalationUnreadable { detail: d }
         StoredRequestParsed { request: req } =>
-          if cas_generation_count(g: v.generation) == 1 { EscalationPending { request: req } }
+          if std.durable_compare_and_set.cas_generation_count(g: v.generation) == 1 { EscalationPending { request: req } }
           else { EscalationUnreadable { detail: "a request record sits above generation 1" } }
         StoredDecisionParsed { decision: d } =>
-          if cas_generation_count(g: v.generation) == 2 { EscalationDecided { decision: d } }
+          if std.durable_compare_and_set.cas_generation_count(g: v.generation) == 2 { EscalationDecided { decision: d } }
           else { EscalationUnreadable { detail: "a decision record sits at a generation other than 2" } }
       }
     }
@@ -341,40 +286,40 @@ fn observe_escalation(root: NonEmptyStr, escalation_id: NonEmptyStr) -> Escalati
 type StoreWrite
   = StoreWritten
   | StoreSlotOccupied
-  | StoreRefused { detail: NonEmptyStr }
+  | StoreRefused { detail: std.types.NonEmptyStr }
 
-fn store_write_from_cas(outcome: CasOutcome<NonEmptyStr>) -> StoreWrite {
+fn store_write_from_cas(outcome: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>) -> StoreWrite {
   match outcome {
-    CasCommitted { committed: _ } => StoreWritten
-    CasPreconditionFailed { expected: _, observed: _ } => StoreSlotOccupied
-    CasStoreRefused { cause: _ } => StoreRefused { detail: "approval store refused the publication" }
+    std.durable_compare_and_set.CasCommitted { committed: _ } => StoreWritten
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => StoreSlotOccupied
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => StoreRefused { detail: "approval store refused the publication" }
   }
 }
 
-fn file_approval_request(root: NonEmptyStr, request: StoredApprovalRequest) -> StoreWrite {
-  let payload = stored_request_json(r: request) as NonEmptyStr
-  match admit_cas_attempt_for_derived_payload(key: request.escalation_id, expected: ExpectSlotAbsent, proposed: payload) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => StoreRefused { detail: "escalation id is not slot-addressable" }
-    DerivedPayloadAdmitted { verified: v } =>
-      store_write_from_cas(outcome: file_compare_and_set(root: root, publication: OwnerOnlyCreateOnly, verified: v))
+fn file_approval_request(root: std.types.NonEmptyStr, request: StoredApprovalRequest) -> StoreWrite {
+  let payload = stored_request_json(r: request) as std.types.NonEmptyStr
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: request.escalation_id, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: payload) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => StoreRefused { detail: "escalation id is not slot-addressable" }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      store_write_from_cas(outcome: gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: v))
   }
 }
 
-fn commit_broker_decision(root: NonEmptyStr, decision: BrokerDecision) -> StoreWrite {
+fn commit_broker_decision(root: std.types.NonEmptyStr, decision: gunbc.auth.approval_broker.BrokerDecision) -> StoreWrite {
   let escalation_id = match decision {
-    BrokerApproved { escalation_id: e, revision: _, decided_by: _, decided_at: _, obligation: _ } => e
-    BrokerDenied { escalation_id: e, revision: _, decided_by: _, decided_at: _, reason: _ } => e
+    gunbc.auth.approval_broker.BrokerApproved { escalation_id: e, revision: _, decided_by: _, decided_at: _, obligation: _ } => e
+    gunbc.auth.approval_broker.BrokerDenied { escalation_id: e, revision: _, decided_by: _, decided_at: _, reason: _ } => e
   }
-  let payload = stored_decision_json(d: decision) as NonEmptyStr
-  match admit_cas_attempt_for_derived_payload(key: escalation_id, expected: ExpectSlotGeneration { generation: cas_generation_first() }, proposed: payload) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => StoreRefused { detail: "escalation id is not slot-addressable" }
-    DerivedPayloadAdmitted { verified: v } =>
-      store_write_from_cas(outcome: file_compare_and_set(root: root, publication: OwnerOnlyCreateOnly, verified: v))
+  let payload = stored_decision_json(d: decision) as std.types.NonEmptyStr
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: escalation_id, expected: (std.durable_compare_and_set.ExpectSlotGeneration { generation: std.durable_compare_and_set.cas_generation_first() }), proposed: payload) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => StoreRefused { detail: "escalation id is not slot-addressable" }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      store_write_from_cas(outcome: gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: v))
   }
 }
 
-fn claims_for(request: StoredApprovalRequest, decision: ProposedDecision) -> ApprovalCapabilityClaims {
-  ApprovalCapabilityClaims {
+fn claims_for(request: StoredApprovalRequest, decision: gunbc.auth.approval_capability.ProposedDecision) -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+  gunbc.auth.approval_capability.ApprovalCapabilityClaims {
     protocol: "gunbc.approval-capability.v1",
     issuer: approval_capability_issuer,
     audience: approval_capability_audience,
@@ -390,29 +335,29 @@ fn claims_for(request: StoredApprovalRequest, decision: ProposedDecision) -> App
 }
 
 type GrantDerivation<Subject>
-  = GrantDerived { authorization: ScopedAuthorization<Subject> }
-  | GrantStillPending { escalation_id: NonEmptyStr }
-  | GrantEscalationNotFiled { escalation_id: NonEmptyStr }
-  | GrantForAnotherIntent { requested_revision: NonEmptyStr, decided_revision: NonEmptyStr }
-  | GrantStoreUnreadable { detail: NonEmptyStr }
+  = GrantDerived { authorization: std.scoped_authorization.ScopedAuthorization<Subject> }
+  | GrantStillPending { escalation_id: std.types.NonEmptyStr }
+  | GrantEscalationNotFiled { escalation_id: std.types.NonEmptyStr }
+  | GrantForAnotherIntent { requested_revision: std.types.NonEmptyStr, decided_revision: std.types.NonEmptyStr }
+  | GrantStoreUnreadable { detail: std.types.NonEmptyStr }
 
-fn request_revision_of<Subject>(request: AuthorizationRequest<Subject>) -> NonEmptyStr {
-  serialize_content_hash(hash: request.intent_hash)
+fn request_revision_of<Subject>(request: std.scoped_authorization.AuthorizationRequest<Subject>) -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: request.intent_hash)
 }
 
 fn grant_from_approved_decision<Subject>(
-  request: AuthorizationRequest<Subject>,
-  revision: NonEmptyStr,
-  decided_by: NonEmptyStr,
-  decided_at: Timestamp,
-  execute_by: Timestamp,
+  request: std.scoped_authorization.AuthorizationRequest<Subject>,
+  revision: std.types.NonEmptyStr,
+  decided_by: std.types.NonEmptyStr,
+  decided_at: std.types.Timestamp,
+  execute_by: std.types.Timestamp,
 ) -> GrantDerivation<Subject> {
   let want = request_revision_of(request: request)
   if revision != want {
     GrantForAnotherIntent { requested_revision: want, decided_revision: revision }
   } else {
-    GrantDerived { authorization: AuthorizationGranted {
-      grant: OperatorGrant {
+    GrantDerived { authorization: std.scoped_authorization.AuthorizationGranted {
+      grant: std.scoped_authorization.OperatorGrant {
         escalation_id: request.escalation_id,
         scopes: request.scopes,
         subject: request.subject,
@@ -423,19 +368,19 @@ fn grant_from_approved_decision<Subject>(
         granted_at: decided_at,
         expires_at: execute_by,
       },
-      claim: Unclaimed,
+      claim: std.scoped_authorization.Unclaimed,
     } }
   }
 }
 
-fn grant_from_store<Subject>(root: NonEmptyStr, request: AuthorizationRequest<Subject>) -> GrantDerivation<Subject> {
+fn grant_from_store<Subject>(root: std.types.NonEmptyStr, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> GrantDerivation<Subject> {
   let revision = request_revision_of(request: request)
   match observe_escalation(root: root, escalation_id: request.escalation_id) {
     EscalationNotFiled => GrantEscalationNotFiled { escalation_id: request.escalation_id }
     EscalationUnreadable { detail: d } => GrantStoreUnreadable { detail: d }
     EscalationPending { request: _ } => GrantStillPending { escalation_id: request.escalation_id }
     EscalationDecided { decision: d } => match d {
-      BrokerApproved { escalation_id: e, revision: r, decided_by: by, decided_at: at, obligation: o } =>
+      gunbc.auth.approval_broker.BrokerApproved { escalation_id: e, revision: r, decided_by: by, decided_at: at, obligation: o } =>
         if e != request.escalation_id {
           GrantForAnotherIntent { requested_revision: revision, decided_revision: r }
         } else {
@@ -447,40 +392,40 @@ fn grant_from_store<Subject>(root: NonEmptyStr, request: AuthorizationRequest<Su
             execute_by: o.execute_by,
           )
         }
-      BrokerDenied { escalation_id: e, revision: r, decided_by: by, decided_at: at, reason: why } =>
+      gunbc.auth.approval_broker.BrokerDenied { escalation_id: e, revision: r, decided_by: by, decided_at: at, reason: why } =>
         if e != request.escalation_id || r != revision {
           GrantForAnotherIntent { requested_revision: revision, decided_revision: r }
         } else {
-          GrantDerived { authorization: AuthorizationDenied { escalation_id: e, denied_by: by, denied_at: at, reason: why } }
+          GrantDerived { authorization: std.scoped_authorization.AuthorizationDenied { escalation_id: e, denied_by: by, denied_at: at, reason: why } }
         }
     }
   }
 }
 
-data approval_identity_attribution_frontier: DissolutionCondition = unbound_dissolution(
+data approval_identity_attribution_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "the serve runtime exposes the connecting peer's address and the operator routes (gunbc.auth.approval_device_routes devices list and revoke) join it to the socket owner's uid, refusing every peer that is not the tailscale proxy -- SUFFICIENT FOR the Tailscale-User-Login header to be evidence of the tailnet login on every request those routes admit",
 )
 
-data approval_keyring_materialization_frontier: DissolutionCondition = unbound_dissolution(
+data approval_keyring_materialization_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "a fleet-converge step that reads approval_mac_key_secret_ref and approval_submission_mac_key_secret_ref through the WIF-backed convergence account and writes approval_mac_key_path and approval_submission_mac_key_path (0640 root:<roadmap unit user>) on the host that serves the device routes and /approvals, over the fleet SSH administrator edge rather than a job-user sudo -- SUFFICIENT FOR both keyrings to read ApprovalKeyLoaded on that host; lands as gunbc.auth.approval_keyring_converge (#11484)",
 )
 
 
 
 type PendingEscalations
-  = PendingEscalationsListed { pending: List<StoredApprovalRequest>, unreadable: List<NonEmptyStr> }
+  = PendingEscalationsListed { pending: std.types.List<StoredApprovalRequest>, unreadable: std.types.List<std.types.NonEmptyStr> }
   | PendingEscalationsRefused { detail: String }
 
 type PendingFold {
-  pending: List<StoredApprovalRequest>
-  unreadable: List<NonEmptyStr>
+  pending: std.types.List<StoredApprovalRequest>
+  unreadable: std.types.List<std.types.NonEmptyStr>
 }
 
-fn request_needs_attention_at(request: StoredApprovalRequest, observed_at: Timestamp) -> Bool {
-  capability_live_at(claims: claims_for(request: request, decision: ProposeApprove), observed_at: observed_at)
+fn request_needs_attention_at(request: StoredApprovalRequest, observed_at: std.types.Timestamp) -> Bool {
+  gunbc.auth.approval_capability.capability_live_at(claims: claims_for(request: request, decision: gunbc.auth.approval_capability.ProposeApprove), observed_at: observed_at)
 }
 
-fn pending_fold_step(acc: PendingFold, escalation_id: NonEmptyStr, slot: EscalationSlot, observed_at: Timestamp) -> PendingFold {
+fn pending_fold_step(acc: PendingFold, escalation_id: std.types.NonEmptyStr, slot: EscalationSlot, observed_at: std.types.Timestamp) -> PendingFold {
   match slot {
     EscalationPending { request: r } =>
       if request_needs_attention_at(request: r, observed_at: observed_at) { PendingFold { pending: acc.pending |> list_push(r), unreadable: acc.unreadable } }
@@ -491,12 +436,12 @@ fn pending_fold_step(acc: PendingFold, escalation_id: NonEmptyStr, slot: Escalat
   }
 }
 
-fn pending_escalations(root: NonEmptyStr, observed_at: Timestamp) -> PendingEscalations {
-  match cas_slot_keys(root: root) {
-    CasSlotKeysAbsent { root: r } => PendingEscalationsRefused { detail: join(["no escalation store is present at ", r as String, " -- an absent store is not an empty one, so no escalation is reported settled"], "") }
-    CasSlotKeysListingRefused { root: _, detail: d } => PendingEscalationsRefused { detail: d }
-    CasSlotKeysSubjectRefused { root: r, cause: c } => PendingEscalationsRefused { detail: "store root " + (r as String) + " is not an admissible directory: " + c }
-    CasSlotKeysListed { keys: keys } => {
+fn pending_escalations(root: std.types.NonEmptyStr, observed_at: std.types.Timestamp) -> PendingEscalations {
+  match gunbc.durable_cas_file_store.cas_slot_keys(root: root) {
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: r } => PendingEscalationsRefused { detail: join(["no escalation store is present at ", r as String, " -- an absent store is not an empty one, so no escalation is reported settled"], "") }
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: d } => PendingEscalationsRefused { detail: d }
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: r, cause: c } => PendingEscalationsRefused { detail: "store root " + (r as String) + " is not an admissible directory: " + c }
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys: keys } => {
       let f = fold(keys, init: PendingFold { pending: [], unreadable: [] }, f: (acc, k) => pending_fold_step(acc: acc, escalation_id: k, slot: observe_escalation(root: root, escalation_id: k), observed_at: observed_at))
       PendingEscalationsListed { pending: f.pending, unreadable: f.unreadable }
     }

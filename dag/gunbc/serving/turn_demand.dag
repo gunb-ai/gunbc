@@ -1,44 +1,37 @@
 module gunbc.serving.turn_demand
 
-import std.types { NonEmptyStr, List, String, brand }
-import std.content_hash { content_hash_of_value, serialize_content_hash, identity_frame }
-import product.fabric.work { Work, WorkContract, WorkStep, OpaqueEffects, OfferedService, ServiceInterfaceRef, ArtifactManifestRef, EffectContractRef, OutputContractRef, DeclaredOutputObligations, declared_terminal_obligations, ExecutionRequirements, CapacityClass, Shape, HardRequirements, CapabilityManifestRef, TrustDomainRef, work_for, WarmResidencyRequired }
-import product.fabric.envelope { unstated_envelope }
-import std.measure { hardware_thread_count }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.demand { SatisfactionRequirement }
 
-type ServingModelRequirementRef = NonEmptyStr where brand("ServingModelRequirementRef")
+type ServingModelRequirementRef = std.types.NonEmptyStr where brand("ServingModelRequirementRef")
 
 type ServingTurnRequest {
-  interface: ServiceInterfaceRef
-  inputs: ArtifactManifestRef
+  interface: product.fabric.work.ServiceInterfaceRef
+  inputs: product.fabric.work.ArtifactManifestRef
   model_requirement: ServingModelRequirementRef
-  effect_contract: EffectContractRef
-  output_contract: OutputContractRef
+  effect_contract: product.fabric.work.EffectContractRef
+  output_contract: product.fabric.work.OutputContractRef
 }
 
-fn serving_turn_contract_inputs(request: ServingTurnRequest) -> ArtifactManifestRef {
-  serialize_content_hash(hash: content_hash_of_value(value: concat(
-    identity_frame(label: "inputs", value: request.inputs as String),
-    identity_frame(label: "model-requirement", value: request.model_requirement as String),
-  ))) as ArtifactManifestRef
+fn serving_turn_contract_inputs(request: ServingTurnRequest) -> product.fabric.work.ArtifactManifestRef {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: concat(
+    std.content_hash.identity_frame(label: "inputs", value: request.inputs as String),
+    std.content_hash.identity_frame(label: "model-requirement", value: request.model_requirement as String),
+  ))) as product.fabric.work.ArtifactManifestRef
 }
 
-fn serving_turn_steps() -> List<WorkStep> {
-  [WorkStep {
-    step_id: "inference-turn" as NonEmptyStr,
-    resumability: OpaqueEffects { reason: "a streamed turn delivers tokens before it completes, so a partial stream has effects no terminal receipt describes and no idempotency key makes replayable" as NonEmptyStr },
+fn serving_turn_steps() -> std.types.List<product.fabric.work.WorkStep> {
+  [product.fabric.work.WorkStep {
+    step_id: "inference-turn" as std.types.NonEmptyStr,
+    resumability: product.fabric.work.OpaqueEffects { reason: "a streamed turn delivers tokens before it completes, so a partial stream has effects no terminal receipt describes and no idempotency key makes replayable" as std.types.NonEmptyStr },
   }]
 }
 
-fn serving_turn_output_obligations() -> DeclaredOutputObligations {
-  declared_terminal_obligations(ids: ["inference-turn-completion" as NonEmptyStr])
+fn serving_turn_output_obligations() -> product.fabric.work.DeclaredOutputObligations {
+  product.fabric.work.declared_terminal_obligations(ids: ["inference-turn-completion" as std.types.NonEmptyStr])
 }
 
-fn serving_turn_contract(request: ServingTurnRequest) -> WorkContract {
-  WorkContract {
-    execution: OfferedService { interface: request.interface },
+fn serving_turn_contract(request: ServingTurnRequest) -> product.fabric.work.WorkContract {
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.OfferedService { interface: request.interface },
     steps: serving_turn_steps(),
     inputs: serving_turn_contract_inputs(request: request),
     effect_contract: request.effect_contract,
@@ -48,40 +41,40 @@ fn serving_turn_contract(request: ServingTurnRequest) -> WorkContract {
 }
 
 fn serving_turn_requirements(
-  capacity_class: CapacityClass,
-  capabilities: CapabilityManifestRef,
-  trust_domain: TrustDomainRef,
-  isolation: IsolationProfile,
-  shape: Shape,
-) -> ExecutionRequirements {
-  ExecutionRequirements {
+  capacity_class: product.fabric.work.CapacityClass,
+  capabilities: product.fabric.work.CapabilityManifestRef,
+  trust_domain: product.fabric.work.TrustDomainRef,
+  isolation: product.fabric.isolation.IsolationProfile,
+  shape: product.fabric.work.Shape,
+) -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
     capacity_class: capacity_class,
     shape: shape,
     capabilities: capabilities,
     trust_domain: trust_domain,
     isolation: isolation,
-    revocation: WarmResidencyRequired,
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn serving_turn_work<P>(principal: P, request: ServingTurnRequest, requirements: ExecutionRequirements) -> Work<P> {
-  work_for(principal: principal, contract: serving_turn_contract(request: request), requirements: requirements)
+fn serving_turn_work<P>(principal: P, request: ServingTurnRequest, requirements: product.fabric.work.ExecutionRequirements) -> product.fabric.work.Work<P> {
+  product.fabric.work.work_for(principal: principal, contract: serving_turn_contract(request: request), requirements: requirements)
 }
 
-fn serving_turn_satisfaction() -> SatisfactionRequirement {
-  SatisfactionRequirement {
+fn serving_turn_satisfaction() -> product.fabric.demand.SatisfactionRequirement {
+  product.fabric.demand.SatisfactionRequirement {
     terminal_receipt_may_satisfy: false,
     new_attempt_required: true,
     step_reuse_permitted: false,
   }
 }
 
-fn serving_token_capability() -> CapabilityManifestRef {
-  "gunbc.capabilities.serving.token-serving" as CapabilityManifestRef
+fn serving_token_capability() -> product.fabric.work.CapabilityManifestRef {
+  "gunbc.capabilities.serving.token-serving" as product.fabric.work.CapabilityManifestRef
 }
 
-data serving_replica_trust_domain: TrustDomainRef = "gunbc.trust.rented-replica" as TrustDomainRef
+data serving_replica_trust_domain: product.fabric.work.TrustDomainRef = "gunbc.trust.rented-replica" as product.fabric.work.TrustDomainRef
 
-fn serving_unstated_shape() -> Shape {
-  Shape { hard: HardRequirements { threads: hardware_thread_count(count: 0) }, envelope: unstated_envelope() }
+fn serving_unstated_shape() -> product.fabric.work.Shape {
+  product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 0) }, envelope: product.fabric.envelope.unstated_envelope() }
 }

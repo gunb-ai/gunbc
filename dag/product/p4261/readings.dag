@@ -1,185 +1,5 @@
 module product.p4261.readings
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat, nat_min }
-import std.measure {
-  Milliampere,
-  milliampere_count,
-  Ohm,
-  ohm,
-  Micrometer,
-  micrometer,
-  micrometer_count,
-  milliampere,
-  millivolt,
-  millivolt_count,
-  Volt,
-  volt_count,
-}
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import gunbc.fleet.fleet_asset_identity { p4261_e1_c }
-import extdeps.electronic_component.types {
-  GatePinStanding,
-  TranslatorPinStanding,
-  gate_pin_standing,
-  translator_pin_standing,
-  CapacitorSpec,
-  ConnectorSpec,
-  ControllerPin,
-  ElectronicComponentRow,
-  FetDrain,
-  FetGate,
-  FetSource,
-  FetTerminalRole,
-  HotSwapControllerSpec,
-  HotSwapControllerSpecification,
-  InternalRegulatorOutput,
-  LevelTranslatorSpec,
-  LevelTranslatorSpecification,
-  LogicGateSpec,
-  LogicGateSpecification,
-  MosfetSpec,
-  MosfetSpecification,
-  NumberedPin,
-  OvervoltageLockout,
-  PackageTab,
-  PackageTerminal,
-  ProgrammableLogicSpec,
-  ProgrammableLogicSpecification,
-  RootOfTrustSpec,
-  RootOfTrustSpecification,
-  SerialFlashSpec,
-  SerialFlashSpecification,
-  ShiftRegisterSpec,
-  ShiftRegisterSpecification,
-  SwitchingRegulatorSpec,
-  TemperatureSensorSpec,
-  ThresholdWindow,
-  TvsDiodeSpec,
-  UndervoltageEnable,
-  VoltageWithstand,
-  RectifierSpec,
-}
-import product.electrical.carrier_phase {
-  carrier_phase_standing,
-  CarrierPhaseObservation,
-  CarrierPhaseStanding,
-  phase_by_key,
-  PhaseNodeVoltage,
-  protected_bus_standing,
-  ProtectedBusStanding,
-}
-import product.electrical.connectivity {
-  component_identity_eq,
-  ComponentInstanceIdentity,
-  ElectricalTerminalRef,
-  terminal_ref,
-  terminal_ref_equal,
-  TerminalIdentity,
-}
-import product.electrical.source_draw {
-  is_draw_bounded,
-  is_draw_contradicted,
-  source_draw_standing,
-  SourceDrawObservation,
-  SourceDrawStanding,
-}
-import product.electrical.bench_session {
-  PairPolarityStanding,
-  PairRangeStanding,
-  pair_polarity_standing,
-  pair_range_standing,
-  DisplayOverRange,
-  EventUnresolved,
-  intact_state,
-  OrderUncovered,
-  PlacedAfter,
-  reading_placement,
-  SpecimenState,
-  state_after,
-  state_readings,
-  StateReadings,
-  is_at_baseline,
-  is_read_value,
-  is_reported_zero,
-  NodeVoltageObservation,
-  observation_reads_pair,
-  ProbeAttachment,
-  ReadAbout,
-  ReadBelow,
-  ResistanceObservation,
-  StatedHedged,
-  StatedPlainly,
-  value_ceiling,
-  valued_ohms,
-}
-import product.electrical.continuity {
-  BenchConditions,
-  ContinuityObservation,
-  Energized,
-  ModuleState,
-  Unpowered,
-  evidence_grade,
-  EvidenceGrade,
-  EvidenceRef,
-  OperatorStatement,
-  is_reachability_contradicted,
-  is_reachable,
-  is_read_above_threshold,
-  junction_between,
-  JunctionStanding,
-  reach,
-  reachability_graph,
-  ReachabilityGraph,
-  ReachabilityStanding,
-  supporting_readings,
-}
-import product.electrical.measured_netlist { measured_netlist, MeasuredNetlist }
-import product.electrical.identification {
-  ComponentIdentification,
-  FootprintUnpopulated,
-  identified_withstand,
-  IdentifiedByMarking,
-  InstalledComponent,
-  MarkingCandidate,
-  MarkingSharedByMakers,
-  MarkingUnresolved,
-  names,
-  RatingPrintedOnBody,
-  ResistanceCodeRead,
-}
-import product.p4261.carrier {
-  CaliperSpan,
-  CarrierLayoutObservation,
-  ConnectorHousing,
-  InputConnector,
-  MeasuredBoard,
-  RowRead,
-  RowSide,
-  SideUnrecorded,
-  away_side,
-  housing_admitted_whole,
-  latch_side,
-  row_side_key,
-}
-import extdeps.nvidia.p4261.connectors { LatchRow, AwayFromLatchRow }
-import product.p4261.e1_b {
-  e1_j24,
-  e1_j24_pin,
-  e1_u43,
-  e1_u500,
-  e1_u500_contacts,
-  e1_u500_pad,
-  e1_u51,
-  e1_u51_pin,
-  e1_u55,
-  e1_u55_pins,
-  e1_ground_ref,
-  e1_j68,
-  e1_j68_points,
-  e1_q300_lead_b,
-  e1_terminal,
-}
 
 type PolarityGap
   = SidesUnrecorded
@@ -192,128 +12,128 @@ type PolarityGap
   | IsolationUnread
 
 type InputPolarity
-  = PolarityEstablished { fused_side: RowSide, return_side: RowSide, fused: List<ContinuityObservation>, returns: List<ContinuityObservation>, isolation: List<ContinuityObservation> }
-  | PolarityContradicted { readings: List<ContinuityObservation> }
-  | PolarityUnestablished { gaps: List<PolarityGap> }
+  = PolarityEstablished { fused_side: product.p4261.carrier.RowSide, return_side: product.p4261.carrier.RowSide, fused: std.types.List<product.electrical.continuity.ContinuityObservation>, returns: std.types.List<product.electrical.continuity.ContinuityObservation>, isolation: std.types.List<product.electrical.continuity.ContinuityObservation> }
+  | PolarityContradicted { readings: std.types.List<product.electrical.continuity.ContinuityObservation> }
+  | PolarityUnestablished { gaps: std.types.List<PolarityGap> }
 
-fn other_side(s: RowSide) -> RowSide {
+fn other_side(s: product.p4261.carrier.RowSide) -> product.p4261.carrier.RowSide {
   match s {
-    SideUnrecorded => SideUnrecorded
-    RowRead { row } => match row { LatchRow => away_side(), AwayFromLatchRow => latch_side() }
+    product.p4261.carrier.SideUnrecorded => product.p4261.carrier.SideUnrecorded
+    product.p4261.carrier.RowRead { row } => match row { extdeps.nvidia.p4261.connectors.LatchRow => product.p4261.carrier.away_side(), extdeps.nvidia.p4261.connectors.AwayFromLatchRow => product.p4261.carrier.latch_side() }
   }
 }
 
-fn side_terminals(h: ConnectorHousing, side: RowSide) -> List<ElectricalTerminalRef> {
-  map(filter(h.positions, p => row_side_key(s: p.side) == row_side_key(s: side)), p => terminal_ref(component: h.component, terminal: p.terminal))
+fn side_terminals(h: product.p4261.carrier.ConnectorHousing, side: product.p4261.carrier.RowSide) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  map(filter(h.positions, p => product.p4261.carrier.row_side_key(s: p.side) == product.p4261.carrier.row_side_key(s: side)), p => product.electrical.connectivity.terminal_ref(component: h.component, terminal: p.terminal))
 }
 
 type BoardState sole_constructor {
-  board: MeasuredBoard
-  state: SpecimenState
+  board: product.p4261.carrier.MeasuredBoard
+  state: product.electrical.bench_session.SpecimenState
 }
 
-fn board_intact(b: MeasuredBoard, module: ModuleState) -> BoardState {
-  BoardState { board: b, state: intact_state(asset: b.asset, module: module) }
+fn board_intact(b: product.p4261.carrier.MeasuredBoard, module: product.electrical.continuity.ModuleState) -> BoardState {
+  BoardState { board: b, state: product.electrical.bench_session.intact_state(asset: b.asset, module: module) }
 }
 
-fn board_after(b: MeasuredBoard, keys: List<NonEmptyStr>, module: ModuleState) -> BoardState? {
-  match state_after(r: b.bench, asset: b.asset, keys: keys, module: module) {
+fn board_after(b: product.p4261.carrier.MeasuredBoard, keys: std.types.List<std.types.NonEmptyStr>, module: product.electrical.continuity.ModuleState) -> BoardState? {
+  match product.electrical.bench_session.state_after(r: b.bench, asset: b.asset, keys: keys, module: module) {
     Absent => Absent
     Present { value: s } => Present { value: BoardState { board: b, state: s } }
   }
 }
 
-fn analysis_state(b: MeasuredBoard) -> BoardState? {
+fn analysis_state(b: product.p4261.carrier.MeasuredBoard) -> BoardState? {
   board_after(b: b, keys: b.analysis.after, module: b.analysis.module)
 }
 
-fn beeps_state(b: MeasuredBoard) -> BoardState? {
+fn beeps_state(b: product.p4261.carrier.MeasuredBoard) -> BoardState? {
   match b.continuity.first() {
     Absent => Absent
-    Present { value: first } => match reading_placement(r: b.bench, asset: b.asset, o: first.order) {
-      PlacedAfter { after } => match board_after(b: b, keys: after, module: first.conditions.module) {
+    Present { value: first } => match product.electrical.bench_session.reading_placement(r: b.bench, asset: b.asset, o: first.order) {
+      product.electrical.bench_session.PlacedAfter { after } => match board_after(b: b, keys: after, module: first.conditions.module) {
         Absent => Absent
-        Present { value: s } => if count(board_readings(s: s).continuity) == count(filter(b.continuity, o => physical_asset_identity_eq(a: o.asset, b: b.asset))) { Present { value: s } } else { Absent }
+        Present { value: s } => if count(board_readings(s: s).continuity) == count(filter(b.continuity, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: b.asset))) { Present { value: s } } else { Absent }
       }
-      OrderUncovered => Absent
-      EventUnresolved { keys: _ } => Absent
+      product.electrical.bench_session.OrderUncovered => Absent
+      product.electrical.bench_session.EventUnresolved { keys: _ } => Absent
     }
   }
 }
 
-fn board_readings(s: BoardState) -> StateReadings {
-  state_readings(r: s.board.bench, continuity: s.board.continuity, s: s.state)
+fn board_readings(s: BoardState) -> product.electrical.bench_session.StateReadings {
+  product.electrical.bench_session.state_readings(r: s.board.bench, continuity: s.board.continuity, s: s.state)
 }
 
-fn board_continuity(s: BoardState) -> List<ContinuityObservation> {
+fn board_continuity(s: BoardState) -> std.types.List<product.electrical.continuity.ContinuityObservation> {
   filter(board_readings(s: s).continuity, o => is_unpowered(c: o.conditions))
 }
 
-fn board_graph(s: BoardState) -> ReachabilityGraph {
-  reachability_graph(observations: board_continuity(s: s), asset: s.board.asset)
+fn board_graph(s: BoardState) -> product.electrical.continuity.ReachabilityGraph {
+  product.electrical.continuity.reachability_graph(observations: board_continuity(s: s), asset: s.board.asset)
 }
 
-fn board_netlist(s: BoardState) -> MeasuredNetlist {
-  measured_netlist(
+fn board_netlist(s: BoardState) -> product.electrical.measured_netlist.MeasuredNetlist {
+  product.electrical.measured_netlist.measured_netlist(
     graph: board_graph(s: s),
     resistances: filter(board_readings(s: s).resistances, o => is_unpowered(c: o.conditions)),
   )
 }
 
-fn is_unpowered(c: BenchConditions) -> Bool {
+fn is_unpowered(c: product.electrical.continuity.BenchConditions) -> Bool {
   match c.power {
-    Unpowered => true
-    Energized => false
+    product.electrical.continuity.Unpowered => true
+    product.electrical.continuity.Energized => false
   }
 }
 
-fn standings_to(g: ReachabilityGraph, ts: List<ElectricalTerminalRef>, target: ElectricalTerminalRef) -> List<ReachabilityStanding> {
-  map(ts, t => reach(g: g, a: t, b: target))
+fn standings_to(g: product.electrical.continuity.ReachabilityGraph, ts: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>, target: product.electrical.connectivity.ElectricalTerminalRef) -> std.types.List<product.electrical.continuity.ReachabilityStanding> {
+  map(ts, t => product.electrical.continuity.reach(g: g, a: t, b: target))
 }
 
-fn all_reachable(ss: List<ReachabilityStanding>) -> Bool {
-  count(ss) > 0 && all(ss, s => is_reachable(s: s))
+fn all_reachable(ss: std.types.List<product.electrical.continuity.ReachabilityStanding>) -> Bool {
+  count(ss) > 0 && all(ss, s => product.electrical.continuity.is_reachable(s: s))
 }
 
-fn readings_of(ss: List<ReachabilityStanding>) -> List<ContinuityObservation> {
-  flat_map(ss, s => supporting_readings(s: s))
+fn readings_of(ss: std.types.List<product.electrical.continuity.ReachabilityStanding>) -> std.types.List<product.electrical.continuity.ContinuityObservation> {
+  flat_map(ss, s => product.electrical.continuity.supporting_readings(s: s))
 }
 
-fn class_readings(ss: List<ReachabilityStanding>) -> List<ContinuityObservation> {
+fn class_readings(ss: std.types.List<product.electrical.continuity.ReachabilityStanding>) -> std.types.List<product.electrical.continuity.ContinuityObservation> {
   match ss.first() {
     Absent => []
-    Present { value: s } => supporting_readings(s: s)
+    Present { value: s } => product.electrical.continuity.supporting_readings(s: s)
   }
 }
 
-fn side_reaches_fuse(g: ReachabilityGraph, input: InputConnector, side: RowSide) -> Bool {
+fn side_reaches_fuse(g: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector, side: product.p4261.carrier.RowSide) -> Bool {
   all_reachable(ss: standings_to(g: g, ts: side_terminals(h: input.housing, side: side), target: input.fuse_terminal))
 }
 
-fn polarity_gaps(to_fuse: List<ReachabilityStanding>, to_return: List<ReachabilityStanding>, isolation: ReachabilityStanding) -> List<PolarityGap> {
+fn polarity_gaps(to_fuse: std.types.List<product.electrical.continuity.ReachabilityStanding>, to_return: std.types.List<product.electrical.continuity.ReachabilityStanding>, isolation: product.electrical.continuity.ReachabilityStanding) -> std.types.List<PolarityGap> {
   concat(concat(
     if all_reachable(ss: to_fuse) { [] } else { [FusedSideNotReached] },
     if all_reachable(ss: to_return) { [] } else { [ReturnSideNotJoined] }),
-    if is_read_above_threshold(s: isolation) { [] } else { [IsolationUnread] })
+    if product.electrical.continuity.is_read_above_threshold(s: isolation) { [] } else { [IsolationUnread] })
 }
 
-fn polarity_from(g: ReachabilityGraph, input: InputConnector, fused: RowSide, f0: ElectricalTerminalRef, r0: ElectricalTerminalRef) -> InputPolarity {
+fn polarity_from(g: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector, fused: product.p4261.carrier.RowSide, f0: product.electrical.connectivity.ElectricalTerminalRef, r0: product.electrical.connectivity.ElectricalTerminalRef) -> InputPolarity {
   let ret = other_side(s: fused)
   let to_fuse = standings_to(g: g, ts: side_terminals(h: input.housing, side: fused), target: input.fuse_terminal)
   let to_return = standings_to(g: g, ts: side_terminals(h: input.housing, side: ret), target: r0)
-  let isolation = reach(g: g, a: f0, b: r0)
-  let contradicted = filter(concat(concat(to_fuse, to_return), [isolation]), s => is_reachability_contradicted(s: s))
+  let isolation = product.electrical.continuity.reach(g: g, a: f0, b: r0)
+  let contradicted = filter(concat(concat(to_fuse, to_return), [isolation]), s => product.electrical.continuity.is_reachability_contradicted(s: s))
   let gaps = polarity_gaps(to_fuse: to_fuse, to_return: to_return, isolation: isolation)
   match contradicted.first() {
     Present { value: _ } => PolarityContradicted { readings: readings_of(ss: contradicted) }
     Absent => match gaps.first() {
       Present { value: _ } => PolarityUnestablished { gaps: gaps }
-      Absent => PolarityEstablished { fused_side: fused, return_side: ret, fused: class_readings(ss: to_fuse), returns: class_readings(ss: to_return), isolation: supporting_readings(s: isolation) }
+      Absent => PolarityEstablished { fused_side: fused, return_side: ret, fused: class_readings(ss: to_fuse), returns: class_readings(ss: to_return), isolation: product.electrical.continuity.supporting_readings(s: isolation) }
     }
   }
 }
 
-fn polarity_with(g: ReachabilityGraph, input: InputConnector, fused: RowSide) -> InputPolarity {
+fn polarity_with(g: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector, fused: product.p4261.carrier.RowSide) -> InputPolarity {
   match side_terminals(h: input.housing, side: fused).first() {
     Absent => PolarityUnestablished { gaps: [FusedSideNotReached] }
     Present { value: f0 } => match side_terminals(h: input.housing, side: other_side(s: fused)).first() {
@@ -323,21 +143,21 @@ fn polarity_with(g: ReachabilityGraph, input: InputConnector, fused: RowSide) ->
   }
 }
 
-fn measured_polarity(g: ReachabilityGraph, input: InputConnector) -> InputPolarity {
-  if !housing_admitted_whole(h: input.housing) {
+fn measured_polarity(g: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector) -> InputPolarity {
+  if !product.p4261.carrier.housing_admitted_whole(h: input.housing) {
     PolarityUnestablished { gaps: [HousingNotMappedWhole] }
-  } else if any(input.housing.positions, p => row_side_key(s: p.side) == 0) {
+  } else if any(input.housing.positions, p => product.p4261.carrier.row_side_key(s: p.side) == 0) {
     PolarityUnestablished { gaps: [SidesUnrecorded] }
   } else {
-    if side_reaches_fuse(g: g, input: input, side: latch_side()) && !side_reaches_fuse(g: g, input: input, side: away_side()) {
-      polarity_with(g: g, input: input, fused: latch_side())
+    if side_reaches_fuse(g: g, input: input, side: product.p4261.carrier.latch_side()) && !side_reaches_fuse(g: g, input: input, side: product.p4261.carrier.away_side()) {
+      polarity_with(g: g, input: input, fused: product.p4261.carrier.latch_side())
     } else {
-      polarity_with(g: g, input: input, fused: away_side())
+      polarity_with(g: g, input: input, fused: product.p4261.carrier.away_side())
     }
   }
 }
 
-fn input_polarity(layout: CarrierLayoutObservation) -> InputPolarity {
+fn input_polarity(layout: product.p4261.carrier.CarrierLayoutObservation) -> InputPolarity {
   match layout.measured {
     Absent => PolarityUnestablished { gaps: [NoMeasuredBoard] }
     Present { value: b } => match layout.input {
@@ -350,27 +170,27 @@ fn input_polarity(layout: CarrierLayoutObservation) -> InputPolarity {
   }
 }
 
-fn polarity_grade(p: InputPolarity) -> EvidenceGrade {
+fn polarity_grade(p: InputPolarity) -> product.electrical.continuity.EvidenceGrade {
   match p {
-    PolarityEstablished { fused_side: _, return_side: _, fused, returns, isolation } => evidence_grade(readings: concat(concat(fused, returns), isolation))
-    PolarityContradicted { readings } => evidence_grade(readings: readings)
-    PolarityUnestablished { gaps: _ } => evidence_grade(readings: [])
+    PolarityEstablished { fused_side: _, return_side: _, fused, returns, isolation } => product.electrical.continuity.evidence_grade(readings: concat(concat(fused, returns), isolation))
+    PolarityContradicted { readings } => product.electrical.continuity.evidence_grade(readings: readings)
+    PolarityUnestablished { gaps: _ } => product.electrical.continuity.evidence_grade(readings: [])
   }
 }
 
 type TerminalPair {
-  a: ElectricalTerminalRef
-  b: ElectricalTerminalRef
+  a: product.electrical.connectivity.ElectricalTerminalRef
+  b: product.electrical.connectivity.ElectricalTerminalRef
 }
 
-fn component_terminal_refs(c: InstalledComponent) -> List<ElectricalTerminalRef> {
-  map(c.terminals, t => terminal_ref(component: c.component, terminal: t))
+fn component_terminal_refs(c: product.electrical.identification.InstalledComponent) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  map(c.terminals, t => product.electrical.connectivity.terminal_ref(component: c.component, terminal: t))
 }
 
-fn pairs_of(ts: List<ElectricalTerminalRef>) -> List<TerminalPair> {
+fn pairs_of(ts: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> std.types.List<TerminalPair> {
   match ts.first() {
     Absent => []
-    Present { value: a } => match filter(ts, t => !terminal_ref_equal(a: t, b: a)).first() {
+    Present { value: a } => match filter(ts, t => !product.electrical.connectivity.terminal_ref_equal(a: t, b: a)).first() {
       Absent => []
       Present { value: b } => if count(ts) == 2 { [TerminalPair { a: a, b: b }] } else { [] }
     }
@@ -383,24 +203,24 @@ type AcrossGap
   | TerminalsNotPlaced
 
 type AcrossInputStanding
-  = AcrossInput { component: ComponentInstanceIdentity, on_fused: ElectricalTerminalRef, on_return: ElectricalTerminalRef, fused_path: List<ContinuityObservation>, return_path: List<ContinuityObservation> }
-  | AcrossInputContradicted { component: ComponentInstanceIdentity, readings: List<ContinuityObservation> }
-  | AcrossInputUnestablished { component: ComponentInstanceIdentity, gap: AcrossGap }
+  = AcrossInput { component: product.electrical.connectivity.ComponentInstanceIdentity, on_fused: product.electrical.connectivity.ElectricalTerminalRef, on_return: product.electrical.connectivity.ElectricalTerminalRef, fused_path: std.types.List<product.electrical.continuity.ContinuityObservation>, return_path: std.types.List<product.electrical.continuity.ContinuityObservation> }
+  | AcrossInputContradicted { component: product.electrical.connectivity.ComponentInstanceIdentity, readings: std.types.List<product.electrical.continuity.ContinuityObservation> }
+  | AcrossInputUnestablished { component: product.electrical.connectivity.ComponentInstanceIdentity, gap: AcrossGap }
 
-fn placed_pair(g: ReachabilityGraph, comp: ComponentInstanceIdentity, p: TerminalPair, f0: ElectricalTerminalRef, r0: ElectricalTerminalRef) -> AcrossInputStanding {
-  let af = reach(g: g, a: p.a, b: f0)
-  let br = reach(g: g, a: p.b, b: r0)
-  let bf = reach(g: g, a: p.b, b: f0)
-  let ar = reach(g: g, a: p.a, b: r0)
-  let contradicted = filter([af, br, bf, ar], s => is_reachability_contradicted(s: s))
+fn placed_pair(g: product.electrical.continuity.ReachabilityGraph, comp: product.electrical.connectivity.ComponentInstanceIdentity, p: TerminalPair, f0: product.electrical.connectivity.ElectricalTerminalRef, r0: product.electrical.connectivity.ElectricalTerminalRef) -> AcrossInputStanding {
+  let af = product.electrical.continuity.reach(g: g, a: p.a, b: f0)
+  let br = product.electrical.continuity.reach(g: g, a: p.b, b: r0)
+  let bf = product.electrical.continuity.reach(g: g, a: p.b, b: f0)
+  let ar = product.electrical.continuity.reach(g: g, a: p.a, b: r0)
+  let contradicted = filter([af, br, bf, ar], s => product.electrical.continuity.is_reachability_contradicted(s: s))
   match contradicted.first() {
     Present { value: _ } => AcrossInputContradicted { component: comp, readings: readings_of(ss: contradicted) }
     Absent =>
-      if is_reachable(s: af) && is_reachable(s: br) {
-        AcrossInput { component: comp, on_fused: p.a, on_return: p.b, fused_path: supporting_readings(s: af), return_path: supporting_readings(s: br) }
+      if product.electrical.continuity.is_reachable(s: af) && product.electrical.continuity.is_reachable(s: br) {
+        AcrossInput { component: comp, on_fused: p.a, on_return: p.b, fused_path: product.electrical.continuity.supporting_readings(s: af), return_path: product.electrical.continuity.supporting_readings(s: br) }
       } else {
-        if is_reachable(s: bf) && is_reachable(s: ar) {
-          AcrossInput { component: comp, on_fused: p.b, on_return: p.a, fused_path: supporting_readings(s: bf), return_path: supporting_readings(s: ar) }
+        if product.electrical.continuity.is_reachable(s: bf) && product.electrical.continuity.is_reachable(s: ar) {
+          AcrossInput { component: comp, on_fused: p.b, on_return: p.a, fused_path: product.electrical.continuity.supporting_readings(s: bf), return_path: product.electrical.continuity.supporting_readings(s: ar) }
         } else {
           AcrossInputUnestablished { component: comp, gap: TerminalsNotPlaced }
         }
@@ -408,7 +228,7 @@ fn placed_pair(g: ReachabilityGraph, comp: ComponentInstanceIdentity, p: Termina
   }
 }
 
-fn placed_under(g: ReachabilityGraph, input: InputConnector, c: InstalledComponent, fused: RowSide, ret: RowSide) -> AcrossInputStanding {
+fn placed_under(g: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector, c: product.electrical.identification.InstalledComponent, fused: product.p4261.carrier.RowSide, ret: product.p4261.carrier.RowSide) -> AcrossInputStanding {
   match side_terminals(h: input.housing, side: fused).first() {
     Absent => AcrossInputUnestablished { component: c.component, gap: InputPolarityNotEstablished }
     Present { value: f0 } => match side_terminals(h: input.housing, side: ret).first() {
@@ -422,10 +242,10 @@ fn placed_under(g: ReachabilityGraph, input: InputConnector, c: InstalledCompone
 }
 
 type PlacementBasis
-  = PlacementOnPolarity { graph: ReachabilityGraph, input: InputConnector, fused: RowSide, ret: RowSide, readings: List<ContinuityObservation> }
+  = PlacementOnPolarity { graph: product.electrical.continuity.ReachabilityGraph, input: product.p4261.carrier.InputConnector, fused: product.p4261.carrier.RowSide, ret: product.p4261.carrier.RowSide, readings: std.types.List<product.electrical.continuity.ContinuityObservation> }
   | NoPlacementBasis
 
-fn placement_basis(layout: CarrierLayoutObservation) -> PlacementBasis {
+fn placement_basis(layout: product.p4261.carrier.CarrierLayoutObservation) -> PlacementBasis {
   match layout.measured {
     Absent => NoPlacementBasis
     Present { value: b } => match layout.input {
@@ -446,14 +266,14 @@ fn placement_basis(layout: CarrierLayoutObservation) -> PlacementBasis {
   }
 }
 
-fn placed_on(basis: PlacementBasis, c: InstalledComponent) -> AcrossInputStanding {
+fn placed_on(basis: PlacementBasis, c: product.electrical.identification.InstalledComponent) -> AcrossInputStanding {
   match basis {
     PlacementOnPolarity { graph, input, fused, ret, readings: _ } => placed_under(g: graph, input: input, c: c, fused: fused, ret: ret)
     NoPlacementBasis => AcrossInputUnestablished { component: c.component, gap: InputPolarityNotEstablished }
   }
 }
 
-fn across_input(layout: CarrierLayoutObservation, c: InstalledComponent) -> AcrossInputStanding {
+fn across_input(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent) -> AcrossInputStanding {
   placed_on(basis: placement_basis(layout: layout), c: c)
 }
 
@@ -473,7 +293,7 @@ fn is_contradicted_placement(s: AcrossInputStanding) -> Bool {
   }
 }
 
-fn placement_readings(s: AcrossInputStanding) -> List<ContinuityObservation> {
+fn placement_readings(s: AcrossInputStanding) -> std.types.List<product.electrical.continuity.ContinuityObservation> {
   match s {
     AcrossInput { component: _, on_fused: _, on_return: _, fused_path, return_path } => concat(fused_path, return_path)
     AcrossInputContradicted { component: _, readings } => readings
@@ -482,35 +302,35 @@ fn placement_readings(s: AcrossInputStanding) -> List<ContinuityObservation> {
 }
 
 type InputVoltageUpperBound {
-  asset: PhysicalAssetIdentity
-  input_connector: ComponentInstanceIdentity
-  limiting_component: ComponentInstanceIdentity
-  rated: VoltageWithstand
-  identification: ComponentIdentification
+  asset: product.placement_supply.PhysicalAssetIdentity
+  input_connector: product.electrical.connectivity.ComponentInstanceIdentity
+  limiting_component: product.electrical.connectivity.ComponentInstanceIdentity
+  rated: extdeps.electronic_component.types.VoltageWithstand
+  identification: product.electrical.identification.ComponentIdentification
   placement: AcrossInputStanding
-  grade: EvidenceGrade
+  grade: product.electrical.continuity.EvidenceGrade
 }
 
 type ObservedRating {
-  component: ComponentInstanceIdentity
-  identification: ComponentIdentification
-  rated: VoltageWithstand
+  component: product.electrical.connectivity.ComponentInstanceIdentity
+  identification: product.electrical.identification.ComponentIdentification
+  rated: extdeps.electronic_component.types.VoltageWithstand
   placement: AcrossInputStanding
 }
 
 type InputBoundStanding
-  = BoundEstablished { bound: InputVoltageUpperBound, equally_limiting: List<InputVoltageUpperBound>, observed: List<ObservedRating> }
-  | BoundContradicted { contradicted: List<ObservedRating>, observed: List<ObservedRating> }
-  | BoundUnestablished { observed: List<ObservedRating> }
+  = BoundEstablished { bound: InputVoltageUpperBound, equally_limiting: std.types.List<InputVoltageUpperBound>, observed: std.types.List<ObservedRating> }
+  | BoundContradicted { contradicted: std.types.List<ObservedRating>, observed: std.types.List<ObservedRating> }
+  | BoundUnestablished { observed: std.types.List<ObservedRating> }
 
-fn observed_ratings(layout: CarrierLayoutObservation, basis: PlacementBasis) -> List<ObservedRating> {
-  flat_map(layout.components, c => match identified_withstand(i: c.identification) {
+fn observed_ratings(layout: product.p4261.carrier.CarrierLayoutObservation, basis: PlacementBasis) -> std.types.List<ObservedRating> {
+  flat_map(layout.components, c => match product.electrical.identification.identified_withstand(i: c.identification) {
     Absent => []
     Present { value: w } => [ObservedRating { component: c.component, identification: c.identification, rated: w, placement: placed_on(basis: basis, c: c) }]
   })
 }
 
-fn bound_from(layout: CarrierLayoutObservation, input: InputConnector, polarity_readings: List<ContinuityObservation>, o: ObservedRating) -> InputVoltageUpperBound {
+fn bound_from(layout: product.p4261.carrier.CarrierLayoutObservation, input: product.p4261.carrier.InputConnector, polarity_readings: std.types.List<product.electrical.continuity.ContinuityObservation>, o: ObservedRating) -> InputVoltageUpperBound {
   InputVoltageUpperBound {
     asset: layout.asset,
     input_connector: input.housing.component,
@@ -518,21 +338,21 @@ fn bound_from(layout: CarrierLayoutObservation, input: InputConnector, polarity_
     rated: o.rated,
     identification: o.identification,
     placement: o.placement,
-    grade: evidence_grade(readings: concat(placement_readings(s: o.placement), polarity_readings)),
+    grade: product.electrical.continuity.evidence_grade(readings: concat(placement_readings(s: o.placement), polarity_readings)),
   }
 }
 
-fn lowest_rating(across: List<ObservedRating>, first: ObservedRating) -> ObservedRating {
-  fold(across, init: first, f: (acc, x) => if volt_count(v: x.rated.maximum) < volt_count(v: acc.rated.maximum) { x } else { acc })
+fn lowest_rating(across: std.types.List<ObservedRating>, first: ObservedRating) -> ObservedRating {
+  fold(across, init: first, f: (acc, x) => if std.measure.volt_count(v: x.rated.maximum) < std.measure.volt_count(v: acc.rated.maximum) { x } else { acc })
 }
 
-fn established_bound(layout: CarrierLayoutObservation, input: InputConnector, polarity_readings: List<ContinuityObservation>, across: List<ObservedRating>, first: ObservedRating, observed: List<ObservedRating>) -> InputBoundStanding {
+fn established_bound(layout: product.p4261.carrier.CarrierLayoutObservation, input: product.p4261.carrier.InputConnector, polarity_readings: std.types.List<product.electrical.continuity.ContinuityObservation>, across: std.types.List<ObservedRating>, first: ObservedRating, observed: std.types.List<ObservedRating>) -> InputBoundStanding {
   let lowest = lowest_rating(across: across, first: first)
-  let ties = filter(across, x => volt_count(v: x.rated.maximum) == volt_count(v: lowest.rated.maximum) && !component_identity_eq(a: x.component, b: lowest.component))
+  let ties = filter(across, x => std.measure.volt_count(v: x.rated.maximum) == std.measure.volt_count(v: lowest.rated.maximum) && !product.electrical.connectivity.component_identity_eq(a: x.component, b: lowest.component))
   BoundEstablished { bound: bound_from(layout: layout, input: input, polarity_readings: polarity_readings, o: lowest), equally_limiting: map(ties, x => bound_from(layout: layout, input: input, polarity_readings: polarity_readings, o: x)), observed: observed }
 }
 
-fn input_bound(layout: CarrierLayoutObservation) -> InputBoundStanding {
+fn input_bound(layout: product.p4261.carrier.CarrierLayoutObservation) -> InputBoundStanding {
   let basis = placement_basis(layout: layout)
   let observed = observed_ratings(layout: layout, basis: basis)
   let contradicted = filter(observed, o => is_contradicted_placement(s: o.placement))
@@ -549,34 +369,34 @@ fn input_bound(layout: CarrierLayoutObservation) -> InputBoundStanding {
   }
 }
 
-fn component_junction(layout: CarrierLayoutObservation, c: InstalledComponent) -> List<JunctionStanding> {
+fn component_junction(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent) -> std.types.List<product.electrical.continuity.JunctionStanding> {
   match layout.measured {
     Absent => []
-    Present { value: b } => map(pairs_of(ts: component_terminal_refs(c: c)), p => junction_between(observations: b.diode_readings, asset: b.asset, a: p.a, b: p.b))
+    Present { value: b } => map(pairs_of(ts: component_terminal_refs(c: c)), p => product.electrical.continuity.junction_between(observations: b.diode_readings, asset: b.asset, a: p.a, b: p.b))
   }
 }
 
 type InputDrawGap
   = NoEnergizedInputReading
   | DrawPolarityNotEstablished
-  | InputReadingsInconclusive { standings: List<SourceDrawStanding> }
+  | InputReadingsInconclusive { standings: std.types.List<product.electrical.source_draw.SourceDrawStanding> }
 
 type InputDrawStanding
-  = InputDrawBounded { bounded: List<SourceDrawStanding>, observed: List<SourceDrawStanding> }
-  | InputDrawContradicted { contradicted: List<SourceDrawStanding>, observed: List<SourceDrawStanding> }
-  | InputDrawUnestablished { gaps: List<InputDrawGap> }
+  = InputDrawBounded { bounded: std.types.List<product.electrical.source_draw.SourceDrawStanding>, observed: std.types.List<product.electrical.source_draw.SourceDrawStanding> }
+  | InputDrawContradicted { contradicted: std.types.List<product.electrical.source_draw.SourceDrawStanding>, observed: std.types.List<product.electrical.source_draw.SourceDrawStanding> }
+  | InputDrawUnestablished { gaps: std.types.List<InputDrawGap> }
 
-fn on_side(h: ConnectorHousing, side: RowSide, t: ElectricalTerminalRef) -> Bool {
-  any(side_terminals(h: h, side: side), x => terminal_ref_equal(a: x, b: t))
+fn on_side(h: product.p4261.carrier.ConnectorHousing, side: product.p4261.carrier.RowSide, t: product.electrical.connectivity.ElectricalTerminalRef) -> Bool {
+  any(side_terminals(h: h, side: side), x => product.electrical.connectivity.terminal_ref_equal(a: x, b: t))
 }
 
-fn draws_on_input(b: MeasuredBoard, input: InputConnector, fused: RowSide, ret: RowSide) -> List<SourceDrawObservation> {
+fn draws_on_input(b: product.p4261.carrier.MeasuredBoard, input: product.p4261.carrier.InputConnector, fused: product.p4261.carrier.RowSide, ret: product.p4261.carrier.RowSide) -> std.types.List<product.electrical.source_draw.SourceDrawObservation> {
   filter(b.source_draws, o => on_side(h: input.housing, side: fused, t: o.feed) && on_side(h: input.housing, side: ret, t: o.return_terminal))
 }
 
-fn input_draw_from(observed: List<SourceDrawStanding>) -> InputDrawStanding {
-  let contradicted = filter(observed, s => is_draw_contradicted(s: s))
-  let bounded = filter(observed, s => is_draw_bounded(s: s))
+fn input_draw_from(observed: std.types.List<product.electrical.source_draw.SourceDrawStanding>) -> InputDrawStanding {
+  let contradicted = filter(observed, s => product.electrical.source_draw.is_draw_contradicted(s: s))
+  let bounded = filter(observed, s => product.electrical.source_draw.is_draw_bounded(s: s))
   match contradicted.first() {
     Present { value: _ } => InputDrawContradicted { contradicted: contradicted, observed: observed }
     Absent => match bounded.first() {
@@ -589,14 +409,14 @@ fn input_draw_from(observed: List<SourceDrawStanding>) -> InputDrawStanding {
   }
 }
 
-fn input_draw(layout: CarrierLayoutObservation) -> InputDrawStanding {
+fn input_draw(layout: product.p4261.carrier.CarrierLayoutObservation) -> InputDrawStanding {
   match layout.measured {
     Absent => InputDrawUnestablished { gaps: [NoEnergizedInputReading] }
     Present { value: b } => match layout.input {
       Absent => InputDrawUnestablished { gaps: [NoEnergizedInputReading] }
       Present { value: input } => match input_polarity(layout: layout) {
         PolarityEstablished { fused_side, return_side, fused: _, returns: _, isolation: _ } =>
-          input_draw_from(observed: map(draws_on_input(b: b, input: input, fused: fused_side, ret: return_side), o => source_draw_standing(o: o)))
+          input_draw_from(observed: map(draws_on_input(b: b, input: input, fused: fused_side, ret: return_side), o => product.electrical.source_draw.source_draw_standing(o: o)))
         PolarityContradicted { readings: _ } => InputDrawUnestablished { gaps: [DrawPolarityNotEstablished] }
         PolarityUnestablished { gaps: _ } => InputDrawUnestablished { gaps: [DrawPolarityNotEstablished] }
       }
@@ -611,9 +431,9 @@ type SwitchStateGap
   | SourcesBetweenStates
 
 type InputSwitchStanding
-  = SwitchBlocking { component: ComponentInstanceIdentity, drain: List<NodeVoltageObservation>, sources: List<NodeVoltageObservation> }
-  | SwitchConducting { component: ComponentInstanceIdentity, drain: List<NodeVoltageObservation>, sources: List<NodeVoltageObservation> }
-  | SwitchStateUnestablished { component: ComponentInstanceIdentity, gap: SwitchStateGap }
+  = SwitchBlocking { component: product.electrical.connectivity.ComponentInstanceIdentity, drain: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, sources: std.types.List<product.electrical.bench_session.NodeVoltageObservation> }
+  | SwitchConducting { component: product.electrical.connectivity.ComponentInstanceIdentity, drain: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, sources: std.types.List<product.electrical.bench_session.NodeVoltageObservation> }
+  | SwitchStateUnestablished { component: product.electrical.connectivity.ComponentInstanceIdentity, gap: SwitchStateGap }
 
 type ThresholdPin
   = EnablePin
@@ -624,16 +444,16 @@ type PinReadingGap
   | NoSuchPin
   | PinUnread
   | BoundNotBelowMinimum { bound: Millivolt, minimum: Millivolt }
-  | AccessPointUnseparated { points: List<ElectricalTerminalRef>, neighbours: List<ElectricalTerminalRef> }
-  | ReadOnlyAtAttachment { attachments: List<AttachmentStanding> }
+  | AccessPointUnseparated { points: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>, neighbours: std.types.List<product.electrical.connectivity.ElectricalTerminalRef> }
+  | ReadOnlyAtAttachment { attachments: std.types.List<AttachmentStanding> }
   | ReadWithinWindow
 
 type ControllerPinStanding
-  = PinBelowThreshold { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, minimum: Millivolt }
-  | PinAboveThreshold { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, maximum: Millivolt }
-  | PinThresholdUnestablished { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, gap: PinReadingGap }
+  = PinBelowThreshold { component: product.electrical.connectivity.ComponentInstanceIdentity, readings: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, minimum: Millivolt }
+  | PinAboveThreshold { component: product.electrical.connectivity.ComponentInstanceIdentity, readings: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, maximum: Millivolt }
+  | PinThresholdUnestablished { component: product.electrical.connectivity.ComponentInstanceIdentity, readings: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, gap: PinReadingGap }
 
-fn bench_of(layout: CarrierLayoutObservation) -> List<NodeVoltageObservation> {
+fn bench_of(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<product.electrical.bench_session.NodeVoltageObservation> {
   match layout.measured {
     Absent => []
     Present { value: b } => match analysis_state(b: b) {
@@ -643,107 +463,107 @@ fn bench_of(layout: CarrierLayoutObservation) -> List<NodeVoltageObservation> {
   }
 }
 
-fn identified_row(c: InstalledComponent) -> ElectronicComponentRow? {
+fn identified_row(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.ElectronicComponentRow? {
   match c.identification {
-    IdentifiedByMarking { row, observation: _ } => Present { value: row }
-    MarkingSharedByMakers { rows: _, marking: _ } => Absent
-    MarkingCandidate { row: _, marking: _, discriminator: _ } => Absent
-    RatingPrintedOnBody { rating: _, marking: _ } => Absent
-    ResistanceCodeRead { milliohms: _, marking: _ } => Absent
-    MarkingUnresolved { marking: _, discriminator: _ } => Absent
-    FootprintUnpopulated { evidence: _ } => Absent
+    product.electrical.identification.IdentifiedByMarking { row, observation: _ } => Present { value: row }
+    product.electrical.identification.MarkingSharedByMakers { rows: _, marking: _ } => Absent
+    product.electrical.identification.MarkingCandidate { row: _, marking: _, discriminator: _ } => Absent
+    product.electrical.identification.RatingPrintedOnBody { rating: _, marking: _ } => Absent
+    product.electrical.identification.ResistanceCodeRead { milliohms: _, marking: _ } => Absent
+    product.electrical.identification.MarkingUnresolved { marking: _, discriminator: _ } => Absent
+    product.electrical.identification.FootprintUnpopulated { evidence: _ } => Absent
     BodySeenMarkingUnread { evidence: _ } => Absent
   }
 }
 
-fn mosfet_of(c: InstalledComponent) -> MosfetSpecification? {
+fn mosfet_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.MosfetSpecification? {
   match identified_row(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      MosfetSpec { mosfet } => Present { value: mosfet }
-      TvsDiodeSpec { tvs: _ } => Absent
-      CapacitorSpec { capacitor: _ } => Absent
-      TemperatureSensorSpec { sensor: _ } => Absent
-      ConnectorSpec { connector: _ } => Absent
-      HotSwapControllerSpec { controller: _ } => Absent
-      ShiftRegisterSpec { register: _ } => Absent
-      LevelTranslatorSpec { translator: _ } => Absent
-      LogicGateSpec { gate: _ } => Absent
-      ProgrammableLogicSpec { logic: _ } => Absent
-      RootOfTrustSpec { root_of_trust: _ } => Absent
-      SerialFlashSpec { flash: _ } => Absent
-      SwitchingRegulatorSpec { regulator: _ } => Absent
+      extdeps.electronic_component.types.MosfetSpec { mosfet } => Present { value: mosfet }
+      extdeps.electronic_component.types.TvsDiodeSpec { tvs: _ } => Absent
+      extdeps.electronic_component.types.CapacitorSpec { capacitor: _ } => Absent
+      extdeps.electronic_component.types.TemperatureSensorSpec { sensor: _ } => Absent
+      extdeps.electronic_component.types.ConnectorSpec { connector: _ } => Absent
+      extdeps.electronic_component.types.HotSwapControllerSpec { controller: _ } => Absent
+      extdeps.electronic_component.types.ShiftRegisterSpec { register: _ } => Absent
+      extdeps.electronic_component.types.LevelTranslatorSpec { translator: _ } => Absent
+      extdeps.electronic_component.types.LogicGateSpec { gate: _ } => Absent
+      extdeps.electronic_component.types.ProgrammableLogicSpec { logic: _ } => Absent
+      extdeps.electronic_component.types.RootOfTrustSpec { root_of_trust: _ } => Absent
+      extdeps.electronic_component.types.SerialFlashSpec { flash: _ } => Absent
+      extdeps.electronic_component.types.SwitchingRegulatorSpec { regulator: _ } => Absent
       BusMultiplexerSpec { multiplexer: _ } => Absent
       UsbHubSpec { hub: _ } => Absent
       ClockFanoutSpec { clock: _ } => Absent
-      RectifierSpec { rectifier: _ } => Absent
+      extdeps.electronic_component.types.RectifierSpec { rectifier: _ } => Absent
     }
   }
 }
 
-fn controller_of(c: InstalledComponent) -> HotSwapControllerSpecification? {
+fn controller_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.HotSwapControllerSpecification? {
   match identified_row(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      HotSwapControllerSpec { controller } => Present { value: controller }
-      TvsDiodeSpec { tvs: _ } => Absent
-      CapacitorSpec { capacitor: _ } => Absent
-      MosfetSpec { mosfet: _ } => Absent
-      TemperatureSensorSpec { sensor: _ } => Absent
-      ConnectorSpec { connector: _ } => Absent
-      ShiftRegisterSpec { register: _ } => Absent
-      LevelTranslatorSpec { translator: _ } => Absent
-      LogicGateSpec { gate: _ } => Absent
-      ProgrammableLogicSpec { logic: _ } => Absent
-      RootOfTrustSpec { root_of_trust: _ } => Absent
-      SerialFlashSpec { flash: _ } => Absent
-      SwitchingRegulatorSpec { regulator: _ } => Absent
+      extdeps.electronic_component.types.HotSwapControllerSpec { controller } => Present { value: controller }
+      extdeps.electronic_component.types.TvsDiodeSpec { tvs: _ } => Absent
+      extdeps.electronic_component.types.CapacitorSpec { capacitor: _ } => Absent
+      extdeps.electronic_component.types.MosfetSpec { mosfet: _ } => Absent
+      extdeps.electronic_component.types.TemperatureSensorSpec { sensor: _ } => Absent
+      extdeps.electronic_component.types.ConnectorSpec { connector: _ } => Absent
+      extdeps.electronic_component.types.ShiftRegisterSpec { register: _ } => Absent
+      extdeps.electronic_component.types.LevelTranslatorSpec { translator: _ } => Absent
+      extdeps.electronic_component.types.LogicGateSpec { gate: _ } => Absent
+      extdeps.electronic_component.types.ProgrammableLogicSpec { logic: _ } => Absent
+      extdeps.electronic_component.types.RootOfTrustSpec { root_of_trust: _ } => Absent
+      extdeps.electronic_component.types.SerialFlashSpec { flash: _ } => Absent
+      extdeps.electronic_component.types.SwitchingRegulatorSpec { regulator: _ } => Absent
       BusMultiplexerSpec { multiplexer: _ } => Absent
       UsbHubSpec { hub: _ } => Absent
       ClockFanoutSpec { clock: _ } => Absent
-      RectifierSpec { rectifier: _ } => Absent
+      extdeps.electronic_component.types.RectifierSpec { rectifier: _ } => Absent
     }
   }
 }
 
-fn register_of(c: InstalledComponent) -> ShiftRegisterSpecification? {
+fn register_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.ShiftRegisterSpecification? {
   match identified_row(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      ShiftRegisterSpec { register } => Present { value: register }
+      extdeps.electronic_component.types.ShiftRegisterSpec { register } => Present { value: register }
       _ => Absent
     }
   }
 }
 
-fn translator_row_of(c: InstalledComponent) -> ElectronicComponentRow? {
+fn translator_row_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.ElectronicComponentRow? {
   match c.identification {
-    IdentifiedByMarking { row, observation: _ } => Present { value: row }
-    MarkingCandidate { row, marking: _, discriminator: _ } => Present { value: row }
-    MarkingSharedByMakers { rows: _, marking: _ } => Absent
-    RatingPrintedOnBody { rating: _, marking: _ } => Absent
-    ResistanceCodeRead { milliohms: _, marking: _ } => Absent
-    MarkingUnresolved { marking: _, discriminator: _ } => Absent
-    FootprintUnpopulated { evidence: _ } => Absent
+    product.electrical.identification.IdentifiedByMarking { row, observation: _ } => Present { value: row }
+    product.electrical.identification.MarkingCandidate { row, marking: _, discriminator: _ } => Present { value: row }
+    product.electrical.identification.MarkingSharedByMakers { rows: _, marking: _ } => Absent
+    product.electrical.identification.RatingPrintedOnBody { rating: _, marking: _ } => Absent
+    product.electrical.identification.ResistanceCodeRead { milliohms: _, marking: _ } => Absent
+    product.electrical.identification.MarkingUnresolved { marking: _, discriminator: _ } => Absent
+    product.electrical.identification.FootprintUnpopulated { evidence: _ } => Absent
     BodySeenMarkingUnread { evidence: _ } => Absent
   }
 }
 
-fn translator_of(c: InstalledComponent) -> LevelTranslatorSpecification? {
+fn translator_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.LevelTranslatorSpecification? {
   match translator_row_of(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      LevelTranslatorSpec { translator } => Present { value: translator }
+      extdeps.electronic_component.types.LevelTranslatorSpec { translator } => Present { value: translator }
       _ => Absent
     }
   }
 }
 
-fn logic_of(c: InstalledComponent) -> ProgrammableLogicSpecification? {
+fn logic_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.ProgrammableLogicSpecification? {
   match identified_row(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      ProgrammableLogicSpec { logic } => Present { value: logic }
+      extdeps.electronic_component.types.ProgrammableLogicSpec { logic } => Present { value: logic }
       _ => Absent
     }
   }
@@ -756,46 +576,46 @@ type JtagHeaderStanding
   | FunctionallyIdentified
 
 type JtagChainScan {
-  carrier: PhysicalAssetIdentity
-  read_on: NonEmptyStr
-  idcode: NonEmptyStr
-  evidence: EvidenceRef
+  carrier: product.placement_supply.PhysicalAssetIdentity
+  read_on: std.types.NonEmptyStr
+  idcode: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
-data e1_c_j68_scan_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-13", verbatim: "the scan tool's output, pasted whole by the operator: 'Info : JTAG tap: c10gx.tap tap/device found: 0x02ef20dd (mfg: 0x06e (Altera), part: 0x2ef2, ver: 0x0)' and then 'IDENTIFIED 0x02ef20dd', with no Error line; the board's sticker read as S/N 1583323120148" }
+data e1_c_j68_scan_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-11-13", verbatim: "the scan tool's output, pasted whole by the operator: 'Info : JTAG tap: c10gx.tap tap/device found: 0x02ef20dd (mfg: 0x06e (Altera), part: 0x2ef2, ver: 0x0)' and then 'IDENTIFIED 0x02ef20dd', with no Error line; the board's sticker read as S/N 1583323120148" }
 
-data p4261_j68_chain_scans: List<JtagChainScan> = [
-  JtagChainScan { carrier: p4261_e1_c, read_on: "2026-11-13", idcode: "0x02ef20dd", evidence: e1_c_j68_scan_said },
+data p4261_j68_chain_scans: std.types.List<JtagChainScan> = [
+  JtagChainScan { carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, read_on: "2026-11-13", idcode: "0x02ef20dd", evidence: e1_c_j68_scan_said },
 ]
 
-fn j68_chain_scans_of(carrier: PhysicalAssetIdentity, scans: List<JtagChainScan>) -> List<JtagChainScan> {
-  filter(scans, s => physical_asset_identity_eq(a: s.carrier, b: carrier))
+fn j68_chain_scans_of(carrier: product.placement_supply.PhysicalAssetIdentity, scans: std.types.List<JtagChainScan>) -> std.types.List<JtagChainScan> {
+  filter(scans, s => product.placement_supply.physical_asset_identity_eq(a: s.carrier, b: carrier))
 }
 
 type BoundaryCapture {
-  idcode: NonEmptyStr
-  usercode: NonEmptyStr
-  sample_fields: List<NonEmptyStr>
+  idcode: std.types.NonEmptyStr
+  usercode: std.types.NonEmptyStr
+  sample_fields: std.types.List<std.types.NonEmptyStr>
 }
 
 type CaptureIntervention
   = NothingChangedBetweenCaptures
-  | OneControlChanged { control: NonEmptyStr }
+  | OneControlChanged { control: std.types.NonEmptyStr }
 
 type BoundaryCaptureSeries {
-  carrier: PhysicalAssetIdentity
-  read_on: NonEmptyStr
-  board_state: NonEmptyStr
+  carrier: product.placement_supply.PhysicalAssetIdentity
+  read_on: std.types.NonEmptyStr
+  board_state: std.types.NonEmptyStr
   between: CaptureIntervention
-  captures: List<BoundaryCapture>
-  evidence: EvidenceRef
+  captures: std.types.List<BoundaryCapture>
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
-data e1_c_j68_settled_captures_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-13", verbatim: "the scan tool's output for three runs of j68_2_read_only.cfg, uploaded whole by the operator as settled1.txt, settled2.txt and settled3.txt (sha256 488fab705751069d8e1aa4d907e0110322fe205c1ce90cbe9bc4e72e82b461b9, 229a212b0e32940973683e3f3e0050629156ff6f55a6e4c9102dda5bebd76bca, 72390ef01493ee0a85c2ed54aabc0786069d99c2562d340e39bb80b6bc6ecdc3), each ending 'IDENTIFIED 0x02ef20dd', 'IDCODE 02ef20dd', 'USERCODE 09b67fc9' and a 42-field SAMPLE line, with no Error line; and the operator's forwarded analysis of that day: 'three captures a few seconds apart with nothing changed on the board'" }
+data e1_c_j68_settled_captures_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-11-13", verbatim: "the scan tool's output for three runs of j68_2_read_only.cfg, uploaded whole by the operator as settled1.txt, settled2.txt and settled3.txt (sha256 488fab705751069d8e1aa4d907e0110322fe205c1ce90cbe9bc4e72e82b461b9, 229a212b0e32940973683e3f3e0050629156ff6f55a6e4c9102dda5bebd76bca, 72390ef01493ee0a85c2ed54aabc0786069d99c2562d340e39bb80b6bc6ecdc3), each ending 'IDENTIFIED 0x02ef20dd', 'IDCODE 02ef20dd', 'USERCODE 09b67fc9' and a 42-field SAMPLE line, with no Error line; and the operator's forwarded analysis of that day: 'three captures a few seconds apart with nothing changed on the board'" }
 
-data p4261_j68_capture_series: List<BoundaryCaptureSeries> = [
+data p4261_j68_capture_series: std.types.List<BoundaryCaptureSeries> = [
   BoundaryCaptureSeries {
-    carrier: p4261_e1_c,
+    carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c,
     read_on: "2026-11-13",
     board_state: "on 48 V and settled as the step-2 sheet asks (its mark is about 0.097 A; the sitting's own figure was not reported), module off, J68 cabled to the USB-Blaster",
     between: NothingChangedBetweenCaptures,
@@ -841,26 +661,26 @@ data p4261_j68_capture_series: List<BoundaryCaptureSeries> = [
   },
 ]
 
-fn j68_capture_series_of(carrier: PhysicalAssetIdentity, series: List<BoundaryCaptureSeries>) -> List<BoundaryCaptureSeries> {
-  filter(series, s => physical_asset_identity_eq(a: s.carrier, b: carrier))
+fn j68_capture_series_of(carrier: product.placement_supply.PhysicalAssetIdentity, series: std.types.List<BoundaryCaptureSeries>) -> std.types.List<BoundaryCaptureSeries> {
+  filter(series, s => product.placement_supply.physical_asset_identity_eq(a: s.carrier, b: carrier))
 }
 
-fn j68_ohms(rs: List<ResistanceObservation>, n: NonEmptyStr) -> Nat? {
-  match (filter(rs, o => terminal_ref_equal(a: o.first, b: e1_terminal(c: e1_j68, name: n)) && terminal_ref_equal(a: o.second, b: e1_ground_ref))).first() {
-    Present { value: o } => valued_ohms(o: o)
+fn j68_ohms(rs: std.types.List<product.electrical.bench_session.ResistanceObservation>, n: std.types.NonEmptyStr) -> std.nat.Nat? {
+  match (filter(rs, o => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: n)) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: product.p4261.e1_b.e1_ground_ref))).first() {
+    Present { value: o } => product.electrical.bench_session.valued_ohms(o: o)
     Absent => Absent
   }
 }
 
-fn j68_is_zero(rs: List<ResistanceObservation>, n: NonEmptyStr) -> Bool {
-  any(rs, o => terminal_ref_equal(a: o.first, b: e1_terminal(c: e1_j68, name: n)) && terminal_ref_equal(a: o.second, b: e1_ground_ref) && is_reported_zero(o: o))
+fn j68_is_zero(rs: std.types.List<product.electrical.bench_session.ResistanceObservation>, n: std.types.NonEmptyStr) -> Bool {
+  any(rs, o => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: n)) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: product.p4261.e1_b.e1_ground_ref) && product.electrical.bench_session.is_reported_zero(o: o))
 }
 
-fn j68_is_open(rs: List<ResistanceObservation>, n: NonEmptyStr) -> Bool {
-  any(rs, o => terminal_ref_equal(a: o.first, b: e1_terminal(c: e1_j68, name: n)) && terminal_ref_equal(a: o.second, b: e1_ground_ref) && match o.display { DisplayOverRange => true, _ => false })
+fn j68_is_open(rs: std.types.List<product.electrical.bench_session.ResistanceObservation>, n: std.types.NonEmptyStr) -> Bool {
+  any(rs, o => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: n)) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: product.p4261.e1_b.e1_ground_ref) && match o.display { product.electrical.bench_session.DisplayOverRange => true, _ => false })
 }
 
-fn j68_fingerprint_holds(rs: List<ResistanceObservation>) -> Bool {
+fn j68_fingerprint_holds(rs: std.types.List<product.electrical.bench_session.ResistanceObservation>) -> Bool {
   let l3 = j68_ohms(rs: rs, n: "L3")
   let l5 = j68_ohms(rs: rs, n: "L5")
   let alike = match l3 { Present { value: v } => match l5 { Present { value: w } => v == w, Absent => false }, Absent => false }
@@ -869,119 +689,119 @@ fn j68_fingerprint_holds(rs: List<ResistanceObservation>) -> Bool {
   j68_is_zero(rs: rs, n: "R1") && j68_is_zero(rs: rs, n: "R5") && j68_is_open(rs: rs, n: "R3") && j68_is_open(rs: rs, n: "R4") && j68_is_open(rs: rs, n: "L4") && alike && r2_low && l1_pulldown
 }
 
-fn j68_volt_within(vs: List<PhaseNodeVoltage>, n: NonEmptyStr, lo: Nat, hi: Nat) -> Bool {
-  any(vs, v => terminal_ref_equal(a: v.at, b: e1_terminal(c: e1_j68, name: n)) && match v.value { ReadAbout { value } => millivolt_count(v: value) >= lo && millivolt_count(v: value) <= hi, ReadBelow { bound: _ } => false })
+fn j68_volt_within(vs: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, n: std.types.NonEmptyStr, lo: std.nat.Nat, hi: std.nat.Nat) -> Bool {
+  any(vs, v => product.electrical.connectivity.terminal_ref_equal(a: v.at, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: n)) && match v.value { product.electrical.bench_session.ReadAbout { value } => std.measure.millivolt_count(v: value) >= lo && std.measure.millivolt_count(v: value) <= hi, product.electrical.bench_session.ReadBelow { bound: _ } => false })
 }
 
-fn j68_powered_corroborated(vs: List<PhaseNodeVoltage>) -> Bool {
+fn j68_powered_corroborated(vs: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>) -> Bool {
   j68_volt_within(vs: vs, n: "R1", lo: 0, hi: 100) && j68_volt_within(vs: vs, n: "R5", lo: 0, hi: 100) && j68_volt_within(vs: vs, n: "R2", lo: 1600, hi: 2000)
 }
 
-fn j68_jtag_standing(rs: List<ResistanceObservation>, vs: List<PhaseNodeVoltage>, scans: List<JtagChainScan>) -> JtagHeaderStanding {
+fn j68_jtag_standing(rs: std.types.List<product.electrical.bench_session.ResistanceObservation>, vs: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, scans: std.types.List<JtagChainScan>) -> JtagHeaderStanding {
   if !j68_fingerprint_holds(rs: rs) { JtagFingerprintAbsent }
   else if !j68_powered_corroborated(vs: vs) { CandidateByResistanceFingerprint }
   else if count(scans) == 0 { PoweredCorroborated }
   else { FunctionallyIdentified }
 }
 
-fn j68_plain_volts(phases: List<CarrierPhaseObservation>) -> List<PhaseNodeVoltage> {
-  filter(flat_map(phases, p => p.node_voltages), v => any(e1_j68_points, n => terminal_ref_equal(a: v.at, b: e1_terminal(c: e1_j68, name: n))) && match v.certainty { StatedPlainly => true, StatedHedged { verbatim: _ } => false })
+fn j68_plain_volts(phases: std.types.List<product.electrical.carrier_phase.CarrierPhaseObservation>) -> std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage> {
+  filter(flat_map(phases, p => p.node_voltages), v => any(product.p4261.e1_b.e1_j68_points, n => product.electrical.connectivity.terminal_ref_equal(a: v.at, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: n))) && match v.certainty { product.electrical.bench_session.StatedPlainly => true, product.electrical.bench_session.StatedHedged { verbatim: _ } => false })
 }
 
-fn least_of(vs: List<Nat>) -> Nat? {
-  fold(vs, init: no_least(), f: (acc, v) => match acc { Absent => Present { value: v }, Present { value: a } => Present { value: nat_min(a: a, b: v) } })
+fn least_of(vs: std.types.List<std.nat.Nat>) -> std.nat.Nat? {
+  fold(vs, init: no_least(), f: (acc, v) => match acc { Absent => Present { value: v }, Present { value: a } => Present { value: std.nat.nat_min(a: a, b: v) } })
 }
 
-fn no_least() -> Nat? {
+fn no_least() -> std.nat.Nat? {
   Absent
 }
 
-fn no_ohm_values() -> List<Nat> {
+fn no_ohm_values() -> std.types.List<std.nat.Nat> {
   []
 }
 
-fn root_of_trust_of(c: InstalledComponent) -> RootOfTrustSpecification? {
+fn root_of_trust_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.RootOfTrustSpecification? {
   match identified_row(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      RootOfTrustSpec { root_of_trust } => Present { value: root_of_trust }
+      extdeps.electronic_component.types.RootOfTrustSpec { root_of_trust } => Present { value: root_of_trust }
       _ => Absent
     }
   }
 }
 
-fn flash_of(c: InstalledComponent) -> SerialFlashSpecification? {
+fn flash_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.SerialFlashSpecification? {
   match identified_row(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      SerialFlashSpec { flash } => Present { value: flash }
+      extdeps.electronic_component.types.SerialFlashSpec { flash } => Present { value: flash }
       _ => Absent
     }
   }
 }
 
-fn gate_of(c: InstalledComponent) -> LogicGateSpecification? {
+fn gate_of(c: product.electrical.identification.InstalledComponent) -> extdeps.electronic_component.types.LogicGateSpecification? {
   match translator_row_of(c: c) {
     Absent => Absent
     Present { value: row } => match row.specification {
-      LogicGateSpec { gate } => Present { value: gate }
+      extdeps.electronic_component.types.LogicGateSpec { gate } => Present { value: gate }
       _ => Absent
     }
   }
 }
 
-fn package_terminal_name(t: PackageTerminal) -> NonEmptyStr {
+fn package_terminal_name(t: extdeps.electronic_component.types.PackageTerminal) -> std.types.NonEmptyStr {
   match t {
-    NumberedPin { number } => join(["pin ", to_string(number)], "") as NonEmptyStr
-    PackageTab => "tab"
+    extdeps.electronic_component.types.NumberedPin { number } => join(["pin ", to_string(number)], "") as std.types.NonEmptyStr
+    extdeps.electronic_component.types.PackageTab => "tab"
   }
 }
 
-fn is_drain_role(r: FetTerminalRole) -> Bool {
+fn is_drain_role(r: extdeps.electronic_component.types.FetTerminalRole) -> Bool {
   match r {
-    FetDrain => true
-    FetSource => false
-    FetGate => false
+    extdeps.electronic_component.types.FetDrain => true
+    extdeps.electronic_component.types.FetSource => false
+    extdeps.electronic_component.types.FetGate => false
   }
 }
 
-fn is_source_role(r: FetTerminalRole) -> Bool {
+fn is_source_role(r: extdeps.electronic_component.types.FetTerminalRole) -> Bool {
   match r {
-    FetSource => true
-    FetDrain => false
-    FetGate => false
+    extdeps.electronic_component.types.FetSource => true
+    extdeps.electronic_component.types.FetDrain => false
+    extdeps.electronic_component.types.FetGate => false
   }
 }
 
-fn role_terminals(c: InstalledComponent, m: MosfetSpecification, drain: Bool) -> List<ElectricalTerminalRef> {
-  map(filter(m.terminals, t => if drain { is_drain_role(r: t.role) } else { is_source_role(r: t.role) }), t => terminal_ref(component: c.component, terminal: package_terminal_name(t: t.terminal) as TerminalIdentity))
+fn role_terminals(c: product.electrical.identification.InstalledComponent, m: extdeps.electronic_component.types.MosfetSpecification, drain: Bool) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  map(filter(m.terminals, t => if drain { is_drain_role(r: t.role) } else { is_source_role(r: t.role) }), t => product.electrical.connectivity.terminal_ref(component: c.component, terminal: package_terminal_name(t: t.terminal) as product.electrical.connectivity.TerminalIdentity))
 }
 
-fn readings_at(vs: List<NodeVoltageObservation>, ts: List<ElectricalTerminalRef>) -> List<NodeVoltageObservation> {
-  filter(vs, o => any(ts, t => terminal_ref_equal(a: t, b: o.at)))
+fn readings_at(vs: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, ts: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> std.types.List<product.electrical.bench_session.NodeVoltageObservation> {
+  filter(vs, o => any(ts, t => product.electrical.connectivity.terminal_ref_equal(a: t, b: o.at)))
 }
 
-fn lowest_read_value(vs: List<NodeVoltageObservation>, first: Nat) -> Nat {
-  fold(vs, init: first, f: (acc, o) => if value_ceiling(v: o.value) < acc { value_ceiling(v: o.value) } else { acc })
+fn lowest_read_value(vs: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, first: std.nat.Nat) -> std.nat.Nat {
+  fold(vs, init: first, f: (acc, o) => if product.electrical.bench_session.value_ceiling(v: o.value) < acc { product.electrical.bench_session.value_ceiling(v: o.value) } else { acc })
 }
 
-fn highest_ceiling(vs: List<NodeVoltageObservation>, first: Nat) -> Nat {
-  fold(vs, init: first, f: (acc, o) => if value_ceiling(v: o.value) > acc { value_ceiling(v: o.value) } else { acc })
+fn highest_ceiling(vs: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, first: std.nat.Nat) -> std.nat.Nat {
+  fold(vs, init: first, f: (acc, o) => if product.electrical.bench_session.value_ceiling(v: o.value) > acc { product.electrical.bench_session.value_ceiling(v: o.value) } else { acc })
 }
 
-fn switch_from(c: InstalledComponent, drain: List<NodeVoltageObservation>, sources: List<NodeVoltageObservation>) -> InputSwitchStanding {
-  let drain_values = filter(drain, o => is_read_value(v: o.value))
+fn switch_from(c: product.electrical.identification.InstalledComponent, drain: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, sources: std.types.List<product.electrical.bench_session.NodeVoltageObservation>) -> InputSwitchStanding {
+  let drain_values = filter(drain, o => product.electrical.bench_session.is_read_value(v: o.value))
   match drain_values.first() {
     Absent => SwitchStateUnestablished { component: c.component, gap: DrainUnread }
     Present { value: d0 } => match sources.first() {
       Absent => SwitchStateUnestablished { component: c.component, gap: SourcesUnread }
       Present { value: s0 } => {
-        let d = lowest_read_value(vs: drain_values, first: value_ceiling(v: d0.value))
-        let s_high = highest_ceiling(vs: sources, first: value_ceiling(v: s0.value))
+        let d = lowest_read_value(vs: drain_values, first: product.electrical.bench_session.value_ceiling(v: d0.value))
+        let s_high = highest_ceiling(vs: sources, first: product.electrical.bench_session.value_ceiling(v: s0.value))
         if s_high * 2 < d {
           SwitchBlocking { component: c.component, drain: drain_values, sources: sources }
         } else {
-          if all(sources, o => is_read_value(v: o.value) && value_ceiling(v: o.value) * 10 >= d * 9) {
+          if all(sources, o => product.electrical.bench_session.is_read_value(v: o.value) && product.electrical.bench_session.value_ceiling(v: o.value) * 10 >= d * 9) {
             SwitchConducting { component: c.component, drain: drain_values, sources: sources }
           } else {
             SwitchStateUnestablished { component: c.component, gap: SourcesBetweenStates }
@@ -992,7 +812,7 @@ fn switch_from(c: InstalledComponent, drain: List<NodeVoltageObservation>, sourc
   }
 }
 
-fn input_switch_standing(layout: CarrierLayoutObservation, c: InstalledComponent) -> InputSwitchStanding {
+fn input_switch_standing(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent) -> InputSwitchStanding {
   match mosfet_of(c: c) {
     Absent => SwitchStateUnestablished { component: c.component, gap: SwitchNotIdentified }
     Present { value: m } => {
@@ -1002,13 +822,13 @@ fn input_switch_standing(layout: CarrierLayoutObservation, c: InstalledComponent
   }
 }
 
-fn has_threshold_role(p: ControllerPin, which: ThresholdPin) -> Bool {
+fn has_threshold_role(p: extdeps.electronic_component.types.ControllerPin, which: ThresholdPin) -> Bool {
   match p.role {
-    UndervoltageEnable => match which {
+    extdeps.electronic_component.types.UndervoltageEnable => match which {
       EnablePin => true
       OvervoltagePin => false
     }
-    OvervoltageLockout => match which {
+    extdeps.electronic_component.types.OvervoltageLockout => match which {
       EnablePin => false
       OvervoltagePin => true
     }
@@ -1016,39 +836,39 @@ fn has_threshold_role(p: ControllerPin, which: ThresholdPin) -> Bool {
   }
 }
 
-fn threshold_window(ctl: HotSwapControllerSpecification, which: ThresholdPin) -> ThresholdWindow {
+fn threshold_window(ctl: extdeps.electronic_component.types.HotSwapControllerSpecification, which: ThresholdPin) -> extdeps.electronic_component.types.ThresholdWindow {
   match which {
     EnablePin => ctl.enable_threshold
     OvervoltagePin => ctl.overvoltage_threshold
   }
 }
 
-fn controller_pin_terminal(c: InstalledComponent, p: ControllerPin) -> ElectricalTerminalRef {
-  terminal_ref(component: c.component, terminal: package_terminal_name(t: NumberedPin { number: p.number }) as TerminalIdentity)
+fn controller_pin_terminal(c: product.electrical.identification.InstalledComponent, p: extdeps.electronic_component.types.ControllerPin) -> product.electrical.connectivity.ElectricalTerminalRef {
+  product.electrical.connectivity.terminal_ref(component: c.component, terminal: package_terminal_name(t: extdeps.electronic_component.types.NumberedPin { number: p.number }) as product.electrical.connectivity.TerminalIdentity)
 }
 
-fn threshold_from(c: InstalledComponent, window: ThresholdWindow, readings: List<NodeVoltageObservation>) -> ControllerPinStanding {
-  let minimum = millivolt_count(v: window.minimum)
-  let maximum = millivolt_count(v: window.maximum)
-  let below = filter(readings, o => value_ceiling(v: o.value) < minimum)
-  let above = filter(readings, o => is_read_value(v: o.value) && value_ceiling(v: o.value) > maximum)
+fn threshold_from(c: product.electrical.identification.InstalledComponent, window: extdeps.electronic_component.types.ThresholdWindow, readings: std.types.List<product.electrical.bench_session.NodeVoltageObservation>) -> ControllerPinStanding {
+  let minimum = std.measure.millivolt_count(v: window.minimum)
+  let maximum = std.measure.millivolt_count(v: window.maximum)
+  let below = filter(readings, o => product.electrical.bench_session.value_ceiling(v: o.value) < minimum)
+  let above = filter(readings, o => product.electrical.bench_session.is_read_value(v: o.value) && product.electrical.bench_session.value_ceiling(v: o.value) > maximum)
   match below.first() {
     Present { value: _ } => PinBelowThreshold { component: c.component, readings: below, minimum: window.minimum }
     Absent => match above.first() {
       Present { value: _ } => PinAboveThreshold { component: c.component, readings: above, maximum: window.maximum }
       Absent => match readings.first() {
         Absent => PinThresholdUnestablished { component: c.component, readings: [], gap: PinUnread }
-        Present { value: r0 } => if is_read_value(v: r0.value) {
+        Present { value: r0 } => if product.electrical.bench_session.is_read_value(v: r0.value) {
           PinThresholdUnestablished { component: c.component, readings: readings, gap: ReadWithinWindow }
         } else {
-          PinThresholdUnestablished { component: c.component, readings: readings, gap: BoundNotBelowMinimum { bound: millivolt(count: value_ceiling(v: r0.value)), minimum: window.minimum } }
+          PinThresholdUnestablished { component: c.component, readings: readings, gap: BoundNotBelowMinimum { bound: std.measure.millivolt(count: product.electrical.bench_session.value_ceiling(v: r0.value)), minimum: window.minimum } }
         }
       }
     }
   }
 }
 
-fn resistances_of(layout: CarrierLayoutObservation) -> List<ResistanceObservation> {
+fn resistances_of(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<product.electrical.bench_session.ResistanceObservation> {
   match layout.measured {
     Absent => []
     Present { value: b } => match analysis_state(b: b) {
@@ -1058,51 +878,51 @@ fn resistances_of(layout: CarrierLayoutObservation) -> List<ResistanceObservatio
   }
 }
 
-fn other_end(o: ResistanceObservation, t: ElectricalTerminalRef) -> List<ElectricalTerminalRef> {
-  if terminal_ref_equal(a: o.first, b: t) { [o.second] } else { if terminal_ref_equal(a: o.second, b: t) { [o.first] } else { [] } }
+fn other_end(o: product.electrical.bench_session.ResistanceObservation, t: product.electrical.connectivity.ElectricalTerminalRef) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  if product.electrical.connectivity.terminal_ref_equal(a: o.first, b: t) { [o.second] } else { if product.electrical.connectivity.terminal_ref_equal(a: o.second, b: t) { [o.first] } else { [] } }
 }
 
-fn joined_at_baseline(layout: CarrierLayoutObservation, t: ElectricalTerminalRef) -> List<ElectricalTerminalRef> {
-  flat_map(filter(resistances_of(layout: layout), o => is_at_baseline(o: o)), o => other_end(o: o, t: t))
+fn joined_at_baseline(layout: product.p4261.carrier.CarrierLayoutObservation, t: product.electrical.connectivity.ElectricalTerminalRef) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  flat_map(filter(resistances_of(layout: layout), o => product.electrical.bench_session.is_at_baseline(o: o)), o => other_end(o: o, t: t))
 }
 
-fn reported_zero_to(layout: CarrierLayoutObservation, t: ElectricalTerminalRef) -> List<ElectricalTerminalRef> {
-  flat_map(filter(resistances_of(layout: layout), o => is_reported_zero(o: o)), o => other_end(o: o, t: t))
+fn reported_zero_to(layout: product.p4261.carrier.CarrierLayoutObservation, t: product.electrical.connectivity.ElectricalTerminalRef) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  flat_map(filter(resistances_of(layout: layout), o => product.electrical.bench_session.is_reported_zero(o: o)), o => other_end(o: o, t: t))
 }
 
-fn separated(layout: CarrierLayoutObservation, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> Bool {
-  let between = filter(resistances_of(layout: layout), o => any(other_end(o: o, t: a), x => terminal_ref_equal(a: x, b: b)))
-  any(between, o => !is_at_baseline(o: o)) && !any(between, o => is_at_baseline(o: o))
+fn separated(layout: product.p4261.carrier.CarrierLayoutObservation, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef) -> Bool {
+  let between = filter(resistances_of(layout: layout), o => any(other_end(o: o, t: a), x => product.electrical.connectivity.terminal_ref_equal(a: x, b: b)))
+  any(between, o => !product.electrical.bench_session.is_at_baseline(o: o)) && !any(between, o => product.electrical.bench_session.is_at_baseline(o: o))
 }
 
-fn same_side(n: Nat, m: Nat, half: Nat) -> Bool {
+fn same_side(n: std.nat.Nat, m: std.nat.Nat, half: std.nat.Nat) -> Bool {
   (n <= half && m <= half) || (n > half && m > half)
 }
 
-fn neighbour_terminals(c: InstalledComponent, ctl: HotSwapControllerSpecification, pin: ControllerPin) -> List<ElectricalTerminalRef> {
+fn neighbour_terminals(c: product.electrical.identification.InstalledComponent, ctl: extdeps.electronic_component.types.HotSwapControllerSpecification, pin: extdeps.electronic_component.types.ControllerPin) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
   let half = count(ctl.pins) / 2
   map(filter(ctl.pins, q => same_side(n: q.number, m: pin.number, half: half) && (q.number + 1 == pin.number || pin.number + 1 == q.number)), q => controller_pin_terminal(c: c, p: q))
 }
 
-fn is_access_point(layout: CarrierLayoutObservation, x: ElectricalTerminalRef, neighbours: List<ElectricalTerminalRef>) -> Bool {
+fn is_access_point(layout: product.p4261.carrier.CarrierLayoutObservation, x: product.electrical.connectivity.ElectricalTerminalRef, neighbours: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>) -> Bool {
   all(neighbours, n => separated(layout: layout, a: x, b: n))
 }
 
 type AttachmentStanding
-  = AttachmentJoined { attachment: ProbeAttachment, joins: List<ResistanceObservation> }
-  | AttachmentRuled { attachment: ProbeAttachment }
-  | AttachmentDisputed { attachment: ProbeAttachment }
-  | AttachmentUnconfirmed { attachment: ProbeAttachment }
+  = AttachmentJoined { attachment: product.electrical.bench_session.ProbeAttachment, joins: std.types.List<product.electrical.bench_session.ResistanceObservation> }
+  | AttachmentRuled { attachment: product.electrical.bench_session.ProbeAttachment }
+  | AttachmentDisputed { attachment: product.electrical.bench_session.ProbeAttachment }
+  | AttachmentUnconfirmed { attachment: product.electrical.bench_session.ProbeAttachment }
 
-fn attachments_of(layout: CarrierLayoutObservation) -> List<ProbeAttachment> {
+fn attachments_of(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<product.electrical.bench_session.ProbeAttachment> {
   match layout.measured {
     Absent => []
     Present { value: b } => b.bench.attachments
   }
 }
 
-fn attachment_standing(layout: CarrierLayoutObservation, a: ProbeAttachment) -> AttachmentStanding {
-  let joins = filter(resistances_of(layout: layout), o => is_at_baseline(o: o) && any(other_end(o: o, t: a.point), x => terminal_ref_equal(a: x, b: a.intended)))
+fn attachment_standing(layout: product.p4261.carrier.CarrierLayoutObservation, a: product.electrical.bench_session.ProbeAttachment) -> AttachmentStanding {
+  let joins = filter(resistances_of(layout: layout), o => product.electrical.bench_session.is_at_baseline(o: o) && any(other_end(o: o, t: a.point), x => product.electrical.connectivity.terminal_ref_equal(a: x, b: a.intended)))
   match joins.first() {
     Present { value: _ } => AttachmentJoined { attachment: a, joins: joins }
     Absent => match a.ruling.first() {
@@ -1115,7 +935,7 @@ fn attachment_standing(layout: CarrierLayoutObservation, a: ProbeAttachment) -> 
   }
 }
 
-fn attachment_of(s: AttachmentStanding) -> ProbeAttachment {
+fn attachment_of(s: AttachmentStanding) -> product.electrical.bench_session.ProbeAttachment {
   match s {
     AttachmentJoined { attachment, joins: _ } => attachment
     AttachmentRuled { attachment } => attachment
@@ -1133,15 +953,15 @@ fn is_attachment_joined(s: AttachmentStanding) -> Bool {
   }
 }
 
-fn unjoined_attachments(layout: CarrierLayoutObservation, t: ElectricalTerminalRef) -> List<AttachmentStanding> {
-  filter(map(filter(attachments_of(layout: layout), a => terminal_ref_equal(a: a.intended, b: t)), a => attachment_standing(layout: layout, a: a)), s => !is_attachment_joined(s: s))
+fn unjoined_attachments(layout: product.p4261.carrier.CarrierLayoutObservation, t: product.electrical.connectivity.ElectricalTerminalRef) -> std.types.List<AttachmentStanding> {
+  filter(map(filter(attachments_of(layout: layout), a => product.electrical.connectivity.terminal_ref_equal(a: a.intended, b: t)), a => attachment_standing(layout: layout, a: a)), s => !is_attachment_joined(s: s))
 }
 
-fn threshold_pin_of(ctl: HotSwapControllerSpecification, which: ThresholdPin) -> ControllerPin? {
+fn threshold_pin_of(ctl: extdeps.electronic_component.types.HotSwapControllerSpecification, which: ThresholdPin) -> extdeps.electronic_component.types.ControllerPin? {
   (filter(ctl.pins, p => has_threshold_role(p: p, which: which))).first()
 }
 
-fn pin_readings(layout: CarrierLayoutObservation, c: InstalledComponent, ctl: HotSwapControllerSpecification, which: ThresholdPin) -> List<NodeVoltageObservation> {
+fn pin_readings(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent, ctl: extdeps.electronic_component.types.HotSwapControllerSpecification, which: ThresholdPin) -> std.types.List<product.electrical.bench_session.NodeVoltageObservation> {
   match threshold_pin_of(ctl: ctl, which: which) {
     Absent => []
     Present { value: pin } => {
@@ -1152,7 +972,7 @@ fn pin_readings(layout: CarrierLayoutObservation, c: InstalledComponent, ctl: Ho
   }
 }
 
-fn controller_pin_standing(layout: CarrierLayoutObservation, c: InstalledComponent, which: ThresholdPin) -> ControllerPinStanding {
+fn controller_pin_standing(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent, which: ThresholdPin) -> ControllerPinStanding {
   match controller_of(c: c) {
     Absent => PinThresholdUnestablished { component: c.component, readings: [], gap: ControllerNotIdentified }
     Present { value: ctl } => match threshold_pin_of(ctl: ctl, which: which) {
@@ -1174,7 +994,7 @@ fn controller_pin_standing(layout: CarrierLayoutObservation, c: InstalledCompone
   }
 }
 
-fn unjoined_pin_standing(layout: CarrierLayoutObservation, c: InstalledComponent, window: ThresholdWindow, t: ElectricalTerminalRef) -> ControllerPinStanding {
+fn unjoined_pin_standing(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent, window: extdeps.electronic_component.types.ThresholdWindow, t: product.electrical.connectivity.ElectricalTerminalRef) -> ControllerPinStanding {
   let unjoined = filter(unjoined_attachments(layout: layout, t: t), s => count(readings_at(vs: bench_of(layout: layout), ts: [attachment_of(s: s).point])) > 0)
   let at_unjoined = readings_at(vs: bench_of(layout: layout), ts: map(unjoined, s => attachment_of(s: s).point))
   match at_unjoined.first() {
@@ -1183,11 +1003,11 @@ fn unjoined_pin_standing(layout: CarrierLayoutObservation, c: InstalledComponent
   }
 }
 
-fn controller_enable_standing(layout: CarrierLayoutObservation, c: InstalledComponent) -> ControllerPinStanding {
+fn controller_enable_standing(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent) -> ControllerPinStanding {
   controller_pin_standing(layout: layout, c: c, which: EnablePin)
 }
 
-fn controller_overvoltage_standing(layout: CarrierLayoutObservation, c: InstalledComponent) -> ControllerPinStanding {
+fn controller_overvoltage_standing(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent) -> ControllerPinStanding {
   controller_pin_standing(layout: layout, c: c, which: OvervoltagePin)
 }
 
@@ -1196,25 +1016,25 @@ type ProjectionGap
   | FewerThanTwoSourceSettings
   | NotProportionalToSource
   | NoInputBound
-  | ProjectionReadOnlyAtAttachment { attachments: List<AttachmentStanding> }
+  | ProjectionReadOnlyAtAttachment { attachments: std.types.List<AttachmentStanding> }
 
 type EnableProjection
-  = EnableUnreachableWithinInputBound { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, turn_on_millivolts: Nat, bound: Volt }
-  | EnableReachableWithinInputBound { component: ComponentInstanceIdentity, readings: List<NodeVoltageObservation>, turn_on_millivolts: Nat, bound: Volt }
-  | EnableProjectionUnestablished { component: ComponentInstanceIdentity, gap: ProjectionGap }
+  = EnableUnreachableWithinInputBound { component: product.electrical.connectivity.ComponentInstanceIdentity, readings: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, turn_on_millivolts: std.nat.Nat, bound: std.measure.Volt }
+  | EnableReachableWithinInputBound { component: product.electrical.connectivity.ComponentInstanceIdentity, readings: std.types.List<product.electrical.bench_session.NodeVoltageObservation>, turn_on_millivolts: std.nat.Nat, bound: std.measure.Volt }
+  | EnableProjectionUnestablished { component: product.electrical.connectivity.ComponentInstanceIdentity, gap: ProjectionGap }
 
-fn source_millivolts(o: NodeVoltageObservation) -> Nat {
-  volt_count(v: o.source) * 1000
+fn source_millivolts(o: product.electrical.bench_session.NodeVoltageObservation) -> std.nat.Nat {
+  std.measure.volt_count(v: o.source) * 1000
 }
 
-fn proportional(a: NodeVoltageObservation, b: NodeVoltageObservation) -> Bool {
-  let p = value_ceiling(v: a.value) * source_millivolts(o: b)
-  let q = value_ceiling(v: b.value) * source_millivolts(o: a)
+fn proportional(a: product.electrical.bench_session.NodeVoltageObservation, b: product.electrical.bench_session.NodeVoltageObservation) -> Bool {
+  let p = product.electrical.bench_session.value_ceiling(v: a.value) * source_millivolts(o: b)
+  let q = product.electrical.bench_session.value_ceiling(v: b.value) * source_millivolts(o: a)
   let d = if p >= q { p - q } else { q - p }
   d * 20 <= p
 }
 
-fn bound_volt(layout: CarrierLayoutObservation) -> Volt? {
+fn bound_volt(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.measure.Volt? {
   match input_bound(layout: layout) {
     BoundEstablished { bound, equally_limiting: _, observed: _ } => Present { value: bound.rated.maximum }
     BoundContradicted { contradicted: _, observed: _ } => Absent
@@ -1222,15 +1042,15 @@ fn bound_volt(layout: CarrierLayoutObservation) -> Volt? {
   }
 }
 
-fn projection_from(layout: CarrierLayoutObservation, c: InstalledComponent, ctl: HotSwapControllerSpecification, a: NodeVoltageObservation, b: NodeVoltageObservation) -> EnableProjection {
+fn projection_from(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent, ctl: extdeps.electronic_component.types.HotSwapControllerSpecification, a: product.electrical.bench_session.NodeVoltageObservation, b: product.electrical.bench_session.NodeVoltageObservation) -> EnableProjection {
   if !proportional(a: a, b: b) {
     EnableProjectionUnestablished { component: c.component, gap: NotProportionalToSource }
   } else {
     match bound_volt(layout: layout) {
       Absent => EnableProjectionUnestablished { component: c.component, gap: NoInputBound }
       Present { value: bound } => {
-        let turn_on = millivolt_count(v: ctl.enable_threshold.minimum) * source_millivolts(o: a) / value_ceiling(v: a.value)
-        if turn_on > volt_count(v: bound) * 1000 {
+        let turn_on = std.measure.millivolt_count(v: ctl.enable_threshold.minimum) * source_millivolts(o: a) / product.electrical.bench_session.value_ceiling(v: a.value)
+        if turn_on > std.measure.volt_count(v: bound) * 1000 {
           EnableUnreachableWithinInputBound { component: c.component, readings: [a, b], turn_on_millivolts: turn_on, bound: bound }
         } else {
           EnableReachableWithinInputBound { component: c.component, readings: [a, b], turn_on_millivolts: turn_on, bound: bound }
@@ -1250,14 +1070,14 @@ fn unread_projection_gap(s: ControllerPinStanding) -> ProjectionGap {
   }
 }
 
-fn enable_projection(layout: CarrierLayoutObservation, c: InstalledComponent) -> EnableProjection {
+fn enable_projection(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.identification.InstalledComponent) -> EnableProjection {
   match controller_of(c: c) {
     Absent => EnableProjectionUnestablished { component: c.component, gap: ProjectionControllerNotIdentified }
     Present { value: ctl } => {
-      let values = filter(pin_readings(layout: layout, c: c, ctl: ctl, which: EnablePin), o => is_read_value(v: o.value) && value_ceiling(v: o.value) > 0)
+      let values = filter(pin_readings(layout: layout, c: c, ctl: ctl, which: EnablePin), o => product.electrical.bench_session.is_read_value(v: o.value) && product.electrical.bench_session.value_ceiling(v: o.value) > 0)
       match values.first() {
         Absent => EnableProjectionUnestablished { component: c.component, gap: unread_projection_gap(s: controller_enable_standing(layout: layout, c: c)) }
-        Present { value: a } => match (filter(values, o => volt_count(v: o.source) != volt_count(v: a.source))).first() {
+        Present { value: a } => match (filter(values, o => std.measure.volt_count(v: o.source) != std.measure.volt_count(v: a.source))).first() {
           Absent => EnableProjectionUnestablished { component: c.component, gap: FewerThanTwoSourceSettings }
           Present { value: b } => projection_from(layout: layout, c: c, ctl: ctl, a: a, b: b)
         }
@@ -1266,115 +1086,115 @@ fn enable_projection(layout: CarrierLayoutObservation, c: InstalledComponent) ->
   }
 }
 
-fn is_regulator_output(p: ControllerPin) -> Bool {
+fn is_regulator_output(p: extdeps.electronic_component.types.ControllerPin) -> Bool {
   match p.role {
-    InternalRegulatorOutput => true
+    extdeps.electronic_component.types.InternalRegulatorOutput => true
     _ => false
   }
 }
 
-fn highest_loaded(ds: List<SourceDrawObservation>, first: Nat) -> Nat {
-  fold(ds, init: first, f: (acc, d) => if milliampere_count(i: d.loaded_reading) > acc { milliampere_count(i: d.loaded_reading) } else { acc })
+fn highest_loaded(ds: std.types.List<product.electrical.source_draw.SourceDrawObservation>, first: std.nat.Nat) -> std.nat.Nat {
+  fold(ds, init: first, f: (acc, d) => if std.measure.milliampere_count(i: d.loaded_reading) > acc { std.measure.milliampere_count(i: d.loaded_reading) } else { acc })
 }
 
-fn bias_ceiling(b: MeasuredBoard) -> Milliampere {
-  milliampere(count: highest_loaded(ds: b.source_draws, first: 0))
+fn bias_ceiling(b: product.p4261.carrier.MeasuredBoard) -> std.measure.Milliampere {
+  std.measure.milliampere(count: highest_loaded(ds: b.source_draws, first: 0))
 }
 
-fn downstream_terminals(layout: CarrierLayoutObservation) -> List<ElectricalTerminalRef> {
+fn downstream_terminals(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
   flat_map(layout.components, c => match mosfet_of(c: c) {
     Absent => []
     Present { value: m } => role_terminals(c: c, m: m, drain: false)
   })
 }
 
-fn phases_of(layout: CarrierLayoutObservation) -> List<CarrierPhaseObservation> {
+fn phases_of(layout: product.p4261.carrier.CarrierLayoutObservation) -> std.types.List<product.electrical.carrier_phase.CarrierPhaseObservation> {
   match layout.measured {
     Absent => []
     Present { value: b } => b.phases
   }
 }
 
-fn phase_standing_in(layout: CarrierLayoutObservation, key: NonEmptyStr) -> CarrierPhaseStanding? {
+fn phase_standing_in(layout: product.p4261.carrier.CarrierLayoutObservation, key: std.types.NonEmptyStr) -> product.electrical.carrier_phase.CarrierPhaseStanding? {
   match layout.measured {
     Absent => Absent
-    Present { value: b } => match phase_by_key(phases: b.phases, key: key) {
+    Present { value: b } => match product.electrical.carrier_phase.phase_by_key(phases: b.phases, key: key) {
       Absent => Absent
-      Present { value: p } => Present { value: carrier_phase_standing(o: p, bias_ceiling: bias_ceiling(b: b)) }
+      Present { value: p } => Present { value: product.electrical.carrier_phase.carrier_phase_standing(o: p, bias_ceiling: bias_ceiling(b: b)) }
     }
   }
 }
 
-fn protected_bus_in(layout: CarrierLayoutObservation, key: NonEmptyStr) -> ProtectedBusStanding? {
-  match phase_by_key(phases: phases_of(layout: layout), key: key) {
+fn protected_bus_in(layout: product.p4261.carrier.CarrierLayoutObservation, key: std.types.NonEmptyStr) -> product.electrical.carrier_phase.ProtectedBusStanding? {
+  match product.electrical.carrier_phase.phase_by_key(phases: phases_of(layout: layout), key: key) {
     Absent => Absent
-    Present { value: p } => Present { value: protected_bus_standing(o: p, downstream: downstream_terminals(layout: layout)) }
+    Present { value: p } => Present { value: product.electrical.carrier_phase.protected_bus_standing(o: p, downstream: downstream_terminals(layout: layout)) }
   }
 }
 
-fn terminals_reading_at_most(rs: List<ResistanceObservation>, c: ComponentInstanceIdentity, names: List<NonEmptyStr>, ceiling_ohms: Nat) -> List<NonEmptyStr> {
-  filter(names, n => any(rs, o => observation_reads_pair(o: o, a: e1_q300_lead_b, b: e1_terminal(c: c, name: n)) && match valued_ohms(o: o) { Present { value: v } => v <= ceiling_ohms, Absent => false }))
+fn terminals_reading_at_most(rs: std.types.List<product.electrical.bench_session.ResistanceObservation>, c: product.electrical.connectivity.ComponentInstanceIdentity, names: std.types.List<std.types.NonEmptyStr>, ceiling_ohms: std.nat.Nat) -> std.types.List<std.types.NonEmptyStr> {
+  filter(names, n => any(rs, o => product.electrical.bench_session.observation_reads_pair(o: o, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_terminal(c: c, name: n)) && match product.electrical.bench_session.valued_ohms(o: o) { Present { value: v } => v <= ceiling_ohms, Absent => false }))
 }
 
-fn installed(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity) -> InstalledComponent? {
-  (filter(layout.components, x => component_identity_eq(a: x.component, b: c))).first()
+fn installed(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.connectivity.ComponentInstanceIdentity) -> product.electrical.identification.InstalledComponent? {
+  (filter(layout.components, x => product.electrical.connectivity.component_identity_eq(a: x.component, b: c))).first()
 }
 
 type PitchFit {
-  pitch: Micrometer
+  pitch: std.measure.Micrometer
   fits: Bool
 }
 
-fn span_fits(s: CaliperSpan, pitch: Micrometer, cavity_min: Micrometer, cavity_max: Micrometer) -> Bool {
-  micrometer_count(m: s.measured) >= s.pitches * micrometer_count(m: pitch) + s.cavities * micrometer_count(m: cavity_min)
-    && micrometer_count(m: s.measured) <= s.pitches * micrometer_count(m: pitch) + s.cavities * micrometer_count(m: cavity_max)
+fn span_fits(s: product.p4261.carrier.CaliperSpan, pitch: std.measure.Micrometer, cavity_min: std.measure.Micrometer, cavity_max: std.measure.Micrometer) -> Bool {
+  std.measure.micrometer_count(m: s.measured) >= s.pitches * std.measure.micrometer_count(m: pitch) + s.cavities * std.measure.micrometer_count(m: cavity_min)
+    && std.measure.micrometer_count(m: s.measured) <= s.pitches * std.measure.micrometer_count(m: pitch) + s.cavities * std.measure.micrometer_count(m: cavity_max)
 }
 
-fn calipers_fit_pitch(spans: List<CaliperSpan>, pitch: Micrometer, cavity_min: Micrometer, cavity_max: Micrometer) -> Bool {
+fn calipers_fit_pitch(spans: std.types.List<product.p4261.carrier.CaliperSpan>, pitch: std.measure.Micrometer, cavity_min: std.measure.Micrometer, cavity_max: std.measure.Micrometer) -> Bool {
   count(spans) > 0 && all(spans, s => span_fits(s: s, pitch: pitch, cavity_min: cavity_min, cavity_max: cavity_max))
 }
 
-fn caliper_pitch_fits(spans: List<CaliperSpan>) -> List<PitchFit> {
+fn caliper_pitch_fits(spans: std.types.List<product.p4261.carrier.CaliperSpan>) -> std.types.List<PitchFit> {
   if count(spans) == 0 { no_pitch_fits() } else {
-    map([3000, 4200], p => PitchFit { pitch: micrometer(count: p), fits: calipers_fit_pitch(spans: spans, pitch: micrometer(count: p), cavity_min: micrometer(count: 2000), cavity_max: micrometer(count: 2600)) })
+    map([3000, 4200], p => PitchFit { pitch: std.measure.micrometer(count: p), fits: calipers_fit_pitch(spans: spans, pitch: std.measure.micrometer(count: p), cavity_min: std.measure.micrometer(count: 2000), cavity_max: std.measure.micrometer(count: 2600)) })
   }
 }
 
-fn no_pitch_fits() -> List<PitchFit> {
+fn no_pitch_fits() -> std.types.List<PitchFit> {
   []
 }
 
 type J24Reading {
-  positions: Nat
-  positions_read: Nat
-  readings: Nat
-  valued: Nat
-  least_positive: Ohm?
-  reported_zero: Nat
-  at_baseline: Nat
+  positions: std.nat.Nat
+  positions_read: std.nat.Nat
+  readings: std.nat.Nat
+  valued: std.nat.Nat
+  least_positive: std.measure.Ohm?
+  reported_zero: std.nat.Nat
+  at_baseline: std.nat.Nat
 }
 
 type J24Standing
   = J24NotObserved
-  | J24Unmeasured { positions: Nat }
+  | J24Unmeasured { positions: std.nat.Nat }
   | J24Read { reading: J24Reading }
 
-fn j24_reading(layout: CarrierLayoutObservation) -> J24Standing {
-  match installed(layout: layout, c: e1_j24) {
+fn j24_reading(layout: product.p4261.carrier.CarrierLayoutObservation) -> J24Standing {
+  match installed(layout: layout, c: product.p4261.e1_b.e1_j24) {
     Absent => J24NotObserved
     Present { value: x } => match layout.measured {
       Absent => J24Unmeasured { positions: count(x.terminals) }
       Present { value: b } => {
-        let rs = filter(b.bench.resistances, o => any(x.terminals, t => terminal_ref_equal(a: o.first, b: e1_j24_pin(n: t)) && terminal_ref_equal(a: o.second, b: e1_ground_ref)))
-        let valued = filter(rs, o => match valued_ohms(o: o) { Present { value: _ } => true, Absent => false })
+        let rs = filter(b.bench.resistances, o => any(x.terminals, t => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_j24_pin(n: t)) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: product.p4261.e1_b.e1_ground_ref)))
+        let valued = filter(rs, o => match product.electrical.bench_session.valued_ohms(o: o) { Present { value: _ } => true, Absent => false })
         J24Read { reading: J24Reading {
           positions: count(x.terminals),
-          positions_read: count(filter(x.terminals, t => any(rs, o => terminal_ref_equal(a: o.first, b: e1_j24_pin(n: t))))),
+          positions_read: count(filter(x.terminals, t => any(rs, o => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_j24_pin(n: t))))),
           readings: count(rs),
           valued: count(valued),
-          least_positive: match least_of(vs: filter(flat_map(valued, o => match valued_ohms(o: o) { Present { value: v } => [v], Absent => no_ohm_values() }), v => v > 0)) { Absent => Absent, Present { value: n } => Present { value: ohm(count: n) } },
-          reported_zero: count(filter(rs, o => is_reported_zero(o: o))),
-          at_baseline: count(filter(rs, o => is_at_baseline(o: o))),
+          least_positive: match least_of(vs: filter(flat_map(valued, o => match product.electrical.bench_session.valued_ohms(o: o) { Present { value: v } => [v], Absent => no_ohm_values() }), v => v > 0)) { Absent => Absent, Present { value: n } => Present { value: std.measure.ohm(count: n) } },
+          reported_zero: count(filter(rs, o => product.electrical.bench_session.is_reported_zero(o: o))),
+          at_baseline: count(filter(rs, o => product.electrical.bench_session.is_at_baseline(o: o))),
         } }
       }
     }
@@ -1382,9 +1202,9 @@ fn j24_reading(layout: CarrierLayoutObservation) -> J24Standing {
 }
 
 type J68Shape {
-  read: List<ResistanceObservation>
-  reported_zero: List<ResistanceObservation>
-  over_range: List<ResistanceObservation>
+  read: std.types.List<product.electrical.bench_session.ResistanceObservation>
+  reported_zero: std.types.List<product.electrical.bench_session.ResistanceObservation>
+  over_range: std.types.List<product.electrical.bench_session.ResistanceObservation>
   l3_l5_alike: Bool
 }
 
@@ -1392,24 +1212,24 @@ type J68Reading
   = J68Unmeasured
   | J68Read { shape: J68Shape, jtag: JtagHeaderStanding }
 
-fn j68_shape(all: List<ResistanceObservation>) -> J68Shape {
-  let rs = filter(all, o => any(e1_j68_points, n => terminal_ref_equal(a: o.first, b: e1_terminal(c: e1_j68, name: n)) && terminal_ref_equal(a: o.second, b: e1_ground_ref)))
+fn j68_shape(all: std.types.List<product.electrical.bench_session.ResistanceObservation>) -> J68Shape {
+  let rs = filter(all, o => any(product.p4261.e1_b.e1_j68_points, n => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: n)) && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: product.p4261.e1_b.e1_ground_ref)))
   J68Shape {
     read: rs,
-    reported_zero: filter(rs, o => is_reported_zero(o: o)),
-    over_range: filter(rs, o => match o.display { DisplayOverRange => true, _ => false }),
-    l3_l5_alike: any(rs, o => terminal_ref_equal(a: o.first, b: e1_terminal(c: e1_j68, name: "L3")) && match valued_ohms(o: o) { Present { value: v } => any(rs, p => terminal_ref_equal(a: p.first, b: e1_terminal(c: e1_j68, name: "L5")) && match valued_ohms(o: p) { Present { value: w } => w == v, Absent => false }), Absent => false }),
+    reported_zero: filter(rs, o => product.electrical.bench_session.is_reported_zero(o: o)),
+    over_range: filter(rs, o => match o.display { product.electrical.bench_session.DisplayOverRange => true, _ => false }),
+    l3_l5_alike: any(rs, o => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: "L3")) && match product.electrical.bench_session.valued_ohms(o: o) { Present { value: v } => any(rs, p => product.electrical.connectivity.terminal_ref_equal(a: p.first, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_j68, name: "L5")) && match product.electrical.bench_session.valued_ohms(o: p) { Present { value: w } => w == v, Absent => false }), Absent => false }),
   }
 }
 
-fn j68_reading_given(layout: CarrierLayoutObservation, scans: List<JtagChainScan>) -> J68Reading {
+fn j68_reading_given(layout: product.p4261.carrier.CarrierLayoutObservation, scans: std.types.List<JtagChainScan>) -> J68Reading {
   match layout.measured {
     Absent => J68Unmeasured
     Present { value: b } => J68Read { shape: j68_shape(all: b.bench.resistances), jtag: j68_jtag_standing(rs: b.bench.resistances, vs: j68_plain_volts(phases: b.phases), scans: j68_chain_scans_of(carrier: layout.asset, scans: scans)) }
   }
 }
 
-fn j68_reading(layout: CarrierLayoutObservation) -> J68Reading {
+fn j68_reading(layout: product.p4261.carrier.CarrierLayoutObservation) -> J68Reading {
   j68_reading_given(layout: layout, scans: p4261_j68_chain_scans)
 }
 
@@ -1418,37 +1238,37 @@ type PinRoleReading<S>
   | PinNoRowOfKind
   | PinRole { standing: S, candidate: Bool }
 
-fn gate_pin_reading(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity, number: Nat) -> PinRoleReading<GatePinStanding> {
+fn gate_pin_reading(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.connectivity.ComponentInstanceIdentity, number: std.nat.Nat) -> PinRoleReading<extdeps.electronic_component.types.GatePinStanding> {
   match installed(layout: layout, c: c) {
     Absent => PinComponentAbsent
     Present { value: x } => match gate_of(c: x) {
       Absent => PinNoRowOfKind
-      Present { value: g } => PinRole { standing: gate_pin_standing(spec: g, number: number), candidate: match identified_row(c: x) { Present { value: _ } => false, Absent => true } }
+      Present { value: g } => PinRole { standing: extdeps.electronic_component.types.gate_pin_standing(spec: g, number: number), candidate: match identified_row(c: x) { Present { value: _ } => false, Absent => true } }
     }
   }
 }
 
-fn translator_pin_reading(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity, number: Nat) -> PinRoleReading<TranslatorPinStanding> {
+fn translator_pin_reading(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.connectivity.ComponentInstanceIdentity, number: std.nat.Nat) -> PinRoleReading<extdeps.electronic_component.types.TranslatorPinStanding> {
   match installed(layout: layout, c: c) {
     Absent => PinComponentAbsent
     Present { value: x } => match translator_of(c: x) {
       Absent => PinNoRowOfKind
-      Present { value: t } => PinRole { standing: translator_pin_standing(spec: t, number: number), candidate: match identified_row(c: x) { Present { value: _ } => false, Absent => true } }
+      Present { value: t } => PinRole { standing: extdeps.electronic_component.types.translator_pin_standing(spec: t, number: number), candidate: match identified_row(c: x) { Present { value: _ } => false, Absent => true } }
     }
   }
 }
 
 type Q300GatePath {
-  to_u51_pin8: PairRangeStanding
-  to_return: PairRangeStanding
-  u500_at_most_500: List<NonEmptyStr>
-  pad_to_return: PairPolarityStanding
-  lead_to_pad: PairPolarityStanding
-  u55_at_most_500: List<NonEmptyStr>
-  u43_pin4: PinRoleReading<GatePinStanding>
-  u55_pin13: PinRoleReading<TranslatorPinStanding>
-  u55_pin16: PinRoleReading<TranslatorPinStanding>
-  u55_pin12: PinRoleReading<TranslatorPinStanding>
+  to_u51_pin8: product.electrical.bench_session.PairRangeStanding
+  to_return: product.electrical.bench_session.PairRangeStanding
+  u500_at_most_500: std.types.List<std.types.NonEmptyStr>
+  pad_to_return: product.electrical.bench_session.PairPolarityStanding
+  lead_to_pad: product.electrical.bench_session.PairPolarityStanding
+  u55_at_most_500: std.types.List<std.types.NonEmptyStr>
+  u43_pin4: PinRoleReading<extdeps.electronic_component.types.GatePinStanding>
+  u55_pin13: PinRoleReading<extdeps.electronic_component.types.TranslatorPinStanding>
+  u55_pin16: PinRoleReading<extdeps.electronic_component.types.TranslatorPinStanding>
+  u55_pin12: PinRoleReading<extdeps.electronic_component.types.TranslatorPinStanding>
 }
 
 type Q300GatePathReading
@@ -1456,22 +1276,22 @@ type Q300GatePathReading
   | Q300Unmeasured
   | Q300PathRead { path: Q300GatePath }
 
-fn q300_gate_path(layout: CarrierLayoutObservation) -> Q300GatePathReading {
-  match installed(layout: layout, c: e1_u51) {
+fn q300_gate_path(layout: product.p4261.carrier.CarrierLayoutObservation) -> Q300GatePathReading {
+  match installed(layout: layout, c: product.p4261.e1_b.e1_u51) {
     Absent => Q300U51NotObserved
     Present { value: _ } => match layout.measured {
       Absent => Q300Unmeasured
       Present { value: b } => Q300PathRead { path: Q300GatePath {
-        to_u51_pin8: pair_range_standing(os: b.bench.resistances, a: e1_q300_lead_b, b: e1_u51_pin(n: "pin 8")),
-        to_return: pair_range_standing(os: b.bench.resistances, a: e1_q300_lead_b, b: e1_ground_ref),
-        u500_at_most_500: terminals_reading_at_most(rs: b.bench.resistances, c: e1_u500, names: e1_u500_contacts, ceiling_ohms: 500),
-        pad_to_return: pair_polarity_standing(os: b.bench.resistances, a: e1_u500_pad, b: e1_ground_ref),
-        lead_to_pad: pair_polarity_standing(os: b.bench.resistances, a: e1_q300_lead_b, b: e1_u500_pad),
-        u55_at_most_500: terminals_reading_at_most(rs: b.bench.resistances, c: e1_u55, names: e1_u55_pins, ceiling_ohms: 500),
-        u43_pin4: gate_pin_reading(layout: layout, c: e1_u43, number: 4),
-        u55_pin13: translator_pin_reading(layout: layout, c: e1_u55, number: 13),
-        u55_pin16: translator_pin_reading(layout: layout, c: e1_u55, number: 16),
-        u55_pin12: translator_pin_reading(layout: layout, c: e1_u55, number: 12),
+        to_u51_pin8: product.electrical.bench_session.pair_range_standing(os: b.bench.resistances, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u51_pin(n: "pin 8")),
+        to_return: product.electrical.bench_session.pair_range_standing(os: b.bench.resistances, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_ground_ref),
+        u500_at_most_500: terminals_reading_at_most(rs: b.bench.resistances, c: product.p4261.e1_b.e1_u500, names: product.p4261.e1_b.e1_u500_contacts, ceiling_ohms: 500),
+        pad_to_return: product.electrical.bench_session.pair_polarity_standing(os: b.bench.resistances, a: product.p4261.e1_b.e1_u500_pad, b: product.p4261.e1_b.e1_ground_ref),
+        lead_to_pad: product.electrical.bench_session.pair_polarity_standing(os: b.bench.resistances, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u500_pad),
+        u55_at_most_500: terminals_reading_at_most(rs: b.bench.resistances, c: product.p4261.e1_b.e1_u55, names: product.p4261.e1_b.e1_u55_pins, ceiling_ohms: 500),
+        u43_pin4: gate_pin_reading(layout: layout, c: product.p4261.e1_b.e1_u43, number: 4),
+        u55_pin13: translator_pin_reading(layout: layout, c: product.p4261.e1_b.e1_u55, number: 13),
+        u55_pin16: translator_pin_reading(layout: layout, c: product.p4261.e1_b.e1_u55, number: 16),
+        u55_pin12: translator_pin_reading(layout: layout, c: product.p4261.e1_b.e1_u55, number: 12),
       } }
     }
   }

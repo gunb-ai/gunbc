@@ -1,76 +1,56 @@
 module test.claim.printable_assembly_selection_witness
 
-import std.types { Bool, List, String }
-import std.algebra { length }
-import extdeps.languages.json.emit { serialize_json }
-import product.printed_chassis.assembly_geometry { Clearance, Printed, Purchased, Metal }
-import product.printed_chassis.cassette { rear_socket_bolt_clearances }
-import product.printed_chassis.printable_assembly {
-  PrintedAssemblyRoot, ResidentialCassette, CassetteRackReview, DuctRootKind, duct_root_kinds,
-  PlugDuct, SleeveDuct, PlugFitRing, SleeveFitRing, BlowerDuct, BlowerFlatOnEndDuct, PrintableAssembly,
-  PrintableAssemblyReady, PrintableAssemblyRefused, PrintableAssemblySelection, printable_manifest, printed_assembly_root_wire, group_root_kinds,
-}
-import product.printed_chassis.printable_assembly_selection {
-  select_printable_assembly, duct_selection, blower_selection, plane_on_end_selection,
-  duct_card_root, printed_assembly_root_from_wire, printed_assembly_roots,
-}
-import product.printed_chassis.group_duct { group_duct_plans }
-import product.printed_chassis.duct_card_catalog { DuctCard, a16_duct_card, t4_duct_card, a2_duct_card, t10_duct_card, duct_cards, duct_card_unread_reason }
-import product.printed_chassis.gpu_duct { PlugAndFlange, FullDuct, CardFitRing }
-import extdeps.gpu.passive_card_row { CardRow, NeedsReading }
-import extdeps.gpu.nvidia_a16 { a16_card_row }
-import product.printed_chassis.preparation_identity { manifest_identity }
 
-fn selected(root: PrintedAssemblyRoot) -> PrintableAssembly? {
-  match select_printable_assembly(root: root) {
-    PrintableAssemblyReady { assembly: a } => Present { value: a }
-    PrintableAssemblyRefused { reason: _ } => Absent
+fn selected(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot) -> product.printed_chassis.printable_assembly.PrintableAssembly? {
+  match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root: root) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: a } => Present { value: a }
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => Absent
   }
 }
 
-fn ids(a: PrintableAssembly) -> List<String> { map(a.parts, p => p.id) }
+fn ids(a: product.printed_chassis.printable_assembly.PrintableAssembly) -> std.types.List<String> { map(a.parts, p => p.id) }
 
-fn a16_root(kind: DuctRootKind) -> PrintedAssemblyRoot { duct_card_root(card: a16_duct_card, kind: kind) }
+fn a16_root(kind: product.printed_chassis.printable_assembly.DuctRootKind) -> product.printed_chassis.printable_assembly.PrintedAssemblyRoot { product.printed_chassis.printable_assembly_selection.duct_card_root(card: product.printed_chassis.duct_card_catalog.a16_duct_card, kind: kind) }
 
-fn is_clearance(a: PrintableAssembly, id: String) -> Bool {
-  any(a.parts, p => p.id == id && match p.kind { Clearance => true Printed => false Purchased => false Metal => false })
+fn is_clearance(a: product.printed_chassis.printable_assembly.PrintableAssembly, id: String) -> Bool {
+  any(a.parts, p => p.id == id && match p.kind { product.printed_chassis.assembly_geometry.Clearance => true product.printed_chassis.assembly_geometry.Printed => false product.printed_chassis.assembly_geometry.Purchased => false product.printed_chassis.assembly_geometry.Metal => false })
 }
 
 test fn w_residential_cassette_keeps_its_socket_keepouts() -> Bool {
-  match selected(root: ResidentialCassette) {
+  match selected(root: product.printed_chassis.printable_assembly.ResidentialCassette) {
     Present { value: a } =>
-      length(xs: a.required_keepouts) == length(xs: rear_socket_bolt_clearances())
-        && all(rear_socket_bolt_clearances(), k => any(a.required_keepouts, r => r == k.id))
+      std.algebra.length(xs: a.required_keepouts) == std.algebra.length(xs: product.printed_chassis.cassette.rear_socket_bolt_clearances())
+        && all(product.printed_chassis.cassette.rear_socket_bolt_clearances(), k => any(a.required_keepouts, r => r == k.id))
         && all(a.required_keepouts, k => is_clearance(a: a, id: k))
     Absent => false
   }
 }
 
-fn a16_selects(root: PrintedAssemblyRoot, printed: String, with_fan: Bool) -> Bool {
+fn a16_selects(root: product.printed_chassis.printable_assembly.PrintedAssemblyRoot, printed: String, with_fan: Bool) -> Bool {
   match selected(root: root) {
     Present { value: a } =>
-      length(xs: a.parts) == (if with_fan { 4 } else { 3 })
+      std.algebra.length(xs: a.parts) == (if with_fan { 4 } else { 3 })
         && all(concat([printed, "CARD", "POWER-KEEPOUT"], if with_fan { ["FAN"] } else { [] }), i => any(ids(a: a), x => x == i))
-        && length(xs: a.required_keepouts) == 1 && any(a.required_keepouts, k => k == "POWER-KEEPOUT")
+        && std.algebra.length(xs: a.required_keepouts) == 1 && any(a.required_keepouts, k => k == "POWER-KEEPOUT")
         && is_clearance(a: a, id: "POWER-KEEPOUT")
         && !any(a.assembly_members, m => m == "POWER-KEEPOUT")
-        && a.package == printed_assembly_root_wire(root: root)
+        && a.package == product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: root)
     Absent => false
   }
 }
 
 test fn w_a16_duct_selects_exactly_its_parts_and_power_keepout() -> Bool {
-  a16_selects(root: a16_root(kind: PlugDuct), printed: "DUCT", with_fan: true)
-    && a16_selects(root: a16_root(kind: SleeveDuct), printed: "DUCT", with_fan: true)
-    && a16_selects(root: a16_root(kind: PlugFitRing), printed: "FIT-RING", with_fan: false)
-    && a16_selects(root: a16_root(kind: SleeveFitRing), printed: "FIT-RING", with_fan: false)
-    && a16_selects(root: a16_root(kind: BlowerDuct), printed: "DUCT", with_fan: true)
-    && a16_selects(root: a16_root(kind: BlowerFlatOnEndDuct), printed: "DUCT", with_fan: true)
+  a16_selects(root: a16_root(kind: product.printed_chassis.printable_assembly.PlugDuct), printed: "DUCT", with_fan: true)
+    && a16_selects(root: a16_root(kind: product.printed_chassis.printable_assembly.SleeveDuct), printed: "DUCT", with_fan: true)
+    && a16_selects(root: a16_root(kind: product.printed_chassis.printable_assembly.PlugFitRing), printed: "FIT-RING", with_fan: false)
+    && a16_selects(root: a16_root(kind: product.printed_chassis.printable_assembly.SleeveFitRing), printed: "FIT-RING", with_fan: false)
+    && a16_selects(root: a16_root(kind: product.printed_chassis.printable_assembly.BlowerDuct), printed: "DUCT", with_fan: true)
+    && a16_selects(root: a16_root(kind: product.printed_chassis.printable_assembly.BlowerFlatOnEndDuct), printed: "DUCT", with_fan: true)
 }
 
 test fn w_duct_and_residential_cassette_share_no_part_ids() -> Bool {
-  match selected(root: ResidentialCassette) {
-    Present { value: c } => match selected(root: a16_root(kind: PlugDuct)) {
+  match selected(root: product.printed_chassis.printable_assembly.ResidentialCassette) {
+    Present { value: c } => match selected(root: a16_root(kind: product.printed_chassis.printable_assembly.PlugDuct)) {
       Present { value: d } =>
         !any(ids(a: c), x => any(ids(a: d), y => x == y))
       Absent => false
@@ -80,34 +60,34 @@ test fn w_duct_and_residential_cassette_share_no_part_ids() -> Bool {
 }
 
 test fn w_root_wire_round_trips_and_unknown_refuses() -> Bool {
-  all(printed_assembly_roots, r =>
-    match printed_assembly_root_from_wire(s: printed_assembly_root_wire(root: r)) {
-      Present { value: back } => printed_assembly_root_wire(root: back) == printed_assembly_root_wire(root: r)
+  all(product.printed_chassis.printable_assembly_selection.printed_assembly_roots, r =>
+    match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: r)) {
+      Present { value: back } => product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: back) == product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: r)
       Absent => false
     })
-    && match printed_assembly_root_from_wire(s: "cassette") { Present { value: _ } => false Absent => true }
+    && match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: "cassette") { Present { value: _ } => false Absent => true }
 }
 
 test fn w_the_duct_roots_are_enumerated_from_the_card_roster() -> Bool {
-  length(xs: printed_assembly_roots) == 2 + length(xs: duct_cards) * length(xs: duct_root_kinds) + length(xs: group_duct_plans) * length(xs: group_root_kinds)
-    && all(duct_cards, c => all(duct_root_kinds, k =>
-      match printed_assembly_root_from_wire(s: printed_assembly_root_wire(root: duct_card_root(card: c, kind: k))) {
-        Present { value: back } => printed_assembly_root_wire(root: back) == printed_assembly_root_wire(root: duct_card_root(card: c, kind: k))
+  std.algebra.length(xs: product.printed_chassis.printable_assembly_selection.printed_assembly_roots) == 2 + std.algebra.length(xs: product.printed_chassis.duct_card_catalog.duct_cards) * std.algebra.length(xs: product.printed_chassis.printable_assembly.duct_root_kinds) + std.algebra.length(xs: product.printed_chassis.group_duct.group_duct_plans) * std.algebra.length(xs: product.printed_chassis.printable_assembly.group_root_kinds)
+    && all(product.printed_chassis.duct_card_catalog.duct_cards, c => all(product.printed_chassis.printable_assembly.duct_root_kinds, k =>
+      match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: k))) {
+        Present { value: back } => product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: back) == product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: k))
         Absent => false
       }))
     && all(["a16-plug-duct", "a16-sleeve-duct", "a16-plug-fit-ring", "a16-sleeve-fit-ring", "a16-blower-duct", "a16-blower-flat-on-end-duct"], s =>
-      match printed_assembly_root_from_wire(s: s) {
-        Present { value: r } => printed_assembly_root_wire(root: r) == s
+      match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: s) {
+        Present { value: r } => product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: r) == s
         Absent => false
       })
-    && match printed_assembly_root_from_wire(s: "t10-plug-fit-ring") { Present { value: _ } => true Absent => false }
-    && match printed_assembly_root_from_wire(s: "t40-plug-duct") { Present { value: _ } => false Absent => true }
+    && match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: "t10-plug-fit-ring") { Present { value: _ } => true Absent => false }
+    && match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: "t40-plug-duct") { Present { value: _ } => false Absent => true }
 }
 
 test fn w_duct_manifest_names_its_root_and_keepout() -> Bool {
-  match selected(root: a16_root(kind: SleeveFitRing)) {
+  match selected(root: a16_root(kind: product.printed_chassis.printable_assembly.SleeveFitRing)) {
     Present { value: a } => {
-      let m = serialize_json(v: printable_manifest(a: a))
+      let m = extdeps.languages.json.emit.serialize_json(v: product.printed_chassis.printable_assembly.printable_manifest(a: a))
       string_contains(s: m, pattern: "\"root\": \"a16-sleeve-fit-ring\"") && string_contains(s: m, pattern: "\"required_keepouts\": [\"POWER-KEEPOUT\"]")
         && string_contains(s: m, pattern: "\"presentation\": {\"axes\": ")
     }
@@ -116,8 +96,8 @@ test fn w_duct_manifest_names_its_root_and_keepout() -> Bool {
 }
 
 test fn w_the_prepared_root_is_bound_by_the_manifest_digest() -> Bool {
-  match manifest_identity(content: "{\"root\": \"cassette-rack-review\", \"parts\": []}") {
-    Present { value: a } => match manifest_identity(content: "{\"root\": \"residential-cassette\", \"parts\": []}") {
+  match product.printed_chassis.preparation_identity.manifest_identity(content: "{\"root\": \"cassette-rack-review\", \"parts\": []}") {
+    Present { value: a } => match product.printed_chassis.preparation_identity.manifest_identity(content: "{\"root\": \"residential-cassette\", \"parts\": []}") {
       Present { value: b } => a.digest.hex != b.digest.hex && a.root_wire == "cassette-rack-review" && b.root_wire == "residential-cassette"
       Absent => false
     }
@@ -126,60 +106,60 @@ test fn w_the_prepared_root_is_bound_by_the_manifest_digest() -> Bool {
 }
 
 test fn w_a_manifest_without_a_root_refuses() -> Bool {
-  match manifest_identity(content: "{\"parts\": []}") { Present { value: _ } => false Absent => true }
+  match product.printed_chassis.preparation_identity.manifest_identity(content: "{\"parts\": []}") { Present { value: _ } => false Absent => true }
 }
 
-fn refuses_naming(s: PrintableAssemblySelection, card: DuctCard) -> Bool {
+fn refuses_naming(s: product.printed_chassis.printable_assembly.PrintableAssemblySelection, card: product.printed_chassis.duct_card_catalog.DuctCard) -> Bool {
   match s {
-    PrintableAssemblyReady { assembly: _ } => false
-    PrintableAssemblyRefused { reason: r } => r == duct_card_unread_reason(card: card) && string_contains(s: r, pattern: "end face")
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: card) && string_contains(s: r, pattern: "end face")
   }
 }
 
 test fn w_an_unread_card_refuses_every_shape_by_naming_its_reading() -> Bool {
-  all([t4_duct_card], c =>
-    all(duct_root_kinds, k => refuses_naming(s: select_printable_assembly(root: duct_card_root(card: c, kind: k)), card: c))
-    && refuses_naming(s: duct_selection(root: duct_card_root(card: c, kind: PlugDuct), card: c, mount: PlugAndFlange, extent: FullDuct), card: c)
-      && refuses_naming(s: blower_selection(root: duct_card_root(card: c, kind: BlowerDuct), card: c), card: c)
-      && refuses_naming(s: plane_on_end_selection(root: duct_card_root(card: c, kind: BlowerFlatOnEndDuct), card: c), card: c))
+  all([product.printed_chassis.duct_card_catalog.t4_duct_card], c =>
+    all(product.printed_chassis.printable_assembly.duct_root_kinds, k => refuses_naming(s: product.printed_chassis.printable_assembly_selection.select_printable_assembly(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: k)), card: c))
+    && refuses_naming(s: product.printed_chassis.printable_assembly_selection.duct_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.PlugDuct), card: c, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct), card: c)
+      && refuses_naming(s: product.printed_chassis.printable_assembly_selection.blower_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.BlowerDuct), card: c), card: c)
+      && refuses_naming(s: product.printed_chassis.printable_assembly_selection.plane_on_end_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.BlowerFlatOnEndDuct), card: c), card: c))
 }
 
 test fn w_the_read_t10_refuses_every_single_card_shape_naming_its_unread_inserts() -> Bool {
-  all(duct_root_kinds, k => match select_printable_assembly(root: duct_card_root(card: t10_duct_card, kind: k)) {
-    PrintableAssemblyReady { assembly: _ } => false
-    PrintableAssemblyRefused { reason: r } => r == duct_card_unread_reason(card: t10_duct_card) && string_contains(s: r, pattern: "end-cap inserts: not observed")
+  all(product.printed_chassis.printable_assembly.duct_root_kinds, k => match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: product.printed_chassis.duct_card_catalog.t10_duct_card, kind: k)) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: product.printed_chassis.duct_card_catalog.t10_duct_card) && string_contains(s: r, pattern: "end-cap inserts: not observed")
   })
 }
 
 test fn w_a_read_card_without_inserts_refuses_every_single_card_shape_by_naming_them() -> Bool {
-  all(duct_root_kinds, k => match select_printable_assembly(root: duct_card_root(card: a2_duct_card, kind: k)) {
-    PrintableAssemblyReady { assembly: _ } => false
-    PrintableAssemblyRefused { reason: r } => r == duct_card_unread_reason(card: a2_duct_card) && string_contains(s: r, pattern: "end-cap inserts: the card has none (observed)")
+  all(product.printed_chassis.printable_assembly.duct_root_kinds, k => match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: product.printed_chassis.duct_card_catalog.a2_duct_card, kind: k)) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => r == product.printed_chassis.duct_card_catalog.duct_card_unread_reason(card: product.printed_chassis.duct_card_catalog.a2_duct_card) && string_contains(s: r, pattern: "end-cap inserts: the card has none (observed)")
   })
 }
 
 test fn w_the_a2_row_fit_plate_selects_through_the_same_function() -> Bool {
-  match printed_assembly_root_from_wire(s: "a2-altra-row-fit-plate") {
+  match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: "a2-altra-row-fit-plate") {
     Absent => false
-    Present { value: r } => match select_printable_assembly(root: r) {
-      PrintableAssemblyRefused { reason: _ } => false
-      PrintableAssemblyReady { assembly: a } => count(filter(a.parts, p => match p.kind { Printed => true _ => false })) == 1
-        && count(filter(a.parts, p => match p.kind { Purchased => true _ => false })) == 4
-        && printed_assembly_root_wire(root: a.root) == "a2-altra-row-fit-plate"
+    Present { value: r } => match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root: r) {
+      product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => false
+      product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: a } => count(filter(a.parts, p => match p.kind { product.printed_chassis.assembly_geometry.Printed => true _ => false })) == 1
+        && count(filter(a.parts, p => match p.kind { product.printed_chassis.assembly_geometry.Purchased => true _ => false })) == 4
+        && product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: a.root) == "a2-altra-row-fit-plate"
     }
   }
 }
 
 test fn w_the_read_card_selects_through_the_same_function() -> Bool {
-  match duct_selection(root: a16_root(kind: PlugDuct), card: a16_duct_card, mount: PlugAndFlange, extent: FullDuct) {
-    PrintableAssemblyReady { assembly: _ } => true
-    PrintableAssemblyRefused { reason: _ } => false
+  match product.printed_chassis.printable_assembly_selection.duct_selection(root: a16_root(kind: product.printed_chassis.printable_assembly.PlugDuct), card: product.printed_chassis.duct_card_catalog.a16_duct_card, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct) {
+    product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => true
+    product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => false
   }
 }
 
 test fn w_the_a16_plug_fit_ring_geometry_is_pinned() -> Bool {
-  match selected(root: a16_root(kind: PlugFitRing)) {
-    Present { value: a } => match manifest_identity(content: serialize_json(v: printable_manifest(a: a))) {
+  match selected(root: a16_root(kind: product.printed_chassis.printable_assembly.PlugFitRing)) {
+    Present { value: a } => match product.printed_chassis.preparation_identity.manifest_identity(content: extdeps.languages.json.emit.serialize_json(v: product.printed_chassis.printable_assembly.printable_manifest(a: a))) {
       Present { value: m } => m.root_wire == "a16-plug-fit-ring" && m.digest.hex == "dfd96224521f6c69fc5b48a1d50e49cb72b6525a90f03bbcafc534d06f4d14aa"
       Absent => false
     }
@@ -187,35 +167,35 @@ test fn w_the_a16_plug_fit_ring_geometry_is_pinned() -> Bool {
   }
 }
 
-data slot_count_unread_card: DuctCard = DuctCard {
-  row: CardRow {
-    id: a16_card_row.id, product: a16_card_row.product, height_class: a16_card_row.height_class,
-    slot_count: NeedsReading { read_obligation: "supplied by the witness: the card's slot count" },
-    length: a16_card_row.length, height: a16_card_row.height, brackets: a16_card_row.brackets,
-    auxiliary_power: a16_card_row.auxiliary_power, board_power: a16_card_row.board_power,
-    required_airflow: a16_card_row.required_airflow, airflow_direction: a16_card_row.airflow_direction,
-    sources: a16_card_row.sources,
+data slot_count_unread_card: product.printed_chassis.duct_card_catalog.DuctCard = product.printed_chassis.duct_card_catalog.DuctCard {
+  row: extdeps.gpu.passive_card_row.CardRow {
+    id: extdeps.gpu.nvidia_a16.a16_card_row.id, product: extdeps.gpu.nvidia_a16.a16_card_row.product, height_class: extdeps.gpu.nvidia_a16.a16_card_row.height_class,
+    slot_count: extdeps.cited_field.NeedsReading { read_obligation: "supplied by the witness: the card's slot count" },
+    length: extdeps.gpu.nvidia_a16.a16_card_row.length, height: extdeps.gpu.nvidia_a16.a16_card_row.height, brackets: extdeps.gpu.nvidia_a16.a16_card_row.brackets,
+    auxiliary_power: extdeps.gpu.nvidia_a16.a16_card_row.auxiliary_power, board_power: extdeps.gpu.nvidia_a16.a16_card_row.board_power,
+    required_airflow: extdeps.gpu.nvidia_a16.a16_card_row.required_airflow, airflow_direction: extdeps.gpu.nvidia_a16.a16_card_row.airflow_direction,
+    sources: extdeps.gpu.nvidia_a16.a16_card_row.sources,
   },
-  end_face: a16_duct_card.end_face,
+  end_face: product.printed_chassis.duct_card_catalog.a16_duct_card.end_face,
   observed_slot_count: Absent,
 }
 
-fn ready(s: PrintableAssemblySelection) -> Bool {
-  match s { PrintableAssemblyReady { assembly: _ } => true PrintableAssemblyRefused { reason: _ } => false }
+fn ready(s: product.printed_chassis.printable_assembly.PrintableAssemblySelection) -> Bool {
+  match s { product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => true product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => false }
 }
 
-fn refused_naming_slot_count(s: PrintableAssemblySelection) -> Bool {
-  match s { PrintableAssemblyReady { assembly: _ } => false PrintableAssemblyRefused { reason: r } => string_contains(s: r, pattern: "slot count") }
+fn refused_naming_slot_count(s: product.printed_chassis.printable_assembly.PrintableAssemblySelection) -> Bool {
+  match s { product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => string_contains(s: r, pattern: "slot count") }
 }
 
 test fn w_an_unread_slot_count_refuses_only_the_blower_shapes() -> Bool {
   let c = slot_count_unread_card
-  ready(s: duct_selection(root: duct_card_root(card: c, kind: PlugFitRing), card: c, mount: PlugAndFlange, extent: CardFitRing))
-    && ready(s: duct_selection(root: duct_card_root(card: c, kind: PlugDuct), card: c, mount: PlugAndFlange, extent: FullDuct))
-    && refused_naming_slot_count(s: blower_selection(root: duct_card_root(card: c, kind: BlowerDuct), card: c))
-    && refused_naming_slot_count(s: plane_on_end_selection(root: duct_card_root(card: c, kind: BlowerFlatOnEndDuct), card: c))
+  ready(s: product.printed_chassis.printable_assembly_selection.duct_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.PlugFitRing), card: c, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.CardFitRing))
+    && ready(s: product.printed_chassis.printable_assembly_selection.duct_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.PlugDuct), card: c, mount: product.printed_chassis.gpu_duct.PlugAndFlange, extent: product.printed_chassis.gpu_duct.FullDuct))
+    && refused_naming_slot_count(s: product.printed_chassis.printable_assembly_selection.blower_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.BlowerDuct), card: c))
+    && refused_naming_slot_count(s: product.printed_chassis.printable_assembly_selection.plane_on_end_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: product.printed_chassis.printable_assembly.BlowerFlatOnEndDuct), card: c))
 }
 
 test fn w_the_read_slot_count_admits_the_blower_shape() -> Bool {
-  ready(s: blower_selection(root: duct_card_root(card: a16_duct_card, kind: BlowerDuct), card: a16_duct_card))
+  ready(s: product.printed_chassis.printable_assembly_selection.blower_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: product.printed_chassis.duct_card_catalog.a16_duct_card, kind: product.printed_chassis.printable_assembly.BlowerDuct), card: product.printed_chassis.duct_card_catalog.a16_duct_card))
 }

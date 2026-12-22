@@ -1,239 +1,203 @@
 module v2.test.claim.namespace_graft.uncarried_item_attribution
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.types { Bool, List }
-import std.algebra { collection_concat_shape }
-import std.optional { Absent, Optional, Present }
-import v2.extdeps.languages.dag { dag_grammar_atom, dag_named_edge, dag_surface_edge }
-import v2.std.diagnostic {
-  Accepted,
-  DeclarationLocus,
-  Diagnostic,
-  InvariantPortLocus,
-  NodeLocus,
-  Rejected,
-  SourcePortLocus,
-  Textual
-}
-import v2.std.node {
-  Atom,
-  Authored,
-  Conj,
-  Edge,
-  Node,
-  NotADeclaration,
-  Symbol,
-  TypeNode,
-  node_equal_ignoring_provenance
-}
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_spine_node }
-import v2.compiler.namespace_graft {
-  module_header_containment_graft,
-  namespace_graft_body_for_graft
-}
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_spine_node }
-import v2.compiler.namespace_graft {
-  module_header_containment_graft,
-  namespace_graft_body_for_graft
-}
 
-fn uai_atom_node(sym: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: sym } },
+fn uai_atom_node(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn uai_qn_spine(segments: QualifiedName) -> Node {
-  qualified_name_spine_node(qn: segments, occurrence_id: OccurrenceSynthetic)
+fn uai_qn_spine(segments: v2.std.qualified_name.QualifiedName) -> v2.std.node.Node {
+  v2.std.qualified_name.qualified_name_spine_node(qn: segments, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn uai_module_root(qn: QualifiedName, body_edges: List<Edge>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn uai_module_root(qn: v2.std.qualified_name.QualifiedName, body_edges: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: concat(
       [
-        dag_surface_edge(edge: ^dag_surface_module_header,
-          target: dag_grammar_atom(id: ^dag_surface_module_header)
+        v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+          target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
         ),
-        dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+        v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
           target: uai_qn_spine(segments: qn)
         )
       ],
       body_edges
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn uai_identity_shell(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn uai_identity_shell(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_named_edge(
+      v2.extdeps.languages.dag.dag_named_edge(
         name: ^grammar_production_identity_node_projection,
-        target: dag_grammar_atom(id: id)
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: id)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn uai_captured_edge(target: Node) -> Edge {
-  Edge {
-    label: Authored { name: ^grammar_production_captured_node_projection },
+fn uai_captured_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: ^grammar_production_captured_node_projection },
     target: target,
-    declaration: NotADeclaration
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn uai_item_shell(inner_id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn uai_item_shell(inner_id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_named_edge(
+      v2.extdeps.languages.dag.dag_named_edge(
         name: ^grammar_production_identity_node_projection,
-        target: dag_grammar_atom(id: ^dag_surface_top_level_item)
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_top_level_item)
       ),
       uai_captured_edge(target: uai_identity_shell(id: inner_id))
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn uai_item_shell_over_unit(unit_id: Symbol, nested: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn uai_item_shell_over_unit(unit_id: v2.std.node.Symbol, nested: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_named_edge(
+      v2.extdeps.languages.dag.dag_named_edge(
         name: ^grammar_production_identity_node_projection,
-        target: dag_grammar_atom(id: ^dag_surface_top_level_item)
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_top_level_item)
       ),
-      uai_captured_edge(target: Node {
-        kind: TypeNode { connective: Conj },
+      uai_captured_edge(target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          dag_named_edge(
+          v2.extdeps.languages.dag.dag_named_edge(
             name: ^grammar_production_identity_node_projection,
-            target: dag_grammar_atom(id: unit_id)
+            target: v2.extdeps.languages.dag.dag_grammar_atom(id: unit_id)
           ),
           uai_captured_edge(target: nested)
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       })
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-data uai_qn: QualifiedName = qualified_name_from_dotted_string(dotted: "v2.test.namespace_graft.uncarried")
+data uai_qn: v2.std.qualified_name.QualifiedName = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.namespace_graft.uncarried")
 
-data uai_lost_item_shell: Node = uai_item_shell(inner_id: ^uaiUnhomomedTopLevelItem)
+data uai_lost_item_shell: v2.std.node.Node = uai_item_shell(inner_id: ^uaiUnhomomedTopLevelItem)
 
-data uai_lost_root: Node = uai_module_root(qn: uai_qn, body_edges: [uai_captured_edge(target: uai_lost_item_shell)])
+data uai_lost_root: v2.std.node.Node = uai_module_root(qn: uai_qn, body_edges: [uai_captured_edge(target: uai_lost_item_shell)])
 
-data uai_accepted_root: Node = uai_module_root(
+data uai_accepted_root: v2.std.node.Node = uai_module_root(
   qn: uai_qn,
   body_edges: [
     uai_captured_edge(target: uai_identity_shell(id: ^dag_surface_data_decl)),
-    Edge {
-      label: Authored { name: ^UaiPilotFn },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^UaiPilotFn },
       target: uai_atom_node(sym: ^UaiPilotFn),
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ]
 )
 
-data uai_unattributable_inner: Node = uai_identity_shell(id: ^dag_surface_data_decl)
+data uai_unattributable_inner: v2.std.node.Node = uai_identity_shell(id: ^dag_surface_data_decl)
 
-data uai_unattributable_outer: Node = Node {
-  kind: TypeNode { connective: Conj },
+data uai_unattributable_outer: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    dag_named_edge(
+    v2.extdeps.languages.dag.dag_named_edge(
       name: ^grammar_production_identity_node_projection,
-      target: dag_grammar_atom(id: ^dag_surface_top_level_item)
+      target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_top_level_item)
     ),
-    uai_captured_edge(target: Node {
-      kind: TypeNode { connective: Conj },
+    uai_captured_edge(target: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
-        dag_named_edge(
+        v2.extdeps.languages.dag.dag_named_edge(
           name: ^grammar_production_identity_node_projection,
-          target: dag_grammar_atom(id: ^dag_surface_top_level_item)
+          target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_top_level_item)
         ),
         uai_captured_edge(target: uai_unattributable_inner)
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     })
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data uai_unattributable_root: Node = uai_module_root(
+data uai_unattributable_root: v2.std.node.Node = uai_module_root(
   qn: uai_qn,
   body_edges: [uai_captured_edge(target: uai_unattributable_outer)]
 )
 
-data uai_lost_nested_shell: Node = uai_identity_shell(id: ^dag_surface_top_level_item)
+data uai_lost_nested_shell: v2.std.node.Node = uai_identity_shell(id: ^dag_surface_top_level_item)
 
-data uai_lost_under_unit_outer: Node = uai_item_shell_over_unit(
+data uai_lost_under_unit_outer: v2.std.node.Node = uai_item_shell_over_unit(
   unit_id: ^dag_surface_data_decl,
   nested: uai_lost_nested_shell
 )
 
-data uai_lost_under_unit_root: Node = uai_module_root(
+data uai_lost_under_unit_root: v2.std.node.Node = uai_module_root(
   qn: uai_qn,
   body_edges: [uai_captured_edge(target: uai_lost_under_unit_outer)]
 )
 
-fn uai_refusal(root: Node) -> Optional<Diagnostic> {
-  match module_header_containment_graft(root: root) {
-    Accepted { value: _, diagnostics: _ } => Absent
-    Rejected { diagnostics: d } => Present { value: d.head }
+fn uai_refusal(root: v2.std.node.Node) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  match v2.compiler.namespace_graft.module_header_containment_graft(root: root) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: d.head }
   }
 }
 
-fn uai_refused_at(root: Node) -> Optional<Node> {
+fn uai_refused_at(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match uai_refusal(root: root) {
-    Absent => Absent
-    Present { value: d } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } =>
       match d.at {
-        NodeLocus { anchor: a } => Present { value: a.at.node }
-        Textual { file: _, extent: _ } => Absent
-        SourcePortLocus { anchor: _, file: _, extent: _ } => Absent
-        InvariantPortLocus { anchor: _, invariant: _ } => Absent
-        DeclarationLocus { declaration: _ } => Absent
+        v2.std.diagnostic.NodeLocus { anchor: a } => std.optional.Present { value: a.at.node }
+        v2.std.diagnostic.Textual { file: _, extent: _ } => std.optional.Absent
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => std.optional.Absent
+        v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => std.optional.Absent
+        v2.std.diagnostic.DeclarationLocus { declaration: _ } => std.optional.Absent
       }
   }
 }
 
-fn uai_refusal_reason_is(root: Node, reason: Symbol) -> Bool {
+fn uai_refusal_reason_is(root: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
   match uai_refusal(root: root) {
-    Absent => false
-    Present { value: d } => d.reason == reason
+    std.optional.Absent => false
+    std.optional.Present { value: d } => d.reason == reason
   }
 }
 
-fn uai_locus_is(root: Node, expected: Node) -> Bool {
+fn uai_locus_is(root: v2.std.node.Node, expected: v2.std.node.Node) -> Bool {
   match uai_refused_at(root: root) {
-    Absent => false
-    Present { value: n } => node_equal_ignoring_provenance(a: n, b: expected)
+    std.optional.Absent => false
+    std.optional.Present { value: n } => v2.std.node.node_equal_ignoring_provenance(a: n, b: expected)
   }
 }
 
-fn uai_body(root: Node) -> Optional<Node> {
-  let body = namespace_graft_body_for_graft(root: root)
+fn uai_body(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let body = v2.compiler.namespace_graft.namespace_graft_body_for_graft(root: root)
   body.uncarried
 }
 
-fn uai_witness_is(root: Node, expected: Node) -> Bool {
+fn uai_witness_is(root: v2.std.node.Node, expected: v2.std.node.Node) -> Bool {
   match uai_body(root: root) {
-    Absent => false
-    Present { value: n } => node_equal_ignoring_provenance(a: n, b: expected)
+    std.optional.Absent => false
+    std.optional.Present { value: n } => v2.std.node.node_equal_ignoring_provenance(a: n, b: expected)
   }
 }
 
-fn uai_loss(root: Node) -> Bool {
-  let body = namespace_graft_body_for_graft(root: root)
+fn uai_loss(root: v2.std.node.Node) -> Bool {
+  let body = v2.compiler.namespace_graft.namespace_graft_body_for_graft(root: root)
   body.loss
 }
 
@@ -249,14 +213,14 @@ test fn uncarried_item_refusal_no_longer_stands_at_the_module_root_holds() -> Bo
 }
 
 test fn carried_body_is_accepted_and_names_no_item_holds() -> Bool {
-  match module_header_containment_graft(root: uai_accepted_root) {
-    Accepted { value: _, diagnostics: _ } =>
+  match v2.compiler.namespace_graft.module_header_containment_graft(root: uai_accepted_root) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       !uai_loss(root: uai_accepted_root)
         && match uai_body(root: uai_accepted_root) {
-          Absent => true
-          Present { value: _ } => false
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -264,8 +228,8 @@ test fn unattributable_surplus_refuses_without_naming_an_item_holds() -> Bool {
   uai_loss(root: uai_unattributable_root)
     && uai_refusal_reason_is(root: uai_unattributable_root, reason: ^namespace_graft_body_dissolved_refused)
     && match uai_body(root: uai_unattributable_root) {
-      Absent => uai_locus_is(root: uai_unattributable_root, expected: uai_unattributable_root)
-      Present { value: _ } => false
+      std.optional.Absent => uai_locus_is(root: uai_unattributable_root, expected: uai_unattributable_root)
+      std.optional.Present { value: _ } => false
     }
 }
 

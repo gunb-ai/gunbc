@@ -1,51 +1,8 @@
 module v2.test.claim.execution.data_decl_lowering_grounding
 
-import std.types { List }
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, fold_list, list_at_optional }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import v2.compiler.infer {
-  DerivedGrounding,
-  GroundingNotDerived,
-  infer
-}
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.integer { integer_decimal_digit_type_node, integer_decimal_digits_type_node }
-import v2.extdeps.languages.dag {
-  dag_int_literal_node_from_lexeme,
-  dag_language_model,
-  dag_node_is_int_literal_atom
-}
-import v2.std.artifact { Artifact, SourceFile }
 
-import v2.std.diagnostic { Accepted, Diagnostic, Diagnostics, None, Outcome, Rejected, Some }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence,
-  OrderLabels,
-  arrow_signature_order_read,
-  Arrow,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  TypeNode,
-  node_subtree_nodes,
-  ArrowBodyEdge,
-  edge_is_core,
-  StructuralLabel,
-  NotADeclaration
-}
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ddl_data_source: String = "module ddl_probe\n\ndata ddl_value: Int = 42\n"
 
@@ -53,76 +10,76 @@ data ddl_fn_eq_source: String = "module ddl_probe\n\nfn ddl_value() -> Int = 42\
 
 data ddl_fn_brace_source: String = "module ddl_probe\n\nfn ddl_value() -> Int { 42 }\n"
 
-fn ddl_ingest(source: String) -> SourceRootIngest {
-  Cons {
-    head: DagSourceReadWitness {
-      source: Medium { carried: source, fidelity: Lossless },
-      artifact: Artifact {
-        kind: SourceFile,
+fn ddl_ingest(source: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+      artifact: v2.std.artifact.Artifact {
+        kind: v2.std.artifact.SourceFile,
         id: ^ddl_probe_artifact,
         file_path: "src/v2/test/claim/execution/ddl_probe.dag"
       },
       compilation_unit: ^ddl_probe_cu,
       source_root: V2Tree
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-fn ddl_admission() -> Admission {
-  Admission {
-    subject: ResolutionSubject { name: Cons { head: ^ddl_probe, tail: Empty } },
-    imports: Empty
+fn ddl_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^ddl_probe, tail: std.algebra.Empty } },
+    imports: std.algebra.Empty
   }
 }
 
-fn ddl_resolved(source: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
+fn ddl_resolved(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: ddl_ingest(source: source),
     admission: ddl_admission(),
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn ddl_data_resolved() -> Outcome<ResolvedTree> {
+fn ddl_data_resolved() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ddl_resolved(source: ddl_data_source)
 }
 
-fn ddl_fn_eq_resolved() -> Outcome<ResolvedTree> {
+fn ddl_fn_eq_resolved() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ddl_resolved(source: ddl_fn_eq_source)
 }
 
-fn ddl_fn_brace_resolved() -> Outcome<ResolvedTree> {
+fn ddl_fn_brace_resolved() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ddl_resolved(source: ddl_fn_brace_source)
 }
 
-fn ddl_is_frontier_diagnostic(d: Diagnostic) -> Bool {
+fn ddl_is_frontier_diagnostic(d: v2.std.diagnostic.Diagnostic) -> Bool {
   d.reason == ^infer_grounding_not_derived
 }
 
-fn ddl_no_frontier_diagnostic(ds: Diagnostics) -> Bool {
+fn ddl_no_frontier_diagnostic(ds: v2.std.diagnostic.Diagnostics) -> Bool {
   match ds {
-    None => true
-    Some { diagnostics: ne } =>
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: ne } =>
       !ddl_is_frontier_diagnostic(d: ne.head)
         && !any(xs: ne.tail, predicate: fn(d) { ddl_is_frontier_diagnostic(d: d) })
   }
 }
 
-fn ddl_node_holds_value_member(n: Node) -> Bool {
+fn ddl_node_holds_value_member(n: v2.std.node.Node) -> Bool {
   any(xs: n.children, predicate: fn(e) { ddl_edge_names_value_member(e: e) })
 }
 
-fn ddl_value_member(tree: Node) -> Optional<Node> {
-  fold_list(
-    xs: node_subtree_nodes(root: tree),
-    empty: optional_absent(),
+fn ddl_value_member(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: tree),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, n) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if ddl_node_holds_value_member(n: n) {
-            optional_present(value: n)
+            std.optional.optional_present(value: n)
           } else {
             acc
           }
@@ -131,79 +88,79 @@ fn ddl_value_member(tree: Node) -> Optional<Node> {
   )
 }
 
-fn ddl_fully_grounded(resolved: Outcome<ResolvedTree>) -> Bool {
+fn ddl_fully_grounded(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match resolved {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match ddl_value_member(tree: tree.root) {
-        Absent => false
-        Present { value: member } =>
-          match infer(tree: claim_resolved_tree_without_declarations(root: member)) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: _, diagnostics: ds } => ddl_no_frontier_diagnostic(ds: ds)
+        std.optional.Absent => false
+        std.optional.Present { value: member } =>
+          match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: member)) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: _, diagnostics: ds } => ddl_no_frontier_diagnostic(ds: ds)
           }
       }
   }
 }
 
-fn ddl_edge_target_childless(e: Edge) -> Bool {
+fn ddl_edge_target_childless(e: v2.std.node.Edge) -> Bool {
   length(xs: e.target.children) == 0
 }
 
-fn ddl_edge_target_is_int_literal(e: Edge) -> Bool {
-  dag_node_is_int_literal_atom(node: e.target)
+fn ddl_edge_target_is_int_literal(e: v2.std.node.Edge) -> Bool {
+  v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: e.target)
 }
 
-fn ddl_edge_is_body(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: ArrowBodyEdge)
+fn ddl_edge_is_body(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.ArrowBodyEdge)
 }
 
-fn ddl_is_nullary_literal_arrow(n: Node) -> Bool {
+fn ddl_is_nullary_literal_arrow(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Arrow } =>
-      match list_at_optional(xs: n.children, index: 0) {
-        Absent => false
-        Present { value: domain } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match std.algebra.list_at_optional(xs: n.children, index: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: domain } =>
           (length(xs: n.children) == 5)
             && ddl_edge_target_childless(e: domain)
-            && (arrow_signature_order_read(children: n.children) == OrderLabels { labels: [] })
+            && (v2.std.node.arrow_signature_order_read(children: n.children) == v2.std.node.OrderLabels { labels: [] })
             && any(xs: n.children, predicate: fn(e) { ddl_edge_is_body(e: e) && ddl_edge_target_is_int_literal(e: e) })
       }
     _ => false
   }
 }
 
-fn ddl_edge_names_value_member(e: Edge) -> Bool {
+fn ddl_edge_names_value_member(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    StructuralLabel { label: _ } => false
-    Authored { name: n } => (n == ^ddl_value) && ddl_is_nullary_literal_arrow(n: e.target)
-    Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: n } => (n == ^ddl_value) && ddl_is_nullary_literal_arrow(n: e.target)
+    v2.std.node.Positional => false
   }
 }
 
-fn ddl_has_value_member(resolved: Outcome<ResolvedTree>) -> Bool {
+fn ddl_has_value_member(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match resolved {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       any(
-        xs: node_subtree_nodes(root: tree.root),
+        xs: v2.std.node.node_subtree_nodes(root: tree.root),
         predicate: fn(n) { any(xs: n.children, predicate: fn(e) { ddl_edge_names_value_member(e: e) }) }
       )
   }
 }
 
-fn ddl_is_surface_token(n: Node) -> Bool {
+fn ddl_is_surface_token(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => (id == ^dag_token_colon) || (id == ^dag_token_eq)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => (id == ^dag_token_colon) || (id == ^dag_token_eq)
     _ => false
   }
 }
 
-fn ddl_holds_surface_tokens(resolved: Outcome<ResolvedTree>) -> Bool {
+fn ddl_holds_surface_tokens(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match resolved {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: tree, diagnostics: _ } =>
-      any(xs: node_subtree_nodes(root: tree.root), predicate: fn(n) { ddl_is_surface_token(n: n) })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      any(xs: v2.std.node.node_subtree_nodes(root: tree.root), predicate: fn(n) { ddl_is_surface_token(n: n) })
   }
 }
 
@@ -227,92 +184,92 @@ test fn fn_brace_literal_body_grounds_fully_holds() -> Bool {
   ddl_fully_grounded(resolved: ddl_fn_brace_resolved())
 }
 
-fn ddl_hand_grounding(tree: Node, n: Node) -> Int {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
-    Rejected { diagnostics: _ } => 2
-    Accepted { value: inferred, diagnostics: _ } =>
+fn ddl_hand_grounding(tree: v2.std.node.Node, n: v2.std.node.Node) -> Int {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 2
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(n) {
-        Absent => 2
-        Present { value: facts } =>
+        std.optional.Absent => 2
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => 1
-            DerivedGrounding { grounding: _ } => 0
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => 1
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => 0
           }
       }
   }
 }
 
-fn ddl_childless_conj() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn ddl_childless_conj() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn ddl_unauthorized_atom() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^no_authority_declares_this_symbol } },
+fn ddl_unauthorized_atom() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^no_authority_declares_this_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn malformed_literal_payload_stays_on_the_frontier_holds() -> Bool {
   let bogus = ddl_unauthorized_atom()
-  let literal = Node {
-    kind: TypeNode { connective: Atom { identity: ^dag_token_int_literal } },
-    children: [Edge { label: Authored { name: ^integer_literal_magnitude_field }, target: bogus, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+  let literal = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_int_literal } },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^integer_literal_magnitude_field }, target: bogus, declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
   ddl_hand_grounding(tree: literal, n: bogus) == 1
 }
 
-fn ddl_resolved_type(tree: Node, n: Node) -> Optional<Node> {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: inferred, diagnostics: _ } =>
+fn ddl_resolved_type(tree: v2.std.node.Node, n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(n) {
-        Absent => optional_absent()
-        Present { value: facts } =>
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => optional_absent()
-            DerivedGrounding { grounding: g } => optional_present(value: g.witness.structural.evidence)
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.optional.optional_absent()
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => std.optional.optional_present(value: g.witness.structural.evidence)
           }
       }
   }
 }
 
-fn ddl_type_is(t: Optional<Node>, want: Node) -> Bool {
+fn ddl_type_is(t: std.optional.Optional<v2.std.node.Node>, want: v2.std.node.Node) -> Bool {
   match t {
-    Absent => false
-    Present { value: got } => node_same_occurrence(a: got, b: want)
+    std.optional.Absent => false
+    std.optional.Present { value: got } => v2.std.node.node_same_occurrence(a: got, b: want)
   }
 }
 
-fn ddl_edge_target(e: Edge) -> Node {
+fn ddl_edge_target(e: v2.std.node.Edge) -> v2.std.node.Node {
   e.target
 }
 
 test fn accepted_literal_payload_is_typed_by_the_integer_authority_holds() -> Bool {
-  match dag_int_literal_node_from_lexeme(lexeme: "42", occurrence_id: OccurrenceSynthetic) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: literal, diagnostics: _ } =>
-      match list_at_optional(xs: literal.children, index: 0) {
-        Absent => false
-        Present { value: magnitude_edge } =>
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: "42", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: literal, diagnostics: _ } =>
+      match std.algebra.list_at_optional(xs: literal.children, index: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: magnitude_edge } =>
           let magnitude = ddl_edge_target(e: magnitude_edge)
-          match list_at_optional(xs: magnitude.children, index: 0) {
-            Absent => false
-            Present { value: head_edge } =>
-              ddl_type_is(t: ddl_resolved_type(tree: literal, n: magnitude), want: integer_decimal_digits_type_node())
+          match std.algebra.list_at_optional(xs: magnitude.children, index: 0) {
+            std.optional.Absent => false
+            std.optional.Present { value: head_edge } =>
+              ddl_type_is(t: ddl_resolved_type(tree: literal, n: magnitude), want: v2.std.integer.integer_decimal_digits_type_node())
                 && ddl_type_is(
                   t: ddl_resolved_type(tree: literal, n: ddl_edge_target(e: head_edge)),
-                  want: integer_decimal_digit_type_node()
+                  want: v2.std.integer.integer_decimal_digit_type_node()
                 )
           }
       }
   }
 }
 
-fn ddl_arrow_with(domain: Node, codomain: Node) -> Node {
-  anonymous_signature_arrow(domain_types: [domain], codomain: codomain, source: domain)
+fn ddl_arrow_with(domain: v2.std.node.Node, codomain: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.arrow_signature.anonymous_signature_arrow(domain_types: [domain], codomain: codomain, source: domain)
 }
 
 test fn childless_conj_in_codomain_stays_on_the_frontier_holds() -> Bool {
@@ -321,44 +278,44 @@ test fn childless_conj_in_codomain_stays_on_the_frontier_holds() -> Bool {
   ddl_hand_grounding(tree: tree, n: codomain) == 1
 }
 
-fn ddl_member_arrow(member: Node) -> Optional<Node> {
-  fold_list(
+fn ddl_member_arrow(member: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: member.children,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
-          if ddl_edge_names_value_member(e: e) { optional_present(value: ddl_edge_target(e: e)) } else { acc }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if ddl_edge_names_value_member(e: e) { std.optional.optional_present(value: ddl_edge_target(e: e)) } else { acc }
       }
     }
   )
 }
 
-fn ddl_domain_typed_as_empty_product(member: Node, arrow: Node) -> Bool {
-  match list_at_optional(xs: arrow.children, index: 0) {
-    Absent => false
-    Present { value: domain_edge } =>
+fn ddl_domain_typed_as_empty_product(member: v2.std.node.Node, arrow: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: arrow.children, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: domain_edge } =>
       let domain = ddl_edge_target(e: domain_edge)
       match ddl_resolved_type(tree: member, n: domain) {
-        Absent => false
-        Present { value: t } =>
-          (length(xs: t.children) == 0) && (!node_same_occurrence(a: t, b: domain)) && (!node_same_occurrence(a: t, b: arrow))
-            && (match t.kind { TypeNode { connective: Conj } => true  _ => false })
+        std.optional.Absent => false
+        std.optional.Present { value: t } =>
+          (length(xs: t.children) == 0) && (!v2.std.node.node_same_occurrence(a: t, b: domain)) && (!v2.std.node.node_same_occurrence(a: t, b: arrow))
+            && (match t.kind { v2.std.node.TypeNode { connective: v2.std.node.Conj } => true  _ => false })
       }
   }
 }
 
 test fn nullary_arrow_domain_is_typed_as_the_empty_product_holds() -> Bool {
   match ddl_fn_brace_resolved() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match ddl_value_member(tree: tree.root) {
-        Absent => false
-        Present { value: member } =>
+        std.optional.Absent => false
+        std.optional.Present { value: member } =>
           match ddl_member_arrow(member: member) {
-            Absent => false
-            Present { value: arrow } => ddl_domain_typed_as_empty_product(member: member, arrow: arrow)
+            std.optional.Absent => false
+            std.optional.Present { value: arrow } => ddl_domain_typed_as_empty_product(member: member, arrow: arrow)
           }
       }
   }

@@ -1,49 +1,22 @@
 module gunbc.workspace_host_offer_observe
 
-import std.types { String, NonEmptyStr, List, CommitSha }
-import std.algebra { trim }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.hostname { hostname_short_read_command }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.hostname_allocation { observed_host_identity, ObservedHostIdentityResolved, ObservedHostIdentityRefused, observed_host_identity_refusal_text }
-import gunbc.clock_read { clock_now_probed_at }
-import product.placement_supply { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
-import gunbc.fabric.fabric_allocation_store { fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
-import gunbc.runner.runner_microvm_slot_controller { bind_slot_host }
-import gunbc.runner.runner_microvm_host_ready { MicrovmHostBound, MicrovmHostBindingRefused }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_root }
-import gunbc.live_deploy.release_locus { release_locus_dir, RevisionBoundAtEmission }
-import gunbc.workspace_allocation { WorkspaceRequest }
-import gunbc.workspace_commissioning_store { workspace_commissioning_committed_for_slot, WorkspaceCommissioningSupplyReady, WorkspaceCommissioningSupplyRefused }
-import gunbc.runner.workspace_guest_image { workspace_installed_image, WorkspaceImageVerified, WorkspaceImageRefused }
-import gunbc.workspace_tool_observer { workspace_observe_tools, WorkspaceToolsReady, WorkspaceToolsUnobserved }
-import gunbc.workspace_allocation_supply { workspace_observe_host_supply, WorkspaceHostSupplyObserved, WorkspaceHostSupplyUnavailable }
-import gunbc.workspace_gateway_store { workspace_read_gateway_evidence, WorkspaceGatewayEvidenceRead, WorkspaceGatewayEvidenceUnavailable, workspace_gateway_store }
-import gunbc.workspace_offer_producer { WorkspaceHostOfferRead, WorkspaceHostOfferUnmet, workspace_host_offer_admit }
-import gunbc.workspace_allocation_policy { workspace_enrolled_ssh_access }
-import gunbc.workspace_ssh_access { WorkspaceSshFromHost, WorkspaceSshThroughGateway, WorkspaceHostAccessObserved, WorkspaceGatewayAccessObserved }
 
 type WorkspaceHostOfferObservation
-  = WorkspaceHostOffersObserved { reads: List<WorkspaceHostOfferRead> }
-  | WorkspaceHostOfferNameRefused { reason: NonEmptyStr }
+  = WorkspaceHostOffersObserved { reads: std.types.List<gunbc.workspace_offer_producer.WorkspaceHostOfferRead> }
+  | WorkspaceHostOfferNameRefused { reason: std.types.NonEmptyStr }
 
-fn workspace_observe_host_offers(request: WorkspaceRequest) -> WorkspaceHostOfferObservation {
-  match run_shell_command_capture(command: hostname_short_read_command(), transport: LocalExec) {
-    ProcessOutputAbsent => WorkspaceHostOfferNameRefused { reason: "the kernel hostname could not be read (no output)" as NonEmptyStr }
-    ProcessRefused { exit_code: _, stderr: _ } => WorkspaceHostOfferNameRefused { reason: "the kernel hostname could not be read (the command was refused)" as NonEmptyStr }
-    ProcessOutputPresent { text: raw } =>
-      match observed_host_identity(observed: raw) {
-        ObservedHostIdentityRefused { refusal: r } =>
-          WorkspaceHostOfferNameRefused { reason: observed_host_identity_refusal_text(refusal: r) as NonEmptyStr }
-        ObservedHostIdentityResolved { host: host } => {
-          let slots = filter(workspace_execution_slot_identities(), slot => (slot.host as String) == (host as String))
+fn workspace_observe_host_offers(request: gunbc.workspace_allocation.WorkspaceRequest) -> WorkspaceHostOfferObservation {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.hostname.hostname_short_read_command(), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputAbsent => WorkspaceHostOfferNameRefused { reason: "the kernel hostname could not be read (no output)" as std.types.NonEmptyStr }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => WorkspaceHostOfferNameRefused { reason: "the kernel hostname could not be read (the command was refused)" as std.types.NonEmptyStr }
+    extdeps.shell.exec.ProcessOutputPresent { text: raw } =>
+      match gunbc.hostname_allocation.observed_host_identity(observed: raw) {
+        gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
+          WorkspaceHostOfferNameRefused { reason: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r) as std.types.NonEmptyStr }
+        gunbc.hostname_allocation.ObservedHostIdentityResolved { host: host } => {
+          let slots = filter(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), slot => (slot.host as String) == (host as String))
           if slots.count() == 0 {
-            WorkspaceHostOffersObserved { reads: [WorkspaceHostOfferUnmet { host: host, reason: "host has no slot designated for workspace use" }] }
+            WorkspaceHostOffersObserved { reads: [gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: "host has no slot designated for workspace use" }] }
           }
           else { WorkspaceHostOffersObserved { reads: map(slots, slot => workspace_observe_slot_offer(request: request, host: host, slot: slot)) } }
         }
@@ -51,41 +24,41 @@ fn workspace_observe_host_offers(request: WorkspaceRequest) -> WorkspaceHostOffe
   }
 }
 
-fn workspace_observe_slot_offer(request: WorkspaceRequest, host: HostIdentity, slot: RunnerSlotIdentity) -> WorkspaceHostOfferRead {
-  match workspace_commissioning_committed_for_slot(slot: slot) {
-    WorkspaceCommissioningSupplyRefused { reason } => WorkspaceHostOfferUnmet { host: host, reason: reason as NonEmptyStr }
-    WorkspaceCommissioningSupplyReady { committed } => {
-      let release_dir = release_locus_dir(root: microvm_controller_root,
-        revision: RevisionBoundAtEmission { revision: committed.provenance.source_revision as CommitSha }) as NonEmptyStr
-      match workspace_installed_image(release_dir: release_dir as String, identity: request.image) {
-        WorkspaceImageRefused { reason } => WorkspaceHostOfferUnmet { host: host, reason: reason as NonEmptyStr }
-        WorkspaceImageVerified { image } => match bind_slot_host(slot: slot) {
-          MicrovmHostBindingRefused { cause: _ } => WorkspaceHostOfferUnmet { host: host, reason: "slot host binding refused" }
-          MicrovmHostBound { spec, host: _ } => match workspace_observe_tools(release_dir: release_dir, login: spec.job_user) {
-            WorkspaceToolsUnobserved { reason } => WorkspaceHostOfferUnmet { host: host, reason: reason }
-            WorkspaceToolsReady { observation: tools } => match workspace_observe_host_supply(host: host) {
-              WorkspaceHostSupplyUnavailable { reason } => WorkspaceHostOfferUnmet { host: host, reason: reason }
-              WorkspaceHostSupplyObserved { observation: supply } => match workspace_enrolled_ssh_access(owner: request.owner) {
-                Absent => WorkspaceHostOfferUnmet { host: host, reason: "workspace owner has no admitted SSH access policy" }
+fn workspace_observe_slot_offer(request: gunbc.workspace_allocation.WorkspaceRequest, host: product.host_identity.HostIdentity, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.workspace_offer_producer.WorkspaceHostOfferRead {
+  match gunbc.workspace_commissioning_store.workspace_commissioning_committed_for_slot(slot: slot) {
+    gunbc.workspace_commissioning_store.WorkspaceCommissioningSupplyRefused { reason } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: reason as std.types.NonEmptyStr }
+    gunbc.workspace_commissioning_store.WorkspaceCommissioningSupplyReady { committed } => {
+      let release_dir = gunbc.live_deploy.release_locus.release_locus_dir(root: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root,
+        revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: committed.provenance.source_revision as std.types.CommitSha }) as std.types.NonEmptyStr
+      match gunbc.runner.workspace_guest_image.workspace_installed_image(release_dir: release_dir as String, identity: request.image) {
+        gunbc.runner.workspace_guest_image.WorkspaceImageRefused { reason } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: reason as std.types.NonEmptyStr }
+        gunbc.runner.workspace_guest_image.WorkspaceImageVerified { image } => match gunbc.runner.runner_microvm_slot_controller.bind_slot_host(slot: slot) {
+          gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: _ } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: "slot host binding refused" }
+          gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec, host: _ } => match gunbc.workspace_tool_observer.workspace_observe_tools(release_dir: release_dir, login: spec.job_user) {
+            gunbc.workspace_tool_observer.WorkspaceToolsUnobserved { reason } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: reason }
+            gunbc.workspace_tool_observer.WorkspaceToolsReady { observation: tools } => match gunbc.workspace_allocation_supply.workspace_observe_host_supply(host: host) {
+              gunbc.workspace_allocation_supply.WorkspaceHostSupplyUnavailable { reason } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: reason }
+              gunbc.workspace_allocation_supply.WorkspaceHostSupplyObserved { observation: supply } => match gunbc.workspace_allocation_policy.workspace_enrolled_ssh_access(owner: request.owner) {
+                Absent => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: "workspace owner has no admitted SSH access policy" }
                 Present { value: access } => match access {
-                  WorkspaceSshFromHost { identity_file: _ } => match clock_now_probed_at() {
-                    Absent => WorkspaceHostOfferUnmet { host: host, reason: "host offer clock is unavailable" }
-                    Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-                      FabricAllocationStoreUnready { detail } => WorkspaceHostOfferUnmet { host: host, reason: detail }
-                      FabricAllocationStoreReady { store: allocation } => workspace_host_offer_admit(cells: allocation, request: request,
+                  gunbc.workspace_ssh_access.WorkspaceSshFromHost { identity_file: _ } => match gunbc.clock_read.clock_now_probed_at() {
+                    Absent => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: "host offer clock is unavailable" }
+                    Present { value: now } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+                      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: detail }
+                      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: allocation } => gunbc.workspace_offer_producer.workspace_host_offer_admit(cells: allocation, request: request,
                         commissioned: committed, image: image, host: supply, tools: tools,
-                        access: WorkspaceHostAccessObserved { host: host, observed_at: supply.observed_at }, now: now as String)
+                        access: gunbc.workspace_ssh_access.WorkspaceHostAccessObserved { host: host, observed_at: supply.observed_at }, now: now as String)
                     }
                   }
-                  WorkspaceSshThroughGateway => match workspace_read_gateway_evidence(store: workspace_gateway_store(binding: fabric_state_storage_binding()), slot: slot) {
-                    WorkspaceGatewayEvidenceUnavailable { reason } => WorkspaceHostOfferUnmet { host: host, reason: reason }
-                    WorkspaceGatewayEvidenceRead { evidence: gateway } => match clock_now_probed_at() {
-                      Absent => WorkspaceHostOfferUnmet { host: host, reason: "host offer clock is unavailable" }
-                      Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-                        FabricAllocationStoreUnready { detail } => WorkspaceHostOfferUnmet { host: host, reason: detail }
-                        FabricAllocationStoreReady { store: allocation } => workspace_host_offer_admit(cells: allocation, request: request,
+                  gunbc.workspace_ssh_access.WorkspaceSshThroughGateway => match gunbc.workspace_gateway_store.workspace_read_gateway_evidence(store: gunbc.workspace_gateway_store.workspace_gateway_store(binding: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding()), slot: slot) {
+                    gunbc.workspace_gateway_store.WorkspaceGatewayEvidenceUnavailable { reason } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: reason }
+                    gunbc.workspace_gateway_store.WorkspaceGatewayEvidenceRead { evidence: gateway } => match gunbc.clock_read.clock_now_probed_at() {
+                      Absent => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: "host offer clock is unavailable" }
+                      Present { value: now } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+                        gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: host, reason: detail }
+                        gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: allocation } => gunbc.workspace_offer_producer.workspace_host_offer_admit(cells: allocation, request: request,
                           commissioned: committed, image: image, host: supply, tools: tools,
-                          access: WorkspaceGatewayAccessObserved { evidence: gateway }, now: now as String)
+                          access: gunbc.workspace_ssh_access.WorkspaceGatewayAccessObserved { evidence: gateway }, now: now as String)
                       }
                     }
                   }

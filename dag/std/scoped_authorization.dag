@@ -1,75 +1,36 @@
 module std.scoped_authorization
 
-import std.types { NonEmptyStr, String, Bool, Timestamp, List, Int, brand }
-import std.algebra { skip, is_empty, length, is_prefix_of }
-import std.optional { Present, Absent }
-import std.content_hash {
-  ContentHash,
-  ContentHashComparison,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-  compare_content_hash,
-  serialize_content_hash,
-  content_hash_of_value,
-}
-import std.effect_grant {
-  Verb,
-  NamespacePosition,
-  verb_eq,
-  position_under,
-  effect_verb_label,
-  namespace_position_label,
-  namespace_tree_label,
-  verb_of_label,
-  namespace_tree_of_label,
-}
-import std.durable_compare_and_set {
-  CasAttempt,
-  CasExpectation,
-  CasGeneration,
-  CasOutcome,
-  CasCommitted,
-  CasPreconditionFailed,
-  CasStoreRefused,
-  CasReadableSlot,
-  CasReadableAbsent,
-  CasReadablePresent,
-  ExpectSlotAbsent,
-  ExpectSlotGeneration,
-  cas_attempt,
-}
 
-type AuthorizedAction = NonEmptyStr where brand("AuthorizedAction")
+type AuthorizedAction = std.types.NonEmptyStr where brand("AuthorizedAction")
 
-type AttemptIdentity = NonEmptyStr where brand("AttemptIdentity")
+type AttemptIdentity = std.types.NonEmptyStr where brand("AttemptIdentity")
 
 type AuthorizationScope {
-  verb: Verb
-  resource: NamespacePosition
+  verb: std.effect_grant.Verb
+  resource: std.effect_grant.NamespacePosition
   action: AuthorizedAction
 }
 
 type AuthorizationRequest<Subject> {
-  escalation_id: NonEmptyStr
-  scopes: List<AuthorizationScope>
+  escalation_id: std.types.NonEmptyStr
+  scopes: std.types.List<AuthorizationScope>
   subject: Subject
-  purpose: NonEmptyStr
+  purpose: std.types.NonEmptyStr
   attempt: AttemptIdentity
-  intent_hash: ContentHash
+  intent_hash: std.content_hash.ContentHash
   destructive: Bool
 }
 
 type OperatorGrant<Subject> {
-  escalation_id: NonEmptyStr
-  scopes: List<AuthorizationScope>
+  escalation_id: std.types.NonEmptyStr
+  scopes: std.types.List<AuthorizationScope>
   subject: Subject
-  purpose: NonEmptyStr
+  purpose: std.types.NonEmptyStr
   attempt: AttemptIdentity
-  intent_hash: ContentHash
-  granted_by: NonEmptyStr
-  granted_at: Timestamp
-  expires_at: Timestamp
+  intent_hash: std.content_hash.ContentHash
+  granted_by: std.types.NonEmptyStr
+  granted_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
 }
 
 type ScopedAuthorization<Subject>
@@ -79,36 +40,36 @@ type ScopedAuthorization<Subject>
       claim: AuthorizationClaimState
     }
   | AuthorizationDenied {
-      escalation_id: NonEmptyStr
-      denied_by: NonEmptyStr
-      denied_at: Timestamp
-      reason: NonEmptyStr
+      escalation_id: std.types.NonEmptyStr
+      denied_by: std.types.NonEmptyStr
+      denied_at: std.types.Timestamp
+      reason: std.types.NonEmptyStr
     }
 
 type AuthorizationClaimState
   = Unclaimed
-  | ClaimedBy { attempt: AttemptIdentity, claimed_at: Timestamp }
-  | CompletedBy { attempt: AttemptIdentity, completed_at: Timestamp }
-  | AbortedBy { attempt: AttemptIdentity, aborted_at: Timestamp, cause: NonEmptyStr }
+  | ClaimedBy { attempt: AttemptIdentity, claimed_at: std.types.Timestamp }
+  | CompletedBy { attempt: AttemptIdentity, completed_at: std.types.Timestamp }
+  | AbortedBy { attempt: AttemptIdentity, aborted_at: std.types.Timestamp, cause: std.types.NonEmptyStr }
 
 type AuthorizationRefusalCause
-  = AuthorizationNotGranted { escalation_id: NonEmptyStr }
-  | AuthorizationExpired { expires_at: Timestamp, observed_at: Timestamp }
-  | AuthorizationObservedBeforeGrant { granted_at: Timestamp, observed_at: Timestamp }
-  | AuthorizationAlreadyCompleted { completed_by: AttemptIdentity, completed_at: Timestamp }
+  = AuthorizationNotGranted { escalation_id: std.types.NonEmptyStr }
+  | AuthorizationExpired { expires_at: std.types.Timestamp, observed_at: std.types.Timestamp }
+  | AuthorizationObservedBeforeGrant { granted_at: std.types.Timestamp, observed_at: std.types.Timestamp }
+  | AuthorizationAlreadyCompleted { completed_by: AttemptIdentity, completed_at: std.types.Timestamp }
   | AuthorizationClaimedByOtherAttempt { requested: AttemptIdentity, holder: AttemptIdentity }
-  | AuthorizationAborted { aborted_by: AttemptIdentity, cause: NonEmptyStr }
-  | AuthorizationEscalationMismatch { requested: NonEmptyStr, granted: NonEmptyStr }
-  | AuthorizationScopeNotGranted { required: AuthorizationScope, granted: List<AuthorizationScope> }
-  | AuthorizationScopesUnstated { escalation_id: NonEmptyStr }
+  | AuthorizationAborted { aborted_by: AttemptIdentity, cause: std.types.NonEmptyStr }
+  | AuthorizationEscalationMismatch { requested: std.types.NonEmptyStr, granted: std.types.NonEmptyStr }
+  | AuthorizationScopeNotGranted { required: AuthorizationScope, granted: std.types.List<AuthorizationScope> }
+  | AuthorizationScopesUnstated { escalation_id: std.types.NonEmptyStr }
   | AuthorizationAttemptMismatch { requested: AttemptIdentity, granted: AttemptIdentity }
-  | AuthorizationIntentMismatch { requested: ContentHash, granted: ContentHash }
-  | AuthorizationIntentIncomparable { requested: ContentHash, granted: ContentHash }
+  | AuthorizationIntentMismatch { requested: std.content_hash.ContentHash, granted: std.content_hash.ContentHash }
+  | AuthorizationIntentIncomparable { requested: std.content_hash.ContentHash, granted: std.content_hash.ContentHash }
   | AuthorizationDeniedByOperator {
-      escalation_id: NonEmptyStr
-      denied_by: NonEmptyStr
-      denied_at: Timestamp
-      reason: NonEmptyStr
+      escalation_id: std.types.NonEmptyStr
+      denied_by: std.types.NonEmptyStr
+      denied_at: std.types.Timestamp
+      reason: std.types.NonEmptyStr
     }
 
 type AuthorizationDecision<Subject>
@@ -116,12 +77,12 @@ type AuthorizationDecision<Subject>
   | AuthorizationRefused { cause: AuthorizationRefusalCause }
 
 fn scope_covers(granted: AuthorizationScope, requested: AuthorizationScope) -> Bool {
-  verb_eq(a: granted.verb, b: requested.verb)
-    && position_under(target: requested.resource, root: granted.resource)
+  std.effect_grant.verb_eq(a: granted.verb, b: requested.verb)
+    && std.effect_grant.position_under(target: requested.resource, root: granted.resource)
     && granted.action == requested.action
 }
 
-fn scope_covered_by_any(granted: List<AuthorizationScope>, required: AuthorizationScope) -> Bool {
+fn scope_covered_by_any(granted: std.types.List<AuthorizationScope>, required: AuthorizationScope) -> Bool {
   fold(
     granted,
     init: false,
@@ -130,32 +91,32 @@ fn scope_covered_by_any(granted: List<AuthorizationScope>, required: Authorizati
 }
 
 fn first_uncovered_scope(
-  granted: List<AuthorizationScope>,
-  required: List<AuthorizationScope>,
+  granted: std.types.List<AuthorizationScope>,
+  required: std.types.List<AuthorizationScope>,
 ) -> AuthorizationScope? {
   fold(
     required,
     init: none,
     f: (acc, r) =>
       match acc {
-        Present { value: v } => Present { value: v }
-        Absent => if scope_covered_by_any(granted: granted, required: r) { none } else { Present { value: r } }
+        std.optional.Present { value: v } => std.optional.Present { value: v }
+        std.optional.Absent => if scope_covered_by_any(granted: granted, required: r) { none } else { std.optional.Present { value: r } }
       },
   )
 }
 
-fn grant_not_expired_at(observed_at: Timestamp, expires_at: Timestamp) -> Bool {
+fn grant_not_expired_at(observed_at: std.types.Timestamp, expires_at: std.types.Timestamp) -> Bool {
   observed_at <= expires_at
 }
 
-fn grant_reached_at(observed_at: Timestamp, granted_at: Timestamp) -> Bool {
+fn grant_reached_at(observed_at: std.types.Timestamp, granted_at: std.types.Timestamp) -> Bool {
   granted_at <= observed_at
 }
 
 fn authorize_granted<Subject>(
   grant: OperatorGrant<Subject>,
   request: AuthorizationRequest<Subject>,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> AuthorizationDecision<Subject> {
   if grant.escalation_id != request.escalation_id {
     AuthorizationRefused {
@@ -172,22 +133,22 @@ fn authorize_granted<Subject>(
       },
     }
   } else {
-    match compare_content_hash(left: grant.intent_hash, right: request.intent_hash) {
-      ContentHashDifferent =>
+    match std.content_hash.compare_content_hash(left: grant.intent_hash, right: request.intent_hash) {
+      std.content_hash.ContentHashDifferent =>
         AuthorizationRefused {
           cause: AuthorizationIntentMismatch {
             requested: request.intent_hash,
             granted: grant.intent_hash,
           },
         }
-      ContentHashCrossFamilyIncomparable =>
+      std.content_hash.ContentHashCrossFamilyIncomparable =>
         AuthorizationRefused {
           cause: AuthorizationIntentIncomparable {
             requested: request.intent_hash,
             granted: grant.intent_hash,
           },
         }
-      ContentHashEqual =>
+      std.content_hash.ContentHashEqual =>
         authorize_reached_scope(grant: grant, request: request, observed_at: observed_at)
     }
   }
@@ -196,26 +157,26 @@ fn authorize_granted<Subject>(
 fn authorize_reached_scope<Subject>(
   grant: OperatorGrant<Subject>,
   request: AuthorizationRequest<Subject>,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> AuthorizationDecision<Subject> {
-  if is_empty(request.scopes) {
+  if std.algebra.is_empty(request.scopes) {
     AuthorizationRefused {
       cause: AuthorizationScopesUnstated { escalation_id: request.escalation_id },
     }
   } else {
     match first_uncovered_scope(granted: grant.scopes, required: request.scopes) {
-      Present { value: missing } =>
+      std.optional.Present { value: missing } =>
         AuthorizationRefused {
           cause: AuthorizationScopeNotGranted { required: missing, granted: grant.scopes },
         }
-      Absent => authorize_reached_time(grant: grant, observed_at: observed_at)
+      std.optional.Absent => authorize_reached_time(grant: grant, observed_at: observed_at)
     }
   }
 }
 
 fn authorize_reached_time<Subject>(
   grant: OperatorGrant<Subject>,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> AuthorizationDecision<Subject> {
   if !grant_reached_at(observed_at: observed_at, granted_at: grant.granted_at) {
     AuthorizationRefused {
@@ -239,7 +200,7 @@ fn authorize_reached_time<Subject>(
 fn authorize<Subject>(
   authorization: ScopedAuthorization<Subject>,
   request: AuthorizationRequest<Subject>,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> AuthorizationDecision<Subject> {
   match authorization {
     AuthorizationPending { request: _ } =>
@@ -282,86 +243,86 @@ fn authorize<Subject>(
   }
 }
 
-fn authorization_claim_key(escalation_id: NonEmptyStr) -> NonEmptyStr {
-  concat(authorization_claim_key_scope, escalation_id as String) as NonEmptyStr
+fn authorization_claim_key(escalation_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(authorization_claim_key_scope, escalation_id as String) as std.types.NonEmptyStr
 }
 
 data authorization_claim_key_scope: String = "scoped-authorization-"
 
-fn serialize_authorization_claim_state(state: AuthorizationClaimState) -> NonEmptyStr {
+fn serialize_authorization_claim_state(state: AuthorizationClaimState) -> std.types.NonEmptyStr {
   match state {
-    Unclaimed => "unclaimed" as NonEmptyStr
+    Unclaimed => "unclaimed" as std.types.NonEmptyStr
     ClaimedBy { attempt: who, claimed_at: when } =>
-      concat("claimed-by\t", concat(who as String, concat("\t", when))) as NonEmptyStr
+      concat("claimed-by\t", concat(who as String, concat("\t", when))) as std.types.NonEmptyStr
     CompletedBy { attempt: who, completed_at: when } =>
-      concat("completed-by\t", concat(who as String, concat("\t", when))) as NonEmptyStr
+      concat("completed-by\t", concat(who as String, concat("\t", when))) as std.types.NonEmptyStr
     AbortedBy { attempt: who, aborted_at: when, cause: why } =>
       concat(
         "aborted-by\t",
         concat(who as String, concat("\t", concat(when, concat("\t", why as String)))),
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
   }
 }
 
 fn claim_authorization(
-  escalation_id: NonEmptyStr,
-  expected: CasExpectation,
+  escalation_id: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasExpectation,
   proposed: AuthorizationClaimState,
-) -> CasAttempt<NonEmptyStr> {
+) -> std.durable_compare_and_set.CasAttempt<std.types.NonEmptyStr> {
   let payload = serialize_authorization_claim_state(state: proposed)
-  cas_attempt(
+  std.durable_compare_and_set.cas_attempt(
     key: authorization_claim_key(escalation_id: escalation_id),
     expected: expected,
     proposed: payload,
-    proposed_content: content_hash_of_value(value: payload),
+    proposed_content: std.content_hash.content_hash_of_value(value: payload),
   )
 }
 
-fn claim_transition_claimed(attempt: AttemptIdentity, at: Timestamp) -> AuthorizationClaimState {
+fn claim_transition_claimed(attempt: AttemptIdentity, at: std.types.Timestamp) -> AuthorizationClaimState {
   ClaimedBy { attempt: attempt, claimed_at: at }
 }
 
-fn claim_transition_completed(attempt: AttemptIdentity, at: Timestamp) -> AuthorizationClaimState {
+fn claim_transition_completed(attempt: AttemptIdentity, at: std.types.Timestamp) -> AuthorizationClaimState {
   CompletedBy { attempt: attempt, completed_at: at }
 }
 
 fn claim_transition_aborted(
   attempt: AttemptIdentity,
-  at: Timestamp,
-  cause: NonEmptyStr,
+  at: std.types.Timestamp,
+  cause: std.types.NonEmptyStr,
 ) -> AuthorizationClaimState {
   AbortedBy { attempt: attempt, aborted_at: at, cause: cause }
 }
 
 type AuthorizationClaimOutcome
-  = ClaimHeld { state: AuthorizationClaimState, generation: CasGeneration }
-  | ClaimLost { holder: NonEmptyStr }
-  | ClaimUndecided { reason: NonEmptyStr }
+  = ClaimHeld { state: AuthorizationClaimState, generation: std.durable_compare_and_set.CasGeneration }
+  | ClaimLost { holder: std.types.NonEmptyStr }
+  | ClaimUndecided { reason: std.types.NonEmptyStr }
 
-fn parse_authorization_claim_state(payload: NonEmptyStr) -> AuthorizationClaimState? {
+fn parse_authorization_claim_state(payload: std.types.NonEmptyStr) -> AuthorizationClaimState? {
   let parts = split(s: payload as String, delimiter: "\t")
   match get(xs: parts, index: 0) {
-    Absent => none
-    Present { value: word } =>
+    std.optional.Absent => none
+    std.optional.Present { value: word } =>
       if word == "unclaimed" {
-        if length(parts) == 1 { Present { value: Unclaimed } } else { none }
+        if std.algebra.length(parts) == 1 { std.optional.Present { value: Unclaimed } } else { none }
       } else if word == "claimed-by" {
         claim_state_two_fields(parts: parts, completed: false)
       } else if word == "completed-by" {
         claim_state_two_fields(parts: parts, completed: true)
       } else if word == "aborted-by" {
-        if length(parts) != 4 { none } else {
+        if std.algebra.length(parts) != 4 { none } else {
           match get(xs: parts, index: 1) {
-            Absent => none
-            Present { value: who } =>
+            std.optional.Absent => none
+            std.optional.Present { value: who } =>
               match get(xs: parts, index: 2) {
-                Absent => none
-                Present { value: when } =>
+                std.optional.Absent => none
+                std.optional.Present { value: when } =>
                   match get(xs: parts, index: 3) {
-                    Absent => none
-                    Present { value: why } =>
+                    std.optional.Absent => none
+                    std.optional.Present { value: why } =>
                       if who == "" || why == "" { none } else {
-                        Present { value: AbortedBy { attempt: (who as NonEmptyStr) as AttemptIdentity, aborted_at: when, cause: why as NonEmptyStr } }
+                        std.optional.Present { value: AbortedBy { attempt: (who as std.types.NonEmptyStr) as AttemptIdentity, aborted_at: when, cause: why as std.types.NonEmptyStr } }
                       }
                   }
               }
@@ -373,17 +334,17 @@ fn parse_authorization_claim_state(payload: NonEmptyStr) -> AuthorizationClaimSt
   }
 }
 
-fn claim_state_two_fields(parts: List<String>, completed: Bool) -> AuthorizationClaimState? {
-  if length(parts) != 3 { none } else {
+fn claim_state_two_fields(parts: std.types.List<String>, completed: Bool) -> AuthorizationClaimState? {
+  if std.algebra.length(parts) != 3 { none } else {
     match get(xs: parts, index: 1) {
-      Absent => none
-      Present { value: who } =>
+      std.optional.Absent => none
+      std.optional.Present { value: who } =>
         match get(xs: parts, index: 2) {
-          Absent => none
-          Present { value: when } =>
+          std.optional.Absent => none
+          std.optional.Present { value: when } =>
             if who == "" { none } else {
-              let attempt = (who as NonEmptyStr) as AttemptIdentity
-              Present { value: if completed { CompletedBy { attempt: attempt, completed_at: when } } else { ClaimedBy { attempt: attempt, claimed_at: when } } }
+              let attempt = (who as std.types.NonEmptyStr) as AttemptIdentity
+              std.optional.Present { value: if completed { CompletedBy { attempt: attempt, completed_at: when } } else { ClaimedBy { attempt: attempt, claimed_at: when } } }
             }
         }
     }
@@ -392,24 +353,24 @@ fn claim_state_two_fields(parts: List<String>, completed: Bool) -> Authorization
 
 fn authorization_claim_outcome(
   proposed: AuthorizationClaimState,
-  outcome: CasOutcome<NonEmptyStr>,
+  outcome: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>,
 ) -> AuthorizationClaimOutcome {
   match outcome {
-    CasCommitted { committed: v } =>
+    std.durable_compare_and_set.CasCommitted { committed: v } =>
       ClaimHeld { state: proposed, generation: v.generation }
-    CasPreconditionFailed { expected: _, observed: observed } =>
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: observed } =>
       ClaimLost { holder: claim_holder_payload(readable: observed) }
-    CasStoreRefused { cause: _ } =>
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } =>
       ClaimUndecided {
-        reason: "authorization claim slot unreadable; cannot establish exclusive claim" as NonEmptyStr,
+        reason: "authorization claim slot unreadable; cannot establish exclusive claim" as std.types.NonEmptyStr,
       }
   }
 }
 
-fn claim_holder_payload(readable: CasReadableSlot<NonEmptyStr>) -> NonEmptyStr {
+fn claim_holder_payload(readable: std.durable_compare_and_set.CasReadableSlot<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match readable {
-    CasReadableAbsent => "claim slot absent at the losing read" as NonEmptyStr
-    CasReadablePresent { version: v } => v.value
+    std.durable_compare_and_set.CasReadableAbsent => "claim slot absent at the losing read" as std.types.NonEmptyStr
+    std.durable_compare_and_set.CasReadablePresent { version: v } => v.value
   }
 }
 
@@ -424,42 +385,42 @@ fn scope_wire_segment_admissible(segment: String) -> Bool {
   scope_wire_field_admissible(field: segment) && !string_contains(s: segment, pattern: scope_wire_path_separator)
 }
 
-fn authorization_scope_wire(scope: AuthorizationScope) -> NonEmptyStr? {
-  let tree = namespace_tree_label(tree: scope.resource.tree)
+fn authorization_scope_wire(scope: AuthorizationScope) -> std.types.NonEmptyStr? {
+  let tree = std.effect_grant.namespace_tree_label(tree: scope.resource.tree)
   if !scope_wire_field_admissible(field: tree)
-    || is_empty(scope.resource.path)
+    || std.algebra.is_empty(scope.resource.path)
     || !all(scope.resource.path, seg => scope_wire_segment_admissible(segment: seg))
     || !scope_wire_field_admissible(field: scope.action as String) {
     none
   } else {
-    Present { value: join([
-      effect_verb_label(verb: scope.verb),
+    std.optional.Present { value: join([
+      std.effect_grant.effect_verb_label(verb: scope.verb),
       tree,
       join(scope.resource.path, scope_wire_path_separator),
       scope.action as String,
-    ], scope_wire_field_separator) as NonEmptyStr }
+    ], scope_wire_field_separator) as std.types.NonEmptyStr }
   }
 }
 
 fn parse_authorization_scope_wire(wire: String) -> AuthorizationScope? {
   let fields = split(s: wire, delimiter: scope_wire_field_separator)
   if count(fields) != 4 { none } else {
-    match verb_of_label(label: field_at(fields: fields, i: 0)) {
-      Absent => none
-      Present { value: verb } =>
-        match namespace_tree_of_label(label: field_at(fields: fields, i: 1)) {
-          Absent => none
-          Present { value: tree } => {
+    match std.effect_grant.verb_of_label(label: field_at(fields: fields, i: 0)) {
+      std.optional.Absent => none
+      std.optional.Present { value: verb } =>
+        match std.effect_grant.namespace_tree_of_label(label: field_at(fields: fields, i: 1)) {
+          std.optional.Absent => none
+          std.optional.Present { value: tree } => {
             let action = field_at(fields: fields, i: 3)
             if action == "" { none } else {
               let scope = AuthorizationScope {
                 verb: verb,
-                resource: NamespacePosition { tree: tree, path: split(s: field_at(fields: fields, i: 2), delimiter: scope_wire_path_separator) },
+                resource: std.effect_grant.NamespacePosition { tree: tree, path: split(s: field_at(fields: fields, i: 2), delimiter: scope_wire_path_separator) },
                 action: action as AuthorizedAction,
               }
               match authorization_scope_wire(scope: scope) {
-                Present { value: w } => if (w as String) == wire { Present { value: scope } } else { none }
-                Absent => none
+                std.optional.Present { value: w } => if (w as String) == wire { std.optional.Present { value: scope } } else { none }
+                std.optional.Absent => none
               }
             }
           }
@@ -469,36 +430,36 @@ fn parse_authorization_scope_wire(wire: String) -> AuthorizationScope? {
 }
 
 fn authorization_scope_eq(a: AuthorizationScope, b: AuthorizationScope) -> Bool {
-  verb_eq(a: a.verb, b: b.verb)
+  std.effect_grant.verb_eq(a: a.verb, b: b.verb)
     && a.resource.tree == b.resource.tree
-    && is_prefix_of(prefix: a.resource.path, xs: b.resource.path, eq: fn(x, y) { x == y })
-    && is_prefix_of(prefix: b.resource.path, xs: a.resource.path, eq: fn(x, y) { x == y })
+    && std.algebra.is_prefix_of(prefix: a.resource.path, xs: b.resource.path, eq: fn(x, y) { x == y })
+    && std.algebra.is_prefix_of(prefix: b.resource.path, xs: a.resource.path, eq: fn(x, y) { x == y })
     && a.action == b.action
 }
 
-fn field_at(fields: List<String>, i: Int) -> String {
-  match first(fields |> skip(n: i)) { Present { value: f } => f  Absent => "" }
+fn field_at(fields: std.types.List<String>, i: Int) -> String {
+  match first(fields |> skip(n: i)) { std.optional.Present { value: f } => f  std.optional.Absent => "" }
 }
 
 data intent_scope_line_prefix: String = "scope="
 
-fn intent_frame_head(schema: NonEmptyStr, scopes: List<AuthorizationScope>) -> String? {
-  if is_empty(scopes) { none } else {
-    fold(scopes, init: Present { value: schema as String }, f: (acc, sc) =>
+fn intent_frame_head(schema: std.types.NonEmptyStr, scopes: std.types.List<AuthorizationScope>) -> String? {
+  if std.algebra.is_empty(scopes) { none } else {
+    fold(scopes, init: std.optional.Present { value: schema as String }, f: (acc, sc) =>
       match acc {
-        Absent => none
-        Present { value: text } =>
+        std.optional.Absent => none
+        std.optional.Present { value: text } =>
           match authorization_scope_wire(scope: sc) {
-            Absent => none
-            Present { value: w } => Present { value: join([text, "\n", intent_scope_line_prefix, w as String], "") }
+            std.optional.Absent => none
+            std.optional.Present { value: w } => std.optional.Present { value: join([text, "\n", intent_scope_line_prefix, w as String], "") }
           }
       })
   }
 }
 
 type IntentScopes {
-  schema: NonEmptyStr
-  scopes: List<AuthorizationScope>
+  schema: std.types.NonEmptyStr
+  scopes: std.types.List<AuthorizationScope>
 }
 
 fn parse_intent_scopes(text: String) -> IntentScopes? {
@@ -513,26 +474,26 @@ fn parse_intent_scopes(text: String) -> IntentScopes? {
         ScanningScopes { scopes: xs } =>
           if starts_with(s: l, prefix: intent_scope_line_prefix) {
             match parse_authorization_scope_wire(wire: substring(s: l, start: string_length(s: intent_scope_line_prefix), end: string_length(s: l))) {
-              Present { value: sc } => ScanningScopes { scopes: concat(xs, [sc]) }
-              Absent => ScopeLineRefused
+              std.optional.Present { value: sc } => ScanningScopes { scopes: concat(xs, [sc]) }
+              std.optional.Absent => ScopeLineRefused
             }
           } else { ScopesEnded { scopes: xs } }
       })
     match scan {
       ScopeLineRefused => none
-      ScanningScopes { scopes: xs } => if is_empty(xs) { none } else { Present { value: IntentScopes { schema: schema as NonEmptyStr, scopes: xs } } }
-      ScopesEnded { scopes: xs } => if is_empty(xs) { none } else { Present { value: IntentScopes { schema: schema as NonEmptyStr, scopes: xs } } }
+      ScanningScopes { scopes: xs } => if std.algebra.is_empty(xs) { none } else { std.optional.Present { value: IntentScopes { schema: schema as std.types.NonEmptyStr, scopes: xs } } }
+      ScopesEnded { scopes: xs } => if std.algebra.is_empty(xs) { none } else { std.optional.Present { value: IntentScopes { schema: schema as std.types.NonEmptyStr, scopes: xs } } }
     }
   }
 }
 
 type IntentScopeScan
-  = ScanningScopes { scopes: List<AuthorizationScope> }
-  | ScopesEnded { scopes: List<AuthorizationScope> }
+  = ScanningScopes { scopes: std.types.List<AuthorizationScope> }
+  | ScopesEnded { scopes: std.types.List<AuthorizationScope> }
   | ScopeLineRefused
 
-fn authorization_scopes_render(scopes: List<AuthorizationScope>) -> String {
-  if is_empty(scopes) {
+fn authorization_scopes_render(scopes: std.types.List<AuthorizationScope>) -> String {
+  if std.algebra.is_empty(scopes) {
     "no scopes"
   } else {
     fold(
@@ -547,12 +508,12 @@ fn authorization_scopes_render(scopes: List<AuthorizationScope>) -> String {
 
 fn authorization_scope_render(scope: AuthorizationScope) -> String {
   concat(
-    effect_verb_label(verb: scope.verb),
+    std.effect_grant.effect_verb_label(verb: scope.verb),
     concat(
       " ",
       concat(
         scope.action as String,
-        concat(" on ", namespace_position_label(position: scope.resource)),
+        concat(" on ", std.effect_grant.namespace_position_label(position: scope.resource)),
       ),
     ),
   )
@@ -587,9 +548,9 @@ fn authorization_refusal_reason(cause: AuthorizationRefusalCause) -> String {
     AuthorizationAttemptMismatch { requested: req, granted: got } =>
       concat("operator authorization issued for a different attempt: requested ", concat(req as String, concat(", granted ", got as String)))
     AuthorizationIntentMismatch { requested: req, granted: got } =>
-      concat("operator authorization issued for a different planned action: requested intent ", concat(serialize_content_hash(hash: req) as String, concat(", granted intent ", serialize_content_hash(hash: got) as String)))
+      concat("operator authorization issued for a different planned action: requested intent ", concat(std.content_hash.serialize_content_hash(hash: req) as String, concat(", granted intent ", std.content_hash.serialize_content_hash(hash: got) as String)))
     AuthorizationIntentIncomparable { requested: req, granted: got } =>
-      concat("operator authorization intent hash is cross-family incomparable: requested ", concat(serialize_content_hash(hash: req) as String, concat(", granted ", serialize_content_hash(hash: got) as String)))
+      concat("operator authorization intent hash is cross-family incomparable: requested ", concat(std.content_hash.serialize_content_hash(hash: req) as String, concat(", granted ", std.content_hash.serialize_content_hash(hash: got) as String)))
     AuthorizationDeniedByOperator { escalation_id: id, denied_by: who, denied_at: when, reason: why } =>
       concat(
         "operator DENIED escalation ",

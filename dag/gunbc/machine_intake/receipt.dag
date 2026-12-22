@@ -1,131 +1,112 @@
 module gunbc.machine_intake.receipt
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String, brand }
-import std.algebra { length }
-import std.content_hash {
-  content_hash_equal,
-  ContentHash,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-  Fnv1a64Structural,
-  compare_content_hash,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged,
-  serialize_content_hash,
-}
-import extdeps.toolchain.types { Architecture }
-import gunbc.boot_artifact { BootArtifact }
-import gunbc.machine_intake.subject { IntakeAttemptId, MachineIntakeSubject, QualificationSubject, UnitKey, unit_key_equal, content_hash_of_unit_key, board_reading_matches_unit_key }
-import gunbc.machine_intake.phase { IntakePhase, QualificationRefusalOwner, intake_phase_label, intake_phase_rank, refusal_owner_label }
 
 type IntakeReceiptSchema = | MachineIntakeReceiptV1
 
-fn intake_receipt_schema_wire(schema: IntakeReceiptSchema) -> NonEmptyStr {
+fn intake_receipt_schema_wire(schema: IntakeReceiptSchema) -> std.types.NonEmptyStr {
   match schema {
     MachineIntakeReceiptV1 => "gunbc.machine-intake.receipt/v1"
   }
 }
 
 type IntakeProducerIdentity {
-  intake_binary: ContentHash
-  staging_service_identity: NonEmptyStr
-  agent_artifact: ContentHash?
+  intake_binary: std.content_hash.ContentHash
+  staging_service_identity: std.types.NonEmptyStr
+  agent_artifact: std.content_hash.ContentHash?
 }
 
 type EvidenceRef {
-  label: NonEmptyStr
-  digest: ContentHash
+  label: std.types.NonEmptyStr
+  digest: std.content_hash.ContentHash
 }
 
 type IntakeReceiptResult
   = ReceiptSatisfied
-  | ReceiptRefused { owner: QualificationRefusalOwner, cause: NonEmptyStr }
+  | ReceiptRefused { owner: gunbc.machine_intake.phase.QualificationRefusalOwner, cause: std.types.NonEmptyStr }
 
 type IntakeReceiptEnvelope {
   schema: IntakeReceiptSchema
-  subject: MachineIntakeSubject
-  phase: IntakePhase
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  phase: gunbc.machine_intake.phase.IntakePhase
   producer: IntakeProducerIdentity
-  policy_digest: ContentHash
-  started_at: EpochMs
-  ended_at: EpochMs
-  observations: List<EvidenceRef>
+  policy_digest: std.content_hash.ContentHash
+  started_at: std.types.EpochMs
+  ended_at: std.types.EpochMs
+  observations: std.types.List<EvidenceRef>
   result: IntakeReceiptResult
-  previous_receipt: ContentHash?
+  previous_receipt: std.content_hash.ContentHash?
 }
 
-fn hash_atom_of_content_hash(hash: ContentHash) -> Fnv1a64Structural {
-  content_hash_atom(value: serialize_content_hash(hash: hash))
+fn hash_atom_of_content_hash(hash: std.content_hash.ContentHash) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: hash))
 }
 
-fn hash_atom_of_int(value: Int) -> Fnv1a64Structural {
-  content_hash_atom(value: to_string(value) as NonEmptyStr)
+fn hash_atom_of_int(value: Int) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: to_string(value) as std.types.NonEmptyStr)
 }
 
-fn receipt_result_atom(result: IntakeReceiptResult) -> Fnv1a64Structural {
+fn receipt_result_atom(result: IntakeReceiptResult) -> std.content_hash.Fnv1a64Structural {
   match result {
-    ReceiptSatisfied => content_hash_atom(value: "satisfied")
+    ReceiptSatisfied => std.content_hash.content_hash_atom(value: "satisfied")
     ReceiptRefused { owner: o, cause: c } =>
-      content_hash_combine_structural(content_hash_atom(value: refusal_owner_label(owner: o)), content_hash_atom(value: c))
+      std.content_hash.content_hash_combine_structural(std.content_hash.content_hash_atom(value: gunbc.machine_intake.phase.refusal_owner_label(owner: o)), std.content_hash.content_hash_atom(value: c))
   }
 }
 
-fn receipt_subject_atom(subject: MachineIntakeSubject) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    content_hash_of_unit_key(key: subject.subject.unit_key),
-    content_hash_combine_structural(
+fn receipt_subject_atom(subject: gunbc.machine_intake.subject.MachineIntakeSubject) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    gunbc.machine_intake.subject.content_hash_of_unit_key(key: subject.subject.unit_key),
+    std.content_hash.content_hash_combine_structural(
       hash_atom_of_content_hash(hash: subject.subject.assembly_manifest_digest),
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         hash_atom_of_content_hash(hash: subject.subject.firmware_manifest_digest),
-        content_hash_atom(value: subject.attempt_id as NonEmptyStr),
+        std.content_hash.content_hash_atom(value: subject.attempt_id as std.types.NonEmptyStr),
       ),
     ),
   )
 }
 
-fn receipt_previous_atom(previous: ContentHash?) -> Fnv1a64Structural {
+fn receipt_previous_atom(previous: std.content_hash.ContentHash?) -> std.content_hash.Fnv1a64Structural {
   match previous {
-    Absent => content_hash_atom(value: "genesis")
+    Absent => std.content_hash.content_hash_atom(value: "genesis")
     Present { value: h } => hash_atom_of_content_hash(hash: h)
   }
 }
 
-fn intake_receipt_structural_fingerprint(envelope: IntakeReceiptEnvelope) -> ContentHash {
-  let head = content_hash_combine_structural(
-    content_hash_atom(value: intake_receipt_schema_wire(schema: envelope.schema)),
-    content_hash_combine_structural(
+fn intake_receipt_structural_fingerprint(envelope: IntakeReceiptEnvelope) -> std.content_hash.ContentHash {
+  let head = std.content_hash.content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: intake_receipt_schema_wire(schema: envelope.schema)),
+    std.content_hash.content_hash_combine_structural(
       receipt_subject_atom(subject: envelope.subject),
-      content_hash_atom(value: intake_phase_label(phase: envelope.phase)),
+      std.content_hash.content_hash_atom(value: gunbc.machine_intake.phase.intake_phase_label(phase: envelope.phase)),
     ),
   )
-  let producer = content_hash_combine_structural(
+  let producer = std.content_hash.content_hash_combine_structural(
     hash_atom_of_content_hash(hash: envelope.producer.intake_binary),
-    content_hash_combine_structural(
-      content_hash_atom(value: envelope.producer.staging_service_identity),
+    std.content_hash.content_hash_combine_structural(
+      std.content_hash.content_hash_atom(value: envelope.producer.staging_service_identity),
       receipt_previous_atom(previous: envelope.producer.agent_artifact),
     ),
   )
-  let times = content_hash_combine_structural(hash_atom_of_int(value: envelope.started_at), hash_atom_of_int(value: envelope.ended_at))
+  let times = std.content_hash.content_hash_combine_structural(hash_atom_of_int(value: envelope.started_at), hash_atom_of_int(value: envelope.ended_at))
   let evidence = fold(
     envelope.observations,
-    init: content_hash_atom(value: "observations"),
-    f: (acc, e) => content_hash_combine_structural(acc, content_hash_combine_structural(content_hash_atom(value: e.label), hash_atom_of_content_hash(hash: e.digest))),
+    init: std.content_hash.content_hash_atom(value: "observations"),
+    f: (acc, e) => std.content_hash.content_hash_combine_structural(acc, std.content_hash.content_hash_combine_structural(std.content_hash.content_hash_atom(value: e.label), hash_atom_of_content_hash(hash: e.digest))),
   )
-  content_hash_tagged(
+  std.content_hash.content_hash_tagged(
     tag: "IntakeReceiptEnvelope",
-    payload: content_hash_combine_structural(
+    payload: std.content_hash.content_hash_combine_structural(
       head,
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         producer,
-        content_hash_combine_structural(
+        std.content_hash.content_hash_combine_structural(
           hash_atom_of_content_hash(hash: envelope.policy_digest),
-          content_hash_combine_structural(
+          std.content_hash.content_hash_combine_structural(
             times,
-            content_hash_combine_structural(
+            std.content_hash.content_hash_combine_structural(
               evidence,
-              content_hash_combine_structural(receipt_result_atom(result: envelope.result), receipt_previous_atom(previous: envelope.previous_receipt)),
+              std.content_hash.content_hash_combine_structural(receipt_result_atom(result: envelope.result), receipt_previous_atom(previous: envelope.previous_receipt)),
             ),
           ),
         ),
@@ -135,10 +116,10 @@ fn intake_receipt_structural_fingerprint(envelope: IntakeReceiptEnvelope) -> Con
 }
 
 type ValidatedIntakeReceiptLedger {
-  subject: MachineIntakeSubject
-  ordered_receipts: List<IntakeReceiptEnvelope>
-  terminal_fingerprint: ContentHash
-  policy_digest: ContentHash
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  ordered_receipts: std.types.List<IntakeReceiptEnvelope>
+  terminal_fingerprint: std.content_hash.ContentHash
+  policy_digest: std.content_hash.ContentHash
   producer: IntakeProducerIdentity
 }
 
@@ -161,12 +142,12 @@ type IntakeLedgerValidation
 type LedgerFold {
   index: Int
   refusal: IntakeLedgerRefusalCause?
-  previous: ContentHash?
-  last_started: EpochMs
+  previous: std.content_hash.ContentHash?
+  last_started: std.types.EpochMs
   last_rank: Int
 }
 
-fn same_optional_content_hash(left: ContentHash?, right: ContentHash?) -> Bool {
+fn same_optional_content_hash(left: std.content_hash.ContentHash?, right: std.content_hash.ContentHash?) -> Bool {
   match left {
     Absent =>
       match right {
@@ -176,22 +157,22 @@ fn same_optional_content_hash(left: ContentHash?, right: ContentHash?) -> Bool {
     Present { value: l } =>
       match right {
         Absent => false
-        Present { value: r } => content_hash_equal(left: l, right: r)
+        Present { value: r } => std.content_hash.content_hash_equal(left: l, right: r)
       }
   }
 }
 
 fn same_intake_producer(left: IntakeProducerIdentity, right: IntakeProducerIdentity) -> Bool {
-  content_hash_equal(left: left.intake_binary, right: right.intake_binary)
+  std.content_hash.content_hash_equal(left: left.intake_binary, right: right.intake_binary)
     && left.staging_service_identity == right.staging_service_identity
     && same_optional_content_hash(left: left.agent_artifact, right: right.agent_artifact)
 }
 
-fn same_intake_subject(left: MachineIntakeSubject, right: MachineIntakeSubject) -> Bool {
-  (left.attempt_id as NonEmptyStr) == (right.attempt_id as NonEmptyStr)
-    && unit_key_equal(a: left.subject.unit_key, b: right.subject.unit_key)
-    && content_hash_equal(left: left.subject.assembly_manifest_digest, right: right.subject.assembly_manifest_digest)
-    && content_hash_equal(left: left.subject.firmware_manifest_digest, right: right.subject.firmware_manifest_digest)
+fn same_intake_subject(left: gunbc.machine_intake.subject.MachineIntakeSubject, right: gunbc.machine_intake.subject.MachineIntakeSubject) -> Bool {
+  (left.attempt_id as std.types.NonEmptyStr) == (right.attempt_id as std.types.NonEmptyStr)
+    && gunbc.machine_intake.subject.unit_key_equal(a: left.subject.unit_key, b: right.subject.unit_key)
+    && std.content_hash.content_hash_equal(left: left.subject.assembly_manifest_digest, right: right.subject.assembly_manifest_digest)
+    && std.content_hash.content_hash_equal(left: left.subject.firmware_manifest_digest, right: right.subject.firmware_manifest_digest)
 }
 
 fn ledger_link_refusal(acc: LedgerFold, r: IntakeReceiptEnvelope) -> IntakeLedgerRefusalCause? {
@@ -205,7 +186,7 @@ fn ledger_link_refusal(acc: LedgerFold, r: IntakeReceiptEnvelope) -> IntakeLedge
       match r.previous_receipt {
         Absent => Present { value: LedgerMultipleGenesis { index: acc.index } }
         Present { value: got } =>
-          if content_hash_equal(left: expected, right: got) { none } else { Present { value: LedgerBrokenLink { index: acc.index } } }
+          if std.content_hash.content_hash_equal(left: expected, right: got) { none } else { Present { value: LedgerBrokenLink { index: acc.index } } }
       }
   }
 }
@@ -214,7 +195,7 @@ fn ledger_step(acc: LedgerFold, r: IntakeReceiptEnvelope, head: IntakeReceiptEnv
   match acc.refusal {
     Present { value: _ } => acc
     Absent => {
-      let rank = match intake_phase_rank(phase: r.phase) {
+      let rank = match gunbc.machine_intake.phase.intake_phase_rank(phase: r.phase) {
         Present { value: k } => k
         Absent => -1
       }
@@ -228,7 +209,7 @@ fn ledger_step(acc: LedgerFold, r: IntakeReceiptEnvelope, head: IntakeReceiptEnv
         Present { value: LedgerPhaseUnranked { index: acc.index } }
       } else if rank < acc.last_rank {
         Present { value: LedgerPhaseRegression { index: acc.index } }
-      } else if content_hash_equal(left: head.policy_digest, right: r.policy_digest) == false {
+      } else if std.content_hash.content_hash_equal(left: head.policy_digest, right: r.policy_digest) == false {
         Present { value: LedgerPolicyDigestChanged { index: acc.index } }
       } else if same_intake_producer(left: head.producer, right: r.producer) == false {
         Present { value: LedgerProducerChanged { index: acc.index } }
@@ -246,7 +227,7 @@ fn ledger_step(acc: LedgerFold, r: IntakeReceiptEnvelope, head: IntakeReceiptEnv
   }
 }
 
-fn validate_intake_receipt_ledger(receipts: List<IntakeReceiptEnvelope>) -> IntakeLedgerValidation {
+fn validate_intake_receipt_ledger(receipts: std.types.List<IntakeReceiptEnvelope>) -> IntakeLedgerValidation {
   match receipts.first() {
     Absent => LedgerRefused { cause: LedgerEmpty }
     Present { value: head } => {
@@ -276,23 +257,23 @@ fn validate_intake_receipt_ledger(receipts: List<IntakeReceiptEnvelope>) -> Inta
   }
 }
 
-type IntakeAttemptNonce = NonEmptyStr where brand("IntakeAttemptNonce")
+type IntakeAttemptNonce = std.types.NonEmptyStr where brand("IntakeAttemptNonce")
 
 type IssuedAttemptNonce {
-  attempt_id: IntakeAttemptId
+  attempt_id: gunbc.machine_intake.subject.IntakeAttemptId
   nonce: IntakeAttemptNonce
-  artifact: BootArtifact
-  issued_at: EpochMs
+  artifact: gunbc.boot_artifact.BootArtifact
+  issued_at: std.types.EpochMs
 }
 
 type IntakeAgentBootReceipt {
   attempt_nonce: IntakeAttemptNonce
-  artifact_digest: ContentHash
-  architecture: Architecture
-  board_serial: NonEmptyStr
+  artifact_digest: std.content_hash.ContentHash
+  architecture: extdeps.toolchain.types.Architecture
+  board_serial: std.types.NonEmptyStr
   assembly_observation: EvidenceRef
   firmware_observation: EvidenceRef
-  booted_at: EpochMs
+  booted_at: std.types.EpochMs
 }
 
 type SupportingBootObservation
@@ -307,20 +288,20 @@ type SupportingBootObservation
 type BootAttestationRefusal
   = CallbackPopulationForOtherIssuance
   | AgentCallbackNonceMismatch
-  | ArtifactDigestMismatch { expected: ContentHash, received: ContentHash }
-  | ArchitectureMismatch { expected: Architecture, received: Architecture }
-  | BoardSerialMismatch { expected: NonEmptyStr, received: NonEmptyStr }
+  | ArtifactDigestMismatch { expected: std.content_hash.ContentHash, received: std.content_hash.ContentHash }
+  | ArchitectureMismatch { expected: extdeps.toolchain.types.Architecture, received: extdeps.toolchain.types.Architecture }
+  | BoardSerialMismatch { expected: std.types.NonEmptyStr, received: std.types.NonEmptyStr }
   | DuplicateAgentCallback { received: Int }
 
 type ObservedAgentCallbackPopulation sole_constructor {
   issuance_nonce: IntakeAttemptNonce
-  callbacks: List<IntakeAgentBootReceipt>
+  callbacks: std.types.List<IntakeAgentBootReceipt>
   acquisition_evidence: EvidenceRef
 }
 
 fn observed_agent_callback_population(
   issuance_nonce: IntakeAttemptNonce,
-  callbacks: List<IntakeAgentBootReceipt>,
+  callbacks: std.types.List<IntakeAgentBootReceipt>,
   acquisition_evidence: EvidenceRef,
 ) -> ObservedAgentCallbackPopulation {
   ObservedAgentCallbackPopulation {
@@ -332,7 +313,7 @@ fn observed_agent_callback_population(
 
 type DiagnosticBootAttestation
   = DiagnosticBootAttested {
-      attempt_id: IntakeAttemptId,
+      attempt_id: gunbc.machine_intake.subject.IntakeAttemptId,
       receipt: IntakeAgentBootReceipt,
       population_evidence: EvidenceRef,
     }
@@ -343,16 +324,16 @@ type DiagnosticBootAttestation
   | DiagnosticBootCompletenessUnestablished {
       observed_callbacks: Int,
       population_evidence: EvidenceRef,
-      supporting: List<SupportingBootObservation>,
+      supporting: std.types.List<SupportingBootObservation>,
     }
 
 fn attest_diagnostic_boot(
   issued: IssuedAttemptNonce,
-  unit_key: UnitKey,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
   observed: ObservedAgentCallbackPopulation,
-  supporting: List<SupportingBootObservation>,
+  supporting: std.types.List<SupportingBootObservation>,
 ) -> DiagnosticBootAttestation {
-  if (observed.issuance_nonce as NonEmptyStr) != (issued.nonce as NonEmptyStr) {
+  if (observed.issuance_nonce as std.types.NonEmptyStr) != (issued.nonce as std.types.NonEmptyStr) {
     DiagnosticBootNotAttested {
       cause: CallbackPopulationForOtherIssuance,
       population_evidence: observed.acquisition_evidence,
@@ -364,11 +345,11 @@ fn attest_diagnostic_boot(
 
 fn adjudicate_observed_population(
   issued: IssuedAttemptNonce,
-  unit_key: UnitKey,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
   observed: ObservedAgentCallbackPopulation,
-  supporting: List<SupportingBootObservation>,
+  supporting: std.types.List<SupportingBootObservation>,
 ) -> DiagnosticBootAttestation {
-  let received = length(xs: observed.callbacks)
+  let received = std.algebra.length(xs: observed.callbacks)
   if received > 1 {
     DiagnosticBootNotAttested {
       cause: DuplicateAgentCallback { received: received },
@@ -396,14 +377,14 @@ fn adjudicate_observed_population(
 
 fn adjudicate_single_callback(
   issued: IssuedAttemptNonce,
-  unit_key: UnitKey,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
   r: IntakeAgentBootReceipt,
   population_evidence: EvidenceRef,
-  supporting: List<SupportingBootObservation>,
+  supporting: std.types.List<SupportingBootObservation>,
 ) -> DiagnosticBootAttestation {
-  if (r.attempt_nonce as NonEmptyStr) != (issued.nonce as NonEmptyStr) {
+  if (r.attempt_nonce as std.types.NonEmptyStr) != (issued.nonce as std.types.NonEmptyStr) {
     DiagnosticBootNotAttested { cause: AgentCallbackNonceMismatch, population_evidence: population_evidence }
-  } else if content_hash_equal(left: issued.artifact.digest, right: r.artifact_digest) == false {
+  } else if std.content_hash.content_hash_equal(left: issued.artifact.digest, right: r.artifact_digest) == false {
     DiagnosticBootNotAttested {
       cause: ArtifactDigestMismatch { expected: issued.artifact.digest, received: r.artifact_digest },
       population_evidence: population_evidence,
@@ -413,7 +394,7 @@ fn adjudicate_single_callback(
       cause: ArchitectureMismatch { expected: issued.artifact.architecture, received: r.architecture },
       population_evidence: population_evidence,
     }
-  } else if board_reading_matches_unit_key(reading: r.board_serial, key: unit_key) == false {
+  } else if gunbc.machine_intake.subject.board_reading_matches_unit_key(reading: r.board_serial, key: unit_key) == false {
     DiagnosticBootNotAttested {
       cause: BoardSerialMismatch { expected: unit_key.value, received: r.board_serial },
       population_evidence: population_evidence,

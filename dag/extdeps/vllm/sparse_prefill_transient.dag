@@ -1,61 +1,53 @@
 module extdeps.vllm.sparse_prefill_transient
 
-import std.types { NonEmptyStr, List }
-import std.nat { Nat, nat_min }
-import std.measure {
-  ByteSize, byte_size, byte_size_count,
-  TokenCount, token_count, token_count_value,
-  Mebibyte, mebibyte, mebibyte_count, mebibyte_to_byte_size,
-}
-import extdeps.vllm.server { vllm_source_revision_read }
 
-fn sparse_indexer_k_gather_workspace_bytes(max_model_len: TokenCount, head_dim: Nat) -> ByteSize {
-  byte_size(count: 40 * token_count_value(t: max_model_len) * (head_dim + 4))
+fn sparse_indexer_k_gather_workspace_bytes(max_model_len: std.measure.TokenCount, head_dim: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(count: 40 * std.measure.token_count_value(t: max_model_len) * (head_dim + 4))
 }
 
-fn sparse_indexer_workspace_entry_bytes(head_dim: Nat) -> Nat {
+fn sparse_indexer_workspace_entry_bytes(head_dim: std.nat.Nat) -> std.nat.Nat {
   head_dim + 4
 }
 
-fn sparse_indexer_prefill_logits_cap_bytes(max_logits: Mebibyte) -> ByteSize {
-  mebibyte_to_byte_size(m: max_logits)
+fn sparse_indexer_prefill_logits_cap_bytes(max_logits: std.measure.Mebibyte) -> std.measure.ByteSize {
+  std.measure.mebibyte_to_byte_size(m: max_logits)
 }
 
-fn sparse_indexer_decode_logits_worst_bytes(max_num_seqs: Nat, spec_plus_one: Nat, max_num_batched_tokens: Nat, max_model_len: TokenCount) -> ByteSize {
-  byte_size(count: nat_min(a: max_num_seqs * spec_plus_one, b: max_num_batched_tokens) * token_count_value(t: max_model_len) * 4)
+fn sparse_indexer_decode_logits_worst_bytes(max_num_seqs: std.nat.Nat, spec_plus_one: std.nat.Nat, max_num_batched_tokens: std.nat.Nat, max_model_len: std.measure.TokenCount) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.nat.nat_min(a: max_num_seqs * spec_plus_one, b: max_num_batched_tokens) * std.measure.token_count_value(t: max_model_len) * 4)
 }
 
-fn sparse_topk_buffer_width(index_topk: Nat, index_kpool: Nat) -> Nat {
+fn sparse_topk_buffer_width(index_topk: std.nat.Nat, index_kpool: std.nat.Nat) -> std.nat.Nat {
   let raw = index_topk + (index_kpool - 1)
   (raw + 127) / 128 * 128
 }
 
-fn sparse_topk_indices_buffer_bytes(max_num_batched_tokens: Nat, index_topk: Nat, index_kpool: Nat) -> ByteSize {
-  byte_size(count: max_num_batched_tokens * sparse_topk_buffer_width(index_topk: index_topk, index_kpool: index_kpool) * 4)
+fn sparse_topk_indices_buffer_bytes(max_num_batched_tokens: std.nat.Nat, index_topk: std.nat.Nat, index_kpool: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(count: max_num_batched_tokens * sparse_topk_buffer_width(index_topk: index_topk, index_kpool: index_kpool) * 4)
 }
 
-fn sparse_attn_output_upper_bytes(max_num_batched_tokens: Nat, num_heads: Nat, kv_lora_rank: Nat) -> ByteSize {
-  byte_size(count: max_num_batched_tokens * num_heads * kv_lora_rank * 2)
+fn sparse_attn_output_upper_bytes(max_num_batched_tokens: std.nat.Nat, num_heads: std.nat.Nat, kv_lora_rank: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(count: max_num_batched_tokens * num_heads * kv_lora_rank * 2)
 }
 
-fn sparse_topk_physical_upper_bytes(max_num_batched_tokens: Nat, index_topk: Nat, index_kpool: Nat) -> ByteSize {
+fn sparse_topk_physical_upper_bytes(max_num_batched_tokens: std.nat.Nat, index_topk: std.nat.Nat, index_kpool: std.nat.Nat) -> std.measure.ByteSize {
   sparse_topk_indices_buffer_bytes(max_num_batched_tokens: max_num_batched_tokens, index_topk: index_topk, index_kpool: index_kpool)
 }
 
-fn sparse_prefill_chunk_temporaries_upper_bytes(max_num_batched_tokens: Nat, index_topk: Nat, index_kpool: Nat) -> ByteSize {
-  byte_size(count: max_num_batched_tokens * (index_topk + index_topk / index_kpool) * 4)
+fn sparse_prefill_chunk_temporaries_upper_bytes(max_num_batched_tokens: std.nat.Nat, index_topk: std.nat.Nat, index_kpool: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(count: max_num_batched_tokens * (index_topk + index_topk / index_kpool) * 4)
 }
 
-data vllm_flashinfer_workspace_buffer_default: Mebibyte = mebibyte(count: 394)
+data vllm_flashinfer_workspace_buffer_default: std.measure.Mebibyte = std.measure.mebibyte(count: 394)
 
-fn flashinfer_sparse_workspace_bytes(configured: Mebibyte) -> ByteSize {
-  mebibyte_to_byte_size(m: configured)
+fn flashinfer_sparse_workspace_bytes(configured: std.measure.Mebibyte) -> std.measure.ByteSize {
+  std.measure.mebibyte_to_byte_size(m: configured)
 }
 
-fn sparse_prefill_transient_revision_note() -> NonEmptyStr {
-  let r = vllm_source_revision_read.full_revision
+fn sparse_prefill_transient_revision_note() -> std.types.NonEmptyStr {
+  let r = extdeps.vllm.server.vllm_source_revision_read.full_revision
   join([
     "all formulas read at vllm@", r as String,
     " (engine self-report v0.1.dev1+g8d09804c8); symbols cited beside each, file:line at this revision",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }

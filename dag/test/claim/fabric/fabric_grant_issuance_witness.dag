@@ -1,204 +1,159 @@
 module test.claim.fabric.fabric_grant_issuance_witness
 
-import test.claim.fabric.provider_use_fixture {
-  fixture_admitted_use, fixture_unadmitted_use, fixture_route, fixture_route_sibling_region,
-  fixture_posture_revision, fixture_route_facts_revision,
-}
-import product.fabric.provider_route { provider_route_eq }
-import product.fabric.provider_admission { ProviderUseAdmission }
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.measure { Count, One, MoneyRate, money_amount_micro, money_amount_micro_count, hardware_thread_count, second }
-import std.nat { Nat }
-import std.content_hash { content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.accounting.encumbrance { EncumbranceLedger }
-import product.fabric.identity { FabricIdentity, GrantKey, DemandKey, WorkKey }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.work { MaterializedProgram,
-  Work, WorkContract, WorkStep, ReceiptSatisfiable, ExecutionRequirements,
-  Shape, HardRequirements, CapacityClass, ControlPlaneCapacity, work_for,
-  declared_artifact_obligations,
- WarmResidencyRequired,
-}
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
-import product.fabric.execution { execution_lease_identity,
-  Attempt, InitialAttempt, ExecutionGrant, LeaseIdentity, FabricGrantEvidence,
-  grant_admitting_posture_revision, grant_admitting_route_facts_revision, grant_admitting_route,
-}
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest }
-import product.fabric.selection { SelectedOffer, CandidateOffer }
-import test.claim.fabric.selected_offer_fixture { selected_under, selected_from_population, bound }
-import product.fabric.grant_issue {
-  GrantIssue, GrantCommitted, GrantRefused, GrantIssueRefusal,
-  AttemptNamesAnotherWork, AttemptPrincipalIsNotTheWorkPrincipal,
-  OfferNotFungibleForWork, OfferCapacityExhausted,
-  GrantAlreadyIssuedForAttempt, MoneyReservationRefused, ResourceReservationRefused,
-  PermitNamesAnotherOffer, PermitNamesAnotherRoute,
-  PermitNamesAnotherWork, PermitNamesAnotherDemand,
-  derive_grant_key, issue_grant,
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fixture_shape: product.fabric.work.Shape = product.fabric.work.Shape {
+  hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(8) },
+  envelope: product.fabric.envelope.unstated_envelope(),
 }
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { Cons, Empty }
-import std.durable_exclusive_hold { hold_fence_of }
-import std.durable_compare_and_set { cas_generation_first }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data fixture_shape: Shape = Shape {
-  hard: HardRequirements { threads: hardware_thread_count(8) },
-  envelope: unstated_envelope(),
-}
-
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: ControlPlaneCapacity,
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.ControlPlaneCapacity,
   shape: fixture_shape,
   capabilities: "linux-x86_64-cargo",
   trust_domain: "gunbc-ci",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-data fixture_contract: WorkContract = WorkContract {
-  execution: MaterializedProgram { program: "gunbc.required-witnesses-build.program:1", source: "source:1", runtime_closure: "runtime:1" },
-  steps: [WorkStep { step_id: "required-witnesses-build", resumability: ReceiptSatisfiable }],
+data fixture_contract: product.fabric.work.WorkContract = product.fabric.work.WorkContract {
+  execution: product.fabric.work.MaterializedProgram { program: "gunbc.required-witnesses-build.program:1", source: "source:1", runtime_closure: "runtime:1" },
+  steps: [product.fabric.work.WorkStep { step_id: "required-witnesses-build", resumability: product.fabric.work.ReceiptSatisfiable }],
   inputs: "inputs:1",
   effect_contract: "effects:1",
   output_contract: "outputs:1",
-  output_obligations: declared_artifact_obligations(ids: ["outputs:1"]),
+  output_obligations: product.fabric.work.declared_artifact_obligations(ids: ["outputs:1"]),
 }
 
-data owning_principal: NonEmptyStr = "gunbc"
+data owning_principal: std.types.NonEmptyStr = "gunbc"
 
-data foreign_principal: NonEmptyStr = "other-tenant"
+data foreign_principal: std.types.NonEmptyStr = "other-tenant"
 
-data subject_work: Work<NonEmptyStr> = work_for(principal: owning_principal, contract: fixture_contract, requirements: fixture_requirements)
+data subject_work: product.fabric.work.Work<std.types.NonEmptyStr> = product.fabric.work.work_for(principal: owning_principal, contract: fixture_contract, requirements: fixture_requirements)
 
-data other_contract: WorkContract = WorkContract {
-  execution: MaterializedProgram { program: "gunbc.required-witnesses-build.program:2", source: "source:2", runtime_closure: "runtime:1" },
-  steps: [WorkStep { step_id: "required-witnesses-build", resumability: ReceiptSatisfiable }],
+data other_contract: product.fabric.work.WorkContract = product.fabric.work.WorkContract {
+  execution: product.fabric.work.MaterializedProgram { program: "gunbc.required-witnesses-build.program:2", source: "source:2", runtime_closure: "runtime:1" },
+  steps: [product.fabric.work.WorkStep { step_id: "required-witnesses-build", resumability: product.fabric.work.ReceiptSatisfiable }],
   inputs: "inputs:1",
   effect_contract: "effects:1",
   output_contract: "outputs:1",
-  output_obligations: declared_artifact_obligations(ids: ["outputs:1"]),
+  output_obligations: product.fabric.work.declared_artifact_obligations(ids: ["outputs:1"]),
 }
 
-data other_work: Work<NonEmptyStr> = work_for(principal: owning_principal, contract: other_contract, requirements: fixture_requirements)
+data other_work: product.fabric.work.Work<std.types.NonEmptyStr> = product.fabric.work.work_for(principal: owning_principal, contract: other_contract, requirements: fixture_requirements)
 
-data foreign_work: Work<NonEmptyStr> = work_for(principal: foreign_principal, contract: fixture_contract, requirements: fixture_requirements)
+data foreign_work: product.fabric.work.Work<std.types.NonEmptyStr> = product.fabric.work.work_for(principal: foreign_principal, contract: fixture_contract, requirements: fixture_requirements)
 
-data first_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "gunbc", key: "attempt-1" },
+data first_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "attempt-1" },
   work: subject_work.id,
-  lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "gunbc", key: "demand-1" } },
+  lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-1" } },
   created_at: "2026-09-04T00:00:00Z",
 }
 
-data second_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "gunbc", key: "attempt-2" },
+data second_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "attempt-2" },
   work: subject_work.id,
-  lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "gunbc", key: "demand-1" } },
+  lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-1" } },
   created_at: "2026-09-04T00:05:00Z",
 }
 
-data misdirected_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "gunbc", key: "attempt-3" },
+data misdirected_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "attempt-3" },
   work: other_work.id,
-  lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "gunbc", key: "demand-1" } },
+  lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-1" } },
   created_at: "2026-09-04T00:06:00Z",
 }
 
-data sponsored_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: foreign_principal, key: "attempt-1" },
+data sponsored_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: foreign_principal, key: "attempt-1" },
   work: subject_work.id,
-  lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: owning_principal, key: "demand-1" } },
+  lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: owning_principal, key: "demand-1" } },
   created_at: "2026-09-04T00:08:00Z",
 }
 
-data foreign_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "other-tenant", key: "attempt-1" },
+data foreign_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "other-tenant", key: "attempt-1" },
   work: foreign_work.id,
-  lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "other-tenant", key: "demand-1" } },
+  lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: "other-tenant", key: "demand-1" } },
   created_at: "2026-09-04T00:07:00Z",
 }
 
-data admitted_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
-  id: FabricIdentity { principal: "supplier", key: "offer-1" },
+data admitted_offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> = product.fabric.supply.SupplierOffer {
+  id: product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-1" },
   executor: "srv3",
-  route: fixture_route(),
+  route: test.claim.fabric.provider_use_fixture.fixture_route(),
   shape: fixture_shape,
   capabilities: "linux-x86_64-cargo",
   trust_domain: "gunbc-ci",
-  isolation: shared_kernel_sandbox_profile(),
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
   quantity_bound: 1,
   ready_at: "2026-09-04T00:00:00Z",
-  quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 100), currency: Usd }),
-  billing_quantum: second(count: 1),
-  evidence: ObservedSupply { observed_at: "2026-09-04T00:00:00Z", receipt: "supply-observation-1" },
+  quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 100), currency: extdeps.currency.currency.Usd }),
+  billing_quantum: std.measure.second(count: 1),
+  evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-09-04T00:00:00Z", receipt: "supply-observation-1" },
 }
 
-data foreign_domain_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
-  id: FabricIdentity { principal: "supplier", key: "offer-2" },
+data foreign_domain_offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> = product.fabric.supply.SupplierOffer {
+  id: product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-2" },
   executor: "srv4",
-  route: fixture_route(),
+  route: test.claim.fabric.provider_use_fixture.fixture_route(),
   shape: fixture_shape,
   capabilities: "linux-x86_64-cargo",
   trust_domain: "public-untrusted",
-  isolation: shared_kernel_sandbox_profile(),
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
   quantity_bound: 4,
   ready_at: "2026-09-04T00:00:00Z",
-  quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 100), currency: Usd }),
-  billing_quantum: second(count: 1),
-  evidence: ObservedSupply { observed_at: "2026-09-04T00:00:00Z", receipt: "supply-observation-1" },
+  quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 100), currency: extdeps.currency.currency.Usd }),
+  billing_quantum: std.measure.second(count: 1),
+  evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-09-04T00:00:00Z", receipt: "supply-observation-1" },
 }
 
-data funded_account: MoneyAccount = MoneyAccount {
+data funded_account: product.fabric.budget.MoneyAccount = product.fabric.budget.MoneyAccount {
   account: "fleet-ci",
-  currency: Usd,
-  ledger: EncumbranceLedger {
-    appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) },
+  currency: extdeps.currency.currency.Usd,
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+    appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1000000) },
     entries: [],
   },
   leases: [],
 }
 
-data exhausted_account: MoneyAccount = MoneyAccount {
+data exhausted_account: product.fabric.budget.MoneyAccount = product.fabric.budget.MoneyAccount {
   account: "fleet-ci",
-  currency: Usd,
-  ledger: EncumbranceLedger {
-    appropriation: Appropriation { ceiling: money_amount_micro(count: 1) },
+  currency: extdeps.currency.currency.Usd,
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+    appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1) },
     entries: [],
   },
   leases: [],
 }
 
-data money_request: MoneyReservationRequest = MoneyReservationRequest {
+data money_request: product.fabric.budget.MoneyReservationRequest = product.fabric.budget.MoneyReservationRequest {
   reference: "reservation-money-1",
   generation: 9,
-  maximum_liability: money_amount_micro(count: 1000),
-  currency: Usd,
+  maximum_liability: std.measure.money_amount_micro(count: 1000),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data thread_appropriation: EncumbranceLedger<Count, One> = EncumbranceLedger {
-  appropriation: Appropriation { ceiling: hardware_thread_count(64) },
+data thread_appropriation: extdeps.accounting.encumbrance.EncumbranceLedger<std.measure.Count, std.measure.One> = extdeps.accounting.encumbrance.EncumbranceLedger {
+  appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.hardware_thread_count(64) },
   entries: [],
 }
 
-data exhausted_threads: EncumbranceLedger<Count, One> = EncumbranceLedger {
-  appropriation: Appropriation { ceiling: hardware_thread_count(1) },
+data exhausted_threads: extdeps.accounting.encumbrance.EncumbranceLedger<std.measure.Count, std.measure.One> = extdeps.accounting.encumbrance.EncumbranceLedger {
+  appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.hardware_thread_count(1) },
   entries: [],
 }
 
-data fixture_lease: LeaseIdentity = execution_lease_identity(
+data fixture_lease: product.fabric.execution.LeaseIdentity = product.fabric.execution.execution_lease_identity(
   resource: "lease-attempt-1",
-  resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
+  resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
   generation: 9)
 
-data fixture_evidence: FabricGrantEvidence = FabricGrantEvidence {
+data fixture_evidence: product.fabric.execution.FabricGrantEvidence = product.fabric.execution.FabricGrantEvidence {
   fungibility_receipt: "fungibility-1",
   offer_authority: "offer-authority-1",
   resource_conservation: "resource-conservation-1",
@@ -206,36 +161,36 @@ data fixture_evidence: FabricGrantEvidence = FabricGrantEvidence {
   principal_authority: "principal-authority-1",
 }
 
-fn subject_demand() -> FabricIdentity<NonEmptyStr, DemandKey> {
-  FabricIdentity { principal: "gunbc", key: "demand-1" }
+fn subject_demand() -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-1" }
 }
 
 fn selected_for_use(
-  offer: SupplierOffer<NonEmptyStr>,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-) -> List<SelectedOffer<NonEmptyStr>> {
-  selected_under(
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
+  test.claim.fabric.selected_offer_fixture.selected_under(
     offer: offer,
-    admission: fixture_admitted_use(route: offer.route, offer: offer.id, demand: demand, work: work),
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_use(route: offer.route, offer: offer.id, demand: demand, work: work),
     demand: demand,
     work: work,
   )
 }
 
-fn selected_for(offer: SupplierOffer<NonEmptyStr>) -> List<SelectedOffer<NonEmptyStr>> {
+fn selected_for(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
   selected_for_use(offer: offer, work: subject_work.id, demand: subject_demand())
 }
 
 fn issue(
-  work: Work<NonEmptyStr>,
-  attempt: Attempt<NonEmptyStr>,
-  offer: SupplierOffer<NonEmptyStr>,
-  outstanding: List<ExecutionGrant<NonEmptyStr>>,
-  account: MoneyAccount,
-  ledger: EncumbranceLedger<Count, One>,
-) -> List<GrantIssue<NonEmptyStr, Count, One>> {
-  map(selected_for(offer: offer), selected => issue_grant(
+  work: product.fabric.work.Work<std.types.NonEmptyStr>,
+  attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>,
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  outstanding: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>,
+  account: product.fabric.budget.MoneyAccount,
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger<std.measure.Count, std.measure.One>,
+) -> std.types.List<product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>> {
+  map(selected_for(offer: offer), selected => product.fabric.grant_issue.issue_grant(
     work: work,
     attempt: attempt,
     selected: selected,
@@ -244,49 +199,49 @@ fn issue(
     money_request: money_request,
     ledger: ledger,
     resource_reference: "reservation-threads-1",
-    resource_liability: hardware_thread_count(8),
+    resource_liability: std.measure.hardware_thread_count(8),
     lease: fixture_lease,
-    acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
+    acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
     demand: subject_demand(),
     evidence: fixture_evidence,
     issued_at: "2026-09-04T00:10:00Z",
   ))
 }
 
-fn outcome_label(o: GrantIssue<NonEmptyStr, Count, One>) -> NonEmptyStr {
+fn outcome_label(o: product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>) -> std.types.NonEmptyStr {
   match o {
-    GrantCommitted { grant: _, account: _, ledger: _ } => "committed"
-    GrantRefused { refusal: r } =>
+    product.fabric.grant_issue.GrantCommitted { grant: _, account: _, ledger: _ } => "committed"
+    product.fabric.grant_issue.GrantRefused { refusal: r } =>
       match r {
-        AttemptNamesAnotherWork { attempt_work: _, subject_work: _ } => "attempt-names-another-work"
-        AttemptPrincipalIsNotTheWorkPrincipal { attempt: _, subject_work: _ } => "attempt-principal-is-not-the-work-principal"
-        OfferNotFungibleForWork { fungibility: _ } => "offer-not-fungible"
-        OfferCapacityExhausted { offer: _, quantity_bound: _, grants_outstanding: _ } => "offer-capacity-exhausted"
-        GrantAlreadyIssuedForAttempt { existing: _ } => "grant-already-issued"
-        MoneyReservationRefused { refusal: _ } => "money-refused"
-        ResourceReservationRefused { refusal: _ } => "resource-refused"
-        PermitNamesAnotherOffer { offer: _, permit_names: _ } => "permit-names-another-offer"
-        PermitNamesAnotherRoute { offer: _ } => "permit-names-another-route"
-        PermitNamesAnotherWork { permit_work: _, subject_work: _ } => "permit-names-another-work"
-        PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => "permit-names-another-demand"
+        product.fabric.grant_issue.AttemptNamesAnotherWork { attempt_work: _, subject_work: _ } => "attempt-names-another-work"
+        product.fabric.grant_issue.AttemptPrincipalIsNotTheWorkPrincipal { attempt: _, subject_work: _ } => "attempt-principal-is-not-the-work-principal"
+        product.fabric.grant_issue.OfferNotFungibleForWork { fungibility: _ } => "offer-not-fungible"
+        product.fabric.grant_issue.OfferCapacityExhausted { offer: _, quantity_bound: _, grants_outstanding: _ } => "offer-capacity-exhausted"
+        product.fabric.grant_issue.GrantAlreadyIssuedForAttempt { existing: _ } => "grant-already-issued"
+        product.fabric.grant_issue.MoneyReservationRefused { refusal: _ } => "money-refused"
+        product.fabric.grant_issue.ResourceReservationRefused { refusal: _ } => "resource-refused"
+        product.fabric.grant_issue.PermitNamesAnotherOffer { offer: _, permit_names: _ } => "permit-names-another-offer"
+        product.fabric.grant_issue.PermitNamesAnotherRoute { offer: _ } => "permit-names-another-route"
+        product.fabric.grant_issue.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => "permit-names-another-work"
+        product.fabric.grant_issue.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => "permit-names-another-demand"
       }
   }
 }
 
-fn outcome_label_of(os: List<GrantIssue<NonEmptyStr, Count, One>>) -> NonEmptyStr {
+fn outcome_label_of(os: std.types.List<product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>>) -> std.types.NonEmptyStr {
   fold(map(os, o => outcome_label(o: o)), init: "no-permit-issued", f: fn(acc, l) { l })
 }
 
 fn committed_grants_of(
-  os: List<GrantIssue<NonEmptyStr, Count, One>>,
-) -> List<ExecutionGrant<NonEmptyStr>> {
+  os: std.types.List<product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>>,
+) -> std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>> {
   fold(os, init: [], f: fn(acc, o) { concat(acc, committed_grants(o: o)) })
 }
 
-fn committed_grants(o: GrantIssue<NonEmptyStr, Count, One>) -> List<ExecutionGrant<NonEmptyStr>> {
+fn committed_grants(o: product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>) -> std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>> {
   match o {
-    GrantCommitted { grant: g, account: _, ledger: _ } => [g]
-    GrantRefused { refusal: _ } => []
+    product.fabric.grant_issue.GrantCommitted { grant: g, account: _, ledger: _ } => [g]
+    product.fabric.grant_issue.GrantRefused { refusal: _ } => []
   }
 }
 
@@ -415,12 +370,12 @@ test fn a_budget_that_admitted_beside_a_refused_resource_yields_no_grant() -> Bo
 }
 
 test fn identical_coordinates_derive_one_grant_key() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
     lease: fixture_lease,
-  ) == derive_grant_key(
+  ) == product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
@@ -429,12 +384,12 @@ test fn identical_coordinates_derive_one_grant_key() -> Bool {
 }
 
 test fn a_different_attempt_derives_a_different_grant_key() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
     lease: fixture_lease,
-  ) != derive_grant_key(
+  ) != product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: second_attempt.id,
     offer: admitted_offer.id,
@@ -443,12 +398,12 @@ test fn a_different_attempt_derives_a_different_grant_key() -> Bool {
 }
 
 test fn a_different_offer_derives_a_different_grant_key() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
     lease: fixture_lease,
-  ) != derive_grant_key(
+  ) != product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: foreign_domain_offer.id,
@@ -457,18 +412,18 @@ test fn a_different_offer_derives_a_different_grant_key() -> Bool {
 }
 
 test fn a_different_lease_derives_a_different_grant_key() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
     lease: fixture_lease,
-  ) != derive_grant_key(
+  ) != product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
+    lease: product.fabric.execution.execution_lease_identity(
       resource: "lease-attempt-1-regenerated",
-      resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
+      resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
       generation: 10),
   )
 }
@@ -503,55 +458,55 @@ test fn the_two_principal_relations_refuse_by_different_names() -> Bool {
 }
 
 test fn one_offer_key_under_two_suppliers_derives_two_grant_keys() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
-    offer: FabricIdentity { principal: "supplier-a", key: "offer-1" },
+    offer: product.fabric.identity.FabricIdentity { principal: "supplier-a", key: "offer-1" },
     lease: fixture_lease,
-  ) != derive_grant_key(
+  ) != product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
-    offer: FabricIdentity { principal: "supplier-b", key: "offer-1" },
+    offer: product.fabric.identity.FabricIdentity { principal: "supplier-b", key: "offer-1" },
     lease: fixture_lease,
   )
 }
 
 test fn one_lease_key_over_two_slots_derives_two_grant_keys() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
+    lease: product.fabric.execution.execution_lease_identity(
       resource: "lease-attempt-1",
-      resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
+      resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
       generation: 9),
-  ) != derive_grant_key(
+  ) != product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
+    lease: product.fabric.execution.execution_lease_identity(
       resource: "lease-attempt-1",
-      resource_fingerprint: content_hash_of_value(value: "srv3-slot-8"),
+      resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-8"),
       generation: 9),
   )
 }
 
 test fn one_lease_at_two_generations_derives_two_grant_keys() -> Bool {
-  derive_grant_key(
+  product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
+    lease: product.fabric.execution.execution_lease_identity(
       resource: "lease-attempt-1",
-      resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
+      resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
       generation: 9),
-  ) != derive_grant_key(
+  ) != product.fabric.grant_issue.derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: execution_lease_identity(
+    lease: product.fabric.execution.execution_lease_identity(
       resource: "lease-attempt-1",
-      resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
+      resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
       generation: 10),
   )
 }
@@ -566,17 +521,17 @@ test fn the_recorded_liability_is_the_booked_liability() -> Bool {
     ledger: thread_appropriation,
   ))
   issued.length() == 1 && (issued |> all(g =>
-    money_amount_micro_count(m: g.context.maximum_liability)
-      == money_amount_micro_count(m: money_request.maximum_liability)
+    std.measure.money_amount_micro_count(m: g.context.maximum_liability)
+      == std.measure.money_amount_micro_count(m: money_request.maximum_liability)
   ))
 }
 
 
 fn issue_selected(
-  selected: SelectedOffer<NonEmptyStr>,
-  account: MoneyAccount,
-) -> GrantIssue<NonEmptyStr, Count, One> {
-  issue_grant(
+  selected: product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>,
+  account: product.fabric.budget.MoneyAccount,
+) -> product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One> {
+  product.fabric.grant_issue.issue_grant(
     work: subject_work,
     attempt: first_attempt,
     selected: selected,
@@ -585,9 +540,9 @@ fn issue_selected(
     money_request: money_request,
     ledger: thread_appropriation,
     resource_reference: "reservation-threads-1",
-    resource_liability: hardware_thread_count(8),
+    resource_liability: std.measure.hardware_thread_count(8),
     lease: fixture_lease,
-    acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
+    acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
     demand: subject_demand(),
     evidence: fixture_evidence,
     issued_at: "2026-09-04T00:10:00Z",
@@ -595,13 +550,13 @@ fn issue_selected(
 }
 
 fn issue_unadmitted(
-  offer: SupplierOffer<NonEmptyStr>,
-  account: MoneyAccount,
-) -> List<GrantIssue<NonEmptyStr, Count, One>> {
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  account: product.fabric.budget.MoneyAccount,
+) -> std.types.List<product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>> {
   map(
-    selected_under(
+    test.claim.fabric.selected_offer_fixture.selected_under(
       offer: offer,
-      admission: fixture_unadmitted_use(
+      admission: test.claim.fabric.provider_use_fixture.fixture_unadmitted_use(
         route: offer.route, offer: offer.id, demand: subject_demand(), work: subject_work.id),
       demand: subject_demand(),
       work: subject_work.id,
@@ -637,44 +592,44 @@ test fn w_a_permit_does_not_override_an_exhausted_budget() -> Bool {
   )
 }
 
-data cheaper_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
-  id: FabricIdentity { principal: "supplier", key: "offer-cheaper" },
+data cheaper_offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> = product.fabric.supply.SupplierOffer {
+  id: product.fabric.identity.FabricIdentity { principal: "supplier", key: "offer-cheaper" },
   executor: "srv5",
-  route: fixture_route(),
+  route: test.claim.fabric.provider_use_fixture.fixture_route(),
   shape: fixture_shape,
   capabilities: "linux-x86_64-cargo",
   trust_domain: "gunbc-ci",
-  isolation: shared_kernel_sandbox_profile(),
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
   quantity_bound: 1,
   ready_at: "2026-09-04T00:00:00Z",
-  quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 10), currency: Usd }),
-  billing_quantum: second(count: 1),
-  evidence: ObservedSupply { observed_at: "2026-09-04T00:00:00Z", receipt: "supply-observation-1" },
+  quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 10), currency: extdeps.currency.currency.Usd }),
+  billing_quantum: std.measure.second(count: 1),
+  evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-09-04T00:00:00Z", receipt: "supply-observation-1" },
 }
 
-fn bound_for_subject(offer: SupplierOffer<NonEmptyStr>) -> List<CandidateOffer<NonEmptyStr>> {
-  bound(
+fn bound_for_subject(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
+  test.claim.fabric.selected_offer_fixture.bound(
     offer: offer,
-    admission: fixture_admitted_use(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_use(
       route: offer.route, offer: offer.id, demand: subject_demand(), work: subject_work.id),
     demand: subject_demand(),
     work: subject_work.id,
   )
 }
 
-fn granted_offer_keys(os: List<GrantIssue<NonEmptyStr, Count, One>>) -> List<NonEmptyStr> {
-  map(committed_grants_of(os: os), g => (g.object.offer.key as NonEmptyStr))
+fn granted_offer_keys(os: std.types.List<product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>>) -> std.types.List<std.types.NonEmptyStr> {
+  map(committed_grants_of(os: os), g => (g.object.offer.key as std.types.NonEmptyStr))
 }
 
 test fn w_the_grant_is_for_the_offer_the_ranking_chose() -> Bool {
   let dear_first = concat(bound_for_subject(offer: admitted_offer), bound_for_subject(offer: cheaper_offer))
   let cheap_first = concat(bound_for_subject(offer: cheaper_offer), bound_for_subject(offer: admitted_offer))
   let issued_dear_first = map(
-    selected_from_population(requirements: fixture_requirements, candidates: dear_first),
+    test.claim.fabric.selected_offer_fixture.selected_from_population(requirements: fixture_requirements, candidates: dear_first),
     sel => issue_selected(selected: sel, account: funded_account),
   )
   let issued_cheap_first = map(
-    selected_from_population(requirements: fixture_requirements, candidates: cheap_first),
+    test.claim.fabric.selected_offer_fixture.selected_from_population(requirements: fixture_requirements, candidates: cheap_first),
     sel => issue_selected(selected: sel, account: funded_account),
   )
   dear_first.length() == 2
@@ -684,29 +639,29 @@ test fn w_the_grant_is_for_the_offer_the_ranking_chose() -> Bool {
 
 test fn w_the_dearer_offer_ranked_alone_commits() -> Bool {
   granted_offer_keys(os: map(
-    selected_from_population(requirements: fixture_requirements, candidates: bound_for_subject(offer: admitted_offer)),
+    test.claim.fabric.selected_offer_fixture.selected_from_population(requirements: fixture_requirements, candidates: bound_for_subject(offer: admitted_offer)),
     sel => issue_selected(selected: sel, account: funded_account),
   )) == ["offer-1"]
 }
 
 fn selected_with_admission(
-  offer: SupplierOffer<NonEmptyStr>,
-  admission: ProviderUseAdmission<NonEmptyStr>,
-) -> List<SelectedOffer<NonEmptyStr>> {
-  selected_under(offer: offer, admission: admission, demand: subject_demand(), work: subject_work.id)
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  admission: product.fabric.provider_admission.ProviderUseAdmission<std.types.NonEmptyStr>,
+) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
+  test.claim.fabric.selected_offer_fixture.selected_under(offer: offer, admission: admission, demand: subject_demand(), work: subject_work.id)
 }
 
 test fn w_a_permit_for_another_offer_or_region_selects_nothing() -> Bool {
   count(selected_with_admission(
     offer: admitted_offer,
-    admission: fixture_admitted_use(
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_use(
       route: admitted_offer.route, offer: foreign_domain_offer.id,
       demand: subject_demand(), work: subject_work.id),
   )) == 0
     && count(selected_with_admission(
       offer: admitted_offer,
-      admission: fixture_admitted_use(
-        route: fixture_route_sibling_region(), offer: admitted_offer.id,
+      admission: test.claim.fabric.provider_use_fixture.fixture_admitted_use(
+        route: test.claim.fabric.provider_use_fixture.fixture_route_sibling_region(), offer: admitted_offer.id,
         demand: subject_demand(), work: subject_work.id),
     )) == 0
 }
@@ -715,7 +670,7 @@ test fn w_the_same_helper_on_the_offers_own_route_commits() -> Bool {
   fold(
     selected_with_admission(
       offer: admitted_offer,
-      admission: fixture_admitted_use(
+      admission: test.claim.fabric.provider_use_fixture.fixture_admitted_use(
         route: admitted_offer.route, offer: admitted_offer.id,
         demand: subject_demand(), work: subject_work.id),
     ),
@@ -730,7 +685,7 @@ test fn w_a_permit_for_another_work_refuses_at_issuance() -> Bool {
   fold(
     selected_for_use(
       offer: admitted_offer,
-      work: FabricIdentity { principal: "gunbc", key: "work-somewhere-else" },
+      work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "work-somewhere-else" },
       demand: subject_demand(),
     ),
     init: false,
@@ -745,7 +700,7 @@ test fn w_a_permit_for_another_demand_refuses_at_issuance() -> Bool {
     selected_for_use(
       offer: admitted_offer,
       work: subject_work.id,
-      demand: FabricIdentity { principal: "gunbc", key: "demand-somewhere-else" },
+      demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-somewhere-else" },
     ),
     init: false,
     f: fn(acc, sel) {
@@ -764,8 +719,8 @@ test fn w_a_committed_grant_names_its_admitting_posture_and_route() -> Bool {
     ledger: thread_appropriation,
   ))
   issued.length() == 1 && (issued |> all(g =>
-    provider_route_eq(a: grant_admitting_route(g: g), b: fixture_route())
-      && grant_admitting_posture_revision(g: g) == fixture_posture_revision()
-      && grant_admitting_route_facts_revision(g: g) == fixture_route_facts_revision()
+    product.fabric.provider_route.provider_route_eq(a: product.fabric.execution.grant_admitting_route(g: g), b: test.claim.fabric.provider_use_fixture.fixture_route())
+      && product.fabric.execution.grant_admitting_posture_revision(g: g) == test.claim.fabric.provider_use_fixture.fixture_posture_revision()
+      && product.fabric.execution.grant_admitting_route_facts_revision(g: g) == test.claim.fabric.provider_use_fixture.fixture_route_facts_revision()
   ))
 }

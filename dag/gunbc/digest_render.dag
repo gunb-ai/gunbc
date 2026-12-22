@@ -1,18 +1,11 @@
 module gunbc.digest_render
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.render { kv_pair, list_block }
-import extdeps.github.pulls {
-  PullRequest, PullRequestState, Open, Closed, PullReview,
-  ReviewState, Pending, Commented, Approved, ChangesRequested, Dismissed,
-}
 
 type PullRequestDigestSubject {
   number: Int
   title: String
-  url: NonEmptyStr
-  state: PullRequestState
+  url: std.types.NonEmptyStr
+  state: extdeps.github.pulls.PullRequestState
   draft: Bool
   head_sha: String
   base_ref: String
@@ -20,21 +13,21 @@ type PullRequestDigestSubject {
 
 type DigestReadinessProjection
   = DigestOpenForReview
-  | DigestNotReady { first_reason: String, more_reasons: List<String> }
+  | DigestNotReady { first_reason: String, more_reasons: std.types.List<String> }
 
 type PullRequestDigestView {
   subject: PullRequestDigestSubject
   readiness: DigestReadinessProjection
-  review_states: List<String>
+  review_states: std.types.List<String>
 }
 
-data digest_render_expectation_receipts: List<String> = [
+data digest_render_expectation_receipts: std.types.List<String> = [
   "render_readiness|DigestNotReady(first_reason=already merged,more_reasons=[])|not ready: already merged",
   "render_readiness|DigestNotReady(first_reason=changes requested,more_reasons=[stale])|not ready: changes requested; stale",
   "render_readiness|DigestOpenForReview|open for review"
 ]
 
-fn digest_subject(pr: PullRequest) -> PullRequestDigestSubject {
+fn digest_subject(pr: extdeps.github.pulls.PullRequest) -> PullRequestDigestSubject {
   PullRequestDigestSubject {
     number: pr.number,
     title: pr.title,
@@ -46,43 +39,43 @@ fn digest_subject(pr: PullRequest) -> PullRequestDigestSubject {
   }
 }
 
-fn render_pull_request_state(state: PullRequestState) -> String {
+fn render_pull_request_state(state: extdeps.github.pulls.PullRequestState) -> String {
   match state {
-    Open => "open"
-    Closed => "closed"
+    extdeps.github.pulls.Open => "open"
+    extdeps.github.pulls.Closed => "closed"
   }
 }
 
-fn render_review_state(state: ReviewState) -> String {
+fn render_review_state(state: extdeps.github.pulls.ReviewState) -> String {
   match state {
-    Pending => "pending"
-    Commented => "commented"
-    Approved => "approved"
-    ChangesRequested => "changes_requested"
-    Dismissed => "dismissed"
+    extdeps.github.pulls.Pending => "pending"
+    extdeps.github.pulls.Commented => "commented"
+    extdeps.github.pulls.Approved => "approved"
+    extdeps.github.pulls.ChangesRequested => "changes_requested"
+    extdeps.github.pulls.Dismissed => "dismissed"
   }
 }
 
-fn review_state_labels(reviews: List<PullReview>) -> List<String> {
+fn review_state_labels(reviews: std.types.List<extdeps.github.pulls.PullReview>) -> std.types.List<String> {
   map(reviews, r => render_review_state(state: r.state))
 }
 
-fn readiness_projection(pr: PullRequest) -> DigestReadinessProjection {
+fn readiness_projection(pr: extdeps.github.pulls.PullRequest) -> DigestReadinessProjection {
   if pr.draft {
     DigestNotReady { first_reason: "draft", more_reasons: [] }
   } else {
     match pr.merged_at {
-      Present { value: _ } => DigestNotReady { first_reason: "already merged", more_reasons: [] }
-      Absent =>
+      std.optional.Present { value: _ } => DigestNotReady { first_reason: "already merged", more_reasons: [] }
+      std.optional.Absent =>
         match pr.state {
-          Open => DigestOpenForReview
-          Closed => DigestNotReady { first_reason: "not open", more_reasons: [] }
+          extdeps.github.pulls.Open => DigestOpenForReview
+          extdeps.github.pulls.Closed => DigestNotReady { first_reason: "not open", more_reasons: [] }
         }
     }
   }
 }
 
-fn project_pull_request_digest(pr: PullRequest, reviews: List<PullReview>) -> PullRequestDigestView {
+fn project_pull_request_digest(pr: extdeps.github.pulls.PullRequest, reviews: std.types.List<extdeps.github.pulls.PullReview>) -> PullRequestDigestView {
   PullRequestDigestView {
     subject: digest_subject(pr: pr),
     readiness: readiness_projection(pr: pr),
@@ -103,7 +96,7 @@ fn render_readiness(readiness: DigestReadinessProjection) -> String {
   }
 }
 
-fn render_review_states(states: List<String>) -> String {
+fn render_review_states(states: std.types.List<String>) -> String {
   if count(states) > 0 {
     join(states, ", ")
   } else {
@@ -120,13 +113,13 @@ fn render_pull_request_digest_line(view: PullRequestDigestView) -> String {
 
 fn render_pull_request_digest_block(view: PullRequestDigestView) -> String {
   let entries = [
-    kv_pair(key: "PR", sep: ": ", value: join(["#", to_string(view.subject.number), " ", view.subject.title], "")),
-    kv_pair(key: "URL", sep: ": ", value: view.subject.url),
-    kv_pair(key: "Base", sep: ": ", value: view.subject.base_ref),
-    kv_pair(key: "Head", sep: ": ", value: view.subject.head_sha),
-    kv_pair(key: "State", sep: ": ", value: render_pull_request_state(state: view.subject.state)),
-    kv_pair(key: "Readiness", sep: ": ", value: render_readiness(readiness: view.readiness)),
-    kv_pair(key: "Reviews", sep: ": ", value: render_review_states(states: view.review_states))
+    std.render.kv_pair(key: "PR", sep: ": ", value: join(["#", to_string(view.subject.number), " ", view.subject.title], "")),
+    std.render.kv_pair(key: "URL", sep: ": ", value: view.subject.url),
+    std.render.kv_pair(key: "Base", sep: ": ", value: view.subject.base_ref),
+    std.render.kv_pair(key: "Head", sep: ": ", value: view.subject.head_sha),
+    std.render.kv_pair(key: "State", sep: ": ", value: render_pull_request_state(state: view.subject.state)),
+    std.render.kv_pair(key: "Readiness", sep: ": ", value: render_readiness(readiness: view.readiness)),
+    std.render.kv_pair(key: "Reviews", sep: ": ", value: render_review_states(states: view.review_states))
   ]
-  list_block(header: "Pull request digest", level: 0, unit: "  ", prefix: "- ", items: entries)
+  std.render.list_block(header: "Pull request digest", level: 0, unit: "  ", prefix: "- ", items: entries)
 }

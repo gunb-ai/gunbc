@@ -1,17 +1,9 @@
 module extdeps.land_pattern.types
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "shop.ipc.org/ipc-7351/ipc-7351-standard-only/Revision-b/english"
   }
 }
@@ -20,29 +12,29 @@ data land_pattern_note: String = "THIS MODULE CARRIES MECHANICAL CANDIDATES. IT 
 
 type SurfaceMountLandGeometry
   = DualRowLandGeometry {
-      lands_per_row: Nat
-      pitch: Micrometer
-      row_span_centre_to_centre: Micrometer
-      land_length: Micrometer
-      land_width: Micrometer
+      lands_per_row: std.nat.Nat
+      pitch: std.measure.Micrometer
+      row_span_centre_to_centre: std.measure.Micrometer
+      land_length: std.measure.Micrometer
+      land_width: std.measure.Micrometer
     }
   | QuadRowLandGeometry {
-      lands_per_side: Nat
-      pitch: Micrometer
-      side_span_centre_to_centre: Micrometer
-      land_length: Micrometer
-      land_width: Micrometer
-      thermal_land_side: Micrometer?
+      lands_per_side: std.nat.Nat
+      pitch: std.measure.Micrometer
+      side_span_centre_to_centre: std.measure.Micrometer
+      land_length: std.measure.Micrometer
+      land_width: std.measure.Micrometer
+      thermal_land_side: std.measure.Micrometer?
     }
 
-fn peripheral_land_count(g: SurfaceMountLandGeometry) -> Nat {
+fn peripheral_land_count(g: SurfaceMountLandGeometry) -> std.nat.Nat {
   match g {
     DualRowLandGeometry { lands_per_row: n, pitch: _, row_span_centre_to_centre: _, land_length: _, land_width: _ } => 2 * n
     QuadRowLandGeometry { lands_per_side: n, pitch: _, side_span_centre_to_centre: _, land_length: _, land_width: _, thermal_land_side: _ } => 4 * n
   }
 }
 
-fn land_pattern_pitch(g: SurfaceMountLandGeometry) -> Micrometer {
+fn land_pattern_pitch(g: SurfaceMountLandGeometry) -> std.measure.Micrometer {
   match g {
     DualRowLandGeometry { lands_per_row: _, pitch: p, row_span_centre_to_centre: _, land_length: _, land_width: _ } => p
     QuadRowLandGeometry { lands_per_side: _, pitch: p, side_span_centre_to_centre: _, land_length: _, land_width: _, thermal_land_side: _ } => p
@@ -50,25 +42,25 @@ fn land_pattern_pitch(g: SurfaceMountLandGeometry) -> Micrometer {
 }
 
 type PackageDrawingRef {
-  drawing_number: NonEmptyStr
-  revision_date: NonEmptyStr
-  reprinted_in: ExternalAuthority
+  drawing_number: std.types.NonEmptyStr
+  revision_date: std.types.NonEmptyStr
+  reprinted_in: extdeps.external_authority.ExternalAuthority
 }
 
 type PackageBodyDimensions {
-  designator: NonEmptyStr
+  designator: std.types.NonEmptyStr
   drawing: PackageDrawingRef
-  terminal_count: Nat
-  terminal_pitch: Micrometer
-  body_length_min: Micrometer
-  body_length_max: Micrometer
-  body_width_min: Micrometer
-  body_width_max: Micrometer
-  height_max: Micrometer
+  terminal_count: std.nat.Nat
+  terminal_pitch: std.measure.Micrometer
+  body_length_min: std.measure.Micrometer
+  body_length_max: std.measure.Micrometer
+  body_width_min: std.measure.Micrometer
+  body_width_max: std.measure.Micrometer
+  height_max: std.measure.Micrometer
 }
 
 type VendorRecommendedLandPattern {
-  package_designator: NonEmptyStr
+  package_designator: std.types.NonEmptyStr
   drawing: PackageDrawingRef
   geometry: SurfaceMountLandGeometry
 }
@@ -79,36 +71,36 @@ type BoardAttachmentStyle
 
 type SurfaceMountPatternStanding
   = SurfaceMountPatternEstablished { pattern: VendorRecommendedLandPattern }
-  | SurfaceMountPatternNotEstablished { what_is_missing: NonEmptyStr }
+  | SurfaceMountPatternNotEstablished { what_is_missing: std.types.NonEmptyStr }
 
 type MountingPatternObligation {
-  what_is_missing: NonEmptyStr
+  what_is_missing: std.types.NonEmptyStr
 }
 
 type TerminalIndexingObligation {
-  what_is_missing: NonEmptyStr
+  what_is_missing: std.types.NonEmptyStr
 }
 
 type PartMechanicalCandidate {
-  ordering_part_number: NonEmptyStr
-  vendor: Vendor<Hardware>
+  ordering_part_number: std.types.NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   body: PackageBodyDimensions
   land_pattern: VendorRecommendedLandPattern
   terminal_indexing: TerminalIndexingObligation
 }
 
 type CatalogPartIdentity {
-  ordering_part_number: NonEmptyStr
-  vendor: Vendor<Hardware>
+  ordering_part_number: std.types.NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   board_pattern: MountingPatternObligation
 }
 
 type LandPatternDisagreement
-  = PatternDesignatorDiffersFromPackage { pattern_designator: NonEmptyStr, package_designator: NonEmptyStr }
-  | LandCountDiffersFromTerminalCount { lands: Nat, terminals: Nat }
-  | LandPitchDiffersFromTerminalPitch { land_pitch: Micrometer, terminal_pitch: Micrometer }
+  = PatternDesignatorDiffersFromPackage { pattern_designator: std.types.NonEmptyStr, package_designator: std.types.NonEmptyStr }
+  | LandCountDiffersFromTerminalCount { lands: std.nat.Nat, terminals: std.nat.Nat }
+  | LandPitchDiffersFromTerminalPitch { land_pitch: std.measure.Micrometer, terminal_pitch: std.measure.Micrometer }
 
-fn land_pattern_disagreements(p: PartMechanicalCandidate) -> List<LandPatternDisagreement> {
+fn land_pattern_disagreements(p: PartMechanicalCandidate) -> std.types.List<LandPatternDisagreement> {
   let designator_cause = if (p.land_pattern.package_designator as String) == (p.body.designator as String) {
     []
   } else {
@@ -125,7 +117,7 @@ fn land_pattern_disagreements(p: PartMechanicalCandidate) -> List<LandPatternDis
       terminals: p.body.terminal_count,
     }]
   }
-  let pitch_cause = if micrometer_count(m: land_pattern_pitch(g: p.land_pattern.geometry)) == micrometer_count(m: p.body.terminal_pitch) {
+  let pitch_cause = if std.measure.micrometer_count(m: land_pattern_pitch(g: p.land_pattern.geometry)) == std.measure.micrometer_count(m: p.body.terminal_pitch) {
     []
   } else {
     [LandPitchDiffersFromTerminalPitch {
@@ -138,11 +130,11 @@ fn land_pattern_disagreements(p: PartMechanicalCandidate) -> List<LandPatternDis
 
 type CandidateRefusal
   = MechanicalDisagreement { cause: LandPatternDisagreement }
-  | TerminalIndexingUnestablished { what_is_missing: NonEmptyStr }
+  | TerminalIndexingUnestablished { what_is_missing: std.types.NonEmptyStr }
 
 type CandidateRefusalSet {
   first: CandidateRefusal
-  rest: List<CandidateRefusal>
+  rest: std.types.List<CandidateRefusal>
 }
 
 type PartAdmission
@@ -156,7 +148,7 @@ fn push_candidate_refusal(acc: CandidateRefusalSet?, r: CandidateRefusal) -> Can
   }
 }
 
-fn candidate_refusals(p: PartMechanicalCandidate) -> List<CandidateRefusal> {
+fn candidate_refusals(p: PartMechanicalCandidate) -> std.types.List<CandidateRefusal> {
   let mechanical = fold(land_pattern_disagreements(p: p), init: [], f: fn(acc, c) {
     concat(acc, [MechanicalDisagreement { cause: c }])
   })
@@ -170,16 +162,16 @@ fn admit_part_candidate(p: PartMechanicalCandidate) -> PartAdmission {
   }
 }
 
-fn candidate_refusal_count(s: CandidateRefusalSet) -> Nat {
+fn candidate_refusal_count(s: CandidateRefusalSet) -> std.nat.Nat {
   1 + fold(s.rest, init: 0, f: fn(acc, _c) { acc + 1 })
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.land_pattern.types",
       decl_name: "land_pattern_note",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
