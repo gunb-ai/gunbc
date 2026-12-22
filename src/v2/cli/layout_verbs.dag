@@ -17,11 +17,15 @@ import v2.cli.shared_input_view {
   shared_input_file_cause,
   shared_input_file_read,
   shared_input_file_read_of,
+  shared_input_lex,
+  shared_input_lex_of,
   shared_input_release,
   shared_input_view_empty,
 }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, SourceRootBinding, acquisition_env, acquisition_header_reader }
-import v2.compiler.module_header { module_header_read }
+import v2.compiler.module_header { ModuleHeaderRefused, module_header_read, module_header_read_tokens }
+import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
+import v2.std.diagnostic { Accepted, Rejected }
 import v2.compiler.source_authority { LayoutFileHeader, LayoutHolds, LayoutRefused, LayoutVerdict, ModuleFileRef, layout_check, layout_verdict_holds, layout_verdict_text, module_file_key }
 import v2.std.text { String }
 
@@ -61,12 +65,18 @@ fn layout_headers_go(view: SharedInputView, env: AcquisitionEnv, host_directory:
       let read_view = shared_input_file_read(view: view, host_directory: host_directory, file: file)
       match shared_input_file_read_of(view: read_view, key: key) {
         SharedInputFilePresent { file: _, content: content } =>
+          let lexed_view = shared_input_lex(view: read_view, name: key)
+          let declared = match shared_input_lex_of(view: lexed_view, name: key) {
+            Present { value: Accepted { value: artifact, diagnostics: _ } } => module_header_read_tokens(grammar: env.grammar, tokens: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: artifact)))
+            Present { value: Rejected { diagnostics: _ } } => ModuleHeaderRefused { cause: "red control: lex rejected" }
+            Absent => ModuleHeaderRefused { cause: "red control: no tokens" }
+          }
           layout_headers_go(
-            view: shared_input_release(view: read_view, key: key),
+            view: shared_input_release(view: lexed_view, key: key),
             env: env,
             host_directory: host_directory,
             pending: skip(xs: pending, n: 1),
-            acc: Cons { head: LayoutFileHeader { file: file, declared: module_header_read(reader: acquisition_header_reader(env: env), file: key, content: content) }, tail: acc }
+            acc: Cons { head: LayoutFileHeader { file: file, declared: declared }, tail: acc }
           )
         SharedInputFileMissing { cause: _ } =>
           LayoutHeadersRefused { cause: concat(key, ": the walk listed the file and it is absent") }
