@@ -32,8 +32,8 @@ pub use crate::v1_compiler_coercion::{
     coerce_container_template, declaration_realization, realized_checkpoint,
 };
 use crate::v1_compiler_infer_env::BareOccurrenceBinding::{
-    BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName,
-    BareOccurrenceUnbound, BareOccurrenceUndecided,
+    BareOccurrenceDeclaredInItsFile, BareOccurrenceImportContested, BareOccurrenceImportedByName,
+    BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided,
 };
 pub use crate::v1_compiler_infer_env::{
     bare_occurrence_binding, empty_symbol_index, empty_type_env, symbol_index_lookup,
@@ -856,6 +856,10 @@ pub fn type_decl_occurrence_binding(
                 }
             }
         },
+        crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportContested {
+            module_paths: _,
+            ..
+        } => Rc::new(TypeDeclOccurrenceBinding::OccurrenceUndecided),
         crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => {
             Rc::new(TypeDeclOccurrenceBinding::OccurrenceIsKernelName)
         }

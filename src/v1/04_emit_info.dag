@@ -23,7 +23,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration, NamedField, TypeParamete
 import std.types { is_kernel_type }
 import std.literal_elaboration { kernel_mint_declaration_for, KernelMintDeclarationFound, KernelMintDeclarationAbsent, KernelMintDeclarationAmbiguous }
 import gunbc.structural_realization_bindings { kernel_mint_declaration_rows }
-import v1.compiler.infer_env { TypeEnv, SymbolIndex, empty_symbol_index, empty_type_env, symbol_index_lookup, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, bare_occurrence_binding }
+import v1.compiler.infer_env { TypeEnv, SymbolIndex, empty_symbol_index, empty_type_env, symbol_index_lookup, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceImportContested, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, bare_occurrence_binding }
 import v1.compiler.infer_types {
   TextJudgment, TextJudgedIn, TextNotAsked, TextNotAskedInVariantFieldSummary,
   normalize_access_type_node, resolved_type,
@@ -394,6 +394,7 @@ fn type_decl_occurrence_binding(index: TypeDeclIndex, leaf: String, reference: N
             Absent => OccurrenceUndecided
           }
       }
+    BareOccurrenceImportContested { module_paths: _ } => OccurrenceUndecided
     BareOccurrenceIsKernelName => OccurrenceIsKernelName
     BareOccurrenceUnbound => OccurrenceUnbound
     BareOccurrenceUndecided => OccurrenceUndecided

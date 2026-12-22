@@ -154,6 +154,7 @@ import v1.compiler.infer_env { CensusImportRow, type_env_with_equality_by_target
   inductive_fields_list_to_map,
   GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding,
   SymbolIndex, empty_symbol_index, symbol_index_insert, symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
+  named_import_selection_add, named_import_data_contention_providers,
   qualify_borrowed_type_names, qualify_borrowed_inferred, qualified_all_but_last,
   env_with_type_variable_bindings, census_declaration_type_env, declaration_substitution_basis, GlobalBareCandidate, node_with_inferred, node_with_children,
   ServiceCensusEntry, qualify_decl_reference_positions,
@@ -257,6 +258,7 @@ import v1.compiler.infer_lookup {
   lookup_field_type_node, lookup_coproduct_common_field_node, product_field_result_type,
   map_value_type_in_env, map_key_type_in_env, set_element_type_in_env,
   lookup_in_scope, lookup_func_sig, func_env_declared_func_sig, func_sig_from_global_bare,
+  callable_candidate_from_declaration,
   resolved_plain_call_target_for_outcome, resolved_declaration_call_target, census_declaration_identity,
   global_bare_callable_node, constructor_declaration_for_admission,
   ConstructorDeclarationLookup, ExactConstructorDeclaration,
@@ -481,7 +483,12 @@ type LocalContributionState {
   diag_chunks: List<List<ErrorNode>>
 }
 
+fn import_selects_declaration(imp: ResolvedImport, name: String) -> Bool {
+  if imp.is_all { true } else { imp.specific_names |> any(n => n == name) }
+}
+
 fn merge_scope_from_imports(remaining: List<ResolvedImport>, parent_index: Map<String, TypedModule>, env: TypeEnv,
+    importing_module: String,
     svc_registry: Map<String, List<OpEntry>>,
     svc_locals: Map<String, TypeBinding>) -> InferScopeComponents {
   match remaining |> first {
@@ -496,7 +503,11 @@ fn merge_scope_from_imports(remaining: List<ResolvedImport>, parent_index: Map<S
             svc_registry: svc_registry,
             svc_locals: svc_locals
           }, f: (acc, titem) =>
-            if titem.transport != none && titem.children |> count > 0 {
+            let selected_name = qualified_last_segment(name: authored_name_at(source_indices: env.source_indices, node: titem))
+            if !import_selects_declaration(imp: imp, name: selected_name) {
+              acc
+            }
+            else if titem.transport != none && titem.children |> count > 0 {
               let entries = titem.children |> map(c =>
                 service_op_entry(child: c, service: titem, source_indices: env.source_indices)
               )
@@ -507,9 +518,13 @@ fn merge_scope_from_imports(remaining: List<ResolvedImport>, parent_index: Map<S
               }
             }
             else if titem.body != none && (titem.params |> count == 0) && titem.transport == none && titem.connective == NoConnective && titem.inferred != none {
-              InferScopeComponents {
-                svc_registry: acc.svc_registry,
-                svc_locals: map_insert(acc.svc_locals, authored_name_at(source_indices: env.source_indices, node: titem), TypeBinding { name: authored_name_at(source_indices: env.source_indices, node: titem), resolved: resolved_type(n: titem), provenance: SubValueUnknown, alias_rhs: none })
+              if (contested_named_import_providers_in_env(env: env, module_path: importing_module, name: selected_name) |> count) > 0 {
+                acc
+              } else {
+                InferScopeComponents {
+                  svc_registry: acc.svc_registry,
+                  svc_locals: map_insert(acc.svc_locals, authored_name_at(source_indices: env.source_indices, node: titem), TypeBinding { name: authored_name_at(source_indices: env.source_indices, node: titem), resolved: resolved_type(n: titem), provenance: SubValueUnknown, alias_rhs: none })
+                }
               }
             }
             else {
@@ -517,9 +532,11 @@ fn merge_scope_from_imports(remaining: List<ResolvedImport>, parent_index: Map<S
             }
           )
           merge_scope_from_imports(remaining: remaining |> skip(1), parent_index: parent_index, env: env,
+            importing_module: importing_module,
             svc_registry: parent_result.svc_registry, svc_locals: parent_result.svc_locals)
         Absent =>
           merge_scope_from_imports(remaining: remaining |> skip(1), parent_index: parent_index, env: env,
+            importing_module: importing_module,
             svc_registry: svc_registry,
             svc_locals: svc_locals)
       }
@@ -1069,6 +1086,34 @@ fn ambiguous_reference_refusal(name: String, candidates: List<String>, span: Sou
   InferResult {
     typed: semantic_expr_error_node(message: concat("ambiguous reference '", name, "'"), span: span),
     emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: AmbiguousReference { name: name, candidates: candidates, span: span }, module_name: scope.module_name)])
+  }
+}
+
+fn contested_named_import_providers_in_env(env: TypeEnv, module_path: String, name: String) -> List<String> {
+  named_import_data_contention_providers(index: env.symbol_index, module_path: module_path, name: name)
+}
+
+fn module_declares_name_itself(scope: InferScope, name: String) -> Bool {
+  match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: concat(scope.module_name, ".", name)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn contested_named_import_providers(scope: InferScope, name: String) -> List<String> {
+  if map_has(scope.body_locals, name) || map_has(scope.match_bound_names, name) || module_declares_name_itself(scope: scope, name: name) {
+    []
+  } else {
+    contested_named_import_providers_in_env(env: scope.type_env, module_path: scope.module_name, name: name)
+  }
+}
+
+fn contested_named_import_refusal(scope: InferScope, name: String, span: SourceSpan) -> InferResult? {
+  let providers = contested_named_import_providers(scope: scope, name: name)
+  if (providers |> count) > 0 {
+    Present { value: ambiguous_reference_refusal(name: name, candidates: providers, span: span, scope: scope) }
+  } else {
+    none
   }
 }
 
@@ -8450,6 +8495,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
     ExprVar { binding_kind: _ } =>
       let name = expr_var_name_at(texpr: texpr, source_indices: scope.type_env.source_indices)
       let span = texpr.span
+      match contested_named_import_refusal(scope: scope, name: name, span: span) {
+        Present { value: contested_refusal } => contested_refusal
+        Absent =>
       match constructor_reference_admission_for_outcome(outcome: call_target_for_direct_call(scope: scope, func_name: name), span: span, scope: scope) {
         Present { value: refusal } => refusal
         Absent =>
@@ -8637,6 +8685,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   }
               }
           }
+      }
       }
       }
       }
@@ -14810,7 +14859,24 @@ fn borrowed_callable_sig_call_type(s: ResolvedFuncSig, typed_args: List<Node>, s
   borrowed_callable_call_type(gnode: carrier, typed_args: typed_args, scope: scope)
 }
 
+fn contested_import_candidates(scope: InferScope, func_name: String) -> List<CallableCandidate> {
+  contested_named_import_providers(scope: scope, name: func_name) |> flat_map(provider =>
+    match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: concat(concat(provider, "."), func_name)) {
+      Present { value: decl } => [callable_candidate_from_declaration(
+        type_env: scope.type_env,
+        name: concat(concat(provider, "."), func_name),
+        owner_module_path: provider,
+        node: decl
+      )]
+      Absent => []
+    })
+}
+
 fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTargetOutcome {
+  let contested = contested_named_import_providers(scope: scope, name: func_name)
+  if (contested |> count) > 0 {
+    CallableAmbiguous { candidates: contested_import_candidates(scope: scope, func_name: func_name) }
+  } else
   if declared_module_owner(index: scope.type_env.symbol_index, name: func_name) != none {
     match func_env_declared_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: func_name) {
       FuncSigResolved { sig: s, declared: d } => DeclaredCallableResolved { sig: s, declared: d }
@@ -15977,10 +16043,11 @@ fn transparent_alias_representative(index: SymbolIndex, name: String) -> String 
   }
 }
 
-fn file_named_imports_of(module_node: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, String> {
+fn file_named_imports_of(module_node: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, NamedImportSelection> {
   module_imports(n: module_node) |> filter(imp => !import_is_all(n: imp)) |> fold(init: empty_map(), f: (acc, imp) =>
     let from_module = import_module_path_at(imp: imp, source_indices: source_indices)
-    import_specific_names_at(n: imp, source_indices: source_indices) |> fold(init: acc, f: (inner, name) => map_insert(inner, name, from_module))
+    import_specific_names_at(n: imp, source_indices: source_indices) |> fold(init: acc, f: (by_name, name) =>
+      map_insert(by_name, name, named_import_selection_add(existing: map_get(by_name, name), module_path: from_module)))
   )
 }
 
@@ -17196,6 +17263,7 @@ fn build_module_context(contributions: List<ItemContribution>,
     remaining: resolved_imports,
     parent_index: parent_index,
     env: env,
+    importing_module: module_name,
     svc_registry: map_merge(census_registry, local.svc_registry),
     svc_locals: local.svc_locals
   )

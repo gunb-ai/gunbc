@@ -3,6 +3,7 @@
 
 use self::BareOccurrenceBinding::*;
 use self::GlobalBareLookupState::*;
+use self::NamedImportSelection::*;
 use self::OwnerImportRead::*;
 use self::TypeNodeDeclarationReading::*;
 use self::TypeNodeUnidentifiedCause::*;
@@ -32,8 +33,10 @@ use crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDecla
 pub use crate::std_literal_elaboration::{
     kernel_mint_declaration_for, KernelMintDeclarationLookup,
 };
-pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
+pub use crate::std_occurrence_identity::{
+    authored_occurrence_of, occurrence_id_eq, NodeOccurrenceIdentity,
+};
 pub use crate::std_operator_realization::OperandDeclaration;
 pub use crate::std_types::{is_container_type, is_kernel_type, SourceSpan};
 use crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::{
@@ -52,15 +55,14 @@ use crate::v1_std_core::Connective::NoConnective;
 use crate::v1_std_core::DeclarationMarker::Unmarked;
 use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
-pub use crate::v1_std_core::ParsedModuleItemKind;
-use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue;
 pub use crate::v1_std_core::{
     authored_name_at, declaration_provenance_of, empty_intern_table, find_child_named, intern,
     intern_find, intern_str, kernel_span, merge_intern_tables, module_path_segments,
     param_node_name_at, param_node_type_expr, preserve_outer_optional_cardinality,
     qualified_last_segment, resolved_node_is_kernel_identity_for_name, source_text_at, Cardinality,
     CompilerDiagnostic, Connective, DeclarationMarker, ExprData, InferredNode, InternTable,
-    NewlineIndex, Node,
+    NewlineIndex, Node, ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -364,7 +366,7 @@ pub struct SymbolIndex {
     pub alias_cycles: Rc<HashMap<String, Rc<Vec<String>>>>,
     pub type_head_exposures: Rc<HashMap<String, Rc<TypeHeadExposure>>>,
     pub file_modules: Rc<HashMap<String, String>>,
-    pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
+    pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, Rc<NamedImportSelection>>>>>,
     pub module_imports: Rc<HashMap<String, Rc<Vec<Rc<CensusImportRow>>>>>,
 }
 
@@ -388,7 +390,10 @@ pub fn empty_symbol_index() -> Rc<SymbolIndex> {
         alias_cycles: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
         type_head_exposures: v1_rt::rc_empty_map::<String, Rc<TypeHeadExposure>>(),
         file_modules: v1_rt::rc_empty_map::<String, String>(),
-        module_named_imports: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
+        module_named_imports: v1_rt::rc_empty_map::<
+            String,
+            Rc<HashMap<String, Rc<NamedImportSelection>>>,
+        >(),
         module_imports: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
     })
 }
@@ -435,30 +440,19 @@ pub enum BareOccurrenceBinding {
         module_path: String,
         declaration: Rc<Node>,
     },
+    BareOccurrenceImportContested {
+        module_paths: Rc<Vec<String>>,
+    },
     BareOccurrenceIsKernelName,
     BareOccurrenceUnbound,
     BareOccurrenceUndecided,
 }
-impl BareOccurrenceBinding {
-    pub fn declaration(&self) -> Rc<Node> {
-        match self {
-            BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile {
-                declaration: __val, ..
-            } => __val.clone(),
-            BareOccurrenceBinding::BareOccurrenceImportedByName {
-                declaration: __val, ..
-            } => __val.clone(),
-            BareOccurrenceBinding::BareOccurrenceIsKernelName => {
-                panic!("no declaration on unit variant")
-            }
-            BareOccurrenceBinding::BareOccurrenceUnbound => {
-                panic!("no declaration on unit variant")
-            }
-            BareOccurrenceBinding::BareOccurrenceUndecided => {
-                panic!("no declaration on unit variant")
-            }
-        }
-    }
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NamedImportSelection {
+    NamedImportSelects { module_path: String },
+    NamedImportContested { module_paths: Rc<Vec<String>> },
 }
 
 pub fn symbol_index_bare_declarations(index: Rc<SymbolIndex>, name: String) -> Rc<Vec<Rc<Node>>> {
@@ -497,11 +491,10 @@ pub fn bare_occurrence_import(
             name.clone(),
         ) {
             std::option::Option::None => std::option::Option::None,
-            Some(from_module) => Some(bare_occurrence_import_terminal(
+            Some(_) => Some(bare_occurrence_import_resolved(
                 index.clone(),
-                from_module.clone(),
+                referencing_module.clone(),
                 name.clone(),
-                16,
             )),
         },
     }
@@ -521,10 +514,92 @@ pub fn symbol_index_named_import_source(
     index: Rc<SymbolIndex>,
     module_path: String,
     name: String,
-) -> Option<String> {
+) -> Option<Rc<NamedImportSelection>> {
     match v1_rt::map_get(&index.module_named_imports.clone(), module_path.clone()) {
         std::option::Option::None => std::option::Option::None,
         Some(named) => v1_rt::map_get(&named, name.clone()),
+    }
+}
+
+pub fn symbol_index_named_import_contested(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> bool {
+    match symbol_index_named_import_source(index, module_path, name)
+        .as_deref()
+        .cloned()
+    {
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: _,
+            ..
+        }) => true,
+        _ => false,
+    }
+}
+
+pub fn named_import_contested_providers(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> Rc<Vec<String>> {
+    match symbol_index_named_import_source(index, module_path, name)
+        .as_deref()
+        .cloned()
+    {
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: providers,
+            ..
+        }) => providers.clone(),
+        _ => Rc::new(vec![]),
+    }
+}
+
+pub fn named_import_selection_add(
+    existing: Option<Rc<NamedImportSelection>>,
+    module_path: String,
+) -> Rc<NamedImportSelection> {
+    match existing.clone().as_deref().cloned() {
+        std::option::Option::None => Rc::new(NamedImportSelection::NamedImportSelects {
+            module_path: module_path.clone(),
+        }),
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+            module_path: first,
+            ..
+        }) => {
+            if (first.clone() == module_path.clone()) {
+                Rc::new(NamedImportSelection::NamedImportSelects {
+                    module_path: first.clone(),
+                })
+            } else {
+                Rc::new(NamedImportSelection::NamedImportContested {
+                    module_paths: Rc::new(vec![first.clone(), module_path.clone()]),
+                })
+            }
+        }
+        Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+            module_paths: providers,
+            ..
+        }) => {
+            if {
+                let mut __found = false;
+                for p in providers.iter().cloned() {
+                    if (p.clone() == module_path.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                Rc::new(NamedImportSelection::NamedImportContested {
+                    module_paths: providers.clone(),
+                })
+            } else {
+                Rc::new(NamedImportSelection::NamedImportContested {
+                    module_paths: v1_rt::rc_list_push(providers.clone(), module_path.clone()),
+                })
+            }
+        }
     }
 }
 
@@ -551,8 +626,16 @@ pub fn bare_occurrence_import_terminal(
                     index.clone(),
                     module_path.clone(),
                     name.clone(),
-                ) {
-                    Some(next) => {
+                )
+                .as_deref()
+                .cloned()
+                {
+                    Some(
+                        crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+                            module_path: next,
+                            ..
+                        },
+                    ) => {
                         let __tco_0 = index;
                         let __tco_1 = next.clone();
                         let __tco_2 = name;
@@ -562,6 +645,16 @@ pub fn bare_occurrence_import_terminal(
                         __tco_loop_name = __tco_2;
                         __tco_loop_fuel = __tco_3;
                         continue;
+                    }
+                    Some(
+                        crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+                            module_paths: providers,
+                            ..
+                        },
+                    ) => {
+                        break Rc::new(BareOccurrenceBinding::BareOccurrenceImportContested {
+                            module_paths: providers.clone(),
+                        });
                     }
                     std::option::Option::None => {
                         match symbol_index_lookup(
@@ -585,6 +678,482 @@ pub fn bare_occurrence_import_terminal(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NamedImportProviderSet {
+    pub module_paths: Rc<Vec<String>>,
+    pub unresolved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NamedImportCandidate {
+    pub declaring_module: String,
+    pub declaration: Rc<Node>,
+    pub is_data_value: bool,
+}
+
+pub fn string_list_push_new(items: Rc<Vec<String>>, item: String) -> Rc<Vec<String>> {
+    if {
+        let mut __found = false;
+        for existing in items.iter().cloned() {
+            if (existing.clone() == item.clone()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    } {
+        items.clone()
+    } else {
+        v1_rt::rc_list_push(items.clone(), item.clone())
+    }
+}
+
+pub fn module_declares_name_in_index(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> bool {
+    match symbol_index_lookup(
+        index,
+        v1_rt::concat(
+            v1_rt::concat(module_path.clone(), ".".to_string()),
+            name.clone(),
+        ),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
+pub fn named_import_unresolved_contenders(
+    paths: Rc<Vec<String>>,
+    module_path: String,
+) -> Rc<Vec<String>> {
+    if ((paths.clone().len() as i64) > 0) {
+        paths.clone()
+    } else {
+        Rc::new(vec![module_path.clone()])
+    }
+}
+
+pub fn named_import_provider_set(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+    visited: Rc<Vec<String>>,
+    fuel: i64,
+) -> Rc<NamedImportProviderSet> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if (fuel.clone() <= 0) {
+            Rc::new(NamedImportProviderSet {
+                module_paths: Rc::new(vec![]),
+                unresolved: true,
+            })
+        } else {
+            if {
+                let mut __found = false;
+                for seen in visited.iter().cloned() {
+                    if (seen.clone() == module_path.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                Rc::new(NamedImportProviderSet {
+                    module_paths: Rc::new(vec![]),
+                    unresolved: false,
+                })
+            } else {
+                {
+                    let from_selection = match symbol_index_named_import_source(index.clone(), module_path.clone(), name.clone()).as_deref().cloned() {
+    std::option::Option::None => Rc::new(vec![]),
+    Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects { module_path: from_module, .. }) => Rc::new(vec![from_module.clone()]),
+    Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested { module_paths: providers, .. }) => providers.clone(),
+};
+                    let from_import_rows =
+                        match v1_rt::map_get(&index.module_imports.clone(), module_path.clone()) {
+                            std::option::Option::None => Rc::new(vec![]),
+                            Some(rows) => Rc::new({
+                                let mut __result = Vec::new();
+                                for row in Rc::new({
+                                    let mut __result = Vec::new();
+                                    for row in rows.iter().cloned() {
+                                        if match v1_rt::map_get(&row.names.clone(), name.clone()) {
+                                            Some(_) => true,
+                                            std::option::Option::None => false,
+                                        } {
+                                            __result.push(row);
+                                        }
+                                    }
+                                    __result
+                                })
+                                .iter()
+                                .cloned()
+                                {
+                                    __result.push(row.src_module.clone());
+                                }
+                                __result
+                            }),
+                        };
+                    let next_visited = string_list_push_new(visited.clone(), module_path.clone());
+                    let empty_set = Rc::new(NamedImportProviderSet {
+                        module_paths: Rc::new(vec![]),
+                        unresolved: false,
+                    });
+                    let explicit_outgoing = from_selection.iter().cloned().fold(
+                        Rc::new(vec![]),
+                        |acc: Rc<Vec<String>>, provider: String| {
+                            string_list_push_new(acc, provider.clone())
+                        },
+                    );
+                    let outgoing = from_import_rows.iter().cloned().fold(
+                        explicit_outgoing.clone(),
+                        |acc: Rc<Vec<String>>, provider: String| {
+                            string_list_push_new(acc, provider.clone())
+                        },
+                    );
+                    outgoing.iter().cloned().fold(
+                        empty_set.clone(),
+                        |acc: Rc<NamedImportProviderSet>, provider: String| {
+                            if module_declares_name_in_index(
+                                index.clone(),
+                                provider.clone(),
+                                name.clone(),
+                            ) {
+                                Rc::new(NamedImportProviderSet {
+                                    module_paths: string_list_push_new(
+                                        acc.module_paths.clone(),
+                                        provider.clone(),
+                                    ),
+                                    unresolved: acc.unresolved.clone(),
+                                })
+                            } else {
+                                {
+                                    let deeper = named_import_provider_set(
+                                        index.clone(),
+                                        provider.clone(),
+                                        name.clone(),
+                                        next_visited.clone(),
+                                        v1_rt::int_sub(fuel.clone(), 1),
+                                    );
+                                    Rc::new(NamedImportProviderSet {
+                                        module_paths: deeper
+                                            .module_paths
+                                            .clone()
+                                            .iter()
+                                            .cloned()
+                                            .fold(
+                                                acc.module_paths.clone(),
+                                                |inner: Rc<Vec<String>>, more: String| {
+                                                    string_list_push_new(inner, more.clone())
+                                                },
+                                            ),
+                                        unresolved: (acc.unresolved.clone()
+                                            || deeper.unresolved.clone()),
+                                    })
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    })
+}
+
+pub fn named_import_provider_modules(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+    fuel: i64,
+) -> Rc<Vec<String>> {
+    {
+        let provider_set =
+            named_import_provider_set(index, module_path, name, Rc::new(vec![]), fuel);
+        provider_set.module_paths.clone()
+    }
+}
+
+pub fn named_import_candidate_from_provider(
+    index: Rc<SymbolIndex>,
+    provider: String,
+    name: String,
+) -> Rc<Vec<Rc<NamedImportCandidate>>> {
+    match symbol_index_lookup(
+        index,
+        v1_rt::concat(
+            v1_rt::concat(provider.clone(), ".".to_string()),
+            name.clone(),
+        ),
+    ) {
+        Some(decl) => Rc::new(vec![Rc::new(NamedImportCandidate {
+            declaring_module: provider.clone(),
+            declaration: decl.clone(),
+            is_data_value: match decl.module_item_kind.clone() {
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => true,
+                _ => false,
+            },
+        })]),
+        std::option::Option::None => Rc::new(vec![]),
+    }
+}
+
+pub fn named_import_candidates_are_one_declaration(
+    left: Rc<NamedImportCandidate>,
+    right: Rc<NamedImportCandidate>,
+) -> bool {
+    if (left.declaring_module.clone() != right.declaring_module.clone()) {
+        false
+    } else {
+        match crate::std_occurrence_identity::authored_occurrence_of(
+            left.declaration.occurrence_identity.clone(),
+        ) {
+            Some(left_id) => match crate::std_occurrence_identity::authored_occurrence_of(
+                right.declaration.occurrence_identity.clone(),
+            ) {
+                Some(right_id) => crate::std_occurrence_identity::occurrence_id_eq(
+                    left_id.clone(),
+                    right_id.clone(),
+                ),
+                std::option::Option::None => false,
+            },
+            std::option::Option::None => false,
+        }
+    }
+}
+
+pub fn named_import_distinct_declarations(
+    candidates: Rc<Vec<Rc<NamedImportCandidate>>>,
+) -> Rc<Vec<Rc<NamedImportCandidate>>> {
+    candidates.iter().cloned().fold(
+        Rc::new(vec![]),
+        |acc: Rc<Vec<Rc<NamedImportCandidate>>>, candidate: Rc<NamedImportCandidate>| {
+            if {
+                let mut __found = false;
+                for existing in acc.iter().cloned() {
+                    if named_import_candidates_are_one_declaration(
+                        existing.clone(),
+                        candidate.clone(),
+                    ) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                acc.clone()
+            } else {
+                v1_rt::rc_list_push(acc.clone(), candidate.clone())
+            }
+        },
+    )
+}
+
+pub fn named_import_candidates_from_providers(
+    index: Rc<SymbolIndex>,
+    providers: Rc<Vec<String>>,
+    name: String,
+) -> Rc<Vec<Rc<NamedImportCandidate>>> {
+    {
+        let candidates = Rc::new({
+            let mut __result = Vec::new();
+            for provider in providers.iter().cloned() {
+                __result.extend(
+                    (*named_import_candidate_from_provider(
+                        index.clone(),
+                        provider.clone(),
+                        name.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        named_import_distinct_declarations(candidates)
+    }
+}
+
+pub fn named_import_resolved_declarations(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> Rc<Vec<Rc<NamedImportCandidate>>> {
+    {
+        let provider_set = named_import_provider_set(
+            index.clone(),
+            module_path,
+            name.clone(),
+            Rc::new(vec![]),
+            16,
+        );
+        if provider_set.unresolved.clone() {
+            Rc::new(vec![])
+        } else {
+            named_import_candidates_from_providers(
+                index.clone(),
+                provider_set.module_paths.clone(),
+                name.clone(),
+            )
+        }
+    }
+}
+
+pub fn named_import_unique_from_providers(
+    index: Rc<SymbolIndex>,
+    providers: Rc<Vec<String>>,
+    name: String,
+) -> Option<Rc<NamedImportCandidate>> {
+    {
+        let distinct = named_import_candidates_from_providers(index, providers, name);
+        if ((distinct.clone().len() as i64) == 1) {
+            match distinct.clone().first().cloned() {
+                Some(only) => Some(only.clone()),
+                std::option::Option::None => std::option::Option::None,
+            }
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
+pub fn named_import_unique_declaration(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> Option<Rc<NamedImportCandidate>> {
+    {
+        let provider_set = named_import_provider_set(
+            index.clone(),
+            module_path,
+            name.clone(),
+            Rc::new(vec![]),
+            16,
+        );
+        if provider_set.unresolved.clone() {
+            std::option::Option::None
+        } else {
+            named_import_unique_from_providers(
+                index.clone(),
+                provider_set.module_paths.clone(),
+                name.clone(),
+            )
+        }
+    }
+}
+
+pub fn named_import_data_contention_from_providers(
+    index: Rc<SymbolIndex>,
+    providers: Rc<Vec<String>>,
+    name: String,
+) -> Rc<Vec<String>> {
+    {
+        let distinct = named_import_candidates_from_providers(index, providers, name);
+        let distinct_data = Rc::new({
+            let mut __result = Vec::new();
+            for candidate in distinct.iter().cloned() {
+                if candidate.is_data_value.clone() {
+                    __result.push(candidate);
+                }
+            }
+            __result
+        });
+        if (((distinct.clone().len() as i64) > 1) && ((distinct_data.clone().len() as i64) > 0)) {
+            Rc::new({
+                let mut __result = Vec::new();
+                for candidate in distinct.iter().cloned() {
+                    __result.push(candidate.declaring_module.clone());
+                }
+                __result
+            })
+        } else {
+            Rc::new(vec![])
+        }
+    }
+}
+
+pub fn named_import_data_contention_providers(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> Rc<Vec<String>> {
+    {
+        let provider_set = named_import_provider_set(
+            index.clone(),
+            module_path.clone(),
+            name.clone(),
+            Rc::new(vec![]),
+            16,
+        );
+        if provider_set.unresolved.clone() {
+            named_import_unresolved_contenders(
+                provider_set.module_paths.clone(),
+                module_path.clone(),
+            )
+        } else {
+            named_import_data_contention_from_providers(
+                index.clone(),
+                provider_set.module_paths.clone(),
+                name.clone(),
+            )
+        }
+    }
+}
+
+pub fn bare_occurrence_import_resolved(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    name: String,
+) -> Rc<BareOccurrenceBinding> {
+    {
+        let provider_set = named_import_provider_set(
+            index.clone(),
+            module_path.clone(),
+            name.clone(),
+            Rc::new(vec![]),
+            16,
+        );
+        if provider_set.unresolved.clone() {
+            Rc::new(BareOccurrenceBinding::BareOccurrenceImportContested {
+                module_paths: named_import_unresolved_contenders(
+                    provider_set.module_paths.clone(),
+                    module_path.clone(),
+                ),
+            })
+        } else {
+            match named_import_unique_from_providers(
+                index.clone(),
+                provider_set.module_paths.clone(),
+                name.clone(),
+            ) {
+                Some(only) => Rc::new(BareOccurrenceBinding::BareOccurrenceImportedByName {
+                    module_path: only.declaring_module.clone(),
+                    declaration: only.declaration.clone(),
+                }),
+                std::option::Option::None => match named_import_candidates_from_providers(
+                    index.clone(),
+                    provider_set.module_paths.clone(),
+                    name.clone(),
+                )
+                .first()
+                .cloned()
+                {
+                    Some(_) => Rc::new(BareOccurrenceBinding::BareOccurrenceImportContested {
+                        module_paths: provider_set.module_paths.clone(),
+                    }),
+                    std::option::Option::None => bare_occurrence_import_terminal(
+                        index.clone(),
+                        module_path.clone(),
+                        name.clone(),
+                        16,
+                    ),
+                },
             }
         }
     }
@@ -2117,48 +2686,50 @@ pub fn global_bare_lookup(env: Rc<TypeEnv>, name: String) -> Option<Rc<TypeBindi
     }
 }
 
-pub fn global_bare_declarer_in_scope(env: Rc<TypeEnv>, name: String, declarer: String) -> bool {
+pub fn import_selection_reaches(env: Rc<TypeEnv>, name: String, declarer: String) -> bool {
     {
-        let declarer_segs = crate::v1_std_core::module_path_segments(declarer.clone());
-        ((segment_lcp_len(
-            declarer_segs.clone(),
-            crate::v1_std_core::module_path_segments(env.module_path.clone()),
-        ) == (declarer_segs.clone().len() as i64))
-            || (import_visible_name(env.clone(), name.clone())
-                && ({
-                    let mut __found = false;
-                    for p in env.parents.clone().iter().cloned() {
-                        if (p.module_path.clone() == declarer.clone()) {
-                            __found = true;
-                            break;
-                        }
+        let provider_set = named_import_provider_set(
+            env.symbol_index.clone(),
+            env.module_path.clone(),
+            name,
+            Rc::new(vec![]),
+            16,
+        );
+        if provider_set.unresolved.clone() {
+            false
+        } else {
+            {
+                let mut __found = false;
+                for provider in provider_set.module_paths.clone().iter().cloned() {
+                    if (provider.clone() == declarer.clone()) {
+                        __found = true;
+                        break;
                     }
-                    __found
-                } || named_import_chain_declares(env.clone(), name.clone(), declarer.clone()))))
+                }
+                __found
+            }
+        }
     }
 }
 
-pub fn named_import_chain_declares(env: Rc<TypeEnv>, name: String, declarer: String) -> bool {
-    match symbol_index_named_import_source(
-        env.symbol_index.clone(),
-        env.module_path.clone(),
-        name.clone(),
-    ) {
-        std::option::Option::None => false,
-        Some(from_module) => match (*bare_occurrence_import_terminal(
-            env.symbol_index.clone(),
-            from_module.clone(),
-            name.clone(),
-            16,
-        ))
-        .clone()
-        {
-            crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName {
-                module_path: declaring,
-                ..
-            } => (declaring.clone() == declarer.clone()),
-            _ => false,
-        },
+pub fn global_bare_declarer_in_scope(env: Rc<TypeEnv>, name: String, declarer: String) -> bool {
+    {
+        let declarer_segs = crate::v1_std_core::module_path_segments(declarer.clone());
+        (((segment_lcp_len(
+            declarer_segs.clone(),
+            crate::v1_std_core::module_path_segments(env.module_path.clone()),
+        ) == (declarer_segs.clone().len() as i64))
+            || (import_visible_name(env.clone(), name.clone()) && {
+                let mut __found = false;
+                for p in env.parents.clone().iter().cloned() {
+                    if (p.module_path.clone() == declarer.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }))
+            || import_selection_reaches(env.clone(), name.clone(), declarer.clone()))
     }
 }
 
@@ -4536,16 +5107,58 @@ pub fn declaration_named_in_module(
                 std::option::Option::None => std::option::Option::None,
             }
         } else {
-            match symbol_index_named_import_source(env.symbol_index.clone(), module_path.clone(), name.clone()) {
-    Some(m) => match (*bare_occurrence_import_terminal(env.symbol_index.clone(), m.clone(), name.clone(), 16)).clone() {
-    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { module_path: declaring, .. } => Some(crate::std_decl_ref::decl_ref(declaring.clone(), name.clone())),
-    _ => std::option::Option::None,
-},
-    std::option::Option::None => match symbol_index_lookup(env.symbol_index.clone(), v1_rt::concat(v1_rt::concat(module_path.clone(), ".".to_string()), name.clone())) {
-    Some(_) => Some(crate::std_decl_ref::decl_ref(module_path.clone(), name.clone())),
-    std::option::Option::None => std::option::Option::None,
-},
-}
+            match symbol_index_named_import_source(
+                env.symbol_index.clone(),
+                module_path.clone(),
+                name.clone(),
+            )
+            .as_deref()
+            .cloned()
+            {
+                Some(crate::v1_compiler_infer_env::NamedImportSelection::NamedImportSelects {
+                    module_path: _,
+                    ..
+                }) => match named_import_unique_declaration(
+                    env.symbol_index.clone(),
+                    module_path.clone(),
+                    name.clone(),
+                ) {
+                    Some(only) => Some(crate::std_decl_ref::decl_ref(
+                        only.declaring_module.clone(),
+                        name.clone(),
+                    )),
+                    std::option::Option::None => std::option::Option::None,
+                },
+                Some(
+                    crate::v1_compiler_infer_env::NamedImportSelection::NamedImportContested {
+                        module_paths: _,
+                        ..
+                    },
+                ) => match named_import_unique_declaration(
+                    env.symbol_index.clone(),
+                    module_path.clone(),
+                    name.clone(),
+                ) {
+                    Some(only) => Some(crate::std_decl_ref::decl_ref(
+                        only.declaring_module.clone(),
+                        name.clone(),
+                    )),
+                    std::option::Option::None => std::option::Option::None,
+                },
+                std::option::Option::None => match symbol_index_lookup(
+                    env.symbol_index.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(module_path.clone(), ".".to_string()),
+                        name.clone(),
+                    ),
+                ) {
+                    Some(_) => Some(crate::std_decl_ref::decl_ref(
+                        module_path.clone(),
+                        name.clone(),
+                    )),
+                    std::option::Option::None => std::option::Option::None,
+                },
+            }
         }
     }
 }

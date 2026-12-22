@@ -216,7 +216,7 @@ import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming
 import v1.compiler.infer_env {
   is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
   type_reference_declaration_reading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType,
-  TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup }
+  TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceImportContested, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup }
 import std.operator_realization {
   OperatorRealization, HostOperator, StructuralEquality, StructuralComparison, OperatorRealizationRefused,
   OperandRealization, HostNumericOperand, StructuralOperand, OperandIdentityUnavailable,
@@ -575,6 +575,7 @@ fn unstamped_reference_is_host_option(n: Node, source_indices: Map<String, Newli
     BareOccurrenceDeclaredInItsFile { declaration: decl } => declaration_node_owns_host_option(decl: decl, source_indices: source_indices, env: env)
     BareOccurrenceImportedByName { module_path: from_module, declaration: decl } =>
       declaration_owns_host_option(module_path: from_module, decl_name: leaf) || declaration_node_owns_host_option(decl: decl, source_indices: source_indices, env: env)
+    BareOccurrenceImportContested { module_paths: _ } => false
     BareOccurrenceIsKernelName =>
       match kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: leaf) {
         KernelMintDeclarationFound { declaration: d } => declaration_owns_host_option(module_path: d.module_path as String, decl_name: d.decl_name as String)
@@ -1105,6 +1106,7 @@ fn type_leaf_variant_ownership(n: Node, name: String, env: TypeEnv) -> TypeLeafV
     match bare_occurrence_binding(index: env.symbol_index, name: name, reference: n) {
       BareOccurrenceDeclaredInItsFile { declaration: _ } => TypeLeafIsNotValueVariant
       BareOccurrenceImportedByName { module_path: _, declaration: _ } => TypeLeafIsNotValueVariant
+      BareOccurrenceImportContested { module_paths: _ } => type_leaf_ownership_conflict(name: name, env: env)
       BareOccurrenceIsKernelName => TypeLeafIsNotValueVariant
       BareOccurrenceUnbound => type_leaf_ownership_from_visible_unit_arms(name: name, env: env)
       BareOccurrenceUndecided => type_leaf_ownership_conflict(name: name, env: env)
