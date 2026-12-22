@@ -322,10 +322,12 @@ fn closing_contract_witness_module(node_id: String) -> NewModule {
   new_module(path: join([closing_contract_witness_module_root, ".", closing_contract_witness_stem(node_id: node_id)], ""))
 }
 
+data closing_contract_key_suffix: String = "-closing-contract"
+
 fn closing_contract_task_for(n: RoadmapNode) -> RoadmapNode {
   RoadmapNode {
-    identity: concat(n.identity as String, "-closing-contract") as MintedIdentity,
-    node: concat(n.node as String, "-closing-contract") as RoadmapNodeId,
+    identity: concat(n.identity as String, closing_contract_key_suffix) as MintedIdentity,
+    node: concat(n.node as String, closing_contract_key_suffix) as RoadmapNodeId,
     line: TicketLine { ticket: TicketFields {
         headline: ticket_headline_of(n: n),
         produces: [creates(module_path: closing_contract_witness_module(node_id: n.node as String))],
@@ -420,7 +422,7 @@ fn closing_contract_task_edges_for_accepted(
   startable_nodes_missing_closing_contract_for_accepted(accepted: accepted, withheld: withheld)
     |> map(n => RoadmapEdge {
       child: n.node,
-      parent: concat(n.node as String, "-closing-contract") as RoadmapNodeId,
+      parent: concat(n.node as String, closing_contract_key_suffix) as RoadmapNodeId,
     })
 }
 

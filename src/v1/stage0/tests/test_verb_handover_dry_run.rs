@@ -498,8 +498,10 @@ fn a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here() {
         "an unserved claim refuses with exit 2; output: {t}"
     );
     assert!(
-        t.contains("REFUSED: gunbc test: remote did not serve") && t.contains("nothing ran here"),
-        "the refusal must say the remote did not serve and nothing ran here; output: {t}"
+        t.contains("gunbc test: REFUSED: remote-client-unavailable (identity-unconfigured)")
+            && t.contains("nothing ran on this host")
+            && t.contains("receipt .gunbc-remote-receipts/"),
+        "the refusal must name its typed cause, that nothing ran here, and its receipt; output: {t}"
     );
     assert!(
         !t.contains("falling back to local execution"),
@@ -539,7 +541,7 @@ fn the_local_flag_runs_here_without_attempting_remote_dispatch() {
     let out = gunbc(&["test", "--local", CLAIM]);
     let t = text(&out);
     assert!(
-        !t.contains("attempting remote execution") && !t.contains("remote did not serve"),
+        !t.contains("attempting remote execution") && !t.contains("remote-client-unavailable"),
         "--local must not enter the remote dispatch; output: {t}"
     );
     assert!(

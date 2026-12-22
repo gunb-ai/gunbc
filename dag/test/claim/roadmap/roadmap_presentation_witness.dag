@@ -545,7 +545,7 @@ test fn witness_daily_workspace_surfaces_active_above_ready() -> Bool {
 fn fx_family_member_row(node_id: String, headline: String, activity: ActivityView) -> WorkRowView {
   let base = fx_row(activity: activity)
   WorkRowView {
-    node_id: node_id,
+    node_id: node_id, identity: join(["rnfx_", node_id], "") as MintedIdentity,
     headline: headline,
     summary: base.summary,
     lifecycle: base.lifecycle,
@@ -786,7 +786,7 @@ fn fx_hier_view(rn: RoadmapNode, nodes: List<RoadmapNode>, edges: List<RoadmapEd
     profiles: [], accepted: [], withheld: [], receipt_mismatched: [])
   if any(fx_fixture_log_retired_labels(), label => (rn.node as String) == label) {
     WorkRowView {
-      node_id: view.node_id, headline: view.headline, summary: view.summary,
+      node_id: view.node_id, identity: view.identity, headline: view.headline, summary: view.summary,
       lifecycle: DoneLifecycle, scheduling: view.scheduling, activity: view.activity,
       action: view.action, supporting_facts: view.supporting_facts, disclosure: view.disclosure,
       rounds: view.rounds, worker_alive: view.worker_alive, standing: view.standing,
@@ -1142,7 +1142,7 @@ test fn witness_issue_work_history_is_newest_first() -> Bool {
 
 fn fx_explanation_view(scheduling: WorkScheduling, activity: ActivityView) -> WorkRowView {
   WorkRowView {
-    node_id: "fx-explain",
+    node_id: "fx-explain", identity: "rnfx_fx-explain" as MintedIdentity,
     headline: "explanation fixture",
     summary: none,
     lifecycle: OpenLifecycle,
@@ -1300,7 +1300,7 @@ test fn witness_issue_breadcrumb_refusal_renders_no_partial_path() -> Bool {
 fn fx_visibility_row(scheduling: WorkScheduling, activity: ActivityView, node_id: String) -> WorkRowView {
   let base = fx_explanation_view(scheduling: scheduling, activity: activity)
   WorkRowView {
-    node_id: node_id,
+    node_id: node_id, identity: join(["rnfx_", node_id], "") as MintedIdentity,
     headline: base.headline,
     summary: base.summary,
     lifecycle: base.lifecycle,

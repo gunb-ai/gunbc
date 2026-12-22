@@ -1,5 +1,14 @@
 module extdeps.realization.reconcile_in_process
 
+import std.retention {
+  CapacityBounded,
+  CapacityUnbounded,
+  EntryCountCapacity,
+  ProviderNativeReplacement,
+  ReleasedAtOwnerScopeExit,
+  ReplaceExisting,
+  RuntimeDerivedLimit
+}
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.optional { Absent }
@@ -30,13 +39,6 @@ import std.cache_interface {
   DependencyChange,
   ToolchainChange,
   Repo,
-  CapacityBounded,
-  CapacityUnbounded,
-  EntryCountCapacity,
-  ProviderNativeReplacement,
-  ReleasedAtProviderScopeExit,
-  ReplaceExisting,
-  RuntimeDerivedLimit,
 }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -70,7 +72,7 @@ data parse_cache_facts: CacheInterfaceCatalogFacts = {
   placement: {
     value_shape: StructuredArtifact
     locality: InProcess
-    retention: { release_policy: ReleasedAtProviderScopeExit, capacity: CapacityUnbounded }
+    retention: { release_policy: ReleasedAtOwnerScopeExit, capacity: CapacityUnbounded }
     atomicity: PerFile
     auth: None
     read_latency: InProcessNs
@@ -115,7 +117,7 @@ data typed_module_cache_facts: CacheInterfaceCatalogFacts = {
   placement: {
     value_shape: StructuredArtifact
     locality: InProcess
-    retention: { release_policy: ReleasedAtProviderScopeExit, capacity: CapacityBounded { limit: EntryCountCapacity { limit: RuntimeDerivedLimit { authority: DeclarationRef { module_path: "gunbc.typed_module_cache_capacity", decl_name: "typed_module_cache_entry_cap", field: WholeDeclaration } } }, at_capacity: ReplaceExisting { strategy: ProviderNativeReplacement } } }
+    retention: { release_policy: ReleasedAtOwnerScopeExit, capacity: CapacityBounded { limit: EntryCountCapacity { limit: RuntimeDerivedLimit { authority: DeclarationRef { module_path: "gunbc.typed_module_cache_capacity", decl_name: "typed_module_cache_entry_cap", field: WholeDeclaration } } }, at_capacity: ReplaceExisting { strategy: ProviderNativeReplacement } } }
     atomicity: PerFile
     auth: None
     read_latency: InProcessNs

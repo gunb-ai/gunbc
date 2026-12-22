@@ -6,7 +6,7 @@ import extdeps.languages.css.selectors { selector_subject_wire }
 import extdeps.languages.css.properties { css_property_wire }
 import gunbc.site.document { SiteStyles, site_styles, site_styles_css, site_styles_rules }
 
-import gunbc.planning.piece { creates, owed_tests, new_module }
+import gunbc.planning.piece { creates, owed_tests, new_module, MintedIdentity }
 import test.claim.roadmap.roadmap_authority_subtree_fixture { fx_authority_subtree_roadmap_page, fx_multi_parent_ids }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
 
@@ -580,7 +580,7 @@ fn parity_specimen_activity() -> gunbc.roadmap.roadmap_presentation.ActivityView
 
 fn parity_specimen_view(activity: gunbc.roadmap.roadmap_presentation.ActivityView) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   gunbc.roadmap.roadmap_presentation.WorkRowView {
-    node_id: "parity-specimen",
+    node_id: "parity-specimen", identity: "rnfx_parity-specimen" as MintedIdentity,
     headline: "Record which generator actually produced each result",
     summary: none,
     lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle,
@@ -797,7 +797,7 @@ test fn witness_parity_refused_arm_labels_and_discloses() -> Bool {
 
 test fn witness_stale_attempt_row_renders_dimmed() -> Bool {
   let stale_view = gunbc.roadmap.roadmap_presentation.WorkRowView {
-    node_id: "parity-stale",
+    node_id: "parity-stale", identity: "rnfx_parity-stale" as MintedIdentity,
     headline: "Record which generator actually produced each result",
     summary: none,
     lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle,
@@ -1093,7 +1093,7 @@ fn hero_rounds_fixture() -> HarnessRoundLedger {
 
 fn hero_row_view(node_id: String, activity: gunbc.roadmap.roadmap_presentation.ActivityView, alive: Bool) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   gunbc.roadmap.roadmap_presentation.WorkRowView {
-    node_id: node_id,
+    node_id: node_id, identity: join(["rnfx_", node_id], "") as MintedIdentity,
     headline: "Hero specimen row",
     summary: none,
     lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle,
@@ -1124,7 +1124,7 @@ fn hero_row_html(view: gunbc.roadmap.roadmap_presentation.WorkRowView) -> HtmlEm
 
 fn hero_green_view(alive: Bool) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   hero_row_view(
-    node_id: "hero-green",
+    node_id: "hero-green", identity: "rnfx_hero-green" as MintedIdentity,
     activity: gunbc.roadmap.roadmap_presentation.ActiveWork {
       summary: "Agent working",
       obligations: hero_green_segments(),
@@ -1195,7 +1195,7 @@ fn string_at(parts: List<String>, index: Int) -> String {
 
 fn hero_refused_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   hero_row_view(
-    node_id: "hero-refused",
+    node_id: "hero-refused", identity: "rnfx_hero-refused" as MintedIdentity,
     activity: gunbc.roadmap.roadmap_presentation.activity_view_from_parts(
       segments: [
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.EnvironmentWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, detail: "" },
@@ -1210,7 +1210,7 @@ fn hero_refused_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
 
 fn hero_failed_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   hero_row_view(
-    node_id: "hero-failed",
+    node_id: "hero-failed", identity: "rnfx_hero-failed" as MintedIdentity,
     activity: gunbc.roadmap.roadmap_presentation.activity_view_from_parts(
       segments: [
         gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.AgentWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed, detail: "exit 1 before terminal event" },
@@ -1289,7 +1289,7 @@ fn issue_detail_fixture_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView
 
 fn issue_detail_fixture_view_scheduled(scheduling: gunbc.roadmap.roadmap_presentation.WorkScheduling) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   gunbc.roadmap.roadmap_presentation.WorkRowView {
-    node_id: "issue-detail-specimen",
+    node_id: "issue-detail-specimen", identity: "rnfx_issue-detail-specimen" as MintedIdentity,
     headline: "Specimen issue",
     summary: none,
     lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle,
@@ -1769,7 +1769,7 @@ test fn witness_issue_rail_renders_the_build_meter_for_a_fabric_attempt() -> Boo
   let h = fx_rail_meter_html(holder: Present { value: fixture_fabric_principal() }, attempts: [ attempt ])
   string_contains(s: h, pattern: join(["<dt class=\"el-field-list-label\">Work</dt><dd class=\"el-field-list-value\"><a class=\"el-build-meter\" href=\"/issue/issue-detail-specimen#work", ""], ""))
     && string_contains(s: h, pattern: "data-build-meter=\"issue-detail-specimen\" data-tab-chip=\"work\"><span class=\"el-build-meter-body\" data-attempt-view-revision=\"")
-    && string_contains(s: h, pattern: join(["data-attempt-view-revision=\"", gunbc.roadmap.roadmap_build_meter.attempt_view_revision(progress: attempt, stale: false), "\""], ""))
+    && string_contains(s: h, pattern: join(["data-attempt-view-revision=\"", gunbc.roadmap.roadmap_build_meter.attempt_view_revision(item: "issue-detail-specimen", progress: attempt, stale: false), "\""], ""))
     && string_contains(s: h, pattern: "<svg class=\"el-build-meter-art\" aria-hidden=\"true\"")
     && !string_contains(s: h, pattern: "aria-valuenow")
 }
@@ -1847,8 +1847,8 @@ test fn witness_failure_link_targets_a_row_the_work_tab_renders() -> Bool {
 
 test fn witness_workflow_wire_carries_the_revision_the_rail_draws() -> Bool {
   let attempt = completed_attempt_progress(node_id: "issue-detail-specimen")
-  let wire = serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_presentation_json(progress: attempt))
-  let revision = gunbc.roadmap.roadmap_build_meter.attempt_view_revision(progress: attempt, stale: false)
+  let wire = serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_presentation_json(progress: attempt, item: gunbc.roadmap.roadmap_belt_actuate.BeltItemNamed { node: "issue-detail-specimen" }))
+  let revision = gunbc.roadmap.roadmap_build_meter.attempt_view_revision(item: "issue-detail-specimen", progress: attempt, stale: false)
   string_length(s: revision) == 16
     && string_contains(s: wire, pattern: join(["\"attempt_view_revision\": \"", revision, "\""], ""))
     && !string_contains(s: wire, pattern: "el-build-meter")
@@ -2168,7 +2168,7 @@ test fn witness_issue_detail_pads_its_content_and_sized_the_rail() -> Bool {
 
 fn issue_detail_fixture_view_with_brief(lifecycle: gunbc.roadmap.roadmap_presentation.WorkLifecycle, control_label: String = "red control") -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   gunbc.roadmap.roadmap_presentation.WorkRowView {
-    node_id: "issue-detail-specimen",
+    node_id: "issue-detail-specimen", identity: "rnfx_issue-detail-specimen" as MintedIdentity,
     headline: "Specimen issue",
     summary: none,
     lifecycle: lifecycle,
@@ -2367,7 +2367,7 @@ test fn witness_nameless_profile_renders_the_marker_and_names_its_cause() -> Boo
 
 fn issue_detail_profiled_fixture_view() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
   gunbc.roadmap.roadmap_presentation.WorkRowView {
-    node_id: "issue-detail-specimen",
+    node_id: "issue-detail-specimen", identity: "rnfx_issue-detail-specimen" as MintedIdentity,
     headline: "Specimen issue",
     summary: none,
     lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle,
