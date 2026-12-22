@@ -65,7 +65,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltPassRecorded, AttemptsObserved, AttemptsRefused,
   belt_attempts_observe_for_instance, belt_attempt_panes_observe_for_instance,
   belt_workflow_progress_for_attempt_ref, belt_workflow_attempt_evidence_for_ref,
-  belt_lookup_node_in_projection, belt_workflow_plan_of,
+  belt_lookup_node_in_projection,
   ObserveServedWorkflow,
 }
 import gunbc.roadmap.roadmap_dispatch_actuator { DispatchAttemptRef }
@@ -1416,7 +1416,7 @@ fn census_verdict(instance: HostDashboardInstance, row_identity: MintedIdentity)
                                                         exit_failure(reason: join(["the ordinal-1 exit record could not be staged: ", reason], ""))
                                                       AttemptExitRecordPutOk => {
                                                         let panes = belt_attempt_panes_observe_for_instance(instance: instance)
-                                                        let captured_observation = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: sealed_plan), slots: captured }
+                                                        let captured_observation = ObserveServedWorkflow { slots: captured }
                                                         let node_lookup = fn(nid) { belt_lookup_node_in_projection(proj: sealed_plan, node_id: nid) }
                                                         let progress = belt_workflow_progress_for_attempt_ref(instance: instance, node_lookup: node_lookup, panes: panes, attempt: ref, workflow_observation: captured_observation)
                                                         let chain_evidence = belt_workflow_attempt_evidence_for_ref(instance: instance, node_lookup: node_lookup, panes: panes, attempt: ref, workflow_observation: captured_observation)

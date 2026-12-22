@@ -12,15 +12,12 @@ import gunbc.roadmap.roadmap_served_observation {
   served_observation_decode, ServedObservationPresent,
 }
 import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_workflow_plan_of, belt_workflow_plan_lookup, ObserveServedWorkflow, NodeFound, NodeMissing, AuthorityProjectionRefused,
-}
 import gunbc.roadmap.roadmap_session_placement { SessionSlotsAbsent, SessionSlotsRefused, session_snapshot_worker_ordinal }
 import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
 import gunbc.roadmap.roadmap_page { daily_workspace_projection, issue_query_snapshot_for_workspace }
 import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of }
 import test.claim.roadmap.roadmap_standings_document_test {
-  forked_row, retired_row, plan_refused, witness_instance,
+  forked_row, retired_row, plan_refused,
 }
 import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
@@ -145,25 +142,6 @@ fn projection_plan() -> RoadmapAuthorityProjection {
     }] },
     accepted: [], withheld: [], receipt_mismatched: [],
   }
-}
-
-test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Bool {
-  let instance = witness_instance()
-  let held = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: projection_plan()), slots: SessionSlotsAbsent }
-  let refused = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan_refused()), slots: SessionSlotsAbsent }
-  let name = "first"
-  (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: name)) {
-    NodeFound { node } => (node.node as String) == name
-    _ => false
-  })
-  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: "omitted")) {
-    NodeMissing => true
-    _ => false
-  })
-  && (match belt_workflow_plan_lookup(workflow_observation: refused, instance: instance, node_id: projection_identity(name: name)) {
-    AuthorityProjectionRefused { detail } => detail == "plan refused in the witness"
-    _ => false
-  })
 }
 
 test fn issue_search_uses_the_same_rows_as_the_daily_workspace() -> Bool {
