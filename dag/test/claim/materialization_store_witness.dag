@@ -11,7 +11,7 @@ import std.content_hash {
   content_hash_family, Sha256Family, Sha512Family, Sha1Family, Fnv1a64StructuralFamily
 }
 import std.cache_identity { CacheInterfaceId }
-import std.measure { byte_size, measure_count }
+import std.measure { byte_size, measure_count, second }
 import std.materialization_provider {
   DeclaredInput, ArtifactRequest, ArtifactManifest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
@@ -47,7 +47,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_all_blocking, single_module_fixture,
 }
 import std.access { Permit, Deny }
-import std.effect_grant { Read, Write }
+import std.effect_grant { Read, Write, Execute, Envelope, Grant, NamespacePosition, LifecycleByConstruction, ModeledRealization, ServiceOpTree }
 import v2.compiler.self_host.generation { PreMaterializationIdentity, sha256_digest_text }
 import v2.compiler.self_host.promotion_admission { contract_axis_of_roster_material }
 import std.materialization_object {
@@ -83,7 +83,23 @@ import extdeps.realization.materialization_store_local {
   local_store_open_decide, store_marker_content, materialization_store_local_id, LocalStoreFamilyBudget,
   store_read_observation, local_store_catalog_extension, LocalStoreCatalogExtension,
   CatalogExtensionAdmitted, CatalogExtensionRefused,
+  local_store_probe, LocalStoreProbed, LocalStoreUnprovisioned, LocalStoreProbeUnavailable,
+  LocalStoreProbe, store_path,
+  local_store_initialize, local_store_commit, LocalStoreInitialized, LocalStoreOpened, LocalStoreUnavailable,
 }
+import std.materialization_ladder { Frame, SharedStateFrame }
+import v2.std.operation_realization {
+  OperationRealization, OperationBinding, OperationCall, OperationStep, DispatchRecord,
+  OperationObserved, ShellObserved, ShellProcessExited,
+  operation_input_text, virtual_clock_origin,
+}
+import std.operation_argv { OperationRef }
+import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessReturned, evaluate_in_witness_frame }
+import gunbc.filesystem_model {
+  ModeledFilesystem, ModeledFile, filesystem_bindings, filesystem_ownership_bindings, filesystem_operation,
+  file_step, fs_read, failed_with,
+}
+import extdeps.filesystem.filesystem_io { FilesystemPermissionDenied }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.nat { nat_to_decimal_string }
 
@@ -935,3 +951,196 @@ test fn parse_content_hash_refuses_trailing_repeated_prefix() -> Bool {
     }
   }
 }
+
+data probe_fs_identity: NonEmptyStr = "materialization-store-probe-witness-fs" as NonEmptyStr
+
+data probe_run_argv_ref: OperationRef = OperationRef { path: "dag/extdeps/shell/exec.dag", service: "shell.Exec", operation: "RunArgv" }
+
+fn probe_run_argv_state(state: S, call: OperationCall) -> OperationStep<S> {
+  let program = match operation_input_text(invocation: call.invocation, name: "program") {
+    Present { value: p } => p
+    Absent => ""
+  }
+  let answer = if program == "readlink" {
+    ShellProcessExited { exit_code: 0, stdout: "pid:[4026531836]", stderr: "" }
+  } else {
+    ShellProcessExited { exit_code: 127, stdout: "", stderr: concat("probe witness models only readlink, got: ", program) }
+  }
+  OperationObserved { observation: ShellObserved { observation: answer }, state: state, elapsed: second(count: 0) }
+}
+
+fn probe_proc_files() -> List<ModeledFile> {
+  [
+    ModeledFile { path: "/proc/sys/kernel/random/boot_id", content: "11111111-2222-3333-4444-555555555555" },
+    ModeledFile { path: "/proc/self/stat", content: "4242 (gunbc) R 1 4242 4242 0 -1 4194304 100 0 0 0 10 5 0 0 20 0 1 0 1234567 0 0 0 0" },
+  ]
+}
+
+fn probe_root() -> WitnessScratchRoot {
+  WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
+}
+
+fn probe_budgets() -> List<LocalStoreFamilyBudget> {
+  [budget_row(family: native_module_verdict_bundle_artifact_kind as String, bytes: 4096), budget_row(family: "zeta", bytes: 7)]
+}
+
+fn probe_marker_path() -> String {
+  store_path(root_path: materialization_store_root_path(root: probe_root()), name: materialization_store_marker_name)
+}
+
+fn probe_concat(left: List<OperationBinding<S>>, right: List<OperationBinding<S>>) -> List<OperationBinding<S>> {
+  fold(right, init: left, f: (acc, item) => list_push(acc, item))
+}
+
+fn probe_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
+  Grant {
+    verb: verb
+    root: NamespacePosition { tree: ServiceOpTree { service: service }, path: [] }
+    binding: ModeledRealization { realization: probe_fs_identity as String }
+    lifecycle: LifecycleByConstruction
+  }
+}
+
+fn probe_grants() -> List<Grant> {
+  [
+    probe_grant(service: "Filesystem", verb: Read),
+    probe_grant(service: "Filesystem", verb: Write),
+    probe_grant(service: "shell.Exec", verb: Read),
+    probe_grant(service: "shell.Exec", verb: Write),
+    probe_grant(service: "shell.Exec", verb: Execute),
+    probe_grant(service: "shell.Move", verb: Read),
+    probe_grant(service: "shell.Move", verb: Write),
+    probe_grant(service: "shell.Mkdir", verb: Read),
+    probe_grant(service: "shell.Mkdir", verb: Write),
+    probe_grant(service: "shell.PathCanonical", verb: Read),
+    probe_grant(service: "shell.PathCanonical", verb: Write),
+    probe_grant(service: "shell.Stat", verb: Read),
+    probe_grant(service: "shell.Stat", verb: Write),
+  ]
+}
+
+fn probe_commit_via_initialize() -> Bool {
+  match local_store_initialize(root: probe_root(), instance_label: "probe-witness", budgets: probe_budgets()) {
+    LocalStoreInitialized { opening: o } => match o {
+      LocalStoreOpened { capability: c, durability: _ } =>
+        match local_store_commit(capability: c, req: bundle_req(), payloads: bundle_payloads(), parts: []).commit {
+          StoreCommitSettled { receipt: _ } => true
+          StoreCommitRefused { key: _, refusal: _ } => false
+        }
+      LocalStoreUnavailable { root_path: _, cause: _ } => false
+    }
+    LocalStoreInitializationRefused { root_path: _, cause: _ } => false
+  }
+}
+
+fn probe_seed() -> ModeledFilesystem? {
+  let empty = ModeledFilesystem { directories: ["/", "/tmp", "/tmp/gunbc_matstore_witness"], files: probe_proc_files(), refused_reads: [], stats: [] }
+  let run = evaluate_in_witness_frame(
+    frame: WitnessEvaluationFrame {
+      envelope: Envelope {
+        frame: Frame { name: "materialization-store-probe-seed", kind: SharedStateFrame }
+        grants: probe_grants()
+      }
+      rest_fixtures: []
+      realization: Present { value: OperationRealization {
+        identity: probe_fs_identity,
+        initial: empty,
+        epoch: virtual_clock_origin(),
+        bindings: probe_concat(probe_concat(filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }, principal: fn(_fs) { "probe" })), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+        advance: fn(fs, _now) { fs },
+      } }
+    },
+    subject: fn(_scope) { probe_commit_via_initialize() },
+  )
+  match run {
+    WitnessReturned { value: true, route: _, state: Present { value: fs } } => Present { value: fs }
+    _ => none
+  }
+}
+
+type ProbeMarkerFixture {
+  fs: ModeledFilesystem
+  marker_path: String
+  marker_reads: Int
+}
+
+fn probe_read_handler(state: ProbeMarkerFixture, fail_second: Bool, call: OperationCall) -> OperationStep<ProbeMarkerFixture> {
+  match operation_input_text(invocation: call.invocation, name: "path") {
+    Absent => OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as NonEmptyStr }
+    Present { value: path } =>
+      if path == state.marker_path && state.marker_reads >= 1 && fail_second {
+        file_step(state: state, observation: failed_with(kind: FilesystemPermissionDenied, message: concat("Permission denied: ", path)))
+      } else if path == state.marker_path {
+        file_step(
+          state: ProbeMarkerFixture { fs: state.fs, marker_path: state.marker_path, marker_reads: state.marker_reads + 1 },
+          observation: fs_read(fs: state.fs, path: path),
+        )
+      } else {
+        file_step(state: state, observation: fs_read(fs: state.fs, path: path))
+      }
+  }
+}
+
+fn probe_frame(initial: ProbeMarkerFixture, fail_second: Bool) -> WitnessEvaluationFrame<ProbeMarkerFixture> {
+  let standard = filesystem_bindings(
+    get: fn(s) { s.fs },
+    put: fn(s, next) { ProbeMarkerFixture { fs: next, marker_path: s.marker_path, marker_reads: s.marker_reads } },
+    cwd: fn(_s) { "/" }
+  )
+  let readings = standard |> filter(b => b.at.operation != "Read")
+  let custom = OperationBinding { at: filesystem_operation(operation: "Read"), handler: fn(s, c) { probe_read_handler(state: s, fail_second: fail_second, call: c) } }
+  let ownership = filesystem_ownership_bindings(get: fn(s) { s.fs }, put: fn(s, next) { ProbeMarkerFixture { fs: next, marker_path: s.marker_path, marker_reads: s.marker_reads } }, cwd: fn(_s) { "/" }, principal: fn(_s) { "probe" })
+  WitnessEvaluationFrame {
+    envelope: Envelope {
+      frame: Frame { name: "materialization-store-probe-witness", kind: SharedStateFrame }
+      grants: probe_grants()
+    }
+    rest_fixtures: []
+    realization: Present { value: OperationRealization {
+      identity: probe_fs_identity,
+      initial: initial,
+      epoch: virtual_clock_origin(),
+      bindings: probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+      advance: fn(s, _now) { s },
+    } }
+  }
+}
+
+fn probe_verified_hit(probe: LocalStoreProbe, budgets: List<LocalStoreFamilyBudget>) -> Bool {
+  match probe {
+    LocalStoreProbed { binding: binding, lookup: lookup, parts: parts } =>
+      store_lookup_is_hit(l: lookup) && count(parts) == 0 && binding.budgets == budgets
+    _ => false
+  }
+}
+
+fn probe_answers_from_marker_reads(second_read_fails: Bool) -> Bool {
+  let budgets = probe_budgets()
+  match probe_seed() {
+    Absent => false
+    Present { value: seed_fs } => {
+      let run = evaluate_in_witness_frame(
+        frame: probe_frame(initial: ProbeMarkerFixture { fs: seed_fs, marker_path: probe_marker_path(), marker_reads: 0 }, fail_second: second_read_fails),
+        subject: fn(_scope) { local_store_probe(root: probe_root(), budgets: budgets, req: bundle_req()) },
+      )
+      match run {
+        WitnessReturned { value: value, route: _, state: state } =>
+          probe_verified_hit(probe: value, budgets: budgets)
+            && match state {
+              Present { value: s } => if second_read_fails { s.marker_reads == 1 } else { true }
+              Absent => false
+            }
+        _ => false
+      }
+    }
+  }
+}
+
+test fn a_probe_after_commit_answers_verified_from_its_single_marker_observation_by_hermetic_execution() -> Bool {
+  probe_answers_from_marker_reads(second_read_fails: true)
+}
+
+test fn a_probe_control_with_both_marker_reads_clean_by_hermetic_execution() -> Bool {
+  probe_answers_from_marker_reads(second_read_fails: false)
+}
+
