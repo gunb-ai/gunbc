@@ -1,0 +1,20 @@
+module v2.test.claim.compiler.fp_gate_discriminator
+
+import std.types { Bool, Int }
+import v2.test.fixture.gate_undecided_callee { NestedHolder, NestedLeaf, get_nested }
+
+type Boxed {
+  n: Int
+}
+
+fn wrap(h: NestedHolder) -> Boxed {
+  Boxed { n: h.meta.count }
+}
+
+test fn gate_undeclared_field_off_an_application_with_an_undecided_argument_refuses() -> Bool {
+  wrap(h: get_nested().meta).nope == 1
+}
+
+test fn gate_undeclared_field_off_an_application_with_a_decided_argument_refuses() -> Bool {
+  wrap(h: NestedHolder { meta: NestedLeaf { count: 2 } }).nope == 1
+}
