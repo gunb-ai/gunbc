@@ -21,6 +21,7 @@ import std.primitive_identity {
   primitive_contract_surface_rows,
   primitive_contract_surface_symbols,
   declaration_and_primitive_are_one_authority_in,
+  primitive_d0_declared_surface_authorities,
   primitive_d0_derived_surface_authority_count,
   primitive_d0_open_surface_authority_count,
   primitive_emit_surface_rows,
@@ -28,6 +29,8 @@ import std.primitive_identity {
   primitive_fold_list,
   primitive_identity_eq,
   primitive_identity_for_symbol,
+  primitive_identity_join_verdict,
+  PrimitiveIdentityJoinVerdict,
   primitive_identity_is_declared,
   primitive_identity_slug,
   primitive_map_keys,
@@ -184,26 +187,27 @@ fn primitive_d0_fold_list_registry_gap_holds() -> Bool {
     )
 }
 
-fn primitive_d0_authority_map_keys_rows_coherent(authority: PrimitiveSurfaceAuthority) -> Bool {
-  let rows = primitive_d0_surface_census()
-    |> filter(fn(row) {
-      row.authority == authority && (row.authored_symbol as String) == "map_keys"
-    })
-  count(rows) >= 1
-    && rows |> all(fn(row) {
-      match primitive_surface_row_identity_violation(row: row, expected: primitive_map_keys) {
-        Absent => true
-        Present { value: _ } => false
-      }
-    })
+fn primitive_d0_map_keys_identity_join() -> PrimitiveIdentityJoinVerdict {
+  primitive_identity_join_verdict(
+    rows: primitive_d0_surface_census(),
+    declared_surfaces: primitive_d0_declared_surface_authorities,
+    authored_symbol: "map_keys",
+  )
 }
 
 fn primitive_d0_map_keys_five_surface_join_holds() -> Bool {
-  primitive_d0_authority_map_keys_rows_coherent(authority: BuiltinRegistry)
-    && primitive_d0_authority_map_keys_rows_coherent(authority: PrimitiveContractRow)
-    && primitive_d0_authority_map_keys_rows_coherent(authority: AlgebraTemplate)
-    && primitive_d0_authority_map_keys_rows_coherent(authority: EmitHandler)
-    && primitive_d0_authority_map_keys_rows_coherent(authority: InterpreterDispatch)
+  match primitive_d0_map_keys_identity_join() {
+    JoinsOneIdentityOnEveryDeclaredSurface { authored_symbol, identity, surface_count } =>
+      (authored_symbol as String) == "map_keys"
+        && primitive_identity_eq(left: identity, right: primitive_map_keys)
+        && surface_count == count(primitive_d0_declared_surface_authorities)
+    JoinsNoIdentityOnAnySurface { authored_symbol: _ } => false
+    JoinsSurfaceWithNoIdentity { authority: _, authored_symbol: _ } => false
+    JoinsTwoIdentitiesOnOneSurface { authority: _, authored_symbol: _, first: _, second: _ } => false
+    JoinsDifferentIdentitiesAcrossSurfaces { authored_symbol: _, first: _, second: _ } => false
+    JoinsSurfaceByCanonicalNameOnly { authority: _, authored_symbol: _ } => false
+    JoinsMissingFromDeclaredSurface { authority: _, authored_symbol: _ } => false
+  }
 }
 
 fn primitive_d0_interpreter_rows_are_from_authority() -> Bool {

@@ -865,6 +865,278 @@ fn primitive_surface_rows_missing_identity_violations(
   })
 }
 
+data primitive_d0_declared_surface_authorities: List<PrimitiveSurfaceAuthority> = [
+  BuiltinRegistry,
+  PrimitiveContractRow,
+  AlgebraTemplate,
+  InterpreterDispatch,
+  EmitHandler,
+]
+
+type PrimitiveIdentityJoinVerdict
+  = JoinsOneIdentityOnEveryDeclaredSurface {
+      authored_symbol: NonEmptyStr
+      identity: PrimitiveIdentity
+      surface_count: Int
+    }
+  | JoinsNoIdentityOnAnySurface { authored_symbol: NonEmptyStr }
+  | JoinsSurfaceWithNoIdentity {
+      authority: PrimitiveSurfaceAuthority
+      authored_symbol: NonEmptyStr
+    }
+  | JoinsTwoIdentitiesOnOneSurface {
+      authority: PrimitiveSurfaceAuthority
+      authored_symbol: NonEmptyStr
+      first: PrimitiveIdentity
+      second: PrimitiveIdentity
+    }
+  | JoinsDifferentIdentitiesAcrossSurfaces {
+      authored_symbol: NonEmptyStr
+      first: PrimitiveIdentity
+      second: PrimitiveIdentity
+    }
+  | JoinsSurfaceByCanonicalNameOnly {
+      authority: PrimitiveSurfaceAuthority
+      authored_symbol: NonEmptyStr
+    }
+  | JoinsMissingFromDeclaredSurface {
+      authority: PrimitiveSurfaceAuthority
+      authored_symbol: NonEmptyStr
+    }
+
+type PrimitiveSurfacePairIdentities
+  = PairCarriesNoIdentity
+  | PairCarriesOneIdentity { identity: PrimitiveIdentity }
+  | PairCarriesTwoIdentities { first: PrimitiveIdentity, second: PrimitiveIdentity }
+
+type PrimitiveSurfaceJoinReading
+  = SurfaceJoinAdmitted { identity: PrimitiveIdentity }
+  | SurfaceJoinRefused { verdict: PrimitiveIdentityJoinVerdict }
+
+type PrimitiveSurfaceJoinScan
+  = JoinScanNothingAdmitted
+  | JoinScanAdmitted { identity: PrimitiveIdentity, surfaces_admitted: Int }
+  | JoinScanRefused { verdict: PrimitiveIdentityJoinVerdict }
+
+fn primitive_surface_rows_carrying(
+  rows: List<PrimitiveSurfaceRow>,
+  authored_symbol: String
+) -> List<PrimitiveSurfaceRow> {
+  rows |> filter(fn(row) { (row.authored_symbol as String) == authored_symbol })
+}
+
+fn primitive_surface_pair_rows(
+  rows: List<PrimitiveSurfaceRow>,
+  authority: PrimitiveSurfaceAuthority,
+  authored_symbol: String
+) -> List<PrimitiveSurfaceRow> {
+  rows |> filter(fn(row) {
+    row.authority == authority && (row.authored_symbol as String) == authored_symbol
+  })
+}
+
+fn primitive_surface_pair_carries_unjoined_row(
+  rows: List<PrimitiveSurfaceRow>
+) -> Bool {
+  rows |> any(fn(row) {
+    match row.primitive {
+      Absent => true
+      Present { value: _ } => false
+    }
+  })
+}
+
+fn primitive_surface_pair_identity_fork(
+  rows: List<PrimitiveSurfaceRow>
+) -> PrimitiveSurfacePairIdentities {
+  rows |> fold(
+    init: PairCarriesNoIdentity,
+    f: fn(acc, row) {
+      match row.primitive {
+        Absent => acc
+        Present { value: held } =>
+          match acc {
+            PairCarriesNoIdentity => PairCarriesOneIdentity { identity: held }
+            PairCarriesOneIdentity { identity: seen } =>
+              if primitive_identity_eq(left: seen, right: held) {
+                acc
+              } else {
+                PairCarriesTwoIdentities { first: seen, second: held }
+              }
+            PairCarriesTwoIdentities { first: _, second: _ } => acc
+          }
+      }
+    },
+  )
+}
+
+fn primitive_surface_declared_binding_count(
+  bindings: List<PrimitiveSurfaceAliasBinding>,
+  authority: PrimitiveSurfaceAuthority,
+  authored_symbol: String
+) -> Int {
+  bindings |> fold(init: 0, f: fn(acc, binding) {
+    if binding.authority == authority
+      && (binding.authored_symbol as String) == authored_symbol {
+      acc + 1
+    } else {
+      acc
+    }
+  })
+}
+
+fn primitive_surface_join_reading(
+  rows: List<PrimitiveSurfaceRow>,
+  bindings: List<PrimitiveSurfaceAliasBinding>,
+  authority: PrimitiveSurfaceAuthority,
+  authored_symbol: String,
+  identity_admitted: PrimitiveIdentity?
+) -> PrimitiveSurfaceJoinReading {
+  let pair = primitive_surface_pair_rows(
+    rows: rows,
+    authority: authority,
+    authored_symbol: authored_symbol,
+  )
+  if count(pair) == 0 {
+    SurfaceJoinRefused {
+      verdict: JoinsMissingFromDeclaredSurface {
+        authority: authority,
+        authored_symbol: authored_symbol as NonEmptyStr,
+      },
+    }
+  } else if primitive_surface_pair_carries_unjoined_row(rows: pair) {
+    SurfaceJoinRefused {
+      verdict: JoinsSurfaceWithNoIdentity {
+        authority: authority,
+        authored_symbol: authored_symbol as NonEmptyStr,
+      },
+    }
+  } else {
+    match primitive_surface_pair_identity_fork(rows: pair) {
+      PairCarriesNoIdentity =>
+        SurfaceJoinRefused {
+          verdict: JoinsSurfaceWithNoIdentity {
+            authority: authority,
+            authored_symbol: authored_symbol as NonEmptyStr,
+          },
+        }
+      PairCarriesTwoIdentities { first: first, second: second } =>
+        SurfaceJoinRefused {
+          verdict: JoinsTwoIdentitiesOnOneSurface {
+            authority: authority,
+            authored_symbol: authored_symbol as NonEmptyStr,
+            first: first,
+            second: second,
+          },
+        }
+      PairCarriesOneIdentity { identity: held } =>
+        if primitive_surface_declared_binding_count(
+          bindings: bindings,
+          authority: authority,
+          authored_symbol: authored_symbol,
+        ) == 0 {
+          SurfaceJoinRefused {
+            verdict: JoinsSurfaceByCanonicalNameOnly {
+              authority: authority,
+              authored_symbol: authored_symbol as NonEmptyStr,
+            },
+          }
+        } else {
+          match identity_admitted {
+            Absent => SurfaceJoinAdmitted { identity: held }
+            Present { value: expected } =>
+              if primitive_identity_eq(left: expected, right: held) {
+                SurfaceJoinAdmitted { identity: held }
+              } else {
+                SurfaceJoinRefused {
+                  verdict: JoinsDifferentIdentitiesAcrossSurfaces {
+                    authored_symbol: authored_symbol as NonEmptyStr,
+                    first: expected,
+                    second: held,
+                  },
+                }
+              }
+          }
+        }
+    }
+  }
+}
+
+fn primitive_identity_join_verdict_in(
+  rows: List<PrimitiveSurfaceRow>,
+  bindings: List<PrimitiveSurfaceAliasBinding>,
+  declared_surfaces: List<PrimitiveSurfaceAuthority>,
+  authored_symbol: String
+) -> PrimitiveIdentityJoinVerdict {
+  if count(primitive_surface_rows_carrying(
+    rows: rows,
+    authored_symbol: authored_symbol,
+  )) == 0 {
+    JoinsNoIdentityOnAnySurface { authored_symbol: authored_symbol as NonEmptyStr }
+  } else {
+    match declared_surfaces |> fold(
+      init: JoinScanNothingAdmitted,
+      f: fn(acc, authority) {
+        match acc {
+          JoinScanRefused { verdict: verdict } => acc
+          JoinScanNothingAdmitted =>
+            match primitive_surface_join_reading(
+              rows: rows,
+              bindings: bindings,
+              authority: authority,
+              authored_symbol: authored_symbol,
+              identity_admitted: none,
+            ) {
+              SurfaceJoinRefused { verdict: verdict } =>
+                JoinScanRefused { verdict: verdict }
+              SurfaceJoinAdmitted { identity: held } =>
+                JoinScanAdmitted { identity: held, surfaces_admitted: 1 }
+            }
+          JoinScanAdmitted { identity: seen, surfaces_admitted: admitted } =>
+            match primitive_surface_join_reading(
+              rows: rows,
+              bindings: bindings,
+              authority: authority,
+              authored_symbol: authored_symbol,
+              identity_admitted: Present { value: seen },
+            ) {
+              SurfaceJoinRefused { verdict: verdict } =>
+                JoinScanRefused { verdict: verdict }
+              SurfaceJoinAdmitted { identity: held } =>
+                JoinScanAdmitted {
+                  identity: held,
+                  surfaces_admitted: admitted + 1,
+                }
+            }
+        }
+      },
+    ) {
+      JoinScanRefused { verdict: verdict } => verdict
+      JoinScanAdmitted { identity: held, surfaces_admitted: admitted } =>
+        JoinsOneIdentityOnEveryDeclaredSurface {
+          authored_symbol: authored_symbol as NonEmptyStr,
+          identity: held,
+          surface_count: admitted,
+        }
+      JoinScanNothingAdmitted =>
+        JoinsNoIdentityOnAnySurface { authored_symbol: authored_symbol as NonEmptyStr }
+    }
+  }
+}
+
+fn primitive_identity_join_verdict(
+  rows: List<PrimitiveSurfaceRow>,
+  declared_surfaces: List<PrimitiveSurfaceAuthority>,
+  authored_symbol: String
+) -> PrimitiveIdentityJoinVerdict {
+  primitive_identity_join_verdict_in(
+    rows: rows,
+    bindings: primitive_d0_surface_alias_bindings,
+    declared_surfaces: declared_surfaces,
+    authored_symbol: authored_symbol,
+  )
+}
+
 fn primitive_definition_identity(definition: PrimitiveDefinition) -> PrimitiveIdentity {
   definition.identity
 }
