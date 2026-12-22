@@ -13,6 +13,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   rows_all,
   row_completed_emission,
   selector_classes,
+  selector_all_blocking,
   selector_located,
   selector_filtered,
   class_is,
@@ -128,6 +129,26 @@ test fn callable_valued_data_callee_is_admitted() -> CompileFixtureRow {
     row_count(
       fixture: fx,
       selector: selector_filtered(class_is("InternalError"), subject_is("gate"), severity_either()),
+      cmp: cmp_eq(),
+      k: 0,
+      measure: measure_occurrences())
+  ])
+}
+
+data ncd_box_parameter_source: String = "module ncd.box_parameter\n\ntype Box<N> {\n  v: N\n}\n\nfn probe_box(b: Box<Int>) -> Int {\n  return b(1)\n}\n"
+
+test fn box_typed_parameter_application_refuses_and_charges_no_data_class() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_box_parameter_source, "ncd/box_parameter.dag")
+  rows_all([
+    row_count(
+      fixture: fx,
+      selector: selector_all_blocking(),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: fx,
+      selector: selector_classes(["DataValueAppliedAsCall"], severity_either()),
       cmp: cmp_eq(),
       k: 0,
       measure: measure_occurrences())

@@ -30,7 +30,7 @@ import std.coercion { ArithmeticCarrierSelection, ArithmeticCarrierSelected, Ari
 import gunbc.structural_realization_bindings { conversion_plan_rows, kernel_grounding_rows }
 import std.literal_elaboration { UnboundedIntegers }
 
-import v1.std.core { Unmarked, UnaryOpKind, Not, Neg,
+import v1.std.core { Unmarked, UnaryOpKind, Not, Neg, ModuleItemFunction,
   Node, make_param_node, param_node_type_expr,
   find_child_named, NewlineIndex,
   Connective, Conj, Disj, NoConnective,
@@ -966,7 +966,7 @@ fn text_crossing_in_judgment(left: Node, right: Node, text: TextJudgment) -> Boo
 }
 
 fn type_node_is_callable(n: Node) -> Bool {
-  n.connective == Arrow || n.params |> count > 0
+  n.connective == Arrow || (n.params |> count > 0 && (n.body != none || n.module_item_kind == ModuleItemFunction))
 }
 
 fn applied_field_type(field_type: Node) -> Node? {
