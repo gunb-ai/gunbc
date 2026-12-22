@@ -3,8 +3,9 @@ module gunbc.roadmap.roadmap_program_view
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapAcceptanceReceipt,
   NotDispatchable, Dispatchable,
-  receipt_matches_node,
+  receipt_matches_node, roadmap_nodes_by_identity, roadmap_nodes_with_identity,
 }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_execution_contract {
   contract_closure,
   ContractCloses,
@@ -182,31 +183,29 @@ fn program_find_node_indexed(
 }
 
 fn program_receipt_count_step(
-  acc: Map<String, Int>,
+  acc: Map<MintedIdentity, Int>,
   r: RoadmapAcceptanceReceipt,
-) -> Map<String, Int> {
-  let id = r.node as String
+) -> Map<MintedIdentity, Int> {
+  let id = r.identity
   match map_get(acc, id) {
     Present { value: c } => map_insert(acc, id, c + 1)
     Absent => map_insert(acc, id, 1)
   }
 }
 
-fn program_receipt_counts(receipts: List<RoadmapAcceptanceReceipt>) -> Map<String, Int> {
+fn program_receipt_counts(receipts: List<RoadmapAcceptanceReceipt>) -> Map<MintedIdentity, Int> {
   receipts |> fold(init: empty_map(), f: program_receipt_count_step)
 }
 
 fn program_accepted_ids(
-  node_index: Map<String, RoadmapNode>,
+  nodes: List<RoadmapNode>,
   receipts: List<RoadmapAcceptanceReceipt>,
 ) -> List<String> {
-  receipts
-    |> filter(r =>
-      match program_find_node_indexed(index: node_index, id: r.node) {
-        Present { value: n } => receipt_matches_node(r: r, rn: n)
-        Absent => false
-      })
-    |> map(r => r.node as String)
+  let by_identity = roadmap_nodes_by_identity(nodes: nodes)
+  receipts |> fold(init: [] as List<String>, f: (acc, r) =>
+    concat(acc, roadmap_nodes_with_identity(index: by_identity, identity: r.identity)
+      |> filter(n => receipt_matches_node(r: r, rn: n))
+      |> map(n => n.node as String)))
 }
 
 fn program_node_headline_map(nodes: List<RoadmapNode>) -> Map<String, String> {
@@ -590,7 +589,7 @@ type V1DeletionProgramView {
 type ProgramViewRefusalCause
   = FinishLineNodeUnresolved { line_key: String, node: RoadmapNodeId }
   | FrontGateUnresolved { front_key: String, gate: RoadmapNodeId }
-  | DuplicateAcceptanceReceipt { node: RoadmapNodeId }
+  | DuplicateAcceptanceReceipt { identity: MintedIdentity }
   | DuplicateProgramNodeId { node: RoadmapNodeId }
 
 fn program_duplicate_receipt_causes(
@@ -598,9 +597,9 @@ fn program_duplicate_receipt_causes(
 ) -> List<ProgramViewRefusalCause> {
   let counts = program_receipt_counts(receipts: receipts)
   receipts |> fold(init: [], f: (acc, r) => {
-    let id = r.node as String
+    let id = r.identity
     if acc |> any(c => match c {
-      DuplicateAcceptanceReceipt { node } => (node as String) == id
+      DuplicateAcceptanceReceipt { identity } => identity == id
       FinishLineNodeUnresolved { line_key: _, node: _ } => false
       FrontGateUnresolved { front_key: _, gate: _ } => false
       DuplicateProgramNodeId { node: _ } => false
@@ -610,7 +609,7 @@ fn program_duplicate_receipt_causes(
       match map_get(counts, id) {
         Present { value: c } =>
           if c > 1 {
-            concat(acc, [DuplicateAcceptanceReceipt { node: r.node }])
+            concat(acc, [DuplicateAcceptanceReceipt { identity: r.identity }])
           } else {
             acc
           }
@@ -651,7 +650,7 @@ fn program_view(
     let graph = roadmap_dependency_graph(edges: edges)
     let reverse_adj = reverse_adjacency(names: ids, graph: graph)
     let parent_index = program_parent_index(edges: edges)
-    let accepted = program_accepted_ids(node_index: node_index, receipts: receipts)
+    let accepted = program_accepted_ids(nodes: nodes, receipts: receipts)
     let accepted_map = program_member_map(ids: accepted)
     let in_flight_map = program_member_map(ids: in_flight)
     let scope_ids = program_union_scope_ids(reverse_adj: reverse_adj, lines: lines, fronts: fronts)

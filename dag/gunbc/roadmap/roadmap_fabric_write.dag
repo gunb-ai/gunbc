@@ -11,7 +11,8 @@ import extdeps.http.form_urlencoded { FormRead, FormDecoded, FormRefused, FormFi
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import gunbc.roadmap.roadmap_fabric_write_key { roadmap_fabric_write_mac_key_id, roadmap_fabric_write_mac_key_path }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_line_parse, AcceptanceLineParsed, AcceptanceLineRefused }
-import gunbc.roadmap.roadmap_model { roadmap_acceptance_line_acceptance_receipt }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, roadmap_acceptance_line_acceptance_receipt }
 import gunbc.auth.mac_keyring { ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyFileAbsent, ApprovalKeyFileUnreadable, ApprovalKeyMalformed, read_mac_keyring }
 
 fn read_roadmap_fabric_write_keyring() -> ApprovalKeyringRead {
@@ -157,8 +158,12 @@ fn fabric_acceptance_node_refusal(fields: List<FormField>) -> String? {
     AcceptanceLineParsed { line } => match roadmap_acceptance_line_acceptance_receipt(line: line) {
       Absent => Present { value: "the receipt line is not an acceptance" }
       Present { value: receipt } =>
-        if (receipt.node as String) == node { none }
-        else { Present { value: join(["the receipt accepts ", receipt.node as String, ", not the signed node ", node], "") } }
+        match plan_roadmap_node_identity(node: node as NonEmptyStr as RoadmapNodeId) {
+          Absent => Present { value: join(["the plan mints no identity for the signed node ", node, ", so the receipt cannot be matched to it"], "") }
+          Present { value: identity } =>
+            if receipt.identity == identity { none }
+            else { Present { value: join(["the receipt accepts ", receipt.identity as String, ", not the signed node ", node, " (", identity as String, ")"], "") } }
+        }
     }
   }
 }
