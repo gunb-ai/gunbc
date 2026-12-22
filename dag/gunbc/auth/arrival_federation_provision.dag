@@ -1,39 +1,35 @@
-module gunbc.auth.srv15_arrival_federation_provision
+module gunbc.auth.arrival_federation_provision
 
 import std.decl_ref { decl_ref }
 import std.roster_frontier { FrontierRow, frontier_row_decl }
 import std.dissolution { unbound_dissolution }
-import gunbc.auth.github_deployment_environment {
-  arrival_environment_creation_permitted, srv15_arrival_environment_protection, srv15_arrival_reviewer_decision,
-}
 import gunbc.auth.dedicated_federation_provision { DedicatedFederation, StandingPoolImpersonation }
 import gunbc.auth.arrival_federation_pair {
-  srv15_arrival_federation_pair,
+  ArrivalFederationPair,
   arrival_wif_pool_id, arrival_wif_provider_id, arrival_pool_display_name,
   arrival_wif_attribute_mapping, arrival_attribute_condition, arrival_principal_set,
   arrival_service_account, arrival_service_account_id, arrival_principal_member,
   arrival_secret_grants,
 }
 
-fn srv15_arrival_dedicated_federation() -> DedicatedFederation {
+fn arrival_dedicated_federation(pair: ArrivalFederationPair) -> DedicatedFederation {
   DedicatedFederation {
-    label: concat(srv15_arrival_federation_pair.unit as String, " arrival federation"),
-    pool_id: arrival_wif_pool_id(pair: srv15_arrival_federation_pair),
-    pool_display_name: arrival_pool_display_name(pair: srv15_arrival_federation_pair),
-    provider_id: arrival_wif_provider_id(pair: srv15_arrival_federation_pair),
+    label: concat(pair.unit as String, " arrival federation"),
+    pool_id: arrival_wif_pool_id(pair: pair),
+    pool_display_name: arrival_pool_display_name(pair: pair),
+    provider_id: arrival_wif_provider_id(pair: pair),
     attribute_mapping: arrival_wif_attribute_mapping,
-    attribute_condition: arrival_attribute_condition(pair: srv15_arrival_federation_pair),
-    impersonation: StandingPoolImpersonation { principal_set: arrival_principal_set(pair: srv15_arrival_federation_pair) },
-    service_account: arrival_service_account(pair: srv15_arrival_federation_pair),
-    service_account_id: arrival_service_account_id(pair: srv15_arrival_federation_pair),
-    service_account_display_name: arrival_pool_display_name(pair: srv15_arrival_federation_pair),
-    service_account_member: arrival_principal_member(pair: srv15_arrival_federation_pair),
-    secret_grants: arrival_secret_grants(pair: srv15_arrival_federation_pair),
+    attribute_condition: arrival_attribute_condition(pair: pair),
+    impersonation: StandingPoolImpersonation { principal_set: arrival_principal_set(pair: pair) },
+    service_account: arrival_service_account(pair: pair),
+    service_account_id: arrival_service_account_id(pair: pair),
+    service_account_display_name: arrival_pool_display_name(pair: pair),
+    service_account_member: arrival_principal_member(pair: pair),
+    secret_grants: arrival_secret_grants(pair: pair),
   }
 }
 
-
-data srv15_arrival_environment_creation_frontier: List<FrontierRow> = [
+data arrival_environment_creation_frontier: List<FrontierRow> = [
   frontier_row_decl(
     ref: decl_ref(
       module_path: "gunbc.auth.github_deployment_environment",
