@@ -6,12 +6,8 @@ use self::PathTemplateMatch::*;
 use self::PathTemplateParseResult::*;
 use self::UrlPathToken::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head, skip};
-pub use crate::std_host_text::string_split_on;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::List;
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -22,8 +18,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.rfc-editor.org/rfc/rfc3986#section-3.3".to_string(),
     }),

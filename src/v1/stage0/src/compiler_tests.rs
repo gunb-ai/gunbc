@@ -8671,7 +8671,7 @@ mod compiler_tests {
                 );
 
                 // 6. Emit
-                let artifact_plan = crate::v1_compiler_compile::default_artifact_plan(
+                let artifact_plan = crate::v1_compiler_artifact::default_artifact_plan(
                     std::rc::Rc::new(
                         typed
                             .modules
