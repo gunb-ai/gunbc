@@ -43,7 +43,8 @@ import v2.compiler.source_authority { module_file_key }
 import v2.compiler.parse { parse_module_prepared }
 import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { symbol_lexeme }
+import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
+import v2.compiler.tokenize { tokenize_artifact_prepared }
 import v2.std.text { String }
 import std.content_hash { content_hash_atom }
 
@@ -379,8 +380,9 @@ type MemberParseStep {
 }
 
 fn population_member_verdict(view: SharedInputView, name: String, member: AcquiredModule) -> MemberParseStep {
-  let lexed_view = shared_input_lex(view: view, name: name)
-  match shared_input_lex_of(view: lexed_view, name: name) {
+  let art = tokenize_artifact_prepared(text: member.content, file: symbol_intern_lexeme(lexeme: name), prepared: view.env.lex)
+  let lexed_view = view
+  match Present { value: art } {
     Present { value: Accepted { value: artifact, diagnostics: _ } } =>
       match parse_module_prepared(tokens: lex_artifact_semantic_tokens(artifact: artifact), prepared: view.env.grammar) {
         Rejected { diagnostics: d } => MemberParseStep { view: lexed_view, verdict: MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: member.content) } }
