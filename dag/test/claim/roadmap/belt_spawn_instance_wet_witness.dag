@@ -1,5 +1,6 @@
 module test.claim.roadmap.belt_spawn_instance_wet_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, NonEmptyStr, FilePath }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -9,7 +10,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision,
   srv1_live_dashboard_instance,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeIdentity, PrsMerged, Dispatchable }
+import gunbc.roadmap.roadmap_model { RoadmapNode, PrsMerged, Dispatchable }
 import gunbc.roadmap.roadmap_status { DerivableLine }
 import gunbc.roadmap.roadmap_execution_contract { gunbc_claim_execution_contract }
 import gunbc.roadmap.roadmap_belt { DesiredMember }
@@ -45,7 +46,7 @@ fn control_instance() -> HostDashboardInstance {
 
 fn control_node() -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_BELTSPAWNINSTCTRL001" as RoadmapNodeIdentity,
+    identity: "rnfx_BELTSPAWNINSTCTRL001" as MintedIdentity,
     node: "belt-spawn-instance-control",
     line: DerivableLine { prs: [1], title: "belt spawn instance control", description: "" },
     carriers: [],
@@ -74,7 +75,7 @@ test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
   let outcomes = belt_tick_spawn_decided(
     instance: instance,
     decisions: [BeltLaunchDecided {
-      member: DesiredMember { node_id: "belt-spawn-instance-control", node: control_node() },
+      member: DesiredMember { node: control_node() },
       launch: launch_identity_exemplar(),
     }],
     workdir: instance.repo_root as String,
@@ -90,7 +91,7 @@ test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
   let outcomes = belt_tick_spawn_decided(
     instance: instance,
     decisions: [BeltLaunchDecided {
-      member: DesiredMember { node_id: "belt-spawn-instance-control", node: control_node() },
+      member: DesiredMember { node: control_node() },
       launch: launch_identity_exemplar(),
     }],
     workdir: instance.repo_root as String,

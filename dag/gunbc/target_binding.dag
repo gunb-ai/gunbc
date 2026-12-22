@@ -11,6 +11,7 @@ import std.measure { Millisecond }
 import gunbc.ci.ci_run_step_target { GunbcRunStepTarget }
 import gunbc.native_serve_probe_plan { NativeServeProbe }
 import gunbc.interpreted_serve_parity_probe_plan { InterpretedServeProbe }
+import gunbc.compute.declared_operation_key { DeclaredOperationKey }
 
 type TargetProducer
   = SelfHostProducer
@@ -27,6 +28,7 @@ type TargetProducer
   | InterpretedServeProgramProducer { entry: String, probe: InterpretedServeProbe, case: String }
   | InterpretedServeParityWitnessProducer { entry: String, fixture: String, case: String }
   | CliWireProgramProducer { target: GunbcRunStepTarget }
+  | DeclaredOperationProducer { row: DeclaredOperationKey }
 
 fn native_claim_deadline_if_entry(producer: TargetProducer, want: String) -> Optional<Millisecond> {
   match producer {
@@ -48,6 +50,7 @@ fn native_claim_deadline_if_entry(producer: TargetProducer, want: String) -> Opt
     InterpretedServeProgramProducer { entry: _, probe: _, case: _ } => optional_absent()
     InterpretedServeParityWitnessProducer { entry: _, fixture: _, case: _ } => optional_absent()
     CliWireProgramProducer { target: _ } => optional_absent()
+    DeclaredOperationProducer { row: _ } => optional_absent()
   }
 }
 

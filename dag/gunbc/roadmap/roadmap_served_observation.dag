@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_served_observation
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_read_at }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_of_read }
 import gunbc.site.markup { page_render_refusal_body }
@@ -85,7 +86,7 @@ import gunbc.roadmap.roadmap_launch_admission {
 }
 import gunbc.fleet.origin_main_revision_observe { LocalTreeRevisionObserved, LocalTreeRevisionUnobserved }
 import extdeps.git.object_store { git_object_id_wire_hex }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
 import gunbc.roadmap.roadmap_presentation { AttemptRevisionObservation, stale_attempt_nodes }
 import gunbc.roadmap.roadmap_session_placement {
@@ -99,7 +100,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_attempts_observe_for_instance, belt_attempts_observed_json, belt_attempts_http_status,
   belt_attempt_outcome_rows_for_instance, BeltAttempts, AttemptsObserved, AttemptsRefused,
   belt_workflow_attempts_from_refs, belt_workflow_plan_of, ObserveServedWorkflow, WorkflowAttemptsAllNodes,
-  belt_workflow_attempts_observed_json_for_instance, belt_workflow_attempts_http_status,
+  belt_workflow_attempts_observed_json_for_instance, belt_workflow_attempts_http_status, belt_items_by_identity_of_plan,
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
 }
 
@@ -270,7 +271,7 @@ fn served_current_revision_hex(launch: LaunchHostStanding) -> String {
   }
 }
 
-fn attempt_launch_revision_hex(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> String {
+fn attempt_launch_revision_hex(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> String {
   let read = attempt_state_read_at(instance: instance, node: node_id, attempt_key: attempt_key, member: AttemptLaunchIdentity)
   match read {
     FilesystemReadRefused { error: _ } => ""
@@ -366,13 +367,13 @@ fn served_observation_attempts_over_refs(instance: HostDashboardInstance, a: Bel
   ServedObservationSurface { kind: AttemptsJson, status: belt_attempts_http_status(a: a), body: belt_attempts_observed_json(a: a, slots: slots, outcomes: outcomes) }
 }
 
-fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, views: ServedAttemptViews) -> ServedObservationSurface {
+fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, views: ServedAttemptViews) -> ServedObservationSurface {
   let observed = views.observed
   let stale_nodes = views.stale_nodes
   ServedObservationSurface {
     kind: WorkflowJson,
     status: belt_workflow_attempts_http_status(observed: observed),
-    body: belt_workflow_attempts_observed_json_for_instance(instance: instance, observed: observed, stale_nodes: stale_nodes),
+    body: belt_workflow_attempts_observed_json_for_instance(instance: instance, observed: observed, items: belt_items_by_identity_of_plan(plan: plan), stale_nodes: stale_nodes),
   }
 }
 
@@ -550,7 +551,7 @@ fn served_projection_inputs(
               served_observation_identity_frame(member: join(map(envelopes, e =>
                 served_observation_identity_frame(member: e.id as String)), "")),
               served_observation_identity_frame(member: join(map(rows, r => join([
-                served_observation_identity_frame(member: r.node_id),
+                served_observation_identity_frame(member: r.identity as String),
                 served_observation_identity_frame(member: roadmap_node_standing_key(s: r.standing)),
               ], "")), "")),
             ], "")
@@ -633,7 +634,7 @@ fn served_observation_snapshot_observe_over(
       served_observation_daily_surface_over(projection: workspace, source: served_observation_render_source(observed_at: observed_at, source: account.source)),
       served_observation_issue_query_over(projection: workspace),
       served_observation_attempts_over_refs(instance: instance, a: refs, sessions: sessions),
-      served_observation_workflow_surface_for_instance(instance: instance, views: views),
+      served_observation_workflow_surface_for_instance(instance: instance, plan: plan, views: views),
       served_observation_sessions_surface_for_instance(instance: instance),
       served_observation_standings_surface_over_read(plan: plan, observed_at: observed_at, identity: identity, read: read.at_head),
       match previous_projection {

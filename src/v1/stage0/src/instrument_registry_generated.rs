@@ -54,6 +54,8 @@ pub enum TargetProducer {
         entry: &'static str,
         function: &'static str,
     },
+    /// `gunbc.target_binding` `DeclaredOperationProducer { row }`: a declared operation row (gunbc.compute.declared_operation_key), realized as RunDeclared on a remote-build serving host; the row word is carried so a second declared row is a registry row, never another variant. No local-provider entry admits a declared row yet, so a request that runs here refuses typed.
+    DeclaredOperation { row: &'static str },
 }
 
 // THE CLAIM ROUTE'S LINE VOCABULARY, rendered from gunbc.target_invocation. The host WRITES
@@ -1126,6 +1128,15 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             },
             TargetProducer::NativeClaimProgram {
                 entry: "dag/gunbc/instruments/serving_benchmark_run.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "clippy".to_string(),
+            },
+            TargetProducer::DeclaredOperation {
+                row: "clippy",
             },
         ),
     ]

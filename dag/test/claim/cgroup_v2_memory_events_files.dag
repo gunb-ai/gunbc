@@ -15,6 +15,8 @@ import extdeps.linux.cgroup_v2_memory {
   CgroupMemorySnapshotRead, CgroupMemorySnapshotRefused, cgroup_swap_snapshot,
   CgroupSwapSnapshotReading, CgroupSwapSnapshotRead, CgroupSwapSnapshotRefused,
   cgroup_memory_stat_keys, cgroup_memory_stat_field, cgroup_memory_limits_group,
+  cgroup_memory_observation_group, cgroup_memory_events_group, cgroup_memory_stat_group,
+  cgroup_ancestor_chain, cgroup_parent_dir, cgroup_binding_limits_group, cgroup_memory_diagnostic_render,
 }
 import std.list { first_where, list_member }
 import std.algebra { list_at_optional }
@@ -96,6 +98,84 @@ test fn cgroup_memory_limits_group_prints_the_three_limits_from_one_read() -> Bo
     == "/sys/fs/cgroup/agent[memory.max=1048576 memory.high=524288 memory.swap.max=absent]"
 }
 
+fn fixture_scoped_read(entries: List<String>, dir: String, name: String) -> CgroupFileRead {
+  let key = concat(dir, " ", name, "=")
+  match first_where(xs: entries, keep: e => starts_with(s: e, prefix: key)) {
+    Present { value: pair } => CgroupFileBody { body: substring(s: pair, start: length(key), end: length(pair)) }
+    Absent => CgroupFileAbsent
+  }
+}
+
+fn diag_leaf_entries() -> List<String> {
+  [
+    "/sys/fs/cgroup/runner.slice/job memory.current=4096",
+    "/sys/fs/cgroup/runner.slice/job memory.peak=8192",
+    "/sys/fs/cgroup/runner.slice/job memory.events=low 0\nhigh 3\nmax 1\noom 0\noom_kill 2\n",
+    "/sys/fs/cgroup/runner.slice/job memory.stat=anon 4096\nfile 8192\n",
+    "/sys/fs/cgroup/runner.slice/job memory.max=max",
+    "/sys/fs/cgroup/runner.slice/job memory.high=max",
+  ]
+}
+
+fn diag_stat_segment() -> String {
+  "memory.stat[anon=4096 file=8192 kernel=absent slab=absent shmem=absent file_mapped=absent file_dirty=absent file_writeback=absent swapcached=absent inactive_anon=absent active_anon=absent inactive_file=absent active_file=absent unevictable=absent]"
+}
+
+fn diag_limits_segment(dir: String, limit_max: String, limit_high: String) -> String {
+  join([dir, "[memory.max=", limit_max, " memory.high=", limit_high, " memory.swap.max=absent]"], "")
+}
+
+test fn the_observation_group_prints_the_three_gauges_and_marks_an_absent_one() -> Bool {
+  cgroup_memory_observation_group(fn(n) { fixture_read(entries: ["memory.current=4096", "memory.peak=8192"], broken: [], name: n) })
+    == "memory.current=4096 memory.peak=8192 memory.swap.current=absent"
+}
+
+test fn the_events_group_collapses_the_bodies_newlines_to_single_spaces() -> Bool {
+  cgroup_memory_events_group(fn(n) { fixture_read(entries: ["memory.events=low 0\nhigh 3\nmax 1\noom 0\noom_kill 2\n"], broken: [], name: n) })
+    == "memory.events=low 0 high 3 max 1 oom 0 oom_kill 2"
+}
+
+test fn the_stat_group_prints_every_declared_key_in_its_declared_order() -> Bool {
+  cgroup_memory_stat_group(fn(n) { fixture_read(entries: ["memory.stat=anon 4096\nfile 8192\n"], broken: [], name: n) })
+    == diag_stat_segment()
+}
+
+test fn an_unreadable_gauge_prints_its_kind_not_a_zero() -> Bool {
+  cgroup_memory_observation_group(fn(n) { fixture_read(entries: ["memory.current=4096"], broken: ["memory.peak"], name: n) })
+    == "memory.current=4096 memory.peak=unreadable(PermissionDenied) memory.swap.current=absent"
+}
+
+test fn the_parent_of_a_slice_is_the_directory_above_it() -> Bool {
+  cgroup_parent_dir(path: "/sys/fs/cgroup/runner.slice") == "/sys/fs/cgroup"
+    && cgroup_parent_dir(path: "/sys") == "/"
+}
+
+test fn the_ancestor_chain_stops_at_the_mount_root_below_the_leaf() -> Bool {
+  join(cgroup_ancestor_chain(dir: "/sys/fs/cgroup/runner.slice/job", mount_root: "/sys/fs/cgroup"), "|")
+    == "/sys/fs/cgroup/runner.slice/job|/sys/fs/cgroup/runner.slice|/sys/fs/cgroup"
+}
+
+test fn a_leaf_outside_the_mount_walks_no_ancestors_at_all() -> Bool {
+  join(cgroup_ancestor_chain(dir: "/tmp/not/a/cgroup", mount_root: "/sys/fs/cgroup"), "|")
+    == "/tmp/not/a/cgroup"
+}
+
+test fn the_limit_chain_walks_to_the_mount_root_while_nothing_binds() -> Bool {
+  cgroup_binding_limits_group(levels: cgroup_ancestor_chain(dir: "/sys/fs/cgroup/runner.slice/job", mount_root: "/sys/fs/cgroup"), mount_root: "/sys/fs/cgroup", read: fn(d, n) { fixture_scoped_read(entries: diag_leaf_entries(), dir: d, name: n) })
+    == join([diag_limits_segment("/sys/fs/cgroup/runner.slice/job", "max", "max"), " > ", diag_limits_segment("/sys/fs/cgroup/runner.slice", "absent", "absent"), " > ", diag_limits_segment("/sys/fs/cgroup", "absent", "absent")], "")
+}
+
+test fn the_limit_chain_stops_at_the_first_ancestor_that_can_bind() -> Bool {
+  let entries = list_push(diag_leaf_entries(), "/sys/fs/cgroup/runner.slice memory.max=1048576")
+  cgroup_binding_limits_group(levels: cgroup_ancestor_chain(dir: "/sys/fs/cgroup/runner.slice/job", mount_root: "/sys/fs/cgroup"), mount_root: "/sys/fs/cgroup", read: fn(d, n) { fixture_scoped_read(entries: entries, dir: d, name: n) })
+    == join([diag_limits_segment("/sys/fs/cgroup/runner.slice/job", "max", "max"), " > ", diag_limits_segment("/sys/fs/cgroup/runner.slice", "1048576", "absent")], "")
+}
+
+test fn the_diagnostic_line_is_one_rule_and_the_leaf_prints_its_own_gauges() -> Bool {
+  cgroup_memory_diagnostic_render(phase: "stage-build", pid: 4242, dir: "/sys/fs/cgroup/runner.slice/job", mount_root: "/sys/fs/cgroup", read: fn(d, n) { fixture_scoped_read(entries: diag_leaf_entries(), dir: d, name: n) })
+    == join(["required-regen: cgroup-diag phase=stage-build pid=4242 cgroup=/sys/fs/cgroup/runner.slice/job memory.current=4096 memory.peak=8192 memory.swap.current=absent memory.events=low 0 high 3 max 1 oom 0 oom_kill 2 ", diag_stat_segment(), " limits=", diag_limits_segment("/sys/fs/cgroup/runner.slice/job", "max", "max"), " > ", diag_limits_segment("/sys/fs/cgroup/runner.slice", "absent", "absent"), " > ", diag_limits_segment("/sys/fs/cgroup", "absent", "absent")], "")
+}
+
 fn run_cgroup_v2_memory_events_files_witness() -> ProcessExit {
   let red = join([
     check_or_name(name: "the_events_files_are_named_by_the_kernel_and_share_a_kind", held: the_events_files_are_named_by_the_kernel_and_share_a_kind()),
@@ -112,6 +192,16 @@ fn run_cgroup_v2_memory_events_files_witness() -> ProcessExit {
     check_or_name(name: "the_read_refusal_text_keeps_absent_and_unparseable_apart", held: the_read_refusal_text_keeps_absent_and_unparseable_apart()),
     check_or_name(name: "cgroup_memory_stat_field_is_the_only_stat_field_spelling", held: cgroup_memory_stat_field_is_the_only_stat_field_spelling()),
     check_or_name(name: "cgroup_memory_limits_group_prints_the_three_limits_from_one_read", held: cgroup_memory_limits_group_prints_the_three_limits_from_one_read()),
+    check_or_name(name: "the_observation_group_prints_the_three_gauges_and_marks_an_absent_one", held: the_observation_group_prints_the_three_gauges_and_marks_an_absent_one()),
+    check_or_name(name: "the_events_group_collapses_the_bodies_newlines_to_single_spaces", held: the_events_group_collapses_the_bodies_newlines_to_single_spaces()),
+    check_or_name(name: "the_stat_group_prints_every_declared_key_in_its_declared_order", held: the_stat_group_prints_every_declared_key_in_its_declared_order()),
+    check_or_name(name: "an_unreadable_gauge_prints_its_kind_not_a_zero", held: an_unreadable_gauge_prints_its_kind_not_a_zero()),
+    check_or_name(name: "the_parent_of_a_slice_is_the_directory_above_it", held: the_parent_of_a_slice_is_the_directory_above_it()),
+    check_or_name(name: "the_ancestor_chain_stops_at_the_mount_root_below_the_leaf", held: the_ancestor_chain_stops_at_the_mount_root_below_the_leaf()),
+    check_or_name(name: "a_leaf_outside_the_mount_walks_no_ancestors_at_all", held: a_leaf_outside_the_mount_walks_no_ancestors_at_all()),
+    check_or_name(name: "the_limit_chain_walks_to_the_mount_root_while_nothing_binds", held: the_limit_chain_walks_to_the_mount_root_while_nothing_binds()),
+    check_or_name(name: "the_limit_chain_stops_at_the_first_ancestor_that_can_bind", held: the_limit_chain_stops_at_the_first_ancestor_that_can_bind()),
+    check_or_name(name: "the_diagnostic_line_is_one_rule_and_the_leaf_prints_its_own_gauges", held: the_diagnostic_line_is_one_rule_and_the_leaf_prints_its_own_gauges()),
   ], "")
   if red == "" {
     ExitSuccess {}

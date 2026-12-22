@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_attempt_identity_store_root
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, NonEmptyStr, FilePath, Int }
 import std.optional { Present, Absent }
 import std.decl_ref { decl_ref }
@@ -21,7 +22,12 @@ import gunbc.roadmap.roadmap_attempt_state_layout_move { move_row_legacy_names }
 import gunbc.roadmap.roadmap_attempt_identity_slots { attempt_identity_slots }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
 import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.roadmap.roadmap_attempt_key { dispatch_first_attempt_ordinal }
+import gunbc.roadmap.roadmap_attempt_key {
+  dispatch_first_attempt_ordinal,
+  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
+  attempt_subject_of_key, attempt_subject_refusal_detail,
+}
+
 import gunbc.roadmap.roadmap_operator_order {
   FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptUnreadable,
   attempt_identity_owner_text, first_attempt_of_owner_text,
@@ -69,9 +75,36 @@ fn attempt_identity_store(instance: HostDashboardInstance) -> AttemptIdentitySto
         let root = attempt_identity_slots_path(instance: instance)
         match attempt_identity_listing(root: root as String, what: "the attempt identity store") {
           AttemptIdentityListingUnreadable { detail } => AttemptIdentityStoreUnready { detail: detail }
-          AttemptIdentityListingRead { entries: _ } => AttemptIdentityStoreReady { store: AttemptIdentityStore { instance: instance.instance_id, root: root } }
+          AttemptIdentityListingRead { entries: slots } =>
+            match attempt_identity_first_refused_slot(root: root as String, listing: slots) {
+              Present { value: detail } => AttemptIdentityStoreUnready { detail: detail }
+              Absent => AttemptIdentityStoreReady { store: AttemptIdentityStore { instance: instance.instance_id, root: root } }
+            }
         }
       }
+  }
+}
+
+fn attempt_identity_slot_refusal(root: String, entry: String) -> String? {
+  let subject = attempt_subject_of_key(key: entry)
+  match subject {
+    AttemptSubjectMinted { identity: _ } => none
+    AttemptSubjectNotMinted { key: _ } => Present { value: attempt_subject_refusal_detail(read: subject, located: join(["the attempt identity slot ", root, "/", entry], "")) }
+    AttemptSubjectUnaddressable { key: _ } => Present { value: attempt_subject_refusal_detail(read: subject, located: join(["the attempt identity slot ", root, "/", entry], "")) }
+  }
+}
+
+fn attempt_identity_first_refused_slot(root: String, listing: String) -> String? {
+  let refused = split(s: listing, delimiter: "\n")
+    |> filter(entry => entry != "")
+    |> flat_map(entry => match attempt_identity_slot_refusal(root: root, entry: entry) {
+      Present { value: detail } => [detail]
+      Absent => []
+    })
+  match refused.first() {
+    Absent => none
+    Present { value: detail } =>
+      Present { value: join([detail, "; ", to_string(value: count(refused)), " such slot(s) stand in this store, and no attempt identity is minted beside them"], "") }
   }
 }
 
@@ -79,13 +112,13 @@ type AttemptIdentityClaim
   = AttemptIdentityClaimed { ordinal: Int }
   | AttemptIdentityClaimRefused { detail: String }
 
-fn attempt_identity_slot_key(node_id: String, ordinal: Int) -> NonEmptyStr {
-  join([node_id, "-n", to_string(value: ordinal)], "") as NonEmptyStr
+fn attempt_identity_slot_key(node_id: MintedIdentity, ordinal: Int) -> NonEmptyStr {
+  join([node_id as String, "-n", to_string(value: ordinal)], "") as NonEmptyStr
 }
 
-fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_at: String, ordinal: Int) -> AttemptIdentityClaim {
+fn attempt_identity_claim(store: AttemptIdentityStore, node_id: MintedIdentity, minted_at: String, ordinal: Int) -> AttemptIdentityClaim {
   if ordinal > attempt_identity_ordinal_limit {
-    AttemptIdentityClaimRefused { detail: join(["every ordinal up to ", to_string(value: attempt_identity_ordinal_limit), " is already claimed for node ", node_id], "") }
+    AttemptIdentityClaimRefused { detail: join(["every ordinal up to ", to_string(value: attempt_identity_ordinal_limit), " is already claimed for node ", node_id as String], "") }
   } else {
     let key = attempt_identity_slot_key(node_id: node_id, ordinal: ordinal)
     match file_hold_acquire(root: store.root, slot_key: key, requested_owner: attempt_identity_owner_text(minted_at: minted_at, order_id: none) as String as DurableHoldOwnerRef) {
@@ -102,7 +135,7 @@ fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_a
   }
 }
 
-fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: String, minted_at: String, order_id: NonEmptyStr) -> AttemptIdentityClaim
+fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: MintedIdentity, minted_at: String, order_id: NonEmptyStr) -> AttemptIdentityClaim
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "dispatch_attempt_identity_mint_for_order"),
   ]
@@ -111,7 +144,7 @@ fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: 
   match file_hold_acquire(root: store.root, slot_key: key, requested_owner: attempt_identity_owner_text(minted_at: minted_at, order_id: Present { value: order_id }) as String as DurableHoldOwnerRef) {
     FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: dispatch_first_attempt_ordinal }
     FileHoldOccupied { slot_key: _, holder: _, generation: _ } =>
-      AttemptIdentityClaimRefused { detail: join(["node ", node_id, " already has a first attempt (", key as String, "), so operator order ", order_id as String, " is used and mints nothing"], "") }
+      AttemptIdentityClaimRefused { detail: join(["node ", node_id as String, " already has a first attempt (", key as String, "), so operator order ", order_id as String, " is used and mints nothing"], "") }
     FileHoldAcquireLost { slot_key: _ } =>
       AttemptIdentityClaimRefused { detail: join(["another dispatch claimed ", key as String, " first, so operator order ", order_id as String, " mints nothing"], "") }
     FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } =>
@@ -123,7 +156,7 @@ fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: 
   }
 }
 
-fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: String) -> FirstAttemptStanding {
+fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: MintedIdentity) -> FirstAttemptStanding {
   let key = attempt_identity_slot_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
   match observe_file_hold(root: store.root, key: key) {
     HoldSlotAbsent => FirstAttemptUnminted
@@ -137,7 +170,7 @@ fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: String)
   }
 }
 
-fn attempt_identity_first_standing_for_instance(instance: HostDashboardInstance, node_id: String) -> FirstAttemptStanding {
+fn attempt_identity_first_standing_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> FirstAttemptStanding {
   match attempt_identity_store(instance: instance) {
     AttemptIdentityStoreUnready { detail } => FirstAttemptUnreadable { detail: join(["the attempt identity store is not ready: ", detail], "") as NonEmptyStr }
     AttemptIdentityStoreReady { store } => attempt_identity_first_standing(store: store, node_id: node_id)

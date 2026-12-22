@@ -4,18 +4,19 @@ import std.types { String, Bool, List, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, string_contains }
 import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapAcceptanceReceipt, roadmap_acceptance_line_acceptance_receipt, roadmap_node_ids_contain,
+  RoadmapAcceptanceReceipt, roadmap_acceptance_line_acceptance_receipt,
 }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapRetiredNodeIds,
-  roadmap_migration_retirement_ids, roadmap_migration_retirement_authority,
+  RoadmapRetiredIdentities,
+  roadmap_migration_retirement_identities, roadmap_migration_retirement_authority,
   roadmap_migration_acceptance_identities, roadmap_acceptance_migration_identity,
   roadmap_cutover_string_lists_agree,
 }
-import gunbc.roadmap.roadmap_authority { roadmap_acceptance_event_history_load, roadmap_retired_node_ids_load }
+import gunbc.roadmap.roadmap_authority { roadmap_acceptance_event_history_load, roadmap_retired_identities_load }
 import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoad }
-import gunbc.roadmap.roadmap_event_cli { roadmap_acceptance_line_of, RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused, roadmap_acceptance_record_migration_cli, roadmap_event_record_cli }
+import gunbc.roadmap.roadmap_event_cli { roadmap_acceptance_line_of, RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused, roadmap_acceptance_record_migration_cli, roadmap_event_record_identity_cli }
 
 type RoadmapCutoverPrecheck
   = PrecheckAdmitted { retired_live: List<String>, acceptances_live: List<String> }
@@ -58,18 +59,22 @@ fn roadmap_cutover_precheck_report_verdict_parse(report_text: String?) -> Roadma
   }
 }
 
+fn roadmap_cutover_retirement_roster() -> List<String> {
+  map(roadmap_migration_retirement_identities(), n => n as String)
+}
+
 fn roadmap_cutover_precheck_decide(
-  retired: RoadmapRetiredNodeIds,
+  retired: RoadmapRetiredIdentities,
   history: RoadmapAcceptanceEventHistoryLoad,
   retire_roster: List<String>,
   accept_roster: List<String>
 ) -> RoadmapCutoverPrecheck {
   match retired {
-    RetiredNodeIdsRefused { detail } => PrecheckRefused { refusals: [
+    RetiredIdentitiesRefused { detail } => PrecheckRefused { refusals: [
       join([
         "the live retired-node read REFUSED: ", detail as String,
         " — a log nobody can read is not a log that holds nothing; the migration would be appending blind"], "")] }
-    RetiredNodeIdsLoaded { ids: live_retired } => match history {
+    RetiredIdentitiesLoaded { identities: live_retired } => match history {
       RoadmapAcceptanceEventHistoryLoadRefused { detail } => PrecheckRefused { refusals: [
         join([
           "the live acceptance-history read REFUSED: ", detail,
@@ -78,7 +83,7 @@ fn roadmap_cutover_precheck_decide(
         let live_acceptances = map(events, e => roadmap_acceptance_migration_identity(e: e))
         let already_retired = filter(
           retire_roster,
-          n => roadmap_node_ids_contain(ids: live_retired, node: n as NonEmptyStr as RoadmapNodeId))
+          n => any(live_retired, r => (r as String) == n))
         let already_accepted = filter(
           accept_roster,
           i => count(filter(live_acceptances, a => a == i)) > 0)
@@ -93,7 +98,7 @@ fn roadmap_cutover_precheck_decide(
             concat(empty_roster, empty_closed_set),
             map(already_retired, n => join([
               "retirement is ALREADY LIVE for ", n,
-              " (authority: ", match roadmap_migration_retirement_authority(node: n) {
+              " (authority: ", match roadmap_migration_retirement_authority(identity: n as NonEmptyStr as MintedIdentity) {
                 Present { value: a } => a as String
                 Absent => "the roster carries no authority for this node" },
               ") — this migration is one-time; re-running it would append the fact twice"], ""))),
@@ -111,7 +116,7 @@ fn roadmap_cutover_precheck_decide(
 }
 
 fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String {
-  let retire_roster = roadmap_migration_retirement_ids()
+  let retire_roster = roadmap_cutover_retirement_roster()
   let accept_count = count(roadmap_migration_acceptance_identities())
   let verdict = match decision {
     PrecheckAdmitted { retired_live: _, acceptances_live: _ } => "ADMITTED — none of the migration's own facts is live yet; the appends may run\n"
@@ -138,10 +143,10 @@ fn roadmap_cutover_precheck_document(decision: RoadmapCutoverPrecheck) -> String
 }
 
 fn roadmap_cutover_precheck_cli(report_path: String, roster_path: String) -> ProcessExit {
-  let retire_roster = roadmap_migration_retirement_ids()
+  let retire_roster = roadmap_cutover_retirement_roster()
   let accept_roster = roadmap_migration_acceptance_identities()
   let decision = roadmap_cutover_precheck_decide(
-    retired: roadmap_retired_node_ids_load(),
+    retired: roadmap_retired_identities_load(),
     history: roadmap_acceptance_event_history_load(),
     retire_roster: retire_roster,
     accept_roster: accept_roster)
@@ -278,14 +283,14 @@ fn roadmap_cutover_retire_cli(
     roster_lines: if roster.success {
       Present { value: filter(split(s: roster.content, delimiter: "\n"), l => trim(s: l) != "") }
     } else { Absent },
-    model_roster: roadmap_migration_retirement_ids())
+    model_roster: roadmap_cutover_retirement_roster())
   match gate {
     GateRefused { detail } => ExitFailure {
       code: 1,
       reason: join(["roadmap_cutover_retire_cli: ", detail,
         "; the retirement was NOT handed to the carrier (report ", report_path, ", roster ", roster_path, ")"], "") }
-    GateAdmitted { fact: _ } => roadmap_event_record_cli(
-      repo_root: repo_root, node: node, kind: "retire", text: text, author: author, leaf_stage: "", leaf_piece: "", leaf_member: "")
+    GateAdmitted { fact: _ } => roadmap_event_record_identity_cli(
+      repo_root: repo_root, node: node, identity: node as NonEmptyStr as MintedIdentity, kind: "retire", text: text, author: author, leaf_stage: "", leaf_piece: "", leaf_member: "")
   }
 }
 

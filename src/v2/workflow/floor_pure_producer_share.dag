@@ -1,11 +1,8 @@
 module v2.workflow.floor_pure_producer_share
 
+import std.retention { ByteCapacity, CapacityBounded, ExactLimit, Retention, ReleasedAtOwnerScopeExit, RefuseNewStore }
 import std.types { List, Map }
 import std.computation_identity { ComputationIdentity, identity_permits_share }
-import std.cache_interface {
-  ByteCapacity, CapacityBounded, ExactLimit, ProviderRetention, ReleasedAtProviderScopeExit,
-  RefuseNewStore
-}
 import std.materialization_ladder {
   CacheProvider, ContentKeyed, CoversIdentities, Frame, FrameDemand, IsolatedChildrenFrame,
   LadderVerdict, MemoTier, PureComputation, SharedStateFrame, group_verdict,
@@ -72,9 +69,9 @@ fn floor_claim_site(name: String) -> List<Frame> {
   [floor_preparation_frame(), floor_claim_frame(name: name)]
 }
 
-fn cross_claim_tier_retention() -> ProviderRetention {
-  ProviderRetention {
-    release_policy: ReleasedAtProviderScopeExit,
+fn cross_claim_tier_retention() -> Retention {
+  Retention {
+    release_policy: ReleasedAtOwnerScopeExit,
     capacity: CapacityBounded {
       limit: ByteCapacity { limit: ExactLimit { value: byte_size(count: 268435456) } },
       at_capacity: RefuseNewStore

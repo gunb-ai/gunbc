@@ -1,5 +1,6 @@
 module gunbc.roadmap.roadmap_operator_order
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Int, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.content_hash { content_hash_of_value }
@@ -13,13 +14,13 @@ import extdeps.time.rfc3339 {
   Rfc3339Timestamp, Rfc3339Comparison, Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable,
   rfc3339_compare,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+
 import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_attempt_ordinal }
 
 type OperatorOrderRow {
   order_id: NonEmptyStr
   instance_id: NonEmptyStr
-  node_id: RoadmapNodeId
+  node_id: MintedIdentity
   granted_by: NonEmptyStr
   granted_at: Rfc3339Timestamp
   expires_at: Rfc3339Timestamp
@@ -27,7 +28,7 @@ type OperatorOrderRow {
 
 type OperatorOrderSubject {
   instance_id: NonEmptyStr
-  node_id: RoadmapNodeId
+  node_id: MintedIdentity
 }
 
 data operator_order_first_dispatch_action: String = "first-dispatch"
@@ -42,8 +43,8 @@ fn operator_order_scope(subject: OperatorOrderSubject) -> AuthorizationScope {
   }
 }
 
-fn operator_order_attempt_key(node_id: RoadmapNodeId) -> String {
-  dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+fn operator_order_attempt_key(node_id: MintedIdentity) -> String {
+  dispatch_attempt_key(identity: node_id, ordinal: dispatch_first_attempt_ordinal)
 }
 
 fn operator_order_intent(subject: OperatorOrderSubject) -> NonEmptyStr {
@@ -214,7 +215,7 @@ fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -
   }
 }
 
-fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, node_id: RoadmapNodeId, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
+fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, node_id: MintedIdentity, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
   match evidence.clock {
     GateClockUnreadable { detail } => OrderRefused { refusal: OrderClockUnreadable { detail: detail } }
     GateClockNotRead => OrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as NonEmptyStr } }
@@ -256,7 +257,7 @@ fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, nod
   }
 }
 
-fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNodeId, first_attempt: FirstAttemptStanding, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
+fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: MintedIdentity, first_attempt: FirstAttemptStanding, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
   match first_attempt {
     FirstAttemptOrdered { order_id } =>
       match operator_order_named(order_id: order_id, orders: orders) {
