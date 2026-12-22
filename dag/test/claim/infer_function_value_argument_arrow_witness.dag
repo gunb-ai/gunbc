@@ -3,7 +3,7 @@ module test.claim.infer_function_value_argument_arrow_witness
 import std.types { Bool, Int, String }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, cmp_at_least, cmp_eq, inline_fixture_module, row_count, selector_all_blocking, selector_classes, severity_either, single_module_fixture, measure_occurrences,
-  selector_filtered, class_is, subject_contains, severity_blocking, rows_all,
+  selector_filtered, class_is, subject_contains, severity_blocking, rows_all, manifest_fixture,
 }
 
 data mismatched_parameter_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\nfn convert(s: String) -> String { s }\nfn apply(f: fn(Int) -> Int) -> Int { f(1) }\nfn host() -> Int { apply(f: convert) }\n"
@@ -349,7 +349,12 @@ data nested_inner_other_instantiation_source: String = "module test.claim.tmp_fn
 data fn_value_arity_mismatch_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn take_two(r: Rec<Int>, y: Int) -> Int { 0 }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_two) }\n"
 
 test data fn_value_argument_arity_mismatch_refuses: CompileFixtureRow =
-  refuses_as_type_mismatch(source: fn_value_arity_mismatch_source)
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: fn_value_arity_mismatch_source)),
+    selector: selector_classes(["TypeMismatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 1,
+  measure: measure_occurrences())
 
 data unsubstituted_owner_binder_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_plain(f: fn(Rec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_rec) }\nfn take_rec(r: Rec<Int>) -> Int { r.payload }\n"
 
@@ -366,3 +371,76 @@ test data integer_fold_list_cons_returning_declared_alias_accepted: CompileFixtu
     k: 0,
   measure: measure_occurrences())
 
+data fn_value_short_type_argument_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_rec(r: Rec) -> Int { 0 }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_rec) }\n"
+
+fn refuses_exactly_one_blocking_type_mismatch(source: String) -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(source)),
+      selector: selector_classes(["TypeMismatch"], severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+    measure: measure_occurrences()),
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+    measure: measure_occurrences()),
+  ])
+}
+
+test data fn_value_short_type_argument_at_callable_formal_refuses: CompileFixtureRow =
+  refuses_exactly_one_blocking_type_mismatch(source: fn_value_short_type_argument_at_callable_formal_source)
+
+data nested_alias_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_wrap(r: Rec<Inner<Wrap<Int>>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_wrap) }\n"
+
+test data nested_alias_matching_carried_declarations_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: nested_alias_matching_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
+
+data nested_alias_mismatching_string_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_str(r: Rec<Inner<String>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_str) }\n"
+
+test data nested_alias_mismatching_carried_declarations_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: nested_alias_mismatching_string_source, produced: "Rec<Node(Inner<Primitive(String)>)>")
+
+data nested_alias_mismatching_wrap_string_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_wrap_str(r: Rec<Inner<Wrap<String>>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_wrap_str) }\n"
+
+test data nested_alias_mismatching_instantiation_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: nested_alias_mismatching_wrap_string_source, produced: "Rec<Node(Inner<Node(Wrap<Primitive(String)>)>)>")
+
+data cross_owner_homonym_a_source: String = "module test.claim.tmp_fn_value_arrow_probe.a\nimport std.types { Int }\ntype Tag { v: Int }\n"
+
+data cross_owner_homonym_b_source: String = "module test.claim.tmp_fn_value_arrow_probe.b\nimport std.types { Int }\ntype Tag { v: Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_tag_b(r: Rec<Tag>) -> Int { r.payload.v }\n"
+
+data cross_owner_homonym_host_source: String = "module test.claim.tmp_fn_value_arrow_probe.host\nimport std.types { Int }\nimport test.claim.tmp_fn_value_arrow_probe.b { Rec, apply_rec, take_tag_b }\nfn host(x: Rec<test.claim.tmp_fn_value_arrow_probe.a.Tag>) -> Int { apply_rec(r: x, f: take_tag_b) }\n"
+
+test data cross_owner_homonym_settled_head_refuses: CompileFixtureRow =
+  rows_all([
+    row_count(
+      fixture: manifest_fixture([inline_fixture_module(cross_owner_homonym_a_source), inline_fixture_module(cross_owner_homonym_b_source), inline_fixture_module(cross_owner_homonym_host_source)], entry: "test.claim.tmp_fn_value_arrow_probe.host"),
+      selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains("Rec<Named(test.claim.tmp_fn_value_arrow_probe.a.Tag)>"), severity: severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+    measure: measure_occurrences()),
+    row_count(
+      fixture: manifest_fixture([inline_fixture_module(cross_owner_homonym_a_source), inline_fixture_module(cross_owner_homonym_b_source), inline_fixture_module(cross_owner_homonym_host_source)], entry: "test.claim.tmp_fn_value_arrow_probe.host"),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+    measure: measure_occurrences()),
+  ])
+
+data same_owner_qualified_bare_source: String = "module test.claim.tmp_fn_value_arrow_probe.q\nimport std.types { Int }\ntype Tag { v: Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_tag_own(r: Rec<Tag>) -> Int { r.payload.v }\nfn host(x: Rec<test.claim.tmp_fn_value_arrow_probe.q.Tag>) -> Int { apply_rec(r: x, f: take_tag_own) }\n"
+
+test data same_owner_qualified_bare_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(same_owner_qualified_bare_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
