@@ -260,9 +260,9 @@ pub use crate::v1_compiler_infer_env::{
     text_representations_cross, transparent_alias_rhs, type_env_with_equality_by_target,
     type_reference_declaration, type_reference_declaration_reading, type_reference_declaration_ref,
     unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
-    GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
-    TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
-    UnitVariantPhantomLookup,
+    GuardedTypeEnvCacheMerge, ServiceCensusEntry, SettledType, SymbolIndex, TypeBinding, TypeEnv,
+    TypeEnvCache, TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading,
+    UnitVariantContribution, UnitVariantPhantomLookup,
 };
 use crate::v1_compiler_infer_items::ItemKind::{
     DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
@@ -666,6 +666,12 @@ pub struct BlockInferState {
     pub emission_chunks: Rc<Vec<Rc<InferEmissions>>>,
     pub last_type: Rc<Node>,
     pub typed_stmts: Rc<Vec<Rc<Node>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SettledProductPair {
+    pub settled: Rc<SettledType>,
+    pub owner: Rc<Node>,
 }
 
 pub fn block_bare_value_refusal_message() -> String {
@@ -9763,7 +9769,10 @@ pub fn declared_realizes_as_kernel_numeric(
     }
 }
 
-pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+pub fn settled_product_with_declaration(
+    n: Rc<Node>,
+    env: Rc<TypeEnv>,
+) -> Option<Rc<SettledProductPair>> {
     {
         if ((n.declaration.clone() == std::option::Option::None)
             && (n.connective.clone() != Connective::Conj))
@@ -9789,7 +9798,10 @@ pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<D
                         if (crate::v1_compiler_infer_types::is_product_type(decl.clone())
                             && !is_where_refinement_type(decl.clone()))
                         {
-                            Some(head.clone())
+                            Some(Rc::new(SettledProductPair {
+                                settled: settled.clone(),
+                                owner: decl.clone(),
+                            }))
                         } else {
                             std::option::Option::None
                         }
@@ -9799,6 +9811,13 @@ pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<D
             }
             std::option::Option::None => std::option::Option::None,
         }
+    }
+}
+
+pub fn settled_product_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+    match settled_product_with_declaration(n, env) {
+        Some(pair) => Some(pair.settled.head.clone()),
+        std::option::Option::None => std::option::Option::None,
     }
 }
 
@@ -11891,11 +11910,30 @@ pub fn callable_component_ground_mismatch(
                                     (settled_product_declaration(formal_part.clone(), env.clone())
                                         != std::option::Option::None)
                                 } else {
-                                    (product_declarations_agree(
+                                    match settled_product_with_declaration(
                                         formal_part.clone(),
-                                        instantiated.clone(),
                                         env.clone(),
-                                    ) == Some(false))
+                                    ) {
+                                        std::option::Option::None => false,
+                                        Some(declared) => match settled_product_with_declaration(
+                                            instantiated.clone(),
+                                            env.clone(),
+                                        ) {
+                                            std::option::Option::None => false,
+                                            Some(produced) => {
+                                                (!crate::std_decl_ref::declaration_ref_eq(
+                                                    declared.settled.head.clone(),
+                                                    produced.settled.head.clone(),
+                                                ) || callable_applied_arguments_disagree(
+                                                    declared.settled.clone(),
+                                                    produced.settled.clone(),
+                                                    declared.owner.clone(),
+                                                    env.clone(),
+                                                    source_indices.clone(),
+                                                ))
+                                            }
+                                        },
+                                    }
                                 }
                             }
                         }
@@ -11903,6 +11941,586 @@ pub fn callable_component_ground_mismatch(
                 }
             }
         }
+    }
+}
+
+pub fn callable_applied_arguments_disagree(
+    declared: Rc<SettledType>,
+    produced: Rc<SettledType>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let arity = (owner.params.clone().len() as i64);
+        if (arity.clone() == 0) {
+            false
+        } else {
+            if (((declared.args.clone().len() as i64) != arity.clone())
+                || ((produced.args.clone().len() as i64) != arity.clone()))
+            {
+                false
+            } else {
+                {
+                    let mut __found = false;
+                    for pair in Rc::new(
+                        declared
+                            .args
+                            .clone()
+                            .iter()
+                            .cloned()
+                            .enumerate()
+                            .map(|(i, v)| (i as i64, v))
+                            .collect::<Vec<_>>(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        if match v1_rt::list_get_optional(&produced.args.clone(), pair.0.clone()) {
+                            Some(other) => callable_applied_argument_disagrees(
+                                pair.1.clone(),
+                                other.clone(),
+                                owner.clone(),
+                                env.clone(),
+                                source_indices.clone(),
+                            ),
+                            std::option::Option::None => false,
+                        } {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                }
+            }
+        }
+    }
+}
+
+pub fn callable_applied_argument_disagrees(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    if (crate::v1_compiler_infer_env::is_unsolved_type_variable(left.clone())
+        || crate::v1_compiler_infer_env::is_unsolved_type_variable(right.clone()))
+    {
+        false
+    } else {
+        {
+            let left_reference = callable_node_declaration_reference(
+                left.clone(),
+                source_indices.clone(),
+                env.clone(),
+            );
+            let right_reference = callable_node_declaration_reference(
+                right.clone(),
+                source_indices.clone(),
+                env.clone(),
+            );
+            if callable_applied_arguments_are_unknown(
+                left_reference.clone(),
+                right_reference.clone(),
+                owner.clone(),
+            ) {
+                false
+            } else {
+                if callable_applied_position_is_name_shadowed_alias(
+                    left.clone(),
+                    right.clone(),
+                    env.clone(),
+                    source_indices.clone(),
+                ) {
+                    false
+                } else {
+                    if ((left.connective.clone() == Connective::Arrow)
+                        && (right.connective.clone() == Connective::Arrow))
+                    {
+                        callable_applied_signature_positions_disagree(
+                            left.clone(),
+                            right.clone(),
+                            owner.clone(),
+                            env.clone(),
+                            source_indices.clone(),
+                        )
+                    } else {
+                        callable_applied_argument_nesting_disagrees(
+                            left.clone(),
+                            right.clone(),
+                            left_reference.clone(),
+                            right_reference.clone(),
+                            owner.clone(),
+                            env.clone(),
+                            source_indices.clone(),
+                            false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn callable_applied_signature_positions_disagree(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let left_count = (left.params.clone().len() as i64);
+        if (left_count.clone() != (right.params.clone().len() as i64)) {
+            false
+        } else {
+            ({
+                let mut __found = false;
+                for pair in Rc::new(
+                    left.params
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
+                {
+                    if match v1_rt::list_get_optional(&right.params.clone(), pair.0.clone()) {
+                        Some(other) => callable_applied_position_pair_disagrees(
+                            callable_param_type(pair.1.clone()),
+                            callable_param_type(other.clone()),
+                            owner.clone(),
+                            env.clone(),
+                            source_indices.clone(),
+                        ),
+                        std::option::Option::None => false,
+                    } {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } || callable_applied_position_pair_disagrees(
+                crate::v1_compiler_infer_types::resolved_type(left.clone()),
+                crate::v1_compiler_infer_types::resolved_type(right.clone()),
+                owner.clone(),
+                env.clone(),
+                source_indices.clone(),
+            ))
+        }
+    }
+}
+
+pub fn callable_applied_position_pair_disagrees(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    if (crate::v1_compiler_infer_env::is_unsolved_type_variable(left.clone())
+        || crate::v1_compiler_infer_env::is_unsolved_type_variable(right.clone()))
+    {
+        false
+    } else {
+        {
+            let left_reference = callable_node_declaration_reference(
+                left.clone(),
+                source_indices.clone(),
+                env.clone(),
+            );
+            let right_reference = callable_node_declaration_reference(
+                right.clone(),
+                source_indices.clone(),
+                env.clone(),
+            );
+            if callable_applied_arguments_are_unknown(
+                left_reference.clone(),
+                right_reference.clone(),
+                owner.clone(),
+            ) {
+                false
+            } else {
+                if callable_applied_position_is_name_shadowed_alias(
+                    left.clone(),
+                    right.clone(),
+                    env.clone(),
+                    source_indices.clone(),
+                ) {
+                    false
+                } else {
+                    callable_applied_argument_nesting_disagrees(
+                        left.clone(),
+                        right.clone(),
+                        left_reference.clone(),
+                        right_reference.clone(),
+                        owner.clone(),
+                        env.clone(),
+                        source_indices.clone(),
+                        true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+pub fn callable_applied_position_cross_head_disagrees(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    inside_instantiation: bool,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    if inside_instantiation.clone() {
+        if ((left.declaration.clone() == std::option::Option::None)
+            != (right.declaration.clone() == std::option::Option::None))
+        {
+            false
+        } else {
+            if (left.declaration.clone() == std::option::Option::None) {
+                !crate::v1_compiler_infer_types::node_type_compatible(
+                    left.clone(),
+                    right.clone(),
+                    source_indices.clone(),
+                    Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+                )
+            } else {
+                true
+            }
+        }
+    } else {
+        !crate::v1_compiler_infer_types::node_type_compatible(
+            left.clone(),
+            right.clone(),
+            source_indices.clone(),
+            Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+        )
+    }
+}
+
+pub fn callable_applied_position_is_name_shadowed_alias(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let left_applied = ((left.children.clone().len() as i64) > 0);
+        let right_applied = ((right.children.clone().len() as i64) > 0);
+        if (left_applied.clone() == right_applied.clone()) {
+            false
+        } else {
+            if (crate::v1_std_core::authored_name_at(source_indices.clone(), left.clone())
+                != crate::v1_std_core::authored_name_at(source_indices.clone(), right.clone()))
+            {
+                false
+            } else {
+                {
+                    let applied = if left_applied.clone() {
+                        left.clone()
+                    } else {
+                        right.clone()
+                    };
+                    match applied.declaration.clone() {
+                        std::option::Option::None => false,
+                        Some(applied_ref) => match crate::v1_compiler_infer_env::settled_type(
+                            applied.clone(),
+                            source_indices.clone(),
+                            env,
+                            16,
+                        ) {
+                            std::option::Option::None => false,
+                            Some(settled_applied) => !crate::std_decl_ref::declaration_ref_eq(
+                                settled_applied.head.clone(),
+                                applied_ref.clone(),
+                            ),
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn callable_settled_instantiation_args_disagree(
+    left_settled: Rc<SettledType>,
+    right_settled: Rc<SettledType>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let left_count = (left_settled.args.clone().len() as i64);
+        if ((left_count.clone() == 0)
+            || (left_count.clone() != (right_settled.args.clone().len() as i64)))
+        {
+            false
+        } else {
+            {
+                let mut __found = false;
+                for pair in Rc::new(
+                    left_settled
+                        .args
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
+                {
+                    if match v1_rt::list_get_optional(&right_settled.args.clone(), pair.0.clone()) {
+                        Some(other) => callable_applied_position_pair_disagrees(
+                            pair.1.clone(),
+                            other.clone(),
+                            owner.clone(),
+                            env.clone(),
+                            source_indices.clone(),
+                        ),
+                        std::option::Option::None => false,
+                    } {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        }
+    }
+}
+
+pub fn callable_applied_position_unreferenced_disagrees(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    inside_instantiation: bool,
+) -> bool {
+    match crate::v1_compiler_infer_env::settled_type(
+        left.clone(),
+        source_indices.clone(),
+        env.clone(),
+        16,
+    ) {
+        std::option::Option::None => callable_applied_position_cross_head_disagrees(
+            left.clone(),
+            right.clone(),
+            inside_instantiation.clone(),
+            env.clone(),
+            source_indices.clone(),
+        ),
+        Some(left_settled) => match crate::v1_compiler_infer_env::settled_type(
+            right.clone(),
+            source_indices.clone(),
+            env.clone(),
+            16,
+        ) {
+            std::option::Option::None => callable_applied_position_cross_head_disagrees(
+                left.clone(),
+                right.clone(),
+                inside_instantiation.clone(),
+                env.clone(),
+                source_indices.clone(),
+            ),
+            Some(right_settled) => {
+                if crate::std_decl_ref::declaration_ref_eq(
+                    left_settled.head.clone(),
+                    right_settled.head.clone(),
+                ) {
+                    callable_settled_instantiation_args_disagree(
+                        left_settled.clone(),
+                        right_settled.clone(),
+                        owner,
+                        env.clone(),
+                        source_indices.clone(),
+                    )
+                } else {
+                    !crate::v1_compiler_infer_types::node_type_compatible(
+                        left.clone(),
+                        right.clone(),
+                        source_indices.clone(),
+                        Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+                    )
+                }
+            }
+        },
+    }
+}
+
+pub fn callable_applied_argument_nesting_disagrees(
+    left: Rc<Node>,
+    right: Rc<Node>,
+    left_reference: Option<Rc<DeclarationRef>>,
+    right_reference: Option<Rc<DeclarationRef>>,
+    owner: Rc<Node>,
+    env: Rc<TypeEnv>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    inside_instantiation: bool,
+) -> bool {
+    match left_reference.clone() {
+        std::option::Option::None => callable_applied_position_unreferenced_disagrees(
+            left.clone(),
+            right.clone(),
+            owner.clone(),
+            env.clone(),
+            source_indices.clone(),
+            inside_instantiation.clone(),
+        ),
+        Some(left_head) => match right_reference.clone() {
+            std::option::Option::None => callable_applied_position_unreferenced_disagrees(
+                left.clone(),
+                right.clone(),
+                owner.clone(),
+                env.clone(),
+                source_indices.clone(),
+                inside_instantiation.clone(),
+            ),
+            Some(right_head) => {
+                if crate::std_decl_ref::declaration_ref_eq(left_head.clone(), right_head.clone()) {
+                    match crate::v1_compiler_infer_env::settled_type(
+                        left.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                        16,
+                    ) {
+                        std::option::Option::None => false,
+                        Some(left_settled) => match crate::v1_compiler_infer_env::settled_type(
+                            right.clone(),
+                            source_indices.clone(),
+                            env.clone(),
+                            16,
+                        ) {
+                            std::option::Option::None => false,
+                            Some(right_settled) => callable_settled_instantiation_args_disagree(
+                                left_settled.clone(),
+                                right_settled.clone(),
+                                owner.clone(),
+                                env.clone(),
+                                source_indices.clone(),
+                            ),
+                        },
+                    }
+                } else {
+                    match crate::v1_compiler_infer_env::settled_type(
+                        left.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                        16,
+                    ) {
+                        std::option::Option::None => {
+                            callable_applied_position_cross_head_disagrees(
+                                left.clone(),
+                                right.clone(),
+                                inside_instantiation.clone(),
+                                env.clone(),
+                                source_indices.clone(),
+                            )
+                        }
+                        Some(left_settled) => match crate::v1_compiler_infer_env::settled_type(
+                            right.clone(),
+                            source_indices.clone(),
+                            env.clone(),
+                            16,
+                        ) {
+                            std::option::Option::None => {
+                                callable_applied_position_cross_head_disagrees(
+                                    left.clone(),
+                                    right.clone(),
+                                    inside_instantiation.clone(),
+                                    env.clone(),
+                                    source_indices.clone(),
+                                )
+                            }
+                            Some(right_settled) => {
+                                if !crate::std_decl_ref::declaration_ref_eq(
+                                    left_settled.head.clone(),
+                                    right_settled.head.clone(),
+                                ) {
+                                    callable_applied_position_cross_head_disagrees(
+                                        left.clone(),
+                                        right.clone(),
+                                        inside_instantiation.clone(),
+                                        env.clone(),
+                                        source_indices.clone(),
+                                    )
+                                } else {
+                                    callable_settled_instantiation_args_disagree(
+                                        left_settled.clone(),
+                                        right_settled.clone(),
+                                        owner.clone(),
+                                        env.clone(),
+                                        source_indices.clone(),
+                                    )
+                                }
+                            }
+                        },
+                    }
+                }
+            }
+        },
+    }
+}
+
+pub fn callable_applied_arguments_are_unknown(
+    left: Option<Rc<DeclarationRef>>,
+    right: Option<Rc<DeclarationRef>>,
+    owner: Rc<Node>,
+) -> bool {
+    (callable_applied_position_is_unknown(left, owner.clone())
+        || callable_applied_position_is_unknown(right, owner.clone()))
+}
+
+pub fn callable_applied_position_is_unknown(
+    reference: Option<Rc<DeclarationRef>>,
+    owner: Rc<Node>,
+) -> bool {
+    match reference.clone() {
+        std::option::Option::None => false,
+        Some(declared) => {
+            (crate::std_decl_ref::declaration_ref_is_type_parameter(declared.clone())
+                || owner_declares_type_parameter(owner, declared.clone()))
+        }
+    }
+}
+
+pub fn owner_declares_type_parameter(owner: Rc<Node>, reference: Rc<DeclarationRef>) -> bool {
+    {
+        let mut __found = false;
+        for param in owner.params.clone().iter().cloned() {
+            if match param.declaration.clone() {
+                Some(binder) => {
+                    crate::std_decl_ref::declaration_ref_eq(reference.clone(), binder.clone())
+                }
+                std::option::Option::None => false,
+            } {
+                __found = true;
+                break;
+            }
+        }
+        __found
+    }
+}
+
+pub fn callable_node_declaration_reference(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> Option<Rc<DeclarationRef>> {
+    match n.declaration.clone() {
+        Some(d) => Some(d.clone()),
+        std::option::Option::None => crate::v1_compiler_infer_env::type_reference_declaration_ref(
+            n.clone(),
+            source_indices,
+            env,
+        ),
     }
 }
 
