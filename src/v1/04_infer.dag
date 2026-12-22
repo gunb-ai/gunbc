@@ -501,15 +501,6 @@ type FieldInferResult {
   emissions: InferEmissions
 }
 
-// The operand fold's outcome: the per-field results, plus the owner-parameter substitution to apply to
-// the literal's PRODUCED type and whether that fill is non-empty. The produced-type fill carries ONLY the
-// owner parameters the caller left UNANSWERED, bound from the literal's OWN non-lambda operands; the
-// caller-supplied positions are already present in the produced type from the expected path, so they are
-// never re-substituted (re-substituting an applied argument would capture the enclosing generic inside it).
-// The per-field JUDGMENT (judgment_field_types, built in the fold) uses the full operand-bound view; the
-// produced type uses this unanswered-only fill. It is NOT a second solver: unify_generics runs once in the
-// fold. has_unanswered_owner_param is this fill being non-empty -- the sole gate on substituting the
-// produced type, so a fully-answered application is left exactly as the caller supplied it.
 type RecordFieldsInferOutcome {
   results: List<FieldInferResult>
   operand_owner_subst: Map<String, Node>
@@ -2079,15 +2070,6 @@ fn record_lit_expected_fields(type_name: String?, scope: InferScope) -> List<Nod
     Present { value: tn } =>
       match lookup_type_by_name(env: scope.type_env, name: tn) {
         Present { value: direct } =>
-          // A name can resolve to a COPRODUCT OWNER (a variant arm, e.g. Cons -- or its qualified form
-          // std.algebra.FreeMonoid.Cons, which the parser keeps dotted and the symbol index resolves to
-          // the coproduct owner). The fields of "the constructor this literal names" are then the ARM's own
-          // fields, not the owner's variant list. The arm is matched by qualified_last_segment(name: tn)
-          // against the arm's authored (local) name, exactly as the expected-type and presence readers do
-          // (variant_owner_node, record_lit_expected_instantiation) -- matching the full dotted tn against
-          // the arm's local name would find nothing and hand the fold []. Return the arm's children (head,
-          // tail); a Conj record keeps its own children (its fields). Returning owner.children for a Disj
-          // owner is wrong -- it hands back the variant list [Empty, Cons] as if they were fields.
           if direct.connective == Disj {
             match direct.children |> filter(v => authored_name_at(source_indices: scope.type_env.source_indices, node: v) == qualified_last_segment(name: tn)) |> first {
               Present { value: arm } => arm.children
@@ -2104,12 +2086,6 @@ fn record_lit_expected_fields(type_name: String?, scope: InferScope) -> List<Nod
                 Absent => []
               }
             Absent =>
-              // A fully qualified arm name (std.algebra.FreeMonoid.Cons) does not resolve as a type
-              // name and is not a symbol-index arm key, so neither the direct lookup nor the variant
-              // owner reader finds it. Resolve the COPRODUCT OWNER by its qualified name (drop the arm
-              // segment: qualified_all_but_last -> std.algebra.FreeMonoid), which IS registered, and
-              // select the arm child by its last segment (qualified_last_segment -> Cons). Fail closed
-              // if the owner is not a coproduct or the arm is absent -- never fall back to name guessing.
               match lookup_type_by_name(env: scope.type_env, name: qualified_all_but_last(name: tn)) {
                 Present { value: owner } =>
                   if owner.connective == Disj {
@@ -14593,17 +14569,6 @@ type RecordFieldInferContext { caller_instantiation: RecordLitExpectedInstantiat
 // FreeMonoid carrier fails node_is_collection -- which keys on is_declared_container_alias_spelling over the
 // AUTHORED head -- so application_pair is false and the kernel-collection element arm never judges the field,
 // admitting a disagreeing element at the terminal. Canonicalize the head to its container alias spelling so the
-// ONE existing element arm (declared_type_obligation_diags gated by application_pair) judges it. Identity is
-// established from the CARRIED declaration on the type head -- n.declaration, read with declaration_ref_eq
-// against text_identity_std_algebra_free_monoid (the same authority the kernel uses at src/v1/04_env.dag:2209) --
-// NEVER from a name lookup and NEVER from a fresh peel, so a field carried in from another module cannot be
-// re-elected by spelling in the constructing module's scope. A head that carries no declaration is NOT
-// canonicalized here: the field check fails closed on it rather than re-electing the head by name. Only after
-// identity is established is the head peeled to its container alias spelling for the judgment. A user-declared
-// FreeMonoid<T> homonym carries its own declaration, so the gate answers false and it is NOT canonicalized --
-// it keeps its own identity. The roster container_alias_canonical_spelling is asked of the ESTABLISHED carrier
-// name (text_identity_std_algebra_free_monoid().decl_name), never the authored head spelling, so it cannot be
-// steered by a homonym that merely sounds like FreeMonoid. The rewrite is a LOCAL view for the inhabitance
 // judgment: the typed value is not modified and emitter lowering is unchanged. No new arm, no new relation.
 fn canonicalize_field_container_head(n: Node) -> Node {
   if n.connective != NoConnective || (n.children |> count) == 0 {
@@ -14637,9 +14602,6 @@ fn canonicalize_field_container_head(n: Node) -> Node {
   }
 }
 
-// The record literal's own field set (struct_fields) read for one field name, as authored/instantiated
-// into that list. Shared by the typing helper and the conformance assembler so both read the SAME declared
-// form for the field; the operand-derived judgment (ctx.judgment_field_types) overrides only the judgment side.
 fn record_lit_field_declared_type(struct_fields: List<Node>, fi_name: String, scope: InferScope) -> Node? {
   match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
     Present { value: sf } =>
@@ -14653,12 +14615,6 @@ fn record_lit_field_declared_type(struct_fields: List<Node>, fi_name: String, sc
   }
 }
 
-// TYPING of one record-literal field: infer_expr on the field value under the expected the literal's
-// own expected type and its siblings give. UNCHANGED by the operand-derived judgment: with no expected
-// type a generic field is typed against its declared form with the owner's params replaced by fresh
-// unbound variables (unbound_owner_param_variables), exactly as before the operand fold existed. Returns
-// the inference result; the conformance judgment is record_field_assemble's job, run against the
-// instantiated field once the operands have bound the owner's parameters.
 fn record_field_type_operand(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> InferResult {
   let expected = ctx.expected
   let instantiated_struct_fields = ctx.instantiated_struct_fields
@@ -14737,10 +14693,6 @@ fn record_field_assemble(fi: Node, sibling_bound_expected: Node?, ar: InferResul
     }
     Absent => []
   }
-  // The judgment reads the field type under the operands' own bindings when the literal has no
-  // expected type and the owner is generic; operand TYPING (record_field_type_operand) keeps today's
-  // expectation. With an expected-derived instantiation both already come from the instantiated
-  // struct_fields, so this only mirrors that path for the no-expected case. One solver (unify_generics).
   let operand_judgment_field = match map_get(ctx.judgment_field_types, fi_name) {
     Present { value: jt } => Present { value: jt }
     Absent => field_declared_type
@@ -14935,8 +14887,6 @@ fn record_field_assemble(fi: Node, sibling_bound_expected: Node?, ar: InferResul
   }
 }
 
-// ONE record-literal field, typed then judged. Composition of the two concerns so the existing callers
-// (the lambda pass and the no-expected no-lambda fold) keep one entry point; the typing does not change.
 fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
   record_field_assemble(fi: fi, sibling_bound_expected: sibling_bound_expected, ar: record_field_type_operand(fi: fi, sibling_bound_expected: sibling_bound_expected, ctx: ctx), ctx: ctx)
 }
@@ -14962,13 +14912,6 @@ fn caller_binding_is_an_answer(n: Node, source_indices: Map<String, NewlineIndex
 
 fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInferContext) -> RecordFieldsInferOutcome {
   let si = ctx.scope.type_env.source_indices
-  // The owner's field nodes for the operand fold: the constructor fields of the name this literal
-  // names. record_lit_expected_fields answers that for both a Conj record (its fields) and a variant
-  // arm of a generic coproduct (the arm's own fields: Cons -> [head: T, tail: FreeMonoid<T>]), so the
-  // fold can unify each operand against the arm's declared field and bind the owner parameters from the
-  // literal's OWN operands. Previously owner_fields was sourced only for a Conj owner ([]) for a variant
-  // arm, so operands unified against nothing and the constructed Cons kept FreeMonoid's element unbound.
-  // For a non-generic record the fold binds nothing (no owner params) so operand typing is unchanged.
   let owner_fields = record_lit_expected_fields(type_name: Present { value: ctx.tn_str }, scope: ctx.scope)
   let owner_param_names = match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
     Present { value: owner } => owner.params |> map(p => authored_name_at(source_indices: si, node: p))
@@ -14992,8 +14935,6 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
     )
     Absent => empty_map()
   }
-  // Every non-lambda operand is TYPED once (record_field_type_operand, under today's expected); its
-  // inference result is carried forward and only JUDGED after the fold, against the instantiated field.
   let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: caller_owner_subst }, f: (st, fi) =>
     if is_lambda_expr(e: field_init_node_value(n: fi)) {
       ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, typed: none }]), owner_subst: st.owner_subst }
@@ -15006,29 +14947,6 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
       ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, typed: Present { value: ar } }]), owner_subst: next_subst }
     }
   )
-  // THE OPERAND-BOUND INSTANTIATION, for a generic record literal with NO expected type: the owner's
-  // parameters bound by its own non-lambda operands (settled.owner_subst), through the SAME instantiation
-  // the expected-present path uses. It is a JUDGMENT view only: operand typing stayed on today's expected
-  // (record_field_type_operand). With an expected instantiation present, it already binds first, so the
-  // map is empty and every field is judged through struct_fields exactly as before. One solver, first-wins.
-  // Build the operand-bound judgment view whenever the caller left an owner parameter UNANSWERED.
-  // The caller's application binds first (caller_owner_subst keeps only answers, dropping bare free
-  // leaves), so a fully-concrete expected type leaves nothing unanswered and this map stays empty --
-  // every field is then judged through struct_fields exactly as on main (the expected-present
-  // control). A reconstructed `Cons{head:h, tail:rest}` passed as the first argument of a generic
-  // `map` is expected as `List<A>` with the callee's `A` a bare free leaf: caller_owner_subst drops
-  // it, the operand fold binds `T` from h and rest, and the judgment must follow the operands rather
-  // than the free `A`. The typing view is unchanged (record_field_type_operand uses today's expected);
-  // only the judgment follows the operand-derived instantiation. One solver, first-wins, never refuses.
-  // NO FABRICATED BINDING. The operand fold's owner_subst may carry a binding whose actual is not a
-  // settled type -- an owner parameter unified against an operand that carries no element type (the
-  // `[]` in `KeyedScan { kept_reversed: [] }` binds T to the empty list's unresolved element). Substituting
-  // such a binding into the produced type lowers `KeyedScan<T>` as `KeyedScan<compile_error!(...)>` and the
-  // v2 native build fails. The caller path already drops these through caller_binding_is_an_answer; the
-  // operand-derived view (this fold's judgment AND the produced type) uses the SAME predicate, so an owner
-  // parameter with no real operand answer is left as the owner parameter (matching main) rather than
-  // fabricated. A concrete operand answer still flows through. Ordering is handled by unify_generics
-  // refining an unresolved binding with a later concrete one, so filtering after the fold is sound.
   let operand_owner_subst = fold(map_keys(settled.owner_subst), init: empty_map(), f: (acc, k) =>
     match map_get(settled.owner_subst, k) {
       Present { value: v } => if caller_binding_is_an_answer(n: v, source_indices: si) { map_insert(acc, k, v) } else { acc }
@@ -15041,14 +14959,6 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
       Absent => true
     }
   )
-  // THE PRODUCED-TYPE FILL: only the owner parameters the CALLER left unanswered, filled from the operand
-  // fold. The full operand_owner_subst seeds the fold from caller_owner_subst, so it also carries the
-  // caller's OWN answers; substituting it into an already-answered application (a `Packed{value: xs}`
-  // whose declared return `Packet<List<T>>` already supplied `T -> List<T>`) would re-substitute that
-  // binding into the applied argument and capture the enclosing generic inside it (`List<List<T>>`). The
-  // caller-supplied positions are already in the produced type from the expected path, so the produced
-  // type is filled ONLY at the unanswered positions -- and when the caller answered everything this map is
-  // empty and the produced type is left untouched (the expected-present / fully-answered control).
   let produced_owner_fill = fold(unanswered_owner_params, init: empty_map(), f: (acc, name) =>
     match map_get(operand_owner_subst, name) {
       Present { value: v } => map_insert(acc, name, v)
@@ -15300,8 +15210,6 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
     map_insert(acc, g, type_variable_node(id: g))
   )
   let record_field_ctx = RecordFieldInferContext { caller_instantiation: caller_instantiation, construction_field_names: construction_field_names, expected: expected, instantiated_struct_fields: instantiated_struct_fields, judgment_field_types: empty_map(), presence_variant_owner: presence_variant_owner, roster_label: roster_label, scope: scope, struct_fields: struct_fields, tn_str: tn_str, type_name: type_name, unbound_owner_param_variables: unbound_owner_param_variables, uninstantiated_owner_param_names: uninstantiated_owner_param_names }
-  // One fold owns every record literal (lambda or not): each non-lambda operand is inferred once and
-  // judged against its operand-bound instantiation; a literal with no lambda simply has no Absent slot.
   let record_fields_outcome = infer_record_fields_lambdas_last(field_inits: field_inits, ctx: record_field_ctx)
   let fi_infer_results = record_fields_outcome.results
   let typed_fields = fi_infer_results |> map(fir => fir.typed_field)
@@ -15486,15 +15394,6 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
         Absent => payload_optional
       }
     } else { raw_resolved }
-    // The literal's PRODUCED type must carry the operands' bindings too, not just the per-field
-    // judgment. A reconstructed `Cons{head:h, tail:rest}` passed as a generic `map`'s first argument is
-    // expected as `List<A>` with the callee's `A` free, so the produced type above keeps the owner's own
-    // parameter unbound (`FreeMonoid<T>`); `map` then binds its element variable to that unbound `T` and
-    // `p as NonEmptyStr` has no declared conversion route. When the caller left an owner parameter
-    // unanswered, instantiate the produced type with the operand-bound substitution the fold already
-    // computed (the same substitution the concrete expected-present case supplies via caller_instantiation),
-    // so the element reaches `String`. When the caller answered every parameter, nothing is unanswered and
-    // the produced type is untouched (the expected-present control). One solver; no second unification.
     let resolved_node = if record_fields_outcome.has_unanswered_owner_param {
       fill_produced_type_positions(node: resolved_node, owner_param_names: record_fields_outcome.owner_param_names, fill: record_fields_outcome.operand_owner_subst)
     } else { resolved_node }
@@ -19577,17 +19476,6 @@ fn carry_candidate(n: Node, env: TypeEnv) -> DeclarationRef? {
   }
 }
 
-// THE PRODUCED-TYPE POSITIONAL FILL. Fill the produced application's type arguments at the owner
-// parameters the caller left UNANSWERED, WITHOUT recursing into arguments the caller already supplied.
-// The produced application's children are the owner parameters' positional arguments, aligned with
-// owner_param_names in declaration order. A name-keyed recursive substitute (substitute_generics) is
-// WRONG here: it rewrites an answered argument that happens to mention the same name -- capturing the
-// enclosing generic inside an applied `List<T>` -- and cannot reach an unanswered position whose
-// placeholder carries a different name (a caller-supplied free `K` standing in the owner's second
-// slot). So replace, at each unanswered POSITION, the whole argument with the operand-bound type, and
-// leave answered positions exactly as the caller supplied them. A fully-answered application leaves the
-// fill empty (the produced type is untouched). Fail-closed on shape: if the produced node is not a
-// positional application of exactly the owner's arity, substitute nothing rather than guess.
 fn fill_produced_type_positions(node: Node, owner_param_names: List<String>, fill: Map<String, Node>) -> Node {
   if (fill |> count) == 0 { return node }
   if (node.children |> count) != (owner_param_names |> count) { return node }
