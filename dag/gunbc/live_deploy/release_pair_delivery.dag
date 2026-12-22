@@ -11,6 +11,7 @@ import gunbc.live_deploy.release_locus {
   deliver_release_pair, delivered_pair_revision, VerifiedPack, DeliveredReleasePair,
   release_locus_member_path, release_locus_dir, release_locus_binary_path,
   release_locus_releases_dir, release_locus_sibling_tree_receipt_path,
+  release_locus_tree_receipt_path,
 }
 import gunbc.live_deploy.operations { systemctl_restart_command }
 import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
@@ -225,10 +226,10 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
       PlanToInstall {
         place_binary: FilePlacement {
           source: p.binary_source,
-          destination: binding.placed_executable,
+          destination: binding.placed_member,
         },
         write_source_receipt: SourceReceiptWrite {
-          destination: release_locus_sibling_tree_receipt_path(serve_binary: serve_binary),
+          destination: release_locus_tree_receipt_path(root: base_root, revision: rev),
           revision: source_head,
           digest: p.binaries_sha256,
         },
