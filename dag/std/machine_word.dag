@@ -1,15 +1,5 @@
 module std.machine_word
 
-import std.induction { int_pow_bounded }
-import std.power_of_two { bitwise_pow2 }
-import std.machine_width_range { machine_width_admits }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.measure { bits_per_byte, BitWidth, bit_width, bit_width_count }
-import std.integer { Unsigned, UInt8Ready, UInt8OutOfRange, uint8_of_int, QualifiedOctets, QualifiedOctetsResult, qualified_octets, qualified_octet_members }
-import extdeps.toolchain.architecture_profile { Endianness, BigEndian, LittleEndian }
-import std.algebra { list_push, length }
 
 type WordWidth
   = Width8
@@ -26,8 +16,8 @@ fn word_width_bits(w: WordWidth) -> Int {
   }
 }
 
-fn word_bit_width(w: WordWidth) -> BitWidth {
-  bit_width(count: word_width_bits(w: w))
+fn word_bit_width(w: WordWidth) -> std.measure.BitWidth {
+  std.measure.bit_width(count: word_width_bits(w: w))
 }
 
 type Word {
@@ -52,7 +42,7 @@ type WordResult
   | WordRefused { cause: WordRefusal }
 
 type OctetsResult
-  = OctetsReady { octets: QualifiedOctets }
+  = OctetsReady { octets: std.integer.QualifiedOctets }
   | OctetsRefused { cause: WordRefusal }
 
 type RawOctetsResult
@@ -90,7 +80,7 @@ fn word_of_int(width: WordWidth, value: Int) -> WordResult {
   match word_modulus(w: width) {
     Absent => WordRefused { cause: WordWidthUnrealizable { width: width } }
     Present { value: _ } =>
-      if !machine_width_admits(signedness: Unsigned, bits: word_bit_width(w: width), value: value) {
+      if !std.machine_width_range.machine_width_admits(signedness: std.integer.Unsigned, bits: word_bit_width(w: width), value: value) {
         WordRefused { cause: WordValueOutOfRange { width: width, value: value } }
       } else {
         WordReady { word: Word { width: width, value: value } }
@@ -237,7 +227,7 @@ fn word_shift_left(a: Word, amount: Int) -> WordResult {
           if amount < 0 || amount >= word_width_bits(w: r.width) {
             WordRefused { cause: ShiftAmountOutOfRange { width: r.width, amount: amount } }
           } else {
-            match int_pow_bounded(base: 2, exp: amount) {
+            match std.induction.int_pow_bounded(base: 2, exp: amount) {
               Absent => WordRefused { cause: WordWidthUnrealizable { width: r.width } }
               Present { value: factor } => word_of_int(width: r.width, value: (qualified_word_value(q: x) % (r.modulus / factor)) * factor)
             }
@@ -256,7 +246,7 @@ fn word_shift_right(a: Word, amount: Int) -> WordResult {
           if amount < 0 || amount >= word_width_bits(w: r.width) {
             WordRefused { cause: ShiftAmountOutOfRange { width: r.width, amount: amount } }
           } else {
-            match int_pow_bounded(base: 2, exp: amount) {
+            match std.induction.int_pow_bounded(base: 2, exp: amount) {
               Absent => WordRefused { cause: WordWidthUnrealizable { width: r.width } }
               Present { value: factor } => word_of_int(width: r.width, value: qualified_word_value(q: x) / factor)
             }
@@ -464,7 +454,7 @@ fn word_carrying_add(a: Word, b: Word) -> CarryingSumResult {
 }
 
 fn octet_bit_width() -> Int {
-  bit_width_count(b: bit_width(count: bits_per_byte()))
+  std.measure.bit_width_count(b: std.measure.bit_width(count: std.measure.bits_per_byte()))
 }
 
 fn octet_radix() -> Int? {
@@ -482,9 +472,9 @@ fn octets_little_endian_accumulate(value: Int, remaining: Int, acc: List<Int>) -
     match word_modulus(w: Width8) {
       Absent => RawOctetsRefused { cause: WordWidthUnrealizable { width: Width8 } }
       Present { value: radix } =>
-        match uint8_of_int(value: value % radix) {
-          UInt8OutOfRange { observed: o } => RawOctetsRefused { cause: WordValueOutOfRange { width: Width8, value: o } }
-          UInt8Ready { value: octet } =>
+        match std.integer.uint8_of_int(value: value % radix) {
+          std.integer.UInt8OutOfRange { observed: o } => RawOctetsRefused { cause: WordValueOutOfRange { width: Width8, value: o } }
+          std.integer.UInt8Ready { value: octet } =>
             octets_little_endian_accumulate(value: value / radix, remaining: remaining - 1, acc: acc |> list_push(octet))
         }
     }
@@ -492,13 +482,13 @@ fn octets_little_endian_accumulate(value: Int, remaining: Int, acc: List<Int>) -
 }
 
 fn int_exceeds_octet_capacity(value: Int, count: Int, radix: Int) -> Bool {
-  match int_pow_bounded(base: radix, exp: count) {
+  match std.induction.int_pow_bounded(base: radix, exp: count) {
     Absent => false
     Present { value: capacity } => value >= capacity
   }
 }
 
-fn int_to_octets(value: Int, count: Int, endianness: Endianness) -> RawOctetsResult {
+fn int_to_octets(value: Int, count: Int, endianness: extdeps.toolchain.architecture_profile.Endianness) -> RawOctetsResult {
   match octet_radix() {
     Absent => RawOctetsRefused { cause: WordWidthUnrealizable { width: Width8 } }
     Present { value: radix } =>
@@ -511,21 +501,21 @@ fn int_to_octets(value: Int, count: Int, endianness: Endianness) -> RawOctetsRes
           RawOctetsRefused { cause: c } => RawOctetsRefused { cause: c }
           RawOctetsReady { octets: little } =>
             match endianness {
-              LittleEndian => RawOctetsReady { octets: little }
-              BigEndian => RawOctetsReady { octets: reverse(little) }
+              extdeps.toolchain.architecture_profile.LittleEndian => RawOctetsReady { octets: little }
+              extdeps.toolchain.architecture_profile.BigEndian => RawOctetsReady { octets: reverse(little) }
             }
         }
       }
   }
 }
 
-fn word_to_octets(a: Word, endianness: Endianness) -> OctetsResult {
+fn word_to_octets(a: Word, endianness: extdeps.toolchain.architecture_profile.Endianness) -> OctetsResult {
   match word_qualified(w: a) {
     QualifiedWordRefused { cause: c } => OctetsRefused { cause: c }
     QualifiedWordReady { qualified: x } =>
       match int_to_octets(value: qualified_word_value(q: x), count: word_octet_count(w: qualified_word_width(q: x)), endianness: endianness) {
         RawOctetsRefused { cause: c } => OctetsRefused { cause: c }
-        RawOctetsReady { octets: raw } => OctetsReady { octets: qualified_octets(members: raw) }
+        RawOctetsReady { octets: raw } => OctetsReady { octets: std.integer.qualified_octets(members: raw) }
       }
   }
 }
@@ -538,10 +528,10 @@ fn octets_big_endian_value(octets: List<Int>, radix: Int, acc: Int) -> Int {
   }
 }
 
-fn word_from_octets_realizable(width: RealizableWidth, octets: QualifiedOctets, endianness: Endianness) -> WordResult {
-  let members = qualified_octet_members(q: octets)
+fn word_from_octets_realizable(width: RealizableWidth, octets: std.integer.QualifiedOctets, endianness: extdeps.toolchain.architecture_profile.Endianness) -> WordResult {
+  let members = std.integer.qualified_octet_members(q: octets)
   let expected = word_octet_count(w: width.width)
-  let observed = length(xs: members)
+  let observed = std.algebra.length(xs: members)
   if observed != expected {
     WordRefused { cause: OctetCountMismatch { width: width.width, expected: expected, observed: observed } }
   } else {
@@ -549,8 +539,8 @@ fn word_from_octets_realizable(width: RealizableWidth, octets: QualifiedOctets, 
       Absent => WordRefused { cause: WordWidthUnrealizable { width: Width8 } }
       Present { value: radix } => {
         let ordered = match endianness {
-          BigEndian => members
-          LittleEndian => reverse(members)
+          extdeps.toolchain.architecture_profile.BigEndian => members
+          extdeps.toolchain.architecture_profile.LittleEndian => reverse(members)
         }
         word_of_int(width: width.width, value: octets_big_endian_value(octets: ordered, radix: radix, acc: 0))
       }
@@ -558,7 +548,7 @@ fn word_from_octets_realizable(width: RealizableWidth, octets: QualifiedOctets, 
   }
 }
 
-fn word_from_octets(width: WordWidth, octets: QualifiedOctets, endianness: Endianness) -> WordResult {
+fn word_from_octets(width: WordWidth, octets: std.integer.QualifiedOctets, endianness: extdeps.toolchain.architecture_profile.Endianness) -> WordResult {
   match word_realizable_width(w: width) {
     RealizableWidthRefused { cause: c } => WordRefused { cause: c }
     RealizableWidthReady { realizable: r } =>
@@ -566,46 +556,46 @@ fn word_from_octets(width: WordWidth, octets: QualifiedOctets, endianness: Endia
   }
 }
 
-data machine_word_consumer_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_wrapping_add"),
+data machine_word_consumer_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_wrapping_add"),
     reason: "SHA-256 T1/T2, the message schedule and the feed-forward are additions modulo 2^32; the consumer is extdeps.crypto.sha2 sha256_add_all on gunbc#11647, ~1,000 calls per compression block.",
-    dissolution: unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_add_all (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_add_all (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_rotate_right"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_rotate_right"),
     reason: "SHA-256 Sigma0/Sigma1 rotate three times each and sigma0/sigma1 twice each; the consumer is extdeps.crypto.sha2 sha256_sigma on gunbc#11647, the one fold all four go through.",
-    dissolution: unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_sigma (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_sigma (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_xor"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_xor"),
     reason: "Every SHA-256 Sigma/sigma term and the Ch/Maj mixing are exclusive-or; the consumer is extdeps.crypto.sha2 sha256_xor3 on gunbc#11647.",
-    dissolution: unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_xor3 (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_xor3 (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_not"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_not"),
     reason: "SHA-256 Ch complements its selector word; the consumer is extdeps.crypto.sha2 sha256_ch on gunbc#11647, the only consumer of complement in that algorithm.",
-    dissolution: unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_ch (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: extdeps.crypto.sha2 sha256_ch (gunbc#11647) calls this operation. UNBOUND rather than a DeclarationAppears citation because extdeps.crypto.sha2 does not exist in THIS tree -- the citation gate resolves against the tree it runs in, not against any branch, and a DeclarationRef to an absent module is refused as CITED-MODULE-ABSENT.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_wrapping_multiply"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_wrapping_multiply"),
     reason: "The FNV-1a kernel CONTENT-HASH-0 (gunbc#11637) models is a wrapping multiply against a prime, which is why the split-product form exists here at all. It is UNBOUND rather than bound to a symbol because that lane has authored no declaration to cite, and because FNV runs at Width64, which this substrate refuses until the multi-limb carrier lands -- so this row is retired by the FNV kernel consuming this function, not by the carrier alone.",
-    dissolution: unbound_dissolution(description: "dissolve-on: the FNV-1a kernel in CONTENT-HASH-0 (gunbc#11637) calls word_wrapping_multiply. Not discharged by the multi-limb carrier landing, which is a precondition rather than the consumer.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: the FNV-1a kernel in CONTENT-HASH-0 (gunbc#11637) calls word_wrapping_multiply. Not discharged by the multi-limb carrier landing, which is a precondition rather than the consumer.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_wrapping_subtract"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_wrapping_subtract"),
     reason: "Multi-limb subtraction borrows, which is this operation at limb width. UNBOUND: the limb carrier is this module's own next cut and has authored no declaration to cite.",
-    dissolution: unbound_dissolution(description: "dissolve-on: the multi-limb magnitude carrier in std.machine_word calls word_wrapping_subtract for limb borrow. If that carrier lands without consuming it, this declaration is deleted rather than re-described.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: the multi-limb magnitude carrier in std.machine_word calls word_wrapping_subtract for limb borrow. If that carrier lands without consuming it, this declaration is deleted rather than re-described.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.integer", decl_name: "uint8_of_int"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "uint8_of_int"),
     reason: "extdeps.network.ipv4 declares type Octet = Int where range(min: 0, max: 255), a pre-existing duplicate of UInt8 that extdeps.network.mac's note already identifies as such and deliberately leaves alone. With uint8_of_int landed, ipv4's Octet has an authority to consume and its own refusal to delete. NOT DONE HERE: retyping a public network surface is that lane's cut, and this lane touching it would be the second authority it exists to remove.",
-    dissolution: unbound_dissolution(description: "dissolve-on: extdeps.network.ipv4 Octet consumes std.integer UInt8 and its range refinement is deleted, leaving one 8-bit unsigned authority in the corpus. Named by extdeps.network.mac's own module note as the outstanding move; this row records that uint8_of_int is now what it would consume.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: extdeps.network.ipv4 Octet consumes std.integer UInt8 and its range refinement is deleted, leaving one 8-bit unsigned authority in the corpus. Named by extdeps.network.mac's own module note as the outstanding move; this row records that uint8_of_int is now what it would consume.")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "std.machine_word", decl_name: "word_carrying_add"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "std.machine_word", decl_name: "word_carrying_add"),
     reason: "Multi-limb addition propagates carry between limbs, which is what makes the carry an answer rather than a discarded overflow; CarryingSum and CarryingSumResult exist only to give it one. UNBOUND for the same reason as the borrow.",
-    dissolution: unbound_dissolution(description: "dissolve-on: the multi-limb magnitude carrier in std.machine_word calls word_carrying_add to propagate carry between limbs. If that carrier lands without consuming it, this declaration and CarryingSum/CarryingSumResult are deleted rather than re-described.")
+    dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: the multi-limb magnitude carrier in std.machine_word calls word_carrying_add to propagate carry between limbs. If that carrier lands without consuming it, this declaration and CarryingSum/CarryingSumResult are deleted rather than re-described.")
   ),
 ]
 
@@ -712,7 +702,7 @@ fn word64_shr(a: Word64, n: Int) -> Word64 {
   } else if n == 0 {
     a
   } else {
-    Word64 { hi: word32_shr(a: a.hi, n: n), lo: word32_shr(a: a.lo, n: n) + (a.hi % bitwise_pow2(n: n)) * bitwise_pow2(n: 32 - n) }
+    Word64 { hi: word32_shr(a: a.hi, n: n), lo: word32_shr(a: a.lo, n: n) + (a.hi % std.power_of_two.bitwise_pow2(n: n)) * std.power_of_two.bitwise_pow2(n: 32 - n) }
   }
 }
 
@@ -723,8 +713,8 @@ fn word64_rotr(a: Word64, n: Int) -> Word64 {
     a
   } else {
     Word64 {
-      hi: word32_shr(a: a.hi, n: n) + (a.lo % bitwise_pow2(n: n)) * bitwise_pow2(n: 32 - n),
-      lo: word32_shr(a: a.lo, n: n) + (a.hi % bitwise_pow2(n: n)) * bitwise_pow2(n: 32 - n),
+      hi: word32_shr(a: a.hi, n: n) + (a.lo % std.power_of_two.bitwise_pow2(n: n)) * std.power_of_two.bitwise_pow2(n: 32 - n),
+      lo: word32_shr(a: a.lo, n: n) + (a.hi % std.power_of_two.bitwise_pow2(n: n)) * std.power_of_two.bitwise_pow2(n: 32 - n),
     }
   }
 }

@@ -1,68 +1,60 @@
 module extdeps.posix.test_utility
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, Int, List }
-import std.algebra { trim, Cons, Empty }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/test.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.test_utility",
       decl_name: "test_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn test_program() -> ProgramIdentity = uncataloged_program(invocation: "test")
+fn test_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "test")
 
-fn test_regular_file_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-f", path])
+fn test_regular_file_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-f", path])
 }
 
-fn test_exists_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-e", path])
+fn test_exists_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-e", path])
 }
 
-fn test_symbolic_link_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-L", path])
+fn test_symbolic_link_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-L", path])
 }
 
-fn test_writable_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-w", path])
+fn test_writable_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-w", path])
 }
 
-fn test_readable_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-r", path])
+fn test_readable_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-r", path])
 }
 
-fn test_executable_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-x", path])
+fn test_executable_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-x", path])
 }
 
-fn test_directory_command(path: String) -> ArgvCommand {
-  argv_command(program: test_program(), arguments: ["-d", path])
+fn test_directory_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: test_program(), arguments: ["-d", path])
 }
 
 type PathExistenceReading
   = PathPresent
   | PathAbsentOrUnstattable
-  | PathExistenceUnreadable { reason: NonEmptyStr }
+  | PathExistenceUnreadable { reason: std.types.NonEmptyStr }
 
 fn path_existence_reading_of_exit(path: String, exit_code: Int, stderr: String) -> PathExistenceReading {
   if exit_code == 0 {
@@ -71,16 +63,16 @@ fn path_existence_reading_of_exit(path: String, exit_code: Int, stderr: String) 
     PathAbsentOrUnstattable
   } else {
     PathExistenceUnreadable {
-      reason: join(["`test ", path, "` exited ", to_string(exit_code), ": ", trim(s: stderr)], "") as NonEmptyStr,
+      reason: join(["`test ", path, "` exited ", to_string(exit_code), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-fn path_existence_reading(path: String, outcome: ProcessOutcome) -> PathExistenceReading {
+fn path_existence_reading(path: String, outcome: extdeps.shell.exec.ProcessOutcome) -> PathExistenceReading {
   match outcome {
-    ProcessOutputPresent { text: _ } => path_existence_reading_of_exit(path: path, exit_code: 0, stderr: "")
-    ProcessOutputAbsent => path_existence_reading_of_exit(path: path, exit_code: 0, stderr: "")
-    ProcessRefused { exit_code: code, stderr: e } => path_existence_reading_of_exit(path: path, exit_code: code, stderr: e)
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => path_existence_reading_of_exit(path: path, exit_code: 0, stderr: "")
+    extdeps.shell.exec.ProcessOutputAbsent => path_existence_reading_of_exit(path: path, exit_code: 0, stderr: "")
+    extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: e } => path_existence_reading_of_exit(path: path, exit_code: code, stderr: e)
   }
 }
 
@@ -100,7 +92,7 @@ fn entry_existence_reading(link: PathExistenceReading, follow: PathExistenceRead
 type ContainedExistence
   = ContainedAbsent
   | ContainedPresent
-  | ContainedUnreadable { reason: NonEmptyStr }
+  | ContainedUnreadable { reason: std.types.NonEmptyStr }
 
 fn contained_existence(
   path: String,
@@ -123,27 +115,27 @@ fn absent_under(path: String, parent: String, parent_reading: PathExistenceReadi
         reason: join([
           "`test -e ", path, "` is false and so is its parent ", parent,
           ", so nothing under that parent could be read and the path's absence is not established",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     PathExistenceUnreadable { reason: r } =>
       ContainedUnreadable {
         reason: join([
           "`test -e ", path, "` is false and its parent ", parent, " could not be read (", r as String,
           "), so the path's absence is not established",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
   }
 }
 
 type AncestorSearchReading
   = AncestorSearchable
-  | AncestorSearchUnreadable { reason: NonEmptyStr }
-  | AncestorLinkReadingUnreadable { reason: NonEmptyStr }
+  | AncestorSearchUnreadable { reason: std.types.NonEmptyStr }
+  | AncestorLinkReadingUnreadable { reason: std.types.NonEmptyStr }
   | AncestorNotADirectory { cause: AncestorNotADirectoryCause }
   | AncestorNotSearchable { entry: PathExistenceReading }
 
 type AncestorNotADirectoryCause
-  = AncestorDirectoryReadingUnreadable { reason: NonEmptyStr }
+  = AncestorDirectoryReadingUnreadable { reason: std.types.NonEmptyStr }
   | AncestorIsNotADirectory
   | AncestorIsASymlink
 
@@ -154,7 +146,7 @@ type AncestorExistenceProbe {
 
 type AncestorWalkStep
   = AncestorEstablishesAbsence
-  | AncestorRefuses { reason: NonEmptyStr }
+  | AncestorRefuses { reason: std.types.NonEmptyStr }
   | AncestorIsAbsentOrUnstattable
 
 fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWalkStep {
@@ -167,7 +159,7 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
             reason: join([
               "`test -x ", ancestor, "` could not be read while establishing the absence of ", path,
               " (", r as String, "), so the path's absence is not established",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         AncestorLinkReadingUnreadable { reason: r } =>
           AncestorRefuses {
@@ -177,7 +169,7 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
               " whether it is a plain directory or a LINK answering for what it points at was not answered,",
               " and a level that resolves elsewhere cannot vouch for what lives under this name (",
               r as String, "), so the path's absence is not established",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         AncestorNotADirectory { cause: cause } =>
           match cause {
@@ -188,7 +180,7 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
                   ": the level is present and `test -x` answered for it, but it is not a directory and has",
                   " no entries that could have been searched, and a reading of ENOTDIR under it is not a",
                   " search that did not find the component",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
             AncestorIsASymlink =>
               AncestorRefuses {
@@ -197,7 +189,7 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
                   ": `test -x` and `test -d` follow the link, so the level answered for what it POINTS AT",
                   " and not for itself, and a level that resolves elsewhere cannot vouch for what lives",
                   " under this name",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
             AncestorDirectoryReadingUnreadable { reason: r } =>
               AncestorRefuses {
@@ -205,7 +197,7 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
                   "`test -d ", ancestor, "` could not be read while establishing the absence of ", path,
                   " (", r as String, "), so the level was never established to be a directory that could",
                   " have been searched",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
           }
         AncestorNotSearchable { entry: entry } =>
@@ -216,14 +208,14 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
                   "`test -x ", ancestor, "` is false while establishing the absence of ", path,
                   " and the ancestor is present, so it is not searchable and nothing under it could be",
                   " searched: the path's absence is not established",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
             PathExistenceUnreadable { reason: r } =>
               AncestorRefuses {
                 reason: join([
                   "`test -x ", ancestor, "` is false and its entry could not be read while establishing",
                   " the absence of ", path, " (", r as String, "), so the path's absence is not established",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
             PathAbsentOrUnstattable => AncestorIsAbsentOrUnstattable
           }
@@ -231,16 +223,16 @@ fn ancestor_walk_step(path: String, probe: AncestorExistenceProbe) -> AncestorWa
   }
 }
 
-fn absent_under_nearest_present_ancestor(path: String, chain: List<AncestorExistenceProbe>) -> ContainedExistence {
+fn absent_under_nearest_present_ancestor(path: String, chain: std.types.List<AncestorExistenceProbe>) -> ContainedExistence {
   match chain {
-    Empty =>
+    std.algebra.Empty =>
       ContainedUnreadable {
         reason: join([
           "`test -e ", path, "` is false and no ancestor of it read present and searchable, so nothing",
           " searched for ", path, " and the path's absence is not established",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
-    Cons { head: probe, tail: rest } =>
+    std.algebra.Cons { head: probe, tail: rest } =>
       match ancestor_walk_step(path: path, probe: probe) {
         AncestorEstablishesAbsence => ContainedAbsent
         AncestorRefuses { reason: r } => ContainedUnreadable { reason: r }

@@ -1,146 +1,132 @@
 module test.claim.declared_type_expected_type_path_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_count,
-  rows_all,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  selector_all_blocking,
-  severity_either,
-  cmp_at_least,
-  cmp_eq, measure_occurrences,
-}
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 
 data liveness_refused_source: String = "module probe_liveness\nimport std.types { Int }\nfn probe() -> Int { \"not an int\" }\n"
 
-test fn w_the_census_refuses_a_blatant_non_generic_mismatch() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(liveness_refused_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_the_census_refuses_a_blatant_non_generic_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(liveness_refused_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data liveness_admitted_source: String = "module probe_liveness_ok\nimport std.types { Int }\nfn probe() -> Int { 3 }\n"
 
-test fn w_the_census_admits_a_valid_source() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(liveness_admitted_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_the_census_admits_a_valid_source() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(liveness_admitted_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data generic_argument_return_red_source: String = "module probe_generic_argument_return\ntype TagA = MkTagA {}\ntype TagB = MkTagB {}\ntype Box<T> = MkBox { n: Int }\nfn produces_a() -> Box<TagA> { MkBox { n: 3 } }\nfn probe() -> Box<TagB> { produces_a() }\n"
 
-test fn w_a_wrong_type_argument_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(generic_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_wrong_type_argument_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data generic_argument_return_control_source: String = "module probe_generic_argument_return_ok\ntype TagA = MkTagA {}\ntype Box<T> = MkBox { n: Int }\nfn produces_a() -> Box<TagA> { MkBox { n: 3 } }\nfn probe() -> Box<TagA> { produces_a() }\n"
 
-test fn w_a_matching_type_argument_at_a_declared_return_is_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(generic_argument_return_control_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_a_matching_type_argument_at_a_declared_return_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_argument_return_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data application_versus_primitive_source: String = "module probe_application_vs_primitive\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype Box<T> = MkBox { n: Int }\nfn probe() -> Box<TagA> { 5 }\n"
 
-test fn w_a_primitive_at_a_declared_application_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(application_versus_primitive_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_primitive_at_a_declared_application_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(application_versus_primitive_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data non_generic_call_result_source: String = "module probe_non_generic_call\nimport std.types { Int, String }\nfn produces_string() -> String { \"x\" }\nfn probe() -> Int { produces_string() }\n"
 
-test fn w_a_non_generic_call_result_mismatch_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(non_generic_call_result_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_non_generic_call_result_mismatch_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(non_generic_call_result_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data used_parameter_return_red_source: String = "module probe_used_parameter_return\nimport std.types { Int, String }\ntype Box<T> = MkBox { v: T }\nfn produces_int() -> Box<Int> { MkBox { v: 3 } }\nfn probe() -> Box<String> { produces_int() }\n"
 
-test fn w_a_wrong_type_argument_carried_in_a_field_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(used_parameter_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_wrong_type_argument_carried_in_a_field_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(used_parameter_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data used_parameter_return_control_source: String = "module probe_used_parameter_return_ok\nimport std.types { Int }\ntype Box<T> = MkBox { v: T }\nfn produces_int() -> Box<Int> { MkBox { v: 3 } }\nfn probe() -> Box<Int> { produces_int() }\n"
 
-test fn w_a_matching_type_argument_carried_in_a_field_is_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(used_parameter_return_control_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_a_matching_type_argument_carried_in_a_field_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(used_parameter_return_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data middle_argument_return_red_source: String = "module probe_middle_argument\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype TagB = MkTagB { b: Int }\ntype Held = MkHeld { h: Int }\ntype Tri<A, B, C> = MkTri { n: Int }\nfn produces_a() -> Tri<Held, TagA, Held> { MkTri { n: 1 } }\nfn probe() -> Tri<Held, TagB, Held> { produces_a() }\n"
 
-test fn w_a_wrong_middle_type_argument_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(middle_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_wrong_middle_type_argument_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(middle_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data middle_argument_return_control_source: String = "module probe_middle_argument_ok\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype Held = MkHeld { h: Int }\ntype Tri<A, B, C> = MkTri { n: Int }\nfn produces_a() -> Tri<Held, TagA, Held> { MkTri { n: 1 } }\nfn probe() -> Tri<Held, TagA, Held> { produces_a() }\n"
 
-test fn w_a_matching_three_argument_application_is_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(middle_argument_return_control_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_a_matching_three_argument_application_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(middle_argument_return_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data different_head_return_red_source: String = "module probe_different_head\nimport std.types { Int }\ntype TagA = MkTagA { a: Int }\ntype Box<T> = MkBox { n: Int }\ntype Crate<T> = MkCrate { n: Int }\nfn produces_box() -> Box<TagA> { MkBox { n: 1 } }\nfn probe() -> Crate<TagA> { produces_box() }\n"
 
-test fn w_a_different_application_head_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(different_head_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_different_application_head_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(different_head_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data nested_argument_return_red_source: String = "module probe_nested_argument\nimport std.types { Int, String }\ntype Left { l: Int }\ntype Right { r: Int }\ntype Carrier<T> = MkCarrier { c: Int }\ntype LocalMeasure<A, B, C> = MkLocalMeasure { n: Int }\nfn produces_int() -> LocalMeasure<Left, Carrier<Int>, Right> { MkLocalMeasure { n: 1 } }\nfn probe() -> LocalMeasure<Left, Carrier<String>, Right> { produces_int() }\n"
 
-test fn w_a_wrong_nested_type_argument_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nested_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_wrong_nested_type_argument_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data last_argument_return_red_source: String = "module probe_last_argument\nimport std.types { Int }\ntype Left { l: Int }\ntype RightA { a: Int }\ntype RightB { b: Int }\ntype Mid { m: Int }\ntype LocalMeasure<A, B, C> = MkLocalMeasure { n: Int }\nfn produces_a() -> LocalMeasure<Left, Mid, RightA> { MkLocalMeasure { n: 1 } }\nfn probe() -> LocalMeasure<Left, Mid, RightB> { produces_a() }\n"
 
-test fn w_a_wrong_last_type_argument_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(last_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_wrong_last_type_argument_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(last_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data plain_record_return_red_source: String = "module probe_plain_record\nimport std.types { Int, String }\ntype Alpha { n: Int }\ntype Beta { m: String }\nfn produces_alpha() -> Alpha { Alpha { n: 1 } }\nfn probe() -> Beta { produces_alpha() }\n"
 
-test fn w_a_different_plain_record_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(plain_record_return_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_different_plain_record_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(plain_record_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data coproduct_at_record_parameter_red_source: String = "module probe_coproduct_at_record\nimport std.types { Int }\ntype ScalarMeasure { count: Int }\ntype ScalarResolution = ScalarResolved { value: ScalarMeasure } | ScalarUnresolved\nfn scalar_count(value: ScalarMeasure) -> Int { value.count }\nfn bad(value: ScalarResolution) -> Int { scalar_count(value: value) }\n"
 
-test fn w_a_coproduct_at_a_record_parameter_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(coproduct_at_record_parameter_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_coproduct_at_a_record_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(coproduct_at_record_parameter_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data coproduct_at_record_parameter_control_source: String = "module probe_coproduct_at_record_ok\nimport std.types { Int }\ntype ScalarMeasure { count: Int }\ntype ScalarResolution = ScalarResolved { value: ScalarMeasure } | ScalarUnresolved\nfn scalar_count(value: ScalarMeasure) -> Int { value.count }\nfn good(value: ScalarResolution) -> Int { match value { ScalarResolved { value: m } => scalar_count(value: m) ScalarUnresolved => 0 } }\n"
 
-test fn w_a_matched_record_at_a_record_parameter_is_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(coproduct_at_record_parameter_control_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_a_matched_record_at_a_record_parameter_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(coproduct_at_record_parameter_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_the_coproduct_refusal_is_classified_declared_type_not_inhabited() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(coproduct_at_record_parameter_red_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_the_coproduct_refusal_is_classified_declared_type_not_inhabited() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(coproduct_at_record_parameter_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["DeclaredTypeNotInhabited"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_every_enrolled_expected_type_source_is_actually_censused() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(generic_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(used_parameter_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(middle_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(different_head_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(last_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(nested_argument_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(plain_record_return_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
+test fn w_every_enrolled_expected_type_source_is_actually_censused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(used_parameter_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(middle_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(different_head_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(last_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_argument_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(plain_record_return_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test fn w_every_expected_type_control_source_is_actually_censused() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(generic_argument_return_control_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(used_parameter_return_control_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(middle_argument_return_control_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(application_versus_primitive_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(non_generic_call_result_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(coproduct_at_record_parameter_red_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(coproduct_at_record_parameter_control_source)), selector_all_blocking(), cmp_at_least(), 0, measure: measure_occurrences()),
+test fn w_every_expected_type_control_source_is_actually_censused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_argument_return_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(used_parameter_return_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(middle_argument_return_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(application_versus_primitive_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(non_generic_call_result_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(coproduct_at_record_parameter_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(coproduct_at_record_parameter_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
@@ -150,25 +136,25 @@ data two_arm_coproduct_argument_reverse_red_source: String = "module probe_two_a
 
 data two_arm_coproduct_argument_control_source: String = "module probe_two_arm_coproduct_argument_ok\nimport std.types { Int, String }\ntype Alpha { a: Int }\ntype Result<T> = Good { value: T } | Bad { reason: String }\nfn make_alpha() -> Result<Alpha> { Good { value: Alpha { a: 1 } } }\nfn wrap<T>(v: T) -> Result<T> { Good { value: v } }\nfn probe() -> Result<Alpha> { make_alpha() }\n"
 
-test fn w_a_wrong_argument_of_a_two_arm_coproduct_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(two_arm_coproduct_argument_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(two_arm_coproduct_argument_reverse_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences()),
+test fn w_a_wrong_argument_of_a_two_arm_coproduct_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(two_arm_coproduct_argument_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(two_arm_coproduct_argument_reverse_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test fn w_a_matching_or_type_variable_argument_of_a_two_arm_coproduct_is_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(two_arm_coproduct_argument_control_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_a_matching_or_type_variable_argument_of_a_two_arm_coproduct_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(two_arm_coproduct_argument_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data two_arm_coproduct_unsolved_argument_control_source: String = "module probe_two_arm_coproduct_unsolved\nimport std.types { Int, String }\ntype Fidelity = Lossless | Lossy\ntype Result<T> = Good { value: T } | Bad { reason: String }\nfn good<T>(v: T) -> Result<T> { Good { value: v } }\nfn probe() -> Result<Fidelity> { good(Lossless) }\n"
 
-test fn w_an_unsolved_argument_of_a_two_arm_coproduct_call_is_admitted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(two_arm_coproduct_unsolved_argument_control_source)), selector_all_blocking(), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_an_unsolved_argument_of_a_two_arm_coproduct_call_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(two_arm_coproduct_unsolved_argument_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data two_arm_coproduct_genuine_unit_red_source: String = "module probe_two_arm_coproduct_genuine_unit\nimport std.types { Int, String, Unit }\ntype Alpha { a: Int }\ntype Result<T> = Good { value: T } | Bad { reason: String }\nfn from_unit(u: Unit) -> Result<Unit> { Good { value: u } }\nfn probe(u: Unit) -> Result<Alpha> { from_unit(u: u) }\n"
 
-test fn w_a_genuine_unit_argument_of_a_two_arm_coproduct_at_a_declared_return_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(two_arm_coproduct_genuine_unit_red_source)), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_a_genuine_unit_argument_of_a_two_arm_coproduct_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(two_arm_coproduct_genuine_unit_red_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

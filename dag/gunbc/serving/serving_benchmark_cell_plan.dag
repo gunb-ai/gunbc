@@ -1,36 +1,29 @@
 module gunbc.serving.serving_benchmark_cell_plan
 
-import std.types { List, NonEmptyStr, String }
-import std.measure { Mebibyte, Minute, Second, second }
-import std.nat { Nat }
-import product.host_identity { HostIdentity }
-import extdeps.docker { DockerMount }
-import extdeps.strata.serve_flags { StrataServeFlags }
-import gunbc.serving.serving_benchmark_run_receipt { ServingEngineBuild, ServingArtifact, ServingTopology }
 
 type ServingEngineInput
-  = EngineImagePinned { reference: NonEmptyStr, command: List<String>, build: ServingEngineBuild }
-  | EngineImagePending { awaiting: NonEmptyStr }
+  = EngineImagePinned { reference: std.types.NonEmptyStr, command: std.types.List<String>, build: gunbc.serving.serving_benchmark_run_receipt.ServingEngineBuild }
+  | EngineImagePending { awaiting: std.types.NonEmptyStr }
 
 type ServingKitInput
-  = KitImagePinned { reference: NonEmptyStr, command: List<String> }
-  | KitImagePending { awaiting: NonEmptyStr }
+  = KitImagePinned { reference: std.types.NonEmptyStr, command: std.types.List<String> }
+  | KitImagePending { awaiting: std.types.NonEmptyStr }
 
 type ServingBenchmarkCellPlan {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   engine: ServingEngineInput
-  engine_flags: StrataServeFlags
-  engine_mounts: List<DockerMount>
-  engine_port: Nat
-  artifact: ServingArtifact
-  topology: ServingTopology
+  engine_flags: extdeps.strata.serve_flags.StrataServeFlags
+  engine_mounts: std.types.List<extdeps.docker.DockerMount>
+  engine_port: std.nat.Nat
+  artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact
+  topology: gunbc.serving.serving_benchmark_run_receipt.ServingTopology
   kit: ServingKitInput
-  kit_model_name: NonEmptyStr
-  kit_ctx: Nat
-  kit_duration: Minute
-  sampler_image: NonEmptyStr
-  idle_gpu_memory_bound: Mebibyte
-  readiness_attempts: Nat
-  readiness_delay: Second
-  readiness_max_time: Second
+  kit_model_name: std.types.NonEmptyStr
+  kit_ctx: std.nat.Nat
+  kit_duration: std.measure.Minute
+  sampler_image: std.types.NonEmptyStr
+  idle_gpu_memory_bound: std.measure.Mebibyte
+  readiness_attempts: std.nat.Nat
+  readiness_delay: std.measure.Second
+  readiness_max_time: std.measure.Second
 }

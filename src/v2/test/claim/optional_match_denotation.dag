@@ -1,82 +1,67 @@
 module v2.test.claim.optional_match_denotation
 
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, List, String }
-import v2.compiler.infer { infer }
-import v2.test.claim.optional_sugar_declaration_bound { osd_std_optional }
 
-data omd_artifact: Artifact = Artifact { kind: SourceFile, id: ^optional_match_denotation_artifact, file_path: "src/v2/pilot/omd_pilot.dag" }
-data omd_std_artifact: Artifact = Artifact { kind: SourceFile, id: ^optional_match_denotation_std_artifact, file_path: "src/v2/pilot/omd_std_pilot.dag" }
+data omd_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^optional_match_denotation_artifact, file_path: "src/v2/pilot/omd_pilot.dag" }
+data omd_std_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^optional_match_denotation_std_artifact, file_path: "src/v2/pilot/omd_std_pilot.dag" }
 
-fn omd_witness(src: String, artifact: Artifact) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
+fn omd_witness(src: String, artifact: v2.std.artifact.Artifact) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
     artifact: artifact,
     compilation_unit: ^optional_match_denotation_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn omd_assemble(sources: List<DagSourceReadWitness>) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
+fn omd_assemble(sources: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: sources,
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn omd_with_std(body: String) -> Outcome<ResolvedTree> {
+fn omd_with_std(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_assemble(sources: [
-    omd_witness(src: osd_std_optional(), artifact: omd_std_artifact),
+    omd_witness(src: v2.test.claim.optional_sugar_declaration_bound.osd_std_optional(), artifact: omd_std_artifact),
     omd_witness(src: concat("module p\n\nimport std.optional { Absent, Optional, Present }\n\n", body), artifact: omd_artifact)
   ])
 }
 
-fn omd_infer(o: Outcome<ResolvedTree>) -> Outcome<Bool> {
+fn omd_infer(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<Bool> {
   match o {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: d } => Accepted { value: true, diagnostics: d }
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: true, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
       }
   }
 }
 
-fn omd_accepted(o: Outcome<ResolvedTree>) -> Bool {
+fn omd_accepted(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match omd_infer(o: o) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn omd_refused_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn omd_refused_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match omd_infer(o: o) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
-fn omd_optional_parameter_application() -> Outcome<ResolvedTree> {
+fn omd_optional_parameter_application() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "fn choose<T>(left: Optional<T>, fallback: T) -> T {\n  match left {\n    Present { value: v } => v\n    Absent => fallback\n  }\n}\n")
 }
 
-fn omd_optional_parameter_sugar() -> Outcome<ResolvedTree> {
+fn omd_optional_parameter_sugar() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "fn choose<T>(left: T?, fallback: T) -> T {\n  match left {\n    Present { value: v } => v\n    Absent => fallback\n  }\n}\n")
 }
 
-fn omd_optional_parameter_ground() -> Outcome<ResolvedTree> {
+fn omd_optional_parameter_ground() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "fn choose_int(left: Int?, fallback: Int) -> Int {\n  match left {\n    Present { value: v } => v\n    Absent => fallback\n  }\n}\n")
 }
 
@@ -86,32 +71,32 @@ test fn omd_a_match_on_an_optional_parameter_is_accepted() -> Bool {
     && omd_accepted(o: omd_optional_parameter_ground())
 }
 
-fn omd_missing_arm() -> Outcome<ResolvedTree> {
+fn omd_missing_arm() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "fn choose<T>(left: Optional<T>, fallback: T) -> T {\n  match left {\n    Present { value: v } => v\n  }\n}\n")
 }
 
-fn omd_undeclared_variant() -> Outcome<ResolvedTree> {
+fn omd_undeclared_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "fn choose<T>(left: Optional<T>, fallback: T) -> T {\n  match left {\n    Present { value: v } => v\n    Unknown => fallback\n  }\n}\n")
 }
 
 test fn omd_the_arms_are_checked_against_absent_and_present() -> Bool {
   omd_accepted(o: omd_optional_parameter_application())
     && match omd_infer(o: omd_missing_arm()) {
-         Accepted { value: _, diagnostics: _ } => false
-         Rejected { diagnostics: _ } => true
+         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+         v2.std.diagnostic.Rejected { diagnostics: _ } => true
        }
     && omd_refused_with(o: omd_undeclared_variant(), reason: ^resolve_reason_unbound_symbol)
 }
 
-fn omd_int_scrutinee() -> Outcome<ResolvedTree> {
+fn omd_int_scrutinee() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "fn pick(left: Int, fallback: Int) -> Int {\n  match left {\n    Present { value: v } => v\n    Absent => fallback\n  }\n}\n")
 }
 
-fn omd_record_scrutinee() -> Outcome<ResolvedTree> {
+fn omd_record_scrutinee() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "type Box { value: Int }\n\nfn pick(left: Box, fallback: Int) -> Int {\n  match left {\n    Present { value: v } => v\n    Absent => fallback\n  }\n}\n")
 }
 
-fn omd_own_coproduct() -> Outcome<ResolvedTree> {
+fn omd_own_coproduct() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   omd_with_std(body: "type Switch = On | Off { flag: Int }\n\nfn pick(s: Switch, fallback: Int) -> Int {\n  match s {\n    On => fallback\n    Off { flag: v } => v\n  }\n}\n")
 }
 

@@ -1,22 +1,8 @@
 module extdeps.linux.tun_fdinfo
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  admit_filesystem_failure_kind, FilesystemFailureKindAdmitted, FilesystemFailureKindUnrecognized, FilesystemNotFound
-}
-import extdeps.linux.procfs { procfs_path_literal, ProcSelfStatus, procfs_status_effective_uid }
-import extdeps.numeric.base16 { base16_word_value }
-import extdeps.linux.ethtool_ioctl { linux_ethtool_channels_observe, LinuxEthtoolChannels, LinuxEthtoolChannelsRead, LinuxEthtoolChannelsUnsupported, LinuxEthtoolChannelsUnreadable }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/torvalds/linux/blob/master/drivers/net/tun.c" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/torvalds/linux/blob/master/drivers/net/tun.c" }
 }
 
 type TunCensusRefusal
@@ -26,7 +12,7 @@ type TunCensusRefusal
   | TunCensusFlagsUnreadable
   | TunCensusMultiQueue
   | TunCensusQueueCountUnsupported
-  | TunCensusQueueCountUnreadable { cause: NonEmptyStr }
+  | TunCensusQueueCountUnreadable { cause: std.types.NonEmptyStr }
   | TunCensusProcUnreadable { path: String }
 
 fn tun_census_refusal_text(cause: TunCensusRefusal) -> String {
@@ -60,40 +46,40 @@ fn tun_decimal_name(name: String) -> Bool {
 type TunQueueMode = TunSingleQueue | TunMultiQueue | TunFlagsMalformed
 
 fn tun_queue_mode(flags: String) -> TunQueueMode {
-  let t = trim(s: flags)
+  let t = std.algebra.trim(s: flags)
   if !starts_with(s: t, prefix: "0x") { TunFlagsMalformed }
-  else { match base16_word_value(word: substring(s: t, start: 2, end: string_length(s: t)), max_digits: 8) {
-    Absent => TunFlagsMalformed
-    Present { value: v } => if (v / 256) % 2 == 1 { TunMultiQueue } else { TunSingleQueue }
+  else { match extdeps.numeric.base16.base16_word_value(word: substring(s: t, start: 2, end: string_length(s: t)), max_digits: 8) {
+    std.optional.Absent => TunFlagsMalformed
+    std.optional.Present { value: v } => if (v / 256) % 2 == 1 { TunMultiQueue } else { TunSingleQueue }
   } }
 }
 
 fn tun_fdinfo_names_interface(content: String, name: String) -> Bool {
   any(split(s: content, delimiter: "\n"), line =>
-    starts_with(s: line, prefix: "iff:") && trim(s: substring(s: line, start: 4, end: string_length(s: line))) == name)
+    starts_with(s: line, prefix: "iff:") && std.algebra.trim(s: substring(s: line, start: 4, end: string_length(s: line))) == name)
 }
 
 type TunQueueReading
   = TunQueuesAttached { count: Int }
   | TunQueuesRefused { cause: TunCensusRefusal }
 
-fn tun_queue_reading(mode: TunQueueMode, channels: LinuxEthtoolChannels) -> TunQueueReading {
+fn tun_queue_reading(mode: TunQueueMode, channels: extdeps.linux.ethtool_ioctl.LinuxEthtoolChannels) -> TunQueueReading {
   match mode {
     TunFlagsMalformed => TunQueuesRefused { cause: TunCensusFlagsUnreadable }
     TunMultiQueue => TunQueuesRefused { cause: TunCensusMultiQueue }
     TunSingleQueue => match channels {
-      LinuxEthtoolChannelsRead { combined: n } => TunQueuesAttached { count: n }
-      LinuxEthtoolChannelsUnsupported => TunQueuesRefused { cause: TunCensusQueueCountUnsupported }
-      LinuxEthtoolChannelsUnreadable { cause: c } => TunQueuesRefused { cause: TunCensusQueueCountUnreadable { cause: c } }
+      extdeps.linux.ethtool_ioctl.LinuxEthtoolChannelsRead { combined: n } => TunQueuesAttached { count: n }
+      extdeps.linux.ethtool_ioctl.LinuxEthtoolChannelsUnsupported => TunQueuesRefused { cause: TunCensusQueueCountUnsupported }
+      extdeps.linux.ethtool_ioctl.LinuxEthtoolChannelsUnreadable { cause: c } => TunQueuesRefused { cause: TunCensusQueueCountUnreadable { cause: c } }
     }
   }
 }
 
 type TunSweep
-  = TunSweepComplete { holders: List<String>, exited: Int }
+  = TunSweepComplete { holders: std.types.List<String>, exited: Int }
   | TunSweepRefused { cause: TunCensusRefusal }
 
-fn tun_holders_union(first: List<String>, second: List<String>) -> Int {
+fn tun_holders_union(first: std.types.List<String>, second: std.types.List<String>) -> Int {
   length(fold(concat(first, second), init: [], f: (acc, k) => if any(acc, h => h == k) { acc } else { concat(acc, [k]) }))
 }
 
@@ -118,21 +104,21 @@ fn tun_census_join(before: TunQueueReading, first: TunSweep, second: TunSweep, a
 }
 
 type TunListing
-  = TunListed { names: List<String> }
+  = TunListed { names: std.types.List<String> }
   | TunListingVanished
   | TunListingRefused
 
 fn tun_listing(success: Bool, entries: String, error_kind: String) -> TunListing {
   if success { TunListed { names: split(s: entries, delimiter: "\n") |> filter(n => n != "") } }
-  else { match admit_filesystem_failure_kind(observed: error_kind) {
-    FilesystemFailureKindAdmitted { kind: FilesystemNotFound } => TunListingVanished
-    FilesystemFailureKindAdmitted { kind: _ } => TunListingRefused
-    FilesystemFailureKindUnrecognized { observed: _ } => TunListingRefused
+  else { match extdeps.filesystem.filesystem_io.admit_filesystem_failure_kind(observed: error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindAdmitted { kind: extdeps.filesystem.filesystem_io.FilesystemNotFound } => TunListingVanished
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindAdmitted { kind: _ } => TunListingRefused
+    extdeps.filesystem.filesystem_io.FilesystemFailureKindUnrecognized { observed: _ } => TunListingRefused
   } }
 }
 
 fn tun_list(path: String) -> TunListing {
-  let l = Filesystem.List(path: path)
+  let l = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
   tun_listing(success: l.success, entries: l.entries, error_kind: l.error_kind)
 }
 
@@ -141,13 +127,13 @@ fn tun_sweep_descriptor(name: String, base: String, key: String, acc: TunSweep, 
     TunSweepRefused { cause: _ } => acc
     TunSweepComplete { holders: hs, exited: ex } => {
       let path = join([base, "/", fd], "")
-      let r = Filesystem.Read(path: path)
-      match filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
-        FilesystemExactPathRead { path: _, content: c } =>
+      let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } =>
           if tun_fdinfo_names_interface(content: c, name: name) { TunSweepComplete { holders: concat(hs, [join([key, "/", fd], "")]), exited: ex } } else { acc }
-        FilesystemExactPathAbsent { path: _ } => acc
-        FilesystemExactPathUnreadable { path: p, kind: _, error: _ } => TunSweepRefused { cause: TunCensusProcUnreadable { path: p } }
-        FilesystemExactPathKindUnrecognized { path: p, observed: _, error: _ } => TunSweepRefused { cause: TunCensusProcUnreadable { path: p } }
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => acc
+        extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: p, kind: _, error: _ } => TunSweepRefused { cause: TunCensusProcUnreadable { path: p } }
+        extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: p, observed: _, error: _ } => TunSweepRefused { cause: TunCensusProcUnreadable { path: p } }
       }
     }
   }
@@ -199,29 +185,29 @@ fn tun_flags_path(name: String) -> String {
 
 fn tun_observe_queues(name: String) -> TunQueueReading {
   let path = tun_flags_path(name: name)
-  let r = Filesystem.Read(path: path)
-  match filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
-    FilesystemExactPathRead { path: _, content: c } =>
-      tun_queue_reading(mode: tun_queue_mode(flags: c), channels: linux_ethtool_channels_observe(device: name as NonEmptyStr))
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } =>
+      tun_queue_reading(mode: tun_queue_mode(flags: c), channels: extdeps.linux.ethtool_ioctl.linux_ethtool_channels_observe(device: name as std.types.NonEmptyStr))
     other => TunQueuesRefused { cause: TunCensusFlagsUnreadable }
   }
 }
 
 fn tun_reader_refusal() -> TunCensusRefusal? {
-  let path = procfs_path_literal(p: ProcSelfStatus) as String
-  let r = Filesystem.Read(path: path)
-  match filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
-    FilesystemExactPathRead { path: _, content: c } => match procfs_status_effective_uid(content: c) {
-      Present { value: euid } => if euid == 0 { none } else { Present { value: TunCensusReaderNotRoot { euid: euid } } }
-      Absent => Present { value: TunCensusReaderIdentityUnreadable }
+  let path = extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfStatus) as String
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => match extdeps.linux.procfs.procfs_status_effective_uid(content: c) {
+      std.optional.Present { value: euid } => if euid == 0 { none } else { std.optional.Present { value: TunCensusReaderNotRoot { euid: euid } } }
+      std.optional.Absent => std.optional.Present { value: TunCensusReaderIdentityUnreadable }
     }
-    other => Present { value: TunCensusReaderIdentityUnreadable }
+    other => std.optional.Present { value: TunCensusReaderIdentityUnreadable }
   }
 }
 
-type TunAttachedQueueRequirement { interface: NonEmptyStr }
+type TunAttachedQueueRequirement { interface: std.types.NonEmptyStr }
 
-fn tun_attached_queue_requirement(name: NonEmptyStr) -> TunAttachedQueueRequirement {
+fn tun_attached_queue_requirement(name: std.types.NonEmptyStr) -> TunAttachedQueueRequirement {
   TunAttachedQueueRequirement { interface: name }
 }
 
@@ -229,22 +215,22 @@ fn tun_attached_queue_requirement_observe(requirement: TunAttachedQueueRequireme
   if !tun_interface_name_admissible(name: requirement.interface as String) {
     TunQueuesRefused { cause: TunCensusSubjectInadmissible }
   } else { match tun_reader_refusal() {
-    Present { value: cause } => TunQueuesRefused { cause: cause }
-    Absent => tun_observe_queues(name: requirement.interface as String)
+    std.optional.Present { value: cause } => TunQueuesRefused { cause: cause }
+    std.optional.Absent => tun_observe_queues(name: requirement.interface as String)
   } }
 }
 
 fn tun_descriptor_census_observe(name: String) -> TunDescriptorCensus {
   if !tun_interface_name_admissible(name: name) { TunDescriptorUnreadable { cause: TunCensusSubjectInadmissible } }
   else { match tun_reader_refusal() {
-    Present { value: c } => TunDescriptorUnreadable { cause: c }
-    Absent => {
+    std.optional.Present { value: c } => TunDescriptorUnreadable { cause: c }
+    std.optional.Absent => {
       let path = tun_flags_path(name: name)
-      let r = Filesystem.Read(path: path)
-      match filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
-        FilesystemExactPathAbsent { path: _ } => TunInterfaceMissing
-        FilesystemExactPathRead { path: _, content: _ } => {
-          let requirement = tun_attached_queue_requirement(name: name as NonEmptyStr)
+      let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => TunInterfaceMissing
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: _ } => {
+          let requirement = tun_attached_queue_requirement(name: name as std.types.NonEmptyStr)
           let before = tun_attached_queue_requirement_observe(requirement: requirement)
           match before {
             TunQueuesRefused { cause: c } => TunDescriptorUnreadable { cause: c }

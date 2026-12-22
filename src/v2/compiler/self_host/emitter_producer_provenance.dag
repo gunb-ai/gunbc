@@ -1,18 +1,5 @@
 module v2.compiler.self_host.emitter_producer_provenance
 
-import std.content_hash { content_hash_atom }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.types { NonEmptyStr, List }
-import std.algebra { fold_list, length }
-import v2.std.node { Hash, Symbol, combine_hash, symbol_identity_digest }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
-import v2.std.text { String }
 
 type EmitterProducer
   = V1SeedEmitter
@@ -62,7 +49,7 @@ fn emission_qualification_eq(
 }
 
 fn emission_qualifications_list_contains(
-  xs: List<EmissionQualification>,
+  xs: std.types.List<EmissionQualification>,
   wanted: EmissionQualification
 ) -> Bool {
   any(
@@ -73,10 +60,10 @@ fn emission_qualifications_list_contains(
 
 type EmissionBuildResult
   = BuildGreen
-  | BuildRefused { cause: Symbol }
+  | BuildRefused { cause: v2.std.node.Symbol }
 
 type RealizedEmitterClosure {
-  emitter_module_paths: List<String>
+  emitter_module_paths: std.types.List<String>
 }
 
 type BehavioralProbeBinding
@@ -98,12 +85,12 @@ fn behavioral_probe_binding_eq(left: BehavioralProbeBinding, right: BehavioralPr
 
 type ProducerEmissionReceipt {
   module_path: String
-  module_source_digest: Hash
-  emitter_source_digest: Hash
+  module_source_digest: v2.std.node.Hash
+  emitter_source_digest: v2.std.node.Hash
   producer: EmitterProducer
-  qualifications: List<EmissionQualification>
-  rust_target_model_digest: Hash
-  emitted_source_digest: Hash
+  qualifications: std.types.List<EmissionQualification>
+  rust_target_model_digest: v2.std.node.Hash
+  emitted_source_digest: v2.std.node.Hash
   build_result: EmissionBuildResult
   behavioral_probe: BehavioralProbeBinding
   realized_closure: RealizedEmitterClosure
@@ -175,16 +162,16 @@ data v2_emitter_in_seed_emit_rust_closure: String = "V2Emitter* producer mint re
 
 type EmitterProducerMintAdmission
   = ProducerMintAdmitted
-  | ProducerMintRefused { cause: Symbol }
+  | ProducerMintRefused { cause: v2.std.node.Symbol }
 
-data v1_seed_emitter_unconditional_admission_frontier: DissolutionCondition = unbound_dissolution(
-  description: "declared frontier for the V1SeedEmitter arm of emitter_producer_mint_admission, which admits unconditionally while the V2Emitter* arms refuse an empty closure, a seed-emitter reach and a seed-interpreter reach. An empty closure is exactly as uninformative for the seed as for a v2 producer; what differs is blast radius, not logic. The frontier closes when the seed-produced population is itself enumerated and closed -- when every V1SeedEmitter mint site is reachable from one roster rather than discovered by search -- so that tightening the arm is a change whose refused set can be COMPUTED rather than hoped for. NOT satisfied by adding the empty-closure clause to the seed arm and fixing whatever goes red: that is per-site exception pricing, and it would land the wall without ever establishing what it refuses. Unbound deliberately: the condition is a population becoming enumerable, which is neither a declaration appearing nor one retiring." as NonEmptyStr
+data v1_seed_emitter_unconditional_admission_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "declared frontier for the V1SeedEmitter arm of emitter_producer_mint_admission, which admits unconditionally while the V2Emitter* arms refuse an empty closure, a seed-emitter reach and a seed-interpreter reach. An empty closure is exactly as uninformative for the seed as for a v2 producer; what differs is blast radius, not logic. The frontier closes when the seed-produced population is itself enumerated and closed -- when every V1SeedEmitter mint site is reachable from one roster rather than discovered by search -- so that tightening the arm is a change whose refused set can be COMPUTED rather than hoped for. NOT satisfied by adding the empty-closure clause to the seed arm and fixing whatever goes red: that is per-site exception pricing, and it would land the wall without ever establishing what it refuses. Unbound deliberately: the condition is a population becoming enumerable, which is neither a declaration appearing nor one retiring." as std.types.NonEmptyStr
 )
 
 fn v2_emitter_closure_admission(
   closure: RealizedEmitterClosure
 ) -> EmitterProducerMintAdmission {
-  if length(xs: closure.emitter_module_paths) == 0 {
+  if std.algebra.length(xs: closure.emitter_module_paths) == 0 {
     ProducerMintRefused { cause: ^v2_emitter_closure_is_empty }
   } else if seed_emit_rust_reachable(closure: closure) {
     ProducerMintRefused { cause: ^v2_emitter_in_seed_emit_rust_closure }
@@ -225,13 +212,13 @@ fn emitter_producer_mint_admission(
   }
 }
 
-data behavioral_equivalent_qualifications: List<EmissionQualification> = [BehavioralEquivalent]
+data behavioral_equivalent_qualifications: std.types.List<EmissionQualification> = [BehavioralEquivalent]
 
-data source_produced_qualifications: List<EmissionQualification> = [SourceProduced]
+data source_produced_qualifications: std.types.List<EmissionQualification> = [SourceProduced]
 
-data cargo_green_qualifications: List<EmissionQualification> = [SourceProduced, CargoGreen]
+data cargo_green_qualifications: std.types.List<EmissionQualification> = [SourceProduced, CargoGreen]
 
-data behavioral_equivalent_with_cargo_qualifications: List<EmissionQualification> = [
+data behavioral_equivalent_with_cargo_qualifications: std.types.List<EmissionQualification> = [
   SourceProduced,
   CargoGreen,
   BehavioralEquivalent
@@ -241,11 +228,11 @@ data behavioral_equivalent_without_bound_probe: String = "BehavioralEquivalent r
 
 type BehavioralProbeAdmission
   = BehavioralProbeConsistent
-  | BehavioralProbeRefused { cause: Symbol }
+  | BehavioralProbeRefused { cause: v2.std.node.Symbol }
 
 fn behavioral_probe_qualification_admission(
   probe: BehavioralProbeBinding,
-  qualifications: List<EmissionQualification>
+  qualifications: std.types.List<EmissionQualification>
 ) -> BehavioralProbeAdmission {
   match probe {
     BehavioralProbeBound { entry: _, function: _ } => BehavioralProbeConsistent
@@ -303,10 +290,10 @@ fn producer_receipt_admits_behavioral_equivalent_advance(
 fn advance_producer_emission_receipt_cargo_green(
   prior: ProducerEmissionReceipt,
   cargo_green: Bool
-) -> Optional<ProducerEmissionReceipt> {
+) -> std.optional.Optional<ProducerEmissionReceipt> {
   if !cargo_green
     || !producer_receipt_admits_cargo_green_advance(receipt: prior) {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
     mint_producer_emission_receipt(
       module_path: prior.module_path,
@@ -322,10 +309,10 @@ fn advance_producer_emission_receipt_cargo_green(
 fn advance_producer_emission_receipt_behavioral_equivalent(
   prior: ProducerEmissionReceipt,
   behavioral_equivalent: Bool
-) -> Optional<ProducerEmissionReceipt> {
+) -> std.optional.Optional<ProducerEmissionReceipt> {
   if !behavioral_equivalent
     || !producer_receipt_admits_behavioral_equivalent_advance(receipt: prior) {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
     mint_producer_emission_receipt(
       module_path: prior.module_path,
@@ -338,30 +325,30 @@ fn advance_producer_emission_receipt_behavioral_equivalent(
   }
 }
 
-fn scaffold_digest_for_module_path(module_path: String) -> Hash {
-  combine_hash(
-    a: symbol_identity_digest(sym: ^frontier_producer_receipt_scaffold_digest),
-    b: content_hash_atom(value: module_path)
+fn scaffold_digest_for_module_path(module_path: String) -> v2.std.node.Hash {
+  v2.std.node.combine_hash(
+    a: v2.std.node.symbol_identity_digest(sym: ^frontier_producer_receipt_scaffold_digest),
+    b: std.content_hash.content_hash_atom(value: module_path)
   )
 }
 
 fn mint_producer_emission_receipt(
   module_path: String,
   producer: EmitterProducer,
-  qualifications: List<EmissionQualification>,
+  qualifications: std.types.List<EmissionQualification>,
   build_result: EmissionBuildResult,
   behavioral_probe: BehavioralProbeBinding,
   realized_closure: RealizedEmitterClosure
-) -> Optional<ProducerEmissionReceipt> {
+) -> std.optional.Optional<ProducerEmissionReceipt> {
   match behavioral_probe_qualification_admission(
     probe: behavioral_probe,
     qualifications: qualifications
   ) {
-    BehavioralProbeRefused { cause: _ } => optional_absent()
+    BehavioralProbeRefused { cause: _ } => std.optional.optional_absent()
     BehavioralProbeConsistent =>
   match emitter_producer_mint_admission(producer: producer, closure: realized_closure) {
     ProducerMintAdmitted =>
-      optional_present(
+      std.optional.optional_present(
         value: ProducerEmissionReceipt {
         module_path: module_path,
         module_source_digest: scaffold_digest_for_module_path(module_path: module_path),
@@ -374,14 +361,14 @@ fn mint_producer_emission_receipt(
         ),
         producer: producer,
         qualifications: qualifications,
-        rust_target_model_digest: symbol_identity_digest(sym: ^rust_target_model_digest_scaffold),
+        rust_target_model_digest: v2.std.node.symbol_identity_digest(sym: ^rust_target_model_digest_scaffold),
         emitted_source_digest: scaffold_digest_for_module_path(module_path: module_path),
         build_result: build_result,
         behavioral_probe: behavioral_probe,
         realized_closure: realized_closure
       }
     )
-    ProducerMintRefused { cause: _ } => optional_absent()
+    ProducerMintRefused { cause: _ } => std.optional.optional_absent()
   }
   }
 }
@@ -426,13 +413,13 @@ fn emission_build_result_eq(left: EmissionBuildResult, right: EmissionBuildResul
 }
 
 fn qualifications_list_eq(
-  left: List<EmissionQualification>,
-  right: List<EmissionQualification>
+  left: std.types.List<EmissionQualification>,
+  right: std.types.List<EmissionQualification>
 ) -> Bool {
-  if length(xs: left) != length(xs: right) {
+  if std.algebra.length(xs: left) != std.algebra.length(xs: right) {
     false
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: left,
       empty: true,
       cons: fn(ok, left_q) {
@@ -448,10 +435,10 @@ fn qualifications_list_eq(
 }
 
 fn realized_closure_eq(left: RealizedEmitterClosure, right: RealizedEmitterClosure) -> Bool {
-  if length(xs: left.emitter_module_paths) != length(xs: right.emitter_module_paths) {
+  if std.algebra.length(xs: left.emitter_module_paths) != std.algebra.length(xs: right.emitter_module_paths) {
     false
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: left.emitter_module_paths,
       empty: true,
       cons: fn(ok, path) {
@@ -484,7 +471,7 @@ fn fabricated_v1_seed_producer_receipt(module_path: String) -> ProducerEmissionR
     emitter_source_digest: scaffold_digest_for_module_path(module_path: v1_seed_emit_rust_qualified_module),
     producer: V1SeedEmitter,
     qualifications: behavioral_equivalent_qualifications,
-    rust_target_model_digest: symbol_identity_digest(sym: ^rust_target_model_digest_scaffold),
+    rust_target_model_digest: v2.std.node.symbol_identity_digest(sym: ^rust_target_model_digest_scaffold),
     emitted_source_digest: scaffold_digest_for_module_path(module_path: module_path),
     build_result: BuildGreen,
     behavioral_probe: BehavioralProbeBound { entry: "fabricated", function: "fabricated" },
@@ -499,7 +486,7 @@ fn fabricated_v2_interpreted_producer_receipt(module_path: String) -> ProducerEm
     emitter_source_digest: scaffold_digest_for_module_path(module_path: v2_emit_interpreted_qualified_module),
     producer: V2EmitterInterpreted,
     qualifications: behavioral_equivalent_qualifications,
-    rust_target_model_digest: symbol_identity_digest(sym: ^rust_target_model_digest_scaffold),
+    rust_target_model_digest: v2.std.node.symbol_identity_digest(sym: ^rust_target_model_digest_scaffold),
     emitted_source_digest: scaffold_digest_for_module_path(module_path: module_path),
     build_result: BuildGreen,
     behavioral_probe: BehavioralProbeBound { entry: "fabricated", function: "fabricated" },
@@ -518,7 +505,7 @@ fn mint_v2_interpreted_receipt_with_seed_closure_refuses(
     behavioral_probe: BehavioralProbeBound { entry: "fabricated", function: "fabricated" },
     realized_closure: cssl_harness_realized_closure
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }

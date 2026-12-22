@@ -1,45 +1,36 @@
 module test.claim.runner.unit_hold_store_provision_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import gunbc.fleet.fleet_converge_plan { host_wide_grant_apply_lines }
-import gunbc.executor_privileged_operation { EnsureOwnedDirectory, executor_privileged_operation_converge_command }
-import gunbc.managed_directory { declared_directory_mode, DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse }
-import gunbc.runner.runner_host_deploy { runner_host_spec_for, RunnerHostSpecFound, RunnerHostSpecAbsent }
-import gunbc.host.managed_host_unit_hold { unit_hold_slots, unit_hold_store_path, unit_hold_store_hosts }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import product.host_identity { HostIdentity }
 
-fn apply_lines_mention_store(host: NonEmptyStr) -> Bool {
-  fold(host_wide_grant_apply_lines(host: host), init: false, f: (acc, l) =>
-    acc || string_contains(s: l, pattern: unit_hold_store_path(tree: host_state_tree()) as String))
+fn apply_lines_mention_store(host: std.types.NonEmptyStr) -> Bool {
+  fold(gunbc.fleet.fleet_converge_plan.host_wide_grant_apply_lines(host: host), init: false, f: (acc, l) =>
+    acc || string_contains(s: l, pattern: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()) as String))
 }
 
-fn store_root_is_converged_on(host: NonEmptyStr) -> Bool {
-  match runner_host_spec_for(host: host as HostIdentity) {
-    RunnerHostSpecAbsent { host: _ } => false
-    RunnerHostSpecFound { spec: spec } => {
-      let expected = executor_privileged_operation_converge_command(op: EnsureOwnedDirectory {
-        path: unit_hold_store_path(tree: host_state_tree()),
+fn store_root_is_converged_on(host: std.types.NonEmptyStr) -> Bool {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: host as product.host_identity.HostIdentity) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: spec } => {
+      let expected = gunbc.executor_privileged_operation.executor_privileged_operation_converge_command(op: gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+        path: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()),
         owner: spec.job_user,
         group: spec.job_user,
-        mode: declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse),
+        mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
       })
-      fold(host_wide_grant_apply_lines(host: host), init: false, f: (acc, l) =>
+      fold(gunbc.fleet.fleet_converge_plan.host_wide_grant_apply_lines(host: host), init: false, f: (acc, l) =>
         acc || l == expected)
     }
   }
 }
 
 test fn unit_hold_store_root_is_converged_on_its_store_host() -> Bool {
-  let stores = unit_hold_store_hosts()
+  let stores = gunbc.host.managed_host_unit_hold.unit_hold_store_hosts()
   count(stores) >= 1 && stores |> all(h => store_root_is_converged_on(host: h))
 }
 
 test fn unit_hold_store_root_is_absent_on_other_runner_hosts() -> Bool {
-  let stores = unit_hold_store_hosts()
-  !any(stores, h => (h as String) == (operator_host_srv3 as String))
-    && !apply_lines_mention_store(host: operator_host_srv3 as NonEmptyStr)
+  let stores = gunbc.host.managed_host_unit_hold.unit_hold_store_hosts()
+  !any(stores, h => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String))
+    && !apply_lines_mention_store(host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr)
     && count(stores) >= 1
     && stores |> all(h => apply_lines_mention_store(host: h))
 }

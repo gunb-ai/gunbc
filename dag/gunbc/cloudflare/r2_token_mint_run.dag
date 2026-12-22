@@ -1,115 +1,17 @@
 module gunbc.cloudflare.r2_token_mint_run
 
-import std.optional { Absent, Present }
-import std.types { Bool, FilePath, List, NonEmptyStr, Secret, String }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.human_intervention {
-  HumanIntervention, ProvisioningHumanBurden,
-  HumanInterventionIdentity, FleetOnce,
-  InterventionCompletionEvidence, DischargedAt,
-}
-import std.decl_ref { decl_ref }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused,
-  RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable,
-  mutation_status_is_commit_ambiguous,
-}
-import extdeps.cloudflare.account_api_tokens
-import extdeps.cloudflare.account_api_tokens {
-  CreateAccountTokenRequest,
-  CreatedAccountTokenCreateResponse,
-  created_account_token_from_create_response,
-  CreatedAccountToken,
-  AccountTokenApiMintStanding,
-  AccountTokenApiMintAdmitted,
-  AccountTokenApiMintRefusedHumanDashboardOnly,
-  AccountTokenApiMintRefusedGrantPolicyMismatch,
-  AccountTokenApiMintRefusedLifetimeMismatch,
-  AccountTokenListRow,
-}
-import extdeps.cloudflare.r2 {
-  R2S3AccessPair,
-  r2_s3_access_pair_from_created_token,
-}
-import gunbc.cloudflare.r2_token_mint {
-  admit_r2_object_read_api_mint,
-  admit_r2_object_write_api_mint,
-  admit_r2_bucket_admin_api_mint,
-  cloudflare_r2_token_human_burden,
-}
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountId,
-  R2OriginBucket,
-  R2OriginStanding,
-  R2OriginAllocated,
-  R2OriginUnallocated,
-  BucketPurpose,
-  bucket_purpose_key,
-  fabric_durable_origin_standing,
-  bucket_purpose_origin_standing,
-  FabricDurableOrigin,
-  FabricBootOrigin,
-  FabricCacheBlobs,
-  FabricWorkspace,
-  origin_credential_secret_id,
-  FleetCloudflareAccountStanding,
-  CloudflareAccountAllocated,
-  CloudflareAccountUnallocated,
-  BootstrapCustodyStanding,
-  BootstrapCustodyPinned,
-  BootstrapCustodyUnrecorded,
-  fleet_cloudflare_account_standing,
-  fleet_cloudflare_bootstrap_custody,
-  cloudflare_r2_bucket_admin_secret_id,
-  fleet_r2_bucket_admin_credential,
-  OriginCredentialStanding,
-  OriginCredentialPinned,
-  OriginCredentialUnminted,
-  OriginCredentialMintEntryUnbuilt,
-}
-import gunbc.auth.access_token_source {
-  resolve_access_token,
-  AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused,
-  access_token_upsert_required_reason,
-}
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential_with_token,
-  SecretCredentialReady,
-  SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused,
-  SecretCredentialFetchRefused,
-  SecretCredentialResolvedVersionMismatch,
-}
-import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
-import std.delivery { Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain, Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable, settle_by_readback }
-import gunbc.secret_provision { SecretProvisionAttemptIdentity, fleet_secret_ref }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.secret_provision_actuator {
-  snapshot_minted_secret,
-  CredentialSnapshotTaken, CredentialSnapshotRefused, CredentialSnapshotRefusedResidueRemains,
-  OwnedCredentialSnapshot,
-  observe_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused,
-  create_secret_container, SecretContainerCreated, SecretContainerCreateRejected,
-  ObservedSecretContainer, version_add_capability_for_observed_container,
-  add_initial_version, VersionAddedAndVerified, VersionAdditionRejected,
-  VersionAddedButUnverified,
-  verified_exact_ref,
-}
-import std.algebra { trim }
 
 type R2MintPreconditions
   = R2MintReady {
-      account_id: CloudflareAccountId
-      bootstrap_locus: SecretRef
-      request: CreateAccountTokenRequest
+      account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId
+      bootstrap_locus: extdeps.cloud.gcp.secret_ref.SecretRef
+      request: extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest
     }
-  | R2MintBootstrapCustodyUnrecorded { intervention: HumanIntervention }
-  | R2MintCustodyContainerAbsent { intervention: HumanIntervention }
-  | R2MintAccountUnallocated { intervention: HumanIntervention }
-  | R2MintOriginUnallocated { purpose: BucketPurpose }
-  | R2MintAdmissionRefused { standing: AccountTokenApiMintStanding }
+  | R2MintBootstrapCustodyUnrecorded { intervention: std.human_intervention.HumanIntervention }
+  | R2MintCustodyContainerAbsent { intervention: std.human_intervention.HumanIntervention }
+  | R2MintAccountUnallocated { intervention: std.human_intervention.HumanIntervention }
+  | R2MintOriginUnallocated { purpose: gunbc.cloudflare.r2_origin.BucketPurpose }
+  | R2MintAdmissionRefused { standing: extdeps.cloudflare.account_api_tokens.AccountTokenApiMintStanding }
 
 type R2OriginTokenProfile
   = R2OriginObjectRead
@@ -126,7 +28,7 @@ fn r2_origin_token_name_suffix(profile: R2OriginTokenProfile) -> String {
 
 data r2_account_token_name_stem: String = "gunbc-fleet-r2"
 
-fn r2_origin_token_name(profile: R2OriginTokenProfile, bucket: R2OriginBucket) -> String {
+fn r2_origin_token_name(profile: R2OriginTokenProfile, bucket: gunbc.cloudflare.r2_origin.R2OriginBucket) -> String {
   match profile {
     R2AccountBucketAdmin => join([r2_account_token_name_stem, r2_origin_token_name_suffix(profile: profile)], "")
     R2OriginObjectRead => join([bucket.bucket_name as String, r2_origin_token_name_suffix(profile: profile)], "")
@@ -134,27 +36,27 @@ fn r2_origin_token_name(profile: R2OriginTokenProfile, bucket: R2OriginBucket) -
   }
 }
 
-fn r2_origin_token_secret_id(profile: R2OriginTokenProfile, origin: R2OriginStanding) -> NonEmptyStr? {
+fn r2_origin_token_secret_id(profile: R2OriginTokenProfile, origin: gunbc.cloudflare.r2_origin.R2OriginStanding) -> std.types.NonEmptyStr? {
   match profile {
-    R2AccountBucketAdmin => Present { value: cloudflare_r2_bucket_admin_secret_id }
+    R2AccountBucketAdmin => std.optional.Present { value: gunbc.cloudflare.r2_origin.cloudflare_r2_bucket_admin_secret_id }
     R2OriginObjectRead => origin_token_secret_id_of(profile: profile, origin: origin)
     R2OriginObjectWrite => origin_token_secret_id_of(profile: profile, origin: origin)
   }
 }
 
-fn origin_token_secret_id_of(profile: R2OriginTokenProfile, origin: R2OriginStanding) -> NonEmptyStr? {
+fn origin_token_secret_id_of(profile: R2OriginTokenProfile, origin: gunbc.cloudflare.r2_origin.R2OriginStanding) -> std.types.NonEmptyStr? {
   match origin {
-    R2OriginUnallocated { purpose: _ } => none
-    R2OriginAllocated { bucket: bucket } =>
-      Present { value: origin_credential_secret_id(credential: r2_origin_token_credential(profile: profile, bucket: bucket)) }
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => none
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
+      std.optional.Present { value: gunbc.cloudflare.r2_origin.origin_credential_secret_id(credential: r2_origin_token_credential(profile: profile, bucket: bucket)) }
   }
 }
 
-fn r2_origin_token_credential(profile: R2OriginTokenProfile, bucket: R2OriginBucket) -> OriginCredentialStanding {
+fn r2_origin_token_credential(profile: R2OriginTokenProfile, bucket: gunbc.cloudflare.r2_origin.R2OriginBucket) -> gunbc.cloudflare.r2_origin.OriginCredentialStanding {
   match profile {
     R2OriginObjectRead => bucket.read_credential
     R2OriginObjectWrite => bucket.write_credential
-    R2AccountBucketAdmin => fleet_r2_bucket_admin_credential()
+    R2AccountBucketAdmin => gunbc.cloudflare.r2_origin.fleet_r2_bucket_admin_credential()
   }
 }
 
@@ -164,34 +66,34 @@ fn admit_r2_origin_token_mint(
   account_id: String,
   jurisdiction: R2Jurisdiction,
   bucket_name: String,
-) -> AccountTokenApiMintStanding {
+) -> extdeps.cloudflare.account_api_tokens.AccountTokenApiMintStanding {
   match profile {
     R2OriginObjectRead =>
-      admit_r2_object_read_api_mint(
+      gunbc.cloudflare.r2_token_mint.admit_r2_object_read_api_mint(
         name: name, account_id: account_id, jurisdiction: jurisdiction, bucket_name: bucket_name)
     R2OriginObjectWrite =>
-      admit_r2_object_write_api_mint(
+      gunbc.cloudflare.r2_token_mint.admit_r2_object_write_api_mint(
         name: name, account_id: account_id, jurisdiction: jurisdiction, bucket_name: bucket_name)
     R2AccountBucketAdmin =>
-      admit_r2_bucket_admin_api_mint(name: name, account_id: account_id)
+      gunbc.cloudflare.r2_token_mint.admit_r2_bucket_admin_api_mint(name: name, account_id: account_id)
   }
 }
 
 type R2MintCustodyContainerStanding
-  = R2MintCustodyContainerPresent { container: ObservedSecretContainer }
-  | R2MintCustodyContainerNotObserved { reason: NonEmptyStr }
-  | R2MintCustodyContainerNotEnsured { intervention: HumanIntervention }
+  = R2MintCustodyContainerPresent { container: gunbc.secret_provision_actuator.ObservedSecretContainer }
+  | R2MintCustodyContainerNotObserved { reason: std.types.NonEmptyStr }
+  | R2MintCustodyContainerNotEnsured { intervention: std.human_intervention.HumanIntervention }
 
 type R2MintContainerAdmission
   = ContainerAdmitted
-  | ContainerNotRequired { reason: NonEmptyStr }
-  | ContainerAbsent { intervention: HumanIntervention }
+  | ContainerNotRequired { reason: std.types.NonEmptyStr }
+  | ContainerAbsent { intervention: std.human_intervention.HumanIntervention }
 
 type R2MintContainerRequirement
   = EnsureCustodyContainer
-  | CustodyContainerNotNeeded { reason: NonEmptyStr }
+  | CustodyContainerNotNeeded { reason: std.types.NonEmptyStr }
 
-data r2_mint_container_not_required_reason: NonEmptyStr = "this entry reads the account's tokens through the Cloudflare bootstrap credential and writes no Secret Manager version, so the custody container is not its precondition" as NonEmptyStr
+data r2_mint_container_not_required_reason: std.types.NonEmptyStr = "this entry reads the account's tokens through the Cloudflare bootstrap credential and writes no Secret Manager version, so the custody container is not its precondition" as std.types.NonEmptyStr
 
 fn r2_mint_container_admission(standing: R2MintCustodyContainerStanding) -> R2MintContainerAdmission {
   match standing {
@@ -202,24 +104,24 @@ fn r2_mint_container_admission(standing: R2MintCustodyContainerStanding) -> R2Mi
   }
 }
 
-data r2_mint_container_create_permission: NonEmptyStr = "secretmanager.secrets.create"
+data r2_mint_container_create_permission: std.types.NonEmptyStr = "secretmanager.secrets.create"
 
 data r2_mint_custody_container_intervention_identity: String = "cloudflare-r2-origin-write-custody-container"
 
-fn r2_mint_custody_container_intervention(secret_id: NonEmptyStr, cause: NonEmptyStr) -> HumanIntervention {
-  HumanIntervention {
-    identity: r2_mint_custody_container_intervention_identity as HumanInterventionIdentity,
-    frequency: FleetOnce,
-    subject: join(["the Secret Manager custody container ", secret_id as String], "") as NonEmptyStr,
+fn r2_mint_custody_container_intervention(secret_id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: r2_mint_custody_container_intervention_identity as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
+    subject: join(["the Secret Manager custody container ", secret_id as String], "") as std.types.NonEmptyStr,
     instruction: join([
       "THE CUSTODY CONTAINER COULD NOT BE ENSURED: ", cause as String,
       " -- the mint flow creates ", secret_id as String,
-      " in ", fleet_secrets_gcp_project as String,
+      " in ", gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String,
       " itself when its identity holds ", r2_mint_container_create_permission as String,
       "; run it as an identity that does, or resolve the stated cause, then dispatch again. NOTHING WAS CREATED AT CLOUDFLARE.",
-    ], "") as NonEmptyStr,
-    completion_evidence: DischargedAt {
-      evidence: decl_ref(
+    ], "") as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.DischargedAt {
+      evidence: std.decl_ref.decl_ref(
         module_path: "gunbc.cloudflare.r2_token_mint_run",
         decl_name: "ensure_r2_mint_custody_container",
       ),
@@ -228,23 +130,23 @@ fn r2_mint_custody_container_intervention(secret_id: NonEmptyStr, cause: NonEmpt
 }
 
 fn ensure_r2_mint_custody_container(
-  secret_id: NonEmptyStr,
+  secret_id: std.types.NonEmptyStr,
   gcp_token: Secret,
 ) -> R2MintCustodyContainerStanding {
-  match observe_secret_container(
-    project: fleet_secret_ref(secret_id: secret_id).project,
+  match gunbc.secret_provision_actuator.observe_secret_container(
+    project: gunbc.secret_provision.fleet_secret_ref(secret_id: secret_id).project,
     secret_id: secret_id,
     token: gcp_token,
   ) {
-    SecretObservationRefused { cause: cause } =>
+    gunbc.secret_provision_actuator.SecretObservationRefused { cause: cause } =>
       R2MintCustodyContainerNotEnsured {
         intervention: r2_mint_custody_container_intervention(secret_id: secret_id, cause: cause),
       }
-    SecretContainerAbsent { project: project, secret_id: _ } =>
-      match create_secret_container(project: project, secret_id: secret_id, token: gcp_token) {
-        Answered { answer: SecretContainerCreated { container: container }, running: _ } =>
+    gunbc.secret_provision_actuator.SecretContainerAbsent { project: project, secret_id: _ } =>
+      match gunbc.secret_provision_actuator.create_secret_container(project: project, secret_id: secret_id, token: gcp_token) {
+        std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreated { container: container }, running: _ } =>
           R2MintCustodyContainerPresent { container: container }
-        Answered { answer: SecretContainerCreateRejected { cause: cause }, running: _ } =>
+        std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: cause }, running: _ } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
@@ -254,40 +156,40 @@ fn ensure_r2_mint_custody_container(
                 "); creating a secret needs the PROJECT-level permission ",
                 r2_mint_container_create_permission as String,
                 ", which no recurring identity holds; the bootstrap creates custody containers (gunbc.auth.gcp_iam_bootstrap iam_bootstrap_apply), so declare this secret in a gcp_iam_converge grant set and re-run it",
-              ], "") as NonEmptyStr,
+              ], "") as std.types.NonEmptyStr,
             ),
           }
-        ProvenNotSent { cause: cause } =>
+        std.delivery.ProvenNotSent { cause: cause } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
-              cause: concat("the container create never reached the service and may be re-run: ", cause as String) as NonEmptyStr,
+              cause: concat("the container create never reached the service and may be re-run: ", cause as String) as std.types.NonEmptyStr,
             ),
           }
-        Uncertain { cause: cause } =>
+        std.delivery.Uncertain { cause: cause } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
-              cause: concat("the container create's outcome is unknown and is not retried, because a later GET cannot establish absence: ", cause as String) as NonEmptyStr,
+              cause: concat("the container create's outcome is unknown and is not retried, because a later GET cannot establish absence: ", cause as String) as std.types.NonEmptyStr,
             ),
           }
       }
-    SecretContainerObserved { container: container } =>
+    gunbc.secret_provision_actuator.SecretContainerObserved { container: container } =>
       R2MintCustodyContainerPresent { container: container }
   }
 }
 
-fn observed_container_or_none(standing: R2MintCustodyContainerStanding) -> ObservedSecretContainer? {
+fn observed_container_or_none(standing: R2MintCustodyContainerStanding) -> gunbc.secret_provision_actuator.ObservedSecretContainer? {
   match standing {
-    R2MintCustodyContainerPresent { container: container } => Present { value: container }
+    R2MintCustodyContainerPresent { container: container } => std.optional.Present { value: container }
     R2MintCustodyContainerNotObserved { reason: _ } => none
     R2MintCustodyContainerNotEnsured { intervention: _ } => none
   }
 }
 
-fn container_admission_refusal(container: R2MintContainerAdmission) -> HumanIntervention? {
+fn container_admission_refusal(container: R2MintContainerAdmission) -> std.human_intervention.HumanIntervention? {
   match container {
-    ContainerAbsent { intervention: intervention } => Present { value: intervention }
+    ContainerAbsent { intervention: intervention } => std.optional.Present { value: intervention }
     ContainerAdmitted => none
     ContainerNotRequired { reason: _ } => none
   }
@@ -295,27 +197,27 @@ fn container_admission_refusal(container: R2MintContainerAdmission) -> HumanInte
 
 fn classify_r2_mint(
   profile: R2OriginTokenProfile,
-  account: FleetCloudflareAccountStanding,
-  custody: BootstrapCustodyStanding,
-  origin: R2OriginStanding,
+  account: gunbc.cloudflare.r2_origin.FleetCloudflareAccountStanding,
+  custody: gunbc.cloudflare.r2_origin.BootstrapCustodyStanding,
+  origin: gunbc.cloudflare.r2_origin.R2OriginStanding,
   container: R2MintContainerAdmission,
 ) -> R2MintPreconditions {
   match container_admission_refusal(container: container) {
-    Present { value: container_intervention } =>
+    std.optional.Present { value: container_intervention } =>
       R2MintCustodyContainerAbsent { intervention: container_intervention }
-    Absent =>
+    std.optional.Absent =>
   match custody {
-    BootstrapCustodyUnrecorded { intervention: intervention } =>
+    gunbc.cloudflare.r2_origin.BootstrapCustodyUnrecorded { intervention: intervention } =>
       R2MintBootstrapCustodyUnrecorded { intervention: intervention }
-    BootstrapCustodyPinned { locus: locus } =>
+    gunbc.cloudflare.r2_origin.BootstrapCustodyPinned { locus: locus } =>
       match origin {
-        R2OriginUnallocated { purpose: purpose } =>
+        gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: purpose } =>
           R2MintOriginUnallocated { purpose: purpose }
-        R2OriginAllocated { bucket: bucket } =>
+        gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       match account {
-        CloudflareAccountUnallocated { company: _, intervention: intervention } =>
+        gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: intervention } =>
           R2MintAccountUnallocated { intervention: intervention }
-        CloudflareAccountAllocated { company: _, account_id: account_id } =>
+        gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: _, account_id: account_id } =>
           match admit_r2_origin_token_mint(
             profile: profile,
             name: r2_origin_token_name(profile: profile, bucket: bucket),
@@ -323,18 +225,18 @@ fn classify_r2_mint(
             jurisdiction: bucket.jurisdiction,
             bucket_name: bucket.bucket_name as String,
           ) {
-            AccountTokenApiMintAdmitted { shape: _, request: request } =>
+            extdeps.cloudflare.account_api_tokens.AccountTokenApiMintAdmitted { shape: _, request: request } =>
               R2MintReady {
                 account_id: account_id,
                 bootstrap_locus: locus,
                 request: request,
               }
-            AccountTokenApiMintRefusedHumanDashboardOnly { shape: s } =>
-              R2MintAdmissionRefused { standing: AccountTokenApiMintRefusedHumanDashboardOnly { shape: s } }
-            AccountTokenApiMintRefusedGrantPolicyMismatch { shape: s, request: r } =>
-              R2MintAdmissionRefused { standing: AccountTokenApiMintRefusedGrantPolicyMismatch { shape: s, request: r } }
-            AccountTokenApiMintRefusedLifetimeMismatch { shape: s, request: r } =>
-              R2MintAdmissionRefused { standing: AccountTokenApiMintRefusedLifetimeMismatch { shape: s, request: r } }
+            extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedHumanDashboardOnly { shape: s } =>
+              R2MintAdmissionRefused { standing: extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedHumanDashboardOnly { shape: s } }
+            extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedGrantPolicyMismatch { shape: s, request: r } =>
+              R2MintAdmissionRefused { standing: extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedGrantPolicyMismatch { shape: s, request: r } }
+            extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedLifetimeMismatch { shape: s, request: r } =>
+              R2MintAdmissionRefused { standing: extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedLifetimeMismatch { shape: s, request: r } }
           }
       }
       }
@@ -342,88 +244,88 @@ fn classify_r2_mint(
   }
 }
 
-fn burden_instructions(burden: ProvisioningHumanBurden) -> String {
+fn burden_instructions(burden: std.human_intervention.ProvisioningHumanBurden) -> String {
   join(map(burden.interventions, i => i.instruction as String), " | ")
 }
 
 fn bootstrap_burden_text() -> String {
-  burden_instructions(burden: cloudflare_r2_token_human_burden())
+  burden_instructions(burden: gunbc.cloudflare.r2_token_mint.cloudflare_r2_token_human_burden())
 }
 
 type R2MintBootstrapStanding
   = R2MintBootstrapReady {
-      account_id: CloudflareAccountId
-      request: CreateAccountTokenRequest
+      account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId
+      request: extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest
       bootstrap: Secret
       gcp_token: Secret
-      resolved_version: SmResolvedVersionIdentity
-      container: ObservedSecretContainer?
+      resolved_version: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity
+      container: gunbc.secret_provision_actuator.ObservedSecretContainer?
     }
-  | R2MintBootstrapRefused { cause: NonEmptyStr }
+  | R2MintBootstrapRefused { cause: std.types.NonEmptyStr }
 
 fn r2_mint_bootstrap(
   profile: R2OriginTokenProfile,
-  purpose: BucketPurpose,
+  purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
   requirement: R2MintContainerRequirement,
 ) -> R2MintBootstrapStanding {
-  let origin = bucket_purpose_origin_standing(purpose: purpose)
+  let origin = gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose)
   match r2_origin_token_secret_id(profile: profile, origin: origin) {
-    Absent =>
-      R2MintBootstrapRefused { cause: concat("NO BUCKET ALLOCATED FOR ", bucket_purpose_key(purpose: purpose)) as NonEmptyStr }
-    Present { value: secret_id } =>
-  match resolve_access_token() {
-    AccessTokenUpsertRequired { plan: plan } =>
+    std.optional.Absent =>
+      R2MintBootstrapRefused { cause: concat("NO BUCKET ALLOCATED FOR ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose)) as std.types.NonEmptyStr }
+    std.optional.Present { value: secret_id } =>
+  match gunbc.auth.access_token_source.resolve_access_token() {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
       R2MintBootstrapRefused {
-        cause: concat("NO GCP ACCESS TOKEN: ", access_token_upsert_required_reason(plan: plan)) as NonEmptyStr,
+        cause: concat("NO GCP ACCESS TOKEN: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) as std.types.NonEmptyStr,
       }
-    AccessTokenEnsureRefused { reason: reason } =>
-      R2MintBootstrapRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as NonEmptyStr }
-    AccessTokenReady { token: gcp_token } => {
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: reason } =>
+      R2MintBootstrapRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as std.types.NonEmptyStr }
+    gunbc.auth.access_token_source.AccessTokenReady { token: gcp_token } => {
       let container_standing = match requirement {
         CustodyContainerNotNeeded { reason: reason } => R2MintCustodyContainerNotObserved { reason: reason }
         EnsureCustodyContainer => ensure_r2_mint_custody_container(secret_id: secret_id, gcp_token: gcp_token)
       }
       match classify_r2_mint(
     profile: profile,
-    account: fleet_cloudflare_account_standing(),
-    custody: fleet_cloudflare_bootstrap_custody(),
+    account: gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing(),
+    custody: gunbc.cloudflare.r2_origin.fleet_cloudflare_bootstrap_custody(),
     origin: origin,
     container: r2_mint_container_admission(standing: container_standing),
   ) {
     R2MintCustodyContainerAbsent { intervention: intervention } =>
       R2MintBootstrapRefused { cause: intervention.instruction }
     R2MintBootstrapCustodyUnrecorded { intervention: intervention } =>
-      R2MintBootstrapRefused { cause: concat("NO BOOTSTRAP TOKEN IN CUSTODY: ", intervention.instruction as String) as NonEmptyStr }
+      R2MintBootstrapRefused { cause: concat("NO BOOTSTRAP TOKEN IN CUSTODY: ", intervention.instruction as String) as std.types.NonEmptyStr }
     R2MintAccountUnallocated { intervention: intervention } =>
-      R2MintBootstrapRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as NonEmptyStr }
+      R2MintBootstrapRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as std.types.NonEmptyStr }
     R2MintOriginUnallocated { purpose: purpose } =>
-      R2MintBootstrapRefused { cause: concat("NO BUCKET ALLOCATED FOR ", bucket_purpose_key(purpose: purpose)) as NonEmptyStr }
+      R2MintBootstrapRefused { cause: concat("NO BUCKET ALLOCATED FOR ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose)) as std.types.NonEmptyStr }
     R2MintAdmissionRefused { standing: standing } =>
-      R2MintBootstrapRefused { cause: concat("THE MINT WAS NOT ADMITTED: ", mint_refusal_text(standing: standing)) as NonEmptyStr }
+      R2MintBootstrapRefused { cause: concat("THE MINT WAS NOT ADMITTED: ", mint_refusal_text(standing: standing)) as std.types.NonEmptyStr }
     R2MintReady { account_id: account_id, bootstrap_locus: locus, request: request } =>
       {
         let container = observed_container_or_none(standing: container_standing)
-          match fetch_secret_ref_credential_with_token(
+          match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(
             secret_ref: locus,
             access_token: gcp_token,
           ) {
-            SecretCredentialAccessUpsertRequired { plan: _ } =>
+            gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
               R2MintBootstrapRefused {
-                cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access ensure requires an interactive authentication that this run cannot perform" as NonEmptyStr,
+                cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access ensure requires an interactive authentication that this run cannot perform" as std.types.NonEmptyStr,
               }
-            SecretCredentialFetchRefused { reason: reason } =>
-              R2MintBootstrapRefused { cause: concat("THE BOOTSTRAP TOKEN COULD NOT BE READ: ", reason as String) as NonEmptyStr }
-            SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+            gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: reason } =>
+              R2MintBootstrapRefused { cause: concat("THE BOOTSTRAP TOKEN COULD NOT BE READ: ", reason as String) as std.types.NonEmptyStr }
+            gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
               R2MintBootstrapRefused {
-                cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access response did not decode" as NonEmptyStr,
+                cause: "THE BOOTSTRAP TOKEN COULD NOT BE READ: the access response did not decode" as std.types.NonEmptyStr,
               }
-            SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
+            gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
               R2MintBootstrapRefused {
                 cause: concat(concat(
                   "THE BOOTSTRAP READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested),
-                  concat(", answered about ", resolved)) as NonEmptyStr,
+                  concat(", answered about ", resolved)) as std.types.NonEmptyStr,
               }
-            SecretCredentialReady { credential: bootstrap, resolved_version: identity } =>
+            gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: bootstrap, resolved_version: identity } =>
               R2MintBootstrapReady {
                 account_id: account_id,
                 request: request,
@@ -441,30 +343,30 @@ fn r2_mint_bootstrap(
 }
 
 type R2AccountTokenListing
-  = R2AccountTokensListed { tokens: List<AccountTokenListRow> }
-  | R2AccountTokenListRefused { cause: NonEmptyStr }
+  = R2AccountTokensListed { tokens: std.types.List<extdeps.cloudflare.account_api_tokens.AccountTokenListRow> }
+  | R2AccountTokenListRefused { cause: std.types.NonEmptyStr }
 
 fn list_account_tokens(
   bootstrap: Secret,
-  account_id: CloudflareAccountId,
+  account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
 ) -> R2AccountTokenListing {
-  match cloudflare.AccountTokens.List(
+  match extdeps.cloudflare.account_api_tokens.cloudflare.AccountTokens.List(
     auth_token: bootstrap,
     account_id: account_id as String,
   ) {
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status: _, body: body } =>
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST REFUSED: ", body) as NonEmptyStr }
-      RestTransportRefused { cause: cause } =>
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST GOT NO RESPONSE: ", cause as String) as NonEmptyStr }
-      RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST NOT SENT: ", cause as String) as NonEmptyStr }
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status: _, body: body } =>
+        R2AccountTokenListRefused { cause: concat("TOKEN LIST REFUSED: ", body) as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestTransportRefused { cause: cause } =>
+        R2AccountTokenListRefused { cause: concat("TOKEN LIST GOT NO RESPONSE: ", cause as String) as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        R2AccountTokenListRefused { cause: concat("TOKEN LIST NOT SENT: ", cause as String) as std.types.NonEmptyStr }
       }
-      RestBodyUndecodable { status: _, cause: cause } =>
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST BODY DID NOT DECODE: ", cause as String) as NonEmptyStr }
+      extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } =>
+        R2AccountTokenListRefused { cause: concat("TOKEN LIST BODY DID NOT DECODE: ", cause as String) as std.types.NonEmptyStr }
     }
-    RestAnswered { answer: listed } =>
+    extdeps.transports.rest.RestAnswered { answer: listed } =>
       R2AccountTokensListed { tokens: listed.tokens }
   }
 }
@@ -473,68 +375,68 @@ fn r2_token_mint_readback(
   outcome: R2TokenMintOutcome,
   listing: R2AccountTokenListing,
   intended_name: String,
-) -> Readback<R2TokenMintAnswer, NonEmptyStr> {
+) -> std.delivery.Readback<R2TokenMintAnswer, std.types.NonEmptyStr> {
   match listing {
     R2AccountTokenListRefused { cause: cause } =>
-      ReadbackUnavailable { cause: r2_token_mint_refused_note(outcome: outcome, cause: cause) }
+      std.delivery.ReadbackUnavailable { cause: r2_token_mint_refused_note(outcome: outcome, cause: cause) }
     R2AccountTokensListed { tokens: rows } =>
-      ReadbackUnavailable { cause: r2_token_mint_reconciliation_note(outcome: outcome, rows: rows, intended_name: intended_name) }
+      std.delivery.ReadbackUnavailable { cause: r2_token_mint_reconciliation_note(outcome: outcome, rows: rows, intended_name: intended_name) }
   }
 }
 
-fn r2_token_mint_refused_note(outcome: R2TokenMintOutcome, cause: NonEmptyStr) -> NonEmptyStr {
-  let original = match outcome { Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as NonEmptyStr }
-  concat(original, concat("; the account token listing was refused: ", cause)) as NonEmptyStr
+fn r2_token_mint_refused_note(outcome: R2TokenMintOutcome, cause: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  let original = match outcome { std.delivery.Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as std.types.NonEmptyStr }
+  concat(original, concat("; the account token listing was refused: ", cause)) as std.types.NonEmptyStr
 }
 
-fn r2_token_mint_reconciliation_note(outcome: R2TokenMintOutcome, rows: List<AccountTokenListRow>, intended_name: String) -> NonEmptyStr {
-  let original = match outcome { Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as NonEmptyStr }
+fn r2_token_mint_reconciliation_note(outcome: R2TokenMintOutcome, rows: std.types.List<extdeps.cloudflare.account_api_tokens.AccountTokenListRow>, intended_name: String) -> std.types.NonEmptyStr {
+  let original = match outcome { std.delivery.Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as std.types.NonEmptyStr }
   let candidate_ids = fold(rows, init: "", f: (acc, row) =>
     if row.name == intended_name && row.status != "revoked" {
       concat(acc, concat(concat(row.id as String, ","), ""))
     } else { acc }
   )
   if candidate_ids == "" {
-    concat(original, concat("; no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created"))) as NonEmptyStr
+    concat(original, concat("; no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created"))) as std.types.NonEmptyStr
   } else {
-    concat(original, concat(concat(" tokens named ", intended_name), concat(" are listed as RECONCILIATION CANDIDATES [", concat(concat(candidate_ids, "] -- a shared name does not identify THIS mint, so the create stays UNRESOLVED; a human confirms which candidate is this attempt and revokes it by id; this run never creates again"))))) as NonEmptyStr
+    concat(original, concat(concat(" tokens named ", intended_name), concat(" are listed as RECONCILIATION CANDIDATES [", concat(concat(candidate_ids, "] -- a shared name does not identify THIS mint, so the create stays UNRESOLVED; a human confirms which candidate is this attempt and revokes it by id; this run never creates again"))))) as std.types.NonEmptyStr
   }
 }
 
 fn reconcile_r2_token_mint(outcome: R2TokenMintOutcome, listing: R2AccountTokenListing, intended_name: String) -> R2TokenMintOutcome {
-  settle_by_readback(d: outcome, rb: r2_token_mint_readback(outcome: outcome, listing: listing, intended_name: intended_name))
+  std.delivery.settle_by_readback(d: outcome, rb: r2_token_mint_readback(outcome: outcome, listing: listing, intended_name: intended_name))
 }
 
-fn origin_credential_pin_is_exact(credential: OriginCredentialStanding) -> Bool {
+fn origin_credential_pin_is_exact(credential: gunbc.cloudflare.r2_origin.OriginCredentialStanding) -> Bool {
   match credential {
-    OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
-    OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
-    OriginCredentialPinned { access_key_id: _, token_value: locus } =>
+    gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _, secret_id: _ } => false
+    gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => false
+    gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: locus } =>
       (locus.version as String) != "latest"
         && (locus.version as String) != "pending"
   }
 }
 
-fn origin_read_pin_is_exact(origin: R2OriginStanding) -> Bool {
+fn origin_read_pin_is_exact(origin: gunbc.cloudflare.r2_origin.R2OriginStanding) -> Bool {
   match origin {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: bucket } =>
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       origin_credential_pin_is_exact(credential: bucket.read_credential)
   }
 }
 
 type R2TokenMintAnswer =
-    R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
-  | R2TokenMintStoreRefused { cause: NonEmptyStr }
+    R2TokenMinted { token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken, pair: extdeps.cloudflare.r2.R2S3AccessPair }
+  | R2TokenMintStoreRefused { cause: std.types.NonEmptyStr }
 
-type R2TokenMintOutcome = Delivery<R2TokenMintAnswer, NonEmptyStr>
+type R2TokenMintOutcome = Delivery<R2TokenMintAnswer, std.types.NonEmptyStr>
 
 fn mint_r2_origin_token(
-  account_id: CloudflareAccountId,
-  request: CreateAccountTokenRequest,
+  account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
+  request: extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest,
   bootstrap: Secret,
 ) -> R2TokenMintOutcome {
-  match cloudflare.AccountTokens.Create(
+  match extdeps.cloudflare.account_api_tokens.cloudflare.AccountTokens.Create(
     auth_token: bootstrap,
     account_id: account_id as String,
     name: request.name,
@@ -542,61 +444,61 @@ fn mint_r2_origin_token(
     not_before: request.not_before,
     expires_on: request.expires_on,
   ) {
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status: status, body: body } =>
-        if mutation_status_is_commit_ambiguous(status: status) {
-          uncertain(
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status: status, body: body } =>
+        if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
+          std.delivery.uncertain(
             concat(
               "AccountTokens.Create answered with a server-error status, which does not establish that the mutation did not commit; a token may exist on the account whose value -- returned once -- was never read: ",
-              body) as NonEmptyStr,
+              body) as std.types.NonEmptyStr,
           )
         } else {
-          settled_by_answer(R2TokenMintStoreRefused {
-            cause: concat("Cloudflare refused the token create: ", body) as NonEmptyStr,
+          std.delivery.settled_by_answer(R2TokenMintStoreRefused {
+            cause: concat("Cloudflare refused the token create: ", body) as std.types.NonEmptyStr,
           })
         }
-      RestTransportRefused { cause: cause } =>
-        uncertain(
+      extdeps.transports.rest.RestTransportRefused { cause: cause } =>
+        std.delivery.uncertain(
           concat(
             "no response arrived for AccountTokens.Create, so a token may exist on the account with nobody holding its value; reconcile by listing the account's tokens rather than creating again: ",
-            cause as String) as NonEmptyStr,
+            cause as String) as std.types.NonEmptyStr,
         )
-      RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        proven_not_sent(
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        std.delivery.proven_not_sent(
           concat(
             "AccountTokens.Create was not sent, so no token was created: ",
-            cause as String) as NonEmptyStr,
+            cause as String) as std.types.NonEmptyStr,
         )
       }
-      RestBodyUndecodable { status: _, cause: cause } =>
-        uncertain(
+      extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } =>
+        std.delivery.uncertain(
           concat(
             "AccountTokens.Create answered with a body this client could not decode, so the outcome is unread rather than known and the value -- returned once -- may be lost: ",
-            cause as String) as NonEmptyStr,
+            cause as String) as std.types.NonEmptyStr,
         )
     }
-    RestAnswered { answer: created } =>
-      match created_account_token_from_create_response(
-        response: CreatedAccountTokenCreateResponse {
+    extdeps.transports.rest.RestAnswered { answer: created } =>
+      match extdeps.cloudflare.account_api_tokens.created_account_token_from_create_response(
+        response: (extdeps.cloudflare.account_api_tokens.CreatedAccountTokenCreateResponse {
           id: created.id,
           name: created.name,
           status: created.status,
           value: created.value,
           expires_on: created.expires_on,
           not_before: created.not_before,
-        }
+        })
       ) {
-        Absent =>
-          uncertain(
+        std.optional.Absent =>
+          std.delivery.uncertain(
             concat(
               "AccountTokens.Create reported success with a status this model does not recognize, so a token exists whose state is unknown and whose value this run cannot safely store: ",
-              created.status) as NonEmptyStr,
+              created.status) as std.types.NonEmptyStr,
           )
-        Present { value: token } =>
-          settled_by_answer(R2TokenMinted {
+        std.optional.Present { value: token } =>
+          std.delivery.settled_by_answer(R2TokenMinted {
             token: token,
-            pair: r2_s3_access_pair_from_created_token(token: token),
+            pair: extdeps.cloudflare.r2.r2_s3_access_pair_from_created_token(token: token),
           })
       }
   }
@@ -605,7 +507,7 @@ fn mint_r2_origin_token(
 type R2MintedCustodyStanding
   = NothingWasWritten
   | WriteOutcomeUnknown
-  | VersionLandedUnverified { version: NonEmptyStr }
+  | VersionLandedUnverified { version: std.types.NonEmptyStr }
 
 fn minted_custody_line(custody: R2MintedCustodyStanding) -> String {
   match custody {
@@ -629,74 +531,74 @@ fn minted_custody_action(custody: R2MintedCustodyStanding) -> String {
 
 type R2CredentialStored
   = R2CredentialStoredAt { version_resource: String }
-  | R2CredentialStoreRefused { cause: NonEmptyStr, custody: R2MintedCustodyStanding }
+  | R2CredentialStoreRefused { cause: std.types.NonEmptyStr, custody: R2MintedCustodyStanding }
 
 fn store_minted_token(
-  token: CreatedAccountToken,
-  locus: SecretRef,
+  token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken,
+  locus: extdeps.cloud.gcp.secret_ref.SecretRef,
   gcp_token: Secret,
-  container: ObservedSecretContainer,
+  container: gunbc.secret_provision_actuator.ObservedSecretContainer,
 ) -> R2CredentialStored {
-  match snapshot_minted_secret(payload: token.value) {
-    CredentialSnapshotRefused { cause: cause } =>
+  match gunbc.secret_provision_actuator.snapshot_minted_secret(payload: token.value) {
+    gunbc.secret_provision_actuator.CredentialSnapshotRefused { cause: cause } =>
       R2CredentialStoreRefused {
         cause: concat(
           "THE TOKEN WAS MINTED AND COULD NOT BE CAPTURED FOR STORAGE, so its value -- returned once -- is lost and the token must be revoked from the account: ",
-          cause as String) as NonEmptyStr,
+          cause as String) as std.types.NonEmptyStr,
                 custody: NothingWasWritten,
               }
-    CredentialSnapshotRefusedResidueRemains { workspace: workspace, cause: cause } =>
+    gunbc.secret_provision_actuator.CredentialSnapshotRefusedResidueRemains { workspace: workspace, cause: cause } =>
       R2CredentialStoreRefused {
         cause: concat(concat(
           "THE TOKEN WAS MINTED, NOT STORED, AND PLAINTEXT MAY REMAIN AT ", workspace as String),
-          concat(": ", cause as String)) as NonEmptyStr,
+          concat(": ", cause as String)) as std.types.NonEmptyStr,
                 custody: NothingWasWritten,
               }
-    CredentialSnapshotTaken { snapshot: snapshot } => {
-      let attempt = concat("cloudflare-r2-origin-token-mint:", locus.secret as String) as SecretProvisionAttemptIdentity
-      let capability = version_add_capability_for_observed_container(
+    gunbc.secret_provision_actuator.CredentialSnapshotTaken { snapshot: snapshot } => {
+      let attempt = concat("cloudflare-r2-origin-token-mint:", locus.secret as String) as gunbc.secret_provision.SecretProvisionAttemptIdentity
+      let capability = gunbc.secret_provision_actuator.version_add_capability_for_observed_container(
         container: container,
         attempt: attempt,
         snapshot: snapshot,
       )
-      match add_initial_version(capability: capability, token: gcp_token) {
-            Answered { answer: VersionAdditionRejected { cause: cause }, running: _ } =>
+      match gunbc.secret_provision_actuator.add_initial_version(capability: capability, token: gcp_token) {
+            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAdditionRejected { cause: cause }, running: _ } =>
               R2CredentialStoreRefused {
-                cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION WAS REFUSED: ", cause as String) as NonEmptyStr,
+                cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION WAS REFUSED: ", cause as String) as std.types.NonEmptyStr,
                 custody: NothingWasWritten,
               }
-            ProvenNotSent { cause: cause } =>
+            std.delivery.ProvenNotSent { cause: cause } =>
               R2CredentialStoreRefused {
                 cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION NEVER SENT: ", concat(cause as String,
-                  " -- nothing reached the service, so the version add is safe to re-run")) as NonEmptyStr,
+                  " -- nothing reached the service, so the version add is safe to re-run")) as std.types.NonEmptyStr,
                 custody: NothingWasWritten,
               }
-            Uncertain { cause: cause } =>
+            std.delivery.Uncertain { cause: cause } =>
               R2CredentialStoreRefused {
-                cause: concat("THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: ", cause as String) as NonEmptyStr,
+                cause: concat("THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: ", cause as String) as std.types.NonEmptyStr,
                 custody: WriteOutcomeUnknown,
               }
-            Answered { answer: VersionAddedButUnverified { version: version, cause: cause }, running: _ } =>
+            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedButUnverified { version: version, cause: cause }, running: _ } =>
               R2CredentialStoreRefused {
                 cause: concat(concat(concat("A VERSION LANDED AT ", version as String), " BUT DID NOT VERIFY: "),
-                  concat(cause as String, " -- disable that version rather than rewriting it")) as NonEmptyStr,
-                custody: VersionLandedUnverified { version: version as NonEmptyStr },
+                  concat(cause as String, " -- disable that version rather than rewriting it")) as std.types.NonEmptyStr,
+                custody: VersionLandedUnverified { version: version as std.types.NonEmptyStr },
               }
-            Answered { answer: VersionAddedAndVerified { verified: verified }, running: _ } =>
-              R2CredentialStoredAt { version_resource: verified_exact_ref(verified) as String }
+            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: verified }, running: _ } =>
+              R2CredentialStoredAt { version_resource: gunbc.secret_provision_actuator.verified_exact_ref(verified) as String }
       }
     }
   }
 }
 
-fn list_account_tokens_for_reconcile() -> ProcessExit {
+fn list_account_tokens_for_reconcile() -> std.process.ProcessExit {
   match r2_mint_bootstrap(
     profile: R2OriginObjectRead,
-    purpose: FabricDurableOrigin {},
+    purpose: (gunbc.cloudflare.r2_origin.FabricDurableOrigin {}),
     requirement: CustodyContainerNotNeeded { reason: r2_mint_container_not_required_reason },
   ) {
     R2MintBootstrapRefused { cause: cause } =>
-      exit_failure(reason: cause as String)
+      std.process.exit_failure(reason: cause as String)
     R2MintBootstrapReady {
       account_id: account_id,
       request: _,
@@ -707,31 +609,31 @@ fn list_account_tokens_for_reconcile() -> ProcessExit {
     } =>
       match list_account_tokens(bootstrap: bootstrap, account_id: account_id) {
         R2AccountTokenListRefused { cause: cause } =>
-          exit_failure(reason: cause as String)
+          std.process.exit_failure(reason: cause as String)
         R2AccountTokensListed { tokens: tokens } => {
           let lines = map(tokens, row => join([row.id as String, row.name, row.status], "\t"))
-          let written = Filesystem.Write(
+          let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
             path: "/tmp/r2-account-token-list.txt",
             content: join(lines, "\n"),
           )
           if written.success {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: concat("LIST SUCCEEDED AND THE FILE COULD NOT BE WRITTEN: ", written.error))
+            std.process.exit_failure(reason: concat("LIST SUCCEEDED AND THE FILE COULD NOT BE WRITTEN: ", written.error))
           }
         }
       }
   }
 }
 
-fn revoke_unheld_object_read_token() -> ProcessExit {
+fn revoke_unheld_object_read_token() -> std.process.ProcessExit {
   match r2_mint_bootstrap(
     profile: R2OriginObjectRead,
-    purpose: FabricDurableOrigin {},
+    purpose: (gunbc.cloudflare.r2_origin.FabricDurableOrigin {}),
     requirement: CustodyContainerNotNeeded { reason: r2_mint_container_not_required_reason },
   ) {
     R2MintBootstrapRefused { cause: cause } =>
-      exit_failure(reason: cause as String)
+      std.process.exit_failure(reason: cause as String)
     R2MintBootstrapReady {
       account_id: account_id,
       request: request,
@@ -742,7 +644,7 @@ fn revoke_unheld_object_read_token() -> ProcessExit {
     } =>
       match list_account_tokens(bootstrap: bootstrap, account_id: account_id) {
         R2AccountTokenListRefused { cause: cause } =>
-          exit_failure(reason: cause as String)
+          std.process.exit_failure(reason: cause as String)
         R2AccountTokensListed { tokens: tokens } => {
           let hit_count = fold(
             tokens,
@@ -750,10 +652,10 @@ fn revoke_unheld_object_read_token() -> ProcessExit {
             f: (n, row) => if row.name == request.name { n + 1 } else { n },
           )
           if hit_count == 0 {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
             if hit_count != 1 {
-              exit_failure(reason: concat(
+              std.process.exit_failure(reason: concat(
                 "MORE THAN ONE TOKEN SHARES THE OBJECT-READ NAME, NOTHING REVOKED: ",
                 request.name))
             } else {
@@ -762,52 +664,52 @@ fn revoke_unheld_object_read_token() -> ProcessExit {
                 init: "",
                 f: (acc, row) => if row.name == request.name { row.id as String } else { acc },
               )
-              if origin_read_pin_is_exact(origin: fabric_durable_origin_standing()) {
-                exit_failure(reason: concat(
+              if origin_read_pin_is_exact(origin: gunbc.cloudflare.r2_origin.fabric_durable_origin_standing()) {
+                std.process.exit_failure(reason: concat(
                   "ORIGIN READ CREDENTIAL IS PINNED TO AN EXACT VERSION, NOTHING REVOKED: the named object-read token is the held mint ",
                   token_id))
               } else {
-                match cloudflare.AccountTokens.Delete(
+                match extdeps.cloudflare.account_api_tokens.cloudflare.AccountTokens.Delete(
                   auth_token: bootstrap,
                   account_id: account_id as String,
                   token_id: token_id,
                 ) {
-                  RestRefused { refusal: RestStatusRefused { status: status, body: body } } =>
-                    if mutation_status_is_commit_ambiguous(status: status) {
-                      exit_failure(reason: concat(
+                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: body } } =>
+                    if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
+                      std.process.exit_failure(reason: concat(
                         "REVOKE OUTCOME UNKNOWN, AND THIS RUN WILL NOT DELETE AGAIN: ",
                         body))
                     } else {
-                      exit_failure(reason: concat("REVOKE REFUSED: ", body))
+                      std.process.exit_failure(reason: concat("REVOKE REFUSED: ", body))
                     }
-                  RestRefused { refusal: RestTransportRefused { cause: cause } } =>
-                    exit_failure(reason: concat(
+                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: cause } } =>
+                    std.process.exit_failure(reason: concat(
                       "REVOKE GOT NO RESPONSE, AND THIS RUN WILL NOT DELETE AGAIN: ",
                       cause as String))
-                  RestRefused { refusal: RestCredentialRefused { refusal: credential_refusal } } => {
-                    let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-                    exit_failure(reason: concat(
+                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } } => {
+                    let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+                    std.process.exit_failure(reason: concat(
                       "REVOKE NOT SENT, SO NOTHING WAS DELETED: ",
                       cause as String))
                   }
-                  RestRefused { refusal: RestBodyUndecodable { status: _, cause: cause } } =>
-                    exit_failure(reason: concat(
+                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } } =>
+                    std.process.exit_failure(reason: concat(
                       "REVOKE BODY DID NOT DECODE, AND THIS RUN WILL NOT DELETE AGAIN: ",
                       cause as String))
-                  RestAnswered { answer: deleted } =>
+                  extdeps.transports.rest.RestAnswered { answer: deleted } =>
                     if deleted.success == false {
-                      exit_failure(reason: concat(
+                      std.process.exit_failure(reason: concat(
                         "REVOKE REPORTED HTTP SUCCESS WITH success=false, SO THE TOKEN MAY STILL EXIST: ",
                         token_id))
                     } else {
-                      let written = Filesystem.Write(
+                      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
                         path: "/tmp/r2-object-read-revoke-receipt.txt",
                         content: join(["revoked_token_id=", token_id, "name=", request.name], "\n"),
                       )
                       if written.success {
-                        ExitSuccess
+                        std.process.ExitSuccess
                       } else {
-                        exit_failure(reason: concat(
+                        std.process.exit_failure(reason: concat(
                           "REVOKE SUCCEEDED AND THE RECEIPT FILE COULD NOT BE WRITTEN: ",
                           written.error))
                       }
@@ -821,46 +723,46 @@ fn revoke_unheld_object_read_token() -> ProcessExit {
   }
 }
 
-fn run() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: FabricDurableOrigin {})
+fn run() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: gunbc.cloudflare.r2_origin.FabricDurableOrigin {})
 }
 
-fn run_object_write() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: FabricDurableOrigin {})
+fn run_object_write() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: gunbc.cloudflare.r2_origin.FabricDurableOrigin {})
 }
 
-fn run_bucket_admin() -> ProcessExit uses net: Network {
-  mint_origin_token_and_store(profile: R2AccountBucketAdmin, purpose: FabricDurableOrigin {})
+fn run_bucket_admin() -> std.process.ProcessExit uses net: Network {
+  mint_origin_token_and_store(profile: R2AccountBucketAdmin, purpose: gunbc.cloudflare.r2_origin.FabricDurableOrigin {})
 }
 
-fn run_boot_object_read() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: FabricBootOrigin {})
+fn run_boot_object_read() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: gunbc.cloudflare.r2_origin.FabricBootOrigin {})
 }
 
-fn run_boot_object_write() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: FabricBootOrigin {})
+fn run_boot_object_write() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: gunbc.cloudflare.r2_origin.FabricBootOrigin {})
 }
 
-fn run_cache_object_read() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: FabricCacheBlobs {})
+fn run_cache_object_read() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {})
 }
 
-fn run_cache_object_write() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: FabricCacheBlobs {})
+fn run_cache_object_write() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {})
 }
 
-fn run_workspace_object_read() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: FabricWorkspace {})
+fn run_workspace_object_read() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectRead, purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {})
 }
 
-fn run_workspace_object_write() -> ProcessExit {
-  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: FabricWorkspace {})
+fn run_workspace_object_write() -> std.process.ProcessExit {
+  mint_origin_token_and_store(profile: R2OriginObjectWrite, purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {})
 }
 
-fn origin_credential_already_pinned(profile: R2OriginTokenProfile, origin: R2OriginStanding) -> Bool {
+fn origin_credential_already_pinned(profile: R2OriginTokenProfile, origin: gunbc.cloudflare.r2_origin.R2OriginStanding) -> Bool {
   match origin {
-    R2OriginUnallocated { purpose: _ } => false
-    R2OriginAllocated { bucket: bucket } =>
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => false
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       origin_credential_pin_is_exact(credential: r2_origin_token_credential(profile: profile, bucket: bucket))
   }
 }
@@ -871,9 +773,9 @@ data r2_mint_receipt_path_prefix: String = "r2-"
 
 data r2_mint_receipt_path_suffix: String = "-mint-receipt.txt"
 
-data r2_mint_receipt_run_id_env: NonEmptyStr = "GITHUB_RUN_ID" as NonEmptyStr
+data r2_mint_receipt_run_id_env: std.types.NonEmptyStr = "GITHUB_RUN_ID" as std.types.NonEmptyStr
 
-data r2_mint_receipt_run_attempt_env: NonEmptyStr = "GITHUB_RUN_ATTEMPT" as NonEmptyStr
+data r2_mint_receipt_run_attempt_env: std.types.NonEmptyStr = "GITHUB_RUN_ATTEMPT" as std.types.NonEmptyStr
 
 fn r2_mint_receipt_scope(run_id: String, run_attempt: String) -> String {
   join([run_id, "-", run_attempt], "")
@@ -894,7 +796,7 @@ fn r2_mint_receipt_dir(scope: R2MintReceiptScope) -> String {
   }
 }
 
-fn r2_mint_receipt_path_in(scope: R2MintReceiptScope, request: CreateAccountTokenRequest) -> String {
+fn r2_mint_receipt_path_in(scope: R2MintReceiptScope, request: extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest) -> String {
   join([
     r2_mint_receipt_dir(scope: scope),
     r2_mint_receipt_path_prefix,
@@ -915,11 +817,11 @@ fn r2_mint_receipt_glob_in(scope: R2MintReceiptScope, profile: R2OriginTokenProf
 
 type R2MintReceiptDirStanding
   = R2MintReceiptDirReady
-  | R2MintReceiptDirRefused { cause: NonEmptyStr }
+  | R2MintReceiptDirRefused { cause: std.types.NonEmptyStr }
 
 fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStanding {
   let dir = r2_mint_receipt_dir(scope: scope)
-  let made = shell.Mkdir.Parents(path: dir as FilePath)
+  let made = shell.Mkdir.Parents(path: dir as std.types.FilePath)
   if made.success {
     R2MintReceiptDirReady
   } else {
@@ -927,23 +829,23 @@ fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStan
       cause: join([
         "THE RECEIPT DIRECTORY COULD NOT BE CREATED AT ", dir,
         ", so a mint would have nowhere to record the token id it may need revoked (mkdir -p refused; extdeps.shell Mkdir.Parents reports only exit status, so there is no errno to carry here)",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
 
 fn r2_mint_receipt_scope_for_this_run() -> R2MintReceiptScope {
   match shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
-    Absent => R2MintReceiptUnscoped
-    Present { value: run_id } =>
+    std.optional.Absent => R2MintReceiptUnscoped
+    std.optional.Present { value: run_id } =>
       match shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
-        Absent => R2MintReceiptUnscoped
-        Present { value: run_attempt } =>
-          if trim(s: run_id) == "" || trim(s: run_attempt) == "" {
+        std.optional.Absent => R2MintReceiptUnscoped
+        std.optional.Present { value: run_attempt } =>
+          if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" {
             R2MintReceiptUnscoped
           } else {
             R2MintReceiptAttemptScoped {
-              scope: r2_mint_receipt_scope(run_id: trim(s: run_id), run_attempt: trim(s: run_attempt)),
+              scope: r2_mint_receipt_scope(run_id: std.algebra.trim(s: run_id), run_attempt: std.algebra.trim(s: run_attempt)),
             }
           }
       }
@@ -951,8 +853,8 @@ fn r2_mint_receipt_scope_for_this_run() -> R2MintReceiptScope {
 }
 
 fn r2_orphan_receipt_content(
-  token: CreatedAccountToken,
-  cause: NonEmptyStr,
+  token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken,
+  cause: std.types.NonEmptyStr,
   custody: R2MintedCustodyStanding,
 ) -> String {
   join(
@@ -968,24 +870,24 @@ fn r2_orphan_receipt_content(
 }
 
 fn refuse_with_orphan_receipt(
-  token: CreatedAccountToken,
-  request: CreateAccountTokenRequest,
-  cause: NonEmptyStr,
+  token: extdeps.cloudflare.account_api_tokens.CreatedAccountToken,
+  request: extdeps.cloudflare.account_api_tokens.CreateAccountTokenRequest,
+  cause: std.types.NonEmptyStr,
   custody: R2MintedCustodyStanding,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let path = r2_mint_receipt_path_in(scope: r2_mint_receipt_scope_for_this_run(), request: request)
-  let written = Filesystem.Write(
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: path,
     content: r2_orphan_receipt_content(token: token, cause: cause, custody: custody),
   )
   if written.success {
-    exit_failure(reason: join([
+    std.process.exit_failure(reason: join([
       "STORE REFUSED AFTER THE TOKEN WAS MINTED, SO A LIVE CREDENTIAL EXISTS -- token_id=",
       token.id as String, " ", minted_custody_line(custody: custody), ": ", cause as String,
       " || ", minted_custody_action(custody: custody), " || receipt written to ", path,
     ], ""))
   } else {
-    exit_failure(reason: join([
+    std.process.exit_failure(reason: join([
       "STORE REFUSED AFTER THE TOKEN WAS MINTED, SO A LIVE CREDENTIAL EXISTS -- token_id=",
       token.id as String, " ", minted_custody_line(custody: custody), ": ", cause as String,
       " || ", minted_custody_action(custody: custody),
@@ -995,20 +897,20 @@ fn refuse_with_orphan_receipt(
   }
 }
 
-fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPurpose) -> ProcessExit {
-  let origin = bucket_purpose_origin_standing(purpose: purpose)
+fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: gunbc.cloudflare.r2_origin.BucketPurpose) -> std.process.ProcessExit {
+  let origin = gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose)
   match r2_origin_token_secret_id(profile: profile, origin: origin) {
-    Absent =>
-      exit_failure(reason: concat(concat("NO BUCKET ALLOCATED FOR ", bucket_purpose_key(purpose: purpose)), ", NOTHING CREATED"))
-    Present { value: secret_id } =>
+    std.optional.Absent =>
+      std.process.exit_failure(reason: concat(concat("NO BUCKET ALLOCATED FOR ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose)), ", NOTHING CREATED"))
+    std.optional.Present { value: secret_id } =>
   if origin_credential_already_pinned(profile: profile, origin: origin) {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "THE ORIGIN ALREADY PINS THIS CREDENTIAL TO AN EXACT VERSION, NOTHING CREATED: a second mint would leave a token on the account that no declaration names; rotate by editing the pin in gunbc.cloudflare.r2_origin first -- ",
       secret_id as String))
   } else {
   match r2_mint_bootstrap(profile: profile, purpose: purpose, requirement: EnsureCustodyContainer) {
     R2MintBootstrapRefused { cause: cause } =>
-      exit_failure(reason: concat(concat(
+      std.process.exit_failure(reason: concat(concat(
         cause as String, ", NOTHING CREATED || the dashboard ceremony this is waiting on: "),
         bootstrap_burden_text()))
     R2MintBootstrapReady {
@@ -1020,51 +922,51 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
       container: container,
     } =>
       match container {
-        Absent =>
-          exit_failure(reason: "THE CUSTODY CONTAINER WAS NOT ENSURED FOR A RUN THAT WOULD WRITE ONE, NOTHING CREATED: the mint asked for the ensure and the bracket returned none, so this run cannot show the destination exists and will not spend a Create to find out")
-        Present { value: container } =>
+        std.optional.Absent =>
+          std.process.exit_failure(reason: "THE CUSTODY CONTAINER WAS NOT ENSURED FOR A RUN THAT WOULD WRITE ONE, NOTHING CREATED: the mint asked for the ensure and the bracket returned none, so this run cannot show the destination exists and will not spend a Create to find out")
+        std.optional.Present { value: container } =>
       match ensure_r2_mint_receipt_dir(scope: r2_mint_receipt_scope_for_this_run()) {
         R2MintReceiptDirRefused { cause: dir_cause } =>
-          exit_failure(reason: concat(dir_cause as String, " -- NOTHING CREATED"))
+          std.process.exit_failure(reason: concat(dir_cause as String, " -- NOTHING CREATED"))
         R2MintReceiptDirReady =>
       match mint_r2_origin_token(
         account_id: account_id,
         request: request,
         bootstrap: bootstrap,
       ) {
-        ProvenNotSent { cause: cause } =>
-          exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
-        Uncertain { cause: cause } =>
+        std.delivery.ProvenNotSent { cause: cause } =>
+          std.process.exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
+        std.delivery.Uncertain { cause: cause } =>
           match reconcile_r2_token_mint(
-            outcome: uncertain(cause: cause),
+            outcome: std.delivery.uncertain(cause: cause),
             listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
             intended_name: request.name,
           ) {
-            Uncertain { cause: unresolved } =>
-              exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", unresolved as String))
-            ProvenNotSent { cause: not_sent } =>
-              exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", not_sent as String))
-            Answered { answer: settled } => match settled {
+            std.delivery.Uncertain { cause: unresolved } =>
+              std.process.exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", unresolved as String))
+            std.delivery.ProvenNotSent { cause: not_sent } =>
+              std.process.exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", not_sent as String))
+            std.delivery.Answered { answer: settled } => match settled {
               R2TokenMintStoreRefused { cause: rc } =>
-                exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", rc as String))
+                std.process.exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", rc as String))
               R2TokenMinted { token: _, pair: _ } =>
-                exit_failure(reason: "the create is answered minted but its value was never read; this run will not use or re-create it")
+                std.process.exit_failure(reason: "the create is answered minted but its value was never read; this run will not use or re-create it")
             }
           }
-        Answered { answer: a } => match a {
+        std.delivery.Answered { answer: a } => match a {
           R2TokenMintStoreRefused { cause: cause } =>
-            exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", cause as String))
+            std.process.exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", cause as String))
           R2TokenMinted { token: token, pair: _ } =>
           match store_minted_token(
             token: token,
-            locus: fleet_secret_ref(secret_id: secret_id),
+            locus: gunbc.secret_provision.fleet_secret_ref(secret_id: secret_id),
             gcp_token: gcp_token,
             container: container,
           ) {
             R2CredentialStoreRefused { cause: cause, custody: custody } =>
               refuse_with_orphan_receipt(token: token, request: request, cause: cause, custody: custody)
             R2CredentialStoredAt { version_resource: version_resource } => {
-              let written = Filesystem.Write(
+              let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
                 path: r2_mint_receipt_path_in(scope: r2_mint_receipt_scope_for_this_run(), request: request),
                 content: join(
                   [
@@ -1075,9 +977,9 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
                 ),
               )
               if written.success {
-                ExitSuccess
+                std.process.ExitSuccess
               } else {
-                exit_failure(reason: concat(
+                std.process.exit_failure(reason: concat(
                   "TOKEN WAS MINTED AND STORED BUT THE NON-SECRET RECEIPT FILE COULD NOT BE WRITTEN: ",
                   written.error))
               }
@@ -1092,15 +994,15 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
   }
 }
 
-fn mint_refusal_text(standing: AccountTokenApiMintStanding) -> String {
+fn mint_refusal_text(standing: extdeps.cloudflare.account_api_tokens.AccountTokenApiMintStanding) -> String {
   match standing {
-    AccountTokenApiMintAdmitted { shape: _, request: _ } =>
+    extdeps.cloudflare.account_api_tokens.AccountTokenApiMintAdmitted { shape: _, request: _ } =>
       "the mint was admitted, which is not a refusal; reaching this arm means the classifier routed an admitted standing into the refused position"
-    AccountTokenApiMintRefusedHumanDashboardOnly { shape: _ } =>
+    extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedHumanDashboardOnly { shape: _ } =>
       "the token shape says HumanDashboardAcquired, so AccountTokens.Create is not its route; only a shape acquired CreatedViaAccountTokensApi may be minted"
-    AccountTokenApiMintRefusedGrantPolicyMismatch { shape: _, request: _ } =>
+    extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedGrantPolicyMismatch { shape: _, request: _ } =>
       "the request's policy permission groups do not agree with the shape's grants, so the token created would not carry the access the shape claims"
-    AccountTokenApiMintRefusedLifetimeMismatch { shape: _, request: _ } =>
+    extdeps.cloudflare.account_api_tokens.AccountTokenApiMintRefusedLifetimeMismatch { shape: _, request: _ } =>
       "the request's expiry does not agree with the shape's declared lifetime"
   }
 }

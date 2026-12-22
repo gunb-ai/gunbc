@@ -1,51 +1,36 @@
 module gunbc.host.verified_binary_install
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.types { path_segment_is_safe }
-import std.optional { Present, Absent }
-import std.algebra { Cons, Empty, list_append, string_contains }
-import extdeps.exec.command { ArgvCommand, argv_words, shell_command_render }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.tar { tar_extract_command, TarNoOverwriteDir }
-import extdeps.tools.gnu_coreutils { mv_exact_destination_command, rm_recursive_force_command }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.posix.test_utility { test_executable_command }
-import extdeps.crypto.hash { Digest, sha256sum_file_command, sha256sum_line_digest, digest_shell_verify_line }
-import std.dissolution { DissolutionCondition, retires_dissolution }
-import std.decl_ref { decl_ref }
-import std.disposition { Disposition, RealizationDispatch, Scaffold }
 
 type VerifiedBinaryInstallParams {
-  url: NonEmptyStr
-  digest: Digest
+  url: std.types.NonEmptyStr
+  digest: extdeps.crypto.hash.Digest
   archive_member: String
-  download_path: NonEmptyStr
+  download_path: std.types.NonEmptyStr
   extract_root: String
-  dest_path: NonEmptyStr
-  exec_mode: NonEmptyStr
+  dest_path: std.types.NonEmptyStr
+  exec_mode: std.types.NonEmptyStr
   elevated: Bool
 }
 
-fn verified_binary_install_fetch_step(p: VerifiedBinaryInstallParams) -> ArgvCommand {
-  curl_download_command(url: p.url as String, destination: p.download_path as String)
+fn verified_binary_install_fetch_step(p: VerifiedBinaryInstallParams) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.curl.curl_download_command(url: p.url as String, destination: p.download_path as String)
 }
 
-fn verified_binary_install_verify_step(p: VerifiedBinaryInstallParams) -> ArgvCommand {
-  sha256sum_file_command(path: p.download_path as String)
+fn verified_binary_install_verify_step(p: VerifiedBinaryInstallParams) -> extdeps.exec.command.ArgvCommand {
+  extdeps.crypto.hash.sha256sum_file_command(path: p.download_path as String)
 }
 
 fn verified_binary_install_verify_line(p: VerifiedBinaryInstallParams) -> String {
-  digest_shell_verify_line(digest: p.digest, file_path: p.download_path)
+  extdeps.crypto.hash.digest_shell_verify_line(digest: p.digest, file_path: p.download_path)
 }
 
 type VerifiedBinaryInstallRefusal =
   | Unverifiable { observed_line: String }
-  | DigestMismatch { observed: Digest, expected: Digest }
+  | DigestMismatch { observed: extdeps.crypto.hash.Digest, expected: extdeps.crypto.hash.Digest }
   | MemberPathUnsound { member: String, extract_root: String }
 
 fn verified_binary_install_member_is_well_formed(member: String) -> Bool {
-  fold(split(s: member, delimiter: "/"), init: true, f: (acc, seg) => acc && path_segment_is_safe(raw: seg))
+  fold(split(s: member, delimiter: "/"), init: true, f: (acc, seg) => acc && std.types.path_segment_is_safe(raw: seg))
 }
 
 fn verified_binary_install_staged_path(p: VerifiedBinaryInstallParams) -> String {
@@ -54,8 +39,8 @@ fn verified_binary_install_staged_path(p: VerifiedBinaryInstallParams) -> String
 
 fn verified_binary_install_staged_root(p: VerifiedBinaryInstallParams) -> String {
   match split(s: p.archive_member, delimiter: "/") {
-    Empty => p.extract_root
-    Cons { head: first, tail: rest } =>
+    std.algebra.Empty => p.extract_root
+    std.algebra.Cons { head: first, tail: rest } =>
       if length(xs: rest) == 0 {
         p.extract_root
       } else {
@@ -67,26 +52,26 @@ fn verified_binary_install_staged_root(p: VerifiedBinaryInstallParams) -> String
 fn verified_binary_install_member_gate(p: VerifiedBinaryInstallParams) -> VerifiedBinaryInstallRefusal? {
   let derived = verified_binary_install_staged_path(p: p)
   if p.extract_root == "" {
-    Present { value: MemberPathUnsound { member: p.archive_member, extract_root: p.extract_root } }
+    std.optional.Present { value: MemberPathUnsound { member: p.archive_member, extract_root: p.extract_root } }
   } else if verified_binary_install_member_is_well_formed(member: p.archive_member) == false {
-    Present { value: MemberPathUnsound { member: p.archive_member, extract_root: p.extract_root } }
-  } else if string_contains(s: derived, pattern: "//") {
-    Present { value: MemberPathUnsound { member: p.archive_member, extract_root: p.extract_root } }
+    std.optional.Present { value: MemberPathUnsound { member: p.archive_member, extract_root: p.extract_root } }
+  } else if std.algebra.string_contains(s: derived, pattern: "//") {
+    std.optional.Present { value: MemberPathUnsound { member: p.archive_member, extract_root: p.extract_root } }
   } else {
     none
   }
 }
 
 type VerifiedBinaryInstallVerdict =
-  | Verified { observed: Digest }
+  | Verified { observed: extdeps.crypto.hash.Digest }
   | Refused { refusal: VerifiedBinaryInstallRefusal }
 
 type VerifiedBinaryInstallPlan =
-    Planned { steps: List<ArgvCommand> }
+    Planned { steps: std.types.List<extdeps.exec.command.ArgvCommand> }
   | RefusedToInstall {
       refusal: VerifiedBinaryInstallRefusal,
-      dest_path: NonEmptyStr,
-      source_url: NonEmptyStr,
+      dest_path: std.types.NonEmptyStr,
+      source_url: std.types.NonEmptyStr,
     }
 
 fn verified_binary_install_refusal_message(refusal: VerifiedBinaryInstallRefusal) -> String {
@@ -132,13 +117,13 @@ fn verified_binary_install_refusal_message(refusal: VerifiedBinaryInstallRefusal
 }
 
 fn verified_binary_install_admission(
-  expected: Digest,
+  expected: extdeps.crypto.hash.Digest,
   observed_sha256sum_line: String,
 ) -> VerifiedBinaryInstallVerdict {
-  match sha256sum_line_digest(line: observed_sha256sum_line) {
-    Absent =>
+  match extdeps.crypto.hash.sha256sum_line_digest(line: observed_sha256sum_line) {
+    std.optional.Absent =>
       Refused { refusal: Unverifiable { observed_line: observed_sha256sum_line } }
-    Present { value: d } =>
+    std.optional.Present { value: d } =>
       if d == expected {
         Verified { observed: d }
       } else {
@@ -147,23 +132,23 @@ fn verified_binary_install_admission(
   }
 }
 
-fn verified_binary_install_install_steps(p: VerifiedBinaryInstallParams) -> List<ArgvCommand> {
+fn verified_binary_install_install_steps(p: VerifiedBinaryInstallParams) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   let extract =
-    tar_extract_command(archive: p.download_path as String, into_directory: p.extract_root, strip_components: 0, existing_directories: TarNoOverwriteDir)
+    extdeps.tools.tar.tar_extract_command(archive: p.download_path as String, into_directory: p.extract_root, strip_components: 0, existing_directories: extdeps.tools.tar.TarNoOverwriteDir)
   let move_op =
-    mv_exact_destination_command(
+    extdeps.tools.gnu_coreutils.mv_exact_destination_command(
       source: verified_binary_install_staged_path(p: p),
       destination: p.dest_path as String,
     )
-  let mode_op = chmod_set_mode_command(chmod_program: chmod_binary_path, mode: p.exec_mode, path: p.dest_path as String)
+  let mode_op = extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: p.exec_mode, path: p.dest_path as String)
   let move =
-    if p.elevated { sudo_elevate_command(command: argv_words(command: move_op)) }
+    if p.elevated { extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: move_op)) }
     else { move_op }
   let mode =
-    if p.elevated { sudo_elevate_command(command: argv_words(command: mode_op)) }
+    if p.elevated { extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: mode_op)) }
     else { mode_op }
-  let cleanup_archive = rm_recursive_force_command(path: p.download_path as String)
-  let cleanup_staging = rm_recursive_force_command(path: verified_binary_install_staged_root(p: p))
+  let cleanup_archive = extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: p.download_path as String)
+  let cleanup_staging = extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: verified_binary_install_staged_root(p: p))
   [extract, move, mode, cleanup_archive, cleanup_staging]
 }
 
@@ -172,13 +157,13 @@ fn verified_binary_install_admitted_plan(
   observed_sha256sum_line: String,
 ) -> VerifiedBinaryInstallPlan {
   match verified_binary_install_member_gate(p: p) {
-    Present { value: unsound } =>
+    std.optional.Present { value: unsound } =>
       RefusedToInstall {
         refusal: unsound,
         dest_path: p.dest_path,
         source_url: p.url,
       }
-    Absent =>
+    std.optional.Absent =>
       match verified_binary_install_admission(expected: p.digest, observed_sha256sum_line: observed_sha256sum_line) {
         Refused { refusal: refusal } =>
           RefusedToInstall {
@@ -193,21 +178,21 @@ fn verified_binary_install_admitted_plan(
 
 fn verified_binary_install_plan_refusal_message(plan: VerifiedBinaryInstallPlan) -> String? {
   match plan {
-    Planned { steps: _ } => Absent
+    Planned { steps: _ } => std.optional.Absent
     RefusedToInstall { refusal: refusal, dest_path: _, source_url: _ } =>
-      Present { value: verified_binary_install_refusal_message(refusal: refusal) }
+      std.optional.Present { value: verified_binary_install_refusal_message(refusal: refusal) }
   }
 }
 
 fn verified_binary_install_plan_refusal(plan: VerifiedBinaryInstallPlan) -> VerifiedBinaryInstallRefusal? {
   match plan {
-    Planned { steps: _ } => Absent
-    RefusedToInstall { refusal: refusal, dest_path: _, source_url: _ } => Present { value: refusal }
+    Planned { steps: _ } => std.optional.Absent
+    RefusedToInstall { refusal: refusal, dest_path: _, source_url: _ } => std.optional.Present { value: refusal }
   }
 }
 
-fn verified_binary_install_destination_present_command(p: VerifiedBinaryInstallParams) -> ArgvCommand {
-  test_executable_command(path: p.dest_path as String)
+fn verified_binary_install_destination_present_command(p: VerifiedBinaryInstallParams) -> extdeps.exec.command.ArgvCommand {
+  extdeps.posix.test_utility.test_executable_command(path: p.dest_path as String)
 }
 
 type VerifiedBinaryInstallPresence =
@@ -222,30 +207,30 @@ fn verified_binary_install_destination_present(
   else { InstallNeeded { dest_path: p.dest_path as String } }
 }
 
-data verified_binary_install_shell_dissolution_trigger: DissolutionCondition = retires_dissolution(
-  ref: decl_ref(
+data verified_binary_install_shell_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.retires_dissolution(
+  ref: std.decl_ref.decl_ref(
     module_path: "gunbc.host.verified_binary_install",
     decl_name: "verified_binary_install_shell",
   )
 )
 
-data verified_binary_install_shell_bash_emit_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: decl_ref(module_path: "gunbc.host.verified_binary_install", decl_name: "verified_binary_install_shell"),
+data verified_binary_install_shell_bash_emit_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.decl_ref(module_path: "gunbc.host.verified_binary_install", decl_name: "verified_binary_install_shell"),
 }
 
 
 fn verified_binary_install_shell(p: VerifiedBinaryInstallParams) -> String {
   join(
-    list_append(
+    std.algebra.list_append(
       left: [
         "set -e",
-        shell_command_render(command: verified_binary_install_fetch_step(p: p)),
+        extdeps.exec.command.shell_command_render(command: verified_binary_install_fetch_step(p: p)),
         verified_binary_install_verify_line(p: p),
       ],
       right: map(
         verified_binary_install_install_steps(p: p),
-        step => shell_command_render(command: step),
+        step => extdeps.exec.command.shell_command_render(command: step),
       ),
     ),
     "\n",

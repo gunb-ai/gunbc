@@ -1,17 +1,9 @@
 module extdeps.llm.codex_auth
 
-import std.types { String, NonEmptyStr, Int, Bool, List, brand }
-import std.measure { Second, second, second_count }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.uuid { Uuid }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.auth.jwt { JwtCompactSerialization, NumericDate }
-import extdeps.auth.oidc { OidcIdTokenClaims }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openai/codex"
   }
 }
@@ -33,29 +25,29 @@ fn codex_auth_mode_of_wire(raw: String) -> CodexAuthMode? {
   }
 }
 
-type CodexOpaqueToken = NonEmptyStr where brand("CodexOpaqueToken")
+type CodexOpaqueToken = std.types.NonEmptyStr where brand("CodexOpaqueToken")
 
 type CodexOAuthTokens {
-  id_token: JwtCompactSerialization
-  access_token: JwtCompactSerialization
+  id_token: extdeps.auth.jwt.JwtCompactSerialization
+  access_token: extdeps.auth.jwt.JwtCompactSerialization
   refresh_token: CodexOpaqueToken
-  account_id: Uuid
+  account_id: extdeps.uuid.Uuid
 }
 
 type CodexAuthFile
   = CodexChatGptAuth {
       tokens: CodexOAuthTokens,
-      last_refresh: Rfc3339Timestamp,
+      last_refresh: extdeps.time.rfc3339.Rfc3339Timestamp,
     }
   | CodexApiKeyAuth {
-      api_key: NonEmptyStr,
+      api_key: std.types.NonEmptyStr,
     }
 
-type CodexStateRoot = NonEmptyStr where brand("CodexStateRoot")
+type CodexStateRoot = std.types.NonEmptyStr where brand("CodexStateRoot")
 
-data codex_state_root_env_var: NonEmptyStr = "CODEX_HOME" as NonEmptyStr
-data codex_state_root_default_relative: NonEmptyStr = ".codex" as NonEmptyStr
-data codex_auth_file_relative: NonEmptyStr = "auth.json" as NonEmptyStr
+data codex_state_root_env_var: std.types.NonEmptyStr = "CODEX_HOME" as std.types.NonEmptyStr
+data codex_state_root_default_relative: std.types.NonEmptyStr = ".codex" as std.types.NonEmptyStr
+data codex_auth_file_relative: std.types.NonEmptyStr = "auth.json" as std.types.NonEmptyStr
 
 type CodexRefreshPersistence
   = CodexPersistenceUnobserved
@@ -74,79 +66,79 @@ type CodexRefreshRotationSemantics
 data codex_observed_refresh_rotation: CodexRefreshRotationSemantics = CodexRotationUnobserved
 
 type CodexOrganizationMembership {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   title: String
-  role: NonEmptyStr
+  role: std.types.NonEmptyStr
   is_default: Bool
 }
 
 type CodexSubscriptionWindow {
-  active_start: Rfc3339Timestamp
-  active_until: Rfc3339Timestamp
-  last_checked: Rfc3339Timestamp
+  active_start: extdeps.time.rfc3339.Rfc3339Timestamp
+  active_until: extdeps.time.rfc3339.Rfc3339Timestamp
+  last_checked: extdeps.time.rfc3339.Rfc3339Timestamp
 }
 
 type CodexOpenAiAuthClaim {
-  chatgpt_account_id: Uuid
-  chatgpt_user_id: NonEmptyStr
-  user_id: NonEmptyStr
-  plan_type: NonEmptyStr
+  chatgpt_account_id: extdeps.uuid.Uuid
+  chatgpt_user_id: std.types.NonEmptyStr
+  user_id: std.types.NonEmptyStr
+  plan_type: std.types.NonEmptyStr
   subscription: CodexSubscriptionWindow
-  organizations: List<CodexOrganizationMembership>
-  groups: List<NonEmptyStr>
+  organizations: std.types.List<CodexOrganizationMembership>
+  groups: std.types.List<std.types.NonEmptyStr>
 }
 
 type CodexIdToken {
-  oidc: OidcIdTokenClaims
+  oidc: extdeps.auth.oidc.OidcIdTokenClaims
   openai_auth: CodexOpenAiAuthClaim
 }
 
-data codex_id_token_issuer: NonEmptyStr = "https://auth.openai.com" as NonEmptyStr
+data codex_id_token_issuer: std.types.NonEmptyStr = "https://auth.openai.com" as std.types.NonEmptyStr
 
-data codex_id_token_observed_lifetime: Second = second(count: 3600)
+data codex_id_token_observed_lifetime: std.measure.Second = std.measure.second(count: 3600)
 
 type CodexObservedClaimPresence {
-  claim: NonEmptyStr
+  claim: std.types.NonEmptyStr
   observed_present: Bool
 }
 
-data codex_observed_id_token_claim_profile: List<CodexObservedClaimPresence> = [
-  CodexObservedClaimPresence { claim: "auth_time" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "acr" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "amr" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "sid" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "email" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "email_verified" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "name" as NonEmptyStr, observed_present: true },
-  CodexObservedClaimPresence { claim: "jti" as NonEmptyStr, observed_present: false },
-  CodexObservedClaimPresence { claim: "nbf" as NonEmptyStr, observed_present: false },
-  CodexObservedClaimPresence { claim: "azp" as NonEmptyStr, observed_present: false },
-  CodexObservedClaimPresence { claim: "nonce" as NonEmptyStr, observed_present: false },
+data codex_observed_id_token_claim_profile: std.types.List<CodexObservedClaimPresence> = [
+  CodexObservedClaimPresence { claim: "auth_time" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "acr" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "amr" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "sid" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "email" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "email_verified" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "name" as std.types.NonEmptyStr, observed_present: true },
+  CodexObservedClaimPresence { claim: "jti" as std.types.NonEmptyStr, observed_present: false },
+  CodexObservedClaimPresence { claim: "nbf" as std.types.NonEmptyStr, observed_present: false },
+  CodexObservedClaimPresence { claim: "azp" as std.types.NonEmptyStr, observed_present: false },
+  CodexObservedClaimPresence { claim: "nonce" as std.types.NonEmptyStr, observed_present: false },
 ]
 
-data codex_observed_profile_version: NonEmptyStr = "codex-cli 0.145.0" as NonEmptyStr
-data codex_observed_profile_date: NonEmptyStr = "2026-07-30" as NonEmptyStr
+data codex_observed_profile_version: std.types.NonEmptyStr = "codex-cli 0.145.0" as std.types.NonEmptyStr
+data codex_observed_profile_date: std.types.NonEmptyStr = "2026-07-30" as std.types.NonEmptyStr
 
-data codex_observed_id_token_amr_wire: List<NonEmptyStr> = [
-  "pop" as NonEmptyStr,
-  "mfa" as NonEmptyStr,
-  "urn:openai:amr:passkey" as NonEmptyStr,
-  "urn:openai:amr:google" as NonEmptyStr,
+data codex_observed_id_token_amr_wire: std.types.List<std.types.NonEmptyStr> = [
+  "pop" as std.types.NonEmptyStr,
+  "mfa" as std.types.NonEmptyStr,
+  "urn:openai:amr:passkey" as std.types.NonEmptyStr,
+  "urn:openai:amr:google" as std.types.NonEmptyStr,
 ]
 
 fn codex_default_organization(token: CodexIdToken) -> CodexOrganizationMembership? {
   token.openai_auth.organizations |> filter(o => o.is_default) |> first
 }
 
-fn codex_organization_ids(token: CodexIdToken) -> List<NonEmptyStr> {
+fn codex_organization_ids(token: CodexIdToken) -> std.types.List<std.types.NonEmptyStr> {
   token.openai_auth.organizations |> map(o => o.id)
 }
 
-data codex_source_revision: NonEmptyStr = "github.com/openai/codex@7f892275e31002f0422477c6219189284560e689" as NonEmptyStr
+data codex_source_revision: std.types.NonEmptyStr = "github.com/openai/codex@7f892275e31002f0422477c6219189284560e689" as std.types.NonEmptyStr
 data codex_source_refresh_persistence: CodexRefreshPersistence = CodexPersistsOnRefresh
-data codex_source_access_token_refresh_window: Second = second(count: 300)
+data codex_source_access_token_refresh_window: std.measure.Second = std.measure.second(count: 300)
 
-data codex_auth_file_auth_mode_key: NonEmptyStr = "auth_mode" as NonEmptyStr
-data codex_auth_file_tokens_key: NonEmptyStr = "tokens" as NonEmptyStr
-data codex_auth_file_refresh_token_key: NonEmptyStr = "refresh_token" as NonEmptyStr
-data codex_auth_file_account_id_key: NonEmptyStr = "account_id" as NonEmptyStr
+data codex_auth_file_auth_mode_key: std.types.NonEmptyStr = "auth_mode" as std.types.NonEmptyStr
+data codex_auth_file_tokens_key: std.types.NonEmptyStr = "tokens" as std.types.NonEmptyStr
+data codex_auth_file_refresh_token_key: std.types.NonEmptyStr = "refresh_token" as std.types.NonEmptyStr
+data codex_auth_file_account_id_key: std.types.NonEmptyStr = "account_id" as std.types.NonEmptyStr

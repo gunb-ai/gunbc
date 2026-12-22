@@ -1,6 +1,5 @@
 module gunbc.required_ci_phase_roster
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
 
 type RequiredCiLane
   = BuildLane
@@ -24,7 +23,7 @@ type DeclaredGeneratedArtifactPopulation
   = RegistryProjectionPopulation
   | Stage0MirrorPopulation
 
-data declared_generated_artifact_populations: List<DeclaredGeneratedArtifactPopulation> = [
+data declared_generated_artifact_populations: std.types.List<DeclaredGeneratedArtifactPopulation> = [
   RegistryProjectionPopulation,
   Stage0MirrorPopulation,
 ]
@@ -68,7 +67,7 @@ fn required_ci_phase_lane(p: RequiredCiPhase) -> RequiredCiLane {
   }
 }
 
-data required_ci_phases: List<RequiredCiPhase> = [
+data required_ci_phases: std.types.List<RequiredCiPhase> = [
   ParsePhase,
   PrimitiveRuntimeBodyPhase,
   GeneratedArtifactPhase,
@@ -80,7 +79,7 @@ fn required_ci_phase_is(a: RequiredCiPhase, b: RequiredCiPhase) -> Bool {
   required_ci_phase_name(p: a) == required_ci_phase_name(p: b)
 }
 
-fn required_ci_phase_enrolled(p: RequiredCiPhase, phases: List<RequiredCiPhase>) -> Bool {
+fn required_ci_phase_enrolled(p: RequiredCiPhase, phases: std.types.List<RequiredCiPhase>) -> Bool {
   any(phases, x => required_ci_phase_is(a: x, b: p))
 }
 
@@ -94,13 +93,13 @@ fn required_ci_phase_regenerates_artifacts(p: RequiredCiPhase) -> Bool {
   }
 }
 
-fn regenerating_phase_names(phases: List<RequiredCiPhase>) -> List<String> {
+fn regenerating_phase_names(phases: std.types.List<RequiredCiPhase>) -> std.types.List<String> {
   phases
     |> filter(p => required_ci_phase_regenerates_artifacts(p: p))
     |> map(p => required_ci_phase_name(p: p))
 }
 
-fn lane_phase_names(lane: RequiredCiLane, phases: List<RequiredCiPhase>) -> List<String> {
+fn lane_phase_names(lane: RequiredCiLane, phases: std.types.List<RequiredCiPhase>) -> std.types.List<String> {
   phases
     |> filter(p => required_ci_lane_name(l: required_ci_phase_lane(p: p)) == required_ci_lane_name(l: lane))
     |> map(p => required_ci_phase_name(p: p))
@@ -111,7 +110,7 @@ type RequiredCiLanePhaseRow {
   phase: String
 }
 
-fn required_ci_lane_phase_rows() -> List<RequiredCiLanePhaseRow> {
+fn required_ci_lane_phase_rows() -> std.types.List<RequiredCiLanePhaseRow> {
   required_ci_phases
     |> map(p => RequiredCiLanePhaseRow {
       lane: required_ci_lane_name(l: required_ci_phase_lane(p: p)),

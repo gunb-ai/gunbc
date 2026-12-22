@@ -1,22 +1,17 @@
 module extdeps.tmux
 
-import std.algebra { trim }
 
-import std.types { List, NonEmptyStr, Int, Bool, RenderedTerminalText, Unit }
-import std.workspace_artifact { WorkspaceFootprint, WorkspaceArtifact, CitedUpstream, SessionRuntimeState }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/tmux/tmux/wiki"
   }
 }
 
-data tmux_client_connect_error_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data tmux_client_connect_error_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/tmux/tmux/blob/master/client.c"
   }
 }
@@ -27,7 +22,7 @@ type TmuxLsEntry {
 }
 
 type TmuxLsParse
-  = TmuxLsParsed { entries: List<TmuxLsEntry> }
+  = TmuxLsParsed { entries: std.types.List<TmuxLsEntry> }
   | TmuxLsParseRefused {
       line_number: Int,
       raw: String,
@@ -35,7 +30,7 @@ type TmuxLsParse
     }
 
 type TmuxLsParseFold {
-  entries: List<TmuxLsEntry>
+  entries: std.types.List<TmuxLsEntry>
   next_line_number: Int
   refused: Bool
   refused_line_number: Int
@@ -43,18 +38,18 @@ type TmuxLsParseFold {
   refused_reason: String
 }
 
-fn tmux_ls_rest_token(parts: List<String>, n: Int) -> String {
+fn tmux_ls_rest_token(parts: std.types.List<String>, n: Int) -> String {
   match parts.skip(n: n).first() {
     Present { value: s } => s
     Absent => ""
   }
 }
 
-fn tmux_ls_rest_tokens_nonempty(parts: List<String>) -> List<String> {
+fn tmux_ls_rest_tokens_nonempty(parts: std.types.List<String>) -> std.types.List<String> {
   parts |> filter(s => s != "")
 }
 
-fn tmux_ls_windows_suffix_ok(parts: List<String>) -> Bool {
+fn tmux_ls_windows_suffix_ok(parts: std.types.List<String>) -> Bool {
   if count(parts) <= 2 {
     true
   } else {
@@ -63,7 +58,7 @@ fn tmux_ls_windows_suffix_ok(parts: List<String>) -> Bool {
 }
 
 fn parse_tmux_ls_windows(rest: String) -> Int? {
-  let parts = tmux_ls_rest_tokens_nonempty(parts: split(s: trim(rest), delimiter: " "))
+  let parts = tmux_ls_rest_tokens_nonempty(parts: split(s: std.algebra.trim(rest), delimiter: " "))
   let count_str = tmux_ls_rest_token(parts: parts, n: 0)
   let windows_token = tmux_ls_rest_token(parts: parts, n: 1)
   if count_str == "" || windows_token != "windows" || !tmux_ls_windows_suffix_ok(parts: parts) {
@@ -82,20 +77,20 @@ fn parse_tmux_ls_windows(rest: String) -> Int? {
 }
 
 fn parse_tmux_ls_line(line: String) -> TmuxLsEntry? {
-  let trimmed = trim(line)
+  let trimmed = std.algebra.trim(line)
   if trimmed == "" {
     none
   } else {
     let colon_parts = split(s: trimmed, delimiter: ":")
     let name = match colon_parts.first() {
-      Present { value: s } => trim(s)
+      Present { value: s } => std.algebra.trim(s)
       Absent => ""
     }
     if name == "" {
       none
     } else {
       let rest = match colon_parts.skip(n: 1).first() {
-        Present { value: s } => trim(s)
+        Present { value: s } => std.algebra.trim(s)
         Absent => ""
       }
       match parse_tmux_ls_windows(rest: rest) {
@@ -125,7 +120,7 @@ fn parse_tmux_ls_output(output: String) -> TmuxLsParse {
       refused_reason: "",
     },
     f: fn(acc, line) {
-      if acc.refused || trim(line) == "" {
+      if acc.refused || std.algebra.trim(line) == "" {
         TmuxLsParseFold {
           entries: acc.entries,
           next_line_number: acc.next_line_number + 1,
@@ -170,7 +165,7 @@ fn parse_tmux_ls_output(output: String) -> TmuxLsParse {
 }
 
 type TmuxSessionListOutcome
-  = TmuxSessionsListed { entries: List<TmuxLsEntry> }
+  = TmuxSessionsListed { entries: std.types.List<TmuxLsEntry> }
   | TmuxNoServer { evidence: String }
   | TmuxListUnknowable { stderr: String }
   | TmuxListStdoutRefused {
@@ -243,7 +238,7 @@ type TmuxAttemptPaneEntry {
 }
 
 type TmuxAttemptPanesParse
-  = AttemptPanesParsed { panes: List<TmuxAttemptPaneEntry> }
+  = AttemptPanesParsed { panes: std.types.List<TmuxAttemptPaneEntry> }
   | AttemptPanesParseRefused {
       line_number: Int,
       raw: String,
@@ -251,7 +246,7 @@ type TmuxAttemptPanesParse
     }
 
 type TmuxAttemptPanesFold {
-  panes: List<TmuxAttemptPaneEntry>
+  panes: std.types.List<TmuxAttemptPaneEntry>
   next_line_number: Int
   refused: Bool
   refused_line_number: Int
@@ -259,7 +254,7 @@ type TmuxAttemptPanesFold {
   refused_reason: String
 }
 
-fn tmux_attempt_pane_field(parts: List<String>, n: Int) -> String {
+fn tmux_attempt_pane_field(parts: std.types.List<String>, n: Int) -> String {
   match parts.skip(n: n).first() {
     Present { value } => value
     Absent => ""
@@ -330,7 +325,7 @@ fn parse_tmux_attempt_panes_output(
       refused_reason: "",
     },
     f: fn(acc, line) {
-      if acc.refused || trim(line) == "" {
+      if acc.refused || std.algebra.trim(line) == "" {
         TmuxAttemptPanesFold {
           panes: acc.panes,
           next_line_number: acc.next_line_number + 1,
@@ -376,9 +371,9 @@ fn parse_tmux_attempt_panes_output(
 
 type TmuxServerScope
   = DefaultTmuxServer
-  | NamedTmuxServer { socket_name: NonEmptyStr }
+  | NamedTmuxServer { socket_name: std.types.NonEmptyStr }
 
-fn tmux_server_scope_argv(scope: TmuxServerScope) -> List<String> {
+fn tmux_server_scope_argv(scope: TmuxServerScope) -> std.types.List<String> {
   match scope {
     DefaultTmuxServer => []
     NamedTmuxServer { socket_name: name } => ["-L", name as String]
@@ -389,8 +384,8 @@ fn shape_tmux_new_session_argv_for(
   scope: TmuxServerScope,
   session_name: String,
   working_dir: String,
-  inner_argv: List<String>,
-) -> List<String> {
+  inner_argv: std.types.List<String>,
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     concat(
@@ -400,7 +395,7 @@ fn shape_tmux_new_session_argv_for(
   )
 }
 
-fn shape_tmux_new_session_argv(session_name: String, working_dir: String, inner_argv: List<String>) -> List<String> {
+fn shape_tmux_new_session_argv(session_name: String, working_dir: String, inner_argv: std.types.List<String>) -> std.types.List<String> {
   shape_tmux_new_session_argv_for(
     scope: DefaultTmuxServer,
     session_name: session_name,
@@ -410,14 +405,14 @@ fn shape_tmux_new_session_argv(session_name: String, working_dir: String, inner_
 }
 
 type TmuxPipeCommand {
-  body: NonEmptyStr
+  body: std.types.NonEmptyStr
 }
 
 fn shape_tmux_new_idle_session_argv_for(
   scope: TmuxServerScope,
   session_name: String,
   working_dir: String,
-) -> List<String> {
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["new-session", "-d", "-s", session_name, "-c", working_dir],
@@ -427,7 +422,7 @@ fn shape_tmux_new_idle_session_argv_for(
 fn shape_tmux_set_remain_on_exit_argv_for(
   scope: TmuxServerScope,
   session_name: String,
-) -> List<String> {
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["set-option", "-t", session_name, "remain-on-exit", "on"],
@@ -438,7 +433,7 @@ fn shape_tmux_set_default_shell_argv_for(
   scope: TmuxServerScope,
   session_name: String,
   shell_path: String,
-) -> List<String> {
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["set-option", "-t", session_name, "default-shell", shell_path],
@@ -449,7 +444,7 @@ fn shape_tmux_pipe_pane_argv_for(
   scope: TmuxServerScope,
   session_name: String,
   command: TmuxPipeCommand,
-) -> List<String> {
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["pipe-pane", "-o", "-t", join([session_name, ":0.0"], ""), command.body as String],
@@ -459,8 +454,8 @@ fn shape_tmux_pipe_pane_argv_for(
 fn shape_tmux_respawn_pane_argv_for(
   scope: TmuxServerScope,
   session_name: String,
-  inner_argv: List<String>,
-) -> List<String> {
+  inner_argv: std.types.List<String>,
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     concat(
@@ -474,7 +469,7 @@ type TmuxCaptureFidelity
   = CapturePlainText
   | CaptureWithEscapes
 
-fn tmux_capture_fidelity_argv(fidelity: TmuxCaptureFidelity) -> List<String> {
+fn tmux_capture_fidelity_argv(fidelity: TmuxCaptureFidelity) -> std.types.List<String> {
   match fidelity {
     CapturePlainText => []
     CaptureWithEscapes => ["-e"]
@@ -485,7 +480,7 @@ fn shape_tmux_capture_pane_argv_for(
   scope: TmuxServerScope,
   target: String,
   fidelity: TmuxCaptureFidelity,
-) -> List<String> {
+) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     concat(
@@ -496,7 +491,7 @@ fn shape_tmux_capture_pane_argv_for(
 }
 
 type TmuxCaptureRendering
-  = TmuxPaneRendered { text: RenderedTerminalText }
+  = TmuxPaneRendered { text: std.types.RenderedTerminalText }
   | TmuxCaptureRetainedEscapes { fidelity: TmuxCaptureFidelity }
 
 fn tmux_captured_pane_rendering(
@@ -504,38 +499,38 @@ fn tmux_captured_pane_rendering(
   captured: String,
 ) -> TmuxCaptureRendering {
   match fidelity {
-    CapturePlainText => TmuxPaneRendered { text: captured as RenderedTerminalText }
+    CapturePlainText => TmuxPaneRendered { text: captured as std.types.RenderedTerminalText }
     CaptureWithEscapes => TmuxCaptureRetainedEscapes { fidelity: CaptureWithEscapes }
   }
 }
 
-fn shape_tmux_ls_argv_for(scope: TmuxServerScope) -> List<String> {
+fn shape_tmux_ls_argv_for(scope: TmuxServerScope) -> std.types.List<String> {
   concat(tmux_server_scope_argv(scope: scope), ["ls"])
 }
 
-fn shape_tmux_ls_argv() -> List<String> {
+fn shape_tmux_ls_argv() -> std.types.List<String> {
   shape_tmux_ls_argv_for(scope: DefaultTmuxServer)
 }
 
-fn shape_tmux_kill_session_argv_for(scope: TmuxServerScope, session_name: String) -> List<String> {
+fn shape_tmux_kill_session_argv_for(scope: TmuxServerScope, session_name: String) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["kill-session", "-t", session_name],
   )
 }
 
-fn shape_tmux_kill_session_argv(session_name: String) -> List<String> {
+fn shape_tmux_kill_session_argv(session_name: String) -> std.types.List<String> {
   shape_tmux_kill_session_argv_for(scope: DefaultTmuxServer, session_name: session_name)
 }
 
-fn shape_tmux_has_session_argv_for(scope: TmuxServerScope, session_name: String) -> List<String> {
+fn shape_tmux_has_session_argv_for(scope: TmuxServerScope, session_name: String) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["has-session", "-t", session_name],
   )
 }
 
-fn shape_tmux_has_session_argv(session_name: String) -> List<String> {
+fn shape_tmux_has_session_argv(session_name: String) -> std.types.List<String> {
   shape_tmux_has_session_argv_for(
     scope: DefaultTmuxServer,
     session_name: session_name,
@@ -544,20 +539,20 @@ fn shape_tmux_has_session_argv(session_name: String) -> List<String> {
 
 data tmux_list_panes_format: String = "#\{session_name\} #\{pane_current_command\}"
 
-fn shape_tmux_list_panes_argv_for(scope: TmuxServerScope) -> List<String> {
+fn shape_tmux_list_panes_argv_for(scope: TmuxServerScope) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["list-panes", "-a", "-F", tmux_list_panes_format],
   )
 }
 
-fn shape_tmux_list_panes_argv() -> List<String> {
+fn shape_tmux_list_panes_argv() -> std.types.List<String> {
   shape_tmux_list_panes_argv_for(scope: DefaultTmuxServer)
 }
 
 data tmux_attempt_panes_format: String = "#\{session_name\}\t#\{pane_dead\}\t#\{pane_dead_status\}\t#\{pane_dead_signal\}\t#\{pane_current_command\}"
 
-fn shape_tmux_attempt_panes_argv_for(scope: TmuxServerScope) -> List<String> {
+fn shape_tmux_attempt_panes_argv_for(scope: TmuxServerScope) -> std.types.List<String> {
   concat(
     tmux_server_scope_argv(scope: scope),
     ["list-panes", "-a", "-F", tmux_attempt_panes_format],
@@ -567,7 +562,7 @@ fn shape_tmux_attempt_panes_argv_for(scope: TmuxServerScope) -> List<String> {
 service tmux.Session {
   operation New {
     requires opaque
-    input { session_name: String, working_dir: String, inner_argv: List<String> }
+    input { session_name: String, working_dir: String, inner_argv: std.types.List<String> }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -608,11 +603,11 @@ service tmux.Session {
   }
 }
 
-fn pipe_pane_log_footprint(log_pattern: String) -> WorkspaceFootprint {
-  WorkspaceFootprint {
-    provenance: CitedUpstream { display: "tmux pipe-pane session logs", upstream: "github.com/tmux/tmux (pipe-pane)" },
+fn pipe_pane_log_footprint(log_pattern: String) -> std.workspace_artifact.WorkspaceFootprint {
+  std.workspace_artifact.WorkspaceFootprint {
+    provenance: std.workspace_artifact.CitedUpstream { display: "tmux pipe-pane session logs", upstream: "github.com/tmux/tmux (pipe-pane)" },
     artifacts: [
-      WorkspaceArtifact { pattern: log_pattern, meaning: "captured pane output from a local session", reason: SessionRuntimeState }
+      std.workspace_artifact.WorkspaceArtifact { pattern: log_pattern, meaning: "captured pane output from a local session", reason: std.workspace_artifact.SessionRuntimeState }
     ]
   }
 }

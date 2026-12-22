@@ -1,100 +1,16 @@
 module gunbc.runner.runner_slot_provision
 
-import std.types { NonEmptyStr, String, List, Bool, Int }
-import std.algebra { trim }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  MemberAdded,
-  MemberChanged,
-  MemberRemoved,
-  MemberRemovalRefused,
-  MemberRosterDuplicateKeyRefused,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-  membership_added_count,
-}
-import gunbc.ownership { Ownership, Owned }
-import gunbc.executor_privileged_operation {
-  EnsureOwnedDirectory,
-  RemoveDirectoryTree,
-  SystemdMaskNowUnit,
-  SystemdMaskUnit,
-  executor_managed_directory_mode,
-  executor_privileged_operation_shell_command,
-}
-import gunbc.runner.runner_host_deploy {
-  RunnerHostDeploy,
-  runner_index_seq,
-}
-import extdeps.github.actions_runner {
-  ActionsRunnerSlotPrivilegedCommands,
-  actions_runner_base_dir,
-  actions_runner_cache_dir,
-  ActionsRunnerBinaryArtifact,
-  actions_runner_release_2_338_2,
-  actions_runner_base_dir_ensure_script,
-  actions_runner_slot_extract_script,
-  actions_runner_binary_artifact_for_arch,
-}
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_slot_job_role { runner_instance_job_user, runner_instance_tree_mode }
-import extdeps.access.posix { FileMode }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.runner.runner_slot_allocation {
-  identity_is_fabric_execution_member,
-  host_fleet_slot_indices,
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  runner_width_unresolved_cause_text,
-}
-import gunbc.command_runner {
-  ProcessOutcome,
-  ProcessOutputPresent,
-  ProcessOutputAbsent,
-  ProcessRefused,
-  run_shell_command_capture,
-  LocalExec,
-}
-import extdeps.tools.gnu_coreutils { ls_one_per_line_command }
-import gunbc.runner.runner_unit {
-  runner_unit_name_of_registration,
-  read_runner_unit_name,
-  RunnerUnitInstance,
-  RunnerUnitInstanceMalformed,
-  NotARunnerUnit,
-}
-import gunbc.shell_command_text { shell_command_text_of_node, shell_command_intent }
-import v2.extdeps.languages.bash_build { bash_build_with_redir }
-import gunbc.runner.runner_slot_retirement {
-  SlotRetirementEvidence,
-  SlotRetirementEvidenceAbsent,
-  SlotRetirementEvidencePresent,
-  RemovalRetirementRefused,
-  RemovalActuationRequired,
-  RemovalAdmissionCloseRequired,
-  RemovalRetirementPending,
-  RemovalTeardownAuthorized,
-  slot_removal_realization,
-  transition_required_retiring,
-  RequiredRetirees, RetireesKnown, RetireesUnresolved,
-  retirement_unit,
-  host_maskable_units,
-  unit_in_maskable_scope,
-}
 
-data runner_slot_provision_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data runner_slot_provision_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect_realize",
     decl_name: "host_effect_apply",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-type RunnerSlotMemberAt = NonEmptyStr
+type RunnerSlotMemberAt = std.types.NonEmptyStr
 
 type RunnerSlotRegistration
   = SlotUnregistered
@@ -130,77 +46,77 @@ fn runner_slot_registration_wire(r: RunnerSlotRegistration) -> String {
 }
 
 type RunnerSlotMember {
-  instance_name: NonEmptyStr
-  slot_dir: NonEmptyStr
+  instance_name: std.types.NonEmptyStr
+  slot_dir: std.types.NonEmptyStr
   provenance: RunnerSlotProvenance
 }
 
-fn slot_member_unit_name(m: RunnerSlotMember) -> NonEmptyStr {
-  runner_unit_name_of_registration(registration_name: m.instance_name)
+fn slot_member_unit_name(m: RunnerSlotMember) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name)
 }
 
 fn retirement_mask_line(unit: String) -> String {
-  executor_privileged_operation_shell_command(op: SystemdMaskNowUnit { unit: unit as NonEmptyStr })
+  gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.executor_privileged_operation.SystemdMaskNowUnit { unit: unit as std.types.NonEmptyStr })
 }
 
 fn retirement_admission_close_line(unit: String) -> String {
-  executor_privileged_operation_shell_command(op: SystemdMaskUnit { unit: unit as NonEmptyStr })
+  gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.executor_privileged_operation.SystemdMaskUnit { unit: unit as std.types.NonEmptyStr })
 }
 
-fn retirement_actuation_lines(evidence: SlotRetirementEvidence, unit: String) -> List<String> {
-  match slot_removal_realization(evidence: evidence, unit: unit) {
-    RemovalAdmissionCloseRequired { unit: u } => [retirement_admission_close_line(unit: u)]
-    RemovalActuationRequired { unit: u } => [retirement_mask_line(unit: u)]
-    RemovalRetirementPending { unit: _, cause: _ } => []
-    RemovalRetirementRefused { unit: _, cause: _ } => []
-    RemovalTeardownAuthorized { unit: _ } => []
+fn retirement_actuation_lines(evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence, unit: String) -> std.types.List<String> {
+  match gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: evidence, unit: unit) {
+    gunbc.runner.runner_slot_retirement.RemovalAdmissionCloseRequired { unit: u } => [retirement_admission_close_line(unit: u)]
+    gunbc.runner.runner_slot_retirement.RemovalActuationRequired { unit: u } => [retirement_mask_line(unit: u)]
+    gunbc.runner.runner_slot_retirement.RemovalRetirementPending { unit: _, cause: _ } => []
+    gunbc.runner.runner_slot_retirement.RemovalRetirementRefused { unit: _, cause: _ } => []
+    gunbc.runner.runner_slot_retirement.RemovalTeardownAuthorized { unit: _ } => []
   }
 }
 
-fn realization_requires_actuation(evidence: SlotRetirementEvidence, unit: String) -> Bool {
-  match slot_removal_realization(evidence: evidence, unit: unit) {
-    RemovalActuationRequired { unit: _ } => true
-    RemovalAdmissionCloseRequired { unit: _ } => true
-    RemovalRetirementRefused { unit: _, cause: _ } => false
-    RemovalRetirementPending { unit: _, cause: _ } => false
-    RemovalTeardownAuthorized { unit: _ } => false
+fn realization_requires_actuation(evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence, unit: String) -> Bool {
+  match gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: evidence, unit: unit) {
+    gunbc.runner.runner_slot_retirement.RemovalActuationRequired { unit: _ } => true
+    gunbc.runner.runner_slot_retirement.RemovalAdmissionCloseRequired { unit: _ } => true
+    gunbc.runner.runner_slot_retirement.RemovalRetirementRefused { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RemovalRetirementPending { unit: _, cause: _ } => false
+    gunbc.runner.runner_slot_retirement.RemovalTeardownAuthorized { unit: _ } => false
   }
 }
 
-fn first_occurrences(items: List<String>) -> List<String> {
+fn first_occurrences(items: std.types.List<String>) -> std.types.List<String> {
   fold(items, init: [], f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
 }
 
 fn membership_removed_unit_names(
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
-) -> List<String> {
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
+) -> std.types.List<String> {
   flat_map(membership.actions, a =>
     match a {
-      MemberRemoved { at: _, from: m } => [slot_member_unit_name(m: m) as String]
-      MemberAdded { at: _, to: _ } => []
-      MemberChanged { at: _, from: _, to: _ } => []
-      MemberRemovalRefused { from: _, cause: _ } => []
-      MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
+      gunbc.membership_reconcile.MemberRemoved { at: _, from: m } => [slot_member_unit_name(m: m) as String]
+      gunbc.membership_reconcile.MemberAdded { at: _, to: _ } => []
+      gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => []
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => []
+      gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
     }
   )
 }
 
-fn evidence_has_standing_for(evidence: SlotRetirementEvidence, unit: String) -> Bool {
+fn evidence_has_standing_for(evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence, unit: String) -> Bool {
   match evidence {
-    SlotRetirementEvidenceAbsent { cause: _ } => false
-    SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } =>
-      any(ss, s => retirement_unit(s: s) == unit)
+    gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: _ } => false
+    gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: _ } =>
+      any(ss, s => gunbc.runner.runner_slot_retirement.retirement_unit(s: s) == unit)
   }
 }
 
-fn membership_does_not_name(removed: List<String>, unit: String) -> Bool {
+fn membership_does_not_name(removed: std.types.List<String>, unit: String) -> Bool {
   !any(removed, r => r == unit)
 }
 
 fn withheld_diagnostic_line(message: String) -> String {
-  shell_command_text_of_node(
-    stmt: bash_build_with_redir(
-      inner: shell_command_intent(words: ["echo", message]),
+  gunbc.shell_command_text.shell_command_text_of_node(
+    stmt: v2.extdeps.languages.bash_build.bash_build_with_redir(
+      inner: gunbc.shell_command_text.shell_command_intent(words: ["echo", message]),
       redir: ^bash_production_fold_redir_stdout_to_stderr,
     )
   )
@@ -224,34 +140,34 @@ fn slot_teardown_row_script(row: SlotTeardownRow) -> String {
 }
 
 fn slot_removal_teardown_row(
-  evidence: SlotRetirementEvidence,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
   member: RunnerSlotMember,
 ) -> SlotTeardownRow {
-  match slot_removal_realization(evidence: evidence, unit: slot_member_unit_name(m: member) as String) {
-    RemovalTeardownAuthorized { unit: u } =>
+  match gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: evidence, unit: slot_member_unit_name(m: member) as String) {
+    gunbc.runner.runner_slot_retirement.RemovalTeardownAuthorized { unit: u } =>
       TeardownAdmitted {
         unit: u,
-        script: executor_privileged_operation_shell_command(op: RemoveDirectoryTree { path: member.slot_dir }),
+        script: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.executor_privileged_operation.RemoveDirectoryTree { path: member.slot_dir }),
       }
-    RemovalActuationRequired { unit: u } =>
+    gunbc.runner.runner_slot_retirement.RemovalActuationRequired { unit: u } =>
       TeardownWithheld {
         unit: u,
         cause: "retirement was actuated on this pass; the postcondition is observed independently on the next one",
         script: slot_removal_withheld_line(unit: u, tree: member.slot_dir, cause: "retirement was actuated on this pass; the postcondition is observed independently on the next one"),
       }
-    RemovalAdmissionCloseRequired { unit: u } =>
+    gunbc.runner.runner_slot_retirement.RemovalAdmissionCloseRequired { unit: u } =>
       TeardownWithheld {
         unit: u,
         cause: "admission was closed on this pass while the slot runs a job; the slot retires after that job ends, observed on a later pass",
         script: slot_removal_withheld_line(unit: u, tree: member.slot_dir, cause: "admission was closed on this pass while the slot runs a job; the slot retires after that job ends, observed on a later pass"),
       }
-    RemovalRetirementPending { unit: u, cause: c } =>
+    gunbc.runner.runner_slot_retirement.RemovalRetirementPending { unit: u, cause: c } =>
       TeardownWithheld {
         unit: u,
         cause: c,
         script: slot_removal_withheld_line(unit: u, tree: member.slot_dir, cause: c),
       }
-    RemovalRetirementRefused { unit: u, cause: c } =>
+    gunbc.runner.runner_slot_retirement.RemovalRetirementRefused { unit: u, cause: c } =>
       TeardownWithheld {
         unit: u,
         cause: c,
@@ -264,7 +180,7 @@ fn runner_slot_provision_membership_withheld_count(plan: RunnerSlotProvisionPlan
   count(runner_slot_provision_membership_withheld_units(plan: plan))
 }
 
-fn runner_slot_provision_membership_withheld_units(plan: RunnerSlotProvisionPlan) -> List<String> {
+fn runner_slot_provision_membership_withheld_units(plan: RunnerSlotProvisionPlan) -> std.types.List<String> {
   flat_map(plan.teardown_rows, r =>
   match r {
     TeardownAdmitted { unit: _, script: _ } => []
@@ -292,22 +208,22 @@ fn runner_slot_provision_withheld_beyond_plan_rows_count(plan: RunnerSlotProvisi
   )
 }
 
-fn obligation_withheld_line(unit: String, cause: String) -> List<String> {
-  match read_runner_unit_name(observed: unit as NonEmptyStr) {
-    RunnerUnitInstance { registration_name: n } =>
+fn obligation_withheld_line(unit: String, cause: String) -> std.types.List<String> {
+  match gunbc.runner.runner_unit.read_runner_unit_name(observed: unit as std.types.NonEmptyStr) {
+    gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: n } =>
       [slot_removal_withheld_line(
         unit: unit,
         tree: runner_slot_instance_dir(instance_name: n),
         cause: cause,
       )]
-    NotARunnerUnit { observed: o } =>
+    gunbc.runner.runner_unit.NotARunnerUnit { observed: o } =>
       [withheld_diagnostic_line(message: join([
         concat(converge_withheld_marker, " runner-slot obligation: unit="),
         o as String,
         " cause=the required identity is not a runner unit, so no slot tree is derived; ",
         cause,
       ], ""))]
-    RunnerUnitInstanceMalformed { observed: o, cause: mc } =>
+    gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: o, cause: mc } =>
       [withheld_diagnostic_line(message: join([
         concat(converge_withheld_marker, " runner-slot obligation: unit="),
         o as String,
@@ -320,28 +236,28 @@ fn obligation_withheld_line(unit: String, cause: String) -> List<String> {
 }
 
 fn obligation_withheld_scripts(
-  required: RequiredRetirees,
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
-  evidence: SlotRetirementEvidence,
-) -> List<String> {
+  required: gunbc.runner.runner_width_transition.RequiredRetirees,
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> std.types.List<String> {
   let removed = membership_removed_unit_names(membership: membership)
   match required {
-    RetireesUnresolved { host: uh, cause: c } =>
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: uh, cause: c } =>
       [withheld_diagnostic_line(message: join([
         concat(converge_withheld_marker, " runner-slot obligation: host="), uh as String,
         " cause=the retirement obligation for this host is not derivable, so no required retiree can be named and none may be torn down; ",
         c,
       ], ""))]
-    RetireesKnown { units: units } =>
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
       obligation_withheld_scripts_over(units: units, removed: removed, evidence: evidence)
   }
 }
 
 fn obligation_withheld_scripts_over(
-  units: List<NonEmptyStr>,
-  removed: List<String>,
-  evidence: SlotRetirementEvidence,
-) -> List<String> {
+  units: std.types.List<std.types.NonEmptyStr>,
+  removed: std.types.List<String>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> std.types.List<String> {
   units
     |> map(u => u as String)
     |> filter(u => membership_does_not_name(removed: removed, unit: u))
@@ -350,37 +266,37 @@ fn obligation_withheld_scripts_over(
         && realization_requires_actuation(evidence: evidence, unit: u) {
         []
       } else {
-        match slot_removal_realization(evidence: evidence, unit: u) {
-          RemovalActuationRequired { unit: au } =>
+        match gunbc.runner.runner_slot_retirement.slot_removal_realization(evidence: evidence, unit: u) {
+          gunbc.runner.runner_slot_retirement.RemovalActuationRequired { unit: au } =>
             obligation_withheld_line(
               unit: au,
               cause: "no retirement standing is bound for this required retiree, so neither mask nor deletion is authorized",
             )
-          RemovalAdmissionCloseRequired { unit: au } =>
+          gunbc.runner.runner_slot_retirement.RemovalAdmissionCloseRequired { unit: au } =>
             obligation_withheld_line(
               unit: au,
               cause: "no retirement standing is bound for this required retiree, so neither mask nor deletion is authorized",
             )
-          RemovalRetirementPending { unit: pu, cause: c } =>
+          gunbc.runner.runner_slot_retirement.RemovalRetirementPending { unit: pu, cause: c } =>
             obligation_withheld_line(unit: pu, cause: c)
-          RemovalRetirementRefused { unit: ru, cause: c } =>
+          gunbc.runner.runner_slot_retirement.RemovalRetirementRefused { unit: ru, cause: c } =>
             obligation_withheld_line(unit: ru, cause: c)
-          RemovalTeardownAuthorized { unit: _ } => []
+          gunbc.runner.runner_slot_retirement.RemovalTeardownAuthorized { unit: _ } => []
         }
       }
     )
 }
 
 fn retirement_actuation_candidates(
-  required: RequiredRetirees,
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
-  evidence: SlotRetirementEvidence,
-) -> List<String> {
+  required: gunbc.runner.runner_width_transition.RequiredRetirees,
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> std.types.List<String> {
   let from_membership = membership_removed_unit_names(membership: membership)
     |> filter(u => realization_requires_actuation(evidence: evidence, unit: u))
   let from_obligation = match required {
-    RetireesUnresolved { host: _, cause: _ } => []
-    RetireesKnown { units: units } =>
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => []
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
       units
         |> map(u => u as String)
         |> filter(u =>
@@ -392,30 +308,30 @@ fn retirement_actuation_candidates(
 }
 
 fn retirement_actuation_units(
-  required: RequiredRetirees,
-  maskable: List<NonEmptyStr>,
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
-  evidence: SlotRetirementEvidence,
-) -> List<String> {
+  required: gunbc.runner.runner_width_transition.RequiredRetirees,
+  maskable: std.types.List<std.types.NonEmptyStr>,
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> std.types.List<String> {
   retirement_actuation_candidates(required: required, membership: membership, evidence: evidence)
-    |> filter(u => unit_in_maskable_scope(scope: maskable, unit: u))
+    |> filter(u => gunbc.runner.runner_slot_retirement.unit_in_maskable_scope(scope: maskable, unit: u))
 }
 
 fn ungranted_actuation_withheld_scripts(
-  required: RequiredRetirees,
-  maskable: List<NonEmptyStr>,
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
-  evidence: SlotRetirementEvidence,
-) -> List<String> {
+  required: gunbc.runner.runner_width_transition.RequiredRetirees,
+  maskable: std.types.List<std.types.NonEmptyStr>,
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> std.types.List<String> {
   retirement_actuation_candidates(required: required, membership: membership, evidence: evidence)
-    |> filter(u => !unit_in_maskable_scope(scope: maskable, unit: u))
+    |> filter(u => !gunbc.runner.runner_slot_retirement.unit_in_maskable_scope(scope: maskable, unit: u))
     |> map(u => withheld_diagnostic_line(message: join([
       concat(converge_withheld_marker, " runner-slot retirement: unit="), u,
       " cause=the host's rendered grants do not authorize masking this unit, so no mask is emitted",
     ], "")))
 }
 
-fn slot_removal_withheld_line(unit: String, tree: NonEmptyStr, cause: String) -> String {
+fn slot_removal_withheld_line(unit: String, tree: std.types.NonEmptyStr, cause: String) -> String {
   withheld_diagnostic_line(message: join(
     [
       concat(converge_withheld_marker, " runner-slot teardown: unit="),
@@ -451,15 +367,15 @@ fn runner_slot_provenance_wire(p: RunnerSlotProvenance) -> String {
 }
 
 type RunnerSlotObservation
-  = RunnerSlotsObserved { members: List<RunnerSlotMember> }
-  | RunnerSlotsUnobserved { reason: NonEmptyStr }
+  = RunnerSlotsObserved { members: std.types.List<RunnerSlotMember> }
+  | RunnerSlotsUnobserved { reason: std.types.NonEmptyStr }
 
-fn runner_slot_instance_dir(instance_name: NonEmptyStr) -> NonEmptyStr {
-  join([actions_runner_base_dir, "/", instance_name as String], "") as NonEmptyStr
+fn runner_slot_instance_dir(instance_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([extdeps.github.actions_runner.actions_runner_base_dir, "/", instance_name as String], "") as std.types.NonEmptyStr
 }
 
 fn runner_slot_member_from_instance_name(instance_name: String) -> RunnerSlotMember {
-  let name = instance_name as NonEmptyStr
+  let name = instance_name as std.types.NonEmptyStr
   RunnerSlotMember {
     instance_name: name,
     slot_dir: runner_slot_instance_dir(instance_name: name),
@@ -468,7 +384,7 @@ fn runner_slot_member_from_instance_name(instance_name: String) -> RunnerSlotMem
 }
 
 fn runner_slot_member_observed(instance_name: String, provenance: RunnerSlotProvenance) -> RunnerSlotMember {
-  let name = instance_name as NonEmptyStr
+  let name = instance_name as std.types.NonEmptyStr
   RunnerSlotMember {
     instance_name: name,
     slot_dir: runner_slot_instance_dir(instance_name: name),
@@ -476,28 +392,28 @@ fn runner_slot_member_observed(instance_name: String, provenance: RunnerSlotProv
   }
 }
 
-fn desired_runner_slot_members(deploy: RunnerHostDeploy) -> List<RunnerSlotMember> {
+fn desired_runner_slot_members(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> std.types.List<RunnerSlotMember> {
   let host = deploy.host
   map(
     filter(
-      host_fleet_slot_indices(host: host, committed: deploy.runner_count),
-      i => !identity_is_fabric_execution_member(
-        identity: RunnerSlotIdentity { host: host, slot_index: i },
+      gunbc.runner.runner_slot_allocation.host_fleet_slot_indices(host: host, committed: deploy.runner_count),
+      i => !gunbc.runner.runner_slot_allocation.identity_is_fabric_execution_member(
+        identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i },
       ),
     ),
     i => runner_slot_member_from_instance_name(
-      instance_name: runner_slot_instance_name(
-        slot: RunnerSlotIdentity { host: host, slot_index: i },
+      instance_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(
+        slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i },
       ),
     ),
   )
 }
 
-fn runner_slot_member_key(m: RunnerSlotMember) -> NonEmptyStr {
+fn runner_slot_member_key(m: RunnerSlotMember) -> std.types.NonEmptyStr {
   m.instance_name
 }
 
-fn runner_slot_member_key_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn runner_slot_member_key_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a as String == b as String
 }
 
@@ -505,15 +421,15 @@ fn runner_slot_member_value_eq(a: RunnerSlotMember, b: RunnerSlotMember) -> Bool
   a.slot_dir as String == b.slot_dir as String
 }
 
-fn runner_slot_retired_incarnation_ownership() -> Ownership? {
-  Present { value: Owned }
+fn runner_slot_retired_incarnation_ownership() -> gunbc.ownership.Ownership? {
+  Present { value: gunbc.ownership.Owned }
 }
 
-fn runner_slot_unknown_ownership() -> Ownership? {
+fn runner_slot_unknown_ownership() -> gunbc.ownership.Ownership? {
   Absent
 }
 
-fn runner_slot_member_ownership(m: RunnerSlotMember) -> Ownership? {
+fn runner_slot_member_ownership(m: RunnerSlotMember) -> gunbc.ownership.Ownership? {
   if runner_slot_provenance_is_retired_incarnation(p: m.provenance) {
     runner_slot_retired_incarnation_ownership()
   } else {
@@ -522,11 +438,11 @@ fn runner_slot_member_ownership(m: RunnerSlotMember) -> Ownership? {
 }
 
 fn runner_slot_membership_reconcile(
-  desired: List<RunnerSlotMember>,
-  observed: List<RunnerSlotMember>,
-) -> MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+  desired: std.types.List<RunnerSlotMember>,
+  observed: std.types.List<RunnerSlotMember>,
+) -> gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: runner_slot_member_key,
@@ -540,24 +456,24 @@ fn runner_slot_membership_reconcile(
 type RunnerSlotEnumerationPostcondition
   = RunnerSlotEnumerationMatched
   | RunnerSlotEnumerationMismatch {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       declared_count: Int
       observed_count: Int
     }
-  | RunnerSlotEnumerationWidthUnresolved { host: HostIdentity, cause: String }
+  | RunnerSlotEnumerationWidthUnresolved { host: product.host_identity.HostIdentity, cause: String }
 
 fn runner_slot_enumeration_postcondition(
-  host: HostIdentity,
-  observed: List<RunnerSlotMember>,
+  host: product.host_identity.HostIdentity,
+  observed: std.types.List<RunnerSlotMember>,
 ) -> RunnerSlotEnumerationPostcondition {
   let observed_count = length(observed)
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: c } =>
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
       RunnerSlotEnumerationWidthUnresolved {
         host: host,
-        cause: runner_width_unresolved_cause_text(cause: c),
+        cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c),
       }
-    RunnerWidthDerived { slots: declared } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: declared } =>
       if observed_count == declared {
         RunnerSlotEnumerationMatched
       } else {
@@ -571,26 +487,26 @@ fn runner_slot_enumeration_postcondition(
 }
 
 type RunnerSlotProvisionPlan {
-  host_label: NonEmptyStr
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>
+  host_label: std.types.NonEmptyStr
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>
   base_dir_script: String
-  upsert_extract_scripts: List<String>
-  retirement_scripts: List<String>
-  teardown_rows: List<SlotTeardownRow>
-  teardown_scripts: List<String>
+  upsert_extract_scripts: std.types.List<String>
+  retirement_scripts: std.types.List<String>
+  teardown_rows: std.types.List<SlotTeardownRow>
+  teardown_scripts: std.types.List<String>
 }
 
 fn gunbc_runner_slot_privileged_commands(
-  slot_dir: NonEmptyStr,
-  job_user: NonEmptyStr,
-  mode: FileMode,
-) -> ActionsRunnerSlotPrivilegedCommands {
-  ActionsRunnerSlotPrivilegedCommands {
-    remove_command: executor_privileged_operation_shell_command(
-      op: RemoveDirectoryTree { path: slot_dir },
+  slot_dir: std.types.NonEmptyStr,
+  job_user: std.types.NonEmptyStr,
+  mode: extdeps.access.posix.FileMode,
+) -> extdeps.github.actions_runner.ActionsRunnerSlotPrivilegedCommands {
+  extdeps.github.actions_runner.ActionsRunnerSlotPrivilegedCommands {
+    remove_command: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(
+      op: gunbc.executor_privileged_operation.RemoveDirectoryTree { path: slot_dir },
     ),
-    install_command: executor_privileged_operation_shell_command(
-      op: EnsureOwnedDirectory {
+    install_command: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(
+      op: gunbc.executor_privileged_operation.EnsureOwnedDirectory {
         path: slot_dir,
         owner: job_user,
         group: job_user,
@@ -601,43 +517,43 @@ fn gunbc_runner_slot_privileged_commands(
 }
 
 fn slot_removal_teardown_rows(
-  membership: MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
-  evidence: SlotRetirementEvidence,
-) -> List<SlotTeardownRow> {
+  membership: gunbc.membership_reconcile.MembershipPlan<RunnerSlotMember, RunnerSlotMemberAt>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> std.types.List<SlotTeardownRow> {
   flat_map(membership.actions, a =>
   match a {
-    MemberRemoved { at: _, from: m } => [slot_removal_teardown_row(evidence: evidence, member: m)]
-    MemberAdded { at: _, to: _ } => []
-    MemberChanged { at: _, from: _, to: _ } => []
-    MemberRemovalRefused { from: _, cause: _ } => []
-    MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
+    gunbc.membership_reconcile.MemberRemoved { at: _, from: m } => [slot_removal_teardown_row(evidence: evidence, member: m)]
+    gunbc.membership_reconcile.MemberAdded { at: _, to: _ } => []
+    gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => []
+    gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => []
+    gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
   }
   )
 }
 
 fn runner_slot_provision_plan(
-  deploy: RunnerHostDeploy,
-  artifact: ActionsRunnerBinaryArtifact,
-  observed: List<RunnerSlotMember>,
-  retirement_evidence: SlotRetirementEvidence,
+  deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy,
+  artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact,
+  observed: std.types.List<RunnerSlotMember>,
+  retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
 ) -> RunnerSlotProvisionPlan {
   runner_slot_provision_plan_over(
     deploy: deploy,
     artifact: artifact,
     observed: observed,
     retirement_evidence: retirement_evidence,
-    required: transition_required_retiring(host: deploy.host),
-    maskable: host_maskable_units(host: deploy.host),
+    required: gunbc.runner.runner_slot_retirement.transition_required_retiring(host: deploy.host),
+    maskable: gunbc.runner.runner_slot_retirement.host_maskable_units(host: deploy.host),
   )
 }
 
 fn runner_slot_provision_plan_over(
-  deploy: RunnerHostDeploy,
-  artifact: ActionsRunnerBinaryArtifact,
-  observed: List<RunnerSlotMember>,
-  retirement_evidence: SlotRetirementEvidence,
-  required: RequiredRetirees,
-  maskable: List<NonEmptyStr>,
+  deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy,
+  artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact,
+  observed: std.types.List<RunnerSlotMember>,
+  retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+  required: gunbc.runner.runner_width_transition.RequiredRetirees,
+  maskable: std.types.List<std.types.NonEmptyStr>,
 ) -> RunnerSlotProvisionPlan {
   let membership = runner_slot_membership_reconcile(
     desired: desired_runner_slot_members(deploy: deploy),
@@ -645,46 +561,46 @@ fn runner_slot_provision_plan_over(
   )
   let teardown_rows = slot_removal_teardown_rows(membership: membership, evidence: retirement_evidence)
   RunnerSlotProvisionPlan {
-    host_label: deploy.host as NonEmptyStr,
+    host_label: deploy.host as std.types.NonEmptyStr,
     membership: membership,
-    base_dir_script: actions_runner_base_dir_ensure_script(
-      base_install_command: executor_privileged_operation_shell_command(
-        op: EnsureOwnedDirectory {
-          path: actions_runner_base_dir as NonEmptyStr,
+    base_dir_script: extdeps.github.actions_runner.actions_runner_base_dir_ensure_script(
+      base_install_command: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(
+        op: gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+          path: extdeps.github.actions_runner.actions_runner_base_dir as std.types.NonEmptyStr,
           owner: deploy.runner_user,
           group: deploy.runner_user,
-          mode: executor_managed_directory_mode,
+          mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
         },
       ),
-      cache_install_command: executor_privileged_operation_shell_command(
-        op: EnsureOwnedDirectory {
-          path: actions_runner_cache_dir as NonEmptyStr,
+      cache_install_command: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(
+        op: gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+          path: extdeps.github.actions_runner.actions_runner_cache_dir as std.types.NonEmptyStr,
           owner: deploy.runner_user,
           group: deploy.runner_user,
-          mode: executor_managed_directory_mode,
+          mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
         },
       ),
     ),
     upsert_extract_scripts: flat_map(membership.actions, a =>
       match a {
-        MemberAdded { at: _, to: m } =>
-          [actions_runner_slot_extract_script(
+        gunbc.membership_reconcile.MemberAdded { at: _, to: m } =>
+          [extdeps.github.actions_runner.actions_runner_slot_extract_script(
             artifact: artifact,
             slot_dir: m.slot_dir,
             privileged: gunbc_runner_slot_privileged_commands(
               slot_dir: m.slot_dir,
-              job_user: runner_instance_job_user(
+              job_user: gunbc.runner.runner_slot_job_role.runner_instance_job_user(
                 host: deploy.host,
                 instance_name: m.instance_name,
                 ci_job_user: deploy.job_user,
               ),
-              mode: runner_instance_tree_mode(host: deploy.host, instance_name: m.instance_name),
+              mode: gunbc.runner.runner_slot_job_role.runner_instance_tree_mode(host: deploy.host, instance_name: m.instance_name),
             ),
           )]
-        MemberChanged { at: _, from: _, to: _ } => []
-        MemberRemoved { at: _, from: _ } => []
-        MemberRemovalRefused { from: _, cause: _ } => []
-        MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
+        gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => []
+        gunbc.membership_reconcile.MemberRemoved { at: _, from: _ } => []
+        gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => []
+        gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
       }
     ),
     retirement_scripts: retirement_actuation_units(
@@ -714,49 +630,49 @@ fn runner_slot_provision_plan_over(
 }
 
 fn runner_slot_provision_has_width_increase(plan: RunnerSlotProvisionPlan) -> Bool {
-  membership_added_count(plan: plan.membership) > 0
+  gunbc.membership_reconcile.membership_added_count(plan: plan.membership) > 0
 }
 
 fn observe_runner_slot_members_wet() -> RunnerSlotObservation
 {
-  match run_shell_command_capture(
-    command: ls_one_per_line_command(path: actions_runner_base_dir),
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: extdeps.github.actions_runner.actions_runner_base_dir),
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessRefused { exit_code: code, stderr: err } =>
+    extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: err } =>
       RunnerSlotsUnobserved {
         reason: concat(
-          concat("could not enumerate ", actions_runner_base_dir),
+          concat("could not enumerate ", extdeps.github.actions_runner.actions_runner_base_dir),
           concat(": the listing refused rather than returning an empty directory, so this host's slot population is UNKNOWN and must not be read as empty. stderr: ", err)
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    ProcessOutputAbsent =>
+    extdeps.shell.exec.ProcessOutputAbsent =>
       RunnerSlotsUnobserved {
         reason: concat(
-          concat("enumerating ", actions_runner_base_dir),
+          concat("enumerating ", extdeps.github.actions_runner.actions_runner_base_dir),
           " produced no output at all -- not an empty listing, which would be an empty string. A command that yields nothing has not answered the question, and treating it as 'no slots' would propose installing every desired slot onto a host whose population was never read."
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    ProcessOutputPresent { text: t } =>
+    extdeps.shell.exec.ProcessOutputPresent { text: t } =>
       RunnerSlotsObserved {
         members: map(
-          filter(t.split("\n"), l => trim(s: l) != ""),
-          l => runner_slot_member_from_instance_name(instance_name: trim(s: l)),
+          filter(t.split("\n"), l => std.algebra.trim(s: l) != ""),
+          l => runner_slot_member_from_instance_name(instance_name: std.algebra.trim(s: l)),
         ),
       }
   }
 }
 
 type RunnerSlotConvergeVerdict
-  = RunnerSlotConvergePlanned { host: HostIdentity, plan: RunnerSlotProvisionPlan }
-  | RunnerSlotConvergeRefused { host: HostIdentity, reason: NonEmptyStr }
+  = RunnerSlotConvergePlanned { host: product.host_identity.HostIdentity, plan: RunnerSlotProvisionPlan }
+  | RunnerSlotConvergeRefused { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr }
 
 fn runner_slot_converge_verdict(
-  host: HostIdentity,
-  deploy: RunnerHostDeploy,
-  artifact: ActionsRunnerBinaryArtifact,
+  host: product.host_identity.HostIdentity,
+  deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy,
+  artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact,
   observation: RunnerSlotObservation,
-  retirement_evidence: SlotRetirementEvidence,
+  retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
 ) -> RunnerSlotConvergeVerdict {
   match observation {
     RunnerSlotsUnobserved { reason: r } =>
@@ -774,9 +690,9 @@ fn runner_slot_converge_verdict(
   }
 }
 
-fn fleet_runner_slot_artifact() -> ActionsRunnerBinaryArtifact? {
-  actions_runner_binary_artifact_for_arch(
-    binary_release: actions_runner_release_2_338_2,
-    arch: altra_max_m12830_catalog.architecture,
+fn fleet_runner_slot_artifact() -> extdeps.github.actions_runner.ActionsRunnerBinaryArtifact? {
+  extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(
+    binary_release: extdeps.github.actions_runner.actions_runner_release_2_338_2,
+    arch: extdeps.cpu.ampere.altra_max_m12830_catalog.architecture,
   )
 }

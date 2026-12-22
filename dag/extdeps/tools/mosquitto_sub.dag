@@ -1,30 +1,21 @@
 module extdeps.tools.mosquitto_sub
 
-import std.types { NonEmptyStr, String, FilePath }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { package_mosquitto_clients, apt_bin_dir }
-import extdeps.tools.mosquitto_pub { mosquitto_pub_pinned_version }
-import extdeps.oasis.mqtt { MqttEndpoint, MqttTopic }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "mosquitto.org/man/mosquitto_sub-1.html" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "mosquitto.org/man/mosquitto_sub-1.html" }
 }
-fn mosquitto_sub_program() -> ProgramIdentity = cataloged_program(invocation: "mosquitto_sub")
+fn mosquitto_sub_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "mosquitto_sub")
 
-data mosquitto_sub_cli_tool: CliTool = CliTool {
+data mosquitto_sub_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: mosquitto_sub_program(),
-  min_version: Present { value: mosquitto_pub_pinned_version },
-  installable_via: [SourceApt { package: package_mosquitto_clients, bin_dir: apt_bin_dir }],
+  min_version: Present { value: extdeps.tools.mosquitto_pub.mosquitto_pub_pinned_version },
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_mosquitto_clients, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data mosquitto_sub_options_file_name: NonEmptyStr = "mosquitto_sub"
+data mosquitto_sub_options_file_name: std.types.NonEmptyStr = "mosquitto_sub"
 
-fn mosquitto_report_command(endpoint: MqttEndpoint, topic: MqttTopic, ca_bundle: FilePath) -> ArgvCommand {
-  argv_command(program: mosquitto_sub_program(), arguments: [
+fn mosquitto_report_command(endpoint: extdeps.oasis.mqtt.MqttEndpoint, topic: extdeps.oasis.mqtt.MqttTopic, ca_bundle: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: mosquitto_sub_program(), arguments: [
     "-h", endpoint.host as String, "-p", to_string(endpoint.port),
     "--cafile", ca_bundle as String, "--insecure", "-t", topic as String,
     "-R", "-C", "1", "-W", "15",

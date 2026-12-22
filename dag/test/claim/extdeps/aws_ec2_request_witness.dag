@@ -1,22 +1,15 @@
 module test.claim.extdeps.aws_ec2_request_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, List, Bool, String }
-import std.optional { Present, Absent }
-import extdeps.cloud.aws_ec2 {
-  AwsEc2SpotRequestBehavior, AwsEc2OneTimeTerminate, AwsEc2PersistentStop, AwsEc2PersistentHibernate,
-  AwsEc2SpotMarketOptions, AwsEc2SpotMarket, aws_ec2_spot_request_wire, aws_ec2_market_type_wire,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_wire_pair(b: AwsEc2SpotRequestBehavior) -> String {
-  let w = aws_ec2_spot_request_wire(behavior: b)
+fn w_wire_pair(b: extdeps.cloud.aws_ec2.AwsEc2SpotRequestBehavior) -> String {
+  let w = extdeps.cloud.aws_ec2.aws_ec2_spot_request_wire(behavior: b)
   join([w.spot_instance_type as String, "+", w.instance_interruption_behavior as String], "")
 }
 
 test fn every_constructible_spot_request_is_a_pair_ec2_accepts() -> Bool {
-  let pairs = [w_wire_pair(b: AwsEc2OneTimeTerminate), w_wire_pair(b: AwsEc2PersistentStop), w_wire_pair(b: AwsEc2PersistentHibernate)]
+  let pairs = [w_wire_pair(b: extdeps.cloud.aws_ec2.AwsEc2OneTimeTerminate), w_wire_pair(b: extdeps.cloud.aws_ec2.AwsEc2PersistentStop), w_wire_pair(b: extdeps.cloud.aws_ec2.AwsEc2PersistentHibernate)]
   pairs == ["one-time+terminate", "persistent+stop", "persistent+hibernate"]
     && !contains(pairs, "persistent+terminate")
     && !contains(pairs, "one-time+stop")
@@ -24,6 +17,6 @@ test fn every_constructible_spot_request_is_a_pair_ec2_accepts() -> Bool {
 }
 
 test fn spot_options_always_project_to_the_spot_market_type() -> Bool {
-  let o = AwsEc2SpotMarket { spot_options: AwsEc2SpotMarketOptions { max_price: none, request_behavior: AwsEc2OneTimeTerminate } }
-  (aws_ec2_market_type_wire(options: o) as String) == "spot"
+  let o = extdeps.cloud.aws_ec2.AwsEc2SpotMarket { spot_options: extdeps.cloud.aws_ec2.AwsEc2SpotMarketOptions { max_price: none, request_behavior: extdeps.cloud.aws_ec2.AwsEc2OneTimeTerminate } }
+  (extdeps.cloud.aws_ec2.aws_ec2_market_type_wire(options: o) as String) == "spot"
 }

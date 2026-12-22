@@ -1,13 +1,10 @@
 module v2.test.claim.long.accumulator_copy_fold_analysis
 
-import std.live_tree { LiveTreeDisposition }
-
-import v2.std.node { Authored, StructuralLabel, Positional, Edge, Node, ComputationNode, TypeNode, Transform, Atom, NotADeclaration }
-
-import std.algebra { Cons, Empty }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
 data quadratic_snippet: String = "module quad\n\nfn f(xs: List<Int>) -> Int {\n  fold(xs, init: 0, f: fn(acc, x) { list_append(left: x, right: acc) })\n}\n"
 
@@ -57,7 +54,7 @@ data projection_call_carrier_snippet: String = "module projcar\n\nfn f(xs: List<
 
 data multiline_unregistered_snippet: String = "module unreg\n\nfn f(xs: List<Int>) -> Int {\n  fold(xs, init: 0, f: fn(acc, x) {\n    mystery_op(a: acc, b: x)\n  })\n}\n"
 
-fn ingest(source_text: String, file: Symbol) -> Optional<Node> {
+fn ingest(source_text: String, file: Symbol) -> Optional<v2.std.node.Node> {
   let lm = v2.extdeps.languages.dag.dag_language_model()
   match v2.compiler.tokenize.tokenize(text: source_text, file: file, rules: lm.lex) {
     Rejected { diagnostics: _ } => Absent
@@ -82,8 +79,8 @@ fn findings_of(source_text: String, file: Symbol) -> Optional<List<v2.lens.compl
 
 fn is_empty_findings(fs: List<v2.lens.complexity_accumulator_copy.Finding>) -> Bool {
   match fs {
-    Empty => true
-    Cons { head: _, tail: _ } => false
+    std.algebra.Empty => true
+    std.algebra.Cons { head: _, tail: _ } => false
   }
 }
 
@@ -195,55 +192,55 @@ test fn computed_let_mentioning_carrier_refuses_at_unregistered_use() -> Bool {
   }
 }
 
-fn edge_list_prepend(item: Edge, xs: List<Edge>) -> List<Edge> {
-  Cons { head: item, tail: xs }
+fn edge_list_prepend(item: v2.std.node.Edge, xs: List<v2.std.node.Edge>) -> List<v2.std.node.Edge> {
+  std.algebra.Cons { head: item, tail: xs }
 }
 
-fn no_edges() -> List<Edge> {
+fn no_edges() -> List<v2.std.node.Edge> {
   std.algebra.Empty
 }
 
-fn opaque_head_node() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn opaque_head_node() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
 }
 
-fn edge_target_is_mystery(e: Edge) -> Bool {
+fn edge_target_is_mystery(e: v2.std.node.Edge) -> Bool {
   match v2.std.grammar.node_atom_identity_optional(node: e.target) {
     Present { value: id } => id == ^mystery_op
     Absent => false
   }
 }
 
-fn edge_is_seq_left(e: Edge) -> Bool {
+fn edge_is_seq_left(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    StructuralLabel { label: _ } => false
-    Authored { name: nm } => nm == ^grammar_sequence_left_node_projection
-    Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: nm } => nm == ^grammar_sequence_left_node_projection
+    v2.std.node.Positional => false
   }
 }
 
-fn edge_is_head_slot(e: Edge) -> Bool {
+fn edge_is_head_slot(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Positional => true
-    StructuralLabel { label: _ } => false
-    Authored { name: _ } => edge_is_seq_left(e: e)
+    v2.std.node.Positional => true
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: _ } => edge_is_seq_left(e: e)
   }
 }
 
-fn rebuilt_edge(e: Edge) -> Edge {
+fn rebuilt_edge(e: v2.std.node.Edge) -> v2.std.node.Edge {
   if edge_is_head_slot(e: e) {
     if edge_target_is_mystery(e: e) {
-      Edge { label: e.label, target: opaque_head_node(), declaration: e.declaration }
+      v2.std.node.Edge { label: e.label, target: opaque_head_node(), declaration: e.declaration }
     } else {
-      Edge { label: e.label, target: break_mystery_head(n: e.target), declaration: e.declaration }
+      v2.std.node.Edge { label: e.label, target: break_mystery_head(n: e.target), declaration: e.declaration }
     }
   } else {
-    Edge { label: e.label, target: break_mystery_head(n: e.target), declaration: e.declaration }
+    v2.std.node.Edge { label: e.label, target: break_mystery_head(n: e.target), declaration: e.declaration }
   }
 }
 
-fn break_mystery_head(n: Node) -> Node {
-  Node {
+fn break_mystery_head(n: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
     kind: n.kind,
     children: std.algebra.list_reverse(xs: fold(n.children, init: no_edges(), f: fn(acc, e) {
       edge_list_prepend(item: rebuilt_edge(e: e), xs: acc)
@@ -385,30 +382,30 @@ test fn report_counters_state_the_domain() -> Bool {
     }
 }
 
-fn supplied_lowered_call(head: Node, left: Symbol, right: Symbol) -> Node {
+fn supplied_lowered_call(head: v2.std.node.Node, left: Symbol, right: Symbol) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: head, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^left }, target: supplied_atom(identity: left), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^right }, target: supplied_atom(identity: right), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: head, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^left }, target: supplied_atom(identity: left), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^right }, target: supplied_atom(identity: right), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn supplied_atom(identity: Symbol) -> Node {
-  v2.std.node.node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn supplied_atom(identity: Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn supplied_dotted_head(dotted: String) -> Node {
+fn supplied_dotted_head(dotted: String) -> v2.std.node.Node {
   v2.std.qualified_name.qualified_name_spine_node(
     qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted),
     occurrence_id: OccurrenceSynthetic
   )
 }
 
-fn supplied_findings(call: Node) -> List<v2.lens.complexity_accumulator_copy.Finding> {
-  v2.lens.complexity_accumulator_copy.analyze.analyze(node: call, carriers: [^acc], bindings: Empty, iterating: true)
+fn supplied_findings(call: v2.std.node.Node) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+  v2.lens.complexity_accumulator_copy.analyze.analyze(node: call, carriers: [^acc], bindings: std.algebra.Empty, iterating: true)
 }
 
 fn refuses_unregistered_without_suspect(fs: List<v2.lens.complexity_accumulator_copy.Finding>) -> Bool {

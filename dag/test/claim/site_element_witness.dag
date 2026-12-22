@@ -1,87 +1,8 @@
 module test.claim.site_element_witness
-import test.fixture.markup_render { render_html, render_markup, render_jsx }
 
-import std.types { Bool, Int, List, String }
-import std.list { distinct_by_key }
-import std.markup { Fragment, Element }
-import extdeps.color.srgb { Srgb8 }
-import extdeps.languages.html { serialize_html_source }
-import extdeps.ietf.http_semantics { GET }
-import extdeps.http.server {
-  ServedRouteTable, ServedRouteTableBuilt, ServedRouteTableBuildRefused,
-  serve_select_route, SelectedStatic, SelectedDynamic, MethodNotAllowed, NoRouteMatched,
-}
-import extdeps.google.issue_tracker {
-  IssueButtonContainedPrimary, IssueButtonOutlined, IssueButtonText,
-  IssueActionEnabled, IssueActionDisabled,
-  issue_tracker_visual_tokens,
-}
-import gunbc.roadmap.roadmap_serve { RoadmapServeHandler, SpecimenPageHandler, roadmap_serve_route_table_build }
-import gunbc.roadmap.roadmap_issue_status {
-  IssueDisplayStatus, DisplayReady, DisplayAssigned, DisplayActive, DisplayReview, DisplayBlocked, DisplayReturned,
-  DisplayDone, DisplayRetired, DisplayUnknown, issue_display_statuses, issue_display_status_is_closed,
-}
-import gunbc.roadmap.roadmap_priority { RoadmapPriority, DerivedPriority, PriorityP0, PriorityP1, PriorityP2, PriorityP3 }
-import gunbc.roadmap.roadmap_issue_location { issue_page_path }
-import gunbc.roadmap.roadmap_lineage { LineageCyclic }
-import gunbc.roadmap.roadmap_hierarchy_view {
-  NodePresentation, NodeStatus, NodeStatusDerived, NodeStatusAccepted, NodeStatusWithheld, NodeStatusUnavailable, node_status_derived,
-  NodeChain, NodeChainRooted, NodeChainRefused,
-  NodeRelation, RelationRow, RelationKind, RelationBlockedBy, RelationBlocking,
-}
-import gunbc.design.material { BuildRule, StaticRule, ResponseRule, AmbientRule, MediaRule, CssDecl, serialize_rules, serialize_decls, decl }
-import gunbc.design.palette { Swatch, grade_pairing, grade_rank, TextAa }
-import gunbc.design.theme_transition { rule_selector, unthemed_color_decls, untokened_length_decls }
-import gunbc.site.markup { txt, el_attrs }
-import gunbc.site.element.palette { palette_decls, palette_day, SlotGround, SlotSurface, SlotAction, SlotLink }
-import gunbc.site.element.tokens { element_token_decls, font_heading }
-import gunbc.site.element.text {
-  element_text_decls, element_control_small_size_decls, element_text_roles, ElementText,
-  ElementBody, ElementLabel, ElementCardLabel, ElementSectionHeading, ElementControl, ElementTitle,
-  ElementProseHeading, ElementIdentifier, ElementCode,
-}
-import gunbc.site.element.styles {
-  ElementStyle, element_styles, element_rules, SiteElement, element_style, site_elements,
-  SiteCard, SiteSectionHeading, SiteStatusChip, SiteButton, SiteChip, SitePriorityMark,
-  SiteNodeRow, SiteRelationTable, SiteNodeChain, SiteBuildMeter, SiteFieldList,
-}
-import gunbc.site.element.card { Card, CardLabelRow, CardEdgePlain, CardEdgeBar, card, card_rules }
-import gunbc.site.element.section_heading {
-  SectionHeading, SectionUncounted, SectionCounted, SectionCountedOfTotal, section_heading, section_heading_rules,
-}
-import gunbc.site.element.status_chip { status_chip, status_chip_rules }
-import gunbc.site.element.button { Button, ButtonSmall, ButtonRegular, button, button_rules }
-import gunbc.site.element.chip { Chip, chip, chip_rules }
-import gunbc.site.element.priority_mark { PriorityMark, priority_mark, priority_mark_rules, priority_mark_forms, priority_mark_form_decls }
-import gunbc.site.element.node_row {
-  NodeRow, NodeRowDensityTable, NodeRowDensityGrid,
-  node_row, node_row_header, node_row_rules,
-}
-import gunbc.site.element.relation_table { RelationTable, relation_table, relation_table_rules }
-import gunbc.site.element.node_chain { node_chain, node_chain_rules, node_chain_unfolded_levels }
-import gunbc.site.specimen {
-  specimen_route_path, specimen_layout_rules, specimen_field_list_fixture,
-  SpecimenSection, specimen_element_sections, specimen_section_node,
-  SpecimenMeterFixture, specimen_meter, specimen_pose_fixtures, specimen_more_fixtures,
-  SpecimenMeterToolHeavy, SpecimenMeterVerificationFailed, SpecimenMeterStale, SpecimenMeterWaiting, SpecimenMeterPublished,
-  SpecimenMeterRealRun, SpecimenMeterSingleTool, SpecimenMeterLegacy, SpecimenMeterRefused,
-  SpecimenCardSection, SpecimenHeadingSection, SpecimenStatusSection, SpecimenButtonSection, SpecimenChipSection,
-  SpecimenPrioritySection, SpecimenNodeRowSection, SpecimenRelationSection, SpecimenChainSection,
-  SpecimenPoseSection, SpecimenMeterSection, SpecimenFieldListSection,
-}
-import gunbc.site.element.build_meter { build_meter_art }
-import gunbc.site.element.field_list {
-  FieldList, FieldRow, FieldValue, FieldText, FieldLinks, FieldLink, FieldAction, FieldIdentity,
-  FieldStatusControl, FieldIdentityControl, FieldWork, FieldAbsent, FieldPerson, field_list, field_list_rules, field_value_key,
-}
-import extdeps.languages.css.selectors { RawSelector }
-import extdeps.languages.css.properties { Color, Padding, css_property_wire }
-import extdeps.languages.css.media_queries { coarse_pointer, media_condition_wire }
-import gunbc.design.scale { scale_value_wire, font_sans }
-import gunbc.site.web_fonts { web_font_faces }
 
-fn html(node: Fragment) -> String {
-  render_html(serialize_html_source(node: node))
+fn html(node: std.markup.Fragment) -> String {
+  test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: node))
 }
 
 fn has(s: String, pattern: String) -> Bool {
@@ -89,25 +10,25 @@ fn has(s: String, pattern: String) -> Bool {
 }
 
 test fn card_renders_its_edge_label_row_and_trailing_controls() -> Bool {
-  let full = html(node: card(input: Card {
-    edge: CardEdgeBar,
-    label_row: Present { value: CardLabelRow { label: "Description", trailing: [txt("trailing")] } },
-    body: [txt("body")],
+  let full = html(node: gunbc.site.element.card.card(input: gunbc.site.element.card.Card {
+    edge: gunbc.site.element.card.CardEdgeBar,
+    label_row: Present { value: gunbc.site.element.card.CardLabelRow { label: "Description", trailing: [gunbc.site.markup.txt("trailing")] } },
+    body: [gunbc.site.markup.txt("body")],
   }))
   has(s: full, pattern: "<section class=\"el-card\" data-card-edge=\"bar\">")
     && has(s: full, pattern: "<div class=\"el-card-label-row\"><h2 class=\"el-card-label\">Description</h2><div class=\"el-card-trailing\">trailing</div></div>body</section>")
 }
 
 test fn card_without_a_label_row_renders_none() -> Bool {
-  let plain = html(node: card(input: Card { edge: CardEdgePlain, label_row: Absent, body: [txt("body")] }))
-  let labelled = html(node: card(input: Card { edge: CardEdgePlain, label_row: Present { value: CardLabelRow { label: "Comments", trailing: [] } }, body: [] }))
+  let plain = html(node: gunbc.site.element.card.card(input: gunbc.site.element.card.Card { edge: gunbc.site.element.card.CardEdgePlain, label_row: Absent, body: [gunbc.site.markup.txt("body")] }))
+  let labelled = html(node: gunbc.site.element.card.card(input: gunbc.site.element.card.Card { edge: gunbc.site.element.card.CardEdgePlain, label_row: Present { value: gunbc.site.element.card.CardLabelRow { label: "Comments", trailing: [] } }, body: [] }))
   plain == "<section class=\"el-card\" data-card-edge=\"plain\">body</section>"
     && has(s: labelled, pattern: "<h2 class=\"el-card-label\">Comments</h2></div>")
     && !has(s: labelled, pattern: "el-card-trailing")
 }
 
 test fn card_rules_draw_the_measured_card() -> Bool {
-  let css = serialize_rules(rules: card_rules())
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.card.card_rules())
   has(s: css, pattern: ".el-card { --issue-action-ink: var(--issue-action); min-width: var(--space-0); background: var(--issue-surface); border: var(--border-1) solid var(--issue-border); border-radius: var(--radius-4); padding: var(--space-16); font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 400; color: var(--issue-text);")
     && has(s: css, pattern: ".el-card[data-card-edge=\"bar\"] { border-left: var(--border-4) solid var(--issue-leading-bar) }")
     && has(s: css, pattern: ".el-card-label-row { display: flex; align-items: center; gap: var(--space-8); min-height: var(--h-card-label-row) }")
@@ -115,13 +36,13 @@ test fn card_rules_draw_the_measured_card() -> Bool {
 }
 
 test fn section_heading_formats_the_counts_it_is_given() -> Bool {
-  html(node: section_heading(input: SectionHeading { text: "Acceptance criteria", count: SectionUncounted })) == "<h3 class=\"el-section-heading\">Acceptance criteria</h3>"
-    && html(node: section_heading(input: SectionHeading { text: "Parent", count: SectionCounted { n: 1 } })) == "<h3 class=\"el-section-heading\">Parent (1)</h3>"
-    && html(node: section_heading(input: SectionHeading { text: "Sub-issues", count: SectionCountedOfTotal { n: 1, total: 3 } })) == "<h3 class=\"el-section-heading\">Sub-issues (1/3)</h3>"
+  html(node: gunbc.site.element.section_heading.section_heading(input: gunbc.site.element.section_heading.SectionHeading { text: "Acceptance criteria", count: gunbc.site.element.section_heading.SectionUncounted })) == "<h3 class=\"el-section-heading\">Acceptance criteria</h3>"
+    && html(node: gunbc.site.element.section_heading.section_heading(input: gunbc.site.element.section_heading.SectionHeading { text: "Parent", count: gunbc.site.element.section_heading.SectionCounted { n: 1 } })) == "<h3 class=\"el-section-heading\">Parent (1)</h3>"
+    && html(node: gunbc.site.element.section_heading.section_heading(input: gunbc.site.element.section_heading.SectionHeading { text: "Sub-issues", count: gunbc.site.element.section_heading.SectionCountedOfTotal { n: 1, total: 3 } })) == "<h3 class=\"el-section-heading\">Sub-issues (1/3)</h3>"
 }
 
 test fn section_heading_rule_is_the_section_heading_role() -> Bool {
-  serialize_rules(rules: section_heading_rules()) == ".el-section-heading { margin: var(--space-8) var(--space-0); font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 700; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal }"
+  gunbc.design.material.serialize_rules(rules: gunbc.site.element.section_heading.section_heading_rules()) == ".el-section-heading { margin: var(--space-8) var(--space-0); font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 700; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal }"
 }
 
 fn chip_is(status_html: String, form: String, label: String) -> Bool {
@@ -129,19 +50,19 @@ fn chip_is(status_html: String, form: String, label: String) -> Bool {
 }
 
 test fn status_chip_renders_every_status_in_its_form() -> Bool {
-  chip_is(status_html: html(node: status_chip(status: DisplayReady)), form: "ready", label: "Ready")
-    && chip_is(status_html: html(node: status_chip(status: DisplayAssigned)), form: "assigned", label: "Assigned")
-    && chip_is(status_html: html(node: status_chip(status: DisplayActive)), form: "assigned", label: "Active")
-    && chip_is(status_html: html(node: status_chip(status: DisplayReview)), form: "assigned", label: "Review")
-    && chip_is(status_html: html(node: status_chip(status: DisplayBlocked)), form: "blocked", label: "Blocked")
-    && chip_is(status_html: html(node: status_chip(status: DisplayReturned)), form: "blocked", label: "Returned")
-    && chip_is(status_html: html(node: status_chip(status: DisplayDone)), form: "filled", label: "Done")
-    && chip_is(status_html: html(node: status_chip(status: DisplayRetired)), form: "quiet", label: "Retired")
-    && chip_is(status_html: html(node: status_chip(status: DisplayUnknown)), form: "quiet", label: "Unknown")
+  chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayReady)), form: "ready", label: "Ready")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayAssigned)), form: "assigned", label: "Assigned")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayActive)), form: "assigned", label: "Active")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayReview)), form: "assigned", label: "Review")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayBlocked)), form: "blocked", label: "Blocked")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayReturned)), form: "blocked", label: "Returned")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayDone)), form: "filled", label: "Done")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayRetired)), form: "quiet", label: "Retired")
+    && chip_is(status_html: html(node: gunbc.site.element.status_chip.status_chip(status: gunbc.roadmap.roadmap_issue_status.DisplayUnknown)), form: "quiet", label: "Unknown")
 }
 
 test fn status_chip_rules_draw_the_measured_chip_and_its_three_forms() -> Bool {
-  let css = serialize_rules(rules: status_chip_rules())
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.status_chip.status_chip_rules())
   has(s: css, pattern: ".el-status-chip { --el-status-chip-ring: var(--issue-text-dim); --el-status-chip-fill: var(--issue-bg-subtle); display: inline-flex; align-items: center; height: var(--h-chip); padding: var(--space-0) var(--space-4); border-radius: var(--radius-4); background: var(--el-status-chip-fill); box-shadow: inset 0 0 0 var(--border-1) var(--el-status-chip-ring); white-space: nowrap; font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-22); font-weight: 400;")
     && has(s: css, pattern: ".el-status-chip[data-status-form=\"filled\"] { --el-status-chip-fill: var(--issue-text-dim); color: var(--issue-surface) }")
     && has(s: css, pattern: ".el-status-chip[data-status-form=\"ready\"] { --el-status-chip-ring: var(--status-ready-ink); --el-status-chip-fill: color-mix(in srgb, var(--status-ready-ink) 12%, var(--issue-surface)) }")
@@ -150,15 +71,15 @@ test fn status_chip_rules_draw_the_measured_chip_and_its_three_forms() -> Bool {
 }
 
 test fn button_renders_its_idiom_size_and_availability() -> Bool {
-  html(node: button(input: Button { label: "Add", idiom: IssueButtonContainedPrimary, size: ButtonSmall, availability: IssueActionEnabled }))
+  html(node: gunbc.site.element.button.button(input: gunbc.site.element.button.Button { label: "Add", idiom: extdeps.google.issue_tracker.IssueButtonContainedPrimary, size: gunbc.site.element.button.ButtonSmall, availability: extdeps.google.issue_tracker.IssueActionEnabled }))
       == "<button class=\"el-button\" type=\"button\" data-button-idiom=\"contained-primary\" data-button-size=\"small\">Add</button>"
-    && has(s: html(node: button(input: Button { label: "Comment", idiom: IssueButtonOutlined, size: ButtonRegular, availability: IssueActionDisabled })),
+    && has(s: html(node: gunbc.site.element.button.button(input: gunbc.site.element.button.Button { label: "Comment", idiom: extdeps.google.issue_tracker.IssueButtonOutlined, size: gunbc.site.element.button.ButtonRegular, availability: extdeps.google.issue_tracker.IssueActionDisabled })),
       pattern: "<button class=\"el-button\" type=\"button\" data-button-idiom=\"outlined\" data-button-size=\"regular\" disabled")
-    && has(s: html(node: button(input: Button { label: "More", idiom: IssueButtonText, size: ButtonRegular, availability: IssueActionEnabled })), pattern: "data-button-idiom=\"text\"")
+    && has(s: html(node: gunbc.site.element.button.button(input: gunbc.site.element.button.Button { label: "More", idiom: extdeps.google.issue_tracker.IssueButtonText, size: gunbc.site.element.button.ButtonRegular, availability: extdeps.google.issue_tracker.IssueActionEnabled })), pattern: "data-button-idiom=\"text\"")
 }
 
 test fn button_rules_draw_the_two_sizes_and_three_idioms() -> Bool {
-  let css = serialize_rules(rules: button_rules())
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.button.button_rules())
   has(s: css, pattern: ".el-button { display: inline-flex; align-items: center; justify-content: center; height: var(--h-button); min-height: var(--h-button); padding: var(--space-0) var(--space-12); border: var(--border-1) solid transparent; border-radius: var(--radius-4); background: transparent; cursor: pointer; white-space: nowrap; font-family: var(--font-heading); font-size: var(--text-14); line-height: var(--leading-20); font-weight: 500; color: var(--issue-action-ink);")
     && has(s: css, pattern: ".el-button[data-button-size=\"small\"] { height: var(--h-button-small); min-height: var(--h-button-small); padding: var(--space-0) var(--space-10); font-size: var(--text-13) }")
     && has(s: css, pattern: ".el-button[data-button-idiom=\"contained-primary\"] { background: var(--issue-action); color: var(--issue-on-action) }")
@@ -169,31 +90,31 @@ test fn button_rules_draw_the_two_sizes_and_three_idioms() -> Bool {
     && has(s: css, pattern: ".el-button:focus-visible { outline: var(--border-2) solid var(--issue-action); outline-offset: var(--space-2) }")
 }
 
-fn fx_node(slug: String, status: NodeStatus, priority: RoadmapPriority) -> NodePresentation {
-  NodePresentation {
+fn fx_node(slug: String, status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatus, priority: gunbc.roadmap.roadmap_priority.RoadmapPriority) -> gunbc.roadmap.roadmap_hierarchy_view.NodePresentation {
+  gunbc.roadmap.roadmap_hierarchy_view.NodePresentation {
     slug: slug,
     title: join(["Title of ", slug], ""),
     status: status,
-    priority: DerivedPriority { priority: priority, reason: "fixture" },
-    route: issue_page_path(node_id: slug),
+    priority: gunbc.roadmap.roadmap_priority.DerivedPriority { priority: priority, reason: "fixture" },
+    route: gunbc.roadmap.roadmap_issue_location.issue_page_path(node_id: slug),
   }
 }
 
-fn fx_derived(slug: String, status: IssueDisplayStatus) -> NodePresentation {
-  fx_node(slug: slug, status: node_status_derived(status: status), priority: PriorityP2)
+fn fx_derived(slug: String, status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus) -> gunbc.roadmap.roadmap_hierarchy_view.NodePresentation {
+  fx_node(slug: slug, status: gunbc.roadmap.roadmap_hierarchy_view.node_status_derived(status: status), priority: gunbc.roadmap.roadmap_priority.PriorityP2)
 }
 
 test fn chip_and_priority_mark_render_their_typed_inputs() -> Bool {
-  html(node: chip(input: Chip { text: "shell-typed-invocation" })) == "<span class=\"el-chip\">shell-typed-invocation</span>"
-    && html(node: priority_mark(input: PriorityMark { priority: PriorityP0, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"solid\">P0</span>"
-    && html(node: priority_mark(input: PriorityMark { priority: PriorityP1, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"ringed\">P1</span>"
-    && html(node: priority_mark(input: PriorityMark { priority: PriorityP2, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"plain\">P2</span>"
-    && html(node: priority_mark(input: PriorityMark { priority: PriorityP3, explanation: Present { value: "P3 · fixture" } })) == "<span class=\"el-priority-mark\" data-priority-form=\"quiet\" title=\"P3 · fixture\">P3</span>"
+  html(node: gunbc.site.element.chip.chip(input: gunbc.site.element.chip.Chip { text: "shell-typed-invocation" })) == "<span class=\"el-chip\">shell-typed-invocation</span>"
+    && html(node: gunbc.site.element.priority_mark.priority_mark(input: gunbc.site.element.priority_mark.PriorityMark { priority: gunbc.roadmap.roadmap_priority.PriorityP0, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"solid\">P0</span>"
+    && html(node: gunbc.site.element.priority_mark.priority_mark(input: gunbc.site.element.priority_mark.PriorityMark { priority: gunbc.roadmap.roadmap_priority.PriorityP1, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"ringed\">P1</span>"
+    && html(node: gunbc.site.element.priority_mark.priority_mark(input: gunbc.site.element.priority_mark.PriorityMark { priority: gunbc.roadmap.roadmap_priority.PriorityP2, explanation: none })) == "<span class=\"el-priority-mark\" data-priority-form=\"plain\">P2</span>"
+    && html(node: gunbc.site.element.priority_mark.priority_mark(input: gunbc.site.element.priority_mark.PriorityMark { priority: gunbc.roadmap.roadmap_priority.PriorityP3, explanation: Present { value: "P3 · fixture" } })) == "<span class=\"el-priority-mark\" data-priority-form=\"quiet\" title=\"P3 · fixture\">P3</span>"
 }
 
 test fn chip_and_priority_mark_rules_draw_the_measured_marks() -> Bool {
-  let chip_css = serialize_rules(rules: chip_rules())
-  let mark_css = serialize_rules(rules: priority_mark_rules())
+  let chip_css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.chip.chip_rules())
+  let mark_css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.priority_mark.priority_mark_rules())
   has(s: chip_css, pattern: ".el-chip { display: inline-flex; align-items: center; min-height: var(--h-chip); padding: var(--space-0) var(--space-6); border-radius: var(--radius-4); background: color-mix(in srgb, var(--issue-text) 6%, transparent); font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-22); font-weight: 400;")
     && has(s: mark_css, pattern: ".el-priority-mark { display: inline-flex; align-items: center; justify-content: flex-start; box-sizing: border-box; min-width: var(--w-priority-mark); height: var(--h-chip); padding: var(--space-0) var(--space-2); border: var(--border-2) solid transparent; border-radius: var(--radius-4); font-family: var(--font-sans); font-size: var(--text-13);")
     && has(s: mark_css, pattern: ".el-priority-mark[data-priority-form=\"ringed\"] { border-color: var(--issue-action) }")
@@ -201,7 +122,7 @@ test fn chip_and_priority_mark_rules_draw_the_measured_marks() -> Bool {
 }
 
 test fn node_row_renders_title_priority_slug_and_status_from_the_presentation() -> Bool {
-  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-parent", status: node_status_derived(status: DisplayActive), priority: PriorityP1), density: NodeRowDensityTable }))
+  let row = html(node: gunbc.site.element.node_row.node_row(input: gunbc.site.element.node_row.NodeRow { node: fx_node(slug: "fx-parent", status: gunbc.roadmap.roadmap_hierarchy_view.node_status_derived(status: gunbc.roadmap.roadmap_issue_status.DisplayActive), priority: gunbc.roadmap.roadmap_priority.PriorityP1), density: gunbc.site.element.node_row.NodeRowDensityTable }))
   row == join([
     "<tr class=\"el-node-row\" data-node-density=\"table\" data-node-state=\"open\">",
     "<td class=\"el-node-row-cell\" data-node-column=\"title\"><div class=\"el-node-row-lead\"><a class=\"el-node-row-link\" href=\"/issue/fx-parent\">Title of fx-parent</a></div></td>",
@@ -213,59 +134,59 @@ test fn node_row_renders_title_priority_slug_and_status_from_the_presentation() 
 }
 
 test fn node_row_says_an_underived_status_is_unavailable() -> Bool {
-  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-gone", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2), density: NodeRowDensityTable }))
+  let row = html(node: gunbc.site.element.node_row.node_row(input: gunbc.site.element.node_row.NodeRow { node: fx_node(slug: "fx-gone", status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: gunbc.roadmap.roadmap_priority.PriorityP2), density: gunbc.site.element.node_row.NodeRowDensityTable }))
   has(s: row, pattern: "<td class=\"el-node-row-cell\" data-node-column=\"status\"><span class=\"el-node-row-status-unavailable\" title=\"no authority establishes a status\" aria-label=\"Status unavailable: no authority establishes a status\">Status unavailable</span></td>")
     && !has(s: row, pattern: "el-status-chip")
     && has(s: row, pattern: "data-node-state=\"open\"")
 }
 
-fn row_state(status: NodeStatus) -> String {
-  let row = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-any", status: status, priority: PriorityP2), density: NodeRowDensityTable }))
+fn row_state(status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatus) -> String {
+  let row = html(node: gunbc.site.element.node_row.node_row(input: gunbc.site.element.node_row.NodeRow { node: fx_node(slug: "fx-any", status: status, priority: gunbc.roadmap.roadmap_priority.PriorityP2), density: gunbc.site.element.node_row.NodeRowDensityTable }))
   if has(s: row, pattern: "data-node-state=\"closed\"") && !has(s: row, pattern: "data-node-state=\"open\"") { "closed" }
   else if has(s: row, pattern: "data-node-state=\"open\"") && !has(s: row, pattern: "data-node-state=\"closed\"") { "open" }
   else { "neither" }
 }
 
-fn row_state_follows_predicate(status: IssueDisplayStatus) -> Bool {
-  row_state(status: node_status_derived(status: status)) == (if issue_display_status_is_closed(status: status) { "closed" } else { "open" })
+fn row_state_follows_predicate(status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus) -> Bool {
+  row_state(status: gunbc.roadmap.roadmap_hierarchy_view.node_status_derived(status: status)) == (if gunbc.roadmap.roadmap_issue_status.issue_display_status_is_closed(status: status) { "closed" } else { "open" })
 }
 
 test fn node_row_closed_styling_follows_the_status_predicate() -> Bool {
-  let css = serialize_rules(rules: node_row_rules())
-  all(issue_display_statuses, s => row_state_follows_predicate(status: s))
-    && any(issue_display_statuses, s => issue_display_status_is_closed(status: s))
-    && any(issue_display_statuses, s => !issue_display_status_is_closed(status: s))
-    && row_state(status: NodeStatusDerived { status: DisplayUnknown, closed: true }) == "closed"
-    && row_state(status: NodeStatusDerived { status: DisplayDone, closed: false }) == "open"
-    && row_state(status: NodeStatusUnavailable { reason: "no authority establishes a status" }) == "open"
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.node_row.node_row_rules())
+  all(gunbc.roadmap.roadmap_issue_status.issue_display_statuses, s => row_state_follows_predicate(status: s))
+    && any(gunbc.roadmap.roadmap_issue_status.issue_display_statuses, s => gunbc.roadmap.roadmap_issue_status.issue_display_status_is_closed(status: s))
+    && any(gunbc.roadmap.roadmap_issue_status.issue_display_statuses, s => !gunbc.roadmap.roadmap_issue_status.issue_display_status_is_closed(status: s))
+    && row_state(status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusDerived { status: gunbc.roadmap.roadmap_issue_status.DisplayUnknown, closed: true }) == "closed"
+    && row_state(status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusDerived { status: gunbc.roadmap.roadmap_issue_status.DisplayDone, closed: false }) == "open"
+    && row_state(status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusUnavailable { reason: "no authority establishes a status" }) == "open"
     && has(s: css, pattern: ".el-node-row[data-node-state=\"closed\"] .el-node-row-cell { background: var(--issue-closed-row); color: var(--issue-text-dim) }")
     && has(s: css, pattern: ".el-node-row[data-node-state=\"closed\"] .el-node-row-link { color: var(--issue-text-dim) }")
     && !has(s: css, pattern: "data-node-state=\"open\"")
 }
 
 test fn node_row_header_and_rules_draw_the_table_density() -> Bool {
-  let css = serialize_rules(rules: node_row_rules())
-  let flat = html(node: node_row_header(density: NodeRowDensityTable))
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.node_row.node_row_rules())
+  let flat = html(node: gunbc.site.element.node_row.node_row_header(density: gunbc.site.element.node_row.NodeRowDensityTable))
   flat == "<tr class=\"el-node-row-head\" data-node-density=\"table\"><th class=\"el-node-row-heading\" data-node-column=\"title\" scope=\"col\">Title</th><th class=\"el-node-row-heading\" data-node-column=\"priority\" scope=\"col\">P</th><th class=\"el-node-row-heading\" data-node-column=\"id\" scope=\"col\">Id</th><th class=\"el-node-row-heading\" data-node-column=\"status\" scope=\"col\">Status</th></tr>"
     && has(s: css, pattern: ".el-node-row[data-node-density=\"table\"] { --el-node-row-height: var(--h-relation-row) }")
     && has(s: css, pattern: ".el-node-row-head[data-node-density=\"table\"] { --el-node-row-height: var(--h-relation-row) }")
     && has(s: css, pattern: ".el-node-row[data-node-density=\"grid\"] { --el-node-row-height: var(--h-grid-row) }")
-    && has(s: html(node: node_row_header(density: NodeRowDensityGrid)), pattern: "<tr class=\"el-node-row-head\" data-node-density=\"grid\">")
+    && has(s: html(node: gunbc.site.element.node_row.node_row_header(density: gunbc.site.element.node_row.NodeRowDensityGrid)), pattern: "<tr class=\"el-node-row-head\" data-node-density=\"grid\">")
     && has(s: css, pattern: ".el-node-row-cell { height: var(--el-node-row-height); padding: var(--space-0) var(--space-4); border-bottom: var(--border-1) solid var(--issue-border); vertical-align: middle; text-align: left; white-space: nowrap; font-family: var(--font-sans); font-size: var(--text-13);")
     && !has(s: css, pattern: ".el-node-row-indent")
     && !has(s: css, pattern: ".el-node-row-children")
 }
 
-fn fx_relation(kind: RelationKind, nodes: List<NodePresentation>, undeclared: List<String>) -> NodeRelation {
-  NodeRelation {
+fn fx_relation(kind: gunbc.roadmap.roadmap_hierarchy_view.RelationKind, nodes: std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodePresentation>, undeclared: std.types.List<String>) -> gunbc.roadmap.roadmap_hierarchy_view.NodeRelation {
+  gunbc.roadmap.roadmap_hierarchy_view.NodeRelation {
     kind: kind,
-    rows: map(nodes, n => RelationRow { node: n }),
+    rows: map(nodes, n => gunbc.roadmap.roadmap_hierarchy_view.RelationRow { node: n }),
     undeclared: undeclared,
   }
 }
 
-fn table_html(relation: NodeRelation) -> String {
-  html(node: relation_table(input: RelationTable { relation: relation }))
+fn table_html(relation: gunbc.roadmap.roadmap_hierarchy_view.NodeRelation) -> String {
+  html(node: gunbc.site.element.relation_table.relation_table(input: gunbc.site.element.relation_table.RelationTable { relation: relation }))
 }
 
 fn row_count(table: String) -> Int {
@@ -273,8 +194,8 @@ fn row_count(table: String) -> Int {
 }
 
 test fn relation_table_heading_counts_the_rows_it_shows() -> Bool {
-  let blocking = table_html(relation: fx_relation(kind: RelationBlocking, nodes: [fx_derived(slug: "fx-dependent", status: DisplayActive)], undeclared: []))
-  let blocked = table_html(relation: fx_relation(kind: RelationBlockedBy, nodes: [fx_derived(slug: "fx-a", status: DisplayBlocked), fx_derived(slug: "fx-b", status: DisplayDone)], undeclared: []))
+  let blocking = table_html(relation: fx_relation(kind: gunbc.roadmap.roadmap_hierarchy_view.RelationBlocking, nodes: [fx_derived(slug: "fx-dependent", status: gunbc.roadmap.roadmap_issue_status.DisplayActive)], undeclared: []))
+  let blocked = table_html(relation: fx_relation(kind: gunbc.roadmap.roadmap_hierarchy_view.RelationBlockedBy, nodes: [fx_derived(slug: "fx-a", status: gunbc.roadmap.roadmap_issue_status.DisplayBlocked), fx_derived(slug: "fx-b", status: gunbc.roadmap.roadmap_issue_status.DisplayDone)], undeclared: []))
   has(s: blocking, pattern: "<section class=\"el-relation-table\" data-relation-kind=\"blocking\"><h3 class=\"el-section-heading\">Blocking (1)</h3><table class=\"el-relation-table-rows\"><thead><tr class=\"el-node-row-head\"")
     && row_count(table: blocking) == 1
     && has(s: blocked, pattern: "<h3 class=\"el-section-heading\">Blocked by (2)</h3>")
@@ -283,9 +204,9 @@ test fn relation_table_heading_counts_the_rows_it_shows() -> Bool {
 }
 
 test fn relation_table_states_an_empty_relation_and_names_an_undeclared_id() -> Bool {
-  let empty = table_html(relation: fx_relation(kind: RelationBlockedBy, nodes: [], undeclared: []))
-  let empty_blocking = table_html(relation: fx_relation(kind: RelationBlocking, nodes: [], undeclared: []))
-  let undeclared = table_html(relation: fx_relation(kind: RelationBlockedBy, nodes: [], undeclared: ["fx-missing"]))
+  let empty = table_html(relation: fx_relation(kind: gunbc.roadmap.roadmap_hierarchy_view.RelationBlockedBy, nodes: [], undeclared: []))
+  let empty_blocking = table_html(relation: fx_relation(kind: gunbc.roadmap.roadmap_hierarchy_view.RelationBlocking, nodes: [], undeclared: []))
+  let undeclared = table_html(relation: fx_relation(kind: gunbc.roadmap.roadmap_hierarchy_view.RelationBlockedBy, nodes: [], undeclared: ["fx-missing"]))
   empty == "<section class=\"el-relation-table\" data-relation-kind=\"blocked-by\"><h3 class=\"el-section-heading\">Blocked by (0)</h3><p class=\"el-relation-table-empty\">Not blocked by any issue</p></section>"
     && has(s: empty_blocking, pattern: "<p class=\"el-relation-table-empty\">Not blocking any issue</p>")
     && has(s: undeclared, pattern: "<tr class=\"el-relation-table-undeclared\"><td class=\"el-relation-table-undeclared-cell\" colspan=\"4\"><div class=\"el-relation-table-undeclared-note\"><span class=\"el-chip\">fx-missing</span><span>Blocked by names no declared node</span></div></td></tr>")
@@ -294,21 +215,21 @@ test fn relation_table_states_an_empty_relation_and_names_an_undeclared_id() -> 
 }
 
 test fn relation_table_rules_style_the_table_and_no_row_internals() -> Bool {
-  let css = serialize_rules(rules: relation_table_rules())
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.relation_table.relation_table_rules())
   has(s: css, pattern: ".el-relation-table-rows { width: 100%; border-collapse: collapse }")
     && has(s: css, pattern: ".el-relation-table-empty { font-family: var(--font-sans); font-size: var(--text-13);")
     && !has(s: css, pattern: ".el-node-row")
     && !has(s: css, pattern: ".el-section-heading")
 }
 
-fn fx_chain(levels: Int) -> NodeChain {
-  let slugs: List<String> = ["l1", "l2", "l3", "l4", "l5", "l6", "l7"]
-  let ancestors = map(slugs.take(n: levels - 1), slug => fx_derived(slug: slug, status: DisplayActive))
-  NodeChainRooted { ancestors: ancestors, self_node: fx_derived(slug: "self", status: DisplayReady) }
+fn fx_chain(levels: Int) -> gunbc.roadmap.roadmap_hierarchy_view.NodeChain {
+  let slugs: std.types.List<String> = ["l1", "l2", "l3", "l4", "l5", "l6", "l7"]
+  let ancestors = map(slugs.take(n: levels - 1), slug => fx_derived(slug: slug, status: gunbc.roadmap.roadmap_issue_status.DisplayActive))
+  gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors: ancestors, self_node: fx_derived(slug: "self", status: gunbc.roadmap.roadmap_issue_status.DisplayReady) }
 }
 
 fn chain_html(levels: Int) -> String {
-  html(node: node_chain(chain: fx_chain(levels: levels)))
+  html(node: gunbc.site.element.node_chain.node_chain(chain: fx_chain(levels: levels)))
 }
 
 test fn node_chain_lists_every_level_as_a_titled_link_ending_in_the_current_node() -> Bool {
@@ -326,7 +247,7 @@ fn chain_keeps_every_level(levels: Int) -> Bool {
   let h = chain_html(levels: levels)
   let links = count(split(s: h, delimiter: "<a class=\"el-node-chain-link\"")) - 1
   let folds = count(split(s: h, delimiter: "<details class=\"el-node-chain-fold\">")) - 1
-  let fold_stated = if levels <= node_chain_unfolded_levels {
+  let fold_stated = if levels <= gunbc.site.element.node_chain.node_chain_unfolded_levels {
     folds == 0 && !has(s: h, pattern: "<summary")
   } else {
     folds == 1
@@ -339,7 +260,7 @@ fn chain_keeps_every_level(levels: Int) -> Bool {
 
 test fn node_chain_overflow_never_hides_a_level_without_the_counted_control() -> Bool {
   all([1, 2, 3, 4, 5, 6, 7, 8], n => chain_keeps_every_level(levels: n))
-    && node_chain_unfolded_levels == 4
+    && gunbc.site.element.node_chain.node_chain_unfolded_levels == 4
 }
 
 test fn node_chain_folds_the_middle_and_keeps_the_first_and_the_last_two() -> Bool {
@@ -351,12 +272,12 @@ test fn node_chain_folds_the_middle_and_keeps_the_first_and_the_last_two() -> Bo
 }
 
 test fn node_chain_renders_a_refused_lineage_as_its_reason_and_no_level() -> Bool {
-  html(node: node_chain(chain: NodeChainRefused { refusal: LineageCyclic { node_id: "fx-loop" } }))
+  html(node: gunbc.site.element.node_chain.node_chain(chain: gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal: gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: "fx-loop" } }))
     == "<nav class=\"el-node-chain\" aria-label=\"Issue hierarchy\" data-chain-state=\"refused\"><span class=\"el-node-chain-refused\">project path unavailable: the parent walk revisits fx-loop; the closes chain is cyclic</span></nav>"
 }
 
 test fn node_chain_rules_draw_one_chip() -> Bool {
-  let css = serialize_rules(rules: node_chain_rules())
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.node_chain.node_chain_rules())
   has(s: css, pattern: ".el-node-chain { display: inline-flex; align-items: center; min-height: var(--h-chip); padding: var(--space-0) var(--space-6); border-radius: var(--radius-4); background: color-mix(in srgb, var(--issue-text) 6%, transparent); font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-22);")
     && has(s: css, pattern: ".el-node-chain-current { color: var(--issue-text) }")
     && has(s: css, pattern: ".el-node-chain-refused { color: var(--issue-error) }")
@@ -364,7 +285,7 @@ test fn node_chain_rules_draw_one_chip() -> Bool {
 }
 
 test fn element_tokens_carry_the_adopted_radius_and_heights() -> Bool {
-  let css = serialize_decls(decls: element_token_decls())
+  let css = gunbc.design.material.serialize_decls(decls: gunbc.site.element.tokens.element_token_decls())
   has(s: css, pattern: "--radius-4: 4px")
     && has(s: css, pattern: "--radius-2: 2px")
     && has(s: css, pattern: "--h-chip: 22px")
@@ -378,7 +299,7 @@ test fn element_tokens_carry_the_adopted_radius_and_heights() -> Bool {
 }
 
 test fn element_tokens_add_only_what_the_shared_scale_lacks() -> Bool {
-  let css = serialize_decls(decls: element_token_decls())
+  let css = gunbc.design.material.serialize_decls(decls: gunbc.site.element.tokens.element_token_decls())
   has(s: css, pattern: "--space-10: 10px")
     && has(s: css, pattern: "--border-4: 4px")
     && has(s: css, pattern: "--leading-15: 15px")
@@ -392,28 +313,28 @@ test fn element_tokens_add_only_what_the_shared_scale_lacks() -> Bool {
     && count(split(s: css, delimiter: "--leading-18:")) == 2
 }
 
-fn role_css(decls: List<CssDecl>) -> String {
-  serialize_decls(decls: decls)
+fn role_css(decls: std.types.List<gunbc.design.material.CssDecl>) -> String {
+  gunbc.design.material.serialize_decls(decls: decls)
 }
 
 test fn text_roles_body_label_and_headings() -> Bool {
-  role_css(decls: element_text_decls(role: ElementBody)) == "font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 400; color: var(--issue-text); text-transform: none; letter-spacing: normal"
-    && role_css(decls: element_text_decls(role: ElementLabel)) == "font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-16); font-weight: 500; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal"
-    && role_css(decls: element_text_decls(role: ElementCardLabel)) == "font-family: var(--font-sans); font-size: var(--text-11); line-height: var(--leading-15); font-weight: 500; color: var(--issue-text); text-transform: uppercase; letter-spacing: var(--tracking-80)"
-    && role_css(decls: element_text_decls(role: ElementSectionHeading)) == "font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 700; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal"
-    && role_css(decls: element_text_decls(role: ElementProseHeading)) == "font-family: var(--font-sans); font-size: var(--text-18); line-height: var(--leading-24); font-weight: 500; color: var(--issue-text); text-transform: none; letter-spacing: normal"
+  role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementBody)) == "font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 400; color: var(--issue-text); text-transform: none; letter-spacing: normal"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementLabel)) == "font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-16); font-weight: 500; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementCardLabel)) == "font-family: var(--font-sans); font-size: var(--text-11); line-height: var(--leading-15); font-weight: 500; color: var(--issue-text); text-transform: uppercase; letter-spacing: var(--tracking-80)"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementSectionHeading)) == "font-family: var(--font-sans); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 700; color: var(--issue-text-dim); text-transform: none; letter-spacing: normal"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementProseHeading)) == "font-family: var(--font-sans); font-size: var(--text-18); line-height: var(--leading-24); font-weight: 500; color: var(--issue-text); text-transform: none; letter-spacing: normal"
 }
 
 test fn text_roles_control_title_identifier_and_code() -> Bool {
-  role_css(decls: element_text_decls(role: ElementControl)) == "font-family: var(--font-heading); font-size: var(--text-14); line-height: var(--leading-20); font-weight: 500; color: var(--issue-action-ink); text-transform: none; letter-spacing: normal"
-    && role_css(decls: element_control_small_size_decls()) == "font-size: var(--text-13)"
-    && role_css(decls: element_text_decls(role: ElementTitle)) == "font-family: var(--font-heading); font-size: var(--text-18); line-height: var(--leading-24); font-weight: 400; color: var(--issue-text); text-transform: none; letter-spacing: normal"
-    && role_css(decls: element_text_decls(role: ElementIdentifier)) == "font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-22); font-weight: 400; color: var(--issue-text); text-transform: none; letter-spacing: normal"
-    && role_css(decls: element_text_decls(role: ElementCode)) == "font-family: var(--font-code); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 400; color: var(--issue-code-ink); text-transform: none; letter-spacing: normal"
+  role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementControl)) == "font-family: var(--font-heading); font-size: var(--text-14); line-height: var(--leading-20); font-weight: 500; color: var(--issue-action-ink); text-transform: none; letter-spacing: normal"
+    && role_css(decls: gunbc.site.element.text.element_control_small_size_decls()) == "font-size: var(--text-13)"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementTitle)) == "font-family: var(--font-heading); font-size: var(--text-18); line-height: var(--leading-24); font-weight: 400; color: var(--issue-text); text-transform: none; letter-spacing: normal"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementIdentifier)) == "font-family: var(--font-sans); font-size: var(--text-12); line-height: var(--leading-22); font-weight: 400; color: var(--issue-text); text-transform: none; letter-spacing: normal"
+    && role_css(decls: gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementCode)) == "font-family: var(--font-code); font-size: var(--text-13); line-height: var(--leading-18); font-weight: 400; color: var(--issue-code-ink); text-transform: none; letter-spacing: normal"
 }
 
 test fn palette_day_is_the_measured_light_palette_with_the_link_adoption() -> Bool {
-  let css = serialize_decls(decls: palette_decls(night: false))
+  let css = gunbc.design.material.serialize_decls(decls: gunbc.site.element.palette.palette_decls(night: false))
   has(s: css, pattern: "--issue-text: #202124")
     && has(s: css, pattern: "--issue-text-dim: #5f6368")
     && has(s: css, pattern: "--issue-border: #dadce0")
@@ -425,7 +346,7 @@ test fn palette_day_is_the_measured_light_palette_with_the_link_adoption() -> Bo
 }
 
 test fn palette_night_is_the_measured_dark_palette() -> Bool {
-  let css = serialize_decls(decls: palette_decls(night: true))
+  let css = gunbc.design.material.serialize_decls(decls: gunbc.site.element.palette.palette_decls(night: true))
   has(s: css, pattern: "--issue-text: #ffffff")
     && has(s: css, pattern: "--issue-text-dim: #9aa0a6")
     && has(s: css, pattern: "--issue-border: #3c4043")
@@ -436,160 +357,160 @@ test fn palette_night_is_the_measured_dark_palette() -> Bool {
     && has(s: css, pattern: "--issue-leading-bar: #1a73e8")
 }
 
-fn pairing_clears_text_aa(figure: Srgb8, ground: Srgb8) -> Bool {
-  match grade_pairing(figure: Swatch { name: "figure", color: figure }, ground: Swatch { name: "ground", color: ground }) {
-    Present { value: p } => grade_rank(g: p.grade) >= grade_rank(g: TextAa)
+fn pairing_clears_text_aa(figure: extdeps.color.srgb.Srgb8, ground: extdeps.color.srgb.Srgb8) -> Bool {
+  match gunbc.design.palette.grade_pairing(figure: (gunbc.design.palette.Swatch { name: "figure", color: figure }), ground: (gunbc.design.palette.Swatch { name: "ground", color: ground })) {
+    Present { value: p } => gunbc.design.palette.grade_rank(g: p.grade) >= gunbc.design.palette.grade_rank(g: gunbc.design.palette.TextAa)
     Absent => false
   }
 }
 
 test fn link_pairing_on_the_ground_clears_aa_where_the_action_colour_does_not() -> Bool {
-  pairing_clears_text_aa(figure: palette_day(slot: SlotLink), ground: palette_day(slot: SlotGround))
-    && pairing_clears_text_aa(figure: palette_day(slot: SlotAction), ground: palette_day(slot: SlotSurface))
-    && !pairing_clears_text_aa(figure: palette_day(slot: SlotAction), ground: palette_day(slot: SlotGround))
+  pairing_clears_text_aa(figure: gunbc.site.element.palette.palette_day(slot: gunbc.site.element.palette.SlotLink), ground: gunbc.site.element.palette.palette_day(slot: gunbc.site.element.palette.SlotGround))
+    && pairing_clears_text_aa(figure: gunbc.site.element.palette.palette_day(slot: gunbc.site.element.palette.SlotAction), ground: gunbc.site.element.palette.palette_day(slot: gunbc.site.element.palette.SlotSurface))
+    && !pairing_clears_text_aa(figure: gunbc.site.element.palette.palette_day(slot: gunbc.site.element.palette.SlotAction), ground: gunbc.site.element.palette.palette_day(slot: gunbc.site.element.palette.SlotGround))
 }
 
-fn live_table_or_empty() -> ServedRouteTable<RoadmapServeHandler> {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuilt { table: t } => t
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => ServedRouteTable { routes: [] }
+fn live_table_or_empty() -> extdeps.http.server.ServedRouteTable<gunbc.roadmap.roadmap_serve.RoadmapServeHandler> {
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuilt { table: t } => t
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => extdeps.http.server.ServedRouteTable { routes: [] }
   }
 }
 
 test fn specimen_route_selects_the_specimen_handler() -> Bool {
-  match serve_select_route(table: live_table_or_empty(), method: GET, path: specimen_route_path) {
-    SelectedDynamic { handler: h, params: _ } => h == SpecimenPageHandler
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+  match extdeps.http.server.serve_select_route(table: live_table_or_empty(), method: extdeps.ietf.http_semantics.GET, path: gunbc.site.specimen.specimen_route_path) {
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => h == gunbc.roadmap.roadmap_serve.SpecimenPageHandler
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
-fn every_element_has_a_section(sections_of: fn(SiteElement) -> List<SpecimenSection>) -> Bool {
-  all(site_elements, e => count(sections_of(e)) > 0)
+fn every_element_has_a_section(sections_of: fn(gunbc.site.element.styles.SiteElement) -> std.types.List<gunbc.site.specimen.SpecimenSection>) -> Bool {
+  all(gunbc.site.element.styles.site_elements, e => count(sections_of(e)) > 0)
 }
 
-fn node_draws(node: Fragment, element: SiteElement) -> Bool {
-  has(s: html(node: node), pattern: join(["class=\"", element_style(element: element).class_name, "\""], ""))
+fn node_draws(node: std.markup.Fragment, element: gunbc.site.element.styles.SiteElement) -> Bool {
+  has(s: html(node: node), pattern: join(["class=\"", gunbc.site.element.styles.element_style(element: element).class_name, "\""], ""))
 }
 
-fn section_draws(section: SpecimenSection, element: SiteElement) -> Bool {
-  any(specimen_element_sections(element: element), s => s == section)
-    && node_draws(node: specimen_section_node(section: section), element: element)
+fn section_draws(section: gunbc.site.specimen.SpecimenSection, element: gunbc.site.element.styles.SiteElement) -> Bool {
+  any(gunbc.site.specimen.specimen_element_sections(element: element), s => s == section)
+    && node_draws(node: gunbc.site.specimen.specimen_section_node(section: section), element: element)
 }
 
 test fn every_registered_element_names_a_specimen_section() -> Bool {
-  every_element_has_a_section(sections_of: e => specimen_element_sections(element: e))
-    && !every_element_has_a_section(sections_of: e => if e == SiteChip { [] as List<SpecimenSection> } else { specimen_element_sections(element: e) })
+  every_element_has_a_section(sections_of: e => gunbc.site.specimen.specimen_element_sections(element: e))
+    && !every_element_has_a_section(sections_of: e => if e == gunbc.site.element.styles.SiteChip { [] as std.types.List<gunbc.site.specimen.SpecimenSection> } else { gunbc.site.specimen.specimen_element_sections(element: e) })
 }
 
-test fn specimen_draws_the_card() -> Bool { section_draws(section: SpecimenCardSection, element: SiteCard) }
-test fn specimen_draws_the_section_heading() -> Bool { section_draws(section: SpecimenHeadingSection, element: SiteSectionHeading) }
-test fn specimen_draws_the_status_chip() -> Bool { section_draws(section: SpecimenStatusSection, element: SiteStatusChip) }
-test fn specimen_draws_the_button() -> Bool { section_draws(section: SpecimenButtonSection, element: SiteButton) }
-test fn specimen_draws_the_chip() -> Bool { section_draws(section: SpecimenChipSection, element: SiteChip) }
-test fn specimen_draws_the_priority_mark() -> Bool { section_draws(section: SpecimenPrioritySection, element: SitePriorityMark) }
-test fn specimen_draws_the_node_row() -> Bool { section_draws(section: SpecimenNodeRowSection, element: SiteNodeRow) }
-test fn specimen_draws_the_relation_table() -> Bool { section_draws(section: SpecimenRelationSection, element: SiteRelationTable) }
-test fn specimen_draws_the_node_chain() -> Bool { section_draws(section: SpecimenChainSection, element: SiteNodeChain) }
+test fn specimen_draws_the_card() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenCardSection, element: gunbc.site.element.styles.SiteCard) }
+test fn specimen_draws_the_section_heading() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenHeadingSection, element: gunbc.site.element.styles.SiteSectionHeading) }
+test fn specimen_draws_the_status_chip() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenStatusSection, element: gunbc.site.element.styles.SiteStatusChip) }
+test fn specimen_draws_the_button() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenButtonSection, element: gunbc.site.element.styles.SiteButton) }
+test fn specimen_draws_the_chip() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenChipSection, element: gunbc.site.element.styles.SiteChip) }
+test fn specimen_draws_the_priority_mark() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenPrioritySection, element: gunbc.site.element.styles.SitePriorityMark) }
+test fn specimen_draws_the_node_row() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenNodeRowSection, element: gunbc.site.element.styles.SiteNodeRow) }
+test fn specimen_draws_the_relation_table() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenRelationSection, element: gunbc.site.element.styles.SiteRelationTable) }
+test fn specimen_draws_the_node_chain() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenChainSection, element: gunbc.site.element.styles.SiteNodeChain) }
 
 test fn specimen_meter_sections_are_the_build_meters() -> Bool {
-  any(specimen_element_sections(element: SiteBuildMeter), s => s == SpecimenPoseSection)
-    && any(specimen_element_sections(element: SiteBuildMeter), s => s == SpecimenMeterSection)
-    && count(specimen_pose_fixtures) > 0
-    && count(specimen_more_fixtures) > 0
+  any(gunbc.site.specimen.specimen_element_sections(element: gunbc.site.element.styles.SiteBuildMeter), s => s == gunbc.site.specimen.SpecimenPoseSection)
+    && any(gunbc.site.specimen.specimen_element_sections(element: gunbc.site.element.styles.SiteBuildMeter), s => s == gunbc.site.specimen.SpecimenMeterSection)
+    && count(gunbc.site.specimen.specimen_pose_fixtures) > 0
+    && count(gunbc.site.specimen.specimen_more_fixtures) > 0
 }
 
-fn fixture_draws_the_meter(fixture: SpecimenMeterFixture) -> Bool {
-  has(s: html(node: build_meter_art(view: specimen_meter(fixture: fixture).view)), pattern: "class=\"el-build-meter-art\"")
+fn fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterFixture) -> Bool {
+  has(s: html(node: gunbc.site.element.build_meter.build_meter_art(view: gunbc.site.specimen.specimen_meter(fixture: fixture).view)), pattern: "class=\"el-build-meter-art\"")
 }
 
-test fn specimen_meter_tool_heavy_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterToolHeavy) }
-test fn specimen_meter_verification_failed_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterVerificationFailed) }
-test fn specimen_meter_stale_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterStale) }
-test fn specimen_meter_waiting_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterWaiting) }
-test fn specimen_meter_published_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterPublished) }
-test fn specimen_meter_real_run_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterRealRun) }
-test fn specimen_meter_single_tool_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterSingleTool) }
-test fn specimen_meter_legacy_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterLegacy) }
-test fn specimen_meter_refused_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: SpecimenMeterRefused) }
+test fn specimen_meter_tool_heavy_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterToolHeavy) }
+test fn specimen_meter_verification_failed_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterVerificationFailed) }
+test fn specimen_meter_stale_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterStale) }
+test fn specimen_meter_waiting_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterWaiting) }
+test fn specimen_meter_published_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterPublished) }
+test fn specimen_meter_real_run_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterRealRun) }
+test fn specimen_meter_single_tool_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterSingleTool) }
+test fn specimen_meter_legacy_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterLegacy) }
+test fn specimen_meter_refused_draws_the_build_meter() -> Bool { fixture_draws_the_meter(fixture: gunbc.site.specimen.SpecimenMeterRefused) }
 
-test fn specimen_draws_the_field_list() -> Bool { section_draws(section: SpecimenFieldListSection, element: SiteFieldList) }
+test fn specimen_draws_the_field_list() -> Bool { section_draws(section: gunbc.site.specimen.SpecimenFieldListSection, element: gunbc.site.element.styles.SiteFieldList) }
 
 test fn a_section_that_does_not_draw_its_element_is_reported() -> Bool {
-  !section_draws(section: SpecimenChipSection, element: SiteStatusChip)
-    && !node_draws(node: el_attrs("div", [], [txt("a hand-built chip")]), element: SiteChip)
+  !section_draws(section: gunbc.site.specimen.SpecimenChipSection, element: gunbc.site.element.styles.SiteStatusChip)
+    && !node_draws(node: gunbc.site.markup.el_attrs("div", [], [gunbc.site.markup.txt("a hand-built chip")]), element: gunbc.site.element.styles.SiteChip)
 }
 
-fn style_selectors(style: ElementStyle) -> List<String> {
-  map(style.rules, r => rule_selector(rule: r))
+fn style_selectors(style: gunbc.site.element.styles.ElementStyle) -> std.types.List<String> {
+  map(style.rules, r => gunbc.design.theme_transition.rule_selector(rule: r))
 }
 
 fn selector_names_class(selector: String, class_name: String) -> Bool {
   has(s: selector, pattern: join([".", class_name], ""))
 }
 
-fn style_owns_its_selectors(style: ElementStyle, all_styles: List<ElementStyle>) -> Bool {
+fn style_owns_its_selectors(style: gunbc.site.element.styles.ElementStyle, all_styles: std.types.List<gunbc.site.element.styles.ElementStyle>) -> Bool {
   all(style_selectors(style: style), sel =>
     selector_names_class(selector: sel, class_name: style.class_name)
       && all(all_styles, other => other.class_name == style.class_name || !selector_names_class(selector: sel, class_name: other.class_name)))
 }
 
-fn styles_have_one_owner_each(styles: List<ElementStyle>) -> Bool {
-  count(distinct_by_key(xs: styles, key: s => s.class_name)) == count(styles)
+fn styles_have_one_owner_each(styles: std.types.List<gunbc.site.element.styles.ElementStyle>) -> Bool {
+  count(std.list.distinct_by_key(xs: styles, key: s => s.class_name)) == count(styles)
     && all(styles, s => style_owns_its_selectors(style: s, all_styles: styles))
 }
 
 test fn each_element_class_is_declared_by_one_element_module() -> Bool {
-  styles_have_one_owner_each(styles: element_styles())
+  styles_have_one_owner_each(styles: gunbc.site.element.styles.element_styles())
 }
 
 test fn a_rule_reaching_into_another_element_is_reported() -> Bool {
-  let rogue = StaticRule { selector: RawSelector { text: ".el-card .el-button" }, decls: [decl(prop: Padding, value: "0")] }
-  let stolen = StaticRule { selector: RawSelector { text: ".el-button" }, decls: [decl(prop: Color, value: "inherit")] }
-  !styles_have_one_owner_each(styles: concat(element_styles(), [ElementStyle { class_name: "el-card", rules: [] }]))
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-card", rules: [rogue] }, ElementStyle { class_name: "el-button", rules: [] }])
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-card", rules: [stolen] }, ElementStyle { class_name: "el-button", rules: [] }])
+  let rogue = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-card .el-button" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "0")] }
+  let stolen = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-button" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: "inherit")] }
+  !styles_have_one_owner_each(styles: concat(gunbc.site.element.styles.element_styles(), [gunbc.site.element.styles.ElementStyle { class_name: "el-card", rules: [] }]))
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-card", rules: [rogue] }, gunbc.site.element.styles.ElementStyle { class_name: "el-button", rules: [] }])
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-card", rules: [stolen] }, gunbc.site.element.styles.ElementStyle { class_name: "el-button", rules: [] }])
 }
 
 test fn the_hierarchy_elements_are_registered_and_guarded() -> Bool {
-  let names = map(element_styles(), s => s.class_name)
-  let table_styling_a_row = StaticRule { selector: RawSelector { text: ".el-relation-table .el-node-row-cell" }, decls: [decl(prop: Padding, value: "0")] }
-  let row_styling_a_chip = StaticRule { selector: RawSelector { text: ".el-node-row .el-chip" }, decls: [decl(prop: Padding, value: "0")] }
-  let chain_styling_a_chip = StaticRule { selector: RawSelector { text: ".el-node-chain .el-status-chip" }, decls: [decl(prop: Color, value: "inherit")] }
-  let own_rule = StaticRule { selector: RawSelector { text: ".el-relation-table-rows" }, decls: [decl(prop: Padding, value: "0")] }
+  let names = map(gunbc.site.element.styles.element_styles(), s => s.class_name)
+  let table_styling_a_row = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-relation-table .el-node-row-cell" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "0")] }
+  let row_styling_a_chip = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-node-row .el-chip" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "0")] }
+  let chain_styling_a_chip = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-node-chain .el-status-chip" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: "inherit")] }
+  let own_rule = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-relation-table-rows" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "0")] }
   all(["el-chip", "el-priority-mark", "el-node-row", "el-relation-table", "el-node-chain"], n => any(names, have => have == n))
-    && styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-relation-table", rules: [own_rule] }, ElementStyle { class_name: "el-node-row", rules: [] }])
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-relation-table", rules: [table_styling_a_row] }, ElementStyle { class_name: "el-node-row", rules: [] }])
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-node-row", rules: [row_styling_a_chip] }, ElementStyle { class_name: "el-chip", rules: [] }])
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-node-chain", rules: [chain_styling_a_chip] }, ElementStyle { class_name: "el-status-chip", rules: [] }])
+    && styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-relation-table", rules: [own_rule] }, gunbc.site.element.styles.ElementStyle { class_name: "el-node-row", rules: [] }])
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-relation-table", rules: [table_styling_a_row] }, gunbc.site.element.styles.ElementStyle { class_name: "el-node-row", rules: [] }])
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-node-row", rules: [row_styling_a_chip] }, gunbc.site.element.styles.ElementStyle { class_name: "el-chip", rules: [] }])
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-node-chain", rules: [chain_styling_a_chip] }, gunbc.site.element.styles.ElementStyle { class_name: "el-status-chip", rules: [] }])
 }
 
 test fn the_specimen_page_styles_no_element_internals() -> Bool {
-  all(specimen_layout_rules(), r => all(element_styles(), s => !selector_names_class(selector: rule_selector(rule: r), class_name: s.class_name)))
+  all(gunbc.site.specimen.specimen_layout_rules(), r => all(gunbc.site.element.styles.element_styles(), s => !selector_names_class(selector: gunbc.design.theme_transition.rule_selector(rule: r), class_name: s.class_name)))
 }
 
 test fn element_rules_carry_no_literal_colour_or_raw_length() -> Bool {
-  count(unthemed_color_decls(rules: element_rules())) == 0
-    && count(untokened_length_decls(rules: element_rules())) == 0
+  count(gunbc.design.theme_transition.unthemed_color_decls(rules: gunbc.site.element.styles.element_rules())) == 0
+    && count(gunbc.design.theme_transition.untokened_length_decls(rules: gunbc.site.element.styles.element_rules())) == 0
 }
 
-fn field_html(value: FieldValue) -> String {
-  html(node: field_list(input: FieldList { rows: [FieldRow { label: "Field", value: value }] }))
+fn field_html(value: gunbc.site.element.field_list.FieldValue) -> String {
+  html(node: gunbc.site.element.field_list.field_list(input: gunbc.site.element.field_list.FieldList { rows: [gunbc.site.element.field_list.FieldRow { label: "Field", value: value }] }))
 }
 
-fn field_face() -> Fragment {
-  Element { tag: "span", attributes: [], children: [txt("A")] }
+fn field_face() -> std.markup.Fragment {
+  std.markup.Element { tag: "span", attributes: [], children: [gunbc.site.markup.txt("A")] }
 }
 
 data field_long: String = "a-very-long-service-identity@an-equally-long-project.iam.gserviceaccount.com"
 
 test fn field_list_value_arms_render_one_single_line_value_with_the_full_text_in_title() -> Bool {
-  let text = field_html(value: FieldText { text: field_long, full: none })
-  let short = field_html(value: FieldText { text: "attempt 0cfc…", full: Present { value: "attempt 0cfc18886a3d3b10" } })
-  let links = field_html(value: FieldLinks { links: [FieldLink { text: "Parent title", href: "/issue/p", full: none }], unlinked: ["undeclared: q"] })
-  let person = field_html(value: FieldIdentity { person: FieldPerson { face: field_face(), identity: field_long, full: Present { value: join(["Service — ", field_long], "") } } })
-  let control = field_html(value: FieldIdentityControl { person: FieldPerson { face: field_face(), identity: field_long, full: none }, action: "Change assignee", editor: [] })
+  let text = field_html(value: gunbc.site.element.field_list.FieldText { text: field_long, full: none })
+  let short = field_html(value: gunbc.site.element.field_list.FieldText { text: "attempt 0cfc…", full: Present { value: "attempt 0cfc18886a3d3b10" } })
+  let links = field_html(value: gunbc.site.element.field_list.FieldLinks { links: [gunbc.site.element.field_list.FieldLink { text: "Parent title", href: "/issue/p", full: none }], unlinked: ["undeclared: q"] })
+  let person = field_html(value: gunbc.site.element.field_list.FieldIdentity { person: gunbc.site.element.field_list.FieldPerson { face: field_face(), identity: field_long, full: Present { value: join(["Service — ", field_long], "") } } })
+  let control = field_html(value: gunbc.site.element.field_list.FieldIdentityControl { person: gunbc.site.element.field_list.FieldPerson { face: field_face(), identity: field_long, full: none }, action: "Change assignee", editor: [] })
   text == join(["<dl class=\"el-field-list\"><div class=\"el-field-list-row\" data-field-value=\"text\"><dt class=\"el-field-list-label\">Field</dt><dd class=\"el-field-list-value\"><span class=\"el-field-list-text\" title=\"", field_long, "\" tabindex=\"0\">", field_long, "</span></dd></div></dl>"], "")
     && has(s: short, pattern: "title=\"attempt 0cfc18886a3d3b10\" tabindex=\"0\"><span aria-hidden=\"true\">attempt 0cfc…</span><span class=\"el-field-list-assistive\">attempt 0cfc18886a3d3b10</span>")
     && has(s: links, pattern: "<span class=\"el-field-list-text\" title=\"Parent title, undeclared: q\"><a class=\"el-field-list-link\" href=\"/issue/p\" title=\"Parent title\">Parent title</a>, undeclared: q</span>")
@@ -598,17 +519,17 @@ test fn field_list_value_arms_render_one_single_line_value_with_the_full_text_in
     && has(s: control, pattern: join(["aria-label=\"Change assignee: ", field_long, "\""], ""))
     && has(s: control, pattern: "data-field-open=\"in-place\"")
     && !has(s: control, pattern: "tabindex")
-    && has(s: html(node: field_list(input: FieldList { rows: [FieldRow { label: "Status", value: FieldStatusControl { status: DisplayActive, detail: [] } }] })), pattern: "<span class=\"el-status-chip\" data-status-form=\"assigned\">Active</span>")
-    && has(s: field_html(value: FieldAction { text: "3 issues", attributes: [] }), pattern: "<button class=\"el-field-list-action\" type=\"button\" title=\"3 issues\">3 issues</button>")
+    && has(s: html(node: gunbc.site.element.field_list.field_list(input: gunbc.site.element.field_list.FieldList { rows: [gunbc.site.element.field_list.FieldRow { label: "Status", value: gunbc.site.element.field_list.FieldStatusControl { status: gunbc.roadmap.roadmap_issue_status.DisplayActive, detail: [] } }] })), pattern: "<span class=\"el-status-chip\" data-status-form=\"assigned\">Active</span>")
+    && has(s: field_html(value: gunbc.site.element.field_list.FieldAction { text: "3 issues", attributes: [] }), pattern: "<button class=\"el-field-list-action\" type=\"button\" title=\"3 issues\">3 issues</button>")
 }
 
 test fn field_list_absent_value_renders_the_mark_with_its_reason() -> Bool {
-  field_html(value: FieldAbsent { reason: "Not recorded" })
+  field_html(value: gunbc.site.element.field_list.FieldAbsent { reason: "Not recorded" })
     == "<dl class=\"el-field-list\"><div class=\"el-field-list-row\" data-field-value=\"absent\"><dt class=\"el-field-list-label\">Field</dt><dd class=\"el-field-list-value\"><span class=\"el-field-list-text el-field-list-absent\" title=\"Not recorded\"><span aria-hidden=\"true\">--</span><span class=\"el-field-list-assistive\">Not recorded</span></span></dd></div></dl>"
 }
 
 test fn field_list_rules_draw_one_pitch_a_fixed_label_column_and_single_line_values() -> Bool {
-  let css = serialize_rules(rules: field_list_rules())
+  let css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.field_list.field_list_rules())
   has(s: css, pattern: ".el-field-list { display: grid; grid-template-columns: var(--w-field-label-max) minmax(0, 1fr); column-gap: var(--space-10);")
     && has(s: css, pattern: ".el-field-list-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: start; min-height: var(--h-field-row);")
     && has(s: css, pattern: "max-width: var(--w-field-label-max); white-space: nowrap }")
@@ -618,89 +539,89 @@ test fn field_list_rules_draw_one_pitch_a_fixed_label_column_and_single_line_val
 }
 
 test fn field_list_is_registered_and_guarded() -> Bool {
-  let reach = StaticRule { selector: RawSelector { text: ".issue-rail .el-field-list-value" }, decls: [decl(prop: Padding, value: "0")] }
-  let into_chip = StaticRule { selector: RawSelector { text: ".el-field-list-summary .el-status-chip" }, decls: [decl(prop: Padding, value: "0")] }
-  any(element_styles(), s => s.class_name == "el-field-list")
-    && styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-field-list", rules: field_list_rules() }, ElementStyle { class_name: "el-status-chip", rules: [] }, ElementStyle { class_name: "el-build-meter", rules: [] }])
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-card", rules: [reach] }, ElementStyle { class_name: "el-field-list", rules: [] }])
-    && !styles_have_one_owner_each(styles: [ElementStyle { class_name: "el-field-list", rules: [into_chip] }, ElementStyle { class_name: "el-status-chip", rules: [] }])
+  let reach = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".issue-rail .el-field-list-value" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "0")] }
+  let into_chip = gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: ".el-field-list-summary .el-status-chip" }, decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "0")] }
+  any(gunbc.site.element.styles.element_styles(), s => s.class_name == "el-field-list")
+    && styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-field-list", rules: gunbc.site.element.field_list.field_list_rules() }, gunbc.site.element.styles.ElementStyle { class_name: "el-status-chip", rules: [] }, gunbc.site.element.styles.ElementStyle { class_name: "el-build-meter", rules: [] }])
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-card", rules: [reach] }, gunbc.site.element.styles.ElementStyle { class_name: "el-field-list", rules: [] }])
+    && !styles_have_one_owner_each(styles: [gunbc.site.element.styles.ElementStyle { class_name: "el-field-list", rules: [into_chip] }, gunbc.site.element.styles.ElementStyle { class_name: "el-status-chip", rules: [] }])
 }
 
 test fn specimen_field_list_fixture_covers_the_rail_cases() -> Bool {
-  let rows = specimen_field_list_fixture().rows
-  let keys = map(rows, r => field_value_key(value: r.value))
+  let rows = gunbc.site.specimen.specimen_field_list_fixture().rows
+  let keys = map(rows, r => gunbc.site.element.field_list.field_value_key(value: r.value))
   all(["status-control", "identity-control", "work", "absent", "text", "links", "action", "identity"], k => any(keys, have => have == k))
     && any(rows, r => match r.value {
-      FieldIdentityControl { person, action: _, editor: _ } => has(s: person.identity, pattern: "iam.gserviceaccount.com")
-      FieldText { text: _, full: _ } => false
-      FieldLinks { links: _, unlinked: _ } => false
-      FieldAction { text: _, attributes: _ } => false
-      FieldIdentity { person: _ } => false
-      FieldStatusControl { status: _, detail: _ } => false
-      FieldWork { summary: _, link_attributes: _ } => false
-      FieldAbsent { reason: _ } => false
+      gunbc.site.element.field_list.FieldIdentityControl { person, action: _, editor: _ } => has(s: person.identity, pattern: "iam.gserviceaccount.com")
+      gunbc.site.element.field_list.FieldText { text: _, full: _ } => false
+      gunbc.site.element.field_list.FieldLinks { links: _, unlinked: _ } => false
+      gunbc.site.element.field_list.FieldAction { text: _, attributes: _ } => false
+      gunbc.site.element.field_list.FieldIdentity { person: _ } => false
+      gunbc.site.element.field_list.FieldStatusControl { status: _, detail: _ } => false
+      gunbc.site.element.field_list.FieldWork { summary: _, link_attributes: _ } => false
+      gunbc.site.element.field_list.FieldAbsent { reason: _ } => false
     })
 }
 
-fn colour_only(decls: List<CssDecl>) -> Bool {
-  all(decls, d => any(["border-color", "background", "color"], n => css_property_wire(p: d.prop) == n))
+fn colour_only(decls: std.types.List<gunbc.design.material.CssDecl>) -> Bool {
+  all(decls, d => any(["border-color", "background", "color"], n => extdeps.languages.css.properties.css_property_wire(p: d.prop) == n))
 }
 
 test fn every_priority_mark_has_the_same_geometry() -> Bool {
-  let marks = map([PriorityP0, PriorityP1, PriorityP2, PriorityP3], p => html(node: priority_mark(input: PriorityMark { priority: p, explanation: none })))
-  all(priority_mark_forms, f => colour_only(decls: priority_mark_form_decls(form: f)))
-    && !colour_only(decls: [decl(prop: Padding, value: "var(--space-4)")])
+  let marks = map([gunbc.roadmap.roadmap_priority.PriorityP0, gunbc.roadmap.roadmap_priority.PriorityP1, gunbc.roadmap.roadmap_priority.PriorityP2, gunbc.roadmap.roadmap_priority.PriorityP3], p => html(node: gunbc.site.element.priority_mark.priority_mark(input: gunbc.site.element.priority_mark.PriorityMark { priority: p, explanation: none })))
+  all(gunbc.site.element.priority_mark.priority_mark_forms, f => colour_only(decls: gunbc.site.element.priority_mark.priority_mark_form_decls(form: f)))
+    && !colour_only(decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: "var(--space-4)")])
     && all(marks, m => has(s: m, pattern: "<span class=\"el-priority-mark\" data-priority-form=\""))
-    && count(priority_mark_rules()) == 4
+    && count(gunbc.site.element.priority_mark.priority_mark_rules()) == 4
 }
 
 test fn accepted_and_withheld_draw_their_own_chips() -> Bool {
-  let accepted = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-acc", status: NodeStatusAccepted, priority: PriorityP2), density: NodeRowDensityTable }))
-  let withheld = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-wh", status: NodeStatusWithheld, priority: PriorityP2), density: NodeRowDensityTable }))
-  let unknown = html(node: node_row(input: NodeRow { node: fx_node(slug: "fx-un", status: NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: PriorityP2), density: NodeRowDensityTable }))
+  let accepted = html(node: gunbc.site.element.node_row.node_row(input: gunbc.site.element.node_row.NodeRow { node: fx_node(slug: "fx-acc", status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusAccepted, priority: gunbc.roadmap.roadmap_priority.PriorityP2), density: gunbc.site.element.node_row.NodeRowDensityTable }))
+  let withheld = html(node: gunbc.site.element.node_row.node_row(input: gunbc.site.element.node_row.NodeRow { node: fx_node(slug: "fx-wh", status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusWithheld, priority: gunbc.roadmap.roadmap_priority.PriorityP2), density: gunbc.site.element.node_row.NodeRowDensityTable }))
+  let unknown = html(node: gunbc.site.element.node_row.node_row(input: gunbc.site.element.node_row.NodeRow { node: fx_node(slug: "fx-un", status: gunbc.roadmap.roadmap_hierarchy_view.NodeStatusUnavailable { reason: "no authority establishes a status" }, priority: gunbc.roadmap.roadmap_priority.PriorityP2), density: gunbc.site.element.node_row.NodeRowDensityTable }))
   has(s: accepted, pattern: "<span class=\"el-status-chip\" data-status-form=\"filled\">Accepted</span>") && has(s: accepted, pattern: "data-node-state=\"closed\"")
     && has(s: withheld, pattern: "<span class=\"el-status-chip\" data-status-form=\"quiet\">Withheld</span>") && has(s: withheld, pattern: "data-node-state=\"open\"")
     && !has(s: accepted, pattern: "unavailable") && !has(s: withheld, pattern: "unavailable")
     && has(s: unknown, pattern: "Status unavailable")
 }
 
-fn role_font(role: ElementText) -> String {
-  serialize_decls(decls: element_text_decls(role: role).take(n: 1))
+fn role_font(role: gunbc.site.element.text.ElementText) -> String {
+  gunbc.design.material.serialize_decls(decls: gunbc.site.element.text.element_text_decls(role: role).take(n: 1))
 }
 
-fn stack_opens_with_a_served_face(stack: String, served: List<String>) -> Bool {
+fn stack_opens_with_a_served_face(stack: String, served: std.types.List<String>) -> Bool {
   any(served, f => starts_with(s: stack, prefix: join(["'", f, "', "], "")))
 }
 
 test fn text_roles_set_the_served_faces_through_the_family_tokens() -> Bool {
-  let served = map(web_font_faces, f => f.source.family)
-  let heading = scale_value_wire(v: font_heading.value)
-  let body = scale_value_wire(v: font_sans.value)
-  let google_sans = [ElementTitle, ElementControl]
-  let roboto = [ElementBody, ElementLabel, ElementCardLabel, ElementSectionHeading, ElementProseHeading, ElementIdentifier]
+  let served = map(gunbc.site.web_fonts.web_font_faces, f => f.source.family)
+  let heading = gunbc.design.scale.scale_value_wire(v: gunbc.site.element.tokens.font_heading.value)
+  let body = gunbc.design.scale.scale_value_wire(v: gunbc.design.scale.font_sans.value)
+  let google_sans = [gunbc.site.element.text.ElementTitle, gunbc.site.element.text.ElementControl]
+  let roboto = [gunbc.site.element.text.ElementBody, gunbc.site.element.text.ElementLabel, gunbc.site.element.text.ElementCardLabel, gunbc.site.element.text.ElementSectionHeading, gunbc.site.element.text.ElementProseHeading, gunbc.site.element.text.ElementIdentifier]
   all(google_sans, r => role_font(role: r) == "font-family: var(--font-heading)")
     && all(roboto, r => role_font(role: r) == "font-family: var(--font-sans)")
-    && role_font(role: ElementCode) == "font-family: var(--font-code)"
-    && count(google_sans) + count(roboto) + 1 == count(element_text_roles)
+    && role_font(role: gunbc.site.element.text.ElementCode) == "font-family: var(--font-code)"
+    && count(google_sans) + count(roboto) + 1 == count(gunbc.site.element.text.element_text_roles)
     && starts_with(s: heading, prefix: "'Google Sans', ")
     && starts_with(s: body, prefix: "'Roboto', ")
     && stack_opens_with_a_served_face(stack: heading, served: served)
     && stack_opens_with_a_served_face(stack: body, served: served)
     && !stack_opens_with_a_served_face(stack: "'Product Sans', 'Roboto', sans-serif", served: served)
-    && replace(s: heading, from: "'", to: "") == issue_tracker_visual_tokens.font_heading
-    && replace(s: body, from: "'", to: "") == issue_tracker_visual_tokens.font_body
+    && replace(s: heading, from: "'", to: "") == extdeps.google.issue_tracker.issue_tracker_visual_tokens.font_heading
+    && replace(s: body, from: "'", to: "") == extdeps.google.issue_tracker.issue_tracker_visual_tokens.font_body
 }
 
-fn coarse_rules(rules: List<BuildRule>) -> List<BuildRule> {
+fn coarse_rules(rules: std.types.List<gunbc.design.material.BuildRule>) -> std.types.List<gunbc.design.material.BuildRule> {
   filter(rules, r => match r {
-    MediaRule { condition, selector: _, decls: _ } => media_condition_wire(c: condition) == media_condition_wire(c: coarse_pointer)
-    StaticRule { selector: _, decls: _ } => false
-    ResponseRule { subject: _, shape: _, trigger: _, transition_props: _, timing: _, base_decls: _, response_decls: _ } => false
-    AmbientRule { selector: _, cycle: _, timing: _, repeat: _ } => false
+    gunbc.design.material.MediaRule { condition, selector: _, decls: _ } => extdeps.languages.css.media_queries.media_condition_wire(c: condition) == extdeps.languages.css.media_queries.media_condition_wire(c: extdeps.languages.css.media_queries.coarse_pointer)
+    gunbc.design.material.StaticRule { selector: _, decls: _ } => false
+    gunbc.design.material.ResponseRule { subject: _, shape: _, trigger: _, transition_props: _, timing: _, base_decls: _, response_decls: _ } => false
+    gunbc.design.material.AmbientRule { selector: _, cycle: _, timing: _, repeat: _ } => false
   })
 }
 
-data touch_target_selectors: List<String> = [
+data touch_target_selectors: std.types.List<String> = [
   ".el-button", ".el-button[data-button-size=\"small\"]",
   ".el-node-row-link",
   ".el-node-chain-link", ".el-node-chain-fold-count",
@@ -708,14 +629,14 @@ data touch_target_selectors: List<String> = [
   ".el-field-list-summary", ".el-field-list-action", ".el-field-list-link",
 ]
 
-data touch_pitch_selectors: List<String> = [".el-field-list-row", ".el-field-list-label", ".el-field-list-value"]
+data touch_pitch_selectors: std.types.List<String> = [".el-field-list-row", ".el-field-list-label", ".el-field-list-value"]
 
 test fn interactive_controls_take_the_touch_target_under_a_coarse_pointer() -> Bool {
-  let coarse = coarse_rules(rules: element_rules())
-  let selectors = map(coarse, r => rule_selector(rule: r))
-  let css = serialize_rules(rules: coarse)
+  let coarse = coarse_rules(rules: gunbc.site.element.styles.element_rules())
+  let selectors = map(coarse, r => gunbc.design.theme_transition.rule_selector(rule: r))
+  let css = gunbc.design.material.serialize_rules(rules: coarse)
   let expected = concat(touch_target_selectors, touch_pitch_selectors)
-  let button_css = serialize_rules(rules: button_rules())
+  let button_css = gunbc.design.material.serialize_rules(rules: gunbc.site.element.button.button_rules())
   count(selectors) == count(expected)
     && all(expected, e => count(filter(selectors, s => s == e)) == 1)
     && all(touch_target_selectors, s => has(s: css, pattern: join(["@media (pointer: coarse) { ", s, " { "], "")))

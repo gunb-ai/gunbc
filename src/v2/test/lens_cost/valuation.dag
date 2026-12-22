@@ -1,107 +1,55 @@
 module v2.test.lens_cost.valuation
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Empty }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.lens.cost { ConstantCost, SizeVariable, SymbolicCost, UnknownCost, symbolic_product, unit_cost, zero_cost }
-import v2.lens.cost.expr {
-  CostAdd,
-  CostConst,
-  CostEffect,
-  CostExpr,
-  CostLog,
-  CostMul,
-  CostSum,
-  InvalidLogBase,
-  SizeConst,
-  normalize_cost_expr_to_symbolic,
-  size_of
-}
-import v2.lens.cost.valuation {
-  CostEvaluation,
-  CostEvaluationRefused,
-  CostEvaluationZeroStanding,
-  CostValuationBinding,
-  DuplicateSizeBinding,
-  ExactCost,
-  ExactZero,
-  ExpressionRefused,
-  IntegerLogarithmUnavailable,
-  MissingSizeBinding,
-  NotExactZero,
-  UnmodeledEffectCost,
-  cost_evaluation_zero_standing,
-  evaluate_cost_expr,
-  multiply_evaluations
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Nat, Succ, Zero, nat_mul }
-import v2.std.node { node_same_occurrence,
-  Atom,
-  Node,
-  Symbol,
-  TypeNode,
-  NodeOccurrence
-}
-import v2.std.verification {
-  EqualsClaim,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier1,
-  Unit,
-  manual_claim_anchor
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data nat_1: Nat = Succ { prev: Zero }
-data nat_2: Nat = Succ { prev: nat_1 }
-data nat_3: Nat = Succ { prev: nat_2 }
-data nat_4: Nat = Succ { prev: nat_3 }
-data nat_5: Nat = Succ { prev: nat_4 }
-data nat_6: Nat = Succ { prev: nat_5 }
-data nat_7: Nat = Succ { prev: nat_6 }
-data nat_8: Nat = Succ { prev: nat_7 }
-data nat_9: Nat = Succ { prev: nat_8 }
-data nat_10: Nat = Succ { prev: nat_9 }
+data nat_1: std.nat.Nat = std.nat.Succ { prev: std.nat.Zero }
+data nat_2: std.nat.Nat = std.nat.Succ { prev: nat_1 }
+data nat_3: std.nat.Nat = std.nat.Succ { prev: nat_2 }
+data nat_4: std.nat.Nat = std.nat.Succ { prev: nat_3 }
+data nat_5: std.nat.Nat = std.nat.Succ { prev: nat_4 }
+data nat_6: std.nat.Nat = std.nat.Succ { prev: nat_5 }
+data nat_7: std.nat.Nat = std.nat.Succ { prev: nat_6 }
+data nat_8: std.nat.Nat = std.nat.Succ { prev: nat_7 }
+data nat_9: std.nat.Nat = std.nat.Succ { prev: nat_8 }
+data nat_10: std.nat.Nat = std.nat.Succ { prev: nat_9 }
 
-fn synthetic_leaf(identity: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: identity } },
+fn synthetic_leaf(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-data outer_leaf: Node = synthetic_leaf(identity: ^valuation_outer_size_atom)
-data inner_leaf: Node = synthetic_leaf(identity: ^valuation_inner_size_atom)
+data outer_leaf: v2.std.node.Node = synthetic_leaf(identity: ^valuation_outer_size_atom)
+data inner_leaf: v2.std.node.Node = synthetic_leaf(identity: ^valuation_inner_size_atom)
 
-data outer_variable: SizeVariable = SizeVariable { source: NodeOccurrence { node: outer_leaf } }
-data inner_variable: SizeVariable = SizeVariable { source: NodeOccurrence { node: inner_leaf } }
+data outer_variable: v2.lens.cost.SizeVariable = v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: outer_leaf } }
+data inner_variable: v2.lens.cost.SizeVariable = v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: inner_leaf } }
 
-fn bind(variable: SizeVariable, value: Nat) -> CostValuationBinding {
-  CostValuationBinding { variable: variable, value: value }
+fn bind(variable: v2.lens.cost.SizeVariable, value: std.nat.Nat) -> v2.lens.cost.valuation.CostValuationBinding {
+  v2.lens.cost.valuation.CostValuationBinding { variable: variable, value: value }
 }
 
-fn unit_loop_over(variable: SizeVariable) -> CostExpr {
-  CostSum {
+fn unit_loop_over(variable: v2.lens.cost.SizeVariable) -> v2.lens.cost.expr.CostExpr {
+  v2.lens.cost.expr.CostSum {
     binder: inner_variable,
-    upper: size_of(variable: variable),
-    body: CostConst { value: nat_1 }
+    upper: v2.lens.cost.expr.size_of(variable: variable),
+    body: v2.lens.cost.expr.CostConst { value: nat_1 }
   }
 }
 
-fn is_exact(evaluation: CostEvaluation, expected: Nat) -> Bool {
+fn is_exact(evaluation: v2.lens.cost.valuation.CostEvaluation, expected: std.nat.Nat) -> Bool {
   match evaluation {
-    ExactCost { value: v } => v == expected
+    v2.lens.cost.valuation.ExactCost { value: v } => v == expected
     _ => false
   }
 }
 
 fn check_unit_body_over_size_five_evaluates_to_five() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: unit_loop_over(variable: outer_variable),
       bindings: [bind(variable: outer_variable, value: nat_5)]
     ),
@@ -115,13 +63,13 @@ test fn unit_body_over_size_five_evaluates_to_five() -> Bool {
 
 test fn changing_the_bound_size_changes_the_derived_work() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: unit_loop_over(variable: outer_variable),
       bindings: [bind(variable: outer_variable, value: nat_10)]
     ),
     expected: nat_10
   ) && !is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: unit_loop_over(variable: outer_variable),
       bindings: [bind(variable: outer_variable, value: nat_10)]
     ),
@@ -129,21 +77,21 @@ test fn changing_the_bound_size_changes_the_derived_work() -> Bool {
   )
 }
 
-fn binder_dependent_loop() -> CostExpr {
-  CostSum {
+fn binder_dependent_loop() -> v2.lens.cost.expr.CostExpr {
+  v2.lens.cost.expr.CostSum {
     binder: outer_variable,
-    upper: size_of(variable: outer_variable),
-    body: CostSum {
+    upper: v2.lens.cost.expr.size_of(variable: outer_variable),
+    body: v2.lens.cost.expr.CostSum {
       binder: inner_variable,
-      upper: size_of(variable: outer_variable),
-      body: CostConst { value: nat_1 }
+      upper: v2.lens.cost.expr.size_of(variable: outer_variable),
+      body: v2.lens.cost.expr.CostConst { value: nat_1 }
     }
   }
 }
 
 test fn binder_dependent_body_is_summed_not_treated_as_invariant() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: binder_dependent_loop(),
       bindings: [bind(variable: outer_variable, value: nat_5)]
     ),
@@ -153,11 +101,11 @@ test fn binder_dependent_body_is_summed_not_treated_as_invariant() -> Bool {
 
 test fn invariant_body_control_does_not_produce_the_summed_answer() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
-      expr: CostSum {
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
+      expr: v2.lens.cost.expr.CostSum {
         binder: outer_variable,
-        upper: size_of(variable: outer_variable),
-        body: CostConst { value: nat_1 }
+        upper: v2.lens.cost.expr.size_of(variable: outer_variable),
+        body: v2.lens.cost.expr.CostConst { value: nat_1 }
       },
       bindings: [bind(variable: outer_variable, value: nat_5)]
     ),
@@ -166,30 +114,30 @@ test fn invariant_body_control_does_not_produce_the_summed_answer() -> Bool {
 }
 
 test fn missing_binding_refuses_and_never_becomes_zero() -> Bool {
-  match evaluate_cost_expr(
+  match v2.lens.cost.valuation.evaluate_cost_expr(
     expr: unit_loop_over(variable: outer_variable),
     bindings: []
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        MissingSizeBinding { variable: v, at: _ } => node_same_occurrence(a: v.source.node, b: outer_leaf)
+        v2.lens.cost.valuation.MissingSizeBinding { variable: v, at: _ } => v2.std.node.node_same_occurrence(a: v.source.node, b: outer_leaf)
         _ => false
       }
-    ExactCost { value: _ } => false
+    v2.lens.cost.valuation.ExactCost { value: _ } => false
   }
 }
 
 test fn duplicate_bindings_refuse() -> Bool {
-  match evaluate_cost_expr(
+  match v2.lens.cost.valuation.evaluate_cost_expr(
     expr: unit_loop_over(variable: outer_variable),
     bindings: [
       bind(variable: outer_variable, value: nat_5),
       bind(variable: outer_variable, value: nat_10)
     ]
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        DuplicateSizeBinding { variable: v, at: _ } => node_same_occurrence(a: v.source.node, b: outer_leaf)
+        v2.lens.cost.valuation.DuplicateSizeBinding { variable: v, at: _ } => v2.std.node.node_same_occurrence(a: v.source.node, b: outer_leaf)
         _ => false
       }
     _ => false
@@ -198,7 +146,7 @@ test fn duplicate_bindings_refuse() -> Bool {
 
 test fn distinct_bindings_control_does_not_refuse() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: unit_loop_over(variable: outer_variable),
       bindings: [
         bind(variable: outer_variable, value: nat_5),
@@ -209,11 +157,11 @@ test fn distinct_bindings_control_does_not_refuse() -> Bool {
   )
 }
 
-fn shadowing_expr() -> CostExpr {
-  CostAdd {
-    left: CostSum {
+fn shadowing_expr() -> v2.lens.cost.expr.CostExpr {
+  v2.lens.cost.expr.CostAdd {
+    left: v2.lens.cost.expr.CostSum {
       binder: outer_variable,
-      upper: SizeConst { value: nat_2 },
+      upper: v2.lens.cost.expr.SizeConst { value: nat_2 },
       body: unit_loop_over(variable: outer_variable)
     },
     right: unit_loop_over(variable: outer_variable)
@@ -222,7 +170,7 @@ fn shadowing_expr() -> CostExpr {
 
 test fn binder_shadowing_is_scoped_and_removed_on_exit() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: shadowing_expr(),
       bindings: [bind(variable: outer_variable, value: nat_3)]
     ),
@@ -232,7 +180,7 @@ test fn binder_shadowing_is_scoped_and_removed_on_exit() -> Bool {
 
 test fn shadowing_control_rejects_the_unshadowed_reading() -> Bool {
   !is_exact(
-    evaluation: evaluate_cost_expr(
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
       expr: shadowing_expr(),
       bindings: [bind(variable: outer_variable, value: nat_3)]
     ),
@@ -242,48 +190,48 @@ test fn shadowing_control_rejects_the_unshadowed_reading() -> Bool {
 
 test fn zero_iterations_produce_exact_zero() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
-      expr: CostSum {
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
+      expr: v2.lens.cost.expr.CostSum {
         binder: inner_variable,
-        upper: SizeConst { value: Zero },
-        body: CostConst { value: nat_1 }
+        upper: v2.lens.cost.expr.SizeConst { value: std.nat.Zero },
+        body: v2.lens.cost.expr.CostConst { value: nat_1 }
       },
       bindings: []
     ),
-    expected: Zero
+    expected: std.nat.Zero
   )
 }
 
-data effect_operation: DeclarationRef = DeclarationRef {
+data effect_operation: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "v2.test.lens_cost.valuation",
   decl_name: "unmodelled_effect_specimen",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
 test fn cost_effect_refuses_until_an_effect_model_exists() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostEffect { operation: effect_operation },
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostEffect { operation: effect_operation }),
     bindings: []
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        UnmodeledEffectCost { operation: _, at: _ } => true
+        v2.lens.cost.valuation.UnmodeledEffectCost { operation: _, at: _ } => true
         _ => false
       }
-    ExactCost { value: _ } => false
+    v2.lens.cost.valuation.ExactCost { value: _ } => false
   }
 }
 
 test fn log_base_zero_refuses_as_an_invalid_base() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostLog { base: Zero, argument: size_of(variable: outer_variable) },
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostLog { base: std.nat.Zero, argument: v2.lens.cost.expr.size_of(variable: outer_variable) }),
     bindings: [bind(variable: outer_variable, value: nat_8)]
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        ExpressionRefused { cause: inner, at: _ } =>
+        v2.lens.cost.valuation.ExpressionRefused { cause: inner, at: _ } =>
           match inner {
-            InvalidLogBase { base: b, at: _ } => b == Zero
+            v2.lens.cost.expr.InvalidLogBase { base: b, at: _ } => b == std.nat.Zero
             _ => false
           }
         _ => false
@@ -293,15 +241,15 @@ test fn log_base_zero_refuses_as_an_invalid_base() -> Bool {
 }
 
 test fn log_base_one_refuses_as_an_invalid_base() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostLog { base: nat_1, argument: size_of(variable: outer_variable) },
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostLog { base: nat_1, argument: v2.lens.cost.expr.size_of(variable: outer_variable) }),
     bindings: [bind(variable: outer_variable, value: nat_8)]
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        ExpressionRefused { cause: inner, at: _ } =>
+        v2.lens.cost.valuation.ExpressionRefused { cause: inner, at: _ } =>
           match inner {
-            InvalidLogBase { base: b, at: _ } => b == nat_1
+            v2.lens.cost.expr.InvalidLogBase { base: b, at: _ } => b == nat_1
             _ => false
           }
         _ => false
@@ -311,13 +259,13 @@ test fn log_base_one_refuses_as_an_invalid_base() -> Bool {
 }
 
 test fn log_of_a_grounded_argument_names_the_missing_authority_not_the_argument() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostLog { base: nat_2, argument: size_of(variable: outer_variable) },
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostLog { base: nat_2, argument: v2.lens.cost.expr.size_of(variable: outer_variable) }),
     bindings: [bind(variable: outer_variable, value: nat_8)]
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        IntegerLogarithmUnavailable { base: b, argument: _, at: _ } => b == nat_2
+        v2.lens.cost.valuation.IntegerLogarithmUnavailable { base: b, argument: _, at: _ } => b == nat_2
         _ => false
       }
     _ => false
@@ -325,13 +273,13 @@ test fn log_of_a_grounded_argument_names_the_missing_authority_not_the_argument(
 }
 
 test fn log_of_an_unbound_argument_refuses_as_a_missing_binding() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostLog { base: nat_2, argument: size_of(variable: outer_variable) },
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostLog { base: nat_2, argument: v2.lens.cost.expr.size_of(variable: outer_variable) }),
     bindings: []
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        MissingSizeBinding { variable: v, at: _ } => node_same_occurrence(a: v.source.node, b: outer_leaf)
+        v2.lens.cost.valuation.MissingSizeBinding { variable: v, at: _ } => v2.std.node.node_same_occurrence(a: v.source.node, b: outer_leaf)
         _ => false
       }
     _ => false
@@ -339,17 +287,17 @@ test fn log_of_an_unbound_argument_refuses_as_a_missing_binding() -> Bool {
 }
 
 test fn refusing_body_under_a_bound_yields_exactly_one_cause() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostSum {
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostSum {
       binder: inner_variable,
-      upper: size_of(variable: outer_variable),
-      body: CostEffect { operation: effect_operation }
-    },
+      upper: v2.lens.cost.expr.size_of(variable: outer_variable),
+      body: (v2.lens.cost.expr.CostEffect { operation: effect_operation })
+    }),
     bindings: [bind(variable: outer_variable, value: nat_10)]
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.tail {
-        Empty => true
+        std.algebra.Empty => true
         _ => false
       }
     _ => false
@@ -358,119 +306,119 @@ test fn refusing_body_under_a_bound_yields_exactly_one_cause() -> Bool {
 
 test fn zero_times_an_unmodelled_effect_is_exactly_zero() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
-      expr: CostMul {
-        left: CostConst { value: Zero },
-        right: CostEffect { operation: effect_operation }
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
+      expr: v2.lens.cost.expr.CostMul {
+        left: v2.lens.cost.expr.CostConst { value: std.nat.Zero },
+        right: v2.lens.cost.expr.CostEffect { operation: effect_operation }
       },
       bindings: []
     ),
-    expected: Zero
+    expected: std.nat.Zero
   )
 }
 
 test fn an_unmodelled_effect_times_zero_is_exactly_zero() -> Bool {
   is_exact(
-    evaluation: evaluate_cost_expr(
-      expr: CostMul {
-        left: CostEffect { operation: effect_operation },
-        right: CostConst { value: Zero }
+    evaluation: v2.lens.cost.valuation.evaluate_cost_expr(
+      expr: v2.lens.cost.expr.CostMul {
+        left: v2.lens.cost.expr.CostEffect { operation: effect_operation },
+        right: v2.lens.cost.expr.CostConst { value: std.nat.Zero }
       },
       bindings: []
     ),
-    expected: Zero
+    expected: std.nat.Zero
   )
 }
 
 test fn one_times_an_unmodelled_effect_still_refuses() -> Bool {
-  match evaluate_cost_expr(
-    expr: CostMul {
-      left: CostConst { value: nat_1 },
-      right: CostEffect { operation: effect_operation }
-    },
+  match v2.lens.cost.valuation.evaluate_cost_expr(
+    expr: (v2.lens.cost.expr.CostMul {
+      left: (v2.lens.cost.expr.CostConst { value: nat_1 }),
+      right: (v2.lens.cost.expr.CostEffect { operation: effect_operation })
+    }),
     bindings: []
   ) {
-    CostEvaluationRefused { causes: c } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        UnmodeledEffectCost { operation: _, at: _ } => true
+        v2.lens.cost.valuation.UnmodeledEffectCost { operation: _, at: _ } => true
         _ => false
       }
-    ExactCost { value: _ } => false
+    v2.lens.cost.valuation.ExactCost { value: _ } => false
   }
 }
 
-fn unknown_symbolic_cost() -> SymbolicCost {
-  normalize_cost_expr_to_symbolic(expr: CostEffect { operation: effect_operation })
+fn unknown_symbolic_cost() -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.expr.normalize_cost_expr_to_symbolic(expr: v2.lens.cost.expr.CostEffect { operation: effect_operation })
 }
 
 test fn symbolic_product_absorbs_zero_from_the_left() -> Bool {
-  match symbolic_product(a: zero_cost(), b: unknown_symbolic_cost()) {
-    ConstantCost { value: Zero } => true
+  match v2.lens.cost.symbolic_product(a: v2.lens.cost.zero_cost(), b: unknown_symbolic_cost()) {
+    v2.lens.cost.ConstantCost { value: std.nat.Zero } => true
     _ => false
   }
 }
 
 test fn symbolic_product_absorbs_zero_from_the_right() -> Bool {
-  match symbolic_product(a: unknown_symbolic_cost(), b: zero_cost()) {
-    ConstantCost { value: Zero } => true
+  match v2.lens.cost.symbolic_product(a: unknown_symbolic_cost(), b: v2.lens.cost.zero_cost()) {
+    v2.lens.cost.ConstantCost { value: std.nat.Zero } => true
     _ => false
   }
 }
 
 test fn symbolic_product_still_returns_unknown_without_a_zero_factor() -> Bool {
-  match symbolic_product(a: unknown_symbolic_cost(), b: unit_cost()) {
-    UnknownCost { diagnostic: _ } => true
+  match v2.lens.cost.symbolic_product(a: unknown_symbolic_cost(), b: v2.lens.cost.unit_cost()) {
+    v2.lens.cost.UnknownCost { diagnostic: _ } => true
     _ => false
   }
 }
 
 test fn symbolic_product_one_times_unknown_stays_unknown() -> Bool {
-  match symbolic_product(a: unit_cost(), b: unknown_symbolic_cost()) {
-    UnknownCost { diagnostic: _ } => true
+  match v2.lens.cost.symbolic_product(a: v2.lens.cost.unit_cost(), b: unknown_symbolic_cost()) {
+    v2.lens.cost.UnknownCost { diagnostic: _ } => true
     _ => false
   }
 }
 
-fn effect_refused() -> CostEvaluation {
-  evaluate_cost_expr(expr: CostEffect { operation: effect_operation }, bindings: [])
+fn effect_refused() -> v2.lens.cost.valuation.CostEvaluation {
+  v2.lens.cost.valuation.evaluate_cost_expr(expr: v2.lens.cost.expr.CostEffect { operation: effect_operation }, bindings: [])
 }
 
-fn standing_misarm_every_exact_as_zero(e: CostEvaluation) -> CostEvaluationZeroStanding {
+fn standing_misarm_every_exact_as_zero(e: v2.lens.cost.valuation.CostEvaluation) -> v2.lens.cost.valuation.CostEvaluationZeroStanding {
   match e {
-    ExactCost { value: _ } => ExactZero
-    CostEvaluationRefused { causes: _ } => NotExactZero
+    v2.lens.cost.valuation.ExactCost { value: _ } => v2.lens.cost.valuation.ExactZero
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: _ } => v2.lens.cost.valuation.NotExactZero
   }
 }
 
-fn multiply_misarm_refusal_before_annihilator(a: CostEvaluation, b: CostEvaluation) -> CostEvaluation {
+fn multiply_misarm_refusal_before_annihilator(a: v2.lens.cost.valuation.CostEvaluation, b: v2.lens.cost.valuation.CostEvaluation) -> v2.lens.cost.valuation.CostEvaluation {
   match a {
-    CostEvaluationRefused { causes: ca } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: ca } =>
       match b {
-        CostEvaluationRefused { causes: cb } =>
-          CostEvaluationRefused { causes: cb }
-        ExactCost { value: _ } => CostEvaluationRefused { causes: ca }
+        v2.lens.cost.valuation.CostEvaluationRefused { causes: cb } =>
+          v2.lens.cost.valuation.CostEvaluationRefused { causes: cb }
+        v2.lens.cost.valuation.ExactCost { value: _ } => v2.lens.cost.valuation.CostEvaluationRefused { causes: ca }
       }
-    ExactCost { value: va } =>
+    v2.lens.cost.valuation.ExactCost { value: va } =>
       match b {
-        CostEvaluationRefused { causes: cb } => CostEvaluationRefused { causes: cb }
-        ExactCost { value: vb } => ExactCost { value: nat_mul(va, vb) }
+        v2.lens.cost.valuation.CostEvaluationRefused { causes: cb } => v2.lens.cost.valuation.CostEvaluationRefused { causes: cb }
+        v2.lens.cost.valuation.ExactCost { value: vb } => v2.lens.cost.valuation.ExactCost { value: std.nat.nat_mul(va, vb) }
       }
   }
 }
 
-fn standing_is_exact_zero(e: CostEvaluation) -> Bool {
-  match cost_evaluation_zero_standing(e: e) {
-    ExactZero => true
-    NotExactZero => false
+fn standing_is_exact_zero(e: v2.lens.cost.valuation.CostEvaluation) -> Bool {
+  match v2.lens.cost.valuation.cost_evaluation_zero_standing(e: e) {
+    v2.lens.cost.valuation.ExactZero => true
+    v2.lens.cost.valuation.NotExactZero => false
   }
 }
 
 test fn cost_evaluation_zero_standing_pins_exact_zero() -> Bool {
-  standing_is_exact_zero(e: ExactCost { value: Zero })
+  standing_is_exact_zero(e: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero })
 }
 
 test fn cost_evaluation_zero_standing_pins_exact_nonzero() -> Bool {
-  !standing_is_exact_zero(e: ExactCost { value: nat_2 })
+  !standing_is_exact_zero(e: v2.lens.cost.valuation.ExactCost { value: nat_2 })
 }
 
 test fn cost_evaluation_zero_standing_pins_refused() -> Bool {
@@ -479,70 +427,70 @@ test fn cost_evaluation_zero_standing_pins_refused() -> Bool {
 
 test fn multiply_evaluations_pins_zero_times_refused_is_zero() -> Bool {
   is_exact(
-    evaluation: multiply_evaluations(a: ExactCost { value: Zero }, b: effect_refused()),
-    expected: Zero
+    evaluation: v2.lens.cost.valuation.multiply_evaluations(a: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }, b: effect_refused()),
+    expected: std.nat.Zero
   )
 }
 
 test fn multiply_evaluations_pins_refused_times_zero_is_zero() -> Bool {
   is_exact(
-    evaluation: multiply_evaluations(a: effect_refused(), b: ExactCost { value: Zero }),
-    expected: Zero
+    evaluation: v2.lens.cost.valuation.multiply_evaluations(a: effect_refused(), b: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }),
+    expected: std.nat.Zero
   )
 }
 
 test fn multiply_evaluations_pins_nonzero_times_refused_refuses() -> Bool {
-  match multiply_evaluations(a: ExactCost { value: nat_1 }, b: effect_refused()) {
-    CostEvaluationRefused { causes: c } =>
+  match v2.lens.cost.valuation.multiply_evaluations(a: (v2.lens.cost.valuation.ExactCost { value: nat_1 }), b: effect_refused()) {
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: c } =>
       match c.head {
-        UnmodeledEffectCost { operation: _, at: _ } => true
+        v2.lens.cost.valuation.UnmodeledEffectCost { operation: _, at: _ } => true
         _ => false
       }
-    ExactCost { value: _ } => false
+    v2.lens.cost.valuation.ExactCost { value: _ } => false
   }
 }
 
 test fn multiply_evaluations_pins_exact_times_exact() -> Bool {
   is_exact(
-    evaluation: multiply_evaluations(a: ExactCost { value: nat_2 }, b: ExactCost { value: nat_3 }),
+    evaluation: v2.lens.cost.valuation.multiply_evaluations(a: v2.lens.cost.valuation.ExactCost { value: nat_2 }, b: v2.lens.cost.valuation.ExactCost { value: nat_3 }),
     expected: nat_6
   )
 }
 
 test fn standing_misarm_every_exact_as_zero_disagrees_on_nonzero() -> Bool {
-  match standing_misarm_every_exact_as_zero(e: ExactCost { value: nat_2 }) {
-    ExactZero => !standing_is_exact_zero(e: ExactCost { value: nat_2 })
-    NotExactZero => false
+  match standing_misarm_every_exact_as_zero(e: (v2.lens.cost.valuation.ExactCost { value: nat_2 })) {
+    v2.lens.cost.valuation.ExactZero => !standing_is_exact_zero(e: v2.lens.cost.valuation.ExactCost { value: nat_2 })
+    v2.lens.cost.valuation.NotExactZero => false
   }
 }
 
 test fn multiply_misarm_refusal_before_annihilator_disagrees_on_zero_times_refused() -> Bool {
   match multiply_misarm_refusal_before_annihilator(
-    a: ExactCost { value: Zero },
+    a: (v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }),
     b: effect_refused()
   ) {
-    CostEvaluationRefused { causes: _ } =>
+    v2.lens.cost.valuation.CostEvaluationRefused { causes: _ } =>
       is_exact(
-        evaluation: multiply_evaluations(a: ExactCost { value: Zero }, b: effect_refused()),
-        expected: Zero
+        evaluation: v2.lens.cost.valuation.multiply_evaluations(a: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }, b: effect_refused()),
+        expected: std.nat.Zero
       )
-    ExactCost { value: _ } => false
+    v2.lens.cost.valuation.ExactCost { value: _ } => false
   }
 }
 
-data claim_cost_valuation: TestClaim = EqualsClaim {
+data claim_cost_valuation: v2.std.verification.TestClaim = v2.std.verification.EqualsClaim {
   label: "lens_cost/valuation: CostExpr evaluated at a complete SizeVariable valuation yields exact semantic work for a unit body",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   lhs: outer_leaf,
   rhs: if check_unit_body_over_size_five_evaluates_to_five() {
     outer_leaf
   } else {
     synthetic_leaf(identity: ^valuation_claim_failed)
   },
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-fn claim_leaf_if(ok: Bool, fail: Symbol) -> Node {
+fn claim_leaf_if(ok: Bool, fail: v2.std.node.Symbol) -> v2.std.node.Node {
   if ok {
     outer_leaf
   } else {
@@ -550,48 +498,48 @@ fn claim_leaf_if(ok: Bool, fail: Symbol) -> Node {
   }
 }
 
-data claim_multiply_evaluations_pins_every_standing: TestClaim = EqualsClaim {
+data claim_multiply_evaluations_pins_every_standing: v2.std.verification.TestClaim = v2.std.verification.EqualsClaim {
   label: "lens_cost/valuation: cost_evaluation_zero_standing and multiply_evaluations pin every CostEvaluation shape",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   lhs: outer_leaf,
   rhs: claim_leaf_if(
-    ok: standing_is_exact_zero(e: ExactCost { value: Zero })
-      && !standing_is_exact_zero(e: ExactCost { value: nat_2 })
+    ok: standing_is_exact_zero(e: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero })
+      && !standing_is_exact_zero(e: v2.lens.cost.valuation.ExactCost { value: nat_2 })
       && !standing_is_exact_zero(e: effect_refused())
       && is_exact(
-        evaluation: multiply_evaluations(a: ExactCost { value: Zero }, b: effect_refused()),
-        expected: Zero
+        evaluation: v2.lens.cost.valuation.multiply_evaluations(a: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }, b: effect_refused()),
+        expected: std.nat.Zero
       )
       && is_exact(
-        evaluation: multiply_evaluations(a: effect_refused(), b: ExactCost { value: Zero }),
-        expected: Zero
+        evaluation: v2.lens.cost.valuation.multiply_evaluations(a: effect_refused(), b: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }),
+        expected: std.nat.Zero
       )
       && is_exact(
-        evaluation: multiply_evaluations(a: ExactCost { value: nat_2 }, b: ExactCost { value: nat_3 }),
+        evaluation: v2.lens.cost.valuation.multiply_evaluations(a: v2.lens.cost.valuation.ExactCost { value: nat_2 }, b: v2.lens.cost.valuation.ExactCost { value: nat_3 }),
         expected: nat_6
       ),
     fail: ^valuation_standing_pin_failed
   ),
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-data claim_multiply_evaluations_misarm_disagrees: TestClaim = EqualsClaim {
+data claim_multiply_evaluations_misarm_disagrees: v2.std.verification.TestClaim = v2.std.verification.EqualsClaim {
   label: "lens_cost/valuation: a refusal-first multiply mis-arm disagrees with multiply_evaluations on zero times refused",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   lhs: outer_leaf,
   rhs: claim_leaf_if(
     ok: match multiply_misarm_refusal_before_annihilator(
-      a: ExactCost { value: Zero },
+      a: (v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }),
       b: effect_refused()
     ) {
-      CostEvaluationRefused { causes: _ } =>
+      v2.lens.cost.valuation.CostEvaluationRefused { causes: _ } =>
         is_exact(
-          evaluation: multiply_evaluations(a: ExactCost { value: Zero }, b: effect_refused()),
-          expected: Zero
+          evaluation: v2.lens.cost.valuation.multiply_evaluations(a: v2.lens.cost.valuation.ExactCost { value: std.nat.Zero }, b: effect_refused()),
+          expected: std.nat.Zero
         )
-      ExactCost { value: _ } => false
+      v2.lens.cost.valuation.ExactCost { value: _ } => false
     },
     fail: ^valuation_misarm_pin_failed
   ),
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }

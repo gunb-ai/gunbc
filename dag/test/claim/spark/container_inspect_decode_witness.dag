@@ -1,27 +1,10 @@
 module test.claim.spark.container_inspect_decode_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size_count }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, JsonKeyValue, json_kv }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable,
-  json_member_presence, JsonMemberMissing, JsonMemberNull, JsonMemberValue, JsonMemberUnreadable,
-  json_field_string, json_field_bool, json_field_int, json_field_nat, json_field_string_list,
-  FieldAbsent, FieldRead, FieldMalformed,
-}
-import extdeps.docker.container_inspect {
-  container_inspect_from_stdout, ContainerInspectRead, ContainerInspectDecoded, ContainerInspectUnreadable,
-  json_field_byte_size,
-  docker_inspect_device_entry, DeviceEntryRead, DeviceEntryMalformed,
-  docker_inspect_ulimit_entry, UlimitEntryRead, UlimitEntryMalformed,
-  docker_capability_canonical,
-}
 
 fn parses(text: String) -> Bool {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: _ } => true
-    JsonDocumentUnreadable { gap: _ } => false
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => true
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
   }
 }
 
@@ -38,9 +21,9 @@ test fn w_an_unterminated_object_refuses_rather_than_reading_a_prefix() -> Bool 
 }
 
 fn decodes(stdout: String) -> Bool {
-  match container_inspect_from_stdout(stdout: stdout) {
-    ContainerInspectDecoded { container: _ } => true
-    ContainerInspectUnreadable { cause: _ } => false
+  match extdeps.docker.container_inspect.container_inspect_from_stdout(stdout: stdout) {
+    extdeps.docker.container_inspect.ContainerInspectDecoded { container: _ } => true
+    extdeps.docker.container_inspect.ContainerInspectUnreadable { cause: _ } => false
   }
 }
 
@@ -82,203 +65,203 @@ test fn w_an_unmodelled_status_refuses_rather_than_passing_the_text_through() ->
   ], ""))
 }
 
-data one_member: JsonValue = JsonObject { members: [json_kv(key: "CapAdd", value: JsonNull)] }
-data empty_object: JsonValue = JsonObject { members: [] }
+data one_member: extdeps.languages.json.emit.JsonValue = extdeps.languages.json.emit.JsonObject { members: [extdeps.languages.json.emit.json_kv(key: "CapAdd", value: extdeps.languages.json.emit.JsonNull)] }
+data empty_object: extdeps.languages.json.emit.JsonValue = extdeps.languages.json.emit.JsonObject { members: [] }
 
 test fn w_a_member_the_object_never_mentions_reads_as_missing() -> Bool {
-  match json_member_presence(obj: empty_object, key: "CapAdd") {
-    JsonMemberMissing => true
-    JsonMemberNull => false
-    JsonMemberValue { value: _ } => false
-    JsonMemberUnreadable { cause: _ } => false
+  match extdeps.languages.json.parse.json_member_presence(obj: empty_object, key: "CapAdd") {
+    extdeps.languages.json.parse.JsonMemberMissing => true
+    extdeps.languages.json.parse.JsonMemberNull => false
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => false
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: _ } => false
   }
 }
 
 test fn w_an_explicit_null_reads_as_null_and_not_as_missing() -> Bool {
-  match json_member_presence(obj: one_member, key: "CapAdd") {
-    JsonMemberNull => true
-    JsonMemberMissing => false
-    JsonMemberValue { value: _ } => false
-    JsonMemberUnreadable { cause: _ } => false
+  match extdeps.languages.json.parse.json_member_presence(obj: one_member, key: "CapAdd") {
+    extdeps.languages.json.parse.JsonMemberNull => true
+    extdeps.languages.json.parse.JsonMemberMissing => false
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => false
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: _ } => false
   }
 }
 
 test fn w_a_member_named_twice_is_unreadable_rather_than_resolved() -> Bool {
-  match json_member_presence(
-    obj: JsonObject { members: [
-      json_kv(key: "ShmSize", value: JsonNumber { lexeme: "1" }),
-      json_kv(key: "ShmSize", value: JsonNumber { lexeme: "2" }),
-    ] },
+  match extdeps.languages.json.parse.json_member_presence(
+    obj: (extdeps.languages.json.emit.JsonObject { members: [
+      extdeps.languages.json.emit.json_kv(key: "ShmSize", value: (extdeps.languages.json.emit.JsonNumber { lexeme: "1" })),
+      extdeps.languages.json.emit.json_kv(key: "ShmSize", value: (extdeps.languages.json.emit.JsonNumber { lexeme: "2" })),
+    ] }),
     key: "ShmSize",
   ) {
-    JsonMemberUnreadable { cause: _ } => true
-    JsonMemberMissing => false
-    JsonMemberNull => false
-    JsonMemberValue { value: _ } => false
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: _ } => true
+    extdeps.languages.json.parse.JsonMemberMissing => false
+    extdeps.languages.json.parse.JsonMemberNull => false
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => false
   }
 }
 
 test fn w_asking_a_non_object_for_a_member_is_unreadable() -> Bool {
-  match json_member_presence(obj: JsonString { value: "HostConfig" }, key: "ShmSize") {
-    JsonMemberUnreadable { cause: _ } => true
-    JsonMemberMissing => false
-    JsonMemberNull => false
-    JsonMemberValue { value: _ } => false
+  match extdeps.languages.json.parse.json_member_presence(obj: (extdeps.languages.json.emit.JsonString { value: "HostConfig" }), key: "ShmSize") {
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: _ } => true
+    extdeps.languages.json.parse.JsonMemberMissing => false
+    extdeps.languages.json.parse.JsonMemberNull => false
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => false
   }
 }
 
-data scalars: JsonValue = JsonObject { members: [
-  json_kv(key: "Name", value: JsonString { value: "/glm" }),
-  json_kv(key: "Privileged", value: JsonBool { value: false }),
-  json_kv(key: "ShmSize", value: JsonNumber { lexeme: "67108864" }),
-  json_kv(key: "Soft", value: JsonNumber { lexeme: "-1" }),
+data scalars: extdeps.languages.json.emit.JsonValue = extdeps.languages.json.emit.JsonObject { members: [
+  extdeps.languages.json.emit.json_kv(key: "Name", value: extdeps.languages.json.emit.JsonString { value: "/glm" }),
+  extdeps.languages.json.emit.json_kv(key: "Privileged", value: extdeps.languages.json.emit.JsonBool { value: false }),
+  extdeps.languages.json.emit.json_kv(key: "ShmSize", value: extdeps.languages.json.emit.JsonNumber { lexeme: "67108864" }),
+  extdeps.languages.json.emit.json_kv(key: "Soft", value: extdeps.languages.json.emit.JsonNumber { lexeme: "-1" }),
 ] }
 
 test fn w_a_string_member_reads_as_its_string() -> Bool {
-  match json_field_string(obj: scalars, key: "Name") {
-    FieldRead { value: v } => v == "/glm"
-    FieldAbsent => false
-    FieldMalformed { cause: _ } => false
+  match extdeps.languages.json.parse.json_field_string(obj: scalars, key: "Name") {
+    extdeps.languages.json.parse.FieldRead { value: v } => v == "/glm"
+    extdeps.languages.json.parse.FieldAbsent => false
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
   }
 }
 
 test fn w_a_bool_member_reads_as_its_bool() -> Bool {
-  match json_field_bool(obj: scalars, key: "Privileged") {
-    FieldRead { value: v } => !v
-    FieldAbsent => false
-    FieldMalformed { cause: _ } => false
+  match extdeps.languages.json.parse.json_field_bool(obj: scalars, key: "Privileged") {
+    extdeps.languages.json.parse.FieldRead { value: v } => !v
+    extdeps.languages.json.parse.FieldAbsent => false
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
   }
 }
 
 test fn w_a_negative_number_refuses_as_a_nat_rather_than_clamping() -> Bool {
-  match json_field_nat(obj: scalars, key: "Soft") {
-    FieldMalformed { cause: _ } => true
-    FieldRead { value: _ } => false
-    FieldAbsent => false
+  match extdeps.languages.json.parse.json_field_nat(obj: scalars, key: "Soft") {
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => true
+    extdeps.languages.json.parse.FieldRead { value: _ } => false
+    extdeps.languages.json.parse.FieldAbsent => false
   }
 }
 
 test fn w_the_same_negative_number_reads_as_an_int() -> Bool {
-  match json_field_int(obj: scalars, key: "Soft") {
-    FieldRead { value: v } => v == -1
-    FieldMalformed { cause: _ } => false
-    FieldAbsent => false
+  match extdeps.languages.json.parse.json_field_int(obj: scalars, key: "Soft") {
+    extdeps.languages.json.parse.FieldRead { value: v } => v == -1
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
+    extdeps.languages.json.parse.FieldAbsent => false
   }
 }
 
 test fn w_a_number_asked_for_as_a_string_is_malformed_not_absent() -> Bool {
-  match json_field_string(obj: scalars, key: "ShmSize") {
-    FieldMalformed { cause: _ } => true
-    FieldRead { value: _ } => false
-    FieldAbsent => false
+  match extdeps.languages.json.parse.json_field_string(obj: scalars, key: "ShmSize") {
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => true
+    extdeps.languages.json.parse.FieldRead { value: _ } => false
+    extdeps.languages.json.parse.FieldAbsent => false
   }
 }
 
 test fn w_a_byte_field_carries_its_count_into_the_measure() -> Bool {
-  match json_field_byte_size(obj: scalars, key: "ShmSize") {
-    FieldRead { value: b } => byte_size_count(b: b) == 67108864
-    FieldMalformed { cause: _ } => false
-    FieldAbsent => false
+  match extdeps.docker.container_inspect.json_field_byte_size(obj: scalars, key: "ShmSize") {
+    extdeps.languages.json.parse.FieldRead { value: b } => std.measure.byte_size_count(b: b) == 67108864
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
+    extdeps.languages.json.parse.FieldAbsent => false
   }
 }
 
 test fn w_a_string_array_reads_as_its_strings() -> Bool {
-  match json_field_string_list(
-    obj: JsonObject { members: [json_kv(key: "CapAdd", value: JsonArray { elements: [
-      JsonString { value: "CAP_IPC_LOCK" },
-      JsonString { value: "CAP_SYS_PTRACE" },
-    ] })] },
+  match extdeps.languages.json.parse.json_field_string_list(
+    obj: (extdeps.languages.json.emit.JsonObject { members: [extdeps.languages.json.emit.json_kv(key: "CapAdd", value: (extdeps.languages.json.emit.JsonArray { elements: [
+      (extdeps.languages.json.emit.JsonString { value: "CAP_IPC_LOCK" }),
+      (extdeps.languages.json.emit.JsonString { value: "CAP_SYS_PTRACE" }),
+    ] }))] }),
     key: "CapAdd",
   ) {
-    FieldRead { value: vs } => count(vs) == 2
-    FieldMalformed { cause: _ } => false
-    FieldAbsent => false
+    extdeps.languages.json.parse.FieldRead { value: vs } => count(vs) == 2
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
+    extdeps.languages.json.parse.FieldAbsent => false
   }
 }
 
 test fn w_an_array_carrying_a_non_string_refuses_the_whole_list() -> Bool {
-  match json_field_string_list(
-    obj: JsonObject { members: [json_kv(key: "CapAdd", value: JsonArray { elements: [
-      JsonString { value: "CAP_IPC_LOCK" },
-      JsonNumber { lexeme: "7" },
-    ] })] },
+  match extdeps.languages.json.parse.json_field_string_list(
+    obj: (extdeps.languages.json.emit.JsonObject { members: [extdeps.languages.json.emit.json_kv(key: "CapAdd", value: (extdeps.languages.json.emit.JsonArray { elements: [
+      (extdeps.languages.json.emit.JsonString { value: "CAP_IPC_LOCK" }),
+      (extdeps.languages.json.emit.JsonNumber { lexeme: "7" }),
+    ] }))] }),
     key: "CapAdd",
   ) {
-    FieldMalformed { cause: _ } => true
-    FieldRead { value: _ } => false
-    FieldAbsent => false
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => true
+    extdeps.languages.json.parse.FieldRead { value: _ } => false
+    extdeps.languages.json.parse.FieldAbsent => false
   }
 }
 
-fn device_object(host: String, inside: String, perms: String) -> JsonValue {
-  JsonObject { members: [
-    json_kv(key: "PathOnHost", value: JsonString { value: host }),
-    json_kv(key: "PathInContainer", value: JsonString { value: inside }),
-    json_kv(key: "CgroupPermissions", value: JsonString { value: perms }),
+fn device_object(host: String, inside: String, perms: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "PathOnHost", value: extdeps.languages.json.emit.JsonString { value: host }),
+    extdeps.languages.json.emit.json_kv(key: "PathInContainer", value: extdeps.languages.json.emit.JsonString { value: inside }),
+    extdeps.languages.json.emit.json_kv(key: "CgroupPermissions", value: extdeps.languages.json.emit.JsonString { value: perms }),
   ] }
 }
 
 test fn w_a_complete_device_entry_reads() -> Bool {
-  match docker_inspect_device_entry(v: device_object(host: "/dev/infiniband", inside: "/dev/infiniband", perms: "rwm")) {
-    DeviceEntryRead { device: d } => (d.path_on_host as String) == "/dev/infiniband"
-    DeviceEntryMalformed { cause: _ } => false
+  match extdeps.docker.container_inspect.docker_inspect_device_entry(v: device_object(host: "/dev/infiniband", inside: "/dev/infiniband", perms: "rwm")) {
+    extdeps.docker.container_inspect.DeviceEntryRead { device: d } => (d.path_on_host as String) == "/dev/infiniband"
+    extdeps.docker.container_inspect.DeviceEntryMalformed { cause: _ } => false
   }
 }
 
 test fn w_a_device_entry_missing_its_container_path_refuses() -> Bool {
-  match docker_inspect_device_entry(v: JsonObject { members: [
-    json_kv(key: "PathOnHost", value: JsonString { value: "/dev/infiniband" }),
-    json_kv(key: "CgroupPermissions", value: JsonString { value: "rwm" }),
-  ] }) {
-    DeviceEntryMalformed { cause: _ } => true
-    DeviceEntryRead { device: _ } => false
+  match extdeps.docker.container_inspect.docker_inspect_device_entry(v: (extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "PathOnHost", value: (extdeps.languages.json.emit.JsonString { value: "/dev/infiniband" })),
+    extdeps.languages.json.emit.json_kv(key: "CgroupPermissions", value: (extdeps.languages.json.emit.JsonString { value: "rwm" })),
+  ] })) {
+    extdeps.docker.container_inspect.DeviceEntryMalformed { cause: _ } => true
+    extdeps.docker.container_inspect.DeviceEntryRead { device: _ } => false
   }
 }
 
 test fn w_a_device_entry_with_empty_permissions_refuses_rather_than_reading_none() -> Bool {
-  match docker_inspect_device_entry(v: device_object(host: "/dev/infiniband", inside: "/dev/infiniband", perms: "")) {
-    DeviceEntryMalformed { cause: _ } => true
-    DeviceEntryRead { device: _ } => false
+  match extdeps.docker.container_inspect.docker_inspect_device_entry(v: device_object(host: "/dev/infiniband", inside: "/dev/infiniband", perms: "")) {
+    extdeps.docker.container_inspect.DeviceEntryMalformed { cause: _ } => true
+    extdeps.docker.container_inspect.DeviceEntryRead { device: _ } => false
   }
 }
 
-fn ulimit_object(name: String, soft: String, hard: String) -> JsonValue {
-  JsonObject { members: [
-    json_kv(key: "Name", value: JsonString { value: name }),
-    json_kv(key: "Soft", value: JsonNumber { lexeme: soft }),
-    json_kv(key: "Hard", value: JsonNumber { lexeme: hard }),
+fn ulimit_object(name: String, soft: String, hard: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "Name", value: extdeps.languages.json.emit.JsonString { value: name }),
+    extdeps.languages.json.emit.json_kv(key: "Soft", value: extdeps.languages.json.emit.JsonNumber { lexeme: soft }),
+    extdeps.languages.json.emit.json_kv(key: "Hard", value: extdeps.languages.json.emit.JsonNumber { lexeme: hard }),
   ] }
 }
 
 test fn w_a_complete_ulimit_entry_reads_both_bounds() -> Bool {
-  match docker_inspect_ulimit_entry(v: ulimit_object(name: "memlock", soft: "-1", hard: "-1")) {
-    UlimitEntryRead { ulimit: u } => u.soft == -1 && u.hard == -1
-    UlimitEntryMalformed { cause: _ } => false
+  match extdeps.docker.container_inspect.docker_inspect_ulimit_entry(v: ulimit_object(name: "memlock", soft: "-1", hard: "-1")) {
+    extdeps.docker.container_inspect.UlimitEntryRead { ulimit: u } => u.soft == -1 && u.hard == -1
+    extdeps.docker.container_inspect.UlimitEntryMalformed { cause: _ } => false
   }
 }
 
 test fn w_a_ulimit_entry_with_an_empty_name_refuses() -> Bool {
-  match docker_inspect_ulimit_entry(v: ulimit_object(name: "", soft: "-1", hard: "-1")) {
-    UlimitEntryMalformed { cause: _ } => true
-    UlimitEntryRead { ulimit: _ } => false
+  match extdeps.docker.container_inspect.docker_inspect_ulimit_entry(v: ulimit_object(name: "", soft: "-1", hard: "-1")) {
+    extdeps.docker.container_inspect.UlimitEntryMalformed { cause: _ } => true
+    extdeps.docker.container_inspect.UlimitEntryRead { ulimit: _ } => false
   }
 }
 
 test fn w_a_ulimit_entry_whose_soft_bound_is_a_string_refuses() -> Bool {
-  match docker_inspect_ulimit_entry(v: JsonObject { members: [
-    json_kv(key: "Name", value: JsonString { value: "memlock" }),
-    json_kv(key: "Soft", value: JsonString { value: "unlimited" }),
-    json_kv(key: "Hard", value: JsonNumber { lexeme: "-1" }),
-  ] }) {
-    UlimitEntryMalformed { cause: _ } => true
-    UlimitEntryRead { ulimit: _ } => false
+  match extdeps.docker.container_inspect.docker_inspect_ulimit_entry(v: (extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "Name", value: (extdeps.languages.json.emit.JsonString { value: "memlock" })),
+    extdeps.languages.json.emit.json_kv(key: "Soft", value: (extdeps.languages.json.emit.JsonString { value: "unlimited" })),
+    extdeps.languages.json.emit.json_kv(key: "Hard", value: (extdeps.languages.json.emit.JsonNumber { lexeme: "-1" })),
+  ] })) {
+    extdeps.docker.container_inspect.UlimitEntryMalformed { cause: _ } => true
+    extdeps.docker.container_inspect.UlimitEntryRead { ulimit: _ } => false
   }
 }
 
 test fn w_an_unprefixed_capability_canonicalises_to_the_prefixed_form() -> Bool {
-  docker_capability_canonical(name: "IPC_LOCK") == docker_capability_canonical(name: "CAP_IPC_LOCK")
+  extdeps.docker.container_inspect.docker_capability_canonical(name: "IPC_LOCK") == extdeps.docker.container_inspect.docker_capability_canonical(name: "CAP_IPC_LOCK")
 }
 
 test fn w_canonicalisation_does_not_merge_two_different_capabilities() -> Bool {
-  docker_capability_canonical(name: "IPC_LOCK") != docker_capability_canonical(name: "SYS_PTRACE")
+  extdeps.docker.container_inspect.docker_capability_canonical(name: "IPC_LOCK") != extdeps.docker.container_inspect.docker_capability_canonical(name: "SYS_PTRACE")
 }

@@ -1,31 +1,10 @@
 module extdeps.pricing.ubicloud
 
-import extdeps.cloud.ubicloud {
-  UbicloudRunnerCatalogRow,
-  ubicloud_standard_2_catalog,
-  ubicloud_standard_16_catalog,
-  ubicloud_standard_2_arm_catalog,
-  ubicloud_standard_16_arm_catalog,
-}
-import extdeps.currency.currency { Usd }
-import std.measure { MoneyPerMinute, money_amount_micro }
-import std.types { NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.ci_runner.types {
-  ArmSiliconCitedSku,
-  ArmSiliconStanding,
-  ArmUsdPerMinute,
-  ArmListPriceStanding,
-  CurrentlyAcceptingCustomers,
-  SellerOfferStanding,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.ubicloud.com/docs/about/pricing"
   }
 }
@@ -33,53 +12,53 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 type UbicloudRunnerPricingTier = PremiumX64 | Arm64
 
 type UbicloudRunnerPriceRow {
-  catalog: UbicloudRunnerCatalogRow
+  catalog: extdeps.cloud.ubicloud.UbicloudRunnerCatalogRow
   tier: UbicloudRunnerPricingTier
-  per_minute: MoneyPerMinute
-  pricing_citation: NonEmptyStr
+  per_minute: std.measure.MoneyPerMinute
+  pricing_citation: std.types.NonEmptyStr
 }
 
 data ubicloud_premium_standard_2_price: UbicloudRunnerPriceRow = UbicloudRunnerPriceRow {
-  catalog: ubicloud_standard_2_catalog,
+  catalog: extdeps.cloud.ubicloud.ubicloud_standard_2_catalog,
   tier: PremiumX64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 2000),
-    currency: Usd,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 2000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "ubicloud-pricing#premium-x64/ubicloud-standard-2",
 }
 
 data ubicloud_premium_standard_16_price: UbicloudRunnerPriceRow = UbicloudRunnerPriceRow {
-  catalog: ubicloud_standard_16_catalog,
+  catalog: extdeps.cloud.ubicloud.ubicloud_standard_16_catalog,
   tier: PremiumX64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 16000),
-    currency: Usd,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 16000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "ubicloud-pricing#premium-x64/ubicloud-standard-16",
 }
 
 data ubicloud_arm_standard_2_price: UbicloudRunnerPriceRow = UbicloudRunnerPriceRow {
-  catalog: ubicloud_standard_2_arm_catalog,
+  catalog: extdeps.cloud.ubicloud.ubicloud_standard_2_arm_catalog,
   tier: Arm64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 1250),
-    currency: Usd,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 1250),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "ubicloud-pricing#arm64/ubicloud-standard-2-arm",
 }
 
 data ubicloud_arm_standard_16_price: UbicloudRunnerPriceRow = UbicloudRunnerPriceRow {
-  catalog: ubicloud_standard_16_arm_catalog,
+  catalog: extdeps.cloud.ubicloud.ubicloud_standard_16_arm_catalog,
   tier: Arm64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 10000),
-    currency: Usd,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 10000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "ubicloud-pricing#arm64/ubicloud-standard-16-arm",
 }
 
-fn ubicloud_runner_price_catalog() -> List<UbicloudRunnerPriceRow> {
+fn ubicloud_runner_price_catalog() -> std.types.List<UbicloudRunnerPriceRow> {
   [
     ubicloud_premium_standard_2_price,
     ubicloud_premium_standard_16_price,
@@ -88,22 +67,22 @@ fn ubicloud_runner_price_catalog() -> List<UbicloudRunnerPriceRow> {
   ]
 }
 
-data ubicloud_q8030_sku_ref: DeclarationRef = DeclarationRef {
+data ubicloud_q8030_sku_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.cpu.ampere",
   decl_name: "altra_q8030_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data ubicloud_arm_silicon: ArmSiliconStanding = ArmSiliconCitedSku {
+data ubicloud_arm_silicon: extdeps.ci_runner.types.ArmSiliconStanding = extdeps.ci_runner.types.ArmSiliconCitedSku {
   cpu: ubicloud_q8030_sku_ref,
   cited_surface: "ubicloud.com/docs/github-actions-integration/runner-types.md: arm64 runners run on Ampere Altra Q80-30 (read 2026-09-13).",
 }
 
-data ubicloud_arm_list_price: ArmListPriceStanding = ArmUsdPerMinute {
+data ubicloud_arm_list_price: extdeps.ci_runner.types.ArmListPriceStanding = extdeps.ci_runner.types.ArmUsdPerMinute {
   per_minute: ubicloud_arm_standard_2_price.per_minute,
   priced_label: "ubicloud-standard-2-arm",
 }
 
-data ubicloud_offer_standing: SellerOfferStanding = CurrentlyAcceptingCustomers {
+data ubicloud_offer_standing: extdeps.ci_runner.types.SellerOfferStanding = extdeps.ci_runner.types.CurrentlyAcceptingCustomers {
   status_surface: "ubicloud.com/docs/github-actions-integration sign-up and billing-credit path (read 2026-09-13).",
 }

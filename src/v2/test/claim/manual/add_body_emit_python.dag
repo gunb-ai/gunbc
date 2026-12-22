@@ -1,47 +1,14 @@
 module v2.test.claim.manual.add_body_emit_python
 
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.python {
-  python_emitted_add_fn_node,
-  python_source_text,
-  python_target_model,
-  python_target_model_node,
-  python_lex
-}
-import v2.test.claim.manual.python_add_emit_translate {
-  python_add_inferred_tree
-}
-import std.types { Map }
-import std.algebra { empty_map, map_insert }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected
-}
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
-import v2.std.verification {
-  BoolWitness,
-  BoolWitnessClaim,
-  UnifiedTestClaim
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data python_add_emit_perturbed_source_text: String = "def add(a, b): return a + b"
 
-fn python_add_emit_perturbed_binding_spellings() -> Map<Symbol, String> {
-  map_insert(
-    map_insert(
-      map_insert(empty_map(), ^python_binding_fn_add, "add"),
+fn python_add_emit_perturbed_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.map_insert(std.algebra.empty_map(), ^python_binding_fn_add, "add"),
       ^python_binding_param_x,
       "a"
     ),
@@ -50,52 +17,52 @@ fn python_add_emit_perturbed_binding_spellings() -> Map<Symbol, String> {
   )
 }
 
-fn python_add_emit_perturbed_target_model() -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: python_target_model_node(),
-    lex: python_lex(),
+fn python_add_emit_perturbed_target_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.extdeps.languages.python.python_target_model_node(),
+    lex: v2.extdeps.languages.python.python_lex(),
     binding_spellings: python_add_emit_perturbed_binding_spellings(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
-    authority_source_text: python_source_text,
-    runtime_row: target_emit_host_runtime_row_unconfigured
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+    authority_source_text: v2.extdeps.languages.python.python_source_text,
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
   }
 }
 
-fn python_add_emit_from_tree(target: TargetModel) -> Outcome<Medium<String>> {
-  emit(tree: python_add_inferred_tree, target: target)
+fn python_add_emit_from_tree(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.emit.emit(tree: v2.test.claim.manual.python_add_emit_translate.python_add_inferred_tree, target: target)
 }
 
 test fn python_add_emit_holds() -> Bool {
-  match target_serialize_source_from_model(
-    target: python_target_model(),
-    emitted: python_emitted_add_fn_node()
+  match v2.compiler.target_serialize.target_serialize_source_from_model(
+    target: v2.extdeps.languages.python.python_target_model(),
+    emitted: v2.extdeps.languages.python.python_emitted_add_fn_node()
   ) {
-    Accepted { value: authority, diagnostics: ad } =>
-      match python_add_emit_from_tree(target: python_target_model()) {
-        Accepted { value: source, diagnostics: d } =>
-          (source == authority) && (d == None) && (ad == None)
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: authority, diagnostics: ad } =>
+      match python_add_emit_from_tree(target: v2.extdeps.languages.python.python_target_model()) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
+          (source == authority) && (d == v2.std.diagnostic.None) && (ad == v2.std.diagnostic.None)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn python_add_emit_perturbed_spellings_discriminates() -> Bool {
-  match python_add_emit_from_tree(target: python_target_model()) {
-    Accepted { value: canonical, diagnostics: dc } =>
+  match python_add_emit_from_tree(target: v2.extdeps.languages.python.python_target_model()) {
+    v2.std.diagnostic.Accepted { value: canonical, diagnostics: dc } =>
       match python_add_emit_from_tree(
         target: python_add_emit_perturbed_target_model()
       ) {
-        Accepted { value: perturbed, diagnostics: dp } =>
+        v2.std.diagnostic.Accepted { value: perturbed, diagnostics: dp } =>
           (perturbed != canonical)
             && (perturbed.carried == python_add_emit_perturbed_source_text)
-            && (dc == None)
-            && (dp == None)
-        Rejected { diagnostics: _ } => false
+            && (dc == v2.std.diagnostic.None)
+            && (dp == v2.std.diagnostic.None)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

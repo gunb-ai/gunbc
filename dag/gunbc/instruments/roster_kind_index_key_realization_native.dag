@@ -1,17 +1,7 @@
 module gunbc.instruments.roster_kind_index_key_realization_native
 
-import std.types { Int, List, String, Bool }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
-import test.fixture.roster_kind_index_key_realization {
-  rki_roster_root_finds_its_denotation_kind, rki_provenance_rewritten_probe_still_finds_the_kind,
-  rki_foreign_node_is_absent, rki_record_fact_node_takes_type_fact_kind,
-  rki_subject_edge_target_stays_type_denotation_kind, rki_distinct_members_settle_apart,
-  rki_collision_pair_shares_a_bucket_and_is_not_equal, rki_collision_sibling_in_the_same_bucket_is_absent,
-  rki_collision_entries_in_one_bucket_keep_their_own_kinds,
-  rki_declaration_only_rewrite_still_finds_the_kind, rki_occurrence_only_rewrite_still_finds_the_kind
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type FixtureCase {
   name: String
@@ -19,19 +9,19 @@ type FixtureCase {
   expected: Bool
 }
 
-fn fixture_cases() -> List<FixtureCase> {
+fn fixture_cases() -> std.types.List<FixtureCase> {
   [
-    FixtureCase { name: "roster_root_finds_its_denotation_kind", observed: rki_roster_root_finds_its_denotation_kind(), expected: true },
-    FixtureCase { name: "provenance_rewritten_probe_still_finds_the_kind", observed: rki_provenance_rewritten_probe_still_finds_the_kind(), expected: true },
-    FixtureCase { name: "foreign_node_is_absent", observed: rki_foreign_node_is_absent(), expected: true },
-    FixtureCase { name: "record_fact_node_takes_type_fact_kind", observed: rki_record_fact_node_takes_type_fact_kind(), expected: true },
-    FixtureCase { name: "subject_edge_target_stays_type_denotation_kind", observed: rki_subject_edge_target_stays_type_denotation_kind(), expected: true },
-    FixtureCase { name: "distinct_members_settle_apart", observed: rki_distinct_members_settle_apart(), expected: true },
-    FixtureCase { name: "collision_pair_shares_a_bucket_and_is_not_equal", observed: rki_collision_pair_shares_a_bucket_and_is_not_equal(), expected: true },
-    FixtureCase { name: "colliding_sibling_in_the_same_bucket_is_absent", observed: rki_collision_sibling_in_the_same_bucket_is_absent(), expected: true },
-    FixtureCase { name: "colliding_entries_in_one_bucket_keep_their_own_kinds", observed: rki_collision_entries_in_one_bucket_keep_their_own_kinds(), expected: true },
-    FixtureCase { name: "declaration_only_rewrite_still_finds_the_kind", observed: rki_declaration_only_rewrite_still_finds_the_kind(), expected: true },
-    FixtureCase { name: "occurrence_only_rewrite_still_finds_the_kind", observed: rki_occurrence_only_rewrite_still_finds_the_kind(), expected: true },
+    FixtureCase { name: "roster_root_finds_its_denotation_kind", observed: test.fixture.roster_kind_index_key_realization.rki_roster_root_finds_its_denotation_kind(), expected: true },
+    FixtureCase { name: "provenance_rewritten_probe_still_finds_the_kind", observed: test.fixture.roster_kind_index_key_realization.rki_provenance_rewritten_probe_still_finds_the_kind(), expected: true },
+    FixtureCase { name: "foreign_node_is_absent", observed: test.fixture.roster_kind_index_key_realization.rki_foreign_node_is_absent(), expected: true },
+    FixtureCase { name: "record_fact_node_takes_type_fact_kind", observed: test.fixture.roster_kind_index_key_realization.rki_record_fact_node_takes_type_fact_kind(), expected: true },
+    FixtureCase { name: "subject_edge_target_stays_type_denotation_kind", observed: test.fixture.roster_kind_index_key_realization.rki_subject_edge_target_stays_type_denotation_kind(), expected: true },
+    FixtureCase { name: "distinct_members_settle_apart", observed: test.fixture.roster_kind_index_key_realization.rki_distinct_members_settle_apart(), expected: true },
+    FixtureCase { name: "collision_pair_shares_a_bucket_and_is_not_equal", observed: test.fixture.roster_kind_index_key_realization.rki_collision_pair_shares_a_bucket_and_is_not_equal(), expected: true },
+    FixtureCase { name: "colliding_sibling_in_the_same_bucket_is_absent", observed: test.fixture.roster_kind_index_key_realization.rki_collision_sibling_in_the_same_bucket_is_absent(), expected: true },
+    FixtureCase { name: "colliding_entries_in_one_bucket_keep_their_own_kinds", observed: test.fixture.roster_kind_index_key_realization.rki_collision_entries_in_one_bucket_keep_their_own_kinds(), expected: true },
+    FixtureCase { name: "declaration_only_rewrite_still_finds_the_kind", observed: test.fixture.roster_kind_index_key_realization.rki_declaration_only_rewrite_still_finds_the_kind(), expected: true },
+    FixtureCase { name: "occurrence_only_rewrite_still_finds_the_kind", observed: test.fixture.roster_kind_index_key_realization.rki_occurrence_only_rewrite_still_finds_the_kind(), expected: true },
   ]
 }
 
@@ -43,9 +33,9 @@ fn case_line(c: FixtureCase) -> String {
   concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = fixture_cases()
   let failed = count(filter(cases, c => c.observed != c.expected))
-  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
-  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
 }

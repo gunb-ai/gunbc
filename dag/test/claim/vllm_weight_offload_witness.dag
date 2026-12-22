@@ -1,102 +1,91 @@
 module test.claim.vllm_weight_offload_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.vllm.weight_offload {
-  VllmFp8MoeBackend, Fp8MoeTriton, Fp8MoeDeepGemm, Fp8MoeMarlin,
-  VllmUvaOffloadReading, VllmUvaOffload, VllmPrefetchOffload,
-  VllmPrefetchStepAdmitted, VllmPrefetchStepRefused, vllm_prefetch_step,
-  VllmWeightOffloadSplitStanding, WeightOffloadSplitEstablished, WeightOffloadSplitUnestablished, WeightOffloadSplitRefused,
-  UvaZeroCopyView, UvaFunctionalCallFallback, PrefetchStaticBuffers,
-  vllm_weight_offload_split_standing,
-}
 
-fn uva(available: Bool?, disabled: Bool?, backend: VllmFp8MoeBackend?) -> VllmWeightOffloadSplitStanding {
-  vllm_weight_offload_split_standing(backend: VllmUvaOffload { reading: VllmUvaOffloadReading {
+fn uva(available: Bool?, disabled: Bool?, backend: extdeps.vllm.weight_offload.VllmFp8MoeBackend?) -> extdeps.vllm.weight_offload.VllmWeightOffloadSplitStanding {
+  extdeps.vllm.weight_offload.vllm_weight_offload_split_standing(backend: extdeps.vllm.weight_offload.VllmUvaOffload { reading: extdeps.vllm.weight_offload.VllmUvaOffloadReading {
     uva_available: available, disable_uva_env_set: disabled, realized_moe_backend: backend,
   } })
 }
 
-fn is_zero_copy(s: VllmWeightOffloadSplitStanding) -> Bool {
+fn is_zero_copy(s: extdeps.vllm.weight_offload.VllmWeightOffloadSplitStanding) -> Bool {
   match s {
-    WeightOffloadSplitEstablished { law: l } =>
+    extdeps.vllm.weight_offload.WeightOffloadSplitEstablished { law: l } =>
       l.device_copies_per_offloaded_parameter == 0 && match l.realization {
-        UvaZeroCopyView => true
-        UvaFunctionalCallFallback => false
-        PrefetchStaticBuffers { step: _ } => false
+        extdeps.vllm.weight_offload.UvaZeroCopyView => true
+        extdeps.vllm.weight_offload.UvaFunctionalCallFallback => false
+        extdeps.vllm.weight_offload.PrefetchStaticBuffers { step: _ } => false
       }
-    WeightOffloadSplitUnestablished { obligations: _ } => false
-    WeightOffloadSplitRefused { cause: _ } => false
+    extdeps.vllm.weight_offload.WeightOffloadSplitUnestablished { obligations: _ } => false
+    extdeps.vllm.weight_offload.WeightOffloadSplitRefused { cause: _ } => false
   }
 }
 
-fn is_fallback(s: VllmWeightOffloadSplitStanding) -> Bool {
+fn is_fallback(s: extdeps.vllm.weight_offload.VllmWeightOffloadSplitStanding) -> Bool {
   match s {
-    WeightOffloadSplitEstablished { law: l } =>
+    extdeps.vllm.weight_offload.WeightOffloadSplitEstablished { law: l } =>
       l.device_copies_per_offloaded_parameter == 1 && match l.realization {
-        UvaZeroCopyView => false
-        UvaFunctionalCallFallback => true
-        PrefetchStaticBuffers { step: _ } => false
+        extdeps.vllm.weight_offload.UvaZeroCopyView => false
+        extdeps.vllm.weight_offload.UvaFunctionalCallFallback => true
+        extdeps.vllm.weight_offload.PrefetchStaticBuffers { step: _ } => false
       }
-    WeightOffloadSplitUnestablished { obligations: _ } => false
-    WeightOffloadSplitRefused { cause: _ } => false
+    extdeps.vllm.weight_offload.WeightOffloadSplitUnestablished { obligations: _ } => false
+    extdeps.vllm.weight_offload.WeightOffloadSplitRefused { cause: _ } => false
   }
 }
 
-fn is_refused(s: VllmWeightOffloadSplitStanding) -> Bool {
+fn is_refused(s: extdeps.vllm.weight_offload.VllmWeightOffloadSplitStanding) -> Bool {
   match s {
-    WeightOffloadSplitRefused { cause: _ } => true
-    WeightOffloadSplitEstablished { law: _ } => false
-    WeightOffloadSplitUnestablished { obligations: _ } => false
+    extdeps.vllm.weight_offload.WeightOffloadSplitRefused { cause: _ } => true
+    extdeps.vllm.weight_offload.WeightOffloadSplitEstablished { law: _ } => false
+    extdeps.vllm.weight_offload.WeightOffloadSplitUnestablished { obligations: _ } => false
   }
 }
 
-fn unestablished_count(s: VllmWeightOffloadSplitStanding) -> Nat {
+fn unestablished_count(s: extdeps.vllm.weight_offload.VllmWeightOffloadSplitStanding) -> std.nat.Nat {
   match s {
-    WeightOffloadSplitUnestablished { obligations: os } => count(os)
-    WeightOffloadSplitEstablished { law: _ } => 0
-    WeightOffloadSplitRefused { cause: _ } => 0
+    extdeps.vllm.weight_offload.WeightOffloadSplitUnestablished { obligations: os } => count(os)
+    extdeps.vllm.weight_offload.WeightOffloadSplitEstablished { law: _ } => 0
+    extdeps.vllm.weight_offload.WeightOffloadSplitRefused { cause: _ } => 0
   }
 }
 
 test fn w_read_uva_with_an_in_place_backend_is_the_zero_copy_law() -> Bool {
-  is_zero_copy(s: uva(available: Present { value: true }, disabled: Present { value: false }, backend: Present { value: Fp8MoeTriton }))
+  is_zero_copy(s: uva(available: std.optional.Present { value: true }, disabled: std.optional.Present { value: false }, backend: std.optional.Present { value: extdeps.vllm.weight_offload.Fp8MoeTriton }))
 }
 
 test fn w_uva_unavailable_is_the_device_materialising_fallback() -> Bool {
-  let s = uva(available: Present { value: false }, disabled: Present { value: false }, backend: Present { value: Fp8MoeTriton })
+  let s = uva(available: std.optional.Present { value: false }, disabled: std.optional.Present { value: false }, backend: std.optional.Present { value: extdeps.vllm.weight_offload.Fp8MoeTriton })
   is_fallback(s: s) && !is_zero_copy(s: s)
 }
 
 test fn w_uva_disabled_by_env_is_the_device_materialising_fallback() -> Bool {
-  let s = uva(available: Present { value: true }, disabled: Present { value: true }, backend: Present { value: Fp8MoeTriton })
+  let s = uva(available: std.optional.Present { value: true }, disabled: std.optional.Present { value: true }, backend: std.optional.Present { value: extdeps.vllm.weight_offload.Fp8MoeTriton })
   is_fallback(s: s) && !is_zero_copy(s: s)
 }
 
 test fn w_a_relayout_moe_backend_refuses_the_split() -> Bool {
-  is_refused(s: uva(available: Present { value: true }, disabled: Present { value: false }, backend: Present { value: Fp8MoeDeepGemm }))
-    && is_refused(s: uva(available: Present { value: true }, disabled: Present { value: false }, backend: Present { value: Fp8MoeMarlin }))
+  is_refused(s: uva(available: std.optional.Present { value: true }, disabled: std.optional.Present { value: false }, backend: std.optional.Present { value: extdeps.vllm.weight_offload.Fp8MoeDeepGemm }))
+    && is_refused(s: uva(available: std.optional.Present { value: true }, disabled: std.optional.Present { value: false }, backend: std.optional.Present { value: extdeps.vllm.weight_offload.Fp8MoeMarlin }))
 }
 
 test fn w_unread_facts_leave_the_split_unestablished() -> Bool {
-  unestablished_count(s: uva(available: Absent, disabled: Absent, backend: Absent)) == 3
-    && unestablished_count(s: uva(available: Present { value: true }, disabled: Present { value: false }, backend: Absent)) == 1
-    && !is_zero_copy(s: uva(available: Present { value: true }, disabled: Absent, backend: Present { value: Fp8MoeTriton }))
+  unestablished_count(s: uva(available: std.optional.Absent, disabled: std.optional.Absent, backend: std.optional.Absent)) == 3
+    && unestablished_count(s: uva(available: std.optional.Present { value: true }, disabled: std.optional.Present { value: false }, backend: std.optional.Absent)) == 1
+    && !is_zero_copy(s: uva(available: std.optional.Present { value: true }, disabled: std.optional.Absent, backend: std.optional.Present { value: extdeps.vllm.weight_offload.Fp8MoeTriton }))
 }
 
 test fn w_prefetch_step_is_positive_and_prices_its_device_copies() -> Bool {
-  (match vllm_prefetch_step(count: 0) {
-    VllmPrefetchStepRefused { cause: _ } => true
-    VllmPrefetchStepAdmitted { step: _ } => false
+  (match extdeps.vllm.weight_offload.vllm_prefetch_step(count: 0) {
+    extdeps.vllm.weight_offload.VllmPrefetchStepRefused { cause: _ } => true
+    extdeps.vllm.weight_offload.VllmPrefetchStepAdmitted { step: _ } => false
   })
-    && (match vllm_prefetch_step(count: 2) {
-      VllmPrefetchStepAdmitted { step: st } =>
-        match vllm_weight_offload_split_standing(backend: VllmPrefetchOffload { step: st }) {
-          WeightOffloadSplitEstablished { law: l } => l.device_copies_per_offloaded_parameter == 2
-          WeightOffloadSplitUnestablished { obligations: _ } => false
-          WeightOffloadSplitRefused { cause: _ } => false
+    && (match extdeps.vllm.weight_offload.vllm_prefetch_step(count: 2) {
+      extdeps.vllm.weight_offload.VllmPrefetchStepAdmitted { step: st } =>
+        match extdeps.vllm.weight_offload.vllm_weight_offload_split_standing(backend: (extdeps.vllm.weight_offload.VllmPrefetchOffload { step: st })) {
+          extdeps.vllm.weight_offload.WeightOffloadSplitEstablished { law: l } => l.device_copies_per_offloaded_parameter == 2
+          extdeps.vllm.weight_offload.WeightOffloadSplitUnestablished { obligations: _ } => false
+          extdeps.vllm.weight_offload.WeightOffloadSplitRefused { cause: _ } => false
         }
-      VllmPrefetchStepRefused { cause: _ } => false
+      extdeps.vllm.weight_offload.VllmPrefetchStepRefused { cause: _ } => false
     })
 }

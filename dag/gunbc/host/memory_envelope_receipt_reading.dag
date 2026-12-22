@@ -1,13 +1,5 @@
 module gunbc.host.memory_envelope_receipt_reading
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.algebra { trim }
-import extdeps.linux.cgroup_v2_memory {
-  CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited, CgroupMemoryLimitUnparseable, parse_cgroup_memory_limit,
-}
-import gunbc.host.memory_envelope { MemoryEnvelopeVerdict, EnvelopeHeld, EnvelopeViolated, memory_envelope_verdict }
 
 data memory_receipt_marker: String = "gunbc test: MEMORY RECEIPT "
 data memory_envelope_violated_marker: String = "gunbc test: MEMORY ENVELOPE VIOLATED"
@@ -36,7 +28,7 @@ data receipt_key_swap_current_bytes: ReceiptKey = ReceiptKey { key: "swap_curren
 data receipt_swap_peak_unobservable_sentence: String = "unobservable (no memory.swap.peak on this kernel)"
 data receipt_key_swap_peak_delta: ReceiptKey = ReceiptKey { key: "swap_peak_delta", kind: ReceiptCountOrUnobservable }
 
-data memory_receipt_keys: List<ReceiptKey> = [
+data memory_receipt_keys: std.types.List<ReceiptKey> = [
   receipt_key_grain, receipt_key_cgroup, receipt_key_limit_max, receipt_key_limit_high, receipt_key_swap_max,
   receipt_key_peak_bytes, receipt_key_high_events_delta, receipt_key_max_events_delta, receipt_key_oom_kills_delta,
   receipt_key_swap_current_bytes, receipt_key_swap_peak_delta,
@@ -44,34 +36,34 @@ data memory_receipt_keys: List<ReceiptKey> = [
 
 type MemoryReceiptReading {
   violated: Bool
-  grain: NonEmptyStr
-  cgroup: NonEmptyStr
-  limit_max: CgroupMemoryLimitValue
-  limit_high: CgroupMemoryLimitValue
-  swap_max: CgroupMemoryLimitValue
-  peak: ByteSize
+  grain: std.types.NonEmptyStr
+  cgroup: std.types.NonEmptyStr
+  limit_max: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue
+  limit_high: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue
+  swap_max: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue
+  peak: std.measure.ByteSize
   high_events_delta: Int
   max_events_delta: Int
   oom_kills_delta: Int
-  swap_current: ByteSize
-  swap_peak_delta: ByteSize?
+  swap_current: std.measure.ByteSize
+  swap_peak_delta: std.measure.ByteSize?
 }
 
 type MemoryReceiptLine
   = NotAMemoryReceipt
   | MemoryReceiptRead { reading: MemoryReceiptReading }
-  | MemoryReceiptGarbled { line: String, cause: NonEmptyStr }
+  | MemoryReceiptGarbled { line: String, cause: std.types.NonEmptyStr }
 
 fn receipt_garbled(line: String, cause: String) -> MemoryReceiptLine {
-  MemoryReceiptGarbled { line: line, cause: cause as NonEmptyStr }
+  MemoryReceiptGarbled { line: line, cause: cause as std.types.NonEmptyStr }
 }
 
 fn receipt_payload(line: String) -> String? {
   let halves = split(s: line, delimiter: memory_receipt_marker)
   if count(halves) == 2 {
     match halves.skip(n: 1).first() {
-      Present { value: p } => Present { value: concat(" ", p) }
-      Absent => none
+      std.optional.Present { value: p } => std.optional.Present { value: concat(" ", p) }
+      std.optional.Absent => none
     }
   } else {
     none
@@ -100,14 +92,14 @@ fn receipt_field(payload: String, k: ReceiptKey) -> ReceiptField {
     ReceiptFieldRepeated
   } else {
     match parts.skip(n: 1).first() {
-      Absent => ReceiptFieldMissing
-      Present { value: after } =>
+      std.optional.Absent => ReceiptFieldMissing
+      std.optional.Present { value: after } =>
         if receipt_reads_rest_of_line(k: k) {
-          ReceiptFieldRead { value: trim(s: after) }
+          ReceiptFieldRead { value: std.algebra.trim(s: after) }
         } else {
           match split(s: after, delimiter: " ").first() {
-            Absent => ReceiptFieldMissing
-            Present { value: word } => ReceiptFieldRead { value: word }
+            std.optional.Absent => ReceiptFieldMissing
+            std.optional.Present { value: word } => ReceiptFieldRead { value: word }
           }
         }
     }
@@ -116,49 +108,49 @@ fn receipt_field(payload: String, k: ReceiptKey) -> ReceiptField {
 
 fn receipt_text(payload: String, k: ReceiptKey) -> String? {
   match receipt_field(payload: payload, k: k) {
-    ReceiptFieldRead { value: v } => if v == "" { none } else { Present { value: v } }
+    ReceiptFieldRead { value: v } => if v == "" { none } else { std.optional.Present { value: v } }
     ReceiptFieldMissing => none
     ReceiptFieldRepeated => none
   }
 }
 
-fn receipt_limit(payload: String, k: ReceiptKey) -> CgroupMemoryLimitValue? {
+fn receipt_limit(payload: String, k: ReceiptKey) -> extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue? {
   match receipt_text(payload: payload, k: k) {
-    Absent => none
-    Present { value: w } =>
-      match parse_cgroup_memory_limit(body: w) {
-        CgroupMemoryLimitUnparseable { body: _ } => none
-        v => Present { value: v }
+    std.optional.Absent => none
+    std.optional.Present { value: w } =>
+      match extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_limit(body: w) {
+        extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: _ } => none
+        v => std.optional.Present { value: v }
       }
   }
 }
 
 fn receipt_count(payload: String, k: ReceiptKey) -> Int? {
   match receipt_text(payload: payload, k: k) {
-    Absent => none
-    Present { value: w } =>
+    std.optional.Absent => none
+    std.optional.Present { value: w } =>
       match parse_int(s: w) {
-        Present { value: n } => if n >= 0 { Present { value: n } } else { none }
-        Absent => none
+        std.optional.Present { value: n } => if n >= 0 { std.optional.Present { value: n } } else { none }
+        std.optional.Absent => none
       }
   }
 }
 
 type ReceiptCountOrUnobservableValue
-  = ReceiptCountObserved { bytes: ByteSize }
+  = ReceiptCountObserved { bytes: std.measure.ByteSize }
   | ReceiptCountUnobservable
   | ReceiptCountUnreadable
 
 fn receipt_count_or_unobservable(payload: String, k: ReceiptKey) -> ReceiptCountOrUnobservableValue {
   match receipt_text(payload: payload, k: k) {
-    Absent => ReceiptCountUnreadable
-    Present { value: v } =>
+    std.optional.Absent => ReceiptCountUnreadable
+    std.optional.Present { value: v } =>
       if v == receipt_swap_peak_unobservable_sentence {
         ReceiptCountUnobservable
       } else {
         match parse_int(s: v) {
-          Present { value: n } => if n >= 0 { ReceiptCountObserved { bytes: byte_size(n) } } else { ReceiptCountUnreadable }
-          Absent => ReceiptCountUnreadable
+          std.optional.Present { value: n } => if n >= 0 { ReceiptCountObserved { bytes: std.measure.byte_size(n) } } else { ReceiptCountUnreadable }
+          std.optional.Absent => ReceiptCountUnreadable
         }
       }
   }
@@ -166,22 +158,22 @@ fn receipt_count_or_unobservable(payload: String, k: ReceiptKey) -> ReceiptCount
 
 fn receipt_key_fault_of(payload: String, k: ReceiptKey) -> String? {
   match receipt_text(payload: payload, k: k) {
-    Absent => Present { value: concat("the receipt's key is missing, repeated or empty: ", k.key) }
-    Present { value: _ } =>
+    std.optional.Absent => std.optional.Present { value: concat("the receipt's key is missing, repeated or empty: ", k.key) }
+    std.optional.Present { value: _ } =>
       match k.kind {
         ReceiptWord => none
         ReceiptCountOrUnobservable => match receipt_count_or_unobservable(payload: payload, k: k) {
-          ReceiptCountUnreadable => Present { value: concat("the receipt's value is neither a byte count nor the printer's unobservable sentence: ", k.key) }
+          ReceiptCountUnreadable => std.optional.Present { value: concat("the receipt's value is neither a byte count nor the printer's unobservable sentence: ", k.key) }
           ReceiptCountObserved { bytes: _ } => none
           ReceiptCountUnobservable => none
         }
         ReceiptLimit => match receipt_limit(payload: payload, k: k) {
-          Absent => Present { value: concat("the receipt's value is neither a byte count nor max: ", k.key) }
-          Present { value: _ } => none
+          std.optional.Absent => std.optional.Present { value: concat("the receipt's value is neither a byte count nor max: ", k.key) }
+          std.optional.Present { value: _ } => none
         }
         ReceiptCount => match receipt_count(payload: payload, k: k) {
-          Absent => Present { value: concat("the receipt's value is not a non-negative integer: ", k.key) }
-          Present { value: _ } => none
+          std.optional.Absent => std.optional.Present { value: concat("the receipt's value is not a non-negative integer: ", k.key) }
+          std.optional.Present { value: _ } => none
         }
       }
   }
@@ -190,19 +182,19 @@ fn receipt_key_fault_of(payload: String, k: ReceiptKey) -> String? {
 fn receipt_key_fault(payload: String) -> String? {
   fold(memory_receipt_keys, init: none, f: (acc, k) =>
     match acc {
-      Present { value: _ } => acc
-      Absent => receipt_key_fault_of(payload: payload, k: k)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => receipt_key_fault_of(payload: payload, k: k)
     })
 }
 
 fn memory_receipt_line(line: String) -> MemoryReceiptLine {
   match receipt_payload(line: line) {
-    Absent =>
+    std.optional.Absent =>
       if string_contains(s: line, pattern: memory_receipt_marker) { receipt_garbled(line: line, cause: "the receipt marker appears more than once on one line") } else { NotAMemoryReceipt }
-    Present { value: payload } =>
+    std.optional.Present { value: payload } =>
       match receipt_key_fault(payload: payload) {
-        Present { value: why } => receipt_garbled(line: line, cause: why)
-        Absent => receipt_of_words(line: line, payload: payload)
+        std.optional.Present { value: why } => receipt_garbled(line: line, cause: why)
+        std.optional.Absent => receipt_of_words(line: line, payload: payload)
       }
   }
 }
@@ -212,30 +204,30 @@ fn row_garbled(line: String, k: ReceiptKey) -> MemoryReceiptLine {
 }
 
 fn receipt_of_words(line: String, payload: String) -> MemoryReceiptLine {
-  match receipt_text(payload: payload, k: receipt_key_grain) { Absent => row_garbled(line: line, k: receipt_key_grain) Present { value: grain } =>
-  match receipt_text(payload: payload, k: receipt_key_cgroup) { Absent => row_garbled(line: line, k: receipt_key_cgroup) Present { value: cgroup } =>
-  match receipt_limit(payload: payload, k: receipt_key_limit_max) { Absent => row_garbled(line: line, k: receipt_key_limit_max) Present { value: limit_max } =>
-  match receipt_limit(payload: payload, k: receipt_key_limit_high) { Absent => row_garbled(line: line, k: receipt_key_limit_high) Present { value: limit_high } =>
-  match receipt_limit(payload: payload, k: receipt_key_swap_max) { Absent => row_garbled(line: line, k: receipt_key_swap_max) Present { value: swap_max } =>
-  match receipt_count(payload: payload, k: receipt_key_peak_bytes) { Absent => row_garbled(line: line, k: receipt_key_peak_bytes) Present { value: peak } =>
-  match receipt_count(payload: payload, k: receipt_key_high_events_delta) { Absent => row_garbled(line: line, k: receipt_key_high_events_delta) Present { value: high_events } =>
-  match receipt_count(payload: payload, k: receipt_key_max_events_delta) { Absent => row_garbled(line: line, k: receipt_key_max_events_delta) Present { value: max_events } =>
-  match receipt_count(payload: payload, k: receipt_key_oom_kills_delta) { Absent => row_garbled(line: line, k: receipt_key_oom_kills_delta) Present { value: oom_kills } =>
-  match receipt_count(payload: payload, k: receipt_key_swap_current_bytes) { Absent => row_garbled(line: line, k: receipt_key_swap_current_bytes) Present { value: swap_current } =>
+  match receipt_text(payload: payload, k: receipt_key_grain) { std.optional.Absent => row_garbled(line: line, k: receipt_key_grain) std.optional.Present { value: grain } =>
+  match receipt_text(payload: payload, k: receipt_key_cgroup) { std.optional.Absent => row_garbled(line: line, k: receipt_key_cgroup) std.optional.Present { value: cgroup } =>
+  match receipt_limit(payload: payload, k: receipt_key_limit_max) { std.optional.Absent => row_garbled(line: line, k: receipt_key_limit_max) std.optional.Present { value: limit_max } =>
+  match receipt_limit(payload: payload, k: receipt_key_limit_high) { std.optional.Absent => row_garbled(line: line, k: receipt_key_limit_high) std.optional.Present { value: limit_high } =>
+  match receipt_limit(payload: payload, k: receipt_key_swap_max) { std.optional.Absent => row_garbled(line: line, k: receipt_key_swap_max) std.optional.Present { value: swap_max } =>
+  match receipt_count(payload: payload, k: receipt_key_peak_bytes) { std.optional.Absent => row_garbled(line: line, k: receipt_key_peak_bytes) std.optional.Present { value: peak } =>
+  match receipt_count(payload: payload, k: receipt_key_high_events_delta) { std.optional.Absent => row_garbled(line: line, k: receipt_key_high_events_delta) std.optional.Present { value: high_events } =>
+  match receipt_count(payload: payload, k: receipt_key_max_events_delta) { std.optional.Absent => row_garbled(line: line, k: receipt_key_max_events_delta) std.optional.Present { value: max_events } =>
+  match receipt_count(payload: payload, k: receipt_key_oom_kills_delta) { std.optional.Absent => row_garbled(line: line, k: receipt_key_oom_kills_delta) std.optional.Present { value: oom_kills } =>
+  match receipt_count(payload: payload, k: receipt_key_swap_current_bytes) { std.optional.Absent => row_garbled(line: line, k: receipt_key_swap_current_bytes) std.optional.Present { value: swap_current } =>
     MemoryReceiptRead { reading: MemoryReceiptReading {
       violated: string_contains(s: line, pattern: memory_envelope_violated_marker),
-      grain: grain as NonEmptyStr,
-      cgroup: cgroup as NonEmptyStr,
+      grain: grain as std.types.NonEmptyStr,
+      cgroup: cgroup as std.types.NonEmptyStr,
       limit_max: limit_max,
       limit_high: limit_high,
       swap_max: swap_max,
-      peak: byte_size(peak),
+      peak: std.measure.byte_size(peak),
       high_events_delta: high_events,
       max_events_delta: max_events,
       oom_kills_delta: oom_kills,
-      swap_current: byte_size(swap_current),
+      swap_current: std.measure.byte_size(swap_current),
       swap_peak_delta: match receipt_count_or_unobservable(payload: payload, k: receipt_key_swap_peak_delta) {
-        ReceiptCountObserved { bytes: b } => Present { value: b }
+        ReceiptCountObserved { bytes: b } => std.optional.Present { value: b }
         ReceiptCountUnobservable => none
         ReceiptCountUnreadable => none
       },
@@ -243,32 +235,32 @@ fn receipt_of_words(line: String, payload: String) -> MemoryReceiptLine {
   } } } } } } } } } }
 }
 
-fn memory_receipt_verdict(r: MemoryReceiptReading) -> MemoryEnvelopeVerdict {
-  memory_envelope_verdict(
+fn memory_receipt_verdict(r: MemoryReceiptReading) -> gunbc.host.memory_envelope.MemoryEnvelopeVerdict {
+  gunbc.host.memory_envelope.memory_envelope_verdict(
     oom_kills_delta: r.oom_kills_delta,
-    swap_current: Present { value: byte_size_count(b: r.swap_current) as Int },
+    swap_current: std.optional.Present { value: std.measure.byte_size_count(b: r.swap_current) as Int },
     swap_peak_rose: match r.swap_peak_delta {
-      Present { value: d } => Present { value: byte_size_count(b: d) > 0 }
-      Absent => none
+      std.optional.Present { value: d } => std.optional.Present { value: std.measure.byte_size_count(b: d) > 0 }
+      std.optional.Absent => none
     },
     swap_max_zero: match r.swap_max {
-      CgroupMemoryLimited { bytes: b } => byte_size_count(b: b) == 0
-      CgroupMemoryUnlimited => false
-      CgroupMemoryLimitUnparseable { body: _ } => false
+      extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: b } => std.measure.byte_size_count(b: b) == 0
+      extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited => false
+      extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: _ } => false
     },
   )
 }
 
 type MemoryReceiptStanding
   = MemoryReceiptHeld
-  | MemoryReceiptViolated { verdict: MemoryEnvelopeVerdict }
-  | MemoryReceiptSentenceDisagrees { printed_violated: Bool, verdict: MemoryEnvelopeVerdict }
+  | MemoryReceiptViolated { verdict: gunbc.host.memory_envelope.MemoryEnvelopeVerdict }
+  | MemoryReceiptSentenceDisagrees { printed_violated: Bool, verdict: gunbc.host.memory_envelope.MemoryEnvelopeVerdict }
 
 fn memory_receipt_standing(r: MemoryReceiptReading) -> MemoryReceiptStanding {
   let verdict = memory_receipt_verdict(r: r)
   match verdict {
-    EnvelopeHeld => if r.violated { MemoryReceiptSentenceDisagrees { printed_violated: true, verdict: verdict } } else { MemoryReceiptHeld }
-    EnvelopeViolated { oom_kills_delta: _, swap_current: _, swap_peak_rose: _, swap_max_zero: _ } =>
+    gunbc.host.memory_envelope.EnvelopeHeld => if r.violated { MemoryReceiptSentenceDisagrees { printed_violated: true, verdict: verdict } } else { MemoryReceiptHeld }
+    gunbc.host.memory_envelope.EnvelopeViolated { oom_kills_delta: _, swap_current: _, swap_peak_rose: _, swap_max_zero: _ } =>
       if r.violated { MemoryReceiptViolated { verdict: verdict } } else { MemoryReceiptSentenceDisagrees { printed_violated: false, verdict: verdict } }
   }
 }

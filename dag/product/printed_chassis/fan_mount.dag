@@ -1,49 +1,43 @@
 module product.printed_chassis.fan_mount
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import extdeps.fans.types { FanMountingPattern }
-import extdeps.fans.arctic { arctic_p8_mounting_pattern }
-import product.printed_chassis.coupon { PlateDimensions, plate_dimensions, CouponOperation, OpThroughHole }
 
 type FanMountGeometry sole_constructor {
-  plate: PlateDimensions
-  bore: CouponOperation
-  mounting_holes: List<CouponOperation>
+  plate: product.printed_chassis.coupon.PlateDimensions
+  bore: product.printed_chassis.coupon.CouponOperation
+  mounting_holes: std.types.List<product.printed_chassis.coupon.CouponOperation>
 }
 
 type FanMountAdmission
   = FanMountAdmitted { geometry: FanMountGeometry }
-  | FanMountBoreReachesMountingHoles { bore_radius: Micrometer, hole_center_distance: Micrometer }
-  | FanMountBoreNotEnclosedByPlate { bore_diameter: Micrometer, plate_edge: Micrometer }
+  | FanMountBoreReachesMountingHoles { bore_radius: std.measure.Micrometer, hole_center_distance: std.measure.Micrometer }
+  | FanMountBoreNotEnclosedByPlate { bore_diameter: std.measure.Micrometer, plate_edge: std.measure.Micrometer }
 
-  | FanMountPlateSmallerThanPattern { plate_edge: Micrometer, required_edge: Micrometer }
+  | FanMountPlateSmallerThanPattern { plate_edge: std.measure.Micrometer, required_edge: std.measure.Micrometer }
 
-fn hole_offset(pattern: FanMountingPattern) -> Nat {
-  micrometer_count(m: pattern.hole_pitch) / 2
+fn hole_offset(pattern: extdeps.fans.types.FanMountingPattern) -> std.nat.Nat {
+  std.measure.micrometer_count(m: pattern.hole_pitch) / 2
 }
 
-fn required_plate_edge(pattern: FanMountingPattern) -> Nat {
-  micrometer_count(m: pattern.hole_pitch) + micrometer_count(m: pattern.hole_clearance_diameter)
+fn required_plate_edge(pattern: extdeps.fans.types.FanMountingPattern) -> std.nat.Nat {
+  std.measure.micrometer_count(m: pattern.hole_pitch) + std.measure.micrometer_count(m: pattern.hole_clearance_diameter)
 }
 
 fn admit_fan_mount(
-  pattern: FanMountingPattern,
-  plate_edge: Micrometer,
-  plate_thickness: Micrometer,
-  bore_diameter: Micrometer,
+  pattern: extdeps.fans.types.FanMountingPattern,
+  plate_edge: std.measure.Micrometer,
+  plate_thickness: std.measure.Micrometer,
+  bore_diameter: std.measure.Micrometer,
 ) -> FanMountAdmission {
-  let edge = micrometer_count(m: plate_edge)
+  let edge = std.measure.micrometer_count(m: plate_edge)
   let need = required_plate_edge(pattern: pattern)
-  let bore_d = micrometer_count(m: bore_diameter)
+  let bore_d = std.measure.micrometer_count(m: bore_diameter)
   let off = hole_offset(pattern: pattern)
   let bore_r = bore_d / 2
-  let reach = bore_r + (micrometer_count(m: pattern.hole_clearance_diameter) / 2)
+  let reach = bore_r + (std.measure.micrometer_count(m: pattern.hole_clearance_diameter) / 2)
   if edge < need {
     FanMountPlateSmallerThanPattern {
       plate_edge: plate_edge,
-      required_edge: micrometer(count: need),
+      required_edge: std.measure.micrometer(count: need),
     }
   } else {
     if bore_d >= edge {
@@ -51,28 +45,28 @@ fn admit_fan_mount(
     } else {
       if (reach * reach) >= (2 * off * off) {
         FanMountBoreReachesMountingHoles {
-          bore_radius: micrometer(count: bore_r),
-          hole_center_distance: micrometer(count: off),
+          bore_radius: std.measure.micrometer(count: bore_r),
+          hole_center_distance: std.measure.micrometer(count: off),
         }
       } else {
         let c = edge / 2
         FanMountAdmitted {
           geometry: FanMountGeometry {
-            plate: plate_dimensions(size_x: plate_edge, size_y: plate_edge, size_z: plate_thickness),
-            bore: OpThroughHole {
+            plate: product.printed_chassis.coupon.plate_dimensions(size_x: plate_edge, size_y: plate_edge, size_z: plate_thickness),
+            bore: product.printed_chassis.coupon.OpThroughHole {
               diameter: bore_diameter,
-              center_x: micrometer(count: c),
-              center_y: micrometer(count: c),
+              center_x: std.measure.micrometer(count: c),
+              center_y: std.measure.micrometer(count: c),
             },
             mounting_holes: [
-              OpThroughHole { diameter: pattern.hole_clearance_diameter,
-                              center_x: micrometer(count: c - off), center_y: micrometer(count: c - off) },
-              OpThroughHole { diameter: pattern.hole_clearance_diameter,
-                              center_x: micrometer(count: c + off), center_y: micrometer(count: c - off) },
-              OpThroughHole { diameter: pattern.hole_clearance_diameter,
-                              center_x: micrometer(count: c - off), center_y: micrometer(count: c + off) },
-              OpThroughHole { diameter: pattern.hole_clearance_diameter,
-                              center_x: micrometer(count: c + off), center_y: micrometer(count: c + off) },
+              product.printed_chassis.coupon.OpThroughHole { diameter: pattern.hole_clearance_diameter,
+                              center_x: std.measure.micrometer(count: c - off), center_y: std.measure.micrometer(count: c - off) },
+              product.printed_chassis.coupon.OpThroughHole { diameter: pattern.hole_clearance_diameter,
+                              center_x: std.measure.micrometer(count: c + off), center_y: std.measure.micrometer(count: c - off) },
+              product.printed_chassis.coupon.OpThroughHole { diameter: pattern.hole_clearance_diameter,
+                              center_x: std.measure.micrometer(count: c - off), center_y: std.measure.micrometer(count: c + off) },
+              product.printed_chassis.coupon.OpThroughHole { diameter: pattern.hole_clearance_diameter,
+                              center_x: std.measure.micrometer(count: c + off), center_y: std.measure.micrometer(count: c + off) },
             ],
           },
         }
@@ -81,19 +75,19 @@ fn admit_fan_mount(
   }
 }
 
-data arctic_p8_mount_plate_edge: Micrometer = micrometer(count: 92000)
-data arctic_p8_mount_plate_thickness: Micrometer = micrometer(count: 4000)
-data arctic_p8_mount_bore: Micrometer = micrometer(count: 76000)
+data arctic_p8_mount_plate_edge: std.measure.Micrometer = std.measure.micrometer(count: 92000)
+data arctic_p8_mount_plate_thickness: std.measure.Micrometer = std.measure.micrometer(count: 4000)
+data arctic_p8_mount_bore: std.measure.Micrometer = std.measure.micrometer(count: 76000)
 
 data arctic_p8_fan_mount: FanMountAdmission = admit_fan_mount(
-  pattern: arctic_p8_mounting_pattern,
+  pattern: extdeps.fans.arctic.arctic_p8_mounting_pattern,
   plate_edge: arctic_p8_mount_plate_edge,
   plate_thickness: arctic_p8_mount_plate_thickness,
   bore_diameter: arctic_p8_mount_bore,
 )
 
-fn fan_mount_plate(g: FanMountGeometry) -> PlateDimensions { g.plate }
+fn fan_mount_plate(g: FanMountGeometry) -> product.printed_chassis.coupon.PlateDimensions { g.plate }
 
-fn fan_mount_bore(g: FanMountGeometry) -> CouponOperation { g.bore }
+fn fan_mount_bore(g: FanMountGeometry) -> product.printed_chassis.coupon.CouponOperation { g.bore }
 
-fn fan_mount_mounting_holes(g: FanMountGeometry) -> List<CouponOperation> { g.mounting_holes }
+fn fan_mount_mounting_holes(g: FanMountGeometry) -> std.types.List<product.printed_chassis.coupon.CouponOperation> { g.mounting_holes }

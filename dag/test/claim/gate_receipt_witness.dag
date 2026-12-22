@@ -1,72 +1,63 @@
 module test.claim.gate_receipt_witness
 
-import gunbc.ci.ci_gate {
-  GateReceipt, GateOutcome,
-  GateObserved, GateNotApplicable, GateNotRun,
-  GateClean, GateFailed,
-  gate_receipt_exit, gate_receipt_failure_detail
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.types { String, NonEmptyStr, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data clean_receipt: GateReceipt = GateObserved { outcome: GateClean }
-data failed_receipt: GateReceipt = GateObserved {
-  outcome: GateFailed { detail: "dag compile-clean: unresolved import at dag/x.dag" as NonEmptyStr }
+data clean_receipt: gunbc.ci.ci_gate.GateReceipt = gunbc.ci.ci_gate.GateObserved { outcome: gunbc.ci.ci_gate.GateClean }
+data failed_receipt: gunbc.ci.ci_gate.GateReceipt = gunbc.ci.ci_gate.GateObserved {
+  outcome: gunbc.ci.ci_gate.GateFailed { detail: "dag compile-clean: unresolved import at dag/x.dag" as std.types.NonEmptyStr }
 }
-data not_applicable_receipt: GateReceipt = GateNotApplicable {
-  reason: "compile-clean scope: no shard intersection" as NonEmptyStr
+data not_applicable_receipt: gunbc.ci.ci_gate.GateReceipt = gunbc.ci.ci_gate.GateNotApplicable {
+  reason: "compile-clean scope: no shard intersection" as std.types.NonEmptyStr
 }
-data not_run_receipt: GateReceipt = GateNotRun {
-  cause: "compile-clean gate: no in-run compile receipt" as NonEmptyStr
+data not_run_receipt: gunbc.ci.ci_gate.GateReceipt = gunbc.ci.ci_gate.GateNotRun {
+  cause: "compile-clean gate: no in-run compile receipt" as std.types.NonEmptyStr
 }
 
-fn exit_is_success(e: ProcessExit) -> Bool {
+fn exit_is_success(e: std.process.ProcessExit) -> Bool {
   match e {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
-fn exit_reason(e: ProcessExit) -> String {
+fn exit_reason(e: std.process.ProcessExit) -> String {
   match e {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason: reason } => reason
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: reason } => reason
   }
 }
 
 test fn clean_and_failed_exit_differently() -> Bool {
-  exit_is_success(e: gate_receipt_exit(r: clean_receipt))
-    && !exit_is_success(e: gate_receipt_exit(r: failed_receipt))
+  exit_is_success(e: gunbc.ci.ci_gate.gate_receipt_exit(r: clean_receipt))
+    && !exit_is_success(e: gunbc.ci.ci_gate.gate_receipt_exit(r: failed_receipt))
 }
 
 test fn not_applicable_and_not_run_exit_differently() -> Bool {
-  exit_is_success(e: gate_receipt_exit(r: not_applicable_receipt))
-    && !exit_is_success(e: gate_receipt_exit(r: not_run_receipt))
+  exit_is_success(e: gunbc.ci.ci_gate.gate_receipt_exit(r: not_applicable_receipt))
+    && !exit_is_success(e: gunbc.ci.ci_gate.gate_receipt_exit(r: not_run_receipt))
 }
 
 test fn not_run_stops_the_line_in_its_own_vocabulary() -> Bool {
-  let not_run_reason = exit_reason(e: gate_receipt_exit(r: not_run_receipt))
-  let failed_reason = exit_reason(e: gate_receipt_exit(r: failed_receipt))
-  !exit_is_success(e: gate_receipt_exit(r: not_run_receipt))
+  let not_run_reason = exit_reason(e: gunbc.ci.ci_gate.gate_receipt_exit(r: not_run_receipt))
+  let failed_reason = exit_reason(e: gunbc.ci.ci_gate.gate_receipt_exit(r: failed_receipt))
+  !exit_is_success(e: gunbc.ci.ci_gate.gate_receipt_exit(r: not_run_receipt))
     && not_run_reason != failed_reason
     && not_run_reason != ""
 }
 
 test fn failure_detail_is_empty_only_when_the_gate_ran_clean() -> Bool {
-  gate_receipt_failure_detail(r: clean_receipt) == ""
-    && gate_receipt_failure_detail(r: failed_receipt) != ""
-    && gate_receipt_failure_detail(r: not_applicable_receipt) != ""
-    && gate_receipt_failure_detail(r: not_run_receipt) != ""
+  gunbc.ci.ci_gate.gate_receipt_failure_detail(r: clean_receipt) == ""
+    && gunbc.ci.ci_gate.gate_receipt_failure_detail(r: failed_receipt) != ""
+    && gunbc.ci.ci_gate.gate_receipt_failure_detail(r: not_applicable_receipt) != ""
+    && gunbc.ci.ci_gate.gate_receipt_failure_detail(r: not_run_receipt) != ""
 }
 
 test fn every_arm_projects_its_own_detail() -> Bool {
-  let clean = gate_receipt_failure_detail(r: clean_receipt)
-  let failed = gate_receipt_failure_detail(r: failed_receipt)
-  let not_applicable = gate_receipt_failure_detail(r: not_applicable_receipt)
-  let not_run = gate_receipt_failure_detail(r: not_run_receipt)
+  let clean = gunbc.ci.ci_gate.gate_receipt_failure_detail(r: clean_receipt)
+  let failed = gunbc.ci.ci_gate.gate_receipt_failure_detail(r: failed_receipt)
+  let not_applicable = gunbc.ci.ci_gate.gate_receipt_failure_detail(r: not_applicable_receipt)
+  let not_run = gunbc.ci.ci_gate.gate_receipt_failure_detail(r: not_run_receipt)
   clean != failed
     && failed != not_applicable
     && not_applicable != not_run
@@ -74,6 +65,6 @@ test fn every_arm_projects_its_own_detail() -> Bool {
 }
 
 test fn failed_detail_is_the_receipts_own_located_text() -> Bool {
-  gate_receipt_failure_detail(r: failed_receipt)
+  gunbc.ci.ci_gate.gate_receipt_failure_detail(r: failed_receipt)
     == "dag compile-clean: unresolved import at dag/x.dag"
 }

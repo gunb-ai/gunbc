@@ -1,31 +1,26 @@
 module test.claim.fleet.fleet_tailnet_name_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticUnregisteredFixtureNotInRegistry }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_e2d4b7 }
-import gunbc.fleet.fleet_tailnet { tailnet_host_from, fleet_tailnet_domain }
 
 test fn fleet_tailnet_domain_is_the_joined_zone_labels() -> Bool
-  = fleet_tailnet_domain == Present { value: "tailecbe08.ts.net" }
+  = gunbc.fleet.fleet_tailnet.fleet_tailnet_domain == std.optional.Present { value: "tailecbe08.ts.net" }
 
 test fn srv1_tailnet_host_is_the_registry_name_dot_domain() -> Bool
-  = tailnet_host_from(machine: operator_host_srv1) == Present { value: "srv1.tailecbe08.ts.net" }
+  = gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_srv1) == std.optional.Present { value: "srv1.tailecbe08.ts.net" }
 
 test fn srv2_tailnet_host_is_the_registry_name_dot_domain() -> Bool
-  = tailnet_host_from(machine: operator_host_srv2) == Present { value: "srv2.tailecbe08.ts.net" }
+  = gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_srv2) == std.optional.Present { value: "srv2.tailecbe08.ts.net" }
 
 test fn srv3_tailnet_host_is_the_registry_name_dot_domain() -> Bool
-  = tailnet_host_from(machine: operator_host_srv3) == Present { value: "srv3.tailecbe08.ts.net" }
+  = gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_srv3) == std.optional.Present { value: "srv3.tailecbe08.ts.net" }
 
 test fn ken_tailnet_host_is_the_registry_name_dot_domain() -> Bool
-  = tailnet_host_from(machine: operator_host_e2d4b7) == Present { value: "ken.tailecbe08.ts.net" }
+  = gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == std.optional.Present { value: "ken.tailecbe08.ts.net" }
 
 test fn ken_tailnet_host_is_not_the_identity_handle() -> Bool
-  = tailnet_host_from(machine: operator_host_e2d4b7) != Present { value: "host-e2d4b7" }
-    && tailnet_host_from(machine: operator_host_e2d4b7) != Present { value: "host-e2d4b7.tailecbe08.ts.net" }
+  = gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) != std.optional.Present { value: "host-e2d4b7" }
+    && gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) != std.optional.Present { value: "host-e2d4b7.tailecbe08.ts.net" }
 
-data unregistered_machine_handle: HostIdentity = fixture_handle(key: SyntheticUnregisteredFixtureNotInRegistry)
+data unregistered_machine_handle: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticUnregisteredFixtureNotInRegistry)
 
 test fn an_unregistered_machine_has_no_tailnet_host() -> Bool
-  = tailnet_host_from(machine: unregistered_machine_handle) == Absent
+  = gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: unregistered_machine_handle) == std.optional.Absent

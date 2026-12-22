@@ -1,59 +1,23 @@
 module gunbc.runner.runner_lifecycle_realize
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import gunbc.host.host_effect {
-  HostEffectIntent,
-  HostEffectEvidence,
-  HostEffectTransport,
-  ShellEffectApplied,
-  LocalShell, SshShell, FleetSsh, EmitArtifactThenThinRun,
-  ActivateRunnerSlot, DrainAndMaskRunnerSlot, ObserveRunnerLocalState, ObserveGitHubRunnerRegistration,
-}
-import std.realization_reconcile { Reconciliation, NotConverged, Converged }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.runner.runner_slot_actuation {
-  SlotActuationOutcome,
-  activate_runner_slot_over,
-  drain_runner_slot_under_over,
-  NeverMaskARunningUnit,
-  slot_actuation_settled,
-  slot_actuation_outcome_wire,
-  SlotLocalObservation,
-  observe_runner_slot_local_state_over,
-  slot_local_observation_settled,
-  slot_local_observation_wire,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetSshExecutionContext, SshTarget }
-import gunbc.runner.runner_lifecycle { RunnerSlotIdentity }
-import gunbc.fleet.fleet_runner_connectivity { OrganizationRunnerRosterEvidence, RosterReadUnavailable, observe_slot_registrations, slot_registration_observation_wire, slot_registration_observation_settled, runner_slot_connectivity_verdict_for_incarnation }
-import gunbc.runner.runner_local_state { RunnerUnitMainProcess }
-import gunbc.runner.runner_incarnation { LocalRunnerSlotIncarnation }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_lost_agent { LostAgentObservation }
-import gunbc.runner.runner_connectivity_restart { RestartLegDecision, restart_leg_decision }
-import gunbc.auth.access_token_source { AccessTokenSourceSelection, AccessTokenSourceSelected, AccessTokenSourceUnavailable }
-import extdeps.github.actions_runner { ActionsRunnerBinaryArtifact }
-import std.types { NonEmptyStr, String }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data runner_lifecycle_realize_wet_transport_dissolve_on: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data runner_lifecycle_realize_wet_transport_dissolve_on: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "HostEffectTransport",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data runner_lifecycle_realize_scaffold_dissolve_on: DissolutionCondition = unbound_dissolution(description: "DISSOLUTION TRIGGER (section 6): each runner_lifecycle_realize_* arm retires when (1) the add path is bound through LocalShell on an in-band GHA job labelled for the target host AND the executing principal holds passwordless sudo for runner-root mkdir, systemd unit install, daemon-reload, and unit start (verified via ReadEffectivePosixPrincipal + SudoNopasswdGrantListProbe — srv1 observed 2026-08-07; srv3/srv4 pending in-band probe), (2) host_effect_apply binds the arm through HostEffectTransport instead of this scaffold, and (3) the bound handler performs independent read-back before claiming Converged (local unit/process for ObserveRunnerLocalState; digest-verified release before extract for EnsureActionsRunnerRelease). ObserveGitHubRunnerRegistration is NO LONGER a scaffold arm: it converges via runner_lifecycle_realize_observe_github_runner_registration_with_roster when the wet boundary supplies a roster read under an admitted org runners:read source, and refuses located/typed via runner_lifecycle_registration_roster_refusal when none is admitted -- it never mints or reads a token itself. Until then the remaining scaffold arms return NotConverged citing runner_lifecycle_realize_wet_transport_dissolve_on — provisions nothing.")
+data runner_lifecycle_realize_scaffold_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLUTION TRIGGER (section 6): each runner_lifecycle_realize_* arm retires when (1) the add path is bound through LocalShell on an in-band GHA job labelled for the target host AND the executing principal holds passwordless sudo for runner-root mkdir, systemd unit install, daemon-reload, and unit start (verified via ReadEffectivePosixPrincipal + SudoNopasswdGrantListProbe — srv1 observed 2026-08-07; srv3/srv4 pending in-band probe), (2) host_effect_apply binds the arm through HostEffectTransport instead of this scaffold, and (3) the bound handler performs independent read-back before claiming Converged (local unit/process for ObserveRunnerLocalState; digest-verified release before extract for EnsureActionsRunnerRelease). ObserveGitHubRunnerRegistration is NO LONGER a scaffold arm: it converges via runner_lifecycle_realize_observe_github_runner_registration_with_roster when the wet boundary supplies a roster read under an admitted org runners:read source, and refuses located/typed via runner_lifecycle_registration_roster_refusal when none is admitted -- it never mints or reads a token itself. Until then the remaining scaffold arms return NotConverged citing runner_lifecycle_realize_wet_transport_dissolve_on — provisions nothing.")
 
 fn runner_lifecycle_realize_scaffold(
   effect_label: String,
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  NotConverged {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  std.realization_reconcile.NotConverged {
     reason: join(
       [
         "host_effect_apply: ",
@@ -67,118 +31,118 @@ fn runner_lifecycle_realize_scaffold(
 }
 
 fn runner_lifecycle_realize_ensure_actions_runner_release(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   runner_lifecycle_realize_scaffold(effect_label: "EnsureActionsRunnerRelease", intent: intent)
 }
 
 fn runner_lifecycle_realize_ensure_runner_slot_directory(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   runner_lifecycle_realize_scaffold(effect_label: "EnsureRunnerSlotDirectory", intent: intent)
 }
 
 fn runner_lifecycle_realize_ensure_runner_systemd_template(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   runner_lifecycle_realize_scaffold(effect_label: "EnsureRunnerSystemdTemplate", intent: intent)
 }
 
 fn runner_lifecycle_realize_ensure_runner_memory_caps(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   runner_lifecycle_realize_scaffold(effect_label: "EnsureRunnerMemoryCaps", intent: intent)
 }
 
 fn runner_slot_actuation_reconciliation(
-  intent: HostEffectIntent,
-  outcome: SlotActuationOutcome,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  if slot_actuation_settled(o: outcome) {
-    Converged { evidence: ShellEffectApplied { exit_code: 0, stdout: slot_actuation_outcome_wire(o: outcome), stderr: "" }, applied: intent }
+  intent: gunbc.host.host_effect.HostEffectIntent,
+  outcome: gunbc.runner.runner_slot_actuation.SlotActuationOutcome,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  if gunbc.runner.runner_slot_actuation.slot_actuation_settled(o: outcome) {
+    std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ShellEffectApplied { exit_code: 0, stdout: gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: outcome), stderr: "" }, applied: intent }
   } else {
-    NotConverged { reason: concat("host_effect_apply: ", slot_actuation_outcome_wire(o: outcome)), applied: intent }
+    std.realization_reconcile.NotConverged { reason: concat("host_effect_apply: ", gunbc.runner.runner_slot_actuation.slot_actuation_outcome_wire(o: outcome)), applied: intent }
   }
 }
 
-fn runner_slot_actuation_wrong_transport(effect_label: String, intent: HostEffectIntent) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  NotConverged {
+fn runner_slot_actuation_wrong_transport(effect_label: String, intent: gunbc.host.host_effect.HostEffectIntent) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  std.realization_reconcile.NotConverged {
     reason: join(["host_effect_apply: ", effect_label, " runs only over the FleetSsh administrator edge (sealed known-hosts context, declared administrator's sudo); this transport is refused rather than used as a second route"], ""),
     applied: intent,
   }
 }
 
 fn runner_lifecycle_realize_activate_runner_slot(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   match intent.effect {
-    ActivateRunnerSlot { slot: slot } =>
+    gunbc.host.host_effect.ActivateRunnerSlot { slot: slot } =>
       match intent.transport {
-        FleetSsh { target: t, context: c, kind: _ } =>
-          runner_slot_actuation_reconciliation(intent: intent, outcome: activate_runner_slot_over(target: t, context: c, kind: ActuationLeg, unit: runner_slot_unit_name(slot: slot)))
-        LocalShell => runner_slot_actuation_wrong_transport(effect_label: "ActivateRunnerSlot", intent: intent)
-        SshShell { ssh_host: _ } => runner_slot_actuation_wrong_transport(effect_label: "ActivateRunnerSlot", intent: intent)
-        EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => runner_slot_actuation_wrong_transport(effect_label: "ActivateRunnerSlot", intent: intent)
+        gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: _ } =>
+          runner_slot_actuation_reconciliation(intent: intent, outcome: gunbc.runner.runner_slot_actuation.activate_runner_slot_over(target: t, context: c, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot)))
+        gunbc.host.host_effect.LocalShell => runner_slot_actuation_wrong_transport(effect_label: "ActivateRunnerSlot", intent: intent)
+        gunbc.host.host_effect.SshShell { ssh_host: _ } => runner_slot_actuation_wrong_transport(effect_label: "ActivateRunnerSlot", intent: intent)
+        gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => runner_slot_actuation_wrong_transport(effect_label: "ActivateRunnerSlot", intent: intent)
       }
-    _ => NotConverged { reason: "host_effect_apply: activate realization reached with a different effect", applied: intent }
+    _ => std.realization_reconcile.NotConverged { reason: "host_effect_apply: activate realization reached with a different effect", applied: intent }
   }
 }
 
 fn runner_lifecycle_realize_drain_and_mask_runner_slot(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   match intent.effect {
-    DrainAndMaskRunnerSlot { slot: slot } =>
+    gunbc.host.host_effect.DrainAndMaskRunnerSlot { slot: slot } =>
       match intent.transport {
-        FleetSsh { target: t, context: c, kind: _ } =>
-          runner_slot_actuation_reconciliation(intent: intent, outcome: drain_runner_slot_under_over(target: t, context: c, unit: runner_slot_unit_name(slot: slot), admission: NeverMaskARunningUnit {}))
-        LocalShell => runner_slot_actuation_wrong_transport(effect_label: "DrainAndMaskRunnerSlot", intent: intent)
-        SshShell { ssh_host: _ } => runner_slot_actuation_wrong_transport(effect_label: "DrainAndMaskRunnerSlot", intent: intent)
-        EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => runner_slot_actuation_wrong_transport(effect_label: "DrainAndMaskRunnerSlot", intent: intent)
+        gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: _ } =>
+          runner_slot_actuation_reconciliation(intent: intent, outcome: gunbc.runner.runner_slot_actuation.drain_runner_slot_under_over(target: t, context: c, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot), admission: gunbc.runner.runner_slot_actuation.NeverMaskARunningUnit {}))
+        gunbc.host.host_effect.LocalShell => runner_slot_actuation_wrong_transport(effect_label: "DrainAndMaskRunnerSlot", intent: intent)
+        gunbc.host.host_effect.SshShell { ssh_host: _ } => runner_slot_actuation_wrong_transport(effect_label: "DrainAndMaskRunnerSlot", intent: intent)
+        gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => runner_slot_actuation_wrong_transport(effect_label: "DrainAndMaskRunnerSlot", intent: intent)
       }
-    _ => NotConverged { reason: "host_effect_apply: drain realization reached with a different effect", applied: intent }
+    _ => std.realization_reconcile.NotConverged { reason: "host_effect_apply: drain realization reached with a different effect", applied: intent }
   }
 }
 
 fn runner_lifecycle_realize_replace_runner_incarnation(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   runner_lifecycle_realize_scaffold(effect_label: "ReplaceRunnerIncarnation", intent: intent)
 }
 
 fn runner_slot_local_observation_reconciliation(
-  intent: HostEffectIntent,
-  o: SlotLocalObservation,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  if slot_local_observation_settled(o: o) {
-    Converged { evidence: ShellEffectApplied { exit_code: 0, stdout: slot_local_observation_wire(o: o), stderr: "" }, applied: intent }
+  intent: gunbc.host.host_effect.HostEffectIntent,
+  o: gunbc.runner.runner_slot_actuation.SlotLocalObservation,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  if gunbc.runner.runner_slot_actuation.slot_local_observation_settled(o: o) {
+    std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ShellEffectApplied { exit_code: 0, stdout: gunbc.runner.runner_slot_actuation.slot_local_observation_wire(o: o), stderr: "" }, applied: intent }
   } else {
-    NotConverged { reason: concat("host_effect_apply: ", slot_local_observation_wire(o: o)), applied: intent }
+    std.realization_reconcile.NotConverged { reason: concat("host_effect_apply: ", gunbc.runner.runner_slot_actuation.slot_local_observation_wire(o: o)), applied: intent }
   }
 }
 
 fn runner_lifecycle_realize_observe_runner_local_state(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   match intent.effect {
-    ObserveRunnerLocalState { slot: slot } =>
+    gunbc.host.host_effect.ObserveRunnerLocalState { slot: slot } =>
       match intent.transport {
-        FleetSsh { target: t, context: c, kind: _ } =>
-          runner_slot_local_observation_reconciliation(intent: intent, o: observe_runner_slot_local_state_over(target: t, context: c, unit: runner_slot_unit_name(slot: slot)))
-        LocalShell => runner_slot_actuation_wrong_transport(effect_label: "ObserveRunnerLocalState", intent: intent)
-        SshShell { ssh_host: _ } => runner_slot_actuation_wrong_transport(effect_label: "ObserveRunnerLocalState", intent: intent)
-        EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => runner_slot_actuation_wrong_transport(effect_label: "ObserveRunnerLocalState", intent: intent)
+        gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: _ } =>
+          runner_slot_local_observation_reconciliation(intent: intent, o: gunbc.runner.runner_slot_actuation.observe_runner_slot_local_state_over(target: t, context: c, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot)))
+        gunbc.host.host_effect.LocalShell => runner_slot_actuation_wrong_transport(effect_label: "ObserveRunnerLocalState", intent: intent)
+        gunbc.host.host_effect.SshShell { ssh_host: _ } => runner_slot_actuation_wrong_transport(effect_label: "ObserveRunnerLocalState", intent: intent)
+        gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => runner_slot_actuation_wrong_transport(effect_label: "ObserveRunnerLocalState", intent: intent)
       }
-    _ => NotConverged { reason: "host_effect_apply: observe-local-state realization reached with a different effect", applied: intent }
+    _ => std.realization_reconcile.NotConverged { reason: "host_effect_apply: observe-local-state realization reached with a different effect", applied: intent }
   }
 }
 
-fn runner_lifecycle_registration_roster_refusal(organization: NonEmptyStr, source: AccessTokenSourceSelection) -> OrganizationRunnerRosterEvidence {
+fn runner_lifecycle_registration_roster_refusal(organization: std.types.NonEmptyStr, source: gunbc.auth.access_token_source.AccessTokenSourceSelection) -> gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence {
   match source {
-    AccessTokenSourceUnavailable { cause: cause } =>
-      RosterReadUnavailable { reason: concat("no admitted org runners:read source for organization ", concat(organization as String, concat(": ", cause as String))) }
-    AccessTokenSourceSelected { source: _ } =>
-      RosterReadUnavailable { reason: concat("admitted source selected for organization ", concat(organization as String, "; the roster is read at the wet boundary over the REST route (this pure realization holds none)")) }
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: cause } =>
+      gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: concat("no admitted org runners:read source for organization ", concat(organization as String, concat(": ", cause as String))) }
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: _ } =>
+      gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: concat("admitted source selected for organization ", concat(organization as String, "; the roster is read at the wet boundary over the REST route (this pure realization holds none)")) }
   }
 }
 
@@ -186,56 +150,56 @@ type RegistrationRealizeOutcome
   = RegistrationConverged { wire: String }
   | RegistrationNotConverged { reason: String }
 
-fn runner_lifecycle_registration_realize_outcome(slot: RunnerSlotIdentity, roster: OrganizationRunnerRosterEvidence) -> RegistrationRealizeOutcome {
-  let o = observe_slot_registrations(slot: slot, roster: roster)
-  if slot_registration_observation_settled(o: o) {
-    RegistrationConverged { wire: slot_registration_observation_wire(o: o) }
+fn runner_lifecycle_registration_realize_outcome(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> RegistrationRealizeOutcome {
+  let o = gunbc.fleet.fleet_runner_connectivity.observe_slot_registrations(slot: slot, roster: roster)
+  if gunbc.fleet.fleet_runner_connectivity.slot_registration_observation_settled(o: o) {
+    RegistrationConverged { wire: gunbc.fleet.fleet_runner_connectivity.slot_registration_observation_wire(o: o) }
   } else {
-    RegistrationNotConverged { reason: slot_registration_observation_wire(o: o) }
+    RegistrationNotConverged { reason: gunbc.fleet.fleet_runner_connectivity.slot_registration_observation_wire(o: o) }
   }
 }
 
 fn runner_lifecycle_realize_observe_github_runner_registration_with_roster(
-  intent: HostEffectIntent,
-  roster: OrganizationRunnerRosterEvidence,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   match intent.effect {
-    ObserveGitHubRunnerRegistration { slot: slot, organization: _ } =>
+    gunbc.host.host_effect.ObserveGitHubRunnerRegistration { slot: slot, organization: _ } =>
       match runner_lifecycle_registration_realize_outcome(slot: slot, roster: roster) {
         RegistrationConverged { wire: wire } =>
-          Converged { evidence: ShellEffectApplied { exit_code: 0, stdout: wire, stderr: "" }, applied: intent }
+          std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ShellEffectApplied { exit_code: 0, stdout: wire, stderr: "" }, applied: intent }
         RegistrationNotConverged { reason: reason } =>
-          NotConverged { reason: concat("host_effect_apply: ", reason), applied: intent }
+          std.realization_reconcile.NotConverged { reason: concat("host_effect_apply: ", reason), applied: intent }
       }
-    _ => NotConverged { reason: "host_effect_apply: observe-registration realization reached with a different effect", applied: intent }
+    _ => std.realization_reconcile.NotConverged { reason: "host_effect_apply: observe-registration realization reached with a different effect", applied: intent }
   }
 }
 
 fn runner_lifecycle_realize_observe_github_runner_registration(
-  intent: HostEffectIntent,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  intent: gunbc.host.host_effect.HostEffectIntent,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   match intent.effect {
-    ObserveGitHubRunnerRegistration { slot: _, organization: organization } =>
+    gunbc.host.host_effect.ObserveGitHubRunnerRegistration { slot: _, organization: organization } =>
       runner_lifecycle_realize_observe_github_runner_registration_with_roster(
         intent: intent,
         roster: runner_lifecycle_registration_roster_refusal(
           organization: organization,
-          source: AccessTokenSourceUnavailable { cause: "the pure host_effect_apply realization admits no org runners:read source; the roster is read only at the wet boundary over the REST route" }
+          source: gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: "the pure host_effect_apply realization admits no org runners:read source; the roster is read only at the wet boundary over the REST route" }
         )
       )
-    _ => NotConverged { reason: "host_effect_apply: observe-registration realization reached with a different effect", applied: intent }
+    _ => std.realization_reconcile.NotConverged { reason: "host_effect_apply: observe-registration realization reached with a different effect", applied: intent }
   }
 }
 
 fn runner_lifecycle_restart_leg(
-  incarnation: LocalRunnerSlotIncarnation,
-  main: RunnerUnitMainProcess,
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
-  lost: LostAgentObservation,
-) -> RestartLegDecision {
-  restart_leg_decision(
-    verdict: runner_slot_connectivity_verdict_for_incarnation(incarnation: incarnation, main: main, roster: roster, receipt: receipt),
+  incarnation: gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation,
+  main: gunbc.runner.runner_local_state.RunnerUnitMainProcess,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
+  lost: gunbc.runner.runner_lost_agent.LostAgentObservation,
+) -> gunbc.runner.runner_connectivity_restart.RestartLegDecision {
+  gunbc.runner.runner_connectivity_restart.restart_leg_decision(
+    verdict: gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict_for_incarnation(incarnation: incarnation, main: main, roster: roster, receipt: receipt),
     lost: lost,
   )
 }
