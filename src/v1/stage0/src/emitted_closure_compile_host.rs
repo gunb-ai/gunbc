@@ -3832,6 +3832,87 @@ mod tests {
         );
     }
 
+    // ROUND-8 CONTROLS (side-chat P1). R8-1, the manager's counterexample: root sibling
+    // includes a.toml, b.toml, then an optional last.toml that is a symlink back to a.toml.
+    // cargo 1.94 re-applies a.toml at HIGHER precedence (the effective opt-level moves 3 -> 0)
+    // while the round-7 code - chain popped a.toml, the occurrence set skipped the reappearance
+    // - minted one digest for both trees. An occurrence-wide set refuses the reappearance; the
+    // absent optional include still mints, because an absent optional is what cargo skips.
+    #[test]
+    fn a_sibling_include_reached_again_through_an_optional_include_refuses_the_key() {
+        let root = plant_cargo_config_scratch(
+            "r8-sib",
+            "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]",
+            &[
+                ("a.toml", "[profile.release]\nopt-level = 0\n"),
+                ("b.toml", "[profile.release]\nopt-level = 3\n"),
+            ],
+        );
+        probe_build_configuration_for_key_with_roots(&root, None)
+            .expect("the optional last.toml absent is what cargo skips; the key must mint");
+        std::os::unix::fs::symlink(
+            root.join(".cargo").join("a.toml"),
+            root.join(".cargo").join("last.toml"),
+        )
+        .expect("last.toml links back to a.toml");
+        let cause = probe_build_configuration_for_key_with_roots(&root, None)
+            .expect_err("a.toml reappearing later in the same include graph must not be skipped");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the whole-graph repeat: {cause}"
+        );
+    }
+
+    // R8-2: cargo 1.93 selects by fs::metadata, which follows symlinks, so a dangling
+    // extensionless `config` symlink selects NOTHING - the config.toml beside it is read like
+    // any other file. Round-7 selected on symlink_metadata existence, took the dangling link,
+    // and the reader then folded nothing for its NotFound: a silently EMPTY fold over a config
+    // cargo really reads. The TOML's digest is pinned: selection equals the toml-alone mint.
+    #[test]
+    fn a_dangling_extensionless_config_does_not_shadow_the_toml() {
+        let scratch = build_probe_scratch("r8-dangle");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(
+            home.join("config.toml"),
+            "[profile.release]\nopt-level = 1\n",
+        )
+        .expect("home config.toml");
+        std::os::unix::fs::symlink(home.join("gone"), home.join("config"))
+            .expect("dangling extensionless symlink");
+        let with_dangle = probe_build_configuration_for_key_with_roots(&scratch, Some(&home))
+            .expect("cargo reads the toml despite the dangling link; the key must mint");
+        std::fs::remove_file(home.join("config")).expect("drop the dangling link");
+        let toml_alone = probe_build_configuration_for_key_with_roots(&scratch, Some(&home))
+            .expect("the toml alone mints");
+        assert_eq!(
+            with_dangle, toml_alone,
+            "a dangling config that cargo never selects must not move the folded digest"
+        );
+    }
+
+    // R8-3: a metadata failure that is not NotFound is NOT an observation of absence; the
+    // round-7 `.is_ok()` treatment folded EACCES into "no config here" and minted a key over a
+    // config tree this run could not read. The test process is non-root (uid 1000, verified),
+    // so a mode-000 directory yields EACCES, and selection must refuse.
+    #[test]
+    fn an_unreadable_config_directory_refuses_selection() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = build_probe_scratch("r8-eacces");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(home.join("config.toml"), "opt-level = 1").expect("config");
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+        let outcome = probe_build_configuration_for_key_with_roots(&scratch, Some(&home));
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).expect("restore");
+        let cause = outcome.expect_err("an unreadable config directory must refuse the key");
+        assert!(
+            cause.contains("CargoConfigUnreadable") && cause.contains("selection"),
+            "the refusal must name the unreadable selection candidate: {cause}"
+        );
+    }
+
     // ROUND-5 CONTROL (side-chat P1, precedence): cargo merges every DISCOVERED file at its own
     // precedence level and never deduplicates discoveries by physical file. Home says
     // opt-level=0, an ancestor says opt-level=3, and the nearer config is a symlink to the home
