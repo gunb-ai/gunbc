@@ -74,8 +74,6 @@ impl From<std::io::Error> for AssemblyError {
 
 pub fn dag_entry_rust_module(dag_path: &Path) -> Result<String, AssemblyError> {
     let content = fs::read_to_string(dag_path)?;
-    // The declaration is read by the seed's one reader and the basename by the emitter's one rule;
-    // neither is spelled here (gunbc.design_argument::closed_grounded_substrate).
     let qualified =
         v1_compiler::cli_run::extract_module_path_public(&content).ok_or_else(|| {
             AssemblyError::RefusedDeclaredMember {
