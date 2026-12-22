@@ -1,0 +1,30 @@
+module gunbc.recurring_failure_mode.a_build_identity_dirty_bit_is_read_from_inputs_the_build_does_not_watch
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_build_identity_dirty_bit_is_read_from_inputs_the_build_does_not_watch: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_build_identity_dirty_bit_is_read_from_inputs_the_build_does_not_watch" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the build identity's dirty bit is computed over exactly the declared rerun inputs, the build slice that build_slice_identity hashes, so the identity a binary reports and the inputs that make its build script rerun are one set"
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: a gunbc binary reports a build identity whose dirty bit disagrees with the tree it was built from. src/v1/stage0/build.rs main sets GUNBC_BUILD_IDENTITY to the HEAD commit plus -dirty when `git status --porcelain` over the WHOLE worktree is non-empty, but the build script declares reruns only for the build slice (watch_and_stamp_build_slice) plus HEAD, the resolved ref, packed-refs and the index. Untracked files outside the slice are read by the dirty bit and watched by nothing.",
+    "BOTH DIRECTIONS. (a) A tree made clean keeps a stale -dirty: once untracked files leave a checkout that was built while they were present, cargo relinks from cache without rerunning build.rs and the binary still reports <commit>-dirty, so every version gate refuses a clean tree. (b) A clean build stays clean after untracked files appear: the binary reports a bare commit while its tree is dirty, which defeats a gate that requires --version to name the exact sha with no -dirty.",
+    "SIGHTINGS, 2026-12-21 to 2026-12-22, direction (a), three sessions. sharp-cat-865 on #18353: two attempts refused VERSION_GATE_DIRTY after an untracked draft file left the checkout. eager-wren-249 on #18514: a stale identity relinked from cache until build.rs was touched. deep-crane-688 on #18368: three head attempts read 069a89d25785881b1ca024cc2e78314571a6705b-dirty after its logs, scripts and target dir moved out of the checkout, with `git status --porcelain` empty before the build. Each workaround touched build.rs or the index path so the identity recomputed.",
+    "HOW TO TELL IT APART FROM A REALLY DIRTY TREE: `git status --porcelain` in the checkout is empty while the binary reports -dirty (direction a), or non-empty while it reports a bare commit (direction b). Touching src/v1/stage0/build.rs and rebuilding makes the identity agree with the tree again.",
+    "RUNG FOUND AT: mitigatable. Until the trigger lands, a version gate must also run `git status --porcelain` in the checkout itself before the build and before citing a result, and refuse on any output, rather than trust the -dirty suffix alone. CEILING: structurally guaranteed, because the dirty bit and the rerun watches can be derived from one declared input set; the climb is unbuilt.",
+  ],
+
+  evidence: [],
+}
