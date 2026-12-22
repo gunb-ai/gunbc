@@ -161,6 +161,17 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
+/// Whether `operand` is exactly a registry label bound to a declared operation row. Such a label
+/// runs on a remote-build serving host by default (`gunbc test`'s route), because its only
+/// realization is `RunDeclared` there; the remote client decodes the same label against
+/// `gunbc.instrument_targets` `declared_operation_bound_to`.
+pub fn operand_is_declared_operation_label(operand: &str) -> bool {
+    instrument_registry().iter().any(|(label, producer)| {
+        matches!(producer, TargetProducer::DeclaredOperation { .. })
+            && render_label(label) == operand
+    })
+}
+
 #[cfg(test)]
 fn instrument_label(target: &str) -> Label {
     Label {
@@ -196,6 +207,15 @@ pub enum InvocationRefusal {
         field: String,
         path: String,
     },
+    /// A declared-operation label (`gunbc.target_binding` `DeclaredOperationProducer`) asked to run
+    /// on this host. Its only realization is `RunDeclared` on a remote-build serving host; no
+    /// local-provider entry admits a declared row yet (planning piece
+    /// `gunbc.planning.piece.declared_operation_runs_through_the_local_provider`), so the request
+    /// refuses at exit 2 rather than hand-rolling the command here.
+    DeclaredOperationHasNoLocalEntry {
+        label: String,
+        row: String,
+    },
 }
 
 /// THE REFUSAL NAMES WHAT WOULD HAVE WORKED, AND IT IS DERIVED RATHER THAN WRITTEN DOWN.
@@ -221,6 +241,11 @@ fn invocation_refusal_rendered(refusal: &InvocationRefusal) -> String {
                 format!(
                     "gunbc test: no such target: {target}\n{}",
                     rostered_targets_rendered()
+                )
+            }
+            InvocationRefusal::DeclaredOperationHasNoLocalEntry { label, row } => {
+                format!(
+                    "gunbc test: REFUSED: {label} is the declared operation `{row}`, realized as RunDeclared on a remote-build serving host, and no local-provider entry admits a declared row yet (gunbc.planning.piece.declared_operation_runs_through_the_local_provider); this request runs here (--local, --wet, --record, --fixture-store, CI, a served unit or GUNBC_TEST_ROUTE=local), so nothing ran. Drop what routes it here to run it remotely"
                 )
             }
             InvocationRefusal::InstrumentSubjectAbsent { label, field, path } => {
@@ -417,6 +442,15 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
         ),
+        TargetProducer::DeclaredOperation { row } => InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: invocation_refusal_rendered(
+                &InvocationRefusal::DeclaredOperationHasNoLocalEntry {
+                    label: label.to_string(),
+                    row: row.to_string(),
+                },
+            ),
+        },
     }
 }
 
@@ -5732,7 +5766,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                 message: invocation_refusal_rendered(&refusal),
             }
         }
-        Some((bound, producer)) => run_producer(producer, &bound.target),
+        Some((_, producer)) => run_producer(producer, &key),
     }
 }
 
@@ -7539,7 +7573,8 @@ mod registry_rows_identity_tests {
             | TargetProducer::TypedGraphExclusiveBytes
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
-            | TargetProducer::CardinalityRealization => (None, None, None),
+            | TargetProducer::CardinalityRealization
+            | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)
     }
@@ -7746,6 +7781,40 @@ mod instrument_registry_generated_falsifier {
                 "the instrument contract refuses at exit 2"
             );
         }
+    }
+
+    /// A declared-operation label asked to run here refuses at exit 2 and names the missing
+    /// local-provider entry as its trigger; it never runs the declared command on this host. The
+    /// registry's clippy row is that label, and it is the only declared label the route sends remote.
+    #[test]
+    fn a_declared_operation_label_run_here_refuses_and_names_the_missing_local_entry() {
+        let label = "//gunbc/instruments:clippy";
+        let outcome = run_producer(TargetProducer::DeclaredOperation { row: "clippy" }, label);
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused,
+            "{}",
+            outcome.message
+        );
+        assert_eq!(invocation_exit_status(outcome.termination), 2);
+        assert!(
+            outcome.message.contains(label)
+                && outcome.message.contains("`clippy`")
+                && outcome
+                    .message
+                    .contains("no local-provider entry admits a declared row")
+                && outcome.message.contains(
+                    "gunbc.planning.piece.declared_operation_runs_through_the_local_provider"
+                )
+                && outcome.message.contains("nothing ran"),
+            "{}",
+            outcome.message
+        );
+        assert!(operand_is_declared_operation_label(label));
+        assert!(!operand_is_declared_operation_label(
+            "//gunbc/instruments:self-host"
+        ));
+        assert!(!operand_is_declared_operation_label("clippy"));
     }
 }
 
@@ -9271,7 +9340,6 @@ pub struct TestProducerDisposition {
     pub status: i32,
     pub message: Option<String>,
 }
-
 /// Where one `gunbc test` request runs.
 #[derive(Debug, PartialEq, Eq)]
 enum TestRoute {
@@ -9287,10 +9355,10 @@ enum TestRoute {
 /// The corpus roots a remote-build serving host reads claims from
 /// (gunbc.compute.remote_build_wire / restricted_compile_units: `--source-root dag
 /// --source-root src/v2`). A request naming any other root cannot be honoured remotely.
-pub const REMOTE_TEST_SOURCE_ROOTS: [&str; 2] = ["dag", "src/v2"];
+const REMOTE_TEST_SOURCE_ROOTS: [&str; 2] = ["dag", "src/v2"];
 
 /// Set to `local` to run every `gunbc test` here (the scripted spelling of `--local`).
-pub const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
+const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 
 /// The route a request takes, read from the request and the environment only.
 ///
@@ -9298,8 +9366,10 @@ pub const TEST_ROUTE_ENV: &str = "GUNBC_TEST_ROUTE";
 /// `GUNBC_TEST_ROUTE=local`; `GUNBC_WORKSPACE_ROOT` set (a served restricted-compile unit
 /// or a deployed release -- the served claim run is itself a `gunbc test`, and forwarding
 /// it again would loop; served units also have no network); `GITHUB_ACTIONS=true` (CI runs
-/// in its own slot envelope); or no operand under `//test/claim` (remote serves claims only).
-/// Otherwise remote, unless the request mixes claim and non-claim targets, names a corpus
+/// in its own slot envelope); or no operand under `//test/claim` and no declared-operation
+/// label (remote serves claims and declared rows only; a declared label routed here refuses
+/// in `run_producer`, since no local-provider entry admits a declared row yet).
+/// Otherwise remote, unless the request mixes remote and local targets, names a corpus
 /// root the serving host does not read, or spells `--dry-run` -- those refuse rather than run
 /// somewhere else or make a service call the flag promised there would be none. A `--host` pin
 /// names a remote-build host, so a request whose route is local refuses it rather than dropping it.
@@ -9361,21 +9431,26 @@ fn test_route_unpinned(
     if set("GUNBC_WORKSPACE_ROOT") || env("GITHUB_ACTIONS").as_deref() == Some("true") {
         return TestRoute::Local;
     }
-    let is_claim = |o: &String| {
-        o == "//test/claim" || o.starts_with("//test/claim/") || o.starts_with("//test/claim:")
+    // A //test/claim pattern and a label bound to a declared operation row run remotely; the
+    // remote client decodes each (gunbc.compute.remote_build_client remote_test_operand_of).
+    let is_remote = |o: &String| {
+        o == "//test/claim"
+            || o.starts_with("//test/claim/")
+            || o.starts_with("//test/claim:")
+            || operand_is_declared_operation_label(o)
     };
-    let claims = operands.iter().filter(|o| is_claim(o)).count();
-    if claims == 0 {
+    let remote = operands.iter().filter(|o| is_remote(o)).count();
+    if remote == 0 {
         return TestRoute::Local;
     }
-    if claims != operands.len() {
+    if remote != operands.len() {
         let others: Vec<&str> = operands
             .iter()
-            .filter(|o| !is_claim(o))
+            .filter(|o| !is_remote(o))
             .map(String::as_str)
             .collect();
         return TestRoute::Refused(format!(
-            "this request mixes //test/claim targets (which run remotely) with {} (which run here); run them as two commands, or pass --local to run all of them here",
+            "this request mixes targets that run remotely (//test/claim, declared-operation labels) with {} (which run here); run them as two commands, or pass --local to run all of them here",
             others.join(", ")
         ));
     }
@@ -9453,10 +9528,6 @@ fn remote_client_unavailable_message(
     )
 }
 
-/// The kernel behind the `invoke-bound-target-producer` host body: the routing decision, the
-/// remote dispatch or the bound target producer, and the status the request answers with. All of
-/// it decided here and RETURNED; the emitted host body maps the disposition to the host's own
-/// `Verdict` and applies it, which stays the one place an exit code becomes a process exit.
 pub fn invoke_bound_target_producer_kernel(
     dry_run: bool,
     operands: Vec<String>,
@@ -9619,7 +9690,7 @@ mod test_route_tests {
     /// cause, its receipt and that nothing ran here -- never a local run.
     #[test]
     fn an_unavailable_remote_client_is_a_typed_refusal_with_its_receipt() {
-        let cause = super::RemoteClientUnavailable::IdentityFileAbsent {
+        let cause = crate::cli_run::RemoteClientUnavailable::IdentityFileAbsent {
             path: "/nowhere/key".to_string(),
         };
         let text = super::remote_client_unavailable_message(
@@ -9687,6 +9758,38 @@ mod test_route_tests {
         );
         assert_eq!(
             route(&["//gunbc/instruments:x"], false, false, &[], &[]),
+            TestRoute::Local
+        );
+    }
+
+    /// A label bound to a declared operation row runs remotely by default, mixes with claims, and
+    /// every exemption still routes it here -- where `run_producer` refuses it typed. Another
+    /// instrument label is not a declared row and stays local.
+    #[test]
+    fn a_declared_operation_label_runs_remotely_by_default_and_its_exemptions_run_here() {
+        let clippy = ["//gunbc/instruments:clippy"];
+        assert_eq!(route(&clippy, false, false, &[], &[]), TestRoute::Remote);
+        assert_eq!(
+            route(
+                &["//gunbc/instruments:clippy", "//test/claim/a:all"],
+                false,
+                false,
+                &[],
+                &[]
+            ),
+            TestRoute::Remote
+        );
+        assert_eq!(
+            route_pinned(&clippy, false, false, "srv4"),
+            TestRoute::Remote
+        );
+        assert_eq!(route(&clippy, true, false, &[], &[]), TestRoute::Local);
+        assert_eq!(
+            route(&clippy, false, false, &[], &[("GITHUB_ACTIONS", "true")]),
+            TestRoute::Local
+        );
+        assert_eq!(
+            route(&["//gunbc/instruments:self-host"], false, false, &[], &[]),
             TestRoute::Local
         );
     }
@@ -9777,9 +9880,6 @@ mod test_route_tests {
         );
     }
 
-    /// A blank `--fixture-store` is a refusal, not a request to run here: reading it as "run
-    /// here" would keep a request that named a store on this host, where the store it named is
-    /// not a directory. The route's local exemptions are for flags that MEAN this host.
     #[test]
     fn a_blank_fixture_store_refuses_rather_than_reading_run_here() {
         let operands: Vec<String> = ["//test/claim/a_witness:all"]
@@ -9802,5 +9902,39 @@ mod test_route_tests {
             }
             other => panic!("a blank --fixture-store must refuse, not route: {other:?}"),
         }
+    }
+
+    /// The arm the emitted boundary stands on: the status is decided HERE, in the library, and the host
+    /// only applies what comes back. A refusal is status 2 with the `gunbc test: REFUSED:` prefix -- the
+    /// no-fallback answer main's body gave before the move, kept by the kernel and not by the host. No
+    /// claim runs on this host: the refusal returns before `run_test_remotely` and before the producer
+    /// hand-off, so this test touches no ssh, no bundle and no producer.
+    #[test]
+    fn the_kernel_refuses_with_status_two_and_runs_nothing_here() {
+        let disposition = super::invoke_bound_target_producer_kernel(
+            false,
+            ["//test/claim/a_witness:all"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            false,
+            false,
+            false,
+            Some(String::new()),
+            Vec::new(),
+            false,
+            false,
+            None,
+        );
+        assert_eq!(
+            disposition.status, 2,
+            "a refusal is a typed refusal, never a run here"
+        );
+        let message = disposition.message.expect("a refusal carries its reason");
+        assert!(message.starts_with("gunbc test: REFUSED:"), "{message}");
+        assert!(
+            message.contains("--fixture-store names no directory"),
+            "{message}"
+        );
     }
 }
