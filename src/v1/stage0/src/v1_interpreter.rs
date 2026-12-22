@@ -17140,6 +17140,7 @@ fn eval_call_memo_put(
     }
     m.keepalive_fns.push(fn_node.clone());
     let stored_args: Vec<(Option<String>, Value)> = args.to_vec();
+    #[cfg(test)]
     let stored_key = (key.fn_ptr, key.instantiation.clone());
     m.map.entry(key).or_default().push((stored_args, value));
     #[cfg(test)]
