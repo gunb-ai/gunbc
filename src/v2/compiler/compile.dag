@@ -850,19 +850,18 @@ fn stage_translate(target: v2.std.compilers.target_model.TargetModel) -> fn(v2.c
 
 fn compile_ingest_staging(source: extdeps.communication.medium.Medium<String>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   let lm = v2.extdeps.languages.dag.dag_language_model()
-  let tokenize_source: fn(extdeps.communication.medium.Medium<String>) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> = stage_tokenize(lm: lm)
-  let pipeline = v2.std.staging.then_outcome(
-      f: tokenize_source,
+  let tokenize_source = stage_tokenize(lm: lm)
+  v2.std.diagnostic.bind_outcome(
+    o: tokenize_source(source),
+    f: v2.std.staging.then_outcome(
+      f: stage_parse(lm: lm),
       g: v2.std.staging.then_outcome(
-        f: stage_parse(lm: lm),
+        f: stage_normalize(),
         g: v2.std.staging.then_outcome(
-          f: stage_normalize(),
-          g: v2.std.staging.then_outcome(
-            f: stage_resolve(lm: lm),
-            g: stage_translate(target: target)
-          )
+          f: stage_resolve(lm: lm),
+          g: stage_translate(target: target)
         )
       )
     )
-  pipeline(source)
+  )
 }
