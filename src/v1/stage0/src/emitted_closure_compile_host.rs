@@ -2681,7 +2681,11 @@ fn discovered_cargo_config_digest_at(
     // Each occurrence keeps its own per-occurrence repeat set: a repeated physical file inside
     // ONE occurrence's include graph still refuses.
     if let Some(home) = cargo_home {
-        if !ancestor_cargo_dirs.iter().any(|met| met == home) {
+        let met_by_ancestors = match std::fs::canonicalize(home) {
+            Ok(physical) => ancestor_cargo_dirs.iter().any(|d| d == &physical),
+            Err(_) => false,
+        };
+        if !met_by_ancestors {
             for path in cargo_config_files_at(home, "cargo-home")? {
                 let name = path
                     .file_name()
