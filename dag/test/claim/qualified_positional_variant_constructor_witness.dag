@@ -7,3 +7,14 @@ fn digest_text(d: std.content_hash.Fnv1a64Structural) -> String {
 test fn a_qualified_positional_constructor_in_a_demanded_body_builds_its_variant() -> Bool {
   string_contains(s: digest_text(d: std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" as std.content_hash.Fnv1a64StructuralDigestHex }), pattern: "0123456789abcdef")
 }
+
+fn optional_flag_value(flag: std.types.Bool? = none) -> std.types.Bool {
+  match flag {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => false
+  }
+}
+
+test fn a_qualified_present_literal_passed_to_an_optional_parameter_is_its_present_value() -> Bool {
+  optional_flag_value(flag: std.optional.Present { value: true })
+}
