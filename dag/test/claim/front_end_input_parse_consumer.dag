@@ -11,7 +11,6 @@ import v2.cli.shared_input_view {
   shared_input_census_phase_tag_count,
   shared_input_view_tags,
   shared_input_declare,
-  shared_input_retained_derived,
   shared_input_retained_files,
   shared_input_retained_lexes,
   shared_input_retained_sources,
@@ -42,14 +41,6 @@ data fixture_fe_roster_name: String = "gunbc.rung_drop.roster"
 data fixture_fe_alpha_relative: String = "gunbc/rung_drop/fe_alpha_row.dag"
 
 data fixture_fe_beta_relative: String = "gunbc/rung_drop/fe_beta_row.dag"
-
-data fixture_fe_stall_a: String = "gunbc.guarantee_stall.fe_stall_a"
-
-data fixture_fe_guarantee_roster: String = "gunbc.guarantee_stall.roster"
-
-data fixture_fe_stall_a_relative: String = "gunbc/guarantee_stall/fe_stall_a.dag"
-
-data fixture_fe_stall_b_relative: String = "gunbc/guarantee_stall/fe_stall_b.dag"
 
 fn bindings_at(root: String) -> List<SourceRootBinding> {
   [SourceRootBinding { tree: DagTree {}, host_directory: root }]
@@ -138,7 +129,6 @@ fn nothing_resides(view: SharedInputView) -> Bool {
   shared_input_retained_sources(view: view) == 0
     && shared_input_retained_files(view: view) == 0
     && shared_input_retained_lexes(view: view) == 0
-    && shared_input_retained_derived(view: view) == 0
 }
 
 test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> Bool {
@@ -163,18 +153,6 @@ test fn nothing_resides_after_the_walk_releases_the_roster_and_its_inputs_holds(
   fe_walk(fe_row_first_names(), fn(tally, view) { tally.parsed == 3 && nothing_resides(view: view) })
 }
 
-test fn a_reacquired_roster_is_served_from_the_memo_without_rereading_its_siblings_holds() -> Bool {
-  fe_walk([fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name, fixture_fe_roster_name], fn(tally, view) {
-    tally.parsed == 4
-      && key_phase_count(view: view, name: fixture_fe_roster_name, phase: "read") == 2
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "read") == 0
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "read") == 0
-      && nothing_resides(view: view)
-  })
-}
-
 test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes_holds() -> Bool {
   fe_walk([fixture_fe_roster_name, fixture_fe_row_beta, fixture_fe_row_alpha], fn(tally, view) {
     tally.parsed == 3
@@ -186,29 +164,6 @@ test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes
       && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "read") == 1
       && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "tokenize") == 1
       && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "tokenize") == 1
-      && nothing_resides(view: view)
-  })
-}
-
-fn fe_stall_a_key() -> String {
-  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_stall_a_relative })
-}
-
-fn fe_stall_b_key() -> String {
-  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_stall_b_relative })
-}
-
-test fn the_walk_interleaves_two_rosters_without_evicting_either_derivation_holds() -> Bool {
-  fe_walk([fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name, fixture_fe_stall_a, fixture_fe_guarantee_roster, fixture_fe_roster_name], fn(tally, view) {
-    tally.parsed == 6
-      && key_phase_count(view: view, name: fixture_fe_roster_name, phase: "read") == 2
-      && key_phase_count(view: view, name: fixture_fe_guarantee_roster, phase: "read") == 1
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_stall_a_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_stall_b_key(), phase: "read") == 1
-      && key_phase_count(view: view, name: fixture_fe_stall_a, phase: "tokenize") == 1
-      && key_phase_count(view: view, name: fixture_fe_guarantee_roster, phase: "tokenize") == 1
       && nothing_resides(view: view)
   })
 }
@@ -233,7 +188,6 @@ test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() 
       file_reads: map_insert(m: empty_map(), key: key, value: SharedInputFilePresent { file: refused_file, content: fixture_supplied_content }),
       lexes: empty_map(),
       tags: empty_map(),
-      derived: empty_map(),
     }
     let member = AcquiredModule { name: fixture_supplied_name, file: refused_file, host_directory: fixture_population_root, content: fixture_supplied_content, requests: [], test_markers: [], origin: AcquiredFromFile }
     match population_member_verdict(view: view, name: key, member: member) {
