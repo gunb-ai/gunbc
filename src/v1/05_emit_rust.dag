@@ -2,347 +2,6 @@
 
 module v1.compiler.emit_rust
 
-import v1.compiler.infer_emit_info { CallForwardingPairing, CallForwardingSite, FnCallForwarding, declaring_span_key, type_decl_identity, type_decl_occurrence_binding, type_decl_resolution_at_identity }
-import v1.std.core { expr_literal_string_optional, item_generic_param_names }
-import v1.compiler.infer_types { is_leaf_type }
-import v1.compiler.emit { render_target_name }
-import v1.compiler.rest_cause_text { rest_body_read_refused_cause_text, rest_body_uninhabited_declared_phrase, rest_body_uninhabited_located_withheld, rest_declared_cause_text }
-import std.unicode.scalar { ascii_lowercase }
-import std.occurrence_identity { OccurrenceSynthetic, authored_occurrence_of }
-import std.decl_ref { decl_ref, DeclarationRef, WholeDeclaration, declaration_ref_in_list, declaration_ref_eq }
-import std.target_representation { ResolvedExactBinding, ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable,
-  VariantParentIdentity, VariantParentUnrecovered, VariantParentBeforeInference, VariantRealizesAsTargetValue, VariantRealizesStructurally, VariantTargetValueUnbound,
-  VariantTargetValueAmbiguous, VariantParentIdentityUnavailable, variant_value_realization_refusal_message,
-  VariantParentIdentified, VariantParentDeclaration, VariantParentKernelType }
-import extdeps.languages.rust.representation { rust_exact_type_checkpoint }
-import std.repair_input_origin {
-  repair_input_origin_candidates,
-  repair_input_origin_compatibility_names,
-  qualified_item_emit_surface_compatibility_names,
-}
-import std.primitive_projection {
-  primitive_identity_runtime_name, primitive_projection_row_for_declaration,
-  ProjectionFidelity, HostRealizedSeam,
-  never_type_declaration, never_eliminator_declaration, never_projection_declarations
-}
-import gunbc.rust_emitted_crate { EmittedRustCrate, EmittedCrateDependencyDemand }
-import gunbc.rust_emitted_edge { EmittedEdge, rust_module_emit_filename, rust_prelude_emitted_edges, emitted_edge_target_module, semantic_source_reference_edge, declared_import_edge, inline_path_reference_edge, service_runtime_surface_edge, RuntimePrelude, ReexportFacade }
-import gunbc.namespace_cut.reference_derived_candidate {
-  ReferenceDerivedCandidateDisposition,
-  CandidateSurvived,
-  CandidateOwnModule,
-  CandidateVariantDelegatedToParent,
-  CandidateVariantParentUnresolved,
-  CandidateRegistryAbsent,
-  CandidateLeafAmbiguous,
-  CandidateExportProofFailed,
-  ReferenceDerivedCandidateRow
-}
-
-import extdeps.languages.rust.capabilities { phantom_opaque_carrier_derive_traits }
-
-import std.algebra { trim, AlgebraFieldTemplate }
-import std.syntax { LiteralValue, BinOp, AlgebraFieldKind }
-import v1.std.core { Unmarked, expr_literal_int_optional,
-  call_semantics_target,
-  ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue,
-  ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem,
-  resolved_node_is_kernel_identity_for_name,
-  match_pattern_is_irrefutable,
-  declaration_provenance_of, type_reference_provenance,
-  Node, InferredNode, Resolved, CompilerError, TypeVariable, is_compiler_error,
-  import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr,
-  param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name,
-  render_span_location,
-  qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at,
-  param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at,
-  field_node_type_expr, generic_param_name_at, ExprData, NoExprData, ExprLiteral, ExprElaboratedLiteral, ExprError,
-  ExprVar, ExprFieldAccess, ExprCall, ExprMethodCall, ExprMatch, ExprIf, ExprLet,
-  ExprRecordLit, ExprListLit, ExprBinOp, ExprUnaryOp, ExprLambda, ExprStringInterp, ExprBlock,
-  ExprCast, ExprForEach, ExprIndex, ExprSlice, ExprReturn, make_expr_node, FieldSummary,
-  StoredField, EnumAccessor, OptionalUnwrap, TupleFirst, TupleSecond, OptionalValue,
-  VarBindingKind, LocalValueBinding, FunctionValueBinding, VariantValueBinding,
-  MatchBoundBinding, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
-  CallSemantics, PlainCallSemantics, ResolvedDirectCallSemantics, ResolvedCallFormal, LookupCallSemantics, FunctionValueCallSemantics, MethodSemantics,
-  PlainMethodSemantics, AlgebraMethodSemantics, ServiceMethodSemantics, MatchPattern,
-  field_binding_pattern, TextFile, ErrorNode, make_error_node, InternalError,
-  is_error_diagnostic,
-  UnlistedImportUse, ReferenceDerivedImportProviderUnknown, ReferenceDerivedImportExportUnproven, NativeEffectRealizationRefused, NativeIngressProgramRefused, AmbiguousAnonymousRecordLiteral, EffectfulSelfRecursionUnrealized, AmbiguousReference, SourceSpan, resource_use_resource, UnaryOpKind, Not, Neg, unaryop_operand, StringPart, Text,
-  Interpolation, transport_base_url, transport_has_auth, transport_auth_token,
-  transport_auth_header_name, transport_headers, transport_env, transport_method,
-  transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline,
-  transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth,
-  service_config_auth_input, service_config_auth_source, service_config_endpoint,
-  expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at,
-  expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value,
-  arm_body, arm_pattern, arm_guard, find_field_init_named, field_init_node_name_at, field_init_node_value,
-  record_lit_named_field_value_optional,
-  find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body,
-  field_from_key_property_name,
-  lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes,
-  match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base,
-  index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value,
-  binop_left, binop_right, no_span, with_required_cardinality, Connective, Conj, Disj,
-  NoConnective, Arrow, Cardinality, Required, CardOptional, is_rest_transport,
-  transport_base_path, empty_intern_table,
-  LeafOwner, SingleOwner, LeafAmbiguous
-}
-
-import std.compiler_entry { NativeEffectDenominator, native_compiler_route_denominator, native_ingress_route_denominator, native_claim_route_denominator }
-import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors, RustEmitOutputForm, StandaloneAssembly, WorkspaceFinalFiles }
-import extdeps.languages.rust.types { box_template, rust_optional_template }
-import extdeps.languages.rust.emit {
-  rust_callable_param_type,
-  rust_trait_derive_attr_from_traits,
-  rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
-  rust_host_seam_bridge_by_declaration,
-  rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
-  rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
-  rust_host_seam_call_ambiguity_refusal_reason_for_emission,
-  rust_host_string_op_override_applies,
-  RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
-  RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
-  rust_host_seam_call_decision,
-  rust_container_templates, rust_simple_method_spec,
-  rust_machine_word_lowering,
-  rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case,
-  HigherOrderMethodSpec, rust_higher_order_methods,
-  rust_value_binding_candidate, fresh_rust_value_binding_name,
-  rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper
-}
-import extdeps.rust.version { render_cargo_package_header_prefix }
-import gunbc.stage0.stage0_crate_layout_generated { generated_pub_mod_block }
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedPartitionCrateRow,
-  generated_partition_crate_rows
-}
-import gunbc.stage0.stage0_executable_assembly_generated {
-  generated_host_shell_partition_dependencies
-}
-import gunbc.stage0.stage0_emitted_edge_admission {
-  Stage0PartitionModuleOwnerAmbiguous,
-  Stage0PartitionModuleOwnerMissing,
-  Stage0PartitionModuleOwnerOwned,
-  stage0_generated_partition_rows_to_owner_inputs,
-  stage0_partition_module_owner_package_name
-}
-import gunbc.rust_decl_type_overlay { rust_decl_type_container_overlay_is_admitted }
-import gunbc.cli_dispatch_surface {
-  admitted_bootstrap_operation_declaration,
-  CliArmRealization,
-  BootstrapSuccessorOperation,
-  CliBootstrapDagOperationBinding,
-  CliBootstrapSourceOrigin,
-  CallerWorktreeSources,
-  RunningBinarySources,
-  CliDelegatesToHostFn,
-  CliInvokesBootstrapDagOperation,
-  CliInvokesBoundTargetProducer,
-  CliKnownOperationNoRealization,
-  CliOperandRow,
-  CliRefusesUnwired,
-  CliRetainedHostKernel,
-  CliAtMostOne,
-  CliMillisecondValue,
-  CliOptionRow,
-  CliOptionValue,
-  CliRepeated,
-  CliRequired,
-  CliPortValue,
-  CliSubcommandRow,
-  CliTextValue,
-  CliToggleValue,
-  cli_subcommand_generated_dispatch_operands,
-  cli_subcommand_generated_dispatch_options,
-  dispatch_local_binding_names,
-  gunbc_cli_dispatch_executor_binding_prefix,
-  gunbc_cli_about,
-  gunbc_cli_binary_name,
-  gunbc_cli_generated_dispatch_subcommands,
-  modeled_subcommand_bound_fields
-}
-import std.measure { millisecond_count }
-import gunbc.stage0.stage0_emitted_population_manifest {
-  emitted_population_manifest_basename,
-  emitted_population_manifest_line_prefix,
-  emitted_population_manifest_line_separator
-}
-import v1.compiler.languages {
-  scaffold_for_target, serialization_for_target,
-  TestConventions, ItemKeywords,
-  test_conventions_for_target, visibility_for_target, KeywordVisibility,
-  sharing_for_target,
-  is_string_like,
-  ServiceFieldTemplates
-}
-import v1.compiler.runtime_rust { rust_runtime_source, rust_runtime_cargo_features }
-import extdeps.rust.cargo { CargoFeature }
-import v1.compiler.compiler_tests_rust { compiler_tests_source }
-import v1.compiler.closure_stub_v2_std_integer_rust { closure_stub_v2_std_integer_source }
-import v1.compiler.closure_stub_v2_std_text_rust { closure_stub_v2_std_text_source }
-import v1.compiler.coercion {
-  coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding,
-  declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization,
-  type_realization_decision, realized_checkpoint, realization_host_numeric_spelling,
-  realization_is_host_numeric, target_checkpoints,
-  rust_variant_value_realization, rust_variant_arm_is_bound_somewhere
-}
-import std.coercion {
-  TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent,
-  TypeRealizationDecision
-}
-import v1.compiler.dag_collect_support { connective_name }
-import v1.compiler.trait_derive_emit {
-  v1_emit_enum_derives,
-  v1_shared_codec_impls_source,
-  v1_trait_derive_refuse,
-  v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls,
-  v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings,
-  v1_generic_params_needing_clone_bound,
-  v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds,
-  v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head,
-  v1_item_wf_propagated_clone_bounded_param_names,
-  v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement,
-  v1_map_key_head_names_in_type_expr,
-  v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params,
-  v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds,
-  v1_clone_impl_required_type_params,
-  v1_trait_derive_refuse, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal,
-  trait_derive_emit_fn_clone_bound_keyed_carrier_module,
-  rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible
-}
-import v1.compiler.trait_bound_witness {
-  v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names,
-  v1_call_forwarding_bound_wrapper_param_names,
-  v1_equality_bound_param_name
-}
-
-import std.types { is_container_type, is_kernel_type, container_template_algebra, container_spelling_is_algebra }
-import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
-import v1.compiler.infer_env {
-  is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
-  type_reference_declaration_reading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType,
-  TypeEnv, TypeBinding, authored_name, lookup_type_by_name, lookup_binding_by_name, lookup_type_for, GlobalBareLookupState, GlobalBareUniqueBinding, GlobalBareAmbiguousBinding, empty_symbol_index, empty_type_env, declaration_ref_of_declaration_node, bare_occurrence_binding, overlay_skips_kernel_name, BareOccurrenceBinding, BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName, BareOccurrenceUnbound, BareOccurrenceUndecided, binding_declares_span, type_reference_declaration_ref, symbol_index_lookup }
-import std.operator_realization {
-  OperatorRealization, HostOperator, StructuralEquality, StructuralComparison, OperatorRealizationRefused,
-  OperandRealization, HostNumericOperand, StructuralOperand, OperandIdentityUnavailable,
-  HostRealizedOperand, KernelMintedType, GenericTypeParameter, HostContainer, UnnamedSynthesizedType, HostTextCarrier,
-  OperandShapeFacts, OperandDeclaration,
-  StructuralOrderingBinding, OrderingTest, OrderingIs, OrderingIsNot,
-  OperandDemand, DemandsBothOperands, DemandsRightOnlyWhenLeftIs, DemandsRightOnlyWhenLeftIsAbsent,
-  operator_realization_for, operator_realization_refusal_message, operand_demand, binop_label
-}
-import gunbc.structural_realization_bindings { structural_ordering_rows, kernel_grounding_rows, kernel_mint_declaration_rows, kernel_optional_mint_name }
-import gunbc.rust_source_type_bindings { rust_host_option_carrier_declarations }
-import std.literal_elaboration { KernelIntLiteral, kernel_grounding_for, KernelGroundingFound, KernelGroundingAbsent, KernelGroundingAmbiguous, kernel_mint_ownership, DeclarationOwnsTheMint, DeclarationDoesNotOwnTheMint, KernelMintOwnershipAmbiguous, kernel_mint_declaration_for, KernelMintDeclarationFound, KernelMintDeclarationAbsent, KernelMintDeclarationAmbiguous }
-import v1.compiler.infer_types {
-  resolved_type, normalize_access_type_node, for_each_element_type_node,
-  child_type_node, emit_map_has,
-  node_is_keyed_collection, node_is_element_collection, node_is_set_collection, node_is_collection,
-  type_is_ordered_element_run,
-  is_product_type, is_coproduct_type, is_unit_like
-}
-import v1.compiler.infer_method {
-  infer_builtin_call_type
-}
-import v1.compiler.infer_sigs { ResolvedFuncEnv }
-import v1.compiler.infer_items {
-  ItemLookup, ItemFound, ItemLeafAmbiguous, ItemNotFound,
-  ResolvedGraph, TypedModule,
-  ItemInfo, DataItem, TypeItem, ResourceItem, OtherItem,
-  item_kind, item_is_effectful_callee
-}
-import v1.compiler.infer_service {
-  is_typed_service_call_receiver, extract_typed_service_name,
-  service_endpoint_supply, service_endpoint_answer, service_operation_items, service_data_values,
-  ServiceEndpointSupply, EndpointOperationParameter, EndpointLiteral, EndpointModuleDataLiteral,
-  EndpointModuleExpression, EndpointParameterNameUnbound
-}
-import v1.compiler.infer {
-  is_lambda_expr,
-  InferScope,
-  build_params_scope, extend_scope,
-  build_emit_graph_info,
-  emit_graph_info_from_declarations,
-  imported_owner_of_bare_ref,
-  declared_return_type_node,
-  match_unguarded_absent_arm_index, optional_match_arm_sees_present_value,
-  expr_span,
-  resolved_type_name,
-  expand_type_for_field_access,
-  is_where_refinement_type,
-  call_args_by_name,
-  caller_resource_requirements, established_resource_binding
-}
-import v1.compiler.infer_emit_info {
-  EmitGraphInfo, EmitDeclarations, ValueRefIndex, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf, type_summary_at_key,
-  lookup_emit_type_summary, empty_emit_graph_info,
-  DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
-  TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
-  emit_info_with_fold_binding, emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
-  is_enum_in_summaries, find_variant_parent, is_known_variant,
-  variant_belongs_to_enum, variant_summary_key,
-  collect_type_node_import_surface_names
-  collect_type_node_import_surface_occurrences, TypeSurfaceOccurrence, dedupe_nonempty_strings
-}
-import v1.compiler.resolve { get_exported_names }
-import v1.compiler.infer_resolve {
-  resolve_node, is_width_nat_type_literal, applied_arg_is_width_resolution_position,
-}
-import v1.compiler.ownership { OwnershipProof, analyze_ownership, analyze_ownership_of_names, analyze_single_fold, build_movable_set, build_moved_argument_occurrences, build_read_only_params, collect_callable_refs, analyze_dying_base_sites }
-import std.induction { SubValueUnknown, InductiveField }
-
-import v1.compiler.emit {
-  BlockEmitState, TcoFrame, TcoReassignInput, InterpPart, rust_literal_for_pattern,
-  emit_literal, emit_bin_op_symbol, emit_keyword, emit_node_type, render_node_type, render_named_type_arguments,
-  emit_container, emit_keyed_container_type, keyed_container_has_target_inhabitant, render_tuple_parts, emit_ident, emit_let_binding,
-  emit_let_binding_annotated, emit_return, emit_unary_op, emit_lambda, emit_error_expr,
-  emit_lambda_params, emit_null_coalesce, emit_list_lit_expr, emit_shared_expr,
-  emit_typed_cast_shared, emit_string_literal, emit_simple_expr, escape_rust_interp_text,
-  empty_emit_scope, module_emit_scope, scope_after_expr, lookup_item_by_identity, has_nested_records_node,
-  emit_data_value_json, emit_declared_optional_row_json, EmitterOutcome, Emitted, Refused, is_null_coalesce, has_service_items,
-  order_typed_call_args_from_semantics, is_tco_eligible, is_self_recursive, emit_shared_tco_expr,
-  tco_reassign_core, shared_tco_reassign, tco_loop_slot_name, tco_loop_iteration_lets, service_fallback_transport,
-  effective_operation_transport, ServiceFieldSet, compute_service_fields, service_field_decls,
-  service_field_ctors, extract_modifier_names, seed_bindings, emit_typed_if_shared,
-  emit_typed_let_shared,
-  child_from_key,
-  BoundOperation, RestBound, ShellBound, UnboundOperation, FileBound, BindingRefused,
-  ShellResultField, ShellResultChannel, ShellChanStdout, ShellChanStderr,
-  ShellChanExitSuccess, ShellChanExitCode, ShellChanStdoutLines,
-  ShellChanStderrTruncated, ShellChanStderrTotalBytes, ShellChanStderrRetainedBytes,
-  ShellChanOverran, ShellChanWallDeadlineSeconds,
-  ShellChannelNotRealizedByTarget, ShellCapturePolicyInputAbsent, shell_emission_refusal_fact, shell_result_channel_key,
-  shell_channel_is_capture_accounting, operation_declares_required_stderr_capture_policy,
-  bind_operation_transport, transport_binding_refusal_fact, emit_unbound_operation_refusal,
-  NativeEffectRealizationAdmission, NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable,
-  NativeServiceEffect, NativeResourceEffect, NativeTransportHandler, NativeCapabilityToken, NativeEffectDeclSite, native_effect_resolution,
-  admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal,
-  FileVerb, FileStageStdin, FileAcquireStage, FileReleaseStage, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList,
-  FileResultField, FileResultChannel, FileChanSuccess, FileChanByteCount,
-  FileChanPath, FileChanError, FileChanErrorKind, FileChanContent
-}
-import v1.compiler.languages {
-  wrap_shared_type,
-  sharing_wrap_ctor_for_target,
-  sharing_wrap_ctor_open_for_target,
-  sharing_wrap_ctor_close_for_target,
-  sharing_type_is_wrapped_for_target
-}
-import v1.compiler.emit_core_support {
-  EmitResult, TestProjection,
-  escape_json_string, module_to_filename, module_filename_collision_diagnostics, emitted_symbol_collision_diagnostics, make_indent,
-  to_snake, to_screaming_snake, is_upper,
-  sanitize_service_name, capitalize_first, service_var_name, to_pascal,
-  escape_string_literal_body, unique_strings, to_string, to_string_helper,
-  test_function_name,
-  apply_type_template1, apply_type_template2, apply_type_template3,
-  apply_named_template, language_spec,
-  is_type_alias_return_node,
-  is_type_def_item, is_type_alias_item, is_type_decl_item, is_leaf_type_item,
-  has_mock_prefix, extract_test_projections
-}
-
 fn render_rust_applied_via_emit_info(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
@@ -3394,7 +3053,7 @@ fn emit_rust(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_c
   emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(), output_form: v1.compiler.artifact.StandaloneAssembly)
 }
 
-fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, selection: RustModuleRenderSelection, partition_rows: List<GeneratedPartitionCrateRow>, output_form: RustEmitOutputForm) -> EmitResult {
+fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, output_form: v1.compiler.artifact.RustEmitOutputForm) -> v1.compiler.emit_core_support.EmitResult {
   let ctx = build_emit_rust_context(typed: typed, declarations: declarations)
   let emit_info = ctx.emit_info
   let registry = ctx.registry
@@ -3406,43 +3065,43 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
   let shared_types = emit_info.shared_types
   let anonymous_record_diags = ctx.anonymous_record_diags
   if anonymous_record_diags |> count > 0 {
-    return EmitResult { files: [], diagnostics: anonymous_record_diags, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: anonymous_record_diags, emitted_edges: [], rust_crates: [] }
   }
   let effectful_recursion_diags = ctx.effectful_recursion_diags
   if effectful_recursion_diags |> count > 0 {
-    return EmitResult { files: [], diagnostics: effectful_recursion_diags, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: effectful_recursion_diags, emitted_edges: [], rust_crates: [] }
   }
-  let filename_collisions = module_filename_collision_diagnostics(typed: typed)
+  let filename_collisions = v1.compiler.emit_core_support.module_filename_collision_diagnostics(typed: typed)
   if filename_collisions |> count > 0 {
-    return EmitResult { files: [], diagnostics: filename_collisions, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: filename_collisions, emitted_edges: [], rust_crates: [] }
   }
-  let symbol_collisions = emitted_symbol_collision_diagnostics(typed: typed)
+  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed)
   if symbol_collisions |> count > 0 {
-    return EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }
   let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, shared_types: shared_types, type_summaries: emit_info.value_refs.type_summaries, source_indices: ctx.closure_source_indices)
   if shared_consistency_diags |> count > 0 {
-    return EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: shared_consistency_diags, emitted_edges: [], rust_crates: [] }
   }
   let test_projections = ctx.test_projections
   let module_emissions = typed.modules
     |> filter(tm => rust_module_render_selection_renders(
       selection: selection,
-      module_name: authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)))
+      module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)))
     |> map(tm => emit_module_full_with_dispositions(typed_module: tm, ctx: ctx, typed_modules: typed.modules))
   let published_module_emissions = module_emissions |> filter(e =>
-    (e.module_refusals |> filter(r => is_error_diagnostic(d: r.diagnostic)) |> count) == 0)
+    (e.module_refusals |> filter(r => v1.std.core.is_error_diagnostic(d: r.diagnostic)) |> count) == 0)
   let unpublished_module_paths = module_emissions
-    |> filter(e => (e.module_refusals |> filter(r => is_error_diagnostic(d: r.diagnostic)) |> count) > 0)
+    |> filter(e => (e.module_refusals |> filter(r => v1.std.core.is_error_diagnostic(d: r.diagnostic)) |> count) > 0)
     |> map(e => e.file.path)
   let module_files = published_module_emissions |> map(e => e.file)
   let module_refusals = module_emissions |> flat_map(e => e.module_refusals)
   let module_paths = typed.modules
     |> map(tm => rust_module_emit_path(
-      module_name: authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)))
+      module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)))
     |> filter(path => (unpublished_module_paths |> filter(p => p == path) |> count) == 0)
   let test_module_names = typed.modules
-    |> map(tm => authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))
+    |> map(tm => v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module))
     |> filter(name =>
       ((test_projections |> filter(p => p.module_name == name)) |> count > 0)
       && ((unpublished_module_paths |> filter(p => p == rust_module_emit_path(module_name: name)) |> count) == 0))
@@ -3452,25 +3111,25 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
     |> map(name => emit_test_file(
       module_name: name,
       projections: test_projections |> filter(p => p.module_name == name)))
-  let has_services = has_service_items(typed: typed)
+  let has_services = v1.compiler.emit.has_service_items(typed: typed)
   let has_pipeline = compiler_pipeline_entry_is_retained_host(modules: typed.modules)
   let crate_name = if has_pipeline { "v1_compiler" } else { "v1_compiled" }
   let native_ingress = native_ingress_program_resolution(modules: typed.modules, registry: ctx.registry)
   let native_ingress_refusals = native_ingress_program_diagnostics(resolution: native_ingress, modules: typed.modules)
   if native_ingress_refusals |> count > 0 {
-    return EmitResult { files: [], diagnostics: native_ingress_refusals, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: native_ingress_refusals, emitted_edges: [], rust_crates: [] }
   }
   let native_effects = native_entry_effects(modules: typed.modules, registry: ctx.registry, ingress: native_ingress)
-  let rust_crate = EmittedRustCrate {
+  let rust_crate = gunbc.rust_emitted_crate.EmittedRustCrate {
     crate_name: crate_name,
-    demand: EmittedCrateDependencyDemand {
+    demand: gunbc.rust_emitted_crate.EmittedCrateDependencyDemand {
       renders_clap_cli: has_pipeline,
       renders_async_services: has_services || closure_renders_async_trait_resource(typed: typed) || native_entry_has_effects(effects: native_effects)
     }
   }
   let native_effect_refusals = native_entry_effect_diagnostics(effects: native_effects, modules: typed.modules)
   if native_effect_refusals |> count > 0 {
-    return EmitResult { files: [], diagnostics: native_effect_refusals, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: native_effect_refusals, emitted_edges: [], rust_crates: [] }
   }
   let main_file = emit_main_rs(modules: typed.modules, has_services: has_services, crate_name: crate_name, effects: native_effects, ingress: native_ingress)
   let cli_dispatch_file = if has_pipeline { [emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
@@ -3515,7 +3174,7 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
     cli_host_boundary_file |> map(f => f.path),
     test_file_paths
   )
-  let lib_rs_admission = admit_lib_rs_module_owners(
+    let lib_rs_admission = admit_lib_rs_module_owners(
     all_module_paths: all_mod_paths,
     has_compiler_tests: has_pipeline,
     partition_rows: partition_rows
@@ -3523,28 +3182,28 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
   let lib_rs_refusals = match lib_rs_admission {
     EmitLibRsAdmissionAdmitted { shell_names: _ } => []
     EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages } =>
-      [make_error_node(
-        diagnostic: Stage0PartitionOwnerEmissionRefused { module_basename: module_basename, packages: packages, span: no_span() },
+      [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.Stage0PartitionOwnerEmissionRefused { module_basename: module_basename, packages: packages, span: v1.std.core.no_span() },
         module_name: module_basename)]
   }
   if lib_rs_refusals |> count > 0 {
-    return EmitResult { files: [], diagnostics: lib_rs_refusals, emitted_edges: [], rust_crates: [] }
+    return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: lib_rs_refusals, emitted_edges: [], rust_crates: [] }
   }
   let lib_rs_shell_names = match lib_rs_admission {
     EmitLibRsAdmissionAdmitted { shell_names: names } => names
     EmitLibRsAdmissionRefused { module_basename: _, packages: _ } => []
   }
   let head_files = match output_form {
-    StandaloneAssembly => emit_standalone_rust_lane(
+    v1.compiler.artifact.StandaloneAssembly => emit_standalone_rust_lane(
       shell_names: lib_rs_shell_names,
       has_compiler_tests: has_pipeline,
       main_file: main_file
     )
-    WorkspaceFinalFiles => emit_workspace_final_lane(main_file: main_file)
+    v1.compiler.artifact.WorkspaceFinalFiles => emit_workspace_final_lane(main_file: main_file)
   }
   let manifest_files = match output_form {
-    StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
-    WorkspaceFinalFiles => []
+    v1.compiler.artifact.StandaloneAssembly => [emit_emitted_population_manifest(paths: emitted_paths)]
+    v1.compiler.artifact.WorkspaceFinalFiles => []
   }
   let emitted_files = concat(head_files, all_mod_files, shared_codec_impls_file, compiler_tests_file, cli_host_boundary_file, test_files)
   let files = concat(emitted_files, manifest_files)
@@ -3559,7 +3218,7 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
     compiler_tests_file |> map(f => ScanFragmentSource { file: f }))
   let generated_fragment_files = generated_fragment_sources(sources: generated_fragment_carriages)
   let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
-  EmitResult {
+  v1.compiler.emit_core_support.EmitResult {
     files: files,
     diagnostics: module_refusals,
     emitted_edges: concat(published_module_emissions |> flat_map(e => e.emitted_edges), inline_edges),
@@ -3815,7 +3474,7 @@ fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
     |> join(separator: "\n")
 }
 
-fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitLibRsOutcome {
+fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsOutcome {
   match admit_lib_rs_module_owners(all_module_paths: all_module_paths, has_compiler_tests: has_compiler_tests, partition_rows: partition_rows) {
     EmitLibRsAdmissionAdmitted { shell_names: shell_names } =>
       EmitLibRsOk { file: render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests) }
@@ -22385,19 +22044,19 @@ fn emit_dry_run_module() -> GeneratedFileFacts {
 }
 
 type EmitLibRsOutcome
-  = EmitLibRsOk { file: TextFile }
+  = EmitLibRsOk { file: v1.std.core.TextFile }
   | EmitLibRsRefused { module_basename: String, packages: List<String> }
 
 type EmitLibRsAdmission
   = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
   | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
 
-fn emit_lib_rs_first_ambiguous(file_derived_names: List<String>, partition_rows: List<GeneratedPartitionCrateRow>) -> String {
+fn emit_lib_rs_first_ambiguous(file_derived_names: List<String>, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> String {
   let ambiguous = file_derived_names
-    |> filter(n => match stage0_partition_module_owner_package_name(module_basename: n, rows: stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
-      Stage0PartitionModuleOwnerOwned { package_name: _ } => false
-      Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
-      Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
+    |> filter(n => match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: n, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => false
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
     })
   match ambiguous |> first {
     Present { value: n } => n
@@ -22405,7 +22064,7 @@ fn emit_lib_rs_first_ambiguous(file_derived_names: List<String>, partition_rows:
   }
 }
 
-fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
   let first_ambiguous = if has_compiler_tests {
     emit_lib_rs_first_ambiguous(file_derived_names: file_derived_names, partition_rows: partition_rows)
@@ -22413,20 +22072,20 @@ fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests
     ""
   }
   if first_ambiguous != "" {
-    match stage0_partition_module_owner_package_name(module_basename: first_ambiguous, rows: stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
-      Stage0PartitionModuleOwnerAmbiguous { module_basename: m, packages: ps } =>
+    match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: first_ambiguous, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: m, packages: ps } =>
         EmitLibRsAdmissionRefused { module_basename: m, packages: ps }
-      Stage0PartitionModuleOwnerOwned { package_name: owner } =>
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
         EmitLibRsAdmissionRefused { module_basename: first_ambiguous, packages: [owner] }
-      Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: missing_module } =>
         EmitLibRsAdmissionRefused { module_basename: missing_module, packages: [] }
     }
   } else {
     let shell_names = if has_compiler_tests {
-      file_derived_names |> filter(n => match stage0_partition_module_owner_package_name(module_basename: n, rows: stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
-        Stage0PartitionModuleOwnerOwned { package_name: _ } => false
-        Stage0PartitionModuleOwnerMissing { module_basename: _ } => true
-        Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
+      file_derived_names |> filter(n => match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: n, rows: gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)) {
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: _ } => false
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => true
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
       })
     } else {
       file_derived_names
@@ -22435,7 +22094,7 @@ fn admit_lib_rs_module_owners(all_module_paths: List<String>, has_compiler_tests
   }
 }
 
-fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool) -> TextFile {
+fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool) -> v1.std.core.TextFile {
   let mod_names = if has_compiler_tests {
     order_lib_rs_mod_names(mod_names: shell_names)
   } else {
@@ -22457,7 +22116,7 @@ fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool)
     |> map(n => concat(generated_item_attr, emit_lib_rs_mod_decl(mod_name: n)))
 
   let hand_maintained_mods = if has_compiler_tests {
-    generated_pub_mod_block
+    gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block
   } else {
     ""
   }
@@ -22484,14 +22143,14 @@ fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool)
     hand_maintained_mods,
     "\n\n", shared_types,
     test_mod)
-  TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
+  v1.std.core.TextFile { path: concat(rust_source_root(), "lib", rust_source_ext()), content: concat(content, "\n") }
 }
 
-fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, main_file: TextFile) -> List<TextFile> {
+fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
   let lib_file = render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests)
   [lib_file, main_file]
 }
 
-fn emit_workspace_final_lane(main_file: TextFile) -> List<TextFile> {
+fn emit_workspace_final_lane(main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
   [main_file]
 }
