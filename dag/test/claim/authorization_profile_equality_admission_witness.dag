@@ -42,15 +42,11 @@ fn admits_rows(name: String, source: String) -> gunbc.instruments.multi_module_c
   ])
 }
 
-fn refuses_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn refuses_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: eq_fixture(source), paths: [join(["src/", name, ".rs"], "")]),
-    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
   ])
-}
-
-fn blocked_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn a_bound_set_field_compared_through_set_union_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -78,33 +74,33 @@ test fn a_declared_generic_record_field_admits() -> gunbc.instruments.multi_modu
 }
 
 test fn a_direct_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_direct_set_of_function_values", source: case_direct_set_of_function_values_source)
+  refuses_rows(source: case_direct_set_of_function_values_source)
 }
 
 test fn an_alias_of_a_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_alias_set_of_function_values", source: case_alias_set_of_function_values_source)
+  refuses_rows(source: case_alias_set_of_function_values_source)
 }
 
 test fn an_alias_of_a_map_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_alias_map_of_function_values", source: case_alias_map_of_function_values_source)
+  refuses_rows(source: case_alias_map_of_function_values_source)
 }
 
 test fn a_parameterised_alias_over_a_function_value_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_parameterised_alias_of_function_values", source: case_parameterised_alias_of_function_values_source)
+  refuses_rows(source: case_parameterised_alias_of_function_values_source)
 }
 
 test fn a_record_whose_field_is_a_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_record_over_set_of_function_values", source: case_record_over_set_of_function_values_source)
+  refuses_rows(source: case_record_over_set_of_function_values_source)
 }
 
 test fn a_foreign_type_spelled_set_with_a_function_member_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_foreign_set_spelling", source: case_foreign_set_spelling_source)
+  refuses_rows(source: case_foreign_set_spelling_source)
 }
 
 test fn a_comparison_over_an_unbounded_type_parameter_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(name: "eq_probe_unbounded_type_parameter", source: case_unbounded_type_parameter_source)
+  refuses_rows(source: case_unbounded_type_parameter_source)
 }
 
 test fn two_sets_of_distinct_element_types_are_not_silently_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blocked_rows(source: case_distinct_element_types_source)
+  refuses_rows(source: case_distinct_element_types_source)
 }
