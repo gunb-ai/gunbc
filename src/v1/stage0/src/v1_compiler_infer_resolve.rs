@@ -992,6 +992,29 @@ pub fn resolve_generic_use_decl(env: Rc<TypeEnv>, n: Rc<Node>) -> Rc<Node> {
     }
 }
 
+pub fn reference_names_kernel_container(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
+    {
+        let authored = crate::v1_compiler_infer_env::authored_name(env, n.clone());
+        if crate::std_types::is_container_type(n.name.clone()) {
+            true
+        } else {
+            if !v1_rt::contains(authored.clone(), ".".to_string()) {
+                false
+            } else {
+                {
+                    let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
+                    (crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
+                        leaf.clone(),
+                    ) && crate::std_kernel_spelling::kernel_spelling_holds_home(
+                        crate::v1_compiler_infer_env::qualified_all_but_last(authored.clone()),
+                        leaf.clone(),
+                    ))
+                }
+            }
+        }
+    }
+}
+
 pub fn is_user_generic_use_site(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     {
         let has_structure = (n.connective.clone() != Connective::NoConnective);
@@ -1001,7 +1024,7 @@ pub fn is_user_generic_use_site(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
             {
                 let decl = resolve_generic_use_decl(env.clone(), n.clone());
                 if ((decl.params.clone().len() as i64) > 0) {
-                    if ((crate::std_types::is_container_type(n.name.clone())
+                    if ((reference_names_kernel_container(n.clone(), env.clone())
                         || ((n.return_cardinality.clone()
                             == crate::v1_std_core::Cardinality::CardOptional)
                             && crate::v1_compiler_infer_types::node_is_element_collection(

@@ -18531,7 +18531,7 @@ fn native_ingress_ref_text(r: NativeIngressRef) -> String {
 }
 
 type NativeIngressRefReading
-  = NativeIngressRefRead { reference: NativeIngressRef }
+  = NativeIngressRefRead { reference: NativeIngressRef, node: v1.std.core.Node }
   | NativeIngressRefUnread { reason: String }
 
 fn native_ingress_literal_text(n: v1.std.core.Node) -> String? {
@@ -18603,7 +18603,7 @@ fn native_ingress_literal_ref(n: v1.std.core.Node, role: String, env: v1.compile
             if !whole {
               NativeIngressRefUnread { reason: concat(role, concat(" names ", concat(m, concat(".", concat(d, concat(" at field [", concat(field_kind, "], not the whole declaration"))))))) }
             } else {
-              NativeIngressRefRead { reference: NativeIngressRef { module_path: m, decl_name: d } }
+              NativeIngressRefRead { reference: NativeIngressRef { module_path: m, decl_name: d }, node: n }
             }
           }
         }
@@ -18860,7 +18860,7 @@ fn native_ingress_unresolved(program: String, reason: String) -> NativeIngressRe
 
 type NativeIngressStartupReading
   = NativeIngressNoStartup
-  | NativeIngressStartupNamed { reference: NativeIngressRef }
+  | NativeIngressStartupNamed { reference: NativeIngressRef, node: v1.std.core.Node }
   | NativeIngressStartupUnread { reason: String }
 
 fn native_ingress_startup_reading(descriptor: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> NativeIngressStartupReading {
@@ -18882,7 +18882,7 @@ fn native_ingress_startup_reading(descriptor: v1.std.core.Node, env: v1.compiler
                 Present { value: f } =>
                   match native_ingress_literal_ref(n: f, role: "the startup fold", env: env) {
                     NativeIngressRefUnread { reason: why } => NativeIngressStartupUnread { reason: why }
-                    NativeIngressRefRead { reference: r } => NativeIngressStartupNamed { reference: r }
+                    NativeIngressRefRead { reference: r, node: fold_node } => NativeIngressStartupNamed { reference: r, node: fold_node }
                   }
               }
             }
@@ -18895,7 +18895,7 @@ fn native_ingress_startup_reading(descriptor: v1.std.core.Node, env: v1.compiler
 fn native_ingress_ref_reasons(reading: NativeIngressRefReading) -> List<String> {
   match reading {
     NativeIngressRefUnread { reason: why } => [why]
-    NativeIngressRefRead { reference: _ } => []
+    NativeIngressRefRead { reference: _, node: _ } => []
   }
 }
 
@@ -18909,40 +18909,68 @@ fn native_ingress_site_reasons(reading: NativeIngressSiteReading) -> List<String
 fn native_ingress_function_site(modules: List<v1.compiler.infer_items.TypedModule>, reading: NativeIngressRefReading, role: String) -> NativeIngressSiteReading {
   match reading {
     NativeIngressRefUnread { reason: why } => NativeIngressSiteRefused { reason: why }
-    NativeIngressRefRead { reference: r } => native_ingress_site(modules: modules, r: r, role: role, kind: v1.std.core.ModuleItemFunction, kind_text: "function")
+    NativeIngressRefRead { reference: r, node: _ } => native_ingress_site(modules: modules, r: r, role: role, kind: v1.std.core.ModuleItemFunction, kind_text: "function")
   }
 }
 
-fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, program: NativeIngressRef, descriptor: NativeIngressSite) -> NativeIngressResolution {
-  let si = descriptor.tm.type_env.source_indices
-  let label = native_ingress_ref_text(r: program)
+type NativeIngressDescriptorBodyReading
+  = NativeIngressDescriptorBodyRead { body: v1.std.core.Node }
+  | NativeIngressDescriptorBodyUnread { reason: String }
+
+fn native_ingress_descriptor_body(descriptor: NativeIngressSite) -> NativeIngressDescriptorBodyReading {
   let typed = match descriptor.item.type_annotation {
     Present { value: ta } => native_ingress_type_names(n: ta, env: descriptor.tm.type_env, module_path: "std.compiler_entry", decl_name: "NativeIngressProgram")
     Absent => false
   }
   match descriptor.item.body {
-    Absent => native_ingress_unresolved(program: label, reason: "the descriptor has no body")
+    Absent => NativeIngressDescriptorBodyUnread { reason: "the descriptor has no body" }
     Present { value: body } =>
       if !typed {
-        native_ingress_unresolved(program: label, reason: "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram")
+        NativeIngressDescriptorBodyUnread { reason: "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram" }
       } else if !native_ingress_record_literal_of(n: body, env: descriptor.tm.type_env, module_path: "std.compiler_entry", decl_name: "NativeIngressProgram") {
-        native_ingress_unresolved(program: label, reason: "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated")
+        NativeIngressDescriptorBodyUnread { reason: "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated" }
       } else {
-        let binding_ref = match field_value_by_name(record: body, field_name: "binding", source_indices: si) {
-          Present { value: b } => native_ingress_literal_ref(n: b, role: "the binding constructor", env: descriptor.tm.type_env)
-          Absent => NativeIngressRefUnread { reason: "the descriptor names no binding constructor" }
-        }
-        let handler_ref = match field_value_by_name(record: body, field_name: "handler", source_indices: si) {
-          Present { value: h } => native_ingress_literal_ref(n: h, role: "the handler", env: descriptor.tm.type_env)
-          Absent => NativeIngressRefUnread { reason: "the descriptor names no handler" }
-        }
-        let startup_reading = native_ingress_startup_reading(descriptor: body, env: descriptor.tm.type_env)
+        NativeIngressDescriptorBodyRead { body: body }
+      }
+  }
+}
+
+type NativeIngressDescriptorRefs {
+  binding: NativeIngressRefReading
+  handler: NativeIngressRefReading
+  startup: NativeIngressStartupReading
+}
+
+fn native_ingress_descriptor_refs(body: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> NativeIngressDescriptorRefs {
+  let si = env.source_indices
+  NativeIngressDescriptorRefs {
+    binding: match field_value_by_name(record: body, field_name: "binding", source_indices: si) {
+      Present { value: b } => native_ingress_literal_ref(n: b, role: "the binding constructor", env: env)
+      Absent => NativeIngressRefUnread { reason: "the descriptor names no binding constructor" }
+    },
+    handler: match field_value_by_name(record: body, field_name: "handler", source_indices: si) {
+      Present { value: h } => native_ingress_literal_ref(n: h, role: "the handler", env: env)
+      Absent => NativeIngressRefUnread { reason: "the descriptor names no handler" }
+    },
+    startup: native_ingress_startup_reading(descriptor: body, env: env)
+  }
+}
+
+fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, program: NativeIngressRef, descriptor: NativeIngressSite) -> NativeIngressResolution {
+  let label = native_ingress_ref_text(r: program)
+  match native_ingress_descriptor_body(descriptor: descriptor) {
+    NativeIngressDescriptorBodyUnread { reason: why } => native_ingress_unresolved(program: label, reason: why)
+    NativeIngressDescriptorBodyRead { body: body } => {
+        let refs = native_ingress_descriptor_refs(body: body, env: descriptor.tm.type_env)
+        let binding_ref = refs.binding
+        let handler_ref = refs.handler
+        let startup_reading = refs.startup
         let binding_site = native_ingress_function_site(modules: modules, reading: binding_ref, role: "the binding constructor")
         let handler_site = native_ingress_function_site(modules: modules, reading: handler_ref, role: "the handler")
         let startup_site = match startup_reading {
           NativeIngressNoStartup => none
           NativeIngressStartupUnread { reason: why } => Present { value: NativeIngressSiteRefused { reason: why } }
-          NativeIngressStartupNamed { reference: r } => Present { value: native_ingress_site(modules: modules, r: r, role: "the startup fold", kind: v1.std.core.ModuleItemFunction, kind_text: "function") }
+          NativeIngressStartupNamed { reference: r, node: _ } => Present { value: native_ingress_site(modules: modules, r: r, role: "the startup fold", kind: v1.std.core.ModuleItemFunction, kind_text: "function") }
         }
         let found_startup = match startup_site {
           Present { value: NativeIngressSiteFound { site: st } } => Present { value: st }
@@ -18952,7 +18980,7 @@ fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.
           match startup_site { Present { value: rd } => native_ingress_site_reasons(reading: rd)  Absent => [] }))
         let binding_reasons = match binding_site {
           NativeIngressSiteFound { site: b } => match binding_ref {
-            NativeIngressRefRead { reference: r } => native_ingress_binding_refusals(binding: b, r: r, registry: registry)
+            NativeIngressRefRead { reference: r, node: _ } => native_ingress_binding_refusals(binding: b, r: r, registry: registry)
             NativeIngressRefUnread { reason: _ } => []
           }
           NativeIngressSiteRefused { reason: _ } => []
@@ -18971,10 +18999,10 @@ fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.
         } else {
           match binding_ref {
             NativeIngressRefUnread { reason: why } => native_ingress_unresolved(program: label, reason: why)
-            NativeIngressRefRead { reference: br } =>
+            NativeIngressRefRead { reference: br, node: _ } =>
               match handler_ref {
                 NativeIngressRefUnread { reason: why } => native_ingress_unresolved(program: label, reason: why)
-                NativeIngressRefRead { reference: hr } =>
+                NativeIngressRefRead { reference: hr, node: _ } =>
                   match binding_site {
                     NativeIngressSiteRefused { reason: why } => native_ingress_unresolved(program: label, reason: why)
                     NativeIngressSiteFound { site: b } =>
@@ -18988,7 +19016,7 @@ fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.
                         handler: hr,
                         request_parameters: native_ingress_request_parameters(handler: h, startup: found_startup),
                         startup: match startup_reading {
-                          NativeIngressStartupNamed { reference: sr } => Present { value: sr }
+                          NativeIngressStartupNamed { reference: sr, node: _ } => Present { value: sr }
                           _ => none
                         },
                       } }
@@ -19001,7 +19029,12 @@ fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.
   }
 }
 
-fn native_ingress_program_resolution(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> NativeIngressResolution? {
+type NativeIngressEntryProgram {
+  entry_module: String
+  program: NativeIngressRefReading
+}
+
+fn native_ingress_entry_program(modules: List<v1.compiler.infer_items.TypedModule>) -> NativeIngressEntryProgram? {
   match compiler_pipeline_entry_decl(modules: modules) {
     Absent => none
     Present { value: d } =>
@@ -19022,15 +19055,72 @@ fn native_ingress_program_resolution(modules: List<v1.compiler.infer_items.Typed
               Absent => NativeIngressRefUnread { reason: "the NativeIngressDriver row has no body" }
             }
         }
-        Present { value: match program_ref {
-          NativeIngressRefUnread { reason: why } => native_ingress_unresolved(program: concat(d.module_name, " compiler_pipeline_entry"), reason: why)
-          NativeIngressRefRead { reference: r } =>
-            match native_ingress_site(modules: modules, r: r, role: "the program reference", kind: v1.std.core.ModuleItemDataValue, kind_text: "data declaration") {
-              NativeIngressSiteRefused { reason: why } => native_ingress_unresolved(program: native_ingress_ref_text(r: r), reason: why)
-              NativeIngressSiteFound { site: descriptor } => native_ingress_program_from_descriptor(modules: modules, registry: registry, program: r, descriptor: descriptor)
-            }
-        } }
+        Present { value: NativeIngressEntryProgram { entry_module: d.module_name, program: program_ref } }
       }
+  }
+}
+
+fn native_ingress_program_resolution(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> NativeIngressResolution? {
+  match native_ingress_entry_program(modules: modules) {
+    Absent => none
+    Present { value: e } => Present { value: match e.program {
+      NativeIngressRefUnread { reason: why } => native_ingress_unresolved(program: concat(e.entry_module, " compiler_pipeline_entry"), reason: why)
+      NativeIngressRefRead { reference: r, node: _ } =>
+        match native_ingress_site(modules: modules, r: r, role: "the program reference", kind: v1.std.core.ModuleItemDataValue, kind_text: "data declaration") {
+          NativeIngressSiteRefused { reason: why } => native_ingress_unresolved(program: native_ingress_ref_text(r: r), reason: why)
+          NativeIngressSiteFound { site: descriptor } => native_ingress_program_from_descriptor(modules: modules, registry: registry, program: r, descriptor: descriptor)
+        }
+    } }
+  }
+}
+
+fn native_ingress_provider_site(n: v1.std.core.Node) -> std.generated_provider.GeneratedProviderSite {
+  std.generated_provider.GeneratedProviderSite {
+    cause: std.generated_provider.GeneratedNativeIngressReference,
+    at: n.span,
+    occurrence: match n.occurrence_identity {
+      std.occurrence_identity.OccurrenceSynthetic => Absent
+      _ => Present { value: n.occurrence_identity }
+    }
+  }
+}
+
+fn native_ingress_ref_demands(reading: NativeIngressRefReading) -> List<std.generated_provider.GeneratedProviderDemand> {
+  match reading {
+    NativeIngressRefRead { reference: r, node: n } => [std.generated_provider.generated_provider_demand(declaration: std.decl_ref.decl_ref(module_path: r.module_path, decl_name: r.decl_name), site: native_ingress_provider_site(n: n))]
+    NativeIngressRefUnread { reason: _ } => []
+  }
+}
+
+fn native_ingress_startup_demands(reading: NativeIngressStartupReading) -> List<std.generated_provider.GeneratedProviderDemand> {
+  match reading {
+    NativeIngressStartupNamed { reference: r, node: n } => [std.generated_provider.generated_provider_demand(declaration: std.decl_ref.decl_ref(module_path: r.module_path, decl_name: r.decl_name), site: native_ingress_provider_site(n: n))]
+    NativeIngressNoStartup => []
+    NativeIngressStartupUnread { reason: _ } => []
+  }
+}
+
+fn native_ingress_descriptor_demands(modules: List<v1.compiler.infer_items.TypedModule>, program: NativeIngressRef) -> List<std.generated_provider.GeneratedProviderDemand> {
+  match native_ingress_site(modules: modules, r: program, role: "the program reference", kind: v1.std.core.ModuleItemDataValue, kind_text: "data declaration") {
+    NativeIngressSiteRefused { reason: _ } => []
+    NativeIngressSiteFound { site: descriptor } =>
+      match native_ingress_descriptor_body(descriptor: descriptor) {
+        NativeIngressDescriptorBodyUnread { reason: _ } => []
+        NativeIngressDescriptorBodyRead { body: body } => {
+          let refs = native_ingress_descriptor_refs(body: body, env: descriptor.tm.type_env)
+          concat(native_ingress_ref_demands(reading: refs.binding), concat(native_ingress_ref_demands(reading: refs.handler), native_ingress_startup_demands(reading: refs.startup)))
+        }
+      }
+  }
+}
+
+fn native_ingress_program_provider_demands(modules: List<v1.compiler.infer_items.TypedModule>) -> List<std.generated_provider.GeneratedProviderDemand> {
+  match native_ingress_entry_program(modules: modules) {
+    Absent => []
+    Present { value: e } => match e.program {
+      NativeIngressRefUnread { reason: _ } => []
+      NativeIngressRefRead { reference: r, node: _ } => concat(native_ingress_ref_demands(reading: e.program), native_ingress_descriptor_demands(modules: modules, program: r))
+    }
   }
 }
 
