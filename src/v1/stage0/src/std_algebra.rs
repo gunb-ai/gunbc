@@ -300,7 +300,7 @@ pub struct PartialFunction<K, V> {
 }
 
 #[derive(Clone)]
-pub struct FinitelySupportedFunction<K: std::cmp::Eq + std::hash::Hash, V> {
+pub struct FinitelySupportedFunction<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone> {
     pub lookup: Rc<dyn Fn(K) -> Option<V>>,
     pub empty: Rc<HashMap<K, V>>,
     pub get: Rc<dyn Fn(K) -> Option<V>>,

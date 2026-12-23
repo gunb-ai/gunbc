@@ -137,9 +137,9 @@ pub fn v1_repr_grounding_derive_elem_shape_for_ord_carrier(
 }
 
 pub fn v1_with_map_key_requirement(
-    base: Rc<Vec<RustCapability>>,
+    base: Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>>,
     map_key_required: bool,
-) -> Rc<Vec<RustCapability>> {
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     if map_key_required.clone() {
         crate::extdeps_languages_rust_capabilities::derive_traits_union(
             base,
@@ -197,20 +197,31 @@ pub fn v1_keyed_map_verdict_from_algebra(
     type_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KeyedMapVerdict> {
-    match crate::std_types::container_template_algebra(crate::v1_std_core::authored_name_at(
-        source_indices,
-        type_expr,
-    )) {
-        Some(algebra) => {
-            if ((algebra.clone() == "FinitelySupportedFunction".to_string())
-                || (algebra.clone() == "PartialFunction".to_string()))
-            {
-                Rc::new(KeyedMapVerdict::KeyedMap)
-            } else {
-                Rc::new(KeyedMapVerdict::NotKeyedMap)
+    {
+        let name = crate::v1_std_core::authored_name_at(source_indices, type_expr);
+        let leaf = crate::v1_std_core::qualified_last_segment(name.clone());
+        match crate::std_types::container_template_algebra(leaf.clone()) {
+            Some(algebra) => {
+                let declared_alias = ((name.clone()
+                    == v1_rt::concat("std.types.".to_string(), leaf.clone()))
+                    && crate::std_kernel_spelling::kernel_spelling_holds_home(
+                        "std.types".to_string(),
+                        leaf.clone(),
+                    ));
+                let declared_carrier =
+                    (name.clone() == v1_rt::concat("std.algebra.".to_string(), algebra.clone()));
+                if ((((name.clone() == leaf.clone()) || declared_alias.clone())
+                    || declared_carrier.clone())
+                    && ((algebra.clone() == "FinitelySupportedFunction".to_string())
+                        || (algebra.clone() == "PartialFunction".to_string())))
+                {
+                    Rc::new(KeyedMapVerdict::KeyedMap)
+                } else {
+                    Rc::new(KeyedMapVerdict::NotKeyedMap)
+                }
             }
+            std::option::Option::None => Rc::new(KeyedMapVerdict::NotKeyedMap),
         }
-        std::option::Option::None => Rc::new(KeyedMapVerdict::NotKeyedMap),
     }
 }
 
@@ -571,7 +582,8 @@ pub fn v1_freemonoid_unroutable_row_refusal() -> String {
     }
 }
 
-pub fn v1_freemonoid_hand_written_traits() -> Rc<Vec<RustCapability>> {
+pub fn v1_freemonoid_hand_written_traits(
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
         for row in Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_vec_freemonoid_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
@@ -583,8 +595,8 @@ pub fn v1_freemonoid_hand_written_traits() -> Rc<Vec<RustCapability>> {
 }
 
 pub fn v1_freemonoid_filter_hand_written(
-    traits: Rc<Vec<RustCapability>>,
-) -> Rc<Vec<RustCapability>> {
+    traits: Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>>,
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
         for t in traits.iter().cloned() {
@@ -1006,7 +1018,8 @@ pub fn v1_set_unroutable_row_refusal() -> String {
     }
 }
 
-pub fn v1_set_hand_written_traits() -> Rc<Vec<RustCapability>> {
+pub fn v1_set_hand_written_traits(
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
         for row in Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { if match v1_freemonoid_row_route(row.clone()) {
@@ -1017,7 +1030,9 @@ pub fn v1_set_hand_written_traits() -> Rc<Vec<RustCapability>> {
     })
 }
 
-pub fn v1_set_filter_hand_written(traits: Rc<Vec<RustCapability>>) -> Rc<Vec<RustCapability>> {
+pub fn v1_set_filter_hand_written(
+    traits: Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>>,
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
         for t in traits.iter().cloned() {
@@ -1038,7 +1053,9 @@ pub fn v1_set_filter_hand_written(traits: Rc<Vec<RustCapability>>) -> Rc<Vec<Rus
     })
 }
 
-pub fn v1_set_required_traits_for(derive_trait: RustCapability) -> Rc<Vec<RustCapability>> {
+pub fn v1_set_required_traits_for(
+    derive_trait: RustCapability,
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     Rc::new({
         let mut __result = Vec::new();
         for row in Rc::new({ let mut __result = Vec::new(); for row in crate::extdeps_languages_rust_derive_contracts::rust_btree_set_supplemental_generic_bound_rows().iter().cloned() { if (row.derive_trait.clone() == derive_trait.clone()) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.required.clone()); }
@@ -1140,7 +1157,7 @@ pub fn v1_set_serde_bound_attr(
 }
 
 pub fn v1_set_serde_bound_attr_for_traits(
-    traits: Rc<Vec<RustCapability>>,
+    traits: Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>>,
     generic_param_names: Rc<Vec<String>>,
     set_params: Rc<Vec<String>>,
 ) -> String {
@@ -2249,7 +2266,7 @@ pub fn v1_set_struct_partial_eq_impl(
 
 pub fn v1_record_derive_traits_heap_for_construction(
     deserialize_forbidden: bool,
-) -> Rc<Vec<RustCapability>> {
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     crate::extdeps_languages_rust_capabilities::rust_traits_for_construction_contract(
         crate::extdeps_languages_rust_capabilities::record_derive_traits_heap(),
         deserialize_forbidden,
@@ -2258,7 +2275,7 @@ pub fn v1_record_derive_traits_heap_for_construction(
 
 pub fn v1_record_derive_traits_copy_for_construction(
     deserialize_forbidden: bool,
-) -> Rc<Vec<RustCapability>> {
+) -> Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>> {
     crate::extdeps_languages_rust_capabilities::rust_traits_for_construction_contract(
         crate::extdeps_languages_rust_capabilities::record_derive_traits_copy(),
         deserialize_forbidden,
@@ -3168,7 +3185,11 @@ pub fn v1_field_type_expr_needs_clone_bound_for_param_narrow(
         {
             true
         } else {
-            if ((crate::std_types::is_container_type(name.clone())
+            if (((crate::std_types::is_container_type(name.clone())
+                || crate::v1_compiler_infer_types::node_is_keyed_collection(
+                    type_expr.clone(),
+                    source_indices.clone(),
+                ))
                 || crate::v1_compiler_infer_types::node_is_element_collection(
                     type_expr.clone(),
                     source_indices.clone(),

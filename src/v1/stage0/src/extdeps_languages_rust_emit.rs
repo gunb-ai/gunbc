@@ -336,7 +336,9 @@ pub fn rust_trait_derive_spelling(derive_trait: RustCapability) -> String {
     }
 }
 
-pub fn rust_trait_derive_attr_from_traits(traits: Rc<Vec<RustCapability>>) -> String {
+pub fn rust_trait_derive_attr_from_traits(
+    traits: Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>>,
+) -> String {
     v1_rt::concat(
         v1_rt::concat(
             "#[derive(".to_string(),

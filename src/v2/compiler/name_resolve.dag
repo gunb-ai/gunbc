@@ -326,9 +326,10 @@ fn module_root_lookup(
   roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
   name: v2.std.qualified_name.QualifiedName
 ) -> ModuleRootLookup {
+  let initial: v2.std.diagnostic.Outcome<v2.std.passing_candidate_fold.PassingCandidateFold<v2.compiler.normalized_tree.NormalizedTree>> = v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: v2.std.diagnostic.None }
   match std.algebra.fold_list(
     xs: roots,
-    empty: (v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: v2.std.diagnostic.None }),
+    empty: initial,
     cons: fn(acc, root) {
       match acc {
         v2.std.diagnostic.Rejected { diagnostics: d } => (v2.std.diagnostic.Rejected { diagnostics: d })
@@ -441,7 +442,8 @@ fn export_edge_is_withheld(edge: v2.std.node.Edge, scope: ExportAdmissionScope) 
 
 fn named_exports_topdown_algebra() -> v2.std.node.NodeFoldTopDown<AdmitExportsFold, AdmitExportsFold> {
   v2.std.node.NodeFoldTopDown {
-    init: fn(n, fold) {
+    init: fn(node, fold) {
+      let n: v2.std.node.Node = node
       AdmitExportsFold {
         origin: fold.origin,
         state: fold.state,

@@ -28,7 +28,7 @@ pub use crate::v1_compiler_emit_core_support::EmitResult;
 pub use crate::v1_compiler_infer::DeclarationScope;
 use crate::v1_compiler_infer::DeclarationScope::*;
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
-pub use crate::v1_compiler_ownership::OwnershipProof;
+pub use crate::v1_compiler_ownership::{analyze_ownership, OwnershipProof};
 pub use crate::v1_compiler_parse::ParseResult;
 pub use crate::v1_compiler_resolve::ModuleOccurrenceInput;
 use crate::v1_rt;
@@ -1985,7 +1985,9 @@ pub fn serialize_sub_value_relation(rel: Rc<SubValueRelation>) -> String {
     }
 }
 
-pub fn serialize_descent_evidence(de: Option<Rc<Vec<Rc<SubValueRelation>>>>) -> String {
+pub fn serialize_descent_evidence(
+    de: Option<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>,
+) -> String {
     match de.clone() {
         Some(evidence) => json_list(Rc::new({
             let mut __result = Vec::new();

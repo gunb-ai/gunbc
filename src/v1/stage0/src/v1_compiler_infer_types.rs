@@ -1822,7 +1822,7 @@ pub fn is_receiver_self(t: Rc<AlgebraTypeTemplate>) -> bool {
 }
 
 pub fn build_type_substitution(
-    param_templates: Rc<Vec<Rc<AlgebraTypeTemplate>>>,
+    param_templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
     arg_types: Rc<Vec<Rc<Node>>>,
     receiver: Rc<Node>,
     base_subst: Rc<HashMap<String, Rc<Node>>>,
@@ -3984,7 +3984,7 @@ pub fn algebra_field_kind_name(kind: AlgebraFieldKind) -> String {
     }
 }
 
-pub fn binop_algebra_fields(op: BinOp) -> Rc<Vec<AlgebraFieldKind>> {
+pub fn binop_algebra_fields(op: BinOp) -> Rc<Vec<crate::std_syntax::AlgebraFieldKind>> {
     match op.clone() {
         crate::std_syntax::BinOp::Add => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
         crate::std_syntax::BinOp::Sub => Rc::new(vec![AlgebraFieldKind::AlgAdd]),
@@ -4014,7 +4014,7 @@ pub struct AlgebraFieldMatch {
 
 pub fn first_matching_algebra_field(
     mut __tco_loop_n: Rc<Node>,
-    mut __tco_loop_candidates: Rc<Vec<AlgebraFieldKind>>,
+    mut __tco_loop_candidates: Rc<Vec<crate::std_syntax::AlgebraFieldKind>>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<AlgebraFieldMatch>> {
     {

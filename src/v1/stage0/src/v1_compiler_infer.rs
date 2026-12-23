@@ -110,16 +110,15 @@ pub use crate::v1_compiler_infer_lookup::{
 pub use crate::v1_compiler_infer_patterns::PatternSubject;
 use crate::v1_compiler_infer_patterns::PatternSubject::*;
 pub use crate::v1_compiler_infer_resolve::NodeResolveResult;
-use crate::v1_compiler_infer_service::EffectIncompleteness::*;
-pub use crate::v1_compiler_infer_service::{EffectIncompleteness, OpEntry};
+pub use crate::v1_compiler_infer_service::OpEntry;
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::*;
 use crate::v1_compiler_infer_sigs::FuncSigLookup::*;
 use crate::v1_compiler_infer_sigs::ResolvedFormals::*;
 pub use crate::v1_compiler_infer_sigs::{
     CallTargetOutcome, FuncSigLookup, ResolvedFormals, ResolvedFuncEnv, ResolvedFuncSig,
 };
-pub use crate::v1_compiler_infer_types::TextJudgment;
 use crate::v1_compiler_infer_types::TextJudgment::*;
+pub use crate::v1_compiler_infer_types::{resolved_type, TextJudgment};
 pub use crate::v1_compiler_resolve::{ModuleGraph, ResolvedImport, ResolvedModule};
 use crate::v1_compiler_type_head_exposure::TypeHeadExposure::*;
 use crate::v1_compiler_type_head_exposure::TypeHeadView::*;
@@ -143,11 +142,12 @@ use crate::v1_std_core::ServiceConfigField::*;
 use crate::v1_std_core::UnaryOpKind::*;
 use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
-    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclRefCoords,
-    DeclarationMarker, DeclaredCallableIdentity, DeclaredFuncSig, ErrorNode, ExprData,
-    ExprErrorKind, FieldAccessSpine, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode,
-    InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
-    ResolvedCallFormal, ResolvedFormal, ServiceConfigField, UnaryOpKind, VarBindingKind,
+    arm_pattern, method_receiver, module_imports, module_node, CallSemantics, CallTargetIdentity,
+    CompilerDiagnostic, Connective, DeclRefCoords, DeclarationMarker, DeclaredCallableIdentity,
+    DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, FieldAccessStyle,
+    FieldSummary, FieldValueShape, InferredNode, InternTable, MatchPattern, MethodSemantics,
+    NewlineIndex, Node, ParsedModuleItemKind, ResolvedCallFormal, ResolvedFormal,
+    ServiceConfigField, UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -26018,7 +26018,9 @@ pub fn classify_call_arg_provenance(
     }
 }
 
-pub fn merge_argument_relations(rels: Rc<Vec<Rc<SubValueRelation>>>) -> Rc<SubValueRelation> {
+pub fn merge_argument_relations(
+    rels: Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>,
+) -> Rc<SubValueRelation> {
     match rels.clone().first().cloned() {
         std::option::Option::None => Rc::new(SubValueRelation::SubValueUnknown),
         Some(first_rel) => Rc::new(v1_rt::list_skip(&rels.clone(), 1))
@@ -26484,7 +26486,7 @@ pub fn read_arg_provenance(
 pub fn build_call_evidence(
     call_node: Rc<Node>,
     ctx: Rc<DescentContext>,
-) -> Rc<Vec<Rc<SubValueRelation>>> {
+) -> Rc<Vec<Rc<crate::std_induction::SubValueRelation>>> {
     {
         let arg_map = Rc::new(
             call_node
@@ -42912,6 +42914,27 @@ pub fn equality_synthesis_scope(env: Rc<TypeEnv>, module_name: String) -> Rc<Inf
     })
 }
 
+pub fn equality_dependency_refused(
+    dep: Rc<DeclarationEqualityPlan>,
+    identity: String,
+    scope: Rc<InferScope>,
+) -> bool {
+    if (dep.declaration.clone() == identity.clone()) {
+        false
+    } else {
+        match (*dep.reading.clone()).clone() {
+    crate::std_operator_realization::EqualityDeclarationReading::DeclarationUnreadable { declaration_name: _, .. } => false,
+    crate::std_operator_realization::EqualityDeclarationReading::DeclarationRead { reference: r, .. } => match crate::v1_compiler_infer_env::declaration_node_of_ref(r.clone(), scope.type_env.clone()) {
+    std::option::Option::None => false,
+    Some(target) => {
+            let walk = equality_declaration_walk(target.clone(), target.clone(), r.decl_name.clone(), dep.declaration.clone(), scope.clone(), v1_rt::rc_empty_map::<String, bool>(), 0, false);
+(walk.refusal.clone() != std::option::Option::None)
+},
+},
+}
+    }
+}
+
 pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>>> {
     {
         let is_type_decl = (((item.connective.clone() == Connective::Conj)
@@ -42927,7 +42950,22 @@ pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec
                     item.clone(),
                     si.clone(),
                 );
-                let w = equality_declaration_walk(
+                let resolved_item = match crate::v1_compiler_infer_env::lookup_type_by_name(
+                    scope.type_env.clone(),
+                    name.clone(),
+                ) {
+                    Some(d) => {
+                        if ((d.span.file.clone() == item.span.file.clone())
+                            && (d.span.start.clone() == item.span.start.clone()))
+                        {
+                            d.clone()
+                        } else {
+                            item.clone()
+                        }
+                    }
+                    std::option::Option::None => item.clone(),
+                };
+                let raw = equality_declaration_walk(
                     item.clone(),
                     item.clone(),
                     name.clone(),
@@ -42937,33 +42975,64 @@ pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec
                     0,
                     false,
                 );
-                if (w.refusal.clone() != std::option::Option::None) {
+                let resolved = equality_declaration_walk(
+                    resolved_item.clone(),
+                    resolved_item.clone(),
+                    name.clone(),
+                    identity.clone(),
+                    scope.clone(),
+                    v1_rt::rc_empty_map::<String, bool>(),
+                    0,
+                    false,
+                );
+                if ((raw.refusal.clone() != std::option::Option::None)
+                    || (resolved.refusal.clone() != std::option::Option::None))
+                {
                     Rc::new(vec![])
                 } else {
-                    match equality_plan_of_walk(w.clone()) {
-                        std::option::Option::None => Rc::new(vec![]),
-                        Some(plan) => {
-                            if !equality_plan_synthesizable(plan.clone()) {
-                                Rc::new(vec![])
-                            } else {
-                                match Rc::new({
-                                    let mut __result = Vec::new();
-                                    for d in plan.declarations.clone().iter().cloned() {
-                                        if (d.declaration.clone() == identity.clone()) {
-                                            __result.push(d);
+                    {
+                        let chosen = match equality_plan_of_walk(resolved.clone()) {
+                            Some(resolved_plan) => Some(resolved_plan.clone()),
+                            std::option::Option::None => equality_plan_of_walk(raw.clone()),
+                        };
+                        match chosen.clone() {
+                            std::option::Option::None => Rc::new(vec![]),
+                            Some(plan) => {
+                                if (!equality_plan_synthesizable(plan.clone()) || {
+                                    let mut __found = false;
+                                    for dep in plan.declarations.clone().iter().cloned() {
+                                        if equality_dependency_refused(
+                                            dep.clone(),
+                                            identity.clone(),
+                                            scope.clone(),
+                                        ) {
+                                            __found = true;
+                                            break;
                                         }
                                     }
-                                    __result
-                                })
-                                .first()
-                                .cloned()
-                                {
-                                    std::option::Option::None => Rc::new(vec![]),
-                                    Some(dp) => Rc::new(vec![equality_derived_declaration(
-                                        scope.module_name.clone(),
-                                        name.clone(),
-                                        dp.clone(),
-                                    )]),
+                                    __found
+                                }) {
+                                    Rc::new(vec![])
+                                } else {
+                                    match Rc::new({
+                                        let mut __result = Vec::new();
+                                        for d in plan.declarations.clone().iter().cloned() {
+                                            if (d.declaration.clone() == identity.clone()) {
+                                                __result.push(d);
+                                            }
+                                        }
+                                        __result
+                                    })
+                                    .first()
+                                    .cloned()
+                                    {
+                                        std::option::Option::None => Rc::new(vec![]),
+                                        Some(dp) => Rc::new(vec![equality_derived_declaration(
+                                            scope.module_name.clone(),
+                                            name.clone(),
+                                            dp.clone(),
+                                        )]),
+                                    }
                                 }
                             }
                         }
@@ -45676,7 +45745,7 @@ pub fn realization_profile_diagnostic(
 }
 
 pub fn effect_incompleteness_diagnostics(
-    causes: Rc<Vec<Rc<EffectIncompleteness>>>,
+    causes: Rc<Vec<Rc<crate::v1_compiler_infer_service::EffectIncompleteness>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();

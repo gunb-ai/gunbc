@@ -91,7 +91,7 @@ pub fn type_arg_display_spelling(n: Rc<Node>, env: Rc<TypeEnv>) -> String {
 
 pub fn forwarded_type_parameter_inhabits_kind(
     name: String,
-    kind_name: String,
+    kind_decl: Rc<Node>,
     env: Rc<TypeEnv>,
     binders: Rc<Vec<Rc<Node>>>,
 ) -> bool {
@@ -114,8 +114,13 @@ pub fn forwarded_type_parameter_inhabits_kind(
         ) {
             std::option::Option::None => false,
             Some(binder_kind_node) => {
-                (crate::v1_compiler_infer_env::authored_name(env.clone(), binder_kind_node.clone())
-                    == kind_name.clone())
+                match parameter_kind_declaration(binder_kind_node.clone(), env.clone()) {
+                    std::option::Option::None => false,
+                    Some(forwarded) => {
+                        ((forwarded.span.file.clone() == kind_decl.span.file.clone())
+                            && (forwarded.span.start.clone() == kind_decl.span.start.clone()))
+                    }
+                }
             }
         },
         std::option::Option::None => {
@@ -138,6 +143,12 @@ pub enum KindInhabitance {
 pub fn parameter_kind_declaration(kind_node: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<Node>> {
     {
         let name = crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone());
+        if (crate::v1_std_core::qualified_last_segment(name.clone()) != name.clone()) {
+            return crate::v1_compiler_infer_env::symbol_index_lookup(
+                env.symbol_index.clone(),
+                name.clone(),
+            );
+        }
         match v1_rt::map_get(
             &env.symbol_index.file_modules.clone(),
             kind_node.span.file.clone(),
@@ -185,10 +196,6 @@ pub fn type_arg_kind_inhabitance(
                 match parameter_kind_declaration(kind_node.clone(), env.clone()) {
                     std::option::Option::None => KindInhabitance::KindDeclarationUnresolved,
                     Some(kind_decl) => {
-                        let kind_name = crate::v1_compiler_infer_env::authored_name(
-                            env.clone(),
-                            kind_node.clone(),
-                        );
                         let arg_name =
                             crate::v1_compiler_infer_env::authored_name(env.clone(), arg.clone());
                         if ((kind_decl.connective.clone() == Connective::Disj)
@@ -257,7 +264,7 @@ pub fn type_arg_kind_inhabitance(
                                     } else {
                                         if forwarded_type_parameter_inhabits_kind(
                                             arg_name.clone(),
-                                            kind_name,
+                                            kind_decl.clone(),
                                             env.clone(),
                                             binders.clone(),
                                         ) {
@@ -2298,7 +2305,8 @@ Rc::new(NodeResolveResult {
                                                         let structurally_resolved = if (((resolved.connective.clone() == Connective::NoConnective) && ((resolved.children.clone().len() as i64) == 0)) && (resolved.inferred.clone() != std::option::Option::None)) {
                                                             match resolved.inferred.clone().as_deref().cloned() {
     Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
-                                                                let target_is_coproduct_use = ((((target.connective.clone() == Connective::NoConnective) && ((target.children.clone().len() as i64) > 0)) && is_user_generic_use_site(target.clone(), env.clone())) && (resolve_generic_use_decl(env.clone(), target.clone()).connective.clone() == Connective::Disj));
+                                                                let preserve_sequence = ((crate::v1_compiler_infer_env::authored_name(env.clone(), target.clone()) == "std.algebra.FreeMonoid".to_string()) && !{ let mut __found = false; for ch in target.children.clone().iter().cloned() { if (crate::v1_std_core::qualified_last_segment(crate::v1_compiler_infer_env::authored_name(env.clone(), ch.clone())) == "Char".to_string()) { __found = true; break; } } __found });
+let target_is_coproduct_use = ((((!preserve_sequence.clone() && (target.connective.clone() == Connective::NoConnective)) && ((target.children.clone().len() as i64) > 0)) && is_user_generic_use_site(target.clone(), env.clone())) && (resolve_generic_use_decl(env.clone(), target.clone()).connective.clone() == Connective::Disj));
 if target_is_coproduct_use.clone() {
                                                                     resolve_node_bounded(target.clone(), env.clone(), module_name.clone(), v1_rt::int_add(depth.clone(), 1), false, Rc::new(vec![])).resolved.clone()
                                                                 } else {
@@ -2312,10 +2320,16 @@ if target_is_coproduct_use.clone() {
                                                         };
 let type_name = crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone());
 let is_optional = (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
-let final_resolved = qualified_reference_with_declaration(if is_optional.clone() {
-                                                            crate::v1_std_core::with_optional_cardinality(structurally_resolved.clone())
+let qualified_arm = ((v1_rt::contains(type_name.clone(), ".".to_string()) && (resolved.connective.clone() == Connective::Disj)) && { let mut __found = false; for arm in resolved.children.clone().iter().cloned() { if (crate::v1_compiler_infer_env::is_unit_variant_node(arm.clone()) && (crate::v1_compiler_infer_env::authored_name(env.clone(), arm.clone()) == crate::v1_std_core::qualified_last_segment(type_name.clone()))) { __found = true; break; } } __found });
+let shape = if qualified_arm.clone() {
+                                                            n.clone()
                                                         } else {
                                                             structurally_resolved.clone()
+                                                        };
+let final_resolved = qualified_reference_with_declaration(if is_optional.clone() {
+                                                            crate::v1_std_core::with_optional_cardinality(shape.clone())
+                                                        } else {
+                                                            shape.clone()
                                                         }, type_name.clone(), env.clone());
 let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::v1_std_core::resolved_reference_is_kernel_name(final_resolved.clone(), crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                             match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
