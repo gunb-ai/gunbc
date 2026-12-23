@@ -1,39 +1,5 @@
 module test.claim.shell.shell_typed_invocation_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.algebra { length }
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, inline_fixture_module, single_module_fixture, row_blocking_classes_at_least}
-import extdeps.linux.usb_gadget {
-  UsbGadget,
-  MassStorageLun,
-  ConfigfsOp,
-  ConfigfsMkdir,
-  ConfigfsWriteAttr,
-  ConfigfsLinkFunction,
-  ConfigfsUnlinkFunction,
-  ConfigfsRmdir,
-  ConfigfsStaging,
-  ConfigfsStagingReady,
-  ConfigfsStagingRefused,
-  ConfigfsPreparedLinkFunction,
-  ConfigfsPathInside,
-  ConfigfsPathEscaped,
-  ConfigfsPathOutside,
-  ConfigfsNameWellFormed,
-  ConfigfsNameNotASegment,
-  configfs_staging_of,
-  configfs_path_verdict,
-  configfs_name_verdict,
-  usb_gadget_dir,
-  usb_gadget_setup_ops,
-  usb_gadget_teardown_ops,
-}
-import gunbc.bmc.bmc_virtual_media {
-  srv4_vm_gadget,
-  srv4_vm_gadget_setup_ops,
-  srv4_vm_gadget_setup_display,
-  srv4_vm_gadget_teardown_display,
-}
 
 
 data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
@@ -307,13 +273,13 @@ test fn usb_gadget_teardown_walks_detach_unlink_then_five_rmdirs_inside_the_gadg
 data prepared_op_bypass_probe_source: String = "module probe.prepared_op_bypass\nimport extdeps.linux.usb_gadget { ConfigfsPreparedOp, ConfigfsPreparedLinkFunction, ConfigfsOpCommand, configfs_prepared_realization }\n\ndata probe_bypass_prepared: ConfigfsPreparedOp = ConfigfsPreparedOp {\n  disposition: ConfigfsPreparedLinkFunction {\n    gadget_dir: \"/sys/kernel/config/usb_gadget/gunbcvm\",\n    function: \"mass_storage.0\",\n    configuration: \"c.1\",\n  },\n}\n\nfn probe_bypass_run(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {\n  configfs_prepared_realization(op: op)\n}\n"
 
 test fn foreign_module_cannot_hand_author_a_prepared_op_to_the_realization() -> CompileFixtureRow {
-  row_blocking_classes_at_least(fixture: single_module_fixture(source: inline_fixture_module(content: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
 }
 
 data direct_mint_call_probe_source: String = "module probe.direct_mint_call\nimport extdeps.linux.usb_gadget { UsbGadget, MassStorageLun, ConfigfsMkdir, ConfigfsStaging, configfs_op_prepared }\n\nfn unadmitted_direct_mint() -> ConfigfsStaging {\n  configfs_op_prepared(\n    gadget: UsbGadget {\n      config_root: \"/sys/kernel/config/usb_gadget\",\n      name: \"a/b\",\n      id_vendor: \"0x1d6b\",\n      id_product: \"0x0104\",\n      manufacturer: \"gunbc\",\n      product: \"gunbc-virtual-media\",\n      serial: \"srv4-0001\",\n      config_label: \"c.1\",\n      lun: MassStorageLun {\n        backing_device: \"/dev/nbd0\",\n        cdrom: false,\n        read_only: true,\n        removable: true,\n      },\n      udc: \"1e6a0000.usb-vhub:p3\",\n    },\n    op: ConfigfsMkdir { path: \"/sys/kernel/config/usb_gadget/a/b\" },\n  )\n}\n"
 
 test fn foreign_module_cannot_call_the_prepared_mint_directly() -> CompileFixtureRow {
-  row_blocking_classes_at_least(fixture: single_module_fixture(source: inline_fixture_module(content: direct_mint_call_probe_source)), classes: ["ConstructorCallAdmissionRefused"], k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_mint_call_probe_source)), classes: ["ConstructorCallAdmissionRefused"], k: 1)
 }
 
 test fn gadget_name_segment_law_refuses_slash_and_stages_the_estate_name_ready_on_the_production_route() -> Bool {

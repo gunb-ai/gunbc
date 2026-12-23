@@ -1,31 +1,5 @@
 module test.claim.shell.bmc_netboot_typed_staging_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.algebra { length }
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, inline_fixture_module, single_module_fixture, row_blocking_classes_at_least}
-import gunbc.bmc.bmc_netboot_serve {
-  srv4_bmc_netboot_serve_plan,
-  BmcNetbootMakeDir,
-  BmcNetbootPutText,
-  BmcNetbootPutFromUri,
-  BmcNetbootStagedPathWellFormed,
-  BmcNetbootStagedPathNotRelative,
-  BmcNetbootPreparedOp,
-  BmcNetbootPreparedDisposition,
-  BmcNetbootPreparedMakeDir,
-  BmcNetbootPreparedPutArtifact,
-  BmcNetbootPreparedPutText,
-  BmcNetbootPreparedLaunchServe,
-  BmcNetbootStaging,
-  BmcNetbootStagingReady,
-  BmcNetbootStagingRefused,
-  bmc_netboot_staged_path_verdict,
-  bmc_netboot_op_prepared,
-  bmc_netboot_staging_of,
-  bmc_netboot_provision_staging,
-  bmc_netboot_staged_path,
-  bmc_netboot_local_staging_path,
-}
 
 
 fn staging_ready(staging: gunbc.bmc.bmc_netboot_serve.BmcNetbootStaging) -> Bool {
@@ -195,5 +169,5 @@ test fn staged_text_puts_derive_distinct_local_staging_paths() -> Bool {
 data prepared_op_bypass_probe_source: String = "module probe.bmc_netboot_prepared_op_bypass\nimport gunbc.bmc.bmc_netboot_serve { BmcNetbootPreparedOp, BmcNetbootPreparedPutText }\n\ndata probe_bypass_prepared: BmcNetbootPreparedOp = BmcNetbootPreparedOp {\n  disposition: BmcNetbootPreparedPutText {\n    remote_path: \"/etc/somewhere-else/payload\",\n    text: \"authored outside staging\",\n  },\n}\n"
 
 test fn foreign_module_cannot_hand_author_a_prepared_op() -> CompileFixtureRow {
-  row_blocking_classes_at_least(fixture: single_module_fixture(source: inline_fixture_module(content: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
 }
