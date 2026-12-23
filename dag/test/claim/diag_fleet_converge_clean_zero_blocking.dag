@@ -1,0 +1,29 @@
+module test.claim.diag_fleet_converge_clean_zero_blocking
+
+fn launch_environment_probe_source(slots: String, activation: String, caps: String, fabric: String, all_once: String, all_terminal: String, all_emission: String, sentinel: String) -> String {
+  join([
+    "module probe_launch_environment_scope\n",
+    "import std.types { NonEmptyStr }\n",
+    "import gunbc.fleet.fleet_converge_plan { FleetConvergeRequest, LaunchEnvironmentConverge }\n",
+    "fn slots() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", slots, " } }\n",
+    "fn activation() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", activation, " } }\n",
+    "fn caps() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", caps, " } }\n",
+    "fn fabric() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", fabric, " } }\n",
+    "fn all_once() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", all_once, " } }\n",
+    "fn all_terminal() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", all_terminal, " } }\n",
+    "fn all_emission() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", all_emission, " } }\n",
+    "fn sentinel() -> FleetConvergeRequest { LaunchEnvironmentConverge { host: \"srv1\" as NonEmptyStr, observed_timers: []", sentinel, " } }\n",
+  ], "")
+}
+
+data clean_source: String = launch_environment_probe_source(slots: "", activation: "", caps: "", fabric: "", all_once: "", all_terminal: "", all_emission: "", sentinel: "")
+
+data refused_source: String = launch_environment_probe_source(slots: ", observed_slots: []", activation: ", observed_activation_readiness: [], observed_unit_standings: []", caps: ", observed_caps: []", fabric: ", observed_fabric_cells: []", all_once: ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []", all_terminal: ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []", all_emission: ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []", sentinel: ", __launch_excess_field_probe: []")
+
+test fn diag_clean_launch_environment_has_zero_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: clean_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn diag_refused_launch_environment_has_21_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: refused_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 21, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
