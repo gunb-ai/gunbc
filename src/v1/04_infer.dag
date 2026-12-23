@@ -9428,7 +9428,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
       let span = texpr.span
       let field_inits = texpr.children
-      infer_record_lit(occurrence_identity: texpr.occurrence_identity, type_name: v1.std.core.record_lit_type_name_at(texpr: texpr, source_indices: scope.type_env.source_indices), field_inits: field_inits, span: span, name_span: v1.std.core.node_name_span(n: texpr), scope: scope, expected: expected)
+      infer_record_lit(occurrence_identity: texpr.occurrence_identity, type_name: v1.std.core.record_lit_type_name_at(texpr: texpr, source_indices: scope.type_env.source_indices), field_inits: field_inits, span: span, name_span: v1.std.core.node_name_span(n: texpr), scope: scope, expected: expected, selected_variant: none)
 
     v1.std.core.ExprListLit =>
       let span = texpr.span
@@ -10005,7 +10005,8 @@ fn infer_positional_variant_payload(occurrence_identity: std.occurrence_identity
                 span: span,
                 name_span: name_span,
                 scope: scope,
-                expected: if (expected == none && (parent_node.params |> count) == 0) { Present { value: parent_node } } else { expected }
+                expected: if (expected == none && (parent_node.params |> count) == 0) { Present { value: parent_node } } else { expected },
+                selected_variant: Present { value: variant_node }
               ) }
           }
         Absent => none
@@ -10543,7 +10544,7 @@ fn transparent_alias_application_at_head(exp: v1.std.core.Node, decl: v1.std.cor
   }
 }
 
-fn infer_record_lit(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, type_name: String?, field_inits: List<v1.std.core.Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan, scope: InferScope, expected: v1.std.core.Node?) -> InferResult {
+fn infer_record_lit(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, type_name: String?, field_inits: List<v1.std.core.Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan, scope: InferScope, expected: v1.std.core.Node?, selected_variant: v1.std.core.Node?) -> InferResult {
   let unrecovered_optional = match expected {
     Present { value: exp } =>
       if exp.return_cardinality == v1.std.core.CardOptional { none } else {
@@ -10576,7 +10577,8 @@ fn infer_record_lit(occurrence_identity: std.occurrence_identity.NodeOccurrenceI
         span: span,
         name_span: name_span,
         scope: scope,
-        expected: record_lit_expected_through_generic_alias(expected: expected, scope: scope, fuel: 8)
+        expected: record_lit_expected_through_generic_alias(expected: expected, scope: scope, fuel: 8),
+        selected_variant: selected_variant
       )
   }
   }
@@ -11140,7 +11142,7 @@ fn record_field_formal(field: v1.std.core.Node) -> v1.std.core.Node {
   }
 }
 
-fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, type_name: String?, field_inits: List<v1.std.core.Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan, scope: InferScope, expected: v1.std.core.Node?) -> InferResult {
+fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, type_name: String?, field_inits: List<v1.std.core.Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan, scope: InferScope, expected: v1.std.core.Node?, selected_variant: v1.std.core.Node?) -> InferResult {
   let caller_instantiation = record_lit_expected_instantiation(type_name: type_name, expected: expected, scope: scope)
   let instantiated_struct_fields = match caller_instantiation {
     Present { value: inst } => Present { value: record_lit_fields_under_instantiation(inst: inst, scope: scope) }
@@ -11154,10 +11156,11 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
     }
   }
   let expected_variant_node = if instantiated_struct_fields == none && expected_struct_fields == none {
-    match type_name {
+    let from_expected = match type_name {
       Present { value: _ } => record_lit_variant_from_expected(type_name: type_name, expected: expected, scope: scope)
       Absent => none
     }
+    if from_expected == none { selected_variant } else { from_expected }
   } else { none }
   let alias_struct_expansion = match type_name {
     Present { value: tn } =>
