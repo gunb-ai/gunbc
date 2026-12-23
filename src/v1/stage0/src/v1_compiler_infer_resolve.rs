@@ -1001,7 +1001,13 @@ pub fn is_user_generic_use_site(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
             {
                 let decl = resolve_generic_use_decl(env.clone(), n.clone());
                 if ((decl.params.clone().len() as i64) > 0) {
-                    if (crate::std_types::is_container_type(n.name.clone())
+                    if ((crate::std_types::is_container_type(n.name.clone())
+                        || ((n.return_cardinality.clone()
+                            == crate::v1_std_core::Cardinality::CardOptional)
+                            && crate::v1_compiler_infer_types::node_is_element_collection(
+                                n.clone(),
+                                env.source_indices.clone(),
+                            )))
                         || crate::v1_compiler_infer_types::node_is_keyed_algebra_spelling(
                             n.clone(),
                             env.source_indices.clone(),

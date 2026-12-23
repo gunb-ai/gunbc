@@ -1,0 +1,63 @@
+module test.claim.m2_length_extender_witness
+
+
+fn hole_is(h: product.printed_chassis.coupon.CouponOperation, d: Int, x: Int, y: Int) -> Bool {
+  match h { product.printed_chassis.coupon.OpThroughHole { diameter: hd, center_x: hx, center_y: hy } => std.measure.micrometer_count(m: hd) == d && std.measure.micrometer_count(m: hx) == x && std.measure.micrometer_count(m: hy) == y }
+}
+
+fn with_slot(installed: extdeps.storage.types.NvmeFormFactor, post: extdeps.storage.types.NvmeFormFactor, thread_um: std.nat.Nat) -> product.printed_chassis.m2_length_extender.M2SlotObservation {
+  let s = product.printed_chassis.m2_length_extender.collins_p15_slot_2026_12_22.value
+  product.printed_chassis.m2_length_extender.M2SlotObservation { slot: s.slot, installed_card: installed, installed_card_part: s.installed_card_part, card_frame: s.card_frame, mounting_post_for: post, post_screw_thread_outside_diameter: std.measure.micrometer(count: thread_um), frame: s.frame }
+}
+
+test fn the_p15_extender_spans_the_thirty_millimetre_gap_between_the_2280_end_and_the_22110_post() -> Bool {
+  match product.printed_chassis.m2_length_extender.collins_p15_extender {
+    product.printed_chassis.m2_length_extender.ExtenderAdmitted { geometry: g } => {
+      let p = product.printed_chassis.m2_length_extender.m2_extender_plate(g: g)
+      let hs = product.printed_chassis.m2_length_extender.m2_extender_holes(g: g)
+      std.measure.micrometer_count(m: p.size_x) == 22000 && std.measure.micrometer_count(m: p.size_y) == 38000 && std.measure.micrometer_count(m: p.size_z) == 2000
+        && count(hs) == 2
+        && any(hs, h => hole_is(h: h, d: 2500, x: 11000, y: 4000))
+        && any(hs, h => hole_is(h: h, d: 3400, x: 11000, y: 34000))
+    }
+    product.printed_chassis.m2_length_extender.ExtenderFormFactorNotM2 { form_factor: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderTargetNotLonger { installed: _, post: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderPostScrewDoesNotPassClearance { thread: _, clearance: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderExceedsBuildEnvelope { fit: _ } => false
+  }
+}
+
+test fn a_post_screw_as_wide_as_the_clearance_hole_refuses() -> Bool {
+  match product.printed_chassis.m2_length_extender.admit_m2_extender(slot: with_slot(installed: extdeps.storage.types.M2_2280, post: extdeps.storage.types.M2_22110, thread_um: 3400), envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope) {
+    product.printed_chassis.m2_length_extender.ExtenderPostScrewDoesNotPassClearance { thread: _, clearance: _ } => true
+    product.printed_chassis.m2_length_extender.ExtenderAdmitted { geometry: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderFormFactorNotM2 { form_factor: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderTargetNotLonger { installed: _, post: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderExceedsBuildEnvelope { fit: _ } => false
+  }
+}
+
+test fn a_post_at_the_installed_length_or_a_non_m2_form_factor_refuses() -> Bool {
+  let same = match product.printed_chassis.m2_length_extender.admit_m2_extender(slot: with_slot(installed: extdeps.storage.types.M2_2280, post: extdeps.storage.types.M2_2280, thread_um: 2900), envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope) {
+    product.printed_chassis.m2_length_extender.ExtenderTargetNotLonger { installed: _, post: _ } => true
+    product.printed_chassis.m2_length_extender.ExtenderAdmitted { geometry: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderFormFactorNotM2 { form_factor: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderPostScrewDoesNotPassClearance { thread: _, clearance: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderExceedsBuildEnvelope { fit: _ } => false
+  }
+  let u2 = match product.printed_chassis.m2_length_extender.admit_m2_extender(slot: with_slot(installed: extdeps.storage.types.U2, post: extdeps.storage.types.M2_22110, thread_um: 2900), envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope) {
+    product.printed_chassis.m2_length_extender.ExtenderFormFactorNotM2 { form_factor: _ } => true
+    product.printed_chassis.m2_length_extender.ExtenderAdmitted { geometry: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderTargetNotLonger { installed: _, post: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderPostScrewDoesNotPassClearance { thread: _, clearance: _ } => false
+    product.printed_chassis.m2_length_extender.ExtenderExceedsBuildEnvelope { fit: _ } => false
+  }
+  same && u2
+}
+
+test fn the_admitted_extender_emits_a_cadquery_program_with_its_stl_export() -> Bool {
+  match product.printed_chassis.m2_extender_source.m2_extender_source(admission: product.printed_chassis.m2_length_extender.collins_p15_extender, name: "x") {
+    product.printed_chassis.m2_extender_source.M2ExtenderSourceReady { source: s } => std.algebra.string_contains(s: s, pattern: "x.stl") && std.algebra.string_contains(s: s, pattern: "# fit prototype, not approved for installation; it raises the card end by 2000 um") && std.algebra.string_contains(s: s, pattern: "# open: the clearance between the drive-end screw tip and the board is unverified")
+    product.printed_chassis.m2_extender_source.M2ExtenderSourceRefused { cause: _ } => false
+  }
+}

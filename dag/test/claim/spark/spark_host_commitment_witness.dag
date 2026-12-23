@@ -263,7 +263,7 @@ test fn a_multi_cause_host_renders_every_cause_with_both_separators() -> Bool {
 }
 
 test fn the_per_host_producer_refuses_a_host_outside_the_named_unit_population() -> Bool {
-  (match fixture_standing(assignments: [], claimed: [], arms: [], host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  (match fixture_standing(assignments: [], claimed: [], arms: [], host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
      std.optional.Absent => true
      std.optional.Present { value: _ } => false
    })
@@ -380,7 +380,7 @@ test fn the_admission_seam_refuses_a_claimed_host_naming_its_cause() -> Bool {
 }
 
 test fn a_host_outside_the_unit_population_is_refused_as_unrostered() -> Bool {
-  match admit_unplaced_host(raw: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String, purpose: "a fixture effect" as std.types.NonEmptyStr) {
+  match admit_unplaced_host(raw: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String, purpose: "a fixture effect" as std.types.NonEmptyStr) {
     gunbc.spark.host_commitment.SparkHostRefused { cause: why } => string_contains(s: why as String, pattern: "not a DGX Spark unit")
     gunbc.spark.host_commitment.SparkHostAdmitted { host: _ } => false
   }
@@ -437,7 +437,7 @@ test fn group_b_s_assigned_subject_is_admitted_group_b() -> Bool {
 
 test fn a_host_not_held_by_the_group_b_subject_refuses_naming_the_held_hosts() -> Bool {
   let held = spark_serving_admissible_hosts(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject)
-  all([gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2], h =>
+  all([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9], h =>
     match gunbc.spark.host_commitment.admit_host_held_by_subject_among(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject, raw: h, held: held) {
       std.optional.Absent => false
       std.optional.Present { value: why } => why.contains(join([h as String, " is not held by"], "")) && why.contains(spark_fixture_a as String) && why.contains(spark_fixture_d as String)
@@ -450,7 +450,7 @@ test fn a_host_not_held_by_the_group_b_subject_refuses_naming_the_held_hosts() -
 }
 
 test fn an_empty_held_population_admits_no_host() -> Bool {
-  all([spark_fixture_a, spark_fixture_d, gunbc.fleet.fleet_host_identity.operator_host_srv1], h =>
+  all([spark_fixture_a, spark_fixture_d, gunbc.fleet.fleet_host_identity.operator_host_dc8318], h =>
     match gunbc.spark.host_commitment.admit_host_held_by_subject_among(subject: gunbc.spark.serving_subject.glm_group_b_serving_subject, raw: h, held: [] as std.types.List<product.host_identity.HostIdentity>) {
       std.optional.Absent => false
       std.optional.Present { value: _ } => true

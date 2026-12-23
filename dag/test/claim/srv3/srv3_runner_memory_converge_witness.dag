@@ -12,7 +12,7 @@ fn srv3_memory_high_knob_name() -> String {
 }
 
 fn srv3_host_converge_from_standup_policy() -> gunbc.host.host_converge.HostConverge? {
-  gunbc.host.host_converge_slice1.host_converge_from_policy(policy: gunbc.host.host_standup.host_standup_fleet_converge_policy(), host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  gunbc.host.host_converge_slice1.host_converge_from_policy(policy: gunbc.host.host_standup.host_standup_fleet_converge_policy(), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 fn srv3_memory_knob(host: gunbc.host.host_converge.HostConverge, name: String) -> gunbc.host.host_converge.ConvergeKnob? {
@@ -29,10 +29,10 @@ fn last_runner_slice_knob_name(knobs: std.types.List<gunbc.host.host_converge.Co
 
 test fn witness_srv3_committed_allocation_matches_authority() -> Bool {
   let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
-  match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => false
     gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: alloc } =>
-      alloc.host == gunbc.fleet.fleet_host_identity.operator_host_srv3
+      alloc.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a
         && std.measure.byte_size_count(b: alloc.per_slot.memory_max) == std.measure.byte_size_count(b: desired.memory_max)
         && std.measure.byte_size_count(b: alloc.per_slot.memory_high) == std.measure.byte_size_count(b: desired.memory_high)
   }
@@ -40,7 +40,7 @@ test fn witness_srv3_committed_allocation_matches_authority() -> Bool {
 
 test fn witness_srv3_standup_converge_policy_includes_host() -> Bool {
   match srv3_host_converge_from_standup_policy() {
-    std.optional.Present { value: host } => host.identity == gunbc.fleet.fleet_host_identity.operator_host_srv3
+    std.optional.Present { value: host } => host.identity == gunbc.fleet.fleet_host_identity.operator_host_74c35a
     std.upsert_decision.Absent => false
   }
 }
@@ -96,7 +96,7 @@ test fn witness_srv3_memory_high_is_the_max_with_no_throttle_band() -> Bool {
 }
 
 test fn witness_srv3_apply_mode_is_fresh_standup() -> Bool {
-  match gunbc.fleet.fleet_enrollment.apply_mode_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fleet.fleet_enrollment.apply_mode_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Present { value: mode } => gunbc.fleet.fleet_enrollment.converge_apply_mode_label(m: mode) == "fresh_standup"
     std.upsert_decision.Absent => false
   }
@@ -125,7 +125,7 @@ test fn witness_readback_verdict_drifts_RED_when_live_mismatch() -> Bool {
       desired: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)),
       target: (gunbc.host.host_converge.PerSlotMemoryCap {
         dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path,
-        instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+        instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
         property: extdeps.systemd.systemd_memory_max_property,
         bytes_value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)),
       })
