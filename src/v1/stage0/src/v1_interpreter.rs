@@ -2685,8 +2685,9 @@ struct AllocationKeyedMemo {
     /// the previous tree. Retention tracks LIVE demand, not the history of keys.
     purged_entries: u64,
     purged_bytes: usize,
-    /// Inserts since the last dead-witness sweep (see `ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL`).
-    stores_since_sweep: u64,
+    /// When the next dead-witness sweep runs (`DeadEntrySweep`, shared with the recompute
+    /// hash memo).
+    sweep: DeadEntrySweep,
     /// Stores of results that TRANSITIVELY CARRY a tree (Value::Fn / Value::Closure, or a
     /// container holding one). A stored tree-carrying result pins what the weak keys no longer
     /// do -- retention through the payload instead of the key. The memo's job is answering pure
@@ -2736,13 +2737,45 @@ const ALLOCATION_KEYED_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
 /// on total retained memory rather than payload-only, which is what lets the count limit
 /// stand down.
 const ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES: usize = 192;
-/// Amortized dead-witness purge: every this-many-th INSERT, sweep the map and drop entries
-/// whose witnesses have died. A dead-witness entry can never serve (get refuses it), so a
-/// purge cannot cost a hit -- it only releases bytes and slots retained for nothing. Without
-/// the sweep, entries live until the context dies and a fresh-parse loop ratchets retention
-/// up to the budget (capped is not flat -- manager msg_a83aa876); with it, retention tracks
-/// live demand. Sized well above any working set of live keys so the O(n) scan is rare.
-const ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL: u64 = 1024;
+/// THE ONE SWEEP SCHEDULE FOR A CONTEXT-LIFETIME MEMO KEYED BY ALLOCATION ADDRESS. Such a memo
+/// holds, per entry, a weak witness of the allocation its key names (`CompositeWeak`, plus the
+/// fn weak for the allocation-keyed memo), and its read refuses an entry whose witness died. A
+/// dead-witness entry can therefore never serve again, so dropping it is exact: it cannot cost
+/// a hit, and it releases the slot and the dead allocation's `RcBox` the weak still holds.
+/// Without a sweep such entries live until the context dies -- a fresh-parse loop ratchets the
+/// allocation-keyed memo up to its budget (manager msg_a83aa876), and a long-lived serve process
+/// grew the recompute hash memo by every composite each request keyed. Expiry is by DEATH, never
+/// by age or recency: a TTL or LRU would evict live entries on a guess and keep dead ones until
+/// their turn.
+///
+/// WHEN: after `max(DEAD_ENTRY_SWEEP_FLOOR, live_after_last)` new entries since the previous
+/// sweep. Scaling the interval with the live population left by the last sweep makes the O(n)
+/// scan O(1) amortized per insert, and bounds the table at about twice the larger of the floor
+/// and the live set. A fixed interval would rescan a large live set every few inserts; a sweep at
+/// every evaluation root would rescan it at every root, which a serve request opens several of.
+#[derive(Default, Debug, Clone, Copy)]
+struct DeadEntrySweep {
+    inserts_since: u64,
+    live_after_last: usize,
+}
+
+/// The fewest inserts between two sweeps: well above a small working set, so a memo that never
+/// grows past it is scanned rarely.
+const DEAD_ENTRY_SWEEP_FLOOR: u64 = 1024;
+
+impl DeadEntrySweep {
+    /// Count one NEW entry (a replacement under an existing key adds none); `true` when the
+    /// caller must sweep now and then report the survivors through `swept`.
+    fn note_insert(&mut self) -> bool {
+        self.inserts_since = self.inserts_since.saturating_add(1);
+        self.inserts_since >= DEAD_ENTRY_SWEEP_FLOOR.max(self.live_after_last as u64)
+    }
+
+    fn swept(&mut self, live: usize) {
+        self.inserts_since = 0;
+        self.live_after_last = live;
+    }
+}
 
 /// Origin-free mirror of `Value`, used as the cross-claim memo's storage shape.
 ///
@@ -6498,8 +6531,53 @@ impl CompositeWeak {
     }
 }
 
-type EvalRecomputeHashMemo =
-    std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>;
+/// Content-hash evidence per composite allocation, keyed by its address and witnessed by a weak
+/// reference: `eval_recompute_memo_get` serves an entry only while that allocation is alive. The
+/// keys are fresh allocations -- every accumulator step, every per-request value an argument key
+/// walks -- so the memo expires each entry when the composite it describes dies, on the shared
+/// `DeadEntrySweep` schedule. It is the only way an entry enters, so no insert escapes the sweep.
+#[derive(Default)]
+struct EvalRecomputeHashMemo {
+    map: std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>,
+    sweep: DeadEntrySweep,
+}
+
+impl EvalRecomputeHashMemo {
+    fn get(&self, ptr: &usize) -> Option<&(CompositeWeak, EvalCompositeEvidence)> {
+        self.map.get(ptr)
+    }
+
+    fn insert(&mut self, ptr: usize, entry: (CompositeWeak, EvalCompositeEvidence)) {
+        let replaced = self.map.insert(ptr, entry).is_some();
+        if !replaced && self.sweep.note_insert() {
+            self.map.retain(|_, (witness, _)| witness.alive());
+            self.sweep.swept(self.map.len());
+        }
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    /// Entries whose composite is still alive: the population a sweep would keep.
+    #[cfg(test)]
+    fn live_len(&self) -> usize {
+        self.map
+            .values()
+            .filter(|(witness, _)| witness.alive())
+            .count()
+    }
+}
 
 struct EvalRecomputeEntry {
     fn_name: Rc<str>,
@@ -15951,11 +16029,9 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
     }
     memo.stores += 1;
     if !replaced {
-        memo.stores_since_sweep = memo.stores_since_sweep.saturating_add(1);
-        if memo.stores_since_sweep >= ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL {
-            memo.stores_since_sweep = 0;
-            // Amortized dead-witness purge (see ALLOCATION_KEYED_MEMO_SWEEP_INTERVAL):
-            // entries that get would refuse are dropped and their accounted bytes released.
+        if memo.sweep.note_insert() {
+            // Amortized dead-witness purge (see `DeadEntrySweep`): entries that get would
+            // refuse are dropped and their accounted bytes released.
             let before_len = memo.map.len();
             let before_bytes = memo.bytes;
             let mut kept_bytes = 0usize;
@@ -15967,6 +16043,7 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
                 live
             });
             let kept_entries = memo.map.len();
+            memo.sweep.swept(kept_entries);
             let purged = before_len.saturating_sub(kept_entries);
             memo.purged_entries += purged as u64;
             memo.purged_bytes += before_bytes.saturating_sub(kept_bytes);
@@ -32677,7 +32754,10 @@ mod whole_list_host_text_realization_tests {
 mod demand_share_tests {
     use super::*;
 
-    fn with_ctx(sources: &[(&str, &str)], f: impl FnOnce(&InterpContext) + Send + 'static) {
+    pub(super) fn with_ctx(
+        sources: &[(&str, &str)],
+        f: impl FnOnce(&InterpContext) + Send + 'static,
+    ) {
         let files: Vec<(String, String)> = sources
             .iter()
             .map(|(p, c)| (p.to_string(), c.to_string()))
@@ -34776,5 +34856,85 @@ mod coproduct_scope_refusal_tests {
             None,
             "taken by the match"
         );
+    }
+}
+
+#[cfg(test)]
+mod hash_memo_expiry_tests {
+    use super::*;
+
+    /// One "request": a fresh accumulator threaded through 300 steps, each step passing it as
+    /// a composite argument to a pure call, so every step keys -- and the memo records -- an
+    /// allocation that is dead once the request's root closes.
+    const SOURCE: &str = "module memo_expiry\n\
+        fn width(xs: List<Int>) -> Int { count(xs) }\n\
+        fn grow(n: Int, acc: List<Int>) -> List<Int> { if n == 0 { acc } else { grow(n: n - 1, acc: list_push(acc, width(xs: acc))) } }\n\
+        fn request() -> Int { count(grow(n: 300, acc: [])) }\n";
+
+    const REQUESTS: usize = 40;
+
+    /// A LONG-LIVED CONTEXT SERVING REPEATED ROOTS KEEPS THE HASH MEMO BOUNDED BY ITS LIVE SET.
+    /// Each root is entered the way a serve host enters a request (`evaluate_entry`). Before the
+    /// sweep, the memo kept an entry for every composite any request ever keyed, so its length
+    /// grew by one request's keys per request and never fell; the bound below is what the shared
+    /// `DeadEntrySweep` schedule guarantees (the live set plus at most one sweep interval and one
+    /// request in flight), and the test first proves that an unswept memo must exceed it.
+    #[test]
+    fn hash_memo_retention_stays_bounded_across_request_roots() {
+        super::demand_share_tests::with_ctx(&[("memo_expiry.dag", SOURCE)], |ctx| {
+            let len = || ctx.eval_recompute_hash_memo.borrow().len();
+            let live = || ctx.eval_recompute_hash_memo.borrow().live_len();
+            let baseline = len();
+            let request = || match evaluate_entry(ctx, "memo_expiry.request", &[]) {
+                Ok(Value::Int(300)) => {}
+                other => panic!("the request answers 300: {other:?}"),
+            };
+            request();
+            let per_request = len() - baseline;
+            let live_after_first = live();
+            assert!(
+                per_request >= 300,
+                "every step keys a fresh composite: per_request={per_request}"
+            );
+            let bound = live_after_first + 2 * DEAD_ENTRY_SWEEP_FLOOR as usize + per_request;
+            assert!(
+                baseline + REQUESTS * per_request > bound,
+                "discriminating: {REQUESTS} unswept requests ({per_request} entries each) exceed the bound {bound}"
+            );
+            for i in 1..REQUESTS {
+                request();
+                assert_eq!(
+                    live(),
+                    live_after_first,
+                    "request {i}: the composites alive after a request are the same set"
+                );
+                assert!(
+                    len() <= bound,
+                    "request {i}: the memo holds {} entries, over the bound {bound} \
+                     (live {live_after_first}, {per_request} keyed per request)",
+                    len()
+                );
+            }
+        });
+    }
+
+    /// The schedule itself: a sweep falls due after the floor while the live set is small, and
+    /// after as many inserts as the live set left by the last sweep once that set is larger --
+    /// so a scan of n live entries is paid for by n inserts.
+    #[test]
+    fn sweep_interval_scales_with_the_live_set_left_by_the_last_sweep() {
+        let mut sweep = DeadEntrySweep::default();
+        let due_after = |sweep: &mut DeadEntrySweep| {
+            let mut n = 1u64;
+            while !sweep.note_insert() {
+                n += 1;
+            }
+            n
+        };
+        assert_eq!(due_after(&mut sweep), DEAD_ENTRY_SWEEP_FLOOR);
+        sweep.swept(10);
+        assert_eq!(due_after(&mut sweep), DEAD_ENTRY_SWEEP_FLOOR);
+        sweep.swept(5000);
+        assert_eq!(due_after(&mut sweep), 5000);
     }
 }

@@ -1,0 +1,30 @@
+module gunbc.recurring_failure_mode.address_keyed_memo_checks_liveness_on_read_and_never_expires
+
+
+data address_keyed_memo_checks_liveness_on_read_and_never_expires: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "address_keyed_memo_checks_liveness_on_read_and_never_expires" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "one generic weak-witnessed memo carrier whose insert owns the death-keyed sweep is the only way the interpreter holds a context-lifetime map keyed by an allocation address, and a gate refuses any other map keyed by an allocation address on the interpreter context",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a memo that lives as long as its interpreter context is keyed by an allocation's ADDRESS and witnessed by a WEAK reference to that allocation; its read refuses an entry whose witness died, and nothing ever removes such an entry. A dead-witness entry can never serve again, yet it keeps its map slot and, through the weak, the dead allocation's reference-count box. The keys are fresh allocations -- every accumulator step, every per-request value a key walks -- so in a context that outlives many evaluations the map grows with the history of keys, not with the live set. Liveness is checked; retention is not, and the check on read is what makes the growth invisible: every answer stays correct.",
+
+    "HARM: a long-lived serve process (one interpreter context answering every request of a tailnet door) grew its anonymous heap with every request and never returned it; the hash map's resizes added multi-gigabyte steps on top of the steady per-request residue. The instance was v1_interpreter EvalRecomputeHashMemo, the content-hash evidence eval_recompute_key and the list/map constructor extensions write per composite. Disabling the eval-call memo (extdeps.realization.eval_memo, GUNBC_EVAL_MEMO=0) left the process flat, which located the growth on the key-derivation path; nothing else on the context grew.",
+
+    "DISTINGUISHING FACT: the per-frame eviction of the eval-call memo (eval_call_memo_frame_exit) states that ctx-lifetime retention of stored VALUES is byte-unbounded and clears that memo at every evaluation root, while the memo that derives the same memo's KEYS was left context-lifetime. Short-lived claim processes build a fresh context and never see the growth, so the class is latent until a context outlives many roots. The allocation-keyed memo had met the same class first and carried its own sweep (a fixed interval of inserts), so the class was repaired once per memo and never named.",
+
+    "RUNG FOUND AT: below the ladder -- no bound, counter or refusal saw the retention; the only reading was the process resident set. REPAIR: expiry by DEATH, never by age or recency. v1_interpreter DeadEntrySweep is the one sweep schedule both allocation-keyed memos use (AllocationKeyedMemo and EvalRecomputeHashMemo, whose insert is the only way an entry enters): after max(DEAD_ENTRY_SWEEP_FLOOR, live set left by the last sweep) new entries, entries whose witness died are dropped, so a scan is paid for by as many inserts and the table stays within about twice the larger of the floor and the live set. A TTL or LRU was refused: it evicts live entries on a guess and keeps dead ones until their turn. The discriminating control is v1_interpreter hash_memo_expiry_tests hash_memo_retention_stays_bounded_across_request_roots, which runs one request-shaped root forty times on one context through evaluate_entry; it first proves that an unswept memo must exceed its bound, is red without the sweep and green with it. The schedule's own control is sweep_interval_scales_with_the_live_set_left_by_the_last_sweep, and the allocation-keyed memo's sweep_reclaims_dead_entries_while_live_ones_survive keeps passing on the shared schedule.",
+
+    "WHY THE CLASS STAYS AT 1, AND WHY ITS CEILING IS 2: the two memos that had the class now share one schedule, but any new context-lifetime map keyed by an allocation address can still be written without it -- the seed is Rust, where a raw map is always writable, so no constructor can be withheld from it. The other address-keyed caches on the context are keyed by syntax-node addresses, not value allocations: param_name_cache, match_arm_facts, field_binding_names, var_sym_cache, call_func_name_cache, cast_kernel_cache and cast_source_name_cache pin each key's node with a strong keepalive, and data_cache and demand-share by_call carry no keepalive and rely on the compiled modules holding their declaration and call nodes. All grow with the distinct nodes evaluated, which is fixed once compiled, so they are not this class while no node is minted per request; were one minted per request, the keepalive caches would grow with it and the two without a keepalive could also answer for a reused address. This row does not discharge memo_key_rehashes_a_growing_persistent_value's open retained-root lifetime item, which is about the eval-call memo's strong argument roots, not the hash memo's dead-witness entries.",
+  ],
+
+  evidence: [],
+}
