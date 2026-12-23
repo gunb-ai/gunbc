@@ -176,7 +176,7 @@ fn heal_boundary_recorded(work: String, run: HealRun) -> String {
   })
 }
 
-type HealSlicePair = HealSlicePairRecord { checkout: Optional<String>, carried: Optional<String> }
+type HealSlicePair = HealSlicePairRecord { checkout: std.optional.Optional<String>, carried: std.optional.Optional<String> }
 
 type HealBinaryAdmit = HealBinaryProceed { identity: String } | HealBinaryRefused { cause: String, carried: String, checkout: String }
 
@@ -186,26 +186,26 @@ data heal_build_slice_carried_label: String = "carried"
 
 data heal_check_checkout_root: String = "."
 
-fn heal_slice_token(line: String, index: Int) -> Optional<String> {
+fn heal_slice_token(line: String, index: Int) -> std.optional.Optional<String> {
   match split(s: line, delimiter: " ").skip(n: index).first() {
-    Absent => Absent
-    Present { value: t } => Present { value: trim(s: t) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: t } => std.optional.Present { value: std.algebra.trim(s: t) }
   }
 }
 
 fn heal_slice_line_into(acc: HealSlicePair, line: String) -> HealSlicePair {
   match heal_slice_token(line: line, index: 0) {
-    Absent => acc
-    Present { value: key } =>
+    std.optional.Absent => acc
+    std.optional.Present { value: key } =>
       if key == heal_build_slice_checkout_label {
         match heal_slice_token(line: line, index: 1) {
-          Absent => acc
-          Present { value: v } => HealSlicePairRecord { checkout: Present { value: v }, carried: acc.carried }
+          std.optional.Absent => acc
+          std.optional.Present { value: v } => HealSlicePairRecord { checkout: std.optional.Present { value: v }, carried: acc.carried }
         }
       } else if key == heal_build_slice_carried_label {
         match heal_slice_token(line: line, index: 1) {
-          Absent => acc
-          Present { value: v } => HealSlicePairRecord { checkout: acc.checkout, carried: Present { value: v } }
+          std.optional.Absent => acc
+          std.optional.Present { value: v } => HealSlicePairRecord { checkout: acc.checkout, carried: std.optional.Present { value: v } }
         }
       } else {
         acc
@@ -222,9 +222,9 @@ fn heal_binary_admits_program(program: extdeps.exec.program.ProgramIdentity, che
       if code != 0 {
         HealBinaryRefused { cause: concat("the build-slice identity verb did not run cleanly: ", err), carried: "", checkout: "" }
       } else {
-        let pair = fold(heal_lines(text: out), init: HealSlicePairRecord { checkout: Absent, carried: Absent }, f: fn(acc, line) { heal_slice_line_into(acc: acc, line: line) })
+        let pair = fold(heal_lines(text: out), init: HealSlicePairRecord { checkout: std.optional.Absent, carried: std.optional.Absent }, f: fn(acc, line) { heal_slice_line_into(acc: acc, line: line) })
         let observed = match pair {
-          HealSlicePairRecord { checkout: Present { value: k }, carried: Present { value: c } } =>
+          HealSlicePairRecord { checkout: std.optional.Present { value: k }, carried: std.optional.Present { value: c } } =>
             gunbc.test_admission.ProvenanceObserved { binary: cmd.program.invocation as String, carried: c, checkout: k }
           HealSlicePairRecord { checkout: _, carried: _ } =>
             gunbc.test_admission.CheckoutSliceUnreadable { binary: cmd.program.invocation as String, reason: "the build-slice identity verb printed no checkout and carried line" }
