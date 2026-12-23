@@ -20403,9 +20403,8 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
       Absent => []
     }
   )
-  let analysis = v1.compiler.infer_service.expand_transitive_services(modules: modules, registry: state.item_registry)
-  let analysed_registry = match analysis {
   let analysis = effect_analysis_with_key_realization(modules: modules, registry: state.item_registry)
+  let analysed_registry = match analysis {
     v1.compiler.infer_service.EffectsComplete { registry: registry } => registry
     v1.compiler.infer_service.EffectsIncomplete { partial: partial, causes: _ } => partial
   }
