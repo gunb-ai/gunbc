@@ -26530,13 +26530,10 @@ macro_rules! v1_builtin_arms {
                 $positional.as_slice()
             } {
                 [] => {
-                    // Routed through the single peak reader (VmHWM on Linux, getrusage on macOS; see its docblock). This arm previously carried
-                    // its OWN /proc/self/status VmHWM read — a second implementation of one
-                    // observation (gunbc.design_argument::single_authority), and the copy executing for witnesses, so fixing
-                    // only cli_run's would have left this Linux-only. Authority for the
-                    // interface and per-implementation units: dag/extdeps/posix/rusage.dag with
-                    // dag/extdeps/{linux,darwin}/rusage.dag.
-                    let bytes = crate::cli_run::peak_rss_vhwm_bytes().and_then(|b| i64::try_from(b).ok());
+                    // One reader with the emitted realization: v1_rt::peak_resident_bytes_reading
+                    // (VmHWM on Linux, getrusage on macOS). This arm's own /proc read was a second
+                    // implementation of one observation (gunbc.design_argument::single_authority).
+                    let bytes = crate::v1_rt::peak_resident_bytes_reading().and_then(|b| i64::try_from(b).ok());
                     match bytes {
                         Some(b) => Ok(Some(Value::Int(b))),
                         None => Err(InterpError::TypeError {

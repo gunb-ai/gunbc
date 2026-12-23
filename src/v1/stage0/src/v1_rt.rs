@@ -2560,6 +2560,69 @@ pub fn observed_thread_cpu_nanos(_label: String) -> i64 {
         .saturating_add(ts.tv_nsec as i64)
 }
 
+/// THE ONE PEAK RESIDENT READER: this process's own high-water mark, in bytes; `None` is
+/// UNOBSERVABLE, never a count of zero.
+///
+/// Linux reads `/proc/self/status` VmHWM, NOT `getrusage(RUSAGE_SELF).ru_maxrss`: Linux seeds
+/// `ru_maxrss` at exec from the address space the exec replaced, so a child of a large parent
+/// reads the PARENT's peak (`gunbc.recurring_failure_mode
+/// a_child_peak_resident_inherits_the_predecessor_address_space`). VmHWM belongs to the new mm.
+/// macOS keeps `getrusage`, bytes there (extdeps.darwin.rusage); Linux reports kibibytes
+/// (extdeps.linux.rusage). Any other host is unmodeled and answers `None`: no unit is guessed.
+pub fn peak_resident_bytes_reading() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        proc_status_field_bytes("VmHWM:").filter(|b| *b > 0)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        peak_resident_getrusage_bytes()
+    }
+    // Unmodeled hosts (the BSDs report kibibytes) refuse: no unit is guessed.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn proc_status_field_bytes(key: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|l| l.starts_with(key))?;
+    let kib: u64 = line[key.len()..]
+        .trim()
+        .trim_end_matches(" kB")
+        .trim()
+        .parse()
+        .ok()?;
+    kib.checked_mul(1024)
+}
+
+#[cfg(target_os = "macos")]
+fn peak_resident_getrusage_bytes() -> Option<u64> {
+    // SAFETY: `ru` is a live, fully-owned zeroed `rusage`; `getrusage` only writes it.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
+    if rc != 0 || ru.ru_maxrss <= 0 {
+        return None;
+    }
+    Some(ru.ru_maxrss as u64)
+}
+
+/// THE EMITTED REALIZATION OF std.realization_measurement ObservePeakResidentAtSubject, reached
+/// by the bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes. An unreadable peak
+/// is a loud refusal, never a number: a fabricated reading would put a Measured space fact in
+/// the ledger that no host reported (gunbc.design_argument::fail_closed).
+pub fn observed_peak_resident_bytes() -> i64 {
+    match peak_resident_bytes_reading() {
+        Some(bytes) => match i64::try_from(bytes) {
+            Ok(b) => b,
+            Err(_) => panic!("REFUSED: peak_resident_bytes_reading reported {bytes} bytes, above i64::MAX; a clamped figure would be a fabricated measurement"),
+        },
+        None => panic!("REFUSED: observed_peak_resident_bytes has no own-process peak reader on this host (Linux /proc/self/status VmHWM, macOS getrusage(RUSAGE_SELF).ru_maxrss); refusing to fabricate a resident-set reading"),
+    }
+}
+
 /// THE EMITTED REALIZATION OF std.realization_measurement ObserveAllocationAtSubject.
 ///
 /// CountingAllocator is the global allocator of exactly the binaries whose entry `uses`

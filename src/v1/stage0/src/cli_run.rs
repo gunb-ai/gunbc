@@ -13155,7 +13155,8 @@ fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: 
             "[pre-entry] process_cpu user_ms={} sys_ms={} max_rss_kib={}",
             ms(usage.ru_utime),
             ms(usage.ru_stime),
-            peak_rss_vhwm_bytes().map_or("refused".to_string(), |b| (b / 1024).to_string())
+            crate::v1_rt::peak_resident_bytes_reading()
+                .map_or("refused".to_string(), |b| (b / 1024).to_string())
         );
     }
 }
@@ -14041,52 +14042,6 @@ fn trim_retained_heap() -> Option<u64> {
     {
         None
     }
-}
-
-/// This process's OWN peak resident set (high water mark) in bytes.
-///
-/// Authority: `dag/extdeps/posix/rusage.dag` for the interface and `dag/extdeps/linux/rusage.dag`
-/// / `dag/extdeps/darwin/rusage.dag` for the `ru_maxrss` unit (kibibytes / bytes).
-///
-/// Linux reads `/proc/self/status` VmHWM, NOT `getrusage(RUSAGE_SELF).ru_maxrss`: Linux seeds
-/// `ru_maxrss` at exec from the high-water of the address space the exec replaced, so a process
-/// spawned from a large parent reads the parent's peak. VmHWM belongs to the mm the exec created.
-/// The ledger row is `gunbc.recurring_failure_mode`
-/// `a_child_peak_resident_inherits_the_predecessor_address_space`; the control is
-/// `peak_resident_inheritance_control_tests`. macOS keeps `getrusage` (the portable call,
-/// with the unit answered per implementation); whether its `ru_maxrss` is inherited across exec
-/// is unverified. Hosts other than Linux and macOS are unmodeled and answer `None`. Missing readings are `None`, never a fabricated zero.
-pub fn peak_rss_vhwm_bytes() -> Option<u64> {
-    // LINUX: THE NEW ADDRESS SPACE'S OWN HIGH-WATER, NOT `ru_maxrss`. Linux seeds a process's
-    // `ru_maxrss` at exec from the high-water of the address space it replaces, so a process spawned
-    // from a large parent reads the parent's peak (`gunbc.recurring_failure_mode`
-    // `a_child_peak_resident_inherits_the_predecessor_address_space`). `VmHWM` belongs to the mm the
-    // exec created and is not inherited. A missing field is None, never a fabricated zero.
-    #[cfg(target_os = "linux")]
-    {
-        proc_status_kb_field("VmHWM").filter(|b| *b > 0)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        peak_rss_getrusage_bytes()
-    }
-    // Unmodeled hosts (the BSDs report kibibytes) refuse: no unit is guessed.
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        None
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn peak_rss_getrusage_bytes() -> Option<u64> {
-    // SAFETY: `ru` is a live, fully-owned zeroed `rusage`; `getrusage` only writes it.
-    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
-    if rc != 0 || ru.ru_maxrss <= 0 {
-        return None;
-    }
-    // Darwin reports bytes (extdeps.darwin.rusage).
-    Some(ru.ru_maxrss as u64)
 }
 
 // The legacy text reader survives only in tests for roster syntax and admission grain.
@@ -22943,7 +22898,7 @@ mod multi_entry_index_sharing_control_tests {
 
 /// THE CONTROL FOR `a_child_peak_resident_inherits_the_predecessor_address_space`: a tiny child under
 /// a large parent must read small. The parent touches 512 MiB and keeps it live, spawns this test
-/// binary as the child, and the child reports `peak_rss_vhwm_bytes` beside the raw `ru_maxrss` it
+/// binary as the child, and the child reports `v1_rt::peak_resident_bytes_reading` beside the raw `ru_maxrss` it
 /// would have reported before the fix. The child's own peak is a few MiB; the parent's is over 512.
 #[cfg(all(test, target_os = "linux"))]
 mod peak_resident_inheritance_control_tests {
@@ -22957,7 +22912,7 @@ mod peak_resident_inheritance_control_tests {
             unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
             println!(
                 "PEAK_CONTROL vmhwm={} raw_ru_maxrss={}",
-                super::peak_rss_vhwm_bytes().expect("VmHWM readable"),
+                crate::v1_rt::peak_resident_bytes_reading().expect("VmHWM readable"),
                 (ru.ru_maxrss as u64) * 1024
             );
             return;

@@ -110,8 +110,13 @@ fn deleted_cache_evict_call_source() -> String {
 }
 
 test fn a_call_to_the_deleted_cache_evict_name_refuses_before_any_emission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(deleted_cache_evict_call_source())),
-    "src/test_claim_host_seam_cache_evict_deleted_probe.rs"
+    "src/test_claim_host_seam_cache_evict_deleted_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "emit_host_native_cache_evict"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:emit_host_native_cache_evict"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'emit_host_native_cache_evict' in test.cla…")
+    ]
   )
 }
