@@ -2616,6 +2616,26 @@ fn dag_grammar_service_decl_expr() -> v2.std.grammar.GrammarExpr {
   )
 }
 
+fn dag_grammar_resource_marker_expr(keyword: String) -> v2.std.grammar.GrammarExpr {
+  let qualifier = dag_grammar_sequence(
+    left: dag_grammar_literal_terminal(token_class: ^dag_token_ident, lexeme: v2.std.node.symbol_intern_lexeme(lexeme: "std")),
+    right: dag_grammar_sequence(
+      left: dag_grammar_terminal(token_class: ^dag_token_dot),
+      right: dag_grammar_sequence(
+        left: dag_grammar_literal_terminal(token_class: ^dag_token_ident, lexeme: v2.std.node.symbol_intern_lexeme(lexeme: "resource_contract")),
+        right: dag_grammar_terminal(token_class: ^dag_token_dot)
+      )
+    )
+  )
+  dag_grammar_sequence(
+    left: dag_grammar_literal_terminal(token_class: ^dag_token_ident, lexeme: v2.std.node.symbol_intern_lexeme(lexeme: keyword)),
+    right: dag_grammar_sequence(
+      left: dag_grammar_sequence(left: dag_grammar_terminal(token_class: ^dag_token_colon), right: dag_grammar_optional(element: qualifier)),
+      right: dag_grammar_terminal_lexeme(token_class: ^dag_token_ident)
+    )
+  )
+}
+
 fn dag_grammar_resource_property_expr(keyword: String, value: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr {
   dag_grammar_sequence(
     left: dag_grammar_literal_terminal(token_class: ^dag_token_ident, lexeme: v2.std.node.symbol_intern_lexeme(lexeme: keyword)),
@@ -3010,12 +3030,12 @@ fn dag_grammar_root() -> v2.std.grammar.GrammarRoot {
   )
   let resource_kind = dag_grammar_production(
     name: ^dag_production_resource_kind,
-    expression: dag_grammar_resource_property_expr(keyword: "kind", value: dag_grammar_terminal_lexeme(token_class: ^dag_token_ident)),
+    expression: dag_grammar_resource_marker_expr(keyword: "kind"),
     emitted: ^dag_surface_resource_kind
   )
   let resource_mode = dag_grammar_production(
     name: ^dag_production_resource_mode,
-    expression: dag_grammar_resource_property_expr(keyword: "mode", value: dag_grammar_terminal_lexeme(token_class: ^dag_token_ident)),
+    expression: dag_grammar_resource_marker_expr(keyword: "mode"),
     emitted: ^dag_surface_resource_mode
   )
   let resource_expires = dag_grammar_production(
