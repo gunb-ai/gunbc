@@ -3,7 +3,7 @@
 // name the store and the key, the entry's on-disk members, and the .dag entry and wet function the
 // seed spawns to restore it. Each value is declared once in .dag — extdeps.github.actions and
 // gunbc.native_product_shared_transfer — and rendered here, so the seed host compares against the
-// authority's own words instead of mirroring them: regenerate rather than edit.
+// authority's own words instead of mirroring them: regenerate rather than edit. The two functions this file ends with ARE the publication decision: the lane calls them and the seed host holds no publication predicate of its own. The four CLI words and the argv builder this file ends with ARE the restore spawn's grammar, from gunbc.cli_invoke, so the seed host never spells gunbc's own flags.
 pub(crate) const NATIVE_PRODUCT_PUBLICATION_EVENT: &str = "merge_group";
 pub(crate) const NATIVE_PRODUCT_EVENT_VARIABLE: &str = "GITHUB_EVENT_NAME";
 pub(crate) const NATIVE_PRODUCT_KEY_VARIABLE: &str = "GUNBC_NATIVE_PRODUCT_KEY";
@@ -11,7 +11,36 @@ pub(crate) const NATIVE_PRODUCT_ROOT_VARIABLE: &str = "GUNBC_NATIVE_CACHE_ROOT";
 pub(crate) const NATIVE_PRODUCT_STORE_DIRECTORY_NAME: &str = "native-products";
 pub(crate) const NATIVE_PRODUCT_MANIFEST_NAME: &str = "manifest.json";
 pub(crate) const NATIVE_PRODUCT_EXECUTABLE_NAME: &str = "executable";
+pub(crate) const NATIVE_PRODUCT_LOCAL_EMISSION_NAME: &str = "emission.json";
+pub(crate) const NATIVE_PRODUCT_RECEIPT_NAME: &str = "receipt.jsonl";
 pub(crate) const NATIVE_PRODUCT_COMMITTED_MARKER: &str = "committed-this-run";
 pub(crate) const NATIVE_PRODUCT_RESTORE_ENTRY_PATH: &str =
     "dag/gunbc/native_product_shared_transfer.dag";
 pub(crate) const NATIVE_PRODUCT_RESTORE_FUNCTION: &str = "native_product_restore_wet";
+pub(crate) const NATIVE_PRODUCT_CLI_RUN_VERB: &str = "run";
+pub(crate) const NATIVE_PRODUCT_CLI_SOURCE_ROOT_FLAG: &str = "--source-root";
+pub(crate) const NATIVE_PRODUCT_CLI_ENTRY_FLAG: &str = "--entry";
+pub(crate) const NATIVE_PRODUCT_CLI_FUNCTION_FLAG: &str = "--function";
+pub(crate) fn native_product_event_may_publish(event: Option<&str>) -> bool {
+    event == Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
+}
+
+/// Publication is admitted only for a protected writer whose red+restore COMPLETED.
+pub(crate) fn native_product_publication_admitted(
+    red_completed: bool,
+    event: Option<&str>,
+) -> bool {
+    red_completed && native_product_event_may_publish(event)
+}
+pub(crate) fn native_product_restore_argv(source_roots: &[String]) -> Vec<String> {
+    let mut argv = vec![NATIVE_PRODUCT_CLI_RUN_VERB.to_string()];
+    for root in source_roots {
+        argv.push(NATIVE_PRODUCT_CLI_SOURCE_ROOT_FLAG.to_string());
+        argv.push(root.clone());
+    }
+    argv.push(NATIVE_PRODUCT_CLI_ENTRY_FLAG.to_string());
+    argv.push(NATIVE_PRODUCT_RESTORE_ENTRY_PATH.to_string());
+    argv.push(NATIVE_PRODUCT_CLI_FUNCTION_FLAG.to_string());
+    argv.push(NATIVE_PRODUCT_RESTORE_FUNCTION.to_string());
+    argv
+}
