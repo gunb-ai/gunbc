@@ -21261,61 +21261,6 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct VariantConstructorOwner {
-    pub parent: Rc<crate::v1_std_core::Node>,
-    pub variant_name: String,
-}
-
-pub fn variant_constructor_owner(
-    scope: Rc<InferScope>,
-    func_name: String,
-) -> Option<Rc<VariantConstructorOwner>> {
-    match lookup_variant_parent_enum(scope.clone(), func_name.clone()) {
-        Some(parent_enum) => match crate::v1_compiler_infer_env::lookup_type_by_name(
-            scope.type_env.clone(),
-            parent_enum.clone(),
-        ) {
-            Some(parent_node) => match crate::v1_std_core::find_child_named(
-                parent_node.clone(),
-                func_name.clone(),
-                scope.type_env.source_indices.clone(),
-            ) {
-                Some(_) => Some(Rc::new(VariantConstructorOwner {
-                    parent: parent_node.clone(),
-                    variant_name: func_name.clone(),
-                })),
-                std::option::Option::None => std::option::Option::None,
-            },
-            std::option::Option::None => std::option::Option::None,
-        },
-        std::option::Option::None => {
-            if (crate::v1_std_core::qualified_last_segment(func_name.clone()) == func_name.clone())
-            {
-                std::option::Option::None
-            } else {
-                match variant_owner_node(scope.clone(), func_name.clone()) {
-                    Some(owner) => {
-                        let variant_name =
-                            crate::v1_std_core::qualified_last_segment(func_name.clone());
-                        match crate::v1_std_core::find_child_named(
-                            owner.clone(),
-                            variant_name.clone(),
-                            scope.type_env.source_indices.clone(),
-                        ) {
-                            Some(_) => Some(Rc::new(VariantConstructorOwner {
-                                parent: owner.clone(),
-                                variant_name: variant_name.clone(),
-                            })),
-                            std::option::Option::None => std::option::Option::None,
-                        }
-                    }
-                    std::option::Option::None => std::option::Option::None,
-                }
-            }
-        }
-    }
-}
-
 pub fn infer_variant_constructor_call(
     occurrence_identity: Rc<NodeOccurrenceIdentity>,
     func_name: String,
@@ -21325,117 +21270,114 @@ pub fn infer_variant_constructor_call(
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
 ) -> Option<Rc<InferResult>> {
-    match variant_constructor_owner(scope.clone(), func_name.clone()) {
+    match lookup_variant_parent_enum(scope.clone(), func_name.clone()) {
         std::option::Option::None => std::option::Option::None,
-        Some(owner_pair) => {
+        Some(parent_enum) => {
             let si = scope.type_env.source_indices.clone();
-            match crate::v1_std_core::find_child_named(
-                owner_pair.parent.clone(),
-                owner_pair.variant_name.clone(),
-                si.clone(),
+            match crate::v1_compiler_infer_env::lookup_type_by_name(
+                scope.type_env.clone(),
+                parent_enum.clone(),
             ) {
-                Some(variant_node) => {
-                    if variant_has_positional_payload_shape(variant_node.clone(), si.clone()) {
-                        if ((call_args.clone().len() as i64) == 1) {
-                            match call_args.clone().first().cloned() {
-                                Some(arg) => {
-                                    match crate::v1_std_core::arg_name_at(arg.clone(), si.clone()) {
-                                        Some(arg_name) => {
-                                            let msg = v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            "positional variant constructor '"
-                                                                .to_string(),
-                                                            func_name.clone(),
-                                                        ),
-                                                        "' does not accept named arguments (got '"
-                                                            .to_string(),
-                                                    ),
-                                                    arg_name.clone(),
-                                                ),
-                                                ": ...')".to_string(),
-                                            );
-                                            Some(Rc::new(InferResult {
-                                                typed: semantic_expr_error_node(
-                                                    msg.clone(),
-                                                    arg.span.clone(),
-                                                ),
-                                                emissions: infer_emissions_of_diagnostics(Rc::new(
-                                                    vec![inference_error(
+                Some(parent_node) => match crate::v1_std_core::find_child_named(
+                    parent_node.clone(),
+                    func_name.clone(),
+                    si.clone(),
+                ) {
+                    Some(variant_node) => {
+                        if variant_has_positional_payload_shape(variant_node.clone(), si.clone()) {
+                            if ((call_args.clone().len() as i64) == 1) {
+                                match call_args.clone().first().cloned() {
+                                    Some(arg) => {
+                                        match crate::v1_std_core::arg_name_at(
+                                            arg.clone(),
+                                            si.clone(),
+                                        ) {
+                                            Some(arg_name) => {
+                                                let msg = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("positional variant constructor '".to_string(), func_name.clone()), "' does not accept named arguments (got '".to_string()), arg_name.clone()), ": ...')".to_string());
+                                                Some(Rc::new(InferResult {
+                                                    typed: semantic_expr_error_node(
                                                         msg.clone(),
                                                         arg.span.clone(),
-                                                        scope.module_name.clone(),
-                                                    )],
-                                                )),
-                                            }))
-                                        }
-                                        std::option::Option::None => {
-                                            let payload_expr =
-                                                crate::v1_std_core::arg_value(arg.clone());
-                                            let payload_init =
-                                                crate::v1_std_core::make_field_init_node(
-                                                    arg.occurrence_identity.clone(),
-                                                    "0".to_string(),
-                                                    payload_expr.clone(),
-                                                    payload_expr.span.clone(),
-                                                    kernel_span("0".to_string()),
-                                                );
-                                            Some(infer_record_lit(
-                                                occurrence_identity,
-                                                Some(func_name.clone()),
-                                                Rc::new(vec![payload_init.clone()]),
-                                                span.clone(),
-                                                name_span,
-                                                scope.clone(),
-                                                if ((expected.clone() == std::option::Option::None)
-                                                    && ((owner_pair.parent.params.clone().len()
-                                                        as i64)
-                                                        == 0))
-                                                {
-                                                    Some(owner_pair.parent.clone())
-                                                } else {
-                                                    expected.clone()
-                                                },
-                                            ))
+                                                    ),
+                                                    emissions: infer_emissions_of_diagnostics(
+                                                        Rc::new(vec![inference_error(
+                                                            msg.clone(),
+                                                            arg.span.clone(),
+                                                            scope.module_name.clone(),
+                                                        )]),
+                                                    ),
+                                                }))
+                                            }
+                                            std::option::Option::None => {
+                                                let payload_expr =
+                                                    crate::v1_std_core::arg_value(arg.clone());
+                                                let payload_init =
+                                                    crate::v1_std_core::make_field_init_node(
+                                                        arg.occurrence_identity.clone(),
+                                                        "0".to_string(),
+                                                        payload_expr.clone(),
+                                                        payload_expr.span.clone(),
+                                                        kernel_span("0".to_string()),
+                                                    );
+                                                Some(infer_record_lit(
+                                                    occurrence_identity,
+                                                    Some(func_name.clone()),
+                                                    Rc::new(vec![payload_init.clone()]),
+                                                    span.clone(),
+                                                    name_span,
+                                                    scope.clone(),
+                                                    if ((expected.clone()
+                                                        == std::option::Option::None)
+                                                        && ((parent_node.params.clone().len()
+                                                            as i64)
+                                                            == 0))
+                                                    {
+                                                        Some(parent_node.clone())
+                                                    } else {
+                                                        expected.clone()
+                                                    },
+                                                ))
+                                            }
                                         }
                                     }
+                                    std::option::Option::None => std::option::Option::None,
                                 }
-                                std::option::Option::None => std::option::Option::None,
-                            }
-                        } else {
-                            {
-                                let arity_msg = v1_rt::concat(
-                                    v1_rt::concat(
-                                        "positional variant constructor '".to_string(),
-                                        func_name.clone(),
-                                    ),
-                                    "' expects exactly one argument".to_string(),
-                                );
-                                Some(Rc::new(InferResult {
-                                    typed: semantic_expr_error_node(
-                                        arity_msg.clone(),
-                                        span.clone(),
-                                    ),
-                                    emissions: infer_emissions_of_diagnostics(Rc::new(vec![
-                                        inference_error(
+                            } else {
+                                {
+                                    let arity_msg = v1_rt::concat(
+                                        v1_rt::concat(
+                                            "positional variant constructor '".to_string(),
+                                            func_name.clone(),
+                                        ),
+                                        "' expects exactly one argument".to_string(),
+                                    );
+                                    Some(Rc::new(InferResult {
+                                        typed: semantic_expr_error_node(
                                             arity_msg.clone(),
                                             span.clone(),
-                                            scope.module_name.clone(),
                                         ),
-                                    ])),
-                                }))
+                                        emissions: infer_emissions_of_diagnostics(Rc::new(vec![
+                                            inference_error(
+                                                arity_msg.clone(),
+                                                span.clone(),
+                                                scope.module_name.clone(),
+                                            ),
+                                        ])),
+                                    }))
+                                }
                             }
+                        } else {
+                            std::option::Option::None
                         }
-                    } else {
-                        std::option::Option::None
                     }
-                }
+                    std::option::Option::None => std::option::Option::None,
+                },
                 std::option::Option::None => std::option::Option::None,
             }
         }
     }
 }
+
 
 pub fn is_unconstrained_type_variable_base(n: Rc<Node>) -> bool {
     match n.inferred.clone() {
