@@ -272,6 +272,11 @@ fn concluded_outcome_folds(passed: Bool) -> Bool {
     std.observation.AnomalyExpanded => false
   }
 }
+
+fn require_output_policy_refusal() -> String {
+  join([require_output_policy_flag as String, " refused: no output policy is installed; ", installed_output_policy_variable as String, " is unset"], "")
+}
+
 fn output_decision_from_word(word: String) -> OutputDecision? {
   match word {
     "Suppressed" => Present { value: Suppressed }
@@ -283,97 +288,6 @@ fn output_decision_from_word(word: String) -> OutputDecision? {
 
 fn output_decision_fallback() -> OutputDecision {
   Full
-}
-
-fn installed_output_policy_pair_refusal(entry: String) -> String {
-  join(["the installed output policy entry `", entry, "` is not a `channel:Decision` pair"], "")
-}
-
-fn installed_output_policy_unknown_channel_refusal(word: String) -> String {
-  join(["the installed output policy names channel `", word, "`, which gunbc.output_policy does not declare"], "")
-}
-
-fn installed_output_policy_duplicate_channel_refusal(word: String) -> String {
-  join(["the installed output policy names channel `", word, "` more than once"], "")
-}
-
-fn installed_output_policy_missing_channel_refusal(word: String) -> String {
-  join(["the installed output policy does not name channel `", word, "`"], "")
-}
-
-fn installed_output_policy_decision_refusal(channel: String, word: String) -> String {
-  join(["output policy drift: channel `", channel, "` carries decision word `", word, "`, which gunbc.output_policy does not spell. Refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed)."], "")
-}
-
-fn require_output_policy_refusal() -> String {
-  join([require_output_policy_flag as String, " refused: no output policy is installed; ", installed_output_policy_variable as String, " is unset"], "")
-}
-
-fn installed_policy_entries(value: String) -> List<String> {
-  value.split(delimiter: ",")
-}
-
-fn installed_policy_pair_parts(entry: String) -> List<String> {
-  entry.split(delimiter: ":")
-}
-
-fn installed_policy_pair_channel(entry: String) -> String {
-  match std.algebra.list_find_first(xs: installed_policy_pair_parts(entry: entry), predicate: part => true) {
-    Present { value: first } => first
-    Absent => ""
-  }
-}
-
-fn installed_policy_pair_decision(entry: String) -> String {
-  fold(installed_policy_pair_parts(entry: entry), init: "", f: (last, part) => part)
-}
-
-fn installed_policy_entry_is_well_formed(entry: String) -> Bool {
-  std.algebra.count_where(xs: installed_policy_pair_parts(entry: entry), predicate: part => true) == 2
-}
-
-fn output_channel_word_declared(word: String) -> Bool {
-  any(output_channels, c => output_channel_word(channel: c) == word)
-}
-
-fn policy_pair_shape_refusal(value: String) -> String? {
-  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => !installed_policy_entry_is_well_formed(entry: e)) {
-    Present { value: e } => Present { value: installed_output_policy_pair_refusal(entry: e) }
-    Absent => none
-  }
-}
-
-fn policy_unknown_channel_refusal(value: String) -> String? {
-  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_entry_is_well_formed(entry: e) && !output_channel_word_declared(word: installed_policy_pair_channel(entry: e))) {
-    Present { value: e } => Present { value: installed_output_policy_unknown_channel_refusal(word: installed_policy_pair_channel(entry: e)) }
-    Absent => none
-  }
-}
-
-fn policy_decision_word_refusal(value: String) -> String? {
-  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_entry_is_well_formed(entry: e) && output_channel_word_declared(word: installed_policy_pair_channel(entry: e)) && std.optional.optional_is_absent(output_decision_from_word(word: installed_policy_pair_decision(entry: e)))) {
-    Present { value: e } => Present {
-      value: installed_output_policy_decision_refusal(
-        channel: installed_policy_pair_channel(entry: e),
-        word: installed_policy_pair_decision(entry: e)
-      )
-    }
-    Absent => none
-  }
-}
-
-fn policy_missing_channel_refusal(value: String) -> String? {
-  match std.algebra.list_find_first(xs: output_channels, predicate: c => !any(installed_policy_entries(value: value), e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c))) {
-    Present { value: c } => Present { value: installed_output_policy_missing_channel_refusal(word: output_channel_word(channel: c)) }
-    Absent => none
-  }
-}
-
-fn policy_duplicate_channel_refusal(value: String) -> String? {
-  match std.algebra.list_find_first(xs: output_channels, predicate: c => std.algebra.count_where(xs: installed_policy_entries(value: value), predicate: e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c)) > 1) {
-    Present { value: c } => Present { value: installed_output_policy_duplicate_channel_refusal(word: output_channel_word(channel: c)) }
-    Absent => none
-  }
 }
 
 fn installed_output_policy_refusal(value: String) -> String? {
@@ -392,6 +306,93 @@ fn installed_output_policy_refusal(value: String) -> String? {
   )
 }
 
+fn policy_duplicate_channel_refusal(value: String) -> String? {
+  match std.algebra.list_find_first(xs: output_channels, predicate: c => std.algebra.count_where(xs: installed_policy_entries(value: value), predicate: e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c)) > 1) {
+    Present { value: c } => Present { value: installed_output_policy_duplicate_channel_refusal(word: output_channel_word(channel: c)) }
+    Absent => none
+  }
+}
+
+fn installed_output_policy_duplicate_channel_refusal(word: String) -> String {
+  join(["the installed output policy names channel `", word, "` more than once"], "")
+}
+
+fn installed_policy_pair_channel(entry: String) -> String {
+  match std.algebra.list_find_first(xs: installed_policy_pair_parts(entry: entry), predicate: part => true) {
+    Present { value: first } => first
+    Absent => ""
+  }
+}
+
+fn installed_policy_pair_parts(entry: String) -> List<String> {
+  entry.split(delimiter: ":")
+}
+
+fn installed_policy_entries(value: String) -> List<String> {
+  value.split(delimiter: ",")
+}
+
+fn policy_missing_channel_refusal(value: String) -> String? {
+  match std.algebra.list_find_first(xs: output_channels, predicate: c => !any(installed_policy_entries(value: value), e => installed_policy_pair_channel(entry: e) == output_channel_word(channel: c))) {
+    Present { value: c } => Present { value: installed_output_policy_missing_channel_refusal(word: output_channel_word(channel: c)) }
+    Absent => none
+  }
+}
+
+fn installed_output_policy_missing_channel_refusal(word: String) -> String {
+  join(["the installed output policy does not name channel `", word, "`"], "")
+}
+
+fn policy_decision_word_refusal(value: String) -> String? {
+  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_entry_is_well_formed(entry: e) && output_channel_word_declared(word: installed_policy_pair_channel(entry: e)) && std.optional.optional_is_absent(output_decision_from_word(word: installed_policy_pair_decision(entry: e)))) {
+    Present { value: e } => Present {
+      value: installed_output_policy_decision_refusal(
+        channel: installed_policy_pair_channel(entry: e),
+        word: installed_policy_pair_decision(entry: e)
+      )
+    }
+    Absent => none
+  }
+}
+
+fn installed_policy_pair_decision(entry: String) -> String {
+  fold(installed_policy_pair_parts(entry: entry), init: "", f: (last, part) => part)
+}
+
+fn output_channel_word_declared(word: String) -> Bool {
+  any(output_channels, c => output_channel_word(channel: c) == word)
+}
+
+fn installed_policy_entry_is_well_formed(entry: String) -> Bool {
+  std.algebra.count_where(xs: installed_policy_pair_parts(entry: entry), predicate: part => true) == 2
+}
+
+fn policy_unknown_channel_refusal(value: String) -> String? {
+  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_entry_is_well_formed(entry: e) && !output_channel_word_declared(word: installed_policy_pair_channel(entry: e))) {
+    Present { value: e } => Present { value: installed_output_policy_unknown_channel_refusal(word: installed_policy_pair_channel(entry: e)) }
+    Absent => none
+  }
+}
+
+fn installed_output_policy_unknown_channel_refusal(word: String) -> String {
+  join(["the installed output policy names channel `", word, "`, which gunbc.output_policy does not declare"], "")
+}
+
+fn policy_pair_shape_refusal(value: String) -> String? {
+  match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => !installed_policy_entry_is_well_formed(entry: e)) {
+    Present { value: e } => Present { value: installed_output_policy_pair_refusal(entry: e) }
+    Absent => none
+  }
+}
+
+fn installed_output_policy_pair_refusal(entry: String) -> String {
+  join(["the installed output policy entry `", entry, "` is not a `channel:Decision` pair"], "")
+}
+
+fn installed_output_policy_decision_refusal(channel: String, word: String) -> String {
+  join(["output policy drift: channel `", channel, "` carries decision word `", word, "`, which gunbc.output_policy does not spell. Refusing rather than substituting Full (which is the pre-funnel behaviour and would read as landed)."], "")
+}
+
 fn installed_output_decision(value: String, channel: OutputChannel) -> OutputDecision? {
   let word = output_channel_word(channel: channel)
   match std.algebra.list_find_first(xs: installed_policy_entries(value: value), predicate: e => installed_policy_pair_channel(entry: e) == word) {
@@ -399,4 +400,3 @@ fn installed_output_decision(value: String, channel: OutputChannel) -> OutputDec
     Absent => none
   }
 }
-
