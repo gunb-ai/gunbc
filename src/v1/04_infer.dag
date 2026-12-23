@@ -14615,10 +14615,14 @@ fn realization_of(
   }
 }
 
+fn demanded_name_present(names: Map<String, Bool>, name: String) -> Bool {
+  fold(realization_name_variants(name: name), init: false, f: (hit, v) => hit || map_has(m: names, key: v))
+}
+
 fn realization_includes(realization: Realization, name: String) -> Bool {
   if !realization.active { true }
   else {
-    fold(realization_name_variants(name: name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v))
+    demanded_name_present(names: realization.realized, name: name)
   }
 }
 
@@ -14670,9 +14674,9 @@ fn declaration_demanded(demand: DeclarationDemand, item: Node, source_indices: M
     AllDeclarations => true
     OnlyDeclarations { names: names, realization: realization } =>
       if declares_function_body(item: item) {
-        map_has(m: names, key: authored_name_at(source_indices: source_indices, node: item))
+        demanded_name_present(names: names, name: authored_name_at(source_indices: source_indices, node: item))
       } else if realization.active {
-        map_has(m: realization.realized, key: authored_name_at(source_indices: source_indices, node: item))
+        demanded_name_present(names: realization.realized, name: authored_name_at(source_indices: source_indices, node: item))
       } else { true }
   }
   }
@@ -16345,88 +16349,122 @@ fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indice
 
 
 fn annotation_full_path_direct_read_diagnostics(census: Map<String, Node>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, demand: DeclarationDemand, provider_roots: Map<String, List<String>>) -> List<ErrorNode> {
-  typed_modules |> flat_map(typed_module =>
-    let module_path = authored_name_at(source_indices: source_indices, node: typed_module.module)
-    let module_demand = scoped_module_demand(demand: demand, module_path: module_path, provider_roots: provider_roots)
-    realized_declaration_items(items: typed_module.items, demand: module_demand, source_indices: source_indices) |> flat_map(item =>
-      annotation_node_reference_errors(census: census, module_name: module_path, item: item, source_indices: source_indices)
-    )
-  )
+  let collected = fold(typed_modules, init: v1.std.core.reference_refusal_empty(), f: (acc, typed_module) => annotation_module_reference_errors(
+    acc: acc, census: census, typed_module: typed_module, source_indices: source_indices, demand: demand, provider_roots: provider_roots))
+  collected.diagnostics
 }
 
-fn annotation_inferred_type_channel(census: Map<String, Node>, module_name: String, node: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn annotation_module_reference_errors(acc: v1.std.core.ReferenceRefusalEmission, census: Map<String, Node>, typed_module: TypedModule, source_indices: Map<String, NewlineIndex>, demand: DeclarationDemand, provider_roots: Map<String, List<String>>) -> v1.std.core.ReferenceRefusalEmission {
+  let module_path = authored_name_at(source_indices: source_indices, node: typed_module.module)
+  let module_demand = scoped_module_demand(demand: demand, module_path: module_path, provider_roots: provider_roots)
+  fold(realized_declaration_items(items: typed_module.items, demand: module_demand, source_indices: source_indices), init: acc, f: (inner, item) => v1.std.core.reference_refusal_extend(
+    acc: inner,
+    next: annotation_node_reference_errors(emitted: inner.emitted, census: census, module_name: module_path, item: item, source_indices: source_indices)))
+}
+
+fn is_record_literal_node(node: Node) -> Bool {
+  match node.expr_data {
+    ExprRecordLit { parent_enum: _ } => true
+    _ => false
+  }
+}
+
+fn annotation_inferred_type_channel(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, node: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
   let declared = match node.inferred {
     Present { value: inf } => v1.std.core.inferred_to_node(inferred: inf)
     Absent => none
   }
-  let own_key = v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: authored_name_at(source_indices: source_indices, node: node), span: node.span)
   match declared {
-    Absent => []
-    Present { value: te } => if v1.std.core.same_reference_occurrence(left: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: authored_name_at(source_indices: source_indices, node: te), span: te.span), right: own_key) { [] } else { annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices) }
-  }
-}
-
-fn annotation_body_position_errors(census: Map<String, Node>, module_name: String, node: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let ann = match node.type_annotation {
-    Absent => []
-    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices)
-  }
-  let ps = node.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
-  let kids = node.children |> flat_map(c => annotation_body_position_errors(census: census, module_name: module_name, node: c, source_indices: source_indices))
-  let nested = match node.body {
-    Absent => []
-    Present { value: b } => annotation_body_position_errors(census: census, module_name: module_name, node: b, source_indices: source_indices)
-  }
-  concat(ann, concat(ps, concat(kids, nested)))
-}
-
-fn annotation_node_reference_errors(census: Map<String, Node>, module_name: String, item: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let direct = match item.type_annotation {
-    Absent => []
-    Present { value: te } => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: te, source_indices: source_indices)
-  }
-  let declared_return = annotation_inferred_type_channel(census: census, module_name: module_name, node: item, source_indices: source_indices)
-  let in_params = item.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
-  let in_children = item.children |> flat_map(c => annotation_node_reference_errors(census: census, module_name: module_name, item: c, source_indices: source_indices))
-  let in_body = match item.body {
-    Absent => []
-    Present { value: b } => annotation_body_position_errors(census: census, module_name: module_name, node: b, source_indices: source_indices)
-  }
-  concat(direct, concat(declared_return, concat(in_params, concat(in_children, in_body))))
-}
-
-fn annotation_type_expr_reference_errors(census: Map<String, Node>, module_name: String, expr: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let here = if v1.std.core.is_authored_occurrence(node: expr, source_indices: source_indices) { annotation_reference_errors(census: census, module_name: module_name, name: authored_name_at(source_indices: source_indices, node: expr), span: expr.span) } else { [] }
-  let in_children = expr.children |> flat_map(c => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: c, source_indices: source_indices))
-  let in_params = expr.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
-  let in_declared = annotation_inferred_type_channel(census: census, module_name: module_name, node: expr, source_indices: source_indices)
-  concat(here, concat(in_children, concat(in_params, in_declared)))
-}
-
-fn annotation_param_reference_errors(census: Map<String, Node>, module_name: String, param: Node, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let in_children = param.children |> flat_map(c => annotation_type_expr_reference_errors(census: census, module_name: module_name, expr: c, source_indices: source_indices))
-  let in_params = param.params |> flat_map(p => annotation_param_reference_errors(census: census, module_name: module_name, param: p, source_indices: source_indices))
-  concat(in_children, in_params)
-}
-
-fn annotation_reference_errors(census: Map<String, Node>, module_name: String, name: String, span: SourceSpan) -> List<ErrorNode> {
-  if name == "" || !contains(name, ".") {
-    []
-  } else {
-    match v1.compiler.infer_env.read_full_path_type(census: census, qualified_name: name) {
-      v1.compiler.infer_env.FptFound { decl: _ } => []
-      v1.compiler.infer_env.FptMissing { qualified_name: qualified_name } => [v1.std.core.reference_refusal_error_node(key: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: name, span: span), diagnostic: v1.std.core.FullPathAnnotationDirectRead {
-        qualified_name: qualified_name,
-        detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
-        span: span
-      }, module_name: module_name)]
-      v1.compiler.infer_env.FptFoundOther { kind: found_kind } => [v1.std.core.reference_refusal_error_node(key: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: name, span: span), diagnostic: v1.std.core.FullPathAnnotationDirectRead {
-        qualified_name: name,
-        detail: concat("it names a ", concat(found_kind, ", not a type")),
-        span: span
-      }, module_name: module_name)]
+    Absent => v1.std.core.reference_refusal_empty()
+    Present { value: te } => if !v1.std.core.source_span_within(outer: node.span, inner: te.span) {
+      v1.std.core.reference_refusal_empty()
+    } else if v1.std.core.same_reference_occurrence(
+      left: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: authored_name_at(source_indices: source_indices, node: te), span: te.span),
+      right: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: authored_name_at(source_indices: source_indices, node: node), span: node.span)) {
+      v1.std.core.reference_refusal_empty()
+    } else {
+      annotation_type_expr_reference_errors(emitted: emitted, census: census, module_name: module_name, expr: te, source_indices: source_indices)
     }
   }
+}
+
+fn annotation_body_position_errors(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, node: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  let ann = match node.type_annotation {
+    Absent => v1.std.core.reference_refusal_empty()
+    Present { value: te } => annotation_type_expr_reference_errors(emitted: emitted, census: census, module_name: module_name, expr: te, source_indices: source_indices)
+  }
+  let ps = fold(node.params, init: ann, f: (acc, p) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_param_reference_errors(emitted: acc.emitted, census: census, module_name: module_name, param: p, source_indices: source_indices)))
+  let with_let = match node.expr_data {
+    ExprLet => v1.std.core.reference_refusal_extend(acc: ps, next: annotation_inferred_type_channel(emitted: ps.emitted, census: census, module_name: module_name, node: node, source_indices: source_indices))
+    _ => ps
+  }
+  let kids = fold(node.children, init: with_let, f: (acc, c) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_body_position_errors(emitted: acc.emitted, census: census, module_name: module_name, node: c, source_indices: source_indices)))
+  let with_record_fields = if is_record_literal_node(node: node) {
+    fold(node.children, init: kids, f: (acc, c) => v1.std.core.reference_refusal_extend(
+      acc: acc,
+      next: annotation_inferred_type_channel(emitted: acc.emitted, census: census, module_name: module_name, node: c, source_indices: source_indices)))
+  } else {
+    kids
+  }
+  match node.body {
+    Absent => with_record_fields
+    Present { value: b } => v1.std.core.reference_refusal_extend(
+      acc: with_record_fields,
+      next: annotation_body_position_errors(emitted: with_record_fields.emitted, census: census, module_name: module_name, node: b, source_indices: source_indices))
+  }
+}
+
+fn annotation_item_own_reference_errors(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, item: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  if v1.compiler.infer_resolve.is_resolve_owned_alias_item(item: item) {
+    v1.std.core.reference_refusal_empty()
+  } else {
+    let direct = match item.type_annotation {
+      Absent => v1.std.core.reference_refusal_empty()
+      Present { value: te } => annotation_type_expr_reference_errors(emitted: emitted, census: census, module_name: module_name, expr: te, source_indices: source_indices)
+    }
+    v1.std.core.reference_refusal_extend(
+      acc: direct,
+      next: annotation_inferred_type_channel(emitted: direct.emitted, census: census, module_name: module_name, node: item, source_indices: source_indices))
+  }
+}
+
+fn annotation_node_reference_errors(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, item: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  let own = annotation_item_own_reference_errors(emitted: emitted, census: census, module_name: module_name, item: item, source_indices: source_indices)
+  let in_children = fold(item.children, init: own, f: (acc, c) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_node_reference_errors(emitted: acc.emitted, census: census, module_name: module_name, item: c, source_indices: source_indices)))
+  match item.body {
+    Absent => in_children
+    Present { value: b } => v1.std.core.reference_refusal_extend(
+      acc: in_children,
+      next: annotation_body_position_errors(emitted: in_children.emitted, census: census, module_name: module_name, node: b, source_indices: source_indices))
+  }
+}
+
+fn annotation_type_expr_reference_errors(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, expr: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  let here = v1.compiler.infer_env.full_path_direct_read_reference_here(emitted: emitted, census: census, module_name: module_name, node: expr, source_indices: source_indices)
+  let in_children = fold(expr.children, init: here, f: (acc, c) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_type_expr_reference_errors(emitted: acc.emitted, census: census, module_name: module_name, expr: c, source_indices: source_indices)))
+  let in_params = fold(expr.params, init: in_children, f: (acc, p) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_param_reference_errors(emitted: acc.emitted, census: census, module_name: module_name, param: p, source_indices: source_indices)))
+  v1.std.core.reference_refusal_extend(
+    acc: in_params,
+    next: annotation_inferred_type_channel(emitted: in_params.emitted, census: census, module_name: module_name, node: expr, source_indices: source_indices))
+}
+
+fn annotation_param_reference_errors(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, param: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  let in_children = fold(param.children, init: v1.std.core.reference_refusal_empty(), f: (acc, c) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_type_expr_reference_errors(emitted: acc.emitted, census: census, module_name: module_name, expr: c, source_indices: source_indices)))
+  fold(param.params, init: in_children, f: (acc, p) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: annotation_param_reference_errors(emitted: acc.emitted, census: census, module_name: module_name, param: p, source_indices: source_indices)))
 }
 
 
@@ -19704,6 +19742,39 @@ type GeneratedDeclarationRoot {
   dependencies: List<String>
 }
 
+fn module_authored_names(items: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
+  fold(items, init: empty_map(), f: (acc, item) => map_insert(acc, authored_name_at(source_indices: source_indices, node: item), true))
+}
+
+fn typed_module_authored_index(typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, Map<String, Bool>> {
+  fold(typed_modules, init: empty_map(), f: (acc, tm) => map_insert(acc, authored_name_at(source_indices: source_indices, node: tm.module), module_authored_names(items: tm.items, source_indices: source_indices)))
+}
+
+fn union_authored_names(by_module: Map<String, Map<String, Bool>>) -> Map<String, Bool> {
+  fold(map_keys(by_module), init: empty_map(), f: (acc, mod) => fold(map_keys(match map_get(by_module, mod) { Present { value: names } => names  Absent => empty_map() }), init: acc, f: (inner, name) => map_insert(inner, name, true)))
+}
+
+fn requested_seed_gaps(requested: List<String>, all_authored: Map<String, Bool>) -> List<ErrorNode> {
+  fold(requested, init: [], f: (acc, seed) =>
+    if demanded_name_present(names: all_authored, name: seed) { acc }
+    else { list_push(acc, make_error_node(diagnostic: UnresolvedQualifiedReference { path: seed, span: no_span() }, module_name: "")) })
+}
+
+fn generated_root_gap(root: GeneratedDeclarationRoot, own_authored: Map<String, Bool>) -> List<ErrorNode> {
+  if demanded_name_present(names: own_authored, name: root.declaration.decl_name as String) { [] }
+  else { [make_error_node(diagnostic: InternalError { message: concat("generated provider root has no declaration in its module: ", std.decl_ref.declaration_ref_display_key(ref: root.declaration)), span: no_span() }, module_name: root.declaration.module_path as String)] }
+}
+
+fn declaration_seed_gap_diagnostic(scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let by_module = typed_module_authored_index(typed_modules: typed_modules, source_indices: source_indices)
+  let requested = match scope {
+    EveryDeclaration => []
+    ReachableFrom { requested: requested } => requested
+  }
+  concat(requested_seed_gaps(requested: requested, all_authored: union_authored_names(by_module: by_module)),
+    fold(providers, init: [], f: (acc, root) => concat(acc, generated_root_gap(root: root, own_authored: match map_get(by_module, root.declaration.module_path as String) { Present { value: names } => names  Absent => empty_map() }))))
+}
+
 fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider_roots: Map<String, List<String>>) -> DeclarationDemand {
   match map_get(provider_roots, module_path) {
     Absent => demand
@@ -19813,7 +19884,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     graph: TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(annotation_full_path_direct_read_diagnostics(census: symbol_index.entries, typed_modules: modules, source_indices: source_indices, demand: demand, provider_roots: provider_roots), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(declaration_seed_gap_diagnostic(scope: scope, providers: providers, typed_modules: modules, source_indices: source_indices), concat(annotation_full_path_direct_read_diagnostics(census: symbol_index.entries, typed_modules: modules, source_indices: source_indices, demand: demand, provider_roots: provider_roots), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))))
     },
     provider_demands: group_provider_demands(demands: flat_map(demand_chunks, c => c))
   }

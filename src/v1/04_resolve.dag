@@ -515,8 +515,39 @@ fn resolve_alias_target(target: Node, env: TypeEnv, module_name: String, depth: 
   }
 }
 
+fn is_type_alias_decl(item: Node) -> Bool {
+  item.connective == NoConnective && item.body == none && item.transport == none && item.inferred != none
+}
+
 fn is_parametric_type_alias_decl(item: Node) -> Bool {
-  (item.params |> count) > 0 && item.connective == NoConnective && item.body == none && item.transport == none && item.inferred != none
+  (item.params |> count) > 0 && is_type_alias_decl(item: item)
+}
+
+fn is_plain_type_alias_decl(item: Node) -> Bool {
+  (item.params |> count) == 0 && match item.module_item_kind {
+    ModuleItemTypeDeclaration => is_type_alias_decl(item: item)
+    _ => false
+  }
+}
+
+fn is_resolve_owned_alias_item(item: Node) -> Bool {
+  is_parametric_type_alias_decl(item: item) || is_plain_type_alias_decl(item: item)
+}
+
+fn resolve_nominal_alias_rhs_with_direct_read(n: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> NodeResolveResult {
+  let resolved_result = resolve_nominal_alias_rhs(n: n, env: env, module_name: module_name, binders: binders)
+  let direct_read = v1.compiler.infer_env.full_path_direct_read_reference_walk(emitted: empty_map(), census: env.symbol_index.entries, module_name: module_name, node: n, source_indices: env.source_indices)
+  NodeResolveResult { resolved: resolved_result.resolved, diagnostics: concat(resolved_result.diagnostics, direct_read.diagnostics) }
+}
+
+fn resolve_plain_alias_rhs_direct_read(n: InferredNode?, env: TypeEnv, module_name: String, binders: List<Node>) -> List<ErrorNode> {
+  match n {
+    Present { value: Resolved { node: authored_rhs } } => v1.compiler.infer_env.full_path_direct_read_reference_walk(emitted: empty_map(), census: env.symbol_index.entries, module_name: module_name, node: authored_rhs, source_indices: env.source_indices).diagnostics
+    Present { value: CompilerError { message: _, span: _ } } => []
+    Present { value: TypeVariable { id: _ } } => []
+    Present { value: Divergent } => []
+    Absent => []
+  }
 }
 
 fn resolve_nominal_alias_rhs(n: Node, env: TypeEnv, module_name: String, binders: List<Node>) -> NodeResolveResult {
@@ -952,6 +983,7 @@ fn resolve_param(param: Node, env: TypeEnv, module_name: String, binders: List<N
   let type_resolved = type_result.resolved
   let rendered_type = rendered_use_site_type(authored: authored_type, resolved: type_resolved)
   let type_diags = concat(type_result.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
+  let direct_read = v1.compiler.infer_env.full_path_direct_read_reference_walk(emitted: empty_map(), census: env.symbol_index.entries, module_name: module_name, node: authored_type, source_indices: env.source_indices)
   let default_resolved = match param_node_default_value(n: param) {
     Present { value: default_value } => Present { value: resolve_expr_types(texpr: default_value, env: env, module_name: module_name, binders: binders) }
     Absent => none
@@ -973,7 +1005,7 @@ fn resolve_param(param: Node, env: TypeEnv, module_name: String, binders: List<N
       span: param.span,
       name_span: node_name_span(n: param)
     ),
-    diagnostics: concat(type_diags, default_diags)
+    diagnostics: concat(type_diags, concat(default_diags, direct_read.diagnostics))
   }
 }
 
@@ -1405,9 +1437,15 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String, binders: Li
 
   let ret_result = if is_parametric_type_alias_decl(item: item) {
     match item.inferred {
-      Present { value: Resolved { node: authored_rhs } } => resolve_nominal_alias_rhs(n: authored_rhs, env: env, module_name: module_name, binders: item.params)
-      _ => resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
+      Present { value: Resolved { node: authored_rhs } } => resolve_nominal_alias_rhs_with_direct_read(n: authored_rhs, env: env, module_name: module_name, binders: item.params)
+      Present { value: CompilerError { message: _, span: _ } } => resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
+      Present { value: TypeVariable { id: _ } } => resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
+      Present { value: Divergent } => resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
+      Absent => resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
     }
+  } else if is_plain_type_alias_decl(item: item) {
+    let base = resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
+    NodeResolveResult { resolved: base.resolved, diagnostics: concat(base.diagnostics, resolve_plain_alias_rhs_direct_read(n: item.inferred, env: env, module_name: module_name, binders: item.params)) }
   } else {
     resolve_optional_node(n: item.inferred, env: env, module_name: module_name, binders: item.params)
   }

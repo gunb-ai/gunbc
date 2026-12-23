@@ -935,6 +935,65 @@ fn reference_refusal_error_node(key: ReferenceOccurrenceKey, diagnostic: Compile
   }
 }
 
+type ReferenceRefusalEmission {
+  diagnostics: List<ErrorNode>
+  emitted: Map<String, Bool>
+}
+
+fn source_span_within(outer: SourceSpan, inner: SourceSpan) -> Bool {
+  outer.file == inner.file && outer.start <= inner.start && inner.end <= outer.end
+}
+
+fn key_label(key: ReferenceOccurrenceKey) -> String {
+  let kind_word = match key.kind {
+    FullPathAnnotationDirectReadOccurrence => "full_path_annotation_direct_read"
+    AmbiguousReferenceOccurrence => "ambiguous_reference"
+  }
+  concat(kind_word, concat("#", concat(key.name, concat("@", concat(key.span.file, concat(":", concat(to_string(value: key.span.start), concat(":", to_string(value: key.span.end))))))))))
+}
+
+fn reference_refusal_empty() -> ReferenceRefusalEmission {
+  ReferenceRefusalEmission { diagnostics: [], emitted: empty_map() }
+}
+
+fn reference_refusal_extend(acc: ReferenceRefusalEmission, next: ReferenceRefusalEmission) -> ReferenceRefusalEmission {
+  ReferenceRefusalEmission {
+    diagnostics: concat(acc.diagnostics, next.diagnostics),
+    emitted: fold(map_keys(next.emitted), init: acc.emitted, f: (m, k) => map_insert(m, k, true))
+  }
+}
+
+fn reference_found_other_diagnostic(qualified_name: String, found_kind: String, span: SourceSpan) -> CompilerDiagnostic {
+  FullPathAnnotationDirectRead {
+    qualified_name: qualified_name,
+    detail: concat("it names a ", concat(found_kind, ", not a type")),
+    span: span
+  }
+}
+
+fn reference_missing_diagnostic(qualified_name: String, span: SourceSpan) -> CompilerDiagnostic {
+  FullPathAnnotationDirectRead {
+    qualified_name: qualified_name,
+    detail: "no declaration is listed under this full path in the declaration census; a same-last-segment name declared elsewhere does not answer it",
+    span: span
+  }
+}
+
+fn emit_reference_refusal_once(emitted: Map<String, Bool>, key: ReferenceOccurrenceKey, diagnostic: CompilerDiagnostic, module_name: String) -> ReferenceRefusalEmission {
+  let label = key_label(key: key)
+  if map_has(m: emitted, key: label) {
+    ReferenceRefusalEmission {
+      diagnostics: [make_error_node(diagnostic: InternalError { message: concat("reference refusal emitted twice for one authored occurrence: ", key_label(key: key)), span: key.span }, module_name: module_name)],
+      emitted: emitted
+    }
+  } else {
+    ReferenceRefusalEmission {
+      diagnostics: [reference_refusal_error_node(key: key, diagnostic: diagnostic, module_name: module_name)],
+      emitted: map_insert(emitted, label, true)
+    }
+  }
+}
+
 type DeclaredFuncSig {
   name: String
   params: List<Node>

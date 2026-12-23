@@ -804,6 +804,37 @@ fn read_full_path_type(census: Map<String, Node>, qualified_name: String) -> Ful
   }
 }
 
+fn full_path_direct_read_reference_here(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, node: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  let own_name = authored_name_at(source_indices: source_indices, node: node)
+  if own_name == "" || !contains(own_name, ".") || !v1.std.core.is_authored_occurrence(node: node, source_indices: source_indices) {
+    v1.std.core.reference_refusal_empty()
+  } else {
+    match read_full_path_type(census: census, qualified_name: own_name) {
+      FptFound { decl: _ } => v1.std.core.reference_refusal_empty()
+      FptMissing { qualified_name: qualified_name } => v1.std.core.emit_reference_refusal_once(
+        emitted: emitted,
+        key: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: own_name, span: node.span),
+        diagnostic: v1.std.core.reference_missing_diagnostic(qualified_name: qualified_name, span: node.span),
+        module_name: module_name)
+      FptFoundOther { kind: found_kind } => v1.std.core.emit_reference_refusal_once(
+        emitted: emitted,
+        key: v1.std.core.reference_occurrence_key(kind: v1.std.core.FullPathAnnotationDirectReadOccurrence, name: own_name, span: node.span),
+        diagnostic: v1.std.core.reference_found_other_diagnostic(qualified_name: own_name, found_kind: found_kind, span: node.span),
+        module_name: module_name)
+    }
+  }
+}
+
+fn full_path_direct_read_reference_walk(emitted: Map<String, Bool>, census: Map<String, Node>, module_name: String, node: Node, source_indices: Map<String, NewlineIndex>) -> v1.std.core.ReferenceRefusalEmission {
+  let here = full_path_direct_read_reference_here(emitted: emitted, census: census, module_name: module_name, node: node, source_indices: source_indices)
+  let in_children = fold(node.children, init: here, f: (acc, child) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: full_path_direct_read_reference_walk(emitted: acc.emitted, census: census, module_name: module_name, node: child, source_indices: source_indices)))
+  fold(node.params, init: in_children, f: (acc, p) => v1.std.core.reference_refusal_extend(
+    acc: acc,
+    next: full_path_direct_read_reference_walk(emitted: acc.emitted, census: census, module_name: module_name, node: param_node_type_expr(n: p), source_indices: source_indices)))
+}
+
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
