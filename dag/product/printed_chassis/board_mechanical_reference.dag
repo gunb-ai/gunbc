@@ -18,7 +18,21 @@ type SpanAssignmentStanding = SpanStatedByOperator | SpanPairOrderInferredFromPh
 type ReadingResolutionStanding = | ResolutionAssumedFromStatedUnit
 type MeasuredMountKind = | KeyholePadRoundEnd
 type MountLocatorStanding = | ConeLocatorProposedByOperator
-type BoardCaptureStanding = | CaptureAgainstLiftUnestablished
+type StudReadingPrecision = | CaliperResolutionAssumedGapApproximate
+type BoardCaptureStanding = CaptureAgainstLiftUnestablished | RimOverlapsSlotLockedTravelUnmeasured
+fn capture_standing(fit:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit) -> BoardCaptureStanding {
+ match fit {
+  product.printed_chassis.keyhole_stud_fit.StudGeometryCompatible {entry_clearance:_,neck_side_play:_,rim_overlap_per_side:_,axial_play:_,underside_clearance:_,travel_to_slot_end:_}=>RimOverlapsSlotLockedTravelUnmeasured
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry {rim:_,entry:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot {neck:_,slot:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot {rim:_,slot:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim {board:_,gap:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside {seat:_,protrusion:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel {length:_,entry:_,neck:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotSupportBoard {base:_,entry:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.StudProfileInconsistent {defect:_}=>CaptureAgainstLiftUnestablished
+ }
+}
 type LockScrewPlacement = PlacedFromTwoEdgeOffsets | PlacedFromEdgeOffsetAndCornerDiagonal
 type LockReadingContact = ReadToCentreStatedByOperator | ReadToCentreAssumed
 type LockScrewPosition = LockScrewPositionFromSurveyedEdges {placement:LockScrewPlacement,assignment:SpanAssignmentStanding,contact:LockReadingContact,from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int}
@@ -27,7 +41,7 @@ type LockScrewPosition = LockScrewPositionFromSurveyedEdges {placement:LockScrew
 type UndersideReliefCoverage = | BackplatesTallestPerOperator
 type MeasuredLockScrew {silkscreen:std.types.NonEmptyStr,thread_diameter_low_nm:Int,thread_diameter_high_nm:Int,position:LockScrewPosition}
 type MeasuredMountFastening = | KeyholeLocatorsWithLockScrews {
- locator:MountLocatorStanding,capture:BoardCaptureStanding,cone_base_diameter:std.measure.Micrometer,cone_slant_height:std.measure.Micrometer,
+ locator:MountLocatorStanding,capture:BoardCaptureStanding,original_stud:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit,original_stud_frame:product.electrical.photograph.Photograph,original_stud_precision:StudReadingPrecision,cone_base_diameter:std.measure.Micrometer,cone_slant_height:std.measure.Micrometer,
  underside_protrusion_low_nm:Int,underside_protrusion_high_nm:Int,underside_coverage:UndersideReliefCoverage,
  locks:std.types.List<MeasuredLockScrew>,
  evidence:std.types.List<std.claim_evidence.RecordedFactId>
@@ -154,15 +168,40 @@ fn placement_admitted(standing:extdeps.boards.types.BoardLocationStanding) -> Bo
 fn standard_location_label(id:extdeps.standards.motherboard_mounting_location.MountingLocationId) -> String {
  match id {extdeps.standards.motherboard_mounting_location.LocA=>"A" extdeps.standards.motherboard_mounting_location.LocB=>"B" extdeps.standards.motherboard_mounting_location.LocC=>"C" extdeps.standards.motherboard_mounting_location.LocF=>"F" extdeps.standards.motherboard_mounting_location.LocG=>"G" extdeps.standards.motherboard_mounting_location.LocH=>"H" extdeps.standards.motherboard_mounting_location.LocJ=>"J" extdeps.standards.motherboard_mounting_location.LocK=>"K" extdeps.standards.motherboard_mounting_location.LocL=>"L" extdeps.standards.motherboard_mounting_location.LocM=>"M" extdeps.standards.motherboard_mounting_location.LocR=>"R" extdeps.standards.motherboard_mounting_location.LocS=>"S"}
 }
+fn nm_pair(i:product.printed_chassis.keyhole_stud_fit.NmInterval) -> extdeps.languages.json.emit.JsonValue {extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:i.low_nm),extdeps.languages.json.emit.json_int(n:i.high_nm)])}
+fn stud_fit_json(fit:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit,frame:product.electrical.photograph.Photograph) -> extdeps.languages.json.emit.JsonValue {
+ let photo=extdeps.languages.json.emit.json_kv(key:"photograph",value:extdeps.languages.json.emit.json_string(s:product.electrical.photograph.store_link(s:frame.store)))
+ match fit {
+  product.printed_chassis.keyhole_stud_fit.StudGeometryCompatible {entry_clearance:e,neck_side_play:n,rim_overlap_per_side:o,axial_play:a,underside_clearance:u,travel_to_slot_end:t}=>extdeps.languages.json.emit.json_object(members:[photo,
+   extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"geometry compatible: the rim passes the entry, the neck passes the slot, the rim overlaps the slot and the board fits under it; capture needs the locked travel")),
+   extdeps.languages.json.emit.json_kv(key:"entry_clearance_nm",value:nm_pair(i:e)),
+   extdeps.languages.json.emit.json_kv(key:"neck_side_play_nm",value:nm_pair(i:n)),
+   extdeps.languages.json.emit.json_kv(key:"rim_overlap_per_side_nm",value:nm_pair(i:o)),
+   extdeps.languages.json.emit.json_kv(key:"axial_play_nm",value:nm_pair(i:a)),
+   extdeps.languages.json.emit.json_kv(key:"underside_clearance_nm",value:nm_pair(i:u)),
+   extdeps.languages.json.emit.json_kv(key:"travel_to_slot_end_nm",value:nm_pair(i:t)),
+   extdeps.languages.json.emit.json_kv(key:"locked_travel",value:extdeps.languages.json.emit.json_string(s:"unmeasured: the board's slide from drop-in until N1 and N2 align"))])
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry {rim:_,entry:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the rim does not pass the keyhole entry"))])
+  product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot {neck:_,slot:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the neck does not pass the slot"))])
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot {rim:_,slot:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the rim does not overlap the slot"))])
+  product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim {board:_,gap:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the board does not fit under the rim"))])
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside {seat:_,protrusion:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the seat does not clear the underside"))])
+  product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel {length:_,entry:_,neck:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the keyhole is too short for the neck to travel"))])
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotSupportBoard {base:_,entry:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the seat is not wider than the keyhole entry, so the board does not rest on it"))])
+  product.printed_chassis.keyhole_stud_fit.StudProfileInconsistent {defect:d}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:match d {product.printed_chassis.keyhole_stud_fit.TipWiderThanRim=>"refused: the tip reads wider than the rim" product.printed_chassis.keyhole_stud_fit.NeckNotNarrowerThanRim=>"refused: the neck does not read narrower than the rim" product.printed_chassis.keyhole_stud_fit.OverallBelowSeatAndGap=>"refused: the overall height reads at or below the seat height plus the gap under the rim"}))])
+ }
+}
 fn measured_fastening_json(f:MeasuredMountFastening) -> extdeps.languages.json.emit.JsonValue {
  match f {
- KeyholeLocatorsWithLockScrews {locator:l,capture:cap,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks,evidence:ev}=>extdeps.languages.json.emit.json_object(members:[
+ KeyholeLocatorsWithLockScrews {locator:l,capture:cap,original_stud:os,original_stud_frame:osf,original_stud_precision:osp,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks,evidence:ev}=>extdeps.languages.json.emit.json_object(members:[
  extdeps.languages.json.emit.json_kv(key:"form",value:extdeps.languages.json.emit.json_string(s:"slide-and-lock: each keyhole drops over a locator and slides to its narrow end, then lock screws stop it sliding back")),
  extdeps.languages.json.emit.json_kv(key:"locator",value:extdeps.languages.json.emit.json_object(members:[
   extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:match l {ConeLocatorProposedByOperator=>"proposed by the operator: a cone centred on each keyhole's round end, its tip entering the slot and its body seating in the round end"})),
   extdeps.languages.json.emit.json_kv(key:"base_diameter_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:b))),
   extdeps.languages.json.emit.json_kv(key:"slant_height_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:h)))])),
- extdeps.languages.json.emit.json_kv(key:"capture",value:extdeps.languages.json.emit.json_string(s:match cap {CaptureAgainstLiftUnestablished=>"unestablished: a cone locates the board but has no head to hold it against lifting, and the lock screws' carrying capacity is not shown; the chassis's original headed studs are the reference until measured"})),
+ extdeps.languages.json.emit.json_kv(key:"capture",value:extdeps.languages.json.emit.json_string(s:match cap {CaptureAgainstLiftUnestablished=>"unestablished: a cone locates the board but has no head to hold it against lifting, and the lock screws' carrying capacity is not shown; the chassis's original headed studs are the reference until measured" RimOverlapsSlotLockedTravelUnmeasured=>"geometric only: the measured original stud's rim overlaps the keyhole slot and the board fits under it; whether a copy holds the board against lifting depends on the locked travel to where N1 and N2 align, which is not measured, and on the stud's carrying capacity, which is not shown"})),
+ extdeps.languages.json.emit.json_kv(key:"original_stud",value:stud_fit_json(fit:os,frame:osf)),
+ extdeps.languages.json.emit.json_kv(key:"original_stud_precision",value:extdeps.languages.json.emit.json_string(s:match osp {CaliperResolutionAssumedGapApproximate=>"assumed: the observer read the stud, keyhole and board with calipers to 0.1 mm, taken as plus or minus 0.05 mm without a stated uncertainty; the gap under the rim was stated as approximately 2.2 mm and is taken as plus or minus 0.1 mm"})),
  extdeps.languages.json.emit.json_kv(key:"underside_protrusion_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:ul),extdeps.languages.json.emit.json_int(n:uh)])),
  extdeps.languages.json.emit.json_kv(key:"underside_coverage",value:extdeps.languages.json.emit.json_string(s:match c {BackplatesTallestPerOperator=>"the socket backplates are the tallest underside feature, as the observer stated; only the backplates were measured"})),
  extdeps.languages.json.emit.json_kv(key:"evidence",value:extdeps.languages.json.emit.json_array(elements:map(ev,e=>extdeps.languages.json.emit.json_string(s:e as String)))),
