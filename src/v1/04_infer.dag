@@ -5513,37 +5513,34 @@ fn callable_signature_view(n: v1.std.core.Node) -> v1.std.core.Node {
 fn callable_signature_substitution(
   formal: v1.std.core.Node,
   actual: v1.std.core.Node,
-  generic_names: List<String>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  ctx: UnifyContext,
   acc: Map<String, v1.std.core.Node>
 ) -> Map<String, v1.std.core.Node> {
+  let source_indices = ctx.source_indices
   let f_params = callable_value_params(arrow: formal, source_indices: source_indices)
   let a_params = callable_value_params(arrow: actual, source_indices: source_indices)
   let after_params = fold(f_params |> enumerate, init: acc, f: (st, pair) =>
     match a_params |> skip(pair.first) |> first {
       Present { value: ap } => callable_leaf_substitution(
         formal_part: callable_param_type(p: pair.second), actual_part: callable_param_type(p: ap),
-        generic_names: generic_names, source_indices: source_indices, acc: st)
+        ctx: ctx, acc: st)
       Absent => st
     })
   callable_leaf_substitution(
     formal_part: v1.compiler.infer_types.resolved_type(n: formal), actual_part: v1.compiler.infer_types.resolved_type(n: actual),
-    generic_names: generic_names, source_indices: source_indices, acc: after_params)
+    ctx: ctx, acc: after_params)
 }
 
 fn callable_leaf_substitution(
   formal_part: v1.std.core.Node,
   actual_part: v1.std.core.Node,
-  generic_names: List<String>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  ctx: UnifyContext,
   acc: Map<String, v1.std.core.Node>
 ) -> Map<String, v1.std.core.Node> {
   if (formal_part.connective == v1.std.core.Arrow) && (actual_part.connective == v1.std.core.Arrow) {
-    callable_signature_substitution(formal: formal_part, actual: actual_part,
-      generic_names: generic_names, source_indices: source_indices, acc: acc)
+    callable_signature_substitution(formal: formal_part, actual: actual_part, ctx: ctx, acc: acc)
   } else {
-    unify_generics(formal: actual_part, actual: formal_part, generic_names: generic_names,
-      source_indices: source_indices, acc: acc)
+    unify_outcome_subst(outcome: unify_generics(formal: actual_part, actual: formal_part, ctx: ctx, acc: acc), acc: acc)
   }
 }
 
@@ -5597,8 +5594,13 @@ fn callable_signature_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Nod
   if (f.connective != v1.std.core.Arrow) || (a.connective != v1.std.core.Arrow) { false }
   else {
     let generic_names = callable_generic_names(arrow: a, source_indices: source_indices)
-    let subst = callable_signature_substitution(formal: f, actual: a, generic_names: generic_names,
-      source_indices: source_indices, acc: empty_map())
+    let unify_ctx = UnifyContext {
+      binders: generic_names,
+      rigid: [],
+      env: env,
+      source_indices: source_indices
+    }
+    let subst = callable_signature_substitution(formal: f, actual: a, ctx: unify_ctx, acc: empty_map())
     callable_arrow_mismatch(formal: f, actual: a, subst: subst, env: env, source_indices: source_indices)
   }
 }
@@ -5755,6 +5757,12 @@ fn borrowed_callable_call_type(gnode: v1.std.core.Node, typed_args: List<v1.std.
   if tp_names |> count == 0 {
     base
   } else {
+    let unify_ctx = UnifyContext {
+      binders: tp_names,
+      rigid: scope.enclosing_declared_type_param_names,
+      env: scope.type_env,
+      source_indices: source_indices
+    }
     let value_params = gnode.params |> filter(p => !param_is_generic_decl(p: p, source_indices: source_indices))
     let subst = fold(value_params |> enumerate, init: empty_map(), f: (acc, pair) =>
       let formal_raw = v1.std.core.param_node_type_expr(n: pair.second)
@@ -5764,7 +5772,7 @@ fn borrowed_callable_call_type(gnode: v1.std.core.Node, typed_args: List<v1.std.
         Absent => typed_args |> skip(pair.first) |> first
       }
       match matched_arg {
-        Present { value: ta } => unify_generics(formal: formal_raw, actual: v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: ta)), generic_names: tp_names, source_indices: source_indices, acc: acc)
+        Present { value: ta } => unify_outcome_subst(outcome: unify_generics(formal: formal_raw, actual: v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: ta)), ctx: unify_ctx, acc: acc), acc: acc)
         Absent => acc
       }
     )
@@ -7519,18 +7527,22 @@ fn infer_generic_call_argument(a: v1.std.core.Node, argument_index: Int, arg_for
       let crossed = host_text_unfolded_at_code_point_boundary(value: ar_inferred.typed, destination_type: code_point_formal, scope: scope)
       InferResult { typed: crossed.typed, emissions: infer_emissions_concat(left: ar_inferred.emissions, right: crossed.emissions) }
     } else { ar_inferred }
+    let unify_ctx = UnifyContext {
+      binders: generic_names,
+      rigid: scope.enclosing_declared_type_param_names,
+      env: scope.type_env,
+      source_indices: scope.type_env.source_indices
+    }
     let next_subst = if !has_formal {
       subst
     } else if is_lambda_expr(e: v1.std.core.arg_value(n: a)) {
-      unify_lambda_solves(
-        solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
-        generic_names: generic_names,
-        acc: subst
-      )
+      unify_outcome_subst(
+        outcome: unify_lambda_solutions(solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), ctx: unify_ctx, acc: empty_map()), ctx: unify_ctx, acc: subst),
+        acc: subst)
     } else if should_unify_record_lit_generics(formal: formal_raw, arg_expr: v1.std.core.arg_value(n: a), generic_names: generic_names, source_indices: scope.type_env.source_indices) {
-      unify_record_lit_generics(formal: formal_raw, record: ar.typed, generic_names: generic_names, scope: scope, acc: subst)
+      unify_outcome_subst(outcome: unify_record_lit_generics(formal: formal_raw, record: ar.typed, ctx: unify_ctx, scope: scope, acc: subst), acc: subst)
     } else {
-      unify_generics(formal: formal_raw, actual: v1.compiler.infer_types.resolved_type(n: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: subst)
+      unify_outcome_subst(outcome: unify_generics(formal: formal_raw, actual: v1.compiler.infer_types.resolved_type(n: ar.typed), ctx: unify_ctx, acc: subst), acc: subst)
     }
     ArgGenericStep {
       result: ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: ar.emissions },
@@ -11104,13 +11116,19 @@ fn infer_record_fields_lambdas_last(field_inits: List<v1.std.core.Node>, ctx: Re
     )
     Absent => empty_map()
   }
+  let unify_ctx = UnifyContext {
+    binders: owner_param_names,
+    rigid: ctx.scope.enclosing_declared_type_param_names,
+    env: ctx.scope.type_env,
+    source_indices: si
+  }
   let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: caller_owner_subst }, f: (st, fi) =>
     if is_lambda_expr(e: v1.std.core.field_init_node_value(n: fi)) {
       ScheduledRecordFieldFold { slots: list_push(st.slots, ScheduledRecordField { fi: fi, settled: none }), owner_subst: st.owner_subst }
     } else {
       let r = infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: ctx)
       let next_subst = match map_get(owner_fields, v1.std.core.field_init_node_name_at(n: fi, source_indices: si)) {
-        Present { value: field } => unify_generics(formal: record_field_formal(field: field), actual: v1.compiler.infer_types.resolved_type(n: r.infer_result.typed), generic_names: owner_param_names, source_indices: si, acc: st.owner_subst)
+        Present { value: field } => unify_outcome_subst(outcome: unify_generics(formal: record_field_formal(field: field), actual: v1.compiler.infer_types.resolved_type(n: r.infer_result.typed), ctx: unify_ctx, acc: st.owner_subst), acc: st.owner_subst)
         Absent => st.owner_subst
       }
       ScheduledRecordFieldFold { slots: list_push(st.slots, ScheduledRecordField { fi: fi, settled: Present { value: r } }), owner_subst: next_subst }
@@ -14746,107 +14764,442 @@ fn unify_binding_is_concrete(n: v1.std.core.Node, source_indices: Map<String, v1
   }
 }
 
-fn unify_generics(formal: v1.std.core.Node, actual: v1.std.core.Node, generic_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
-  let bind_name = type_node_label(n: formal, source_indices: source_indices)
-  let f_bare = formal.children |> count == 0 && formal.connective == v1.std.core.NoConnective
-  if (f_bare || match formal.inferred { Present { value: v1.std.core.TypeVariable { id: _ } } => true  _ => false })
-    && (generic_names |> any(g => g == bind_name)) {
+type UnifyOutcome
+  = UnifyOk { subst: Map<String, v1.std.core.Node> }
+  | UnifyConflict { key: String, left: v1.std.core.Node, right: v1.std.core.Node, partial: Map<String, v1.std.core.Node> }
+  | UnifyUndecided { left: v1.std.core.Node, right: v1.std.core.Node, partial: Map<String, v1.std.core.Node> }
 
-      match map_get(acc, bind_name) {
-        Absent => map_insert(acc, bind_name, actual)
-        Present { value: existing } =>
-          if !unify_binding_is_concrete(n: existing, source_indices: source_indices)
-            && unify_binding_is_concrete(n: actual, source_indices: source_indices)
-          { map_insert(acc, bind_name, actual) }
-          else { acc }
-      }
-  } else if (formal.connective == v1.std.core.Arrow && actual.connective == v1.std.core.Arrow) {
-    unify_callable_generics(formal: formal, actual: actual, generic_names: generic_names, source_indices: source_indices, acc: acc)
-  } else if formal.children |> count > 0 && formal.connective == actual.connective && (formal.children |> count) == (actual.children |> count) {
-    unify_generic_child_pairs(formals: formal.children, actuals: actual.children, generic_names: generic_names, source_indices: source_indices, acc: acc)
-  } else { acc }
+type UnifyVariableMatch
+  = UnifyVariable { key: String, variable: v1.std.core.Node, rigid: Bool }
+  | UnifyNotVariable
+
+type UnifyPending { left: v1.std.core.Node, right: v1.std.core.Node }
+
+type UnifyState {
+  subst: Map<String, v1.std.core.Node>
+  pending: UnifyPending?
+  blocking: UnifyOutcome?
 }
 
-fn unify_generic_child_pairs(formals: List<v1.std.core.Node>, actuals: List<v1.std.core.Node>, generic_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
-  match formals |> first {
-    Present { value: f } =>
-      match actuals |> first {
-        Present { value: a } =>
-          unify_generic_child_pairs(
-            formals: formals |> skip(1),
-            actuals: actuals |> skip(1),
-            generic_names: generic_names,
-            source_indices: source_indices,
-            acc: unify_generics(formal: f, actual: v1.compiler.infer_env.generic_actual_position_type(slot: a), generic_names: generic_names, source_indices: source_indices, acc: acc)
-          )
-        Absent => acc
-      }
-    Absent => acc
+type UnifyContext {
+  binders: List<String>
+  rigid: List<String>
+  env: v1.compiler.infer_env.TypeEnv
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+}
+
+fn unify_state_of(subst: Map<String, v1.std.core.Node>) -> UnifyState {
+  UnifyState { subst: subst, pending: none, blocking: none }
+}
+
+fn unify_cardinalities_agree(left: v1.std.core.Node, right: v1.std.core.Node) -> Bool {
+  (left.return_cardinality == v1.std.core.Required) == (right.return_cardinality == v1.std.core.Required)
+}
+
+fn unify_operand_is_blocked(n: v1.std.core.Node) -> Bool {
+  match n.inferred {
+    Present { value: v1.std.core.CompilerError { message: _, span: _ } } => true
+    _ => false
   }
 }
 
-fn unify_callable_generics(formal: v1.std.core.Node, actual: v1.std.core.Node, generic_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
-  let with_params = unify_callable_param_pairs(formals: formal.params, actuals: actual.params, generic_names: generic_names, source_indices: source_indices, acc: acc)
+fn unify_pair_is_blocked(left: v1.std.core.Node, right: v1.std.core.Node) -> Bool {
+  unify_operand_is_blocked(n: left) || unify_operand_is_blocked(n: right)
+}
+
+fn unify_name_is_rigid(name: String, ctx: UnifyContext) -> Bool {
+  ctx.rigid |> any(r => r == name)
+}
+
+fn unify_binder_field_of_ref(d: std.decl_ref.DeclarationRef, ctx: UnifyContext) -> String? {
+  match d.field {
+    std.decl_ref.TypeParameter { name: name } =>
+      if ctx.binders |> any(g => g == (name as String)) { Present { value: name as String } } else { none }
+    std.decl_ref.WholeDeclaration => none
+    std.decl_ref.NamedField { field_name: _ } => none
+  }
+}
+
+fn unify_conflict_key(n: v1.std.core.Node, ctx: UnifyContext) -> String {
+  match unify_variable_key(n: n, established_formal: true, ctx: ctx) {
+    UnifyVariable { key: key, variable: _, rigid: _ } => key
+    UnifyNotVariable => type_node_label(n: n, source_indices: ctx.source_indices)
+  }
+}
+
+fn unify_variable_key(n: v1.std.core.Node, established_formal: Bool, ctx: UnifyContext) -> UnifyVariableMatch {
+  match n.inferred {
+    Present { value: v1.std.core.TypeVariable { id: id } } =>
+      UnifyVariable { key: id, variable: n, rigid: unify_name_is_rigid(name: id, ctx: ctx) }
+    _ =>
+      if (n.connective == v1.std.core.Arrow) || (n.children |> count > 0) {
+        UnifyNotVariable
+      } else {
+        match n.declaration {
+          Present { value: d } =>
+            match unify_binder_field_of_ref(d: d, ctx: ctx) {
+              Present { value: name } => UnifyVariable { key: name, variable: n, rigid: unify_name_is_rigid(name: name, ctx: ctx) }
+              Absent => UnifyNotVariable
+            }
+          Absent =>
+            match v1.compiler.infer_env.type_reference_declaration_reading(n: n, source_indices: ctx.source_indices, env: ctx.env) {
+              v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: id } =>
+                UnifyVariable { key: id, variable: n, rigid: unify_name_is_rigid(name: id, ctx: ctx) }
+              v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } =>
+                match unify_binder_field_of_ref(d: d, ctx: ctx) {
+                  Present { value: name } => UnifyVariable { key: name, variable: n, rigid: unify_name_is_rigid(name: name, ctx: ctx) }
+                  Absent => UnifyNotVariable
+                }
+              v1.compiler.infer_env.TypeReferenceIsKernelType { name: _ } => UnifyNotVariable
+              v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } =>
+                let label = type_node_label(n: n, source_indices: ctx.source_indices)
+                if established_formal && (label != "") && (ctx.binders |> any(g => g == label)) {
+                  UnifyVariable { key: label, variable: n, rigid: unify_name_is_rigid(name: label, ctx: ctx) }
+                } else {
+                  UnifyNotVariable
+                }
+            }
+        }
+      }
+  }
+}
+
+fn unify_conversion_admits(formal: v1.std.core.Node, actual: v1.std.core.Node, ctx: UnifyContext) -> Bool {
+  produced_head_reaches_declared_kernel_by_declared_route(
+    declared: formal, produced: actual,
+    produced_name: type_node_label(n: actual, source_indices: ctx.source_indices),
+    source_indices: ctx.source_indices, env: ctx.env)
+}
+
+fn unify_occurs(
+  key: String,
+  n: v1.std.core.Node,
+  subst: Map<String, v1.std.core.Node>,
+  ctx: UnifyContext,
+  fuel: Int
+) -> Bool {
+  if fuel <= 0 { true }
+  else {
+    match unify_variable_key(n: n, established_formal: true, ctx: ctx) {
+      UnifyVariable { key: found, variable: _, rigid: _ } =>
+        if found == key { true }
+        else {
+          match map_get(subst, found) {
+            Present { value: bound } => unify_occurs(key: key, n: bound, subst: subst, ctx: ctx, fuel: fuel - 1)
+            Absent => false
+          }
+        }
+      UnifyNotVariable =>
+        (n.children |> any(c => unify_occurs(key: key, n: c, subst: subst, ctx: ctx, fuel: fuel - 1)))
+          || ((n.connective == v1.std.core.Arrow)
+                && ((n.params |> any(p => unify_occurs(key: key, n: v1.compiler.infer_types.child_type_node(ch: p), subst: subst, ctx: ctx, fuel: fuel - 1)))
+                  || (match n.inferred {
+                       Present { value: v1.std.core.Resolved { node: ret } } => unify_occurs(key: key, n: ret, subst: subst, ctx: ctx, fuel: fuel - 1)
+                       _ => false
+                     })))
+    }
+  }
+}
+
+fn unify_record_state(outcome: UnifyOutcome, state: UnifyState) -> UnifyState {
+  match outcome {
+    UnifyOk { subst: subst } => UnifyState { subst: subst, pending: state.pending, blocking: state.blocking }
+    UnifyConflict { key: key, left: left, right: right, partial: _ } =>
+      match state.blocking {
+        Present { value: _ } => state
+        Absent => UnifyState {
+          subst: state.subst,
+          pending: state.pending,
+          blocking: Present { value: UnifyConflict { key: key, left: left, right: right, partial: state.subst } }
+        }
+      }
+    UnifyUndecided { left: left, right: right, partial: _ } =>
+      match state.pending {
+        Present { value: _ } => state
+        Absent => UnifyState {
+          subst: state.subst,
+          pending: Present { value: UnifyPending { left: left, right: right } },
+          blocking: state.blocking
+        }
+      }
+  }
+}
+
+fn unify_state_outcome(state: UnifyState) -> UnifyOutcome {
+  match state.blocking {
+    Present { value: conflict } => conflict
+    Absent =>
+      match state.pending {
+        Present { value: p } => UnifyUndecided { left: p.left, right: p.right, partial: state.subst }
+        Absent => UnifyOk { subst: state.subst }
+      }
+  }
+}
+
+fn unify_conflict(key: String, left: v1.std.core.Node, right: v1.std.core.Node, acc: Map<String, v1.std.core.Node>) -> UnifyOutcome {
+  UnifyConflict { key: key, left: left, right: right, partial: acc }
+}
+
+fn unify_bind(
+  key: String,
+  variable: v1.std.core.Node,
+  bound: v1.std.core.Node,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>,
+  fuel: Int
+) -> UnifyOutcome {
+  if fuel <= 0 {
+    UnifyUndecided { left: variable, right: bound, partial: acc }
+  } else if unify_occurs(key: key, n: bound, subst: acc, ctx: ctx, fuel: fuel) {
+    unify_conflict(key: key, left: variable, right: bound, acc: acc)
+  } else {
+    match map_get(acc, key) {
+      Present { value: existing } =>
+        unify_values(formal: existing, actual: bound, ctx: ctx, conversion: false, acc: acc, fuel: fuel - 1)
+      Absent => UnifyOk { subst: map_insert(map: acc, key: key, value: bound) }
+    }
+  }
+}
+
+fn unify_arguments(
+  left_args: List<v1.std.core.Node>,
+  right_args: List<v1.std.core.Node>,
+  ctx: UnifyContext,
+  state: UnifyState,
+  fuel: Int
+) -> UnifyState {
+  fold(left_args |> enumerate, init: state, f: (st, pair) =>
+    match right_args |> skip(pair.first) |> first {
+      Present { value: a } =>
+        unify_record_state(
+          outcome: unify_values(
+            formal: v1.compiler.infer_types.child_type_node(ch: pair.second),
+            actual: v1.compiler.infer_env.generic_actual_position_type(slot: a),
+            ctx: ctx, conversion: false, acc: st.subst, fuel: fuel - 1),
+          state: st)
+      Absent => st
+    })
+}
+
+fn unify_callable_values(
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  ctx: UnifyContext,
+  state: UnifyState,
+  fuel: Int
+) -> UnifyState {
+  let with_params = fold(formal.params |> enumerate, init: state, f: (st, pair) =>
+    match actual.params |> skip(pair.first) |> first {
+      Present { value: a } =>
+        unify_record_state(
+          outcome: unify_values(
+            formal: v1.compiler.infer_types.child_type_node(ch: pair.second),
+            actual: v1.compiler.infer_types.child_type_node(ch: a),
+            ctx: ctx, conversion: false, acc: st.subst, fuel: fuel - 1),
+          state: st)
+      Absent => unify_record_state(
+        outcome: unify_conflict(
+          key: unify_conflict_key(n: formal, ctx: ctx),
+          left: formal,
+          right: actual,
+          acc: st.subst),
+        state: st)
+    })
   match formal.inferred {
     Present { value: v1.std.core.Resolved { node: formal_ret } } =>
       match actual.inferred {
-        Present { value: v1.std.core.Resolved { node: actual_ret } } => unify_generics(formal: formal_ret, actual: actual_ret, generic_names: generic_names, source_indices: source_indices, acc: with_params)
+        Present { value: v1.std.core.Resolved { node: actual_ret } } =>
+          unify_record_state(
+            outcome: unify_values(formal: formal_ret, actual: actual_ret, ctx: ctx, conversion: false, acc: with_params.subst, fuel: fuel - 1),
+            state: with_params)
+        _ => unify_record_state(
+          outcome: unify_conflict(key: unify_conflict_key(n: formal, ctx: ctx), left: formal, right: actual, acc: with_params.subst),
+          state: with_params)
+      }
+    _ =>
+      match actual.inferred {
+        Present { value: v1.std.core.Resolved { node: _ } } => unify_record_state(
+          outcome: unify_conflict(key: unify_conflict_key(n: formal, ctx: ctx), left: formal, right: actual, acc: with_params.subst),
+          state: with_params)
         _ => with_params
       }
-    _ => with_params
+  }
+}
+
+fn unify_structural(
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  conversion: Bool,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>,
+  fuel: Int
+) -> UnifyOutcome {
+  let state = unify_state_of(subst: acc)
+  let head_key = unify_conflict_key(n: formal, ctx: ctx)
+  if (formal.connective == v1.std.core.Arrow) && (actual.connective == v1.std.core.Arrow) {
+    if !unify_cardinalities_agree(left: formal, right: actual) {
+      unify_conflict(key: head_key, left: formal, right: actual, acc: acc)
+    } else {
+      unify_state_outcome(state: unify_callable_values(
+        formal: formal, actual: actual, ctx: ctx, state: state, fuel: fuel - 1))
+    }
+  } else if (formal.connective == v1.std.core.Arrow) || (actual.connective == v1.std.core.Arrow) {
+    unify_conflict(key: head_key, left: formal, right: actual, acc: acc)
+  } else if !unify_cardinalities_agree(left: formal, right: actual) {
+    unify_conflict(key: head_key, left: formal, right: actual, acc: acc)
+  } else {
+    match v1.compiler.infer_env.compare_settled_heads(
+      left: v1.compiler.infer_env.settled_head(n: formal, source_indices: ctx.source_indices, env: ctx.env),
+      right: v1.compiler.infer_env.settled_head(n: actual, source_indices: ctx.source_indices, env: ctx.env),
+      source_indices: ctx.source_indices, env: ctx.env) {
+      v1.compiler.infer_env.SettleHeadsDifferent =>
+        if conversion && unify_conversion_admits(formal: formal, actual: actual, ctx: ctx) {
+          UnifyOk { subst: acc }
+        } else {
+          unify_conflict(key: unify_conflict_key(n: formal, ctx: ctx), left: formal, right: actual, acc: acc)
+        }
+      v1.compiler.infer_env.SettleHeadsUndecided => UnifyUndecided { left: formal, right: actual, partial: acc }
+      v1.compiler.infer_env.SettleHeadsSame { argument_pairs: pairs } => unify_state_outcome(state: unify_arguments(
+        left_args: pairs |> map(p => p.left), right_args: pairs |> map(p => p.right), ctx: ctx, state: state, fuel: fuel - 1))
+    }
+  }
+}
+
+fn unify_rigid_against_variable(
+  rigid_key: String,
+  rigid_node: v1.std.core.Node,
+  other_node: v1.std.core.Node,
+  other: UnifyVariableMatch,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>,
+  fuel: Int
+) -> UnifyOutcome {
+  match other {
+    UnifyVariable { key: okey, variable: ovar, rigid: other_rigid } =>
+      if okey == rigid_key { UnifyOk { subst: acc } }
+      else if !other_rigid {
+        unify_bind(key: okey, variable: ovar, bound: rigid_node, ctx: ctx, acc: acc, fuel: fuel - 1)
+      } else {
+        unify_conflict(key: rigid_key, left: rigid_node, right: ovar, acc: acc)
+      }
+    UnifyNotVariable => unify_conflict(key: rigid_key, left: rigid_node, right: other_node, acc: acc)
+  }
+}
+
+fn unify_values(
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  conversion: Bool,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>,
+  fuel: Int
+) -> UnifyOutcome {
+  if fuel <= 0 {
+    UnifyUndecided { left: formal, right: actual, partial: acc }
+  } else if unify_pair_is_blocked(left: formal, right: actual) {
+    UnifyOk { subst: acc }
+  } else {
+    match unify_variable_key(n: formal, established_formal: true, ctx: ctx) {
+      UnifyVariable { key: fkey, variable: fvar, rigid: f_rigid } =>
+        if f_rigid {
+          unify_rigid_against_variable(
+            rigid_key: fkey, rigid_node: fvar, other_node: actual,
+            other: unify_variable_key(n: actual, established_formal: false, ctx: ctx),
+            ctx: ctx, acc: acc, fuel: fuel)
+        } else {
+          match unify_variable_key(n: actual, established_formal: false, ctx: ctx) {
+            UnifyVariable { key: akey, variable: _, rigid: _ } =>
+              if akey == fkey { UnifyOk { subst: acc } }
+              else { unify_bind(key: fkey, variable: fvar, bound: actual, ctx: ctx, acc: acc, fuel: fuel - 1) }
+            UnifyNotVariable =>
+              unify_bind(key: fkey, variable: fvar, bound: actual, ctx: ctx, acc: acc, fuel: fuel - 1)
+          }
+        }
+      UnifyNotVariable =>
+        match unify_variable_key(n: actual, established_formal: false, ctx: ctx) {
+          UnifyVariable { key: akey, variable: avar, rigid: a_rigid } =>
+            if a_rigid {
+              unify_conflict(key: akey, left: avar, right: formal, acc: acc)
+            } else {
+              unify_bind(key: akey, variable: avar, bound: formal, ctx: ctx, acc: acc, fuel: fuel - 1)
+            }
+          UnifyNotVariable => unify_structural(formal: formal, actual: actual, ctx: ctx, conversion: conversion, acc: acc, fuel: fuel - 1)
+        }
+    }
+  }
+}
+
+fn unify_pair_needs_solver(formal: v1.std.core.Node, actual: v1.std.core.Node, ctx: UnifyContext) -> Bool {
+  if (formal.connective == v1.std.core.Arrow) && (formal.params |> any(p => param_is_generic_decl(p: p, source_indices: ctx.source_indices))) { true }
+  else if (formal.children |> count > 0) || (actual.children |> count > 0) { true }
+  else {
+    match unify_variable_key(n: formal, established_formal: true, ctx: ctx) {
+      UnifyVariable { key: _, variable: _, rigid: _ } => true
+      UnifyNotVariable =>
+        match unify_variable_key(n: actual, established_formal: false, ctx: ctx) {
+          UnifyVariable { key: _, variable: _, rigid: _ } => true
+          UnifyNotVariable => false
+        }
+    }
+  }
+}
+
+fn unify_generics(
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>
+) -> UnifyOutcome {
+  if unify_pair_needs_solver(formal: formal, actual: actual, ctx: ctx) {
+    unify_values(formal: formal, actual: actual, ctx: ctx, conversion: true, acc: acc, fuel: 96)
+  } else {
+    UnifyOk { subst: acc }
+  }
+}
+
+fn unify_outcome_subst(outcome: UnifyOutcome, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
+  match outcome {
+    UnifyOk { subst: subst } => subst
+    UnifyConflict { key: _, left: _, right: _, partial: partial } => partial
+    UnifyUndecided { left: _, right: _, partial: partial } => partial
+  }
+}
+
+fn unify_lambda_solutions(
+  solved: UnifyOutcome,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>
+) -> UnifyOutcome {
+  match solved {
+    UnifyConflict { key: key, left: left, right: right, partial: partial } => UnifyConflict { key: key, left: left, right: right, partial: partial }
+    UnifyUndecided { left: left, right: right, partial: partial } => UnifyUndecided { left: left, right: right, partial: partial }
+    UnifyOk { subst: solved_subst } =>
+      let merged = fold(ctx.binders, init: unify_state_of(subst: acc), f: (st, name) =>
+        match map_get(solved_subst, name) {
+          Present { value: candidate } =>
+            match unify_variable_key(n: candidate, established_formal: false, ctx: ctx) {
+              UnifyVariable { key: found, variable: _, rigid: _ } =>
+                if found == name { st }
+                else {
+                  unify_record_state(
+                    outcome: unify_bind(key: name, variable: type_variable_node(id: name), bound: candidate,
+                      ctx: ctx, acc: st.subst, fuel: 96),
+                    state: st)
+                }
+              UnifyNotVariable =>
+                unify_record_state(
+                  outcome: unify_bind(key: name, variable: type_variable_node(id: name), bound: candidate,
+                    ctx: ctx, acc: st.subst, fuel: 96),
+                  state: st)
+            }
+          Absent => st
+        })
+      unify_state_outcome(state: merged)
   }
 }
 
 fn lambda_callable_type(lambda: v1.std.core.Node) -> v1.std.core.Node {
   v1.compiler.infer_types.make_callable_type(func_params: lambda.children |> skip(1), ret: v1.compiler.infer_types.resolved_type(n: lambda))
-}
-
-fn unify_callable_param_pairs(formals: List<v1.std.core.Node>, actuals: List<v1.std.core.Node>, generic_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
-  match formals |> first {
-    Present { value: f } =>
-      match actuals |> first {
-        Present { value: a } =>
-          unify_callable_param_pairs(
-            formals: formals |> skip(1),
-            actuals: actuals |> skip(1),
-            generic_names: generic_names,
-            source_indices: source_indices,
-            acc: unify_generics(formal: v1.compiler.infer_types.child_type_node(ch: f), actual: v1.compiler.infer_types.child_type_node(ch: a), generic_names: generic_names, source_indices: source_indices, acc: acc)
-          )
-        Absent => acc
-      }
-    Absent => acc
-  }
-}
-
-fn unify_lambda_solves(solved: Map<String, v1.std.core.Node>, generic_names: List<String>, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
-  fold(generic_names, init: acc, f: (st, g) =>
-    match map_get(solved, g) {
-      Present { value: candidate } =>
-        if unify_binding_is_uninformative(n: candidate) {
-          st
-        } else {
-          match map_get(st, g) {
-            Absent => map_insert(st, g, candidate)
-            Present { value: _ } => st
-          }
-        }
-      Absent => st
-    }
-  )
-}
-
-fn unify_binding_is_uninformative(n: v1.std.core.Node) -> Bool {
-  match n.inferred {
-    Present { value: v1.std.core.TypeVariable { id: _ } } => true
-    _ =>
-      if n.children |> count == 1 {
-        match n.children |> first {
-          Present { value: c } => unify_binding_is_uninformative(n: v1.compiler.infer_types.child_type_node(ch: c))
-          Absent => false
-        }
-      } else { false }
-  }
 }
 
 fn should_unify_record_lit_generics(formal: v1.std.core.Node, arg_expr: v1.std.core.Node, generic_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
@@ -14865,9 +15218,15 @@ fn should_unify_record_lit_generics(formal: v1.std.core.Node, arg_expr: v1.std.c
   }
 }
 
-fn unify_record_lit_field_walk(struct_fields: List<v1.std.core.Node>, record: v1.std.core.Node, generic_names: List<String>, scope: InferScope, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
+fn unify_record_lit_field_walk(
+  struct_fields: List<v1.std.core.Node>,
+  record: v1.std.core.Node,
+  ctx: UnifyContext,
+  scope: InferScope,
+  acc: Map<String, v1.std.core.Node>
+) -> UnifyOutcome {
   let supplied = first_record_fields(fields: record.children, source_indices: scope.type_env.source_indices)
-  fold(struct_fields, init: acc, f: (st, sf) =>
+  let walked = fold(struct_fields, init: unify_state_of(subst: acc), f: (st, sf) =>
     let field_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: sf)
     match map_get(supplied, field_name) {
       Present { value: fi } =>
@@ -14875,21 +15234,30 @@ fn unify_record_lit_field_walk(struct_fields: List<v1.std.core.Node>, record: v1
         let field_formal = record_field_formal(field: sf)
         match v1.std.core.record_lit_expr_optional(expr: actual_value) {
           Present { value: nested_record } =>
-            unify_record_lit_generics(formal: field_formal, record: nested_record, generic_names: generic_names, scope: scope, acc: st)
+            unify_record_state(
+              outcome: unify_record_lit_generics(formal: field_formal, record: nested_record, ctx: ctx, scope: scope, acc: st.subst),
+              state: st)
           Absent =>
-            unify_generics(formal: field_formal, actual: v1.compiler.infer_types.resolved_type(n: actual_value), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: st)
+            unify_record_state(
+              outcome: unify_generics(formal: field_formal, actual: v1.compiler.infer_types.resolved_type(n: actual_value), ctx: ctx, acc: st.subst),
+              state: st)
         }
       Absent => st
-    }
-  )
+    })
+  unify_state_outcome(state: walked)
 }
 
-fn unify_record_lit_generics(formal: v1.std.core.Node, record: v1.std.core.Node, generic_names: List<String>, scope: InferScope, acc: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
+fn unify_record_lit_generics(
+  formal: v1.std.core.Node,
+  record: v1.std.core.Node,
+  ctx: UnifyContext,
+  scope: InferScope,
+  acc: Map<String, v1.std.core.Node>
+) -> UnifyOutcome {
   if formal.children |> count == 0 {
     let formal_name = type_node_label(n: formal, source_indices: scope.type_env.source_indices)
-    let is_generic_slot = generic_names |> any(g => g == formal_name)
-    if is_generic_slot {
-      unify_generics(formal: formal, actual: v1.compiler.infer_types.resolved_type(n: record), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: acc)
+    if ctx.binders |> any(g => g == formal_name) {
+      unify_generics(formal: formal, actual: v1.compiler.infer_types.resolved_type(n: record), ctx: ctx, acc: acc)
     } else {
       match v1.std.core.record_lit_expr_optional(expr: record) {
         Present { value: record_lit } =>
@@ -14897,30 +15265,21 @@ fn unify_record_lit_generics(formal: v1.std.core.Node, record: v1.std.core.Node,
           if record_type_name != "" && formal_name == record_type_name {
             unify_record_lit_field_walk(
               struct_fields: record_lit_expected_fields(type_name: Present { value: record_type_name }, scope: scope),
-              record: record_lit,
-              generic_names: generic_names,
-              scope: scope,
-              acc: acc
-            )
+              record: record_lit, ctx: ctx, scope: scope, acc: acc)
           } else {
-            unify_generics(formal: formal, actual: v1.compiler.infer_types.resolved_type(n: record), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: acc)
+            unify_generics(formal: formal, actual: v1.compiler.infer_types.resolved_type(n: record), ctx: ctx, acc: acc)
           }
         Absent =>
-          unify_generics(formal: formal, actual: v1.compiler.infer_types.resolved_type(n: record), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: acc)
+          unify_generics(formal: formal, actual: v1.compiler.infer_types.resolved_type(n: record), ctx: ctx, acc: acc)
       }
     }
   } else {
     let type_name = type_node_label(n: formal, source_indices: scope.type_env.source_indices)
     unify_record_lit_field_walk(
       struct_fields: record_lit_expected_fields(type_name: Present { value: type_name }, scope: scope),
-      record: record,
-      generic_names: generic_names,
-      scope: scope,
-      acc: acc
-    )
+      record: record, ctx: ctx, scope: scope, acc: acc)
   }
 }
-
 fn carry_instantiated_coproduct_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
   match n.declaration {
     Present { value: _ } => n
