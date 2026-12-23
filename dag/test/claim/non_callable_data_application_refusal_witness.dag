@@ -28,6 +28,8 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
+data ncd_bool_same_module_source: String = "module ncd.bool_data\ndata d: Bool = true\nfn use_d() -> Bool {\n  return d()\n}\n"
+
 data ncd_bare_source: String = "module ncd.bare\n\ndata flags: List<Bool> = [true, false]\n\nfn use_bare() -> Bool {\n  return flags()\n}\n"
 
 data ncd_nested_source: String = "module ncd.nested\n\ndata flags: List<Bool> = [true, false]\n\nfn use_nested(x: Bool) -> Bool {\n  return any(flags(), y => y) && x\n}\n"
@@ -50,6 +52,24 @@ data ncd_data_valued_fn_source: String = "module ncd.data_valued_fn\n\ndata gate
 
 fn ncd_fixture(source: String, path: String) -> RunnerFixtureManifest {
   manifest_fixture([inline_fixture_module_at(path, source)], path)
+}
+
+test fn bool_data_same_module_call_refuses_at_its_own_occurrence_not_at_the_effect_join() -> CompileFixtureRow {
+  let fx = ncd_fixture(ncd_bool_same_module_source, "ncd/bool_data.dag")
+  rows_all([
+    row_count(
+      fixture: fx,
+      selector: selector_located("DataValueAppliedAsCall", "d", severity_blocking()),
+      cmp: cmp_at_least(),
+      k: 1,
+      measure: measure_occurrences()),
+    row_count(
+      fixture: fx,
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(),
+      k: 1,
+      measure: measure_occurrences())
+  ])
 }
 
 test fn data_value_bare_call_refuses_located_on_the_data_value() -> CompileFixtureRow {

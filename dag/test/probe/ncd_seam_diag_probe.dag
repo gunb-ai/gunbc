@@ -1,0 +1,81 @@
+module probe_ncd_seam_diag
+
+import std.types { String, Bool, Int, List }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module_at,
+  manifest_fixture,
+  row_count,
+  selector_all_blocking,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+  measure_occurrences
+}
+
+fn ncd_fixture(source: String, path: String) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at(path, source)], path)
+}
+
+fn bare_row() -> CompileFixtureRow {
+  ncd_fixture("module ncd.bare\ndata flags: List<Bool> = [true, false]\nfn use_bare() -> Bool {\n  return flags()\n}\n", "ncd/bare.dag")
+}
+
+fn nested_row() -> CompileFixtureRow {
+  ncd_fixture("module ncd.nested\ndata flags: List<Bool> = [true, false]\nfn use_nested(x: Bool) -> Bool {\n  return any(flags(), y => y) && x\n}\n", "ncd/nested.dag")
+}
+
+fn k_bare_refuse() -> ProcessExit {
+  let n = row_count(fixture: bare_row(), selector: selector_located("DataValueAppliedAsCall", "flags", severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+  return if n >= 1 { ExitSuccess } else { exit_failure("bare-refusal-count=" ++ to_string(n)) }
+}
+
+fn k_nested_refuse() -> ProcessExit {
+  let n = row_count(fixture: nested_row(), selector: selector_located("DataValueAppliedAsCall", "flags", severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+  return if n >= 1 { ExitSuccess } else { exit_failure("nested-refusal-count=" ++ to_string(n)) }
+}
+
+fn k_bare_exactly_one() -> ProcessExit {
+  let n = row_count(fixture: bare_row(), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+  return if n == 1 { ExitSuccess } else { exit_failure("bare-blocking=" ++ to_string(n)) }
+}
+
+fn k_nested_exactly_one() -> ProcessExit {
+  let n = row_count(fixture: nested_row(), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+  return if n == 1 { ExitSuccess } else { exit_failure("nested-blocking=" ++ to_string(n)) }
+}
+
+fn k_admits_method() -> ProcessExit {
+  let n = row_count(fixture: ncd_fixture("module ncd.admits_method\ndata flags: List<Bool> = [true, false]\nfn use_method() -> Bool {\n  return flags.any(x => x)\n}\n", "ncd/admits_method.dag"), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+  return if n == 0 { ExitSuccess } else { exit_failure("method-blocking=" ++ to_string(n)) }
+}
+
+fn k_admits_free() -> ProcessExit {
+  let n = row_count(fixture: ncd_fixture("module ncd.admits_free\ndata flags: List<Bool> = [true, false]\nfn use_free() -> Bool {\n  return any(flags, x => x)\n}\n", "ncd/admits_free.dag"), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+  return if n == 0 { ExitSuccess } else { exit_failure("free-blocking=" ++ to_string(n)) }
+}
+
+fn k_admits_callable() -> ProcessExit {
+  let n = row_count(fixture: ncd_fixture("module ncd.callable_valued\ndata gate: fn(Int) -> Bool = x => x > 3\nfn use_callable_data() -> Bool {\n  return gate(4)\n}\n", "ncd/callable_valued.dag"), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+  return if n == 0 { ExitSuccess } else { exit_failure("callable-blocking=" ++ to_string(n)) }
+}
+
+fn k_admits_nullary() -> ProcessExit {
+  let n = row_count(fixture: ncd_fixture("module ncd.nullary\nfn nullary_fn() -> Bool {\n  return true\n}\nfn use_nullary() -> Bool {\n  return nullary_fn()\n}\n", "ncd/nullary.dag"), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+  return if n == 0 { ExitSuccess } else { exit_failure("nullary-blocking=" ++ to_string(n)) }
+}
+
+fn k_dup_clean() -> ProcessExit {
+  let n = row_count(fixture: manifest_fixture([inline_fixture_module_at("ncd/dup_a.dag", "module ncd.dup_a\ndata pick: List<Bool> = [true, false]\n"), inline_fixture_module_at("ncd/dup_b.dag", "module ncd.dup_b\ndata pick: List<Bool> = [false, true]\n"), inline_fixture_module_at("ncd/dup_use.dag", "module ncd.dup_use\nimport ncd.dup_a { pick }\nimport ncd.dup_b { pick }\nfn use_dup() -> Bool {\n  return any(pick, y => y)\n}\n")], "ncd/dup_use.dag"), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+  return if n == 0 { ExitSuccess } else { exit_failure("dup-blocking=" ++ to_string(n)) }
+}
+
+fn k_bool_refuse() -> ProcessExit {
+  let fx = ncd_fixture("module ncd.bool_data\ndata d: Bool = true\nfn use_d() -> Bool {\n  return d()\n}\n", "ncd/bool_data.dag")
+  let n = row_count(fixture: fx, selector: selector_located("DataValueAppliedAsCall", "d", severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+  let m = row_count(fixture: fx, selector: selector_all_blocking(), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+  return if n >= 1 && m == 1 { ExitSuccess } else { exit_failure("bool located=" ++ to_string(n) ++ " blocking=" ++ to_string(m)) }
+}
