@@ -2175,6 +2175,7 @@ fn run_interpreted_serve_parity_witness(
     const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
     const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
     const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
+    const CANNED_BINDING_ROWS: &str = "canned_binding_rows";
     // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
     // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
     // answer) is the instrument's judgment and not the host's.
@@ -2619,16 +2620,21 @@ fn run_interpreted_serve_parity_witness(
         .trim()
         .to_string();
     // WHAT THE CANNED ARMS SAY ABOUT THE SUBJECT CASES. A canned arm starts no door, so it reads no subject
-    // from a served document: the row for every template carries the reader's own `canned_binding_marker`
-    // (gunbc.instruments.interpreted_serve_parity_probe, `canned_binding_marker`), and the reader's
-    // disposition row says so in its own words. A canned green therefore shows the subject cases reported as
-    // belonging to the real arm -- never as bound, and never as a fact about the served state.
-    let canned_binding_rows: Vec<crate::v1_interpreter::Value> = templates
-        .split(" | ")
-        .map(|t| t.trim())
-        .filter(|t| !t.is_empty())
-        .map(|t| crate::v1_interpreter::str_value(format!("{t}|canned")))
-        .collect();
+    // from a served document: every row is the reader's own `canned_binding_rows` over this entry's subject
+    // templates, so the path each row carries is that module's `canned_binding_marker` and nothing here
+    // spells it, and the reader's disposition row written from such a row says so in its own words. A canned
+    // green therefore shows the subject cases reported as belonging to the real arm -- never as bound, and
+    // never as a fact about the served state.
+    let canned_binding_rows: Vec<crate::v1_interpreter::Value> = match ask_surface(
+        CANNED_BINDING_ROWS,
+        vec![("entry", crate::v1_interpreter::str_value(entry))],
+    ) {
+        Ok(text) => text
+            .split(" | ")
+            .map(|row| crate::v1_interpreter::str_value(row.trim()))
+            .collect(),
+        Err(outcome) => return outcome,
+    };
     let mut surface: Vec<String> = vec![
         format!("{SUBJECT_TEMPLATES} = {templates}"),
         match ask_surface(

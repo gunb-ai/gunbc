@@ -5,6 +5,9 @@ import gunbc.instruments.interpreted_serve_parity_probe {
   interpreted_serve_probe_subject_binding_rows,
   interpreted_serve_probe_bound_subject_paths,
   interpreted_serve_probe_subject_refusal,
+  interpreted_serve_probe_disposition_rows,
+  interpreted_serve_parity_roadmap_entry,
+  canned_binding_rows,
 }
 import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHandler }
 import extdeps.http.server { ServedRouteSpec }
@@ -198,6 +201,21 @@ test fn the_row_and_the_bound_paths_are_one_derivation_never_two() -> Bool {
             && path_at(paths: paths, index: 0) == path
       }
   }
+}
+
+fn canned_rows_for(entry: String) -> List<String> {
+  canned_binding_rows(entry: entry)
+}
+
+fn disposition_lines(entry: String, bound: List<String>) -> String {
+  join(interpreted_serve_probe_disposition_rows(entry: entry, bound: bound), "\n")
+}
+
+test fn a_canned_row_is_reported_as_a_case_that_belongs_to_the_real_arm() -> Bool {
+  let entry = interpreted_serve_parity_roadmap_entry()
+  let lines = disposition_lines(entry: entry, bound: canned_rows_for(entry: entry))
+  string_contains(s: lines, pattern: "NOT RUN on a canned arm")
+    && string_contains(s: lines, pattern: "belongs to the real arm")
 }
 
 test fn a_template_the_reader_has_no_subject_spec_for_refuses_in_words_naming_the_template() -> Bool {
