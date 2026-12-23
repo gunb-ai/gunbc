@@ -1,0 +1,52 @@
+module gunbc.integration_concern.the_declared_kind_stamp_of_generated_accessor_items_answers_data_value_for_public_functions
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HomeUnresolved, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
+
+data the_declared_kind_stamp_of_generated_accessor_items_answers_data_value_for_public_functions: IntegrationConcern = IntegrationConcern {
+  identity: "the_declared_kind_stamp_of_generated_accessor_items_answers_data_value_for_public_functions",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "census_declaration_identity"),
+    requirement: "the declared module_item_kind of every item reaching item_kind answers ModuleItemFunction for a Rust public function and ModuleItemDataValue for a data value, so a kind read of a census item agrees with the Rust source it mirrors",
+    standing: RequirementUnestablished {
+      question: "the census mints exported pub fns with module_item_kind ModuleItemDataValue; whether the stamp should come from the parsed Rust declaration or be derived per consumer, and which consumers may trust it, is not established",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.items", decl_name: "item_kind"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer_env", decl_name: "census_declaration_identity"),
+      decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "callable_kind_admits"),
+      decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "global_bare_callable_node"),
+    ],
+  },
+  question: "Who owns the declared kind of a compiled Rust-census item? The stamp answers ModuleItemDataValue for exported pub fns, so any consumer that trusts the declared kind misreads a function as a data value; today only shape reads (body, params, type_annotation) survive contact with census items. Which component should stamp the kind at the mint, and what would establishing it unblock beyond shape guards?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "0084dfc075be03028422b4e031a3f392f23210d3",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.items", decl_name: "item_kind") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "census_declaration_identity") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "callable_kind_admits") },
+        ],
+      },
+      account: "A branch made item_kind answer from the declared module_item_kind for FnItem and DataItem instead of shape. Compiled against the Rust census, exported pub fns (generated_partition_crate_rows, cgroup_memory_stat_keys, map, join) stamped ModuleItemDataValue took the data arm: 32 blocking rows — UnresolvedCalleeEdge and effect-summary incomplete, no established callee identity — across compile and emit paths (receipt witty-pike-887-evidence/t65a_build.log, heal run, 2026-12-23). Reverting only the item_kind declared arms returned the count to 0. The census stamp, not the arm, is wrong at its mint; the branch withdrew the arms and kept shape.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: HomeUnresolved { question: "the census mint that stamps module_item_kind for items translated from Rust declarations: which component owns the declared kind of a generated item is not established" },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.items", decl_name: "item_kind"),
+        control: Absent,
+        statement: "until the mint is fixed, item_kind keeps answering from shape and no consumer treats a census item's declared kind as its identity",
+      },
+    ],
+    next: climbs_when(capability: "the census stamps the declared kind of a generated item from its Rust declaration, and item_kind consumers may read the declared kind for census items without the shape guard"),
+  },
+}

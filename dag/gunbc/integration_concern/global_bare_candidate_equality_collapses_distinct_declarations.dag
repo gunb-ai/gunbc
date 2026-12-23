@@ -1,0 +1,51 @@
+module gunbc.integration_concern.global_bare_candidate_equality_collapses_distinct_declarations
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HomeUnresolved, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
+
+data global_bare_candidate_equality_collapses_distinct_declarations: IntegrationConcern = IntegrationConcern {
+  identity: "global_bare_candidate_equality_collapses_distinct_declarations",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "global_bare_candidates_contain"),
+    requirement: "a global-bare candidate set decides \"same declaration\" by declaration identity (module path and name), never by structural equality of resolved Nodes, so two distinct declarations of the same name and shape in different modules stay two candidates",
+    standing: RequirementUnestablished {
+      question: "the occurrence_identity law forbids structural Node equality as an identity input, yet the global-bare dedup collapses candidates by resolved-Node equality; which home owns the candidate identity is not established",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "global_bare_candidates_contain"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer_env", decl_name: "symbol_index_track_global_bare"),
+      decl_ref(module_path: "v1.compiler.infer_env", decl_name: "lookup_binding_after_global_bare"),
+    ],
+  },
+  question: "What identifies a global-bare candidate as the same declaration? global_bare_candidates_contain and symbol_index_track_global_bare compare binding.resolved as a whole Node: two distinct declarations sharing name and shape in different modules collapse to one unique binding (one is silently picked), while same-named authored and Rust-census mirror copies of one declaration must collapse to resolve at all. Both cases ride one structural equality. Should the candidate key become (module_path, name) with the authored-versus-census pair bound by the mirror provenance, and what does that change for GlobalBareAmbiguousBinding?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "7d89e3b699985c27890715f515411f4e73300973",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "global_bare_candidates_contain") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "symbol_index_track_global_bare") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "local_binding_for_item") },
+        ],
+      },
+      account: "A change made local_binding_for_item's fn_node copy carry its body. The global-bare dedup compares binding.resolved structurally; the base copy always had body none, so authored items and their Rust-census mirror twins compared equal and stayed GlobalBareUniqueBinding. With bodies carried, the twins differed, collapsed candidates became GlobalBareAmbiguousBinding, and 14 hard diagnostics fired (map and join not found in extdeps.linux.cgroup_v2_memory, no established callee identity for cgroup_memory_stat_keys and generated_partition_crate_rows; receipt witty-pike-887-evidence/t69a1e_heal_run.log 05:15Z 2026-12-23). The fix compared body-stripped copies, reproducing the base answer exactly — but the equality still answers same-declaration by Node shape, so genuinely distinct same-name same-shape declarations still collapse silently. The authored-versus-census pair is the only reason any collapse is needed.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: HomeUnresolved { question: "the global-bare candidate store: whether candidate identity becomes (module_path, name) with mirror provenance binding authored and census twins, or the twins get bound elsewhere, is not established" },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1.compiler.infer_env", decl_name: "symbol_index_track_global_bare"),
+        control: Absent,
+        statement: "candidate equality stays body-stripped structural comparison — the answer the base observed — until declaration identity owns the candidate key",
+      },
+    ],
+    next: climbs_when(capability: "global-bare candidates are keyed by declaration identity, the authored-census twin collapse is justified by mirror provenance rather than Node shape, and the witness for same-name distinct declarations refuses silent selection"),
+  },
+}
