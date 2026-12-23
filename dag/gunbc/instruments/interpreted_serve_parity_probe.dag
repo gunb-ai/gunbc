@@ -967,6 +967,8 @@ fn parity_verdict(
               reason: concat(
                 "interpreted-serve-parity: DID-NOT-HOLD the fresh start refused a route this entry's program must answer (",
                 first_unanswered_path(statuses: boot1_statuses, requests: requests, at: 0),
+                "; body: ",
+                first_unanswered_body(statuses: boot1_statuses, bodies: boot1_bodies, requests: requests, at: 0),
                 ")",
               ),
             }
@@ -977,6 +979,8 @@ fn parity_verdict(
               reason: concat(
                 "interpreted-serve-parity: DID-NOT-HOLD the stored product refused a route this entry's program must answer (",
                 first_unanswered_path(statuses: boot2_statuses, requests: requests, at: 0),
+                "; body: ",
+                first_unanswered_body(statuses: boot2_statuses, bodies: boot2_bodies, requests: requests, at: 0),
                 ")",
               ),
             }
@@ -1089,6 +1093,25 @@ fn first_unanswered_path(statuses: List<Int>, requests: List<String>, at: Int) -
           first_unanswered_path(statuses: statuses, requests: requests, at: at + 1)
         } else {
           concat(path, " answered ", to_string(value: status_at(statuses: statuses, index: at)))
+        }
+    }
+  }
+}
+
+fn first_unanswered_body(statuses: List<Int>, bodies: List<String>, requests: List<String>, at: Int) -> String {
+  if at >= requests |> length {
+    ""
+  } else {
+    match list_at_optional(xs: bodies, index: at) {
+      Absent => ""
+      Present { value: body } =>
+        if ! is_server_error(status: status_at(statuses: statuses, index: at)) {
+          first_unanswered_body(statuses: statuses, bodies: bodies, requests: requests, at: at + 1)
+        } else {
+          match string_split_on(s: body, delimiter: "\n") {
+            Cons { head: line, tail: _ } => line
+            Empty => body
+          }
         }
     }
   }
