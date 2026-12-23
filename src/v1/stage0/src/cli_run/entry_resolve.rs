@@ -1386,6 +1386,7 @@ fn multi_entry_index_shell_body(
         typed_cache_evictions: Cell::new(0),
         typed_cache_evicted_keys: RefCell::new(std::collections::HashSet::new()),
         typed_cache_readmissions: Cell::new(0),
+        typed_cache_probe_hits_served: Cell::new(0),
         memory_stall_window: RefCell::new(None),
         typed_module_cache_cap: std::cell::OnceCell::new(),
         source_hash_by_file: RefCell::new(std::collections::HashMap::new()),

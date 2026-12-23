@@ -8328,6 +8328,12 @@ pub struct MultiEntryIndex {
     typed_cache_evicted_keys: RefCell<std::collections::HashSet<String>>,
     /// Count of misses whose key was previously evicted from this index (see above).
     typed_cache_readmissions: Cell<u64>,
+    /// PR #18223 control observability: number of per-module typecheck results SERVED from
+    /// `typed_module_cache` by the all-hits probe (`try_reconcile_all_cache_hits`). A cold run
+    /// records 0 there (its modules are typed on demand); a run after `clear_resolved_graph_memo_for_test`
+    /// records one per module, which is the observable proof that the second run really was served
+    /// from the typed cache rather than recomputed.
+    typed_cache_probe_hits_served: Cell<u64>,
     /// The open stall-observation window for this index (`gunbc.host.memory_stall_refusal`):
     /// the wall instant and counter values the current window started at. Rolls forward on
     /// every admissible verdict, so an hour of quiet history can never dilute a fresh
@@ -8467,12 +8473,8 @@ pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
     index.resolved_graph_memo.borrow_mut().clear();
 }
 
-/// Control entry for the typed-cache route (PR #18223, caller-resource admission). Drives the
-/// typed resolve twice over one shared index: the first run is cold (the memo is cleared, then
-/// filled), the second run is served from the warm per-module typed cache. Returns each run's
-/// diagnostics verbatim so a control can require the SAME blocking admission class in both -- the
-/// route that assembles its own `ResolvedGraph` (`finish_resolved_graph_assembly`) must judge
-/// admission exactly like `reconcile_scoped` does, on a cache hit no less than on a cold miss.
+/// Control entry for the typed-cache route (PR #18223): cold run, then a run served from the
+/// typed cache (graph memo cleared in between); returns each run's diagnostics verbatim.
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn resolved_graph_from_sources_cold_and_cached_for_test(
     index: &MultiEntryIndex,
@@ -8496,8 +8498,25 @@ pub fn resolved_graph_from_sources_cold_and_cached_for_test(
     };
     clear_resolved_graph_memo_for_test(index);
     let cold = run(ResolvedGraphMemoShare::Memoize)?;
+    // Clear ONLY the graph memo: the typed-module cache stays warm, so the second run must be
+    // served by the all-hits probe (finish_resolved_graph_assembly) -- proven by
+    // typed_cache_probe_hits_served, never by the graph memo, never by re-typechecking.
+    clear_resolved_graph_memo_for_test(index);
     let cached = run(ResolvedGraphMemoShare::Memoize)?;
     Ok((cold, cached))
+}
+
+/// Read the all-hits probe's served-from-typed-cache counter (PR #18223 control proof: 0 after a
+/// cold run, one per module after the cached run).
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn typed_cache_probe_hits_served_for_test(index: &MultiEntryIndex) -> u64 {
+    index.typed_cache_probe_hits_served.get()
+}
+
+/// Reset the all-hits probe counter so a control can attribute hits to one run.
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn reset_typed_cache_probe_hits_for_test(index: &MultiEntryIndex) {
+    index.typed_cache_probe_hits_served.set(0);
 }
 
 /// Monotone per-process index identity.
@@ -9554,15 +9573,10 @@ fn finish_resolved_graph_assembly(
     };
     resolve_stage_slot_add(|s| s.assembly_services += services_started.elapsed().as_nanos());
     let diagnostics_started = std::time::Instant::now();
-    // ONE AUTHORITY FOR CALLER-RESOURCE ADMISSION, called rather than mirrored by hand, for the
-    // same reason the effect-incompleteness mapping above is called: this assembly builds its own
-    // `ResolvedGraph` without passing through `reconcile_scoped` (the demand-acquired route used
-    // by `gunbc run` and claims), so a hand-copied second judgment here would be an authority
-    // fork whose drift fails silently. It runs on the expanded registry, after realization and
-    // provider acquisition, before emission: every callee is resolved by then, and none is
-    // skipped for having been typed earlier. The REWRITTEN modules are taken forward, so every
-    // later reader -- the rewire index below and the graph itself -- carries the same admission
-    // evidence the reconcile path records.
+    // ONE AUTHORITY, CALLED NOT MIRRORED: this typed-cache assembly builds its own ResolvedGraph
+    // without passing through reconcile_scoped, so the caller-resource admission pass runs here
+    // too -- on the expanded registry, after acquisition, before emission -- and the REWRITTEN
+    // modules are carried forward so every later reader carries the admission evidence.
     let call_admission = v1_compiler_infer::call_admission_pass_modules(
         modules.clone(),
         expanded_registry.clone(),
@@ -9688,6 +9702,9 @@ fn try_reconcile_all_cache_hits(
                 resolve_stage_slot_add(|s| s.assembly_probe += probe_started.elapsed().as_nanos());
                 return Ok(None);
             };
+            index
+                .typed_cache_probe_hits_served
+                .set(index.typed_cache_probe_hits_served.get() + 1);
             note_interface_hash(&mut interface_hash_by_name, mod_name, &tc_result);
             results[slot] = Some(tc_result);
             progressed = true;
