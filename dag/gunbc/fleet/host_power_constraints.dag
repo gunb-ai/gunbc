@@ -134,7 +134,12 @@ data john_ba61f9_power_constraints: HostPowerConstraints = HostPowerConstraints 
 
 data srv2_power_constraints: HostPowerConstraints = HostPowerConstraints {
   host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
-  psu: psu_family_unread(component: gunbc.fleet.fleet_host_assembly.psu_srv2),
+  psu: PsuCatalogued {
+    component: gunbc.fleet.fleet_host_assembly.psu_srv2,
+    catalog: extdeps.power.corsair_rm_e.corsair_rm750e_atx31_catalog,
+    catalog_source: gunbc.fleet.fleet_host_assembly.psu_srv2_catalog_ref,
+    efficiency_floor: EfficiencyFloorUnread { read_obligation: efficiency_floor_obligation },
+  },
   non_gpu_draw: NonGpuCeilingUnread { read_obligation: "srv2 carries no GPU, so its non-GPU ceiling is the whole host's draw ceiling at the supply's output: state it, or read it with a wall meter at full CPU load converted through the supply's floor" as std.types.NonEmptyStr },
   unidentified_gpus: [],
 }
