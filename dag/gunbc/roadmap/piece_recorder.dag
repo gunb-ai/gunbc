@@ -67,8 +67,8 @@ fn cancel(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item) -> Decision {
   if worker == "" || worker != gunbc.roadmap.piece_history.worker(events: item.events) || item.history.state != "started" || count(gunbc.roadmap.piece_snapshot.deliveries(item: item, pulls: ctx.snapshot.pulls)) > 0 {
     Refuse { reason: "cannot cancel this start" }
   } else {
-    let release = entry(ctx: ctx, item: item, kind: gunbc.roadmap.roadmap_event_log.Released, parent: prior(item: item))
-    Append { events: [release, mark(ctx: ctx, item: item, action: "piece_spawn_failed", body: extdeps.languages.json.emit.json_object(members: []), parent: Present { value: release.id })], token: "" }
+    let released_event = entry(ctx: ctx, item: item, kind: gunbc.roadmap.roadmap_event_log.Released, parent: prior(item: item))
+    Append { events: [released_event, mark(ctx: ctx, item: item, action: "piece_spawn_failed", body: extdeps.languages.json.emit.json_object(members: []), parent: Present { value: released_event.id })], token: "" }
   }
 }
 
