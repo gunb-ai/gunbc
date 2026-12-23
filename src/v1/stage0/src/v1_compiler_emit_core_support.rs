@@ -92,7 +92,7 @@ pub fn json_control_escapes() -> Rc<Vec<Rc<JsonControlEscape>>> {
             replacement: "\\f".to_string(),
         }),
         Rc::new(JsonControlEscape {
-            delimiter: "\x0d".to_string(),
+            delimiter: "\r".to_string(),
             replacement: "\\r".to_string(),
         }),
         Rc::new(JsonControlEscape {
@@ -672,55 +672,7 @@ pub fn language_spec(target: RenderTarget) -> Rc<LanguageSpec> {
 }
 
 pub fn escape_string_literal_body(s: String) -> String {
-    {
-        let escaped_backslash = Rc::new(
-            s.clone()
-                .split(&"\\".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\\\".to_string());
-        let escaped_quote = Rc::new(
-            escaped_backslash
-                .clone()
-                .split(&"\"".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\\"".to_string());
-        let escaped_newline = Rc::new(
-            escaped_quote
-                .clone()
-                .split(&"\n".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\n".to_string());
-        let escaped_return = Rc::new(
-            escaped_newline
-                .clone()
-                .split(&"\x0d".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\x0d".to_string());
-        let escaped_nul = Rc::new(
-            escaped_return
-                .clone()
-                .split(&"\x00".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\x00".to_string());
-        Rc::new(
-            escaped_nul
-                .clone()
-                .split(&"\t".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .join(&"\\t".to_string())
-    }
+    crate::extdeps_languages_string_literal::escape_cooked_string_literal_body(s)
 }
 
 pub fn has_mock_prefix(name: String) -> bool {
@@ -890,6 +842,12 @@ pub struct EmittedSymbolOwners {
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EmittedCarrierBinding {
+    pub symbol: String,
+    pub identity: String,
+}
+
 pub fn emitted_symbol_bindings_for_item(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -917,7 +875,10 @@ pub fn emitted_symbol_bindings_for_item(
     }
 }
 
-pub fn emitted_symbol_collision_diagnostics(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<ErrorNode>>> {
+pub fn emitted_symbol_collision_diagnostics(
+    typed: Rc<ResolvedGraph>,
+    carriers: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
@@ -945,7 +906,29 @@ let result = tm.items.clone().iter().cloned().fold(Rc::new(EmittedSymbolOwners {
     diagnostics: inner.diagnostics.clone(),
 }),
 }));
-result.diagnostics.clone()
+let module_carriers = match v1_rt::map_get(&carriers, module_name.clone()) {
+    Some(found) => found.clone(),
+    std::option::Option::None => Rc::new(vec![]),
+};
+let with_carriers = module_carriers.iter().cloned().fold(result.clone(), |acc: Rc<EmittedSymbolOwners>, carrier: Rc<EmittedCarrierBinding>| match v1_rt::map_get(&acc.owners.clone(), carrier.symbol.clone()) {
+    Some(owner) => if (owner.clone() == carrier.identity.clone()) {
+            acc.clone()
+        } else {
+            Rc::new(EmittedSymbolOwners {
+    owners: acc.owners.clone(),
+    diagnostics: v1_rt::rc_list_push(acc.diagnostics.clone(), crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::EmittedSymbolCollision {
+    symbol: carrier.symbol.clone(),
+    identities: Rc::new(vec![owner.clone(), carrier.identity.clone()]),
+    span: tm.module.span.clone(),
+}), module_name.clone())),
+})
+        },
+    std::option::Option::None => Rc::new(EmittedSymbolOwners {
+    owners: v1_rt::rc_map_insert(acc.owners.clone(), carrier.symbol.clone(), carrier.identity.clone()),
+    diagnostics: acc.diagnostics.clone(),
+}),
+});
+with_carriers.diagnostics.clone()
 }).iter().cloned());
         }
         __result

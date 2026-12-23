@@ -2,28 +2,28 @@ module test.claim.session_reservation_policy_witness
 
 
 data fleet: List<product.host_identity.HostIdentity> = [
-  gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230,
 ]
 
 test fn the_sizing_table_answers_only_how_much() -> Bool {
-  let srv1_allows = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  let srv1_allows = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.session_reservation_policy.ReservationAllowance { bytes: b, evidence_floor: _, operator_reason: _ } =>
       std.measure.byte_size_count(b: b) == 147102629888
     gunbc.session_reservation_policy.ReservationUnestablished { evidence: _, cause: _ } => false
     gunbc.session_reservation_policy.ReservationSizingAbsent => false
   }
-  let srv2_allows = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  let srv2_allows = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.session_reservation_policy.ReservationAllowance { bytes: b, evidence_floor: _, operator_reason: _ } =>
       std.measure.byte_size_count(b: b) == 56908316672
     gunbc.session_reservation_policy.ReservationUnestablished { evidence: _, cause: _ } => false
     gunbc.session_reservation_policy.ReservationSizingAbsent => false
   }
-  let srv3_absent = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  let srv3_absent = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.session_reservation_policy.ReservationSizingAbsent => true
     gunbc.session_reservation_policy.ReservationAllowance { bytes: _, evidence_floor: _, operator_reason: _ } => false
     gunbc.session_reservation_policy.ReservationUnestablished { evidence: _, cause: _ } => false
   }
-  let srv4_absent = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let srv4_absent = match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.session_reservation_policy.ReservationSizingAbsent => true
     gunbc.session_reservation_policy.ReservationAllowance { bytes: _, evidence_floor: _, operator_reason: _ } => false
     gunbc.session_reservation_policy.ReservationUnestablished { evidence: _, cause: _ } => false
@@ -55,12 +55,12 @@ test fn a_session_host_with_no_sizing_row_refuses() -> Bool {
 }
 
 test fn the_two_absences_are_distinguishable() -> Bool {
-  let srv1_bytes = match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  let srv1_bytes = match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.session_reservation_policy.ReservationBytes { bytes: b } => std.measure.byte_size_count(b: b) == 147102629888
     gunbc.session_reservation_policy.ReservationBytesNotApplicable => false
     gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: _ } => false
   }
-  let srv2_bytes = match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  let srv2_bytes = match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.session_reservation_policy.ReservationBytes { bytes: b } => std.measure.byte_size_count(b: b) == 56908316672
     gunbc.session_reservation_policy.ReservationBytesNotApplicable => false
     gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: _ } => false
@@ -70,7 +70,7 @@ test fn the_two_absences_are_distinguishable() -> Bool {
     gunbc.session_reservation_policy.ReservationBytes { bytes: _ } => false
     gunbc.session_reservation_policy.ReservationBytesNotApplicable => false
   }
-  let srv3_not_applicable = match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  let srv3_not_applicable = match gunbc.session_reservation_policy.session_reservation_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.session_reservation_policy.ReservationBytesNotApplicable => true
     gunbc.session_reservation_policy.ReservationBytes { bytes: _ } => false
     gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: _ } => false
@@ -106,9 +106,9 @@ test fn every_production_projection_agrees_on_every_host() -> Bool {
 }
 
 test fn converge_knobs_are_derived_per_host() -> Bool {
-  let srv1_has_knobs = any(gunbc.host.host_converge.session_knobs_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), k => k.name == "slice_max_bytes" && k.desired == "147102629888")
-  let srv2_has_its_own = any(gunbc.host.host_converge.session_knobs_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2), k => k.name == "slice_max_bytes" && k.desired == "56908316672")
-  let srv3_has_none = gunbc.host.host_converge.session_knobs_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).length() == 0
+  let srv1_has_knobs = any(gunbc.host.host_converge.session_knobs_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), k => k.name == "slice_max_bytes" && k.desired == "147102629888")
+  let srv2_has_its_own = any(gunbc.host.host_converge.session_knobs_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), k => k.name == "slice_max_bytes" && k.desired == "56908316672")
+  let srv3_has_none = gunbc.host.host_converge.session_knobs_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).length() == 0
   srv1_has_knobs && srv2_has_its_own && srv3_has_none
 }
 
@@ -123,7 +123,7 @@ test fn an_allowance_may_not_sit_below_its_evidence() -> Bool {
     evidence_floor: gunbc.session_reservation_policy.SessionAggregateUnobserved,
     operator_reason: "fixture: an allowance with no observation under it at all",
   }
-  gunbc.session_reservation_policy.allowance_covers_its_evidence(s: gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1))
+  gunbc.session_reservation_policy.allowance_covers_its_evidence(s: gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
     && !gunbc.session_reservation_policy.allowance_covers_its_evidence(s: inverted)
     && !gunbc.session_reservation_policy.allowance_covers_its_evidence(s: evidenceless)
 }
@@ -137,7 +137,7 @@ test fn an_unestablished_denominator_grounds_no_floor() -> Bool {
     Absent => true
     Present { value: _ } => false
   })
-    && (match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    && (match gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
       gunbc.session_reservation_policy.ReservationAllowance { bytes: b, evidence_floor: e, operator_reason: _ } =>
         match gunbc.session_reservation_policy.evidence_floor_bytes(e: e) {
           Present { value: f } => std.measure.byte_size_count(b: f) == 55835115520 && std.measure.byte_size_count(b: b) >= std.measure.byte_size_count(b: f)
@@ -159,7 +159,7 @@ test fn the_evidence_names_its_execution() -> Bool {
 }
 
 test fn the_two_empty_knob_answers_are_distinguishable() -> Bool {
-  match gunbc.host.host_converge.session_knob_standing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.host.host_converge.session_knob_standing_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.host.host_converge.SessionKnobsNotOwed { cause: _ } => true
     gunbc.host.host_converge.SessionKnobsDerived { knobs: _ } => false
     gunbc.host.host_converge.SessionKnobsUngrounded { cause: _ } => false
@@ -169,14 +169,14 @@ test fn the_two_empty_knob_answers_are_distinguishable() -> Bool {
       gunbc.host.host_converge.SessionKnobsDerived { knobs: _ } => false
       gunbc.host.host_converge.SessionKnobsNotOwed { cause: _ } => false
     }
-    && match gunbc.host.host_converge.session_knob_standing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    && match gunbc.host.host_converge.session_knob_standing_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
       gunbc.host.host_converge.SessionKnobsDerived { knobs: ks } =>
         any(ks, k => k.name == "slice_max_bytes" && k.desired == "56908316672")
           && any(ks, k => k.name == "slice_high_bytes" && k.desired == "49392123904")
       gunbc.host.host_converge.SessionKnobsUngrounded { cause: _ } => false
       gunbc.host.host_converge.SessionKnobsNotOwed { cause: _ } => false
     }
-    && match gunbc.host.host_converge.session_knob_standing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    && match gunbc.host.host_converge.session_knob_standing_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
       gunbc.host.host_converge.SessionKnobsDerived { knobs: ks } =>
         ks.length() > 0
           && any(ks, k => k.name == "slice_max_bytes" && k.desired == "147102629888")
@@ -196,7 +196,7 @@ test fn an_allowance_below_its_evidence_floor_is_refused_not_charged() -> Bool {
     gunbc.session_reservation_policy.ReservationAllowance { bytes: _, evidence_floor: _, operator_reason: _ } => false
     gunbc.session_reservation_policy.ReservationSizingAbsent => false
   }
-    && match gunbc.session_reservation_policy.admit_sizing(s: gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)) {
+    && match gunbc.session_reservation_policy.admit_sizing(s: gunbc.session_reservation_policy.session_reservation_sizing_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) {
       gunbc.session_reservation_policy.ReservationAllowance { bytes: _, evidence_floor: _, operator_reason: _ } => true
       gunbc.session_reservation_policy.ReservationUnestablished { evidence: _, cause: _ } => false
       gunbc.session_reservation_policy.ReservationSizingAbsent => false

@@ -505,7 +505,7 @@ test fn the_observe_pass_notice_never_announces_a_retirement_it_did_not_read() -
 }
 
 fn srv1_subject() -> gunbc.runner.runner_host_file_converge.RunnerHostFileSubject? {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: subject } => std.optional.Present { value: subject }
     _ => std.optional.Absent
   }
@@ -636,7 +636,7 @@ test fn the_drain_leg_drains_the_retirees_once_the_kept_slots_have_run_a_job() -
   match srv1_subject() {
     std.optional.Absent => false
     std.optional.Present { value: subject } =>
-      let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+      let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
       match incoming {
         gunbc.runner.runner_replacement_readback.IncomingUnresolved { cause: _ } => false
         _ =>
@@ -656,7 +656,7 @@ test fn the_drain_leg_holds_while_a_slot_the_host_is_bringing_up_has_never_run_a
       match first(subject.desired_units) {
         std.optional.Absent => false
         std.optional.Present { value: bringing } =>
-          let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+          let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
           let wanted = wanted_units(subject: subject, incoming: incoming)
           let dropped = bringing as String
           any(wanted, w => w == dropped)
@@ -676,7 +676,7 @@ test fn the_drain_leg_waits_when_only_one_kept_slot_has_run_a_job() -> Bool {
       match first(subject.desired_units) {
         std.optional.Absent => false
         std.optional.Present { value: silent } =>
-          let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+          let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
           let wanted = wanted_units(subject: subject, incoming: incoming)
           let silent_name = silent as String
           any(wanted, w => w == silent_name)

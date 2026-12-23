@@ -2,7 +2,7 @@ module test.claim.host_kernel_maintenance_witness
 
 
 fn maintenance_fixture() -> gunbc.host.host_kernel_dependency.HostKernelDependencyPlan {
-  gunbc.host.host_kernel_dependency.HostKernelDependencyPlan { host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  gunbc.host.host_kernel_dependency.HostKernelDependencyPlan { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     source_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha,
     requirement: extdeps.linux.tun_fdinfo.tun_attached_queue_requirement(name: "gunbc-tap13"),
     running_release: "6.8.0-138-generic" as extdeps.linux.kernel.LinuxKernelRelease, boot_id: "old-boot",
@@ -42,7 +42,7 @@ test fn maintenance_reads_the_real_canonical_dependency_and_refuses_unknown_fiel
 }
 
 test fn runner_census_includes_loaded_historical_slots_not_only_desired_width() -> Bool {
-  match gunbc.host.host_kernel_dependency_apply.kernel_maintenance_runner_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  match gunbc.host.host_kernel_dependency_apply.kernel_maintenance_runner_units(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     text: "actions-runner@srv1-01.service loaded active running Runner\nactions-runner@srv1-21.service masked inactive dead Runner\n") {
     Present { value: units } => units == ["actions-runner@srv1-01.service", "actions-runner@srv1-21.service"]
     Absent => false
@@ -53,7 +53,7 @@ test fn runner_census_refuses_foreign_empty_duplicate_and_malformed_populations(
   all(["", "actions-runner@srv2-01.service loaded active running Runner\n",
     "actions.runner.foreign.service loaded active running Runner\n",
     "actions-runner@srv1-01.service loaded active running Runner\nactions-runner@srv1-01.service loaded active running Runner\n",
-    "unreadable\n"], text => match gunbc.host.host_kernel_dependency_apply.kernel_maintenance_runner_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, text: text) {
+    "unreadable\n"], text => match gunbc.host.host_kernel_dependency_apply.kernel_maintenance_runner_units(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, text: text) {
       Present { value: _ } => false Absent => true
     })
 }

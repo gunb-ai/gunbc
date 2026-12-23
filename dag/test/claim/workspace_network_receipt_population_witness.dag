@@ -3,7 +3,7 @@ module test.claim.workspace_network_receipt_population_witness
 
 fn network_receipt_fixture_population() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   concat(
-    map(std.nat.nat_range_inclusive(lo: 1, hi: 10), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: i }),
+    map(std.nat.nat_range_inclusive(lo: 1, hi: 10), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: i }),
     [gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()]
   )
 }
@@ -11,7 +11,7 @@ fn network_receipt_fixture_population() -> std.types.List<gunbc.build_cache.buil
 test fn published_host_network_population_reaches_the_workspace_consumer() -> Bool {
   (match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt,
     candidates: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities()) { gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => true other => false })
-    && (match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, population: network_receipt_fixture_population()) {
+    && (match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, population: network_receipt_fixture_population()) {
       gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt } => receipt.slots.count() == 10
         && (match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot(), receipt: receipt) {
           gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject: _ } => true other => false
@@ -22,7 +22,7 @@ test fn published_host_network_population_reaches_the_workspace_consumer() -> Bo
 
 test fn host_network_reader_refuses_another_receipt_host() -> Bool {
   let text = join(split(s: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, delimiter: "host=srv1"), "host=srv2")
-  match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: text, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, population: network_receipt_fixture_population()) {
+  match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: text, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, population: network_receipt_fixture_population()) {
     gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason } => reason == "network receipt names another host"
     other => false
   }
@@ -30,18 +30,18 @@ test fn host_network_reader_refuses_another_receipt_host() -> Bool {
 
 test fn host_network_reader_refuses_an_unenrolled_network_slot() -> Bool {
   let text = join(split(s: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, delimiter: "slot=srv1-13"), "slot=srv1-99")
-  match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt(text: text, host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt(text: text, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason: _ } => true
     other => false
   }
 }
 
 test fn the_real_population_refuses_a_receipt_observed_before_the_revision_job_slot() -> Bool {
-  (match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  (match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason: _ } => true
     other => false
   })
-    && (match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, host: gunbc.fleet.fleet_host_identity.operator_host_srv1, population: network_receipt_fixture_population()) {
+    && (match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: test.fixture.srv1_network_receipt.observed_srv1_network_receipt, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, population: network_receipt_fixture_population()) {
       gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt } => match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: gunbc.runner.runner_slot_allocation.srv1_revision_job_slot(), receipt: receipt) {
         gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal: gunbc.runner.runner_microvm_network.SlotNotInConvergedPopulation } => true
         other => false
