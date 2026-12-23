@@ -206,6 +206,43 @@ test fn the_openbmc_account_service_body_decodes_the_lockout_props() -> Bool {
   }
 }
 
+test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -> Bool {
+  let negative_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":-1}"
+  let negative_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":-1}"
+  let zero_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":0}"
+  let served_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":300}"
+  let missing_reset = "{\"AccountLockoutThreshold\":3}"
+  let reset_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: negative_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter is negative")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let duration_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: negative_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration is negative")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let zero_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: zero_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 0 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let served_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: served_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 300 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let missing_stays_absent = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: missing_reset) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_counter_reset_after { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  reset_is_malformed && duration_is_malformed && zero_is_read && served_is_read && missing_stays_absent
+}
+
 test fn an_account_service_without_a_threshold_is_unreadable_never_zero() -> Bool {
   let body = "{\"AccountLockoutDuration\":600}"
   match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: body) {

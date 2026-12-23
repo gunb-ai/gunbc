@@ -387,11 +387,19 @@ fn redfish_account_entry_from_body(body: String, managed_name: String) -> Redfis
   }
 }
 
+fn present_negative_count(v: Int?) -> Bool {
+  match v {
+    std.optional.Present { value: n } => n < 0
+    std.optional.Absent => false
+  }
+}
+
 fn redfish_account_service_lockout_from_body(body: String) -> extdeps.bmc.redfish.RedfishAccountServiceLockoutVerdict
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_parsers_witness", decl_name: "the_openbmc_account_service_body_decodes_the_lockout_props"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_parsers_witness", decl_name: "an_account_service_without_a_threshold_is_unreadable_never_zero"),
     decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_capture", decl_name: "assemble_build"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_parsers_witness", decl_name: "a_negative_counter_reset_after_or_duration_is_malformed_never_absent"),
   ]
 {
   match json_root_object(body: body) {
@@ -403,13 +411,32 @@ fn redfish_account_service_lockout_from_body(body: String) -> extdeps.bmc.redfis
           if threshold < 0 {
             extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: "AccountLockoutThreshold is negative" as std.types.NonEmptyStr }
           } else {
-            extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead {
-              served: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-                account_lockout_threshold: threshold,
-                account_lockout_duration: json_member_int(v: root, key: "AccountLockoutDuration"),
-                account_lockout_counter_reset_after: json_member_int(v: root, key: "AccountLockoutCounterResetAfter"),
-                account_lockout_counter_reset_enabled: json_member_bool(v: root, key: "AccountLockoutCounterResetEnabled"),
-              )
+            let duration = json_member_int(v: root, key: "AccountLockoutDuration")
+            let reset_after = json_member_int(v: root, key: "AccountLockoutCounterResetAfter")
+            if present_negative_count(duration) {
+              extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: "AccountLockoutDuration is negative" as std.types.NonEmptyStr }
+            } else {
+              match reset_after {
+                std.optional.Present { value: raw } => match std.checked_arithmetic.checked_int_to_nat(n: raw) {
+                  std.optional.Present { value: seconds } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead {
+                    served: extdeps.bmc.redfish.redfish_account_service_lockout_served(
+                      account_lockout_threshold: threshold,
+                      account_lockout_duration: duration,
+                      account_lockout_counter_reset_after: std.optional.Present { value: seconds },
+                      account_lockout_counter_reset_enabled: json_member_bool(v: root, key: "AccountLockoutCounterResetEnabled"),
+                    )
+                  }
+                  std.optional.Absent => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: "AccountLockoutCounterResetAfter is negative" as std.types.NonEmptyStr }
+                }
+                std.optional.Absent => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead {
+                  served: extdeps.bmc.redfish.redfish_account_service_lockout_served(
+                    account_lockout_threshold: threshold,
+                    account_lockout_duration: duration,
+                    account_lockout_counter_reset_after: std.optional.Absent {  },
+                    account_lockout_counter_reset_enabled: json_member_bool(v: root, key: "AccountLockoutCounterResetEnabled"),
+                  )
+                }
+              }
             }
           }
       }
