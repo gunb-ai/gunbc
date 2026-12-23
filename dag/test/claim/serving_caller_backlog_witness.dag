@@ -407,46 +407,22 @@ data rebind_bypass_source: String = "module test.probe.caller_backlog_rebind_byp
 
 data rebind_pure_control_source: String = "module test.probe.caller_backlog_rebind_pure_control\nimport gunbc.serving.caller_backlog { LogicalWorkId, SeatRef, CallerBacklogSnapshot, RebindStanding, rebind_reservation }\nfn pure(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, next: SeatRef) -> RebindStanding {\n  rebind_reservation(snapshot: snapshot, work: work, expected: none, next: next)\n}\n"
 
-test fn w_an_arbitrary_module_cannot_rebind_a_live_predecessor() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
-    source: rebind_bypass_source,
-    wanted_class: "ConstructorCallAdmissionRefused",
-    wanted_subject: "rebind_reservation_durable",
-  ), holds: fn(n) { n == 1 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
-      source: rebind_pure_control_source,
-      wanted_class: "ConstructorCallAdmissionRefused",
-      wanted_subject: "rebind_reservation",
-    ), holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
-      source: derived_phase_bypass_source,
-      wanted_class: "ConstructorCallAdmissionRefused",
-      wanted_subject: "persist_derived_phase",
-    ), holds: fn(n) { n == 1 }),
+test fn w_an_arbitrary_module_cannot_rebind_a_live_predecessor() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rebind_bypass_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "rebind_reservation_durable", k: 1),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rebind_pure_control_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "rebind_reservation", k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: derived_phase_bypass_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "persist_derived_phase", k: 1),
   ])
 }
 
-test fn w_foreign_module_cannot_publish_a_derived_phase() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
-    source: derived_phase_bypass_source,
-    wanted_class: "ConstructorCallAdmissionRefused",
-    wanted_subject: "persist_derived_phase",
-  ), holds: fn(n) { n == 1 }))
+test fn w_foreign_module_cannot_publish_a_derived_phase() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: derived_phase_bypass_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "persist_derived_phase", k: 1)
 }
 
-test fn w_foreign_module_cannot_publish_an_initial_record() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all(verdicts: [
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
-    source: waiting_store_bypass_source,
-    wanted_class: "ConstructorCallAdmissionRefused",
-    wanted_subject: "persist_waiting_on_store",
-  ), holds: fn(n) { n == 1 }),
-    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
-      source: waiting_idempotent_bypass_source,
-      wanted_class: "ConstructorCallAdmissionRefused",
-      wanted_subject: "persist_waiting_idempotent_on_store",
-    ), holds: fn(n) { n == 1 }),
+test fn w_foreign_module_cannot_publish_an_initial_record() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: waiting_store_bypass_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "persist_waiting_on_store", k: 1),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: waiting_idempotent_bypass_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "persist_waiting_idempotent_on_store", k: 1),
   ])
 }
 
