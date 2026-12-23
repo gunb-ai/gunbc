@@ -16016,7 +16016,7 @@ fn emit_auth_source_ctor(source_expr: v1.std.core.Node, source_indices: Map<Stri
         match source_expr.children |> first {
           Present { value: fi } => match v1.std.core.field_init_node_value(n: fi).expr_data {
             v1.std.core.ExprLiteral { value: LitStr { value: env_name } } =>
-              concat("        auth_token: std::env::var(\"", env_name, "\").expect(\"missing credential: ", env_name, "\"),\n")
+              concat("        auth_token: std::env::var(", v1.compiler.emit.emit_string_literal(s: env_name, suffix: ""), ").expect(", v1.compiler.emit.emit_string_literal(s: concat("missing credential: ", env_name), suffix: ""), "),\n")
             _ => "        auth_token: compile_error!(\"EnvVar.name must be a string literal\"),\n"
           }
           Absent => "        auth_token: compile_error!(\"EnvVar requires a name field\"),\n"
@@ -16197,7 +16197,7 @@ fn emit_rest_call(op_name: String, transport: v1.std.core.Node, registry: Map<St
   let header_lines = headers |> map(h =>
     let hval = v1.std.core.field_init_node_value(n: h)
     let val_str = v1.compiler.emit.emit_simple_expr(expr: hval, target: v1.compiler.artifact.Rust, source_indices: source_indices)
-    concat("let request = request.header(\"", v1.std.core.field_init_node_name_at(n: h, source_indices: source_indices), "\", ", val_str, ");")
+    concat("let request = request.header(", v1.compiler.emit.emit_string_literal(s: v1.std.core.field_init_node_name_at(n: h, source_indices: source_indices), suffix: ""), ", ", val_str, ");")
   )
   let output_type = render_operation_output_tuple_type(op_node: op_node, shared_types: shared_types, source_indices: source_indices, env: env)
   let result_lowering = emit_rust_rest_result_lowering(op_node: op_node, transport: transport, output_type: output_type, source_indices: source_indices, shared_types: shared_types, env: env)
@@ -16216,7 +16216,7 @@ fn emit_rest_client_init(transport: v1.std.core.Node, source_indices: Map<String
       } else if p == "VerifyPeer" {
         "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
       } else {
-        concat("compile_error!(\"rest transport tls: unrecognized posture '", p, "'\");")
+        concat("compile_error!(", v1.compiler.emit.emit_string_literal(s: concat("rest transport tls: unrecognized posture '", p, "'"), suffix: ""), ");")
       }
     Absent => "let client = reqwest::Client::builder().user_agent(\"gunbc/1.0\").build()?;"
   }
@@ -16307,7 +16307,7 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
       }
       match auth.expr_data {
         v1.std.core.ExprVar { binding_kind: _ } =>
-          concat("let request = client.", http_method, "(&url)\n    .header(\"Authorization\", format!(\"Bearer {}\", ", token_param, "));")
+          concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: "Authorization", suffix: ""), ", ", v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [v1.compiler.emit.FormatText { text: "Bearer " }, v1.compiler.emit.FormatArg { arg_expr: token_param }]), "));")
         v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
           let header_name = match auth.children |> first {
             Present { value: arg_node } => match v1.std.core.arg_value(n: arg_node).expr_data {
@@ -16316,7 +16316,7 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
             }
             Absent => "x-api-key"
           }
-          concat("let request = client.", http_method, "(&url)\n    .header(\"", header_name, "\", ", token_param, ");")
+          concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: header_name, suffix: ""), ", ", token_param, ");")
         _ =>
 
           concat("compile_error!(\"unrecognized auth scheme expression shape\"); let request = client.", http_method, "(&url);")
@@ -16332,8 +16332,8 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
           Present { value: tn } => v1.compiler.emit.emit_simple_expr(expr: tn, target: v1.compiler.artifact.Rust, source_indices: source_indices)
           Absent => "\"\""
         }
-        concat("let request = client.", http_method, "(&url)\n    .header(\"",
-          header_name, "\", ", token_node, ");")
+        concat("let request = client.", http_method, "(&url)\n    .header(",
+          v1.compiler.emit.emit_string_literal(s: header_name, suffix: ""), ", ", token_node, ");")
       } else {
         concat("let request = client.", http_method, "(&url);")
       }
@@ -16345,7 +16345,7 @@ fn emit_rest_query_line(transport: v1.std.core.Node, source_indices: Map<String,
   match v1.std.core.transport_query(t: transport, source_indices: source_indices) {
     Present { value: q } => {
       q.children |> map(fi =>
-        concat("let request = request.query(&[(\"", v1.std.core.field_init_node_name_at(n: fi, source_indices: source_indices), "\", &",
+        concat("let request = request.query(&[(", v1.compiler.emit.emit_string_literal(s: v1.std.core.field_init_node_name_at(n: fi, source_indices: source_indices), suffix: ""), ", &",
           emit_rust_dag_string_to_host_via_seam(dag_expr: v1.compiler.emit.emit_simple_expr(expr: v1.std.core.field_init_node_value(n: fi), target: v1.compiler.artifact.Rust, source_indices: source_indices)),
           ")]);")
       ) |> join(separator: "\n")
@@ -16361,7 +16361,7 @@ fn emit_rest_body_line(transport: v1.std.core.Node, source_indices: Map<String, 
         let required_fields = b.children |> filter(fi => !is_optional_typed_expr(e: v1.std.core.field_init_node_value(n: fi)))
         let optional_fields = b.children |> filter(fi => is_optional_typed_expr(e: v1.std.core.field_init_node_value(n: fi)))
         let req_strs = required_fields |> map(fi =>
-          concat("\"", v1.std.core.field_init_node_name_at(n: fi, source_indices: source_indices), "\": ",
+          concat(v1.compiler.emit.emit_string_literal(s: v1.std.core.field_init_node_name_at(n: fi, source_indices: source_indices), suffix: ""), ": ",
             v1.compiler.emit.emit_simple_expr(expr: v1.std.core.field_init_node_value(n: fi), target: v1.compiler.artifact.Rust, source_indices: source_indices))
         )
         if req_strs |> count == 0 && optional_fields |> count == 0 {
@@ -16375,7 +16375,7 @@ fn emit_rest_body_line(transport: v1.std.core.Node, source_indices: Map<String, 
           let opt_lines = optional_fields |> map(fi =>
             let fname = v1.std.core.field_init_node_name_at(n: fi, source_indices: source_indices)
             let fexpr = v1.compiler.emit.emit_simple_expr(expr: v1.std.core.field_init_node_value(n: fi), target: v1.compiler.artifact.Rust, source_indices: source_indices)
-            concat("if let Some(ref __v) = ", fexpr, " { __body[\"", fname, "\"] = serde_json::json!(__v); }")
+            concat("if let Some(ref __v) = ", fexpr, " { __body[", v1.compiler.emit.emit_string_literal(s: fname, suffix: ""), "] = serde_json::json!(__v); }")
           )
           let assign_line = "let request = request.json(&__body);"
           concat([body_init], opt_lines, [assign_line]) |> join(separator: "\n")
@@ -16492,7 +16492,7 @@ fn emit_typed_wire_field_assign(field_name: String, from_path: String, wire_node
   if projection.ok {
     concat("let ", field_name, " = ", projection.expr, ".clone();\n")
   } else {
-    concat("let ", field_name, " = compile_error!(\"REST typed response path could not be resolved against declared 200 body: ", from_path, "\");\n")
+    concat("let ", field_name, " = compile_error!(", v1.compiler.emit.emit_string_literal(s: concat("REST typed response path could not be resolved against declared 200 body: ", from_path), suffix: ""), ");\n")
   }
 }
 
@@ -16504,18 +16504,19 @@ fn emit_json_value_extract(var_name: String, from_path: String, dag_type_name: S
   let escaped_path = from_path |> split("/") |> map(seg => escape_json_pointer_segment(seg: seg)) |> join(separator: "/")
   let pointer = concat("/", escaped_path)
   let rust_type = v1.compiler.coercion.coerce_primitive_type(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: dag_type_name, provenance: std.coercion.DeclarationIdentityAbsent), dag_name: dag_type_name)
+  let missing_lit = v1.compiler.emit.emit_string_literal(s: concat("missing field: ", from_path), suffix: "")
   let accessor = if dag_type_name == "String" {
-    concat(".and_then(|v| v.as_str()).map(|s| ", emit_rust_host_to_dag_string_via_seam(host_expr: "s.to_string()"), ").ok_or(\"missing field: ", from_path, "\")?")
+    concat(".and_then(|v| v.as_str()).map(|s| ", emit_rust_host_to_dag_string_via_seam(host_expr: "s.to_string()"), ").ok_or(", missing_lit, ")?")
   } else if rust_type == "i64" {
-    concat(".and_then(|v| v.as_i64()).ok_or(\"missing field: ", from_path, "\")?")
+    concat(".and_then(|v| v.as_i64()).ok_or(", missing_lit, ")?")
   } else if rust_type == "f64" {
-    concat(".and_then(|v| v.as_f64()).ok_or(\"missing field: ", from_path, "\")?")
+    concat(".and_then(|v| v.as_f64()).ok_or(", missing_lit, ")?")
   } else if rust_type == "bool" {
-    concat(".and_then(|v| v.as_bool()).ok_or(\"missing field: ", from_path, "\")?")
+    concat(".and_then(|v| v.as_bool()).ok_or(", missing_lit, ")?")
   } else {
-    concat(".cloned().map(|v| serde_json::from_value(v)).transpose()?.ok_or(\"missing field: ", from_path, "\")?")
+    concat(".cloned().map(|v| serde_json::from_value(v)).transpose()?.ok_or(", missing_lit, ")?")
   }
-  concat("let ", var_name, " = json_body.pointer(\"", pointer, "\")", accessor, ";")
+  concat("let ", var_name, " = json_body.pointer(", v1.compiler.emit.emit_string_literal(s: pointer, suffix: ""), ")", accessor, ";")
 }
 
 fn emit_from_key_extraction(op_node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: v1.compiler.infer_env.TypeEnv) -> String {
@@ -16709,12 +16710,12 @@ fn emit_shell_call(op_name: String, transport: v1.std.core.Node, registry: Map<S
     match argv |> first {
       Present { value: first_arg } => concat(let_kw, " = std::process::Command::new(",
         emit_shell_argv_element(arg: first_arg, optional_params: optional_params, registry: registry, scope: argv_scope, depth: depth, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info), ")")
-      Absent => concat(let_kw, " = std::process::Command::new(\"",
-        v1.compiler.emit.emit_ident(name: op_name, target: v1.compiler.artifact.Rust), "\")")
+      Absent => concat(let_kw, " = std::process::Command::new(",
+        v1.compiler.emit.emit_string_literal(s: v1.compiler.emit.emit_ident(name: op_name, target: v1.compiler.artifact.Rust), suffix: ""), ")")
     }
   } else {
-    concat(let_kw, " = std::process::Command::new(\"",
-      v1.compiler.emit.emit_ident(name: op_name, target: v1.compiler.artifact.Rust), "\")")
+    concat(let_kw, " = std::process::Command::new(",
+      v1.compiler.emit.emit_string_literal(s: v1.compiler.emit.emit_ident(name: op_name, target: v1.compiler.artifact.Rust), suffix: ""), ")")
   }
   let arg_lines = if argv |> count > 1 {
     argv |> skip(1) |> map(arg =>
