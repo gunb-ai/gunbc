@@ -25,6 +25,8 @@
 // src/extdeps_languages_rust_types.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
+// src/extdeps_process_gnu_bash_exit.rs
+// src/extdeps_process_posix_exit.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs
 // src/extdeps_units_dimensionless.rs
@@ -44,6 +46,8 @@
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
+// src/gunbc_native_claim_program.rs
+// src/gunbc_resolved_program_store_root.rs
 // src/gunbc_rust_crate_package_ident.rs
 // src/gunbc_rust_decl_type_overlay.rs
 // src/gunbc_rust_emitted_crate.rs
@@ -106,6 +110,7 @@
 // src/std_operator_realization.rs
 // src/std_optional.rs
 // src/std_primitive_projection.rs
+// src/std_process.rs
 // src/std_reference_binding_observation.rs
 // src/std_render_repeat_string_bootstrap.rs
 // src/std_repair_input_origin.rs

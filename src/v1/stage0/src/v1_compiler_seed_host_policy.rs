@@ -24,6 +24,15 @@ use crate::gunbc_invocation_termination::InvocationTermination::{
     InvocationSubjectUnreached,
 };
 pub use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTermination};
+pub use crate::gunbc_native_claim_program::native_claim_requires_cache_namespace;
+pub use crate::gunbc_resolved_program_store_root::{
+    resolved_program_family_budget_bytes, resolved_program_key_tag,
+    resolved_program_layout_directory, resolved_program_manifest_header,
+    resolved_program_manifest_suffix, resolved_program_program_suffix,
+    resolved_program_programs_directory, resolved_program_scopes_directory,
+    resolved_program_service_leaf, resolved_program_slice_export_prefix,
+    resolved_program_store_leaf, resolved_program_store_root,
+};
 use crate::gunbc_test_admission::TestBatchRoute::*;
 use crate::gunbc_test_admission::TestExecutionModeAdmission::*;
 use crate::gunbc_test_admission::TestExecutionModeRefusal::*;

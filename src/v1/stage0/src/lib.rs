@@ -92,6 +92,28 @@ pub mod extdeps_languages_rust_derive_contracts;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod extdeps_process_gnu_bash_exit;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_process_posix_exit;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod extdeps_rust_cargo;
 #[allow(
     unused_imports,
@@ -214,6 +236,28 @@ pub mod gunbc_namespace_cut_namespace_reference_derived_closure_admission;
     clippy::all
 )]
 pub mod gunbc_namespace_cut_reference_derived_candidate;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_native_claim_program;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_resolved_program_store_root;
 #[allow(
     unused_imports,
     unused_variables,
@@ -401,6 +445,17 @@ pub mod std_occurrence_binding_candidates;
     clippy::all
 )]
 pub mod std_occurrence_binding_resolve;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod std_process;
 #[allow(
     unused_imports,
     unused_variables,
