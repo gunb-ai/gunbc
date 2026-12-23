@@ -8021,57 +8021,24 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
-        let v2_std_integer_stub = if closure_needs_module_filename_stub(
-            typed.clone(),
-            ctx.clone(),
-            "v2_std_integer".to_string(),
-        ) {
-            Rc::new(vec![emit_v2_std_integer_closure_stub_module()])
-        } else {
-            Rc::new(vec![])
-        };
         let all_mod_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
-                        v2_std_integer_stub.clone(),
-                    ),
+                    v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
                     Rc::new(vec![rt_file.clone()]),
                 ),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for g in dry_run_file.iter().cloned() {
-                        __result.push(g.file.clone());
-                    }
-                    __result
-                }),
+                dry_run_file.clone(),
             ),
-            Rc::new({
-                let mut __result = Vec::new();
-                for g in cli_dispatch_file.iter().cloned() {
-                    __result.push(g.file.clone());
-                }
-                __result
-            }),
+            cli_dispatch_file.clone(),
         );
         let all_mod_paths = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat(
-                            module_paths.clone(),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for f in v2_std_text_stub.iter().cloned() {
-                                    __result.push(f.path.clone());
-                                }
-                                __result
-                            }),
-                        ),
+                        module_paths.clone(),
                         Rc::new({
                             let mut __result = Vec::new();
-                            for f in v2_std_integer_stub.iter().cloned() {
+                            for f in v2_std_text_stub.iter().cloned() {
                                 __result.push(f.path.clone());
                             }
                             __result
@@ -8170,58 +8137,19 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let generated_fragment_carriages = v1_rt::concat(
+        let generated_fragment_files = v1_rt::concat(
+            v1_rt::concat(v2_std_text_stub.clone(), Rc::new(vec![rt_file.clone()])),
             v1_rt::concat(
-                v1_rt::concat(
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for f in
-                            v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone())
-                                .iter()
-                                .cloned()
-                        {
-                            __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
-                                file: f.clone(),
-                            }));
-                        }
-                        __result
-                    }),
-                    Rc::new(vec![Rc::new(
-                        GeneratedFragmentCarriage::ScanFragmentSource {
-                            file: rt_file.clone(),
-                        },
-                    )]),
-                ),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for g in v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone())
-                        .iter()
-                        .cloned()
-                    {
-                        __result.push(Rc::new(GeneratedFragmentCarriage::CarryFragmentSource {
-                            facts: g.clone(),
-                        }));
-                    }
-                    __result
-                }),
+                v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone()),
+                compiler_tests_file.clone(),
             ),
-            Rc::new({
-                let mut __result = Vec::new();
-                for f in compiler_tests_file.iter().cloned() {
-                    __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
-                        file: f.clone(),
-                    }));
-                }
-                __result
-            }),
         );
-        let generated_fragment_files = generated_fragment_sources(generated_fragment_carriages);
         let inline_edges = emitted_fragment_edges(
             published_module_emissions.clone(),
             generated_fragment_files,
             module_basenames,
         );
-        Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
+        Rc::new(EmitResult {
             files: files.clone(),
             diagnostics: module_refusals.clone(),
             emitted_edges: v1_rt::concat(
@@ -8788,20 +8716,8 @@ pub fn closure_needs_module_filename_stub(
         && closure_references_module_filename(typed.clone(), ctx, filename.clone()))
 }
 
-pub fn emit_v2_std_integer_closure_stub_module() -> Rc<TextFile> {
-    Rc::new(crate::v1_std_core::TextFile {
-        path: v1_rt::concat(
-            v1_rt::concat(rust_source_root(), "v2_std_integer".to_string()),
-            rust_source_ext(),
-        ),
-        content:
-            crate::v1_compiler_closure_stub_v2_std_integer_rust::closure_stub_v2_std_integer_source(
-            ),
-    })
-}
-
 pub fn emit_v2_std_text_closure_stub_module() -> Rc<TextFile> {
-    Rc::new(crate::v1_std_core::TextFile {
+    Rc::new(TextFile {
         path: v1_rt::concat(
             v1_rt::concat(rust_source_root(), "v2_std_text".to_string()),
             rust_source_ext(),
