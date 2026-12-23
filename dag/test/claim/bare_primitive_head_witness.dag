@@ -2,69 +2,39 @@ module test.claim.bare_primitive_head_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data bph_primitives_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
-  kind: v2.std.artifact.SourceFile,
-  id: ^bph_primitives_artifact,
-  file_path: "src/v2/pilot/bare_primitive_head_primitives.dag"
-}
-
-fn bph_peer(path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+fn bph_contract_peer(contract_src: String) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.test.claim.body_let_annotation.bla_source(
-    src: extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess).content,
+    src: contract_src,
     artifact: v2.test.claim.body_let_annotation.bla_q_artifact,
     cu: ^body_let_annotation_q_cu
   )
 }
 
-fn bph_real_closure() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
-  [
-    bph_peer(path: "dag/std/types.dag"),
-    bph_peer(path: "dag/std/algebra.dag"),
-    bph_peer(path: "dag/std/optional.dag"),
-    bph_peer(path: "dag/std/error_primitives.dag"),
-    bph_peer(path: "dag/std/unicode/types.dag"),
-    bph_peer(path: "dag/std/host_text.dag"),
-    bph_peer(path: "dag/std/content_hash.dag"),
-    bph_peer(path: "dag/std/primitives.dag")
-  ]
+fn bph_peers(contract_src: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [ bph_contract_peer(contract_src: contract_src) ]
 }
 
-fn bph_closure_with_primitives(contract_src: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
-  [
-    bph_peer(path: "dag/std/types.dag"),
-    bph_peer(path: "dag/std/algebra.dag"),
-    bph_peer(path: "dag/std/optional.dag"),
-    bph_peer(path: "dag/std/error_primitives.dag"),
-    bph_peer(path: "dag/std/unicode/types.dag"),
-    bph_peer(path: "dag/std/host_text.dag"),
-    bph_peer(path: "dag/std/content_hash.dag"),
-    v2.test.claim.body_let_annotation.bla_source(
-      src: contract_src,
-      artifact: bph_primitives_artifact,
-      cu: ^bph_primitives_cu
-    )
-  ]
-}
+data bph_contract_base: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"concat\",\n  work: \"n + m\",\n  output_size: \"n + m\",\n  certainty: Proven,\n  carrier_cost: CarrierSensitive { ephemeral_work: \"n + m\", persistent_work: \"log(n + m)\" }\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\",\n  work: \"1\",\n  output_size: \"1\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
 
-data bph_concat_row_disagreeing: String = "module std.primitives\n\nimport std.types { String }\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity = CarrierInsensitive | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\",\n  work: \"n\",\n  output_size: \"n\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
+data bph_contract_name_disagreeing: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\",\n  work: \"n + m\",\n  output_size: \"n + m\",\n  certainty: Proven,\n  carrier_cost: CarrierSensitive { ephemeral_work: \"n + m\", persistent_work: \"log(n + m)\" }\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\",\n  work: \"1\",\n  output_size: \"1\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
 
-data bph_concat_row_wrong_type: String = "module std.primitives\n\nimport std.types { String }\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity = CarrierInsensitive | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype Label {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: Label = {\n  name: \"concat\",\n  work: \"n\",\n  output_size: \"n\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
+data bph_contract_wrong_declared_type: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: Label = {\n  name: \"concat\",\n  work: \"n + m\",\n  output_size: \"n + m\",\n  certainty: Proven,\n  carrier_cost: CarrierSensitive { ephemeral_work: \"n + m\", persistent_work: \"log(n + m)\" }\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\",\n  work: \"1\",\n  output_size: \"1\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n\ntype Label {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n"
 
-data bph_subject_no_import: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data bph_subject_control: String = "module p\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(a)\n}\n"
 
-data bph_subject_local_concat: String = "module p\n\nimport std.types { String }\n\nfn concat(a: String, b: String) -> String {\n  a\n}\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data bph_subject_plain: String = "module p\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
-data bph_subject_concat_in_operand: String = "module p\n\nimport std.types { String }\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(concat(a, b))\n}\n"
+data bph_subject_operand: String = "module p\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(concat(a, b))\n}\n"
 
-data bph_subject_count_in_operand: String = "module p\n\nimport std.types { String }\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(count(a, b))\n}\n"
+data bph_subject_callback: String = "module p\n\nfn each(s: String, seed: String, f: fn(String, String) -> String) -> String {\n  f(seed, s)\n}\n\nfn join(a: String, b: String) -> String {\n  each(a, b, fn(acc, x) { concat(acc, x) })\n}\n"
 
-data bph_subject_count_as_body_statement: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  count(a, b)\n}\n"
+data bph_subject_count_stmt: String = "module p\n\nfn join(a: String, b: String) -> String {\n  count(a, b)\n}\n"
 
-data bph_subject_concat_in_callback_body: String = "module p\n\nimport std.types { String }\n\nfn each(s: String, seed: String, f: fn(String, String) -> String) -> String {\n  f(seed, s)\n}\n\nfn join(a: String, b: String) -> String {\n  each(a, b, fn(acc, x) { concat(acc, x) })\n}\n"
+data bph_subject_count_operand: String = "module p\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(count(a, b))\n}\n"
 
-data bph_subject_control_no_head: String = "module p\n\nimport std.types { String }\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(a)\n}\n"
+data bph_subject_local: String = "module p\n\nfn concat(a: String, b: String) -> String {\n  a\n}\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
-data bph_subject_no_authority: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n"
+data bph_subject_no_authority: String = "module p\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n"
 
 fn bph_resolve_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
   match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
@@ -82,53 +52,53 @@ fn bph_refused_with(subject_src: String, peers: std.types.List<v2.compiler.sourc
 }
 
 test fn bph_control_subject_without_bare_head_is_accepted() -> Bool {
-  bph_admits(subject_src: bph_subject_control_no_head, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_control, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_head_admitted_without_importing_its_module() -> Bool {
-  bph_admits(subject_src: bph_subject_no_import, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_bare_concat_in_argument_operand_admitted_by_declared_contract() -> Bool {
-  bph_admits(subject_src: bph_subject_concat_in_operand, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_operand, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_bare_concat_in_callback_body_admitted_by_declared_contract() -> Bool {
-  bph_admits(subject_src: bph_subject_concat_in_callback_body, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_callback, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_bare_count_body_statement_admitted_by_declared_contract() -> Bool {
-  bph_admits(subject_src: bph_subject_count_as_body_statement, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_count_stmt, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_bare_count_in_argument_operand_admitted_by_declared_contract() -> Bool {
-  bph_admits(subject_src: bph_subject_count_in_operand, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_count_operand, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_local_declaration_named_like_the_primitive_wins() -> Bool {
-  bph_admits(subject_src: bph_subject_local_concat, peers: bph_real_closure())
+  bph_admits(subject_src: bph_subject_local, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_no_declared_authority_is_not_accepted() -> Bool {
-  !bph_admits(subject_src: bph_subject_no_authority, peers: bph_real_closure())
+  !bph_admits(subject_src: bph_subject_no_authority, peers: bph_peers(contract_src: bph_contract_base))
 }
 
 test fn bph_no_declared_authority_reason_is_unbound_symbol() -> Bool {
-  bph_refused_with(subject_src: bph_subject_no_authority, peers: bph_real_closure(), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_no_authority, peers: bph_peers(contract_src: bph_contract_base), reason: ^resolve_reason_unbound_symbol)
 }
 
 test fn bph_disagreeing_spelling_is_not_accepted() -> Bool {
-  !bph_admits(subject_src: bph_subject_no_import, peers: bph_closure_with_primitives(contract_src: bph_concat_row_disagreeing))
+  !bph_admits(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_name_disagreeing))
 }
 
 test fn bph_disagreeing_spelling_reason_is_unbound_symbol() -> Bool {
-  bph_refused_with(subject_src: bph_subject_no_import, peers: bph_closure_with_primitives(contract_src: bph_concat_row_disagreeing), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_name_disagreeing), reason: ^resolve_reason_unbound_symbol)
 }
 
 test fn bph_wrong_declared_type_is_not_accepted() -> Bool {
-  !bph_admits(subject_src: bph_subject_no_import, peers: bph_closure_with_primitives(contract_src: bph_concat_row_wrong_type))
+  !bph_admits(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_wrong_declared_type))
 }
 
 test fn bph_wrong_declared_type_reason_is_unbound_symbol() -> Bool {
-  bph_refused_with(subject_src: bph_subject_no_import, peers: bph_closure_with_primitives(contract_src: bph_concat_row_wrong_type), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_wrong_declared_type), reason: ^resolve_reason_unbound_symbol)
 }
