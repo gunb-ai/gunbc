@@ -3971,9 +3971,18 @@ mod tests {
             reads.facts
         );
         assert!(
-            contained.contains(&&referent),
-            "and it records the decision at the canonical referent the link resolves to, so both \
-             spellings are closed before materialization; the frame holds {:?}",
+            !contained.contains(&&referent),
+            "containment is one decision about the located spelling: the referent was never judged \
+             against a root, so it carries no containment line of its own; the frame holds {:?}",
+            reads.facts
+        );
+        assert!(
+            reads
+                .facts
+                .iter()
+                .any(|(kind, path)| path == &referent && kind != "contain"),
+            "the referent is still accounted for, by the link and content facts beside the spelling \
+             that was judged; the frame holds {:?}",
             reads.facts
         );
         let rel = asked.as_str();
@@ -4459,11 +4468,83 @@ mod tests {
         let unrooted = write(&no_root, "unrooted");
         let through_b = write(&root_b, "through_b");
         let escaping = write(&escaped, "escaping");
+        let spell =
+            |dir: &Path, name: &str| -> String { dir.join(name).to_string_lossy().into_owned() };
+        let through_b_spelled = spell(&root_a.join("through"), "through_b.dag");
+        let escaping_spelled = spell(&root_a.join("out"), "escaping.dag");
+        let dotted = spell(
+            &root_a
+                .join("..")
+                .join(no_root.file_name().expect("a fixture directory name")),
+            "unrooted.dag",
+        );
         let roots = vec![
             root_a.to_string_lossy().into_owned(),
             root_b.to_string_lossy().into_owned(),
         ];
-        let settle = |path: &str| -> Result<(), String> {
+        let fixtures: [(&Path, &str); 4] = [
+            (&root_a, "A"),
+            (&root_b, "B"),
+            (&no_root, "no_root_dir"),
+            (&escaped, "escaped_dir"),
+        ];
+        let spelled_under = |spelled: &str| -> Option<&'static str> {
+            fixtures
+                .iter()
+                .find(|(dir, _)| Path::new(spelled).starts_with(dir))
+                .map(|(_, label)| *label)
+        };
+        let real_directory_under = |spelled: &str| -> Option<&'static str> {
+            let parent = Path::new(spelled)
+                .parent()
+                .expect("every entry is spelled inside a directory");
+            let real = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            fixtures
+                .iter()
+                .find(|(dir, _)| real.starts_with(dir))
+                .map(|(_, label)| *label)
+        };
+        for (what, spelled, spelling_claim, directory_claim) in [
+            ("plain", plain.as_str(), Some("A"), Some("A")),
+            (
+                "unrooted",
+                unrooted.as_str(),
+                Some("no_root_dir"),
+                Some("no_root_dir"),
+            ),
+            (
+                "through_b spelled through A",
+                through_b_spelled.as_str(),
+                Some("A"),
+                Some("B"),
+            ),
+            (
+                "escaping spelled through A",
+                escaping_spelled.as_str(),
+                Some("A"),
+                Some("escaped_dir"),
+            ),
+            ("dotted", dotted.as_str(), Some("A"), Some("no_root_dir")),
+            (
+                "through_b named by its own directory",
+                through_b.as_str(),
+                Some("B"),
+                Some("B"),
+            ),
+            (
+                "escaping named by its own directory",
+                escaping.as_str(),
+                Some("escaped_dir"),
+                Some("escaped_dir"),
+            ),
+        ] {
+            assert_eq!(
+                (spelled_under(spelled), real_directory_under(spelled)),
+                (spelling_claim, directory_claim),
+                "the fixture for {what} is not the file its label claims: {spelled}"
+            );
+        }
+        let settle_entry = |path: &str| -> Result<(), String> {
             let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
                 crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
             ));
@@ -4471,59 +4552,84 @@ mod tests {
                 .map(|_| ())
                 .map_err(|refusal| refusal)
         };
+        let settle_path = |path: &str| -> Result<(), String> {
+            let acquisition = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse)?;
+            acquisition
+                .resolve_path(path, &[] as &[String])
+                .map(|_| ())
+                .map_err(|refusal| refusal.message().to_string())
+        };
         let escaped_name = escaped
             .file_name()
             .expect("a fixture directory name")
             .to_string_lossy()
             .into_owned();
         let mut mismatches: Vec<String> = Vec::new();
-        for (what, path, accepted_by_the_rule) in [
-            ("an entry plainly under a root", &plain, true),
+        let cases: [(&str, &str, bool); 5] = [
+            ("an entry plainly under a root", plain.as_str(), true),
             (
                 "an entry inside the workspace under no root",
-                &unrooted,
+                unrooted.as_str(),
                 true,
             ),
             (
                 "an entry spelled under one root whose real directory is another root",
-                &through_b,
+                through_b_spelled.as_str(),
                 true,
             ),
             (
                 "an entry spelled under a root whose real directory is under no root",
-                &escaping,
+                escaping_spelled.as_str(),
                 false,
             ),
+            (
+                "an entry whose spelling leaves the root it hangs under with a .. , landing in a \
+                 directory under no root",
+                dotted.as_str(),
+                true,
+            ),
+        ];
+        for (route, settle) in [
+            (
+                "demand_acquired_entry_resolved",
+                &settle_entry as &dyn Fn(&str) -> Result<(), String>,
+            ),
+            (
+                "DemandAcquisition::resolve_path",
+                &settle_path as &dyn Fn(&str) -> Result<(), String>,
+            ),
         ] {
-            match (settle(path), accepted_by_the_rule) {
+            for (what, path, accepted_by_the_rule) in cases {
+                match (settle(path), accepted_by_the_rule) {
                 (Ok(()), true) => {}
                 (Err(refusal), true) => mismatches.push(format!(
-                    "{what}: the caller named this file, so the entry route must accept it; it \
-                     refused with {refusal}"
+                    "[{route}] {what}: the caller named this file, so the entry route must accept it; \
+                     it refused with {refusal}"
                 )),
                 (Ok(()), false) => mismatches.push(format!(
-                    "{what}: accepted, though a keyed read of the same module refuses it (its \
+                    "[{route}] {what}: accepted, though a keyed read of the same module refuses it (its \
                      directory lies under no root)"
                 )),
                 (Err(refusal), false) => {
                     if !refusal.contains("escaping.dag") {
                         mismatches.push(format!(
-                            "{what}: the refusal must name the file it refused, got {refusal}"
+                            "[{route}] {what}: the refusal must name the file it refused, got {refusal}"
                         ));
                     }
                     if !refusal.contains(&escaped_name) {
                         mismatches.push(format!(
-                            "{what}: the refusal must say where the file's directory really is \
-                             ({escaped_name}), got {refusal}"
+                            "[{route}] {what}: the refusal must say where the file's directory really \
+                             is ({escaped_name}), got {refusal}"
                         ));
                     }
+                }
                 }
             }
         }
         assert!(
             mismatches.is_empty(),
-            "the entry route accepts the caller's own file and refuses only the escape; {} of 4 \
-             cases differ:\n{}",
+            "the entry route accepts the caller's own file and refuses only the escape; {} of 10 \
+             cases differ (five through each route):\n{}",
             mismatches.len(),
             mismatches.join("\n")
         );
