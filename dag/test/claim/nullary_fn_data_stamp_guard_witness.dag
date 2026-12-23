@@ -1,0 +1,31 @@
+module test.claim.nullary_fn_data_stamp_guard_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data nfx_provider_b_source: String = "module nfx.provider_b\n\nfn probe_nullary() -> Bool {\n  true\n}\n\ndata probe_marker: String = \"m\"\n"
+
+data nfx_reader_direct_source: String = "module nfx.reader_direct\n\nimport nfx.provider_b { probe_nullary }\n\nfn use_probe() -> Bool {\n  probe_nullary()\n}\n"
+
+data nfx_reader_escape_source: String = "module nfx.reader_escape\n\nimport nfx.provider_b { probe_nullary, probe_marker }\n\nfn keep() -> String {\n  probe_marker\n}\n\nfn use_probe() -> Bool {\n  probe_nullary()\n}\n"
+
+fn nfx_run(reader_path: String, reader_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nfx/provider_b.dag", content: nfx_provider_b_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: reader_path, content: reader_source)],
+    entry: reader_path)
+}
+
+test fn a_nullary_function_imported_and_applied_bare_produces_no_data_value_application_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: nfx_run(reader_path: "nfx/reader_direct.dag", reader_source: nfx_reader_direct_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "probe_nullary", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_nullary_function_reached_through_the_binding_route_produces_no_data_value_application_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: nfx_run(reader_path: "nfx/reader_escape.dag", reader_source: nfx_reader_escape_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "NonCallableDataValueApplied", subject_name: "probe_nullary", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
