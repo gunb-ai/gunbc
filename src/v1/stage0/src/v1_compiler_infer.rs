@@ -12044,7 +12044,6 @@ pub fn callable_applied_argument_disagrees(
                         owner.clone(),
                         env.clone(),
                         source_indices.clone(),
-                        false,
                     )
                 }
             }
@@ -12140,7 +12139,6 @@ pub fn callable_applied_position_pair_disagrees(
                     owner.clone(),
                     env.clone(),
                     source_indices.clone(),
-                    true,
                 )
             }
         }
@@ -12150,29 +12148,15 @@ pub fn callable_applied_position_pair_disagrees(
 pub fn callable_applied_position_cross_head_disagrees(
     left: Rc<Node>,
     right: Rc<Node>,
-    inside_instantiation: bool,
     env: Rc<TypeEnv>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    {
-        let judged = !crate::v1_compiler_infer_types::node_type_compatible(
-            left.clone(),
-            right.clone(),
-            source_indices,
-            Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
-        );
-        if inside_instantiation.clone() {
-            if ((left.declaration.clone() != std::option::Option::None)
-                && (right.declaration.clone() != std::option::Option::None))
-            {
-                true
-            } else {
-                judged
-            }
-        } else {
-            judged
-        }
-    }
+    !crate::v1_compiler_infer_types::node_type_compatible(
+        left,
+        right,
+        source_indices,
+        Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
+    )
 }
 
 pub fn callable_settled_instantiation_args_disagree(
@@ -12230,7 +12214,6 @@ pub fn callable_applied_position_disagrees(
     owner: Rc<Node>,
     env: Rc<TypeEnv>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    inside_instantiation: bool,
 ) -> bool {
     match crate::v1_compiler_infer_env::settled_type(
         left.clone(),
@@ -12241,7 +12224,6 @@ pub fn callable_applied_position_disagrees(
         std::option::Option::None => callable_applied_position_cross_head_disagrees(
             left.clone(),
             right.clone(),
-            inside_instantiation.clone(),
             env.clone(),
             source_indices.clone(),
         ),
@@ -12254,7 +12236,6 @@ pub fn callable_applied_position_disagrees(
             std::option::Option::None => callable_applied_position_cross_head_disagrees(
                 left.clone(),
                 right.clone(),
-                inside_instantiation.clone(),
                 env.clone(),
                 source_indices.clone(),
             ),
