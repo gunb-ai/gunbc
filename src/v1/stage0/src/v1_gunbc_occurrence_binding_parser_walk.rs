@@ -2,22 +2,17 @@
 // Source module: v1.gunbc.occurrence_binding_parser_walk
 
 use self::ParsedOccurrenceBindingSource::*;
-pub use crate::extdeps_languages_dag_syntax::dag_parse_environment;
-use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::ModuleLocalMemberExposure;
+use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::*;
 pub use crate::std_occurrence_binding_candidates::{
-    declaration_exposure_from_containment, AuthoredOrderRow, DeclarationExposureGrounding,
-    DeclarationExposureRow, OccurrenceBindingCandidateInputs, OccurrenceModulePathRow,
+    AuthoredOrderRow, DeclarationExposureGrounding, DeclarationExposureRow,
+    OccurrenceBindingCandidateInputs, OccurrenceModulePathRow,
 };
 pub use crate::std_occurrence_identity::{
-    AuthoredTokenOrdinal, DeclarationOccurrence, OccurrenceId, OccurrenceIndexEntry,
-    OccurrenceTransport, ReferenceOccurrence,
+    DeclarationOccurrence, OccurrenceId, OccurrenceIndexEntry, OccurrenceTransport,
+    ReferenceOccurrence,
 };
-pub use crate::std_types::{List, NonEmptyStr};
-pub use crate::v1_compiler_parse::{parse_with_table, parse_with_table_ready_module_path};
-pub use crate::v1_compiler_tokenize::tokenize_module;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-pub use crate::v1_std_core::{build_newline_index, empty_intern_table, NewlineIndex};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -27,13 +22,13 @@ use std::rc::Rc;
 #[serde(tag = "_variant")]
 pub enum ParsedOccurrenceBindingSource {
     ParsedOccurrenceBindingSourceReady {
-        transport: Rc<OccurrenceTransport>,
-        module_path: NonEmptyStr,
+        transport: Rc<crate::std_occurrence_identity::OccurrenceTransport>,
+        module_path: crate::std_types::NonEmptyStr,
     },
     ParsedOccurrenceBindingSourceRefused,
 }
 impl ParsedOccurrenceBindingSource {
-    pub fn transport(&self) -> Rc<OccurrenceTransport> {
+    pub fn transport(&self) -> Rc<crate::std_occurrence_identity::OccurrenceTransport> {
         match self {
             ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady {
                 transport: __val,
@@ -44,7 +39,7 @@ impl ParsedOccurrenceBindingSource {
             }
         }
     }
-    pub fn module_path(&self) -> NonEmptyStr {
+    pub fn module_path(&self) -> crate::std_types::NonEmptyStr {
         match self {
             ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady {
                 module_path: __val,
@@ -67,10 +62,10 @@ pub fn parse_authored_occurrence_binding_source(
             crate::v1_compiler_tokenize::tokenize_module(
                 source.clone(),
                 file.clone(),
-                dag_parse_environment(),
+                crate::extdeps_languages_dag_syntax::dag_parse_environment(),
             ),
             v1_rt::rc_map_insert(
-                v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+                v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
                 file.clone(),
                 index.clone(),
             ),
@@ -100,9 +95,9 @@ pub fn declaration_exposure_from_containment_note() -> String {
 }
 
 pub fn authored_order_row_from_entry(entry: Rc<OccurrenceIndexEntry>) -> Rc<AuthoredOrderRow> {
-    Rc::new(AuthoredOrderRow {
+    Rc::new(crate::std_occurrence_binding_candidates::AuthoredOrderRow {
         occurrence: entry.projection.occurrence.clone(),
-        ordinal: AuthoredTokenOrdinal {
+        ordinal: crate::std_occurrence_identity::AuthoredTokenOrdinal {
             value: entry.projection.diagnostic_span.start.clone(),
         },
     })
@@ -113,16 +108,16 @@ pub fn occurrence_binding_inputs_from_transport(
     transport: Rc<OccurrenceTransport>,
     grounding: DeclarationExposureGrounding,
 ) -> Rc<OccurrenceBindingCandidateInputs> {
-    Rc::new(OccurrenceBindingCandidateInputs {
-    module_paths: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<OccurrenceModulePathRow>>>, entry: Rc<OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![Rc::new(OccurrenceModulePathRow {
+    Rc::new(crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs {
+    module_paths: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<OccurrenceModulePathRow>>>, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![Rc::new(crate::std_occurrence_binding_candidates::OccurrenceModulePathRow {
     occurrence: entry.projection.occurrence.clone(),
     module_path: module_path.clone(),
 })]), acc))),
-    exposure_rows: v1_rt::reverse(transport.declarations.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<DeclarationExposureRow>>>, declaration: Rc<DeclarationOccurrence>| v1_rt::concat(Rc::new(vec![Rc::new(DeclarationExposureRow {
+    exposure_rows: v1_rt::reverse(transport.declarations.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<DeclarationExposureRow>>>, declaration: Rc<crate::std_occurrence_identity::DeclarationOccurrence>| v1_rt::concat(Rc::new(vec![Rc::new(crate::std_occurrence_binding_candidates::DeclarationExposureRow {
     occurrence: declaration.occurrence.clone(),
     exposure: crate::std_occurrence_binding_candidates::declaration_exposure_from_containment(module_path.clone(), declaration.containment.clone(), grounding.clone(), declaration.bind_slot.clone()),
 })]), acc))),
-    authored_order_rows: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<AuthoredOrderRow>>>, entry: Rc<OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![authored_order_row_from_entry(entry.clone())]), acc))),
+    authored_order_rows: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<AuthoredOrderRow>>>, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![authored_order_row_from_entry(entry.clone())]), acc))),
 })
 }
 
@@ -151,7 +146,8 @@ pub fn references_named(
 ) -> Rc<Vec<Rc<ReferenceOccurrence>>> {
     transport.references.clone().iter().cloned().fold(
         Rc::new(vec![]),
-        |acc: Rc<Vec<Rc<ReferenceOccurrence>>>, reference: Rc<ReferenceOccurrence>| {
+        |acc: Rc<Vec<Rc<ReferenceOccurrence>>>,
+         reference: Rc<crate::std_occurrence_identity::ReferenceOccurrence>| {
             match index_entry_for_occurrence(transport.clone(), reference.occurrence.clone()) {
                 std::option::Option::None => acc.clone(),
                 Some(entry) => match (entry.projection.authored_name.clone() == name.clone()) {
@@ -169,7 +165,8 @@ pub fn declarations_named(
 ) -> Rc<Vec<Rc<DeclarationOccurrence>>> {
     transport.declarations.clone().iter().cloned().fold(
         Rc::new(vec![]),
-        |acc: Rc<Vec<Rc<DeclarationOccurrence>>>, declaration: Rc<DeclarationOccurrence>| {
+        |acc: Rc<Vec<Rc<DeclarationOccurrence>>>,
+         declaration: Rc<crate::std_occurrence_identity::DeclarationOccurrence>| {
             match index_entry_for_occurrence(transport.clone(), declaration.occurrence.clone()) {
                 std::option::Option::None => acc.clone(),
                 Some(entry) => match (entry.projection.authored_name.clone() == name.clone()) {
@@ -187,7 +184,9 @@ pub fn index_entry_for_occurrence(
 ) -> Option<Rc<OccurrenceIndexEntry>> {
     transport.index.entries.clone().iter().cloned().fold(
         std::option::Option::None,
-        |found: _, entry: Rc<OccurrenceIndexEntry>| match found.clone() {
+        |found: _, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| match found
+            .clone()
+        {
             Some(_) => found.clone(),
             std::option::Option::None => {
                 match (entry.projection.occurrence.value.clone() == occurrence.value.clone()) {
@@ -205,7 +204,9 @@ pub fn occurrence_id_for_authored_name(
 ) -> Option<OccurrenceId> {
     match transport.index.entries.clone().iter().cloned().fold(
         std::option::Option::None,
-        |found: _, entry: Rc<OccurrenceIndexEntry>| match found.clone() {
+        |found: _, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| match found
+            .clone()
+        {
             Some(_) => found.clone(),
             std::option::Option::None => {
                 match (entry.projection.authored_name.clone() == name.clone()) {
