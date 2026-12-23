@@ -6577,7 +6577,26 @@ mod cross_claim_memo_tests {
         let declaration = indexes
             .prepare_grammar_declaration
             .as_ref()
-            .expect("the production builder resolves (v2.compiler.parse, prepare_grammar)");
+            .unwrap_or_else(|| {
+                panic!(
+                    "the production builder resolves (v2.compiler.parse, prepare_grammar): modules={} module_names={:?} graph_diagnostic_count={} fn_nodes_has_qualified={} fn_nodes_has_bare={} source_index_keys={:?}",
+                    graph.modules.len(),
+                    graph
+                        .modules
+                        .iter()
+                        .map(|m| m.func_env.name.clone())
+                        .collect::<Vec<_>>(),
+                    graph.diagnostics.len(),
+                    indexes.fn_nodes.contains_key("v2.compiler.parse.prepare_grammar"),
+                    indexes.fn_nodes.contains_key("prepare_grammar"),
+                    result
+                        .source_indices
+                        .keys()
+                        .filter(|k| k.contains("parse"))
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                )
+            });
         assert_eq!(declaration.name, "prepare_grammar");
         assert!(
             declaration.span.file.ends_with("src/v2/compiler/parse.dag"),
