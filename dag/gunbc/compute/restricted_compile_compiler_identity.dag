@@ -1,6 +1,6 @@
 module gunbc.compute.restricted_compile_compiler_identity
 
-import std.types { String, List }
+import std.types { String, List, NonEmptyStr }
 import std.optional { Optional, Present, Absent }
 import std.content_hash { serialize_content_hash, sha256_hex_digest }
 import std.fabric_blob { FabricBlobReading, fabric_blob_reading_digest, fabric_blob_reading_path }
@@ -17,9 +17,13 @@ import std.materialization_object {
   StoreLookupPayloadRepeated, StoreLookupContractRefused, StoreLookupEvaluationPreimageMismatch,
   StoreLookupAddressRefused
 }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
+import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_bundle_cargo_config,
-  restricted_compile_serve_binary_package, restricted_compile_serve_binary_bin, restricted_compile_bundle_rustc
+  restricted_compile_serve_binary_package, restricted_compile_serve_binary_bin,
+  restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_cc_program
 }
 import gunbc.compute.work_provider_local {
   ComputeStore, ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec,
@@ -363,8 +367,8 @@ type RestrictedCompileServeBuildSource
   = ServeBuildFromTheBuild
   | ServeBuildFromTheStore { executable: String, digest_text: String }
 
-fn restricted_compile_serve_build_source(bundle: RestrictedCompileBundle, src: String, consult: String, store: ComputeStore) -> RestrictedCompileServeBuildSource {
-  match restricted_compile_compiler_standing_of_subject(serve_binary: consult, subject_root: src, toolchain: restricted_compile_bundle_rustc(bundle: bundle)) {
+fn restricted_compile_serve_build_source(bundle: RestrictedCompileBundle, src: String, consult: String, store: ComputeStore, toolchain_text: String) -> RestrictedCompileServeBuildSource {
+  match restricted_compile_compiler_standing_of_subject(serve_binary: consult, subject_root: src, toolchain: toolchain_text) {
     CompilerUnobserved { path: _, detail: _ } => ServeBuildFromTheBuild
     CompilerObserved { observation } =>
       match restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation) {
@@ -372,5 +376,146 @@ fn restricted_compile_serve_build_source(bundle: RestrictedCompileBundle, src: S
         ReuseMiss { plan: _ } => ServeBuildFromTheBuild
         ReuseRefused { reason: _ } => ServeBuildFromTheBuild
       }
+  }
+}
+
+type RestrictedCompileBuildToolchain
+  = BuildToolchainObserved {
+    manifest_digest: NonEmptyStr,
+    cc_digest: NonEmptyStr,
+    linker_digest: NonEmptyStr,
+    interpreter_digest: NonEmptyStr
+  }
+  | BuildToolchainRefused { reason: String }
+
+type RestrictedCompileDigestReading
+  = DigestReading { hex: NonEmptyStr }
+  | DigestReadingRefused { path: String, label: String, reason: String }
+
+fn restricted_compile_digest_at(path: NonEmptyStr, label: NonEmptyStr) -> RestrictedCompileDigestReading {
+  match sha256sum_file_digest_via_shell(path: path) {
+    Sha256FileDigest { digest } => DigestReading { hex: digest.hex as NonEmptyStr }
+    Sha256FileDigestUnavailable { path: _, reason } =>
+      DigestReadingRefused { path: path as String, label: label as String, reason: reason as String }
+  }
+}
+
+fn restricted_compile_build_toolchain_field(name: String, digest_hex: String) -> String {
+  join([name, "=", to_string(value: digest_hex.length()), ":", digest_hex], "")
+}
+
+fn restricted_compile_build_toolchain_text(
+  manifest_digest: NonEmptyStr,
+  cc_digest: NonEmptyStr,
+  linker_digest: NonEmptyStr,
+  interpreter_digest: NonEmptyStr
+) -> String {
+  join([
+    restricted_compile_build_toolchain_field(name: "manifest", digest_hex: manifest_digest as String),
+    restricted_compile_build_toolchain_field(name: "cc", digest_hex: cc_digest as String),
+    restricted_compile_build_toolchain_field(name: "linker", digest_hex: linker_digest as String),
+    restricted_compile_build_toolchain_field(name: "interpreter", digest_hex: interpreter_digest as String),
+  ], "\n")
+}
+
+fn restricted_compile_linker_program() -> Optional<String> {
+  match compute_exec(program: restricted_compile_cc_program as String, workdir: "/", args: ["-print-prog-name", "ld"]) {
+    ComputeExecOk { stdout, stderr: _ } =>
+      match first(split(s: stdout, delimiter: "\n")) {
+        Absent => Absent
+        Present { value: line } =>
+          if trim(s: line).length() == 0 { Absent } else { Present { value: trim(s: line) } }
+      }
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => Absent
+  }
+}
+
+fn restricted_compile_build_toolchain_observe(bundle: RestrictedCompileBundle) -> RestrictedCompileBuildToolchain {
+  match restricted_compile_digest_at(path: restricted_compile_bundle_manifest(bundle: bundle) as NonEmptyStr, label: "the approved bundle's manifest" as NonEmptyStr) {
+    DigestReadingRefused { path, label, reason } => BuildToolchainRefused { reason: join(["cannot digest ", label, " at ", path, ": ", reason], "") }
+    DigestReading { hex: manifest_digest } =>
+      match restricted_compile_digest_at(path: restricted_compile_cc_program, label: "the host compiler driver the build's CC and target linker name" as NonEmptyStr) {
+        DigestReadingRefused { path, label, reason } => BuildToolchainRefused { reason: join(["cannot digest ", label, " at ", path, ": ", reason], "") }
+        DigestReading { hex: cc_digest } =>
+          match restricted_compile_linker_program() {
+            Absent => BuildToolchainRefused { reason: concat("the host compiler driver at ", join([restricted_compile_cc_program as String, " printed no linker path for -print-prog-name=ld"], "")) }
+            Present { value: linker_program } =>
+              match restricted_compile_digest_at(path: linker_program as NonEmptyStr, label: "the linker the host compiler driver runs" as NonEmptyStr) {
+                DigestReadingRefused { path, label, reason } => BuildToolchainRefused { reason: join(["cannot digest ", label, " at ", path, ": ", reason], "") }
+                DigestReading { hex: linker_digest } =>
+                  match glibc_dynamic_linker_for(triple: bundle.triple) {
+                    Absent => BuildToolchainRefused { reason: "the approved bundle's target triple names no program interpreter (extdeps.gcc.linux_dynamic_linker)" }
+                    Present { value: interpreter } =>
+                      match restricted_compile_digest_at(path: interpreter, label: "the program interpreter of the bundle's target" as NonEmptyStr) {
+                        DigestReadingRefused { path, label, reason } => BuildToolchainRefused { reason: join(["cannot digest ", label, " at ", path, ": ", reason], "") }
+                        DigestReading { hex: interpreter_digest } =>
+                          BuildToolchainObserved {
+                            manifest_digest: manifest_digest,
+                            cc_digest: cc_digest,
+                            linker_digest: linker_digest,
+                            interpreter_digest: interpreter_digest
+                          }
+                      }
+                  }
+              }
+          }
+      }
+  }
+}
+
+type RestrictedCompileBundleManifestVerdict
+  = BundleManifestVerified
+  | BundleManifestMismatch { file: String, detail: String }
+  | BundleManifestUnreadable { path: String, detail: String }
+
+type RestrictedCompileManifestScan {
+  verdict: RestrictedCompileBundleManifestVerdict
+  done: Bool
+}
+
+fn restricted_compile_bundle_manifest_verified(bundle: RestrictedCompileBundle) -> RestrictedCompileBundleManifestVerdict {
+  let manifest_path = restricted_compile_bundle_manifest(bundle: bundle)
+  let root = restricted_compile_bundle_root(bundle: bundle)
+  let read = Filesystem.Read(path: manifest_path)
+  if !read.success {
+    BundleManifestUnreadable { path: manifest_path, detail: "the bundle's manifest.sha256 did not read" }
+  } else {
+    fold(
+      split(s: read.content, delimiter: "\n"),
+      init: RestrictedCompileManifestScan { verdict: BundleManifestVerified, done: false },
+      f: (acc, line) =>
+        if acc.done {
+          acc
+        } else if trim(s: line).length() == 0 {
+          acc
+        } else {
+          let fields = filter(split(s: trim(s: line), delimiter: " "), p => p.length() > 0)
+          match get(xs: fields, index: 0) {
+            Absent => RestrictedCompileManifestScan { verdict: BundleManifestUnreadable { path: manifest_path, detail: concat("the manifest line carries no digest field: ", line) }, done: true }
+            Present { value: hex } =>
+              match get(xs: fields, index: 1) {
+                Absent => RestrictedCompileManifestScan { verdict: BundleManifestUnreadable { path: manifest_path, detail: concat("the manifest line carries no file path: ", line) }, done: true }
+                Present { value: relative } =>
+                  if count(fields) != 2 {
+                    RestrictedCompileManifestScan { verdict: BundleManifestUnreadable { path: manifest_path, detail: concat("the manifest line is not one digest and one path: ", line) }, done: true }
+                  } else if starts_with(s: relative, prefix: "/") {
+                    RestrictedCompileManifestScan { verdict: BundleManifestUnreadable { path: manifest_path, detail: concat("the manifest line names a path outside the bundle root: ", relative) }, done: true }
+                  } else {
+                    let file = join([root, "/", relative], "")
+                    match sha256sum_file_digest_via_shell(path: file as NonEmptyStr) {
+                      Sha256FileDigest { digest } =>
+                        if (digest.hex as String) != hex {
+                          RestrictedCompileManifestScan { verdict: BundleManifestMismatch { file: file, detail: "the file's digest is not the digest its manifest line records" }, done: true }
+                        } else {
+                          acc
+                        }
+                      Sha256FileDigestUnavailable { path: _, reason } =>
+                        RestrictedCompileManifestScan { verdict: BundleManifestMismatch { file: file, detail: concat("the file the manifest line names did not digest: ", reason) }, done: true }
+                    }
+                  }
+              }
+          }
+        }
+    ).verdict
   }
 }

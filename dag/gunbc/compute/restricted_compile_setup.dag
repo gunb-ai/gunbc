@@ -74,7 +74,9 @@ import gunbc.compute.restricted_compile_compiler_identity {
   RestrictedCompileServeBinaryReuse, ReuseRefused, ReuseMiss, ReusedFromStore,
   RestrictedCompileServeBinaryCommitPlan, RestrictedCompileServeBinaryInstall,
   restricted_compile_serve_binary_reuse, restricted_compile_serve_binary_address_text,
-  restricted_compile_compiler_standing_of_subject
+  restricted_compile_compiler_standing_of_subject,
+  RestrictedCompileBuildToolchain, BuildToolchainObserved, BuildToolchainRefused,
+  restricted_compile_build_toolchain_observe, restricted_compile_build_toolchain_text
 }
 import gunbc.compute.restricted_compile_serve { restricted_compile_scratch_parent, restricted_compile_standing_for_host }
 import gunbc.compute.restricted_request_attempt { restricted_compile_records_root }
@@ -85,7 +87,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_socket_unit_name, restricted_compile_closed_gate_marker, restricted_compile_running_kernel_release,
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
-  restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under, restricted_compile_bundle_rustc,
+  restricted_compile_bundle_cargo_build, restricted_compile_build_environment, restricted_compile_bundle_platform, restricted_compile_built_gunbc_under,
   restricted_compile_status_recorder_probe,
 }
 import extdeps.tools.gnu_time { gnu_time_program, gnu_time_verbose_reports }
@@ -277,16 +279,21 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
 
 fn restricted_compile_setup_plan_on_host(host: HostIdentity, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes, serve_binary: String) -> RestrictedCompileSetupPlan {
   let instance = remote_build_serving_instance(host: host)
-  let standing = restricted_compile_compiler_standing_of_subject(serve_binary: serve_binary, subject_root: instance.repo_root as String, toolchain: restricted_compile_bundle_rustc(bundle: bundle))
-  let reuse = match standing {
-    CompilerObserved { observation } =>
-      match compute_store(instance: instance) {
-        Absent => ReuseRefused { reason: "the serving instance declares no private result store, so a built serve binary has no durable address" }
-        Present { value: store } => restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation)
+  match restricted_compile_build_toolchain_observe(bundle: bundle) {
+    BuildToolchainRefused { reason } => RestrictedCompileSetupUnplannable { reason: concat("the build toolchain observation refused the plan: ", reason) }
+    BuildToolchainObserved { manifest_digest, cc_digest, linker_digest, interpreter_digest } => {
+      let standing = restricted_compile_compiler_standing_of_subject(serve_binary: serve_binary, subject_root: instance.repo_root as String, toolchain: restricted_compile_build_toolchain_text(manifest_digest: manifest_digest, cc_digest: cc_digest, linker_digest: linker_digest, interpreter_digest: interpreter_digest))
+      let reuse = match standing {
+        CompilerObserved { observation } =>
+          match compute_store(instance: instance) {
+            Absent => ReuseRefused { reason: "the serving instance declares no private result store, so a built serve binary has no durable address" }
+            Present { value: store } => restricted_compile_serve_binary_reuse(store: store, bundle: bundle, observed: observation)
+          }
+        CompilerUnobserved { path, detail } => ReuseRefused { reason: join(["the compiler observation was refused: ", path, ": ", detail], "") }
       }
-    CompilerUnobserved { path, detail } => ReuseRefused { reason: join(["the compiler observation was refused: ", path, ": ", detail], "") }
+      restricted_compile_setup_plan(host: host, bundle: bundle, limits: limits, units: units, times: times, standing: standing, reuse: reuse)
+    }
   }
-  restricted_compile_setup_plan(host: host, bundle: bundle, limits: limits, units: units, times: times, standing: standing, reuse: reuse)
 }
 
 fn restricted_compile_serve_binary_build_for(account: PosixUser, instance: HostDashboardInstance, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, standing: RestrictedCompileCompilerStanding, store: ComputeStore?, reuse: RestrictedCompileServeBinaryReuse) -> RestrictedCompileServeBinaryBuild {

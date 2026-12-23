@@ -1,0 +1,286 @@
+module test.claim.compute.restricted_compile_build_toolchain_witness
+
+
+
+
+data tool_manifest_hex: String = "1111111111111111111111111111111111111111111111111111111111111111"
+data tool_rustc_hex: String = "2222222222222222222222222222222222222222222222222222222222222222"
+data tool_lock_hex: String = "3333333333333333333333333333333333333333333333333333333333333333"
+data tool_cc_hex: String = "4444444444444444444444444444444444444444444444444444444444444444"
+data tool_ld_hex: String = "5555555555555555555555555555555555555555555555555555555555555555"
+data tool_interpreter_hex: String = "6666666666666666666666666666666666666666666666666666666666666666"
+data tool_moved_hex: String = "9999999999999999999999999999999999999999999999999999999999999999"
+data tool_subject_identity: String = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+data tool_manifest_path: String = "/opt/gunbc-compile/bundle/l2b-t4/manifest.sha256"
+data tool_cc_path: String = "/usr/bin/gcc"
+data tool_ld_path: String = "/usr/bin/ld"
+data tool_interpreter_path: String = "/lib64/ld-linux-x86-64.so.2"
+
+data tool_witness_identity: std.types.NonEmptyStr = "restricted-compile-build-toolchain-witness" as std.types.NonEmptyStr
+
+data tool_digest_ref: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
+  path: "dag/extdeps/tools/sha256sum.dag"
+  service: "sha256sum.Sha256"
+  operation: "DigestFile"
+}
+
+data tool_witness_bin_ref: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
+  path: "dag/extdeps/gunbc.dag"
+  service: "gunbc.WitnessBin"
+  operation: "Run"
+}
+
+type ToolDigestRow {
+  path: String
+  hex: String
+}
+
+fn tool_bundle() -> gunbc.compute.restricted_compile_units.RestrictedCompileBundle = test.claim.compute.restricted_compile_reuse_fixture.w_bundle(tag: "t4")
+
+fn tool_digest_rows() -> List<ToolDigestRow> = [
+  ToolDigestRow { path: tool_manifest_path, hex: tool_manifest_hex },
+  ToolDigestRow { path: tool_cc_path, hex: tool_cc_hex },
+  ToolDigestRow { path: tool_ld_path, hex: tool_ld_hex },
+  ToolDigestRow { path: tool_interpreter_path, hex: tool_interpreter_hex },
+]
+
+fn tool_rows_with(path: String, hex: String) -> List<ToolDigestRow> = [
+  ToolDigestRow { path: tool_manifest_path, hex: if tool_manifest_path == path { hex } else { tool_manifest_hex } },
+  ToolDigestRow { path: tool_cc_path, hex: if tool_cc_path == path { hex } else { tool_cc_hex } },
+  ToolDigestRow { path: tool_ld_path, hex: if tool_ld_path == path { hex } else { tool_ld_hex } },
+  ToolDigestRow { path: tool_interpreter_path, hex: if tool_interpreter_path == path { hex } else { tool_interpreter_hex } },
+]
+
+fn tool_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb,
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service as std.types.NonEmptyStr }, path: [] },
+    binding: std.effect_grant.ModeledRealization { realization: tool_witness_identity as String },
+    lifecycle: std.effect_grant.LifecycleByConstruction,
+  }
+}
+
+fn tool_grants() -> List<std.effect_grant.Grant> = [
+  tool_grant(service: "Filesystem", verb: std.effect_grant.Read),
+  tool_grant(service: "Filesystem", verb: std.effect_grant.Write),
+  tool_grant(service: "sha256sum.Sha256", verb: std.effect_grant.Read),
+  tool_grant(service: "gunbc.WitnessBin", verb: std.effect_grant.Read),
+]
+
+fn tool_digest_handler(state: List<gunbc.filesystem_model.ModeledFile>, digests: List<ToolDigestRow>, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<List<gunbc.filesystem_model.ModeledFile>> {
+  let asked = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let answer = match std.list.first_where(xs: digests, keep: r => r.path == asked) {
+    std.optional.Present { value: row } => v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(row.hex, "  ", row.path, "\n"), stderr: "" } }
+    std.optional.Absent => v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: concat("sha256sum: no modeled digest for: ", asked) } }
+  }
+  v2.std.operation_realization.OperationObserved { observation: answer, state: state, elapsed: std.measure.second(count: 0) }
+}
+
+fn tool_linker_handler(state: List<gunbc.filesystem_model.ModeledFile>, linker_answer: String, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<List<gunbc.filesystem_model.ModeledFile>> {
+  let bin_path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "bin_path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let arguments = match v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "args") {
+    std.optional.Present { value: xs } => xs
+    std.optional.Absent => []
+  }
+  let answer = if bin_path == "/usr/bin/gcc" && std.list.list_member(xs: arguments, x: "-print-prog-name", eq: (a, b) => a == b) {
+    v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: linker_answer, stderr: "" } }
+  } else {
+    v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 127, stdout: "", stderr: concat("toolchain witness models only the compiler driver probe, got: ", bin_path) } }
+  }
+  v2.std.operation_realization.OperationObserved { observation: answer, state: state, elapsed: std.measure.second(count: 0) }
+}
+
+fn tool_bindings(digests: List<ToolDigestRow>, linker_answer: String) -> List<v2.std.operation_realization.OperationBinding<List<gunbc.filesystem_model.ModeledFile>>> {
+  [
+    v2.std.operation_realization.OperationBinding {
+      at: tool_digest_ref,
+      handler: fn(s, c) { tool_digest_handler(state: s, digests: digests, call: c) },
+    },
+    v2.std.operation_realization.OperationBinding {
+      at: tool_witness_bin_ref,
+      handler: fn(s, c) { tool_linker_handler(state: s, linker_answer: linker_answer, call: c) },
+    },
+  ]
+}
+
+fn tool_frame(digests: List<ToolDigestRow>, linker_answer: String, world: List<gunbc.filesystem_model.ModeledFile>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<List<gunbc.filesystem_model.ModeledFile>> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "restricted-compile-build-toolchain-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: tool_grants()
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: tool_witness_identity,
+      initial: world,
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: tool_bindings(digests: digests, linker_answer: linker_answer),
+      advance: fn(s, _now) { s },
+    } }
+  }
+}
+
+fn deployment_files(deployment_tag: String) -> List<gunbc.filesystem_model.ModeledFile> = [
+  gunbc.filesystem_model.ModeledFile { path: "/etc/systemd/system/gunbc-serve.service", content: concat("[Unit]\nDescription=gunbc serve ", deployment_tag, "\n") },
+  gunbc.filesystem_model.ModeledFile { path: "/proc/sys/kernel/random/boot_id", content: concat("boot-", deployment_tag, "\n") },
+]
+
+fn tool_subject_text() -> String {
+  match gunbc.compute.restricted_compile_compiler_identity.restricted_compile_build_toolchain_observe(bundle: tool_bundle()) {
+    gunbc.compute.restricted_compile_compiler_identity.BuildToolchainObserved { manifest_digest, cc_digest, linker_digest, interpreter_digest } =>
+      gunbc.compute.restricted_compile_compiler_identity.restricted_compile_build_toolchain_text(manifest_digest: manifest_digest, cc_digest: cc_digest, linker_digest: linker_digest, interpreter_digest: interpreter_digest)
+    gunbc.compute.restricted_compile_compiler_identity.BuildToolchainRefused { reason } => concat("REFUSED:", reason)
+  }
+}
+
+fn tool_observe_in_world(digests: List<ToolDigestRow>, linker_answer: String, deployment_tag: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: tool_frame(digests: digests, linker_answer: linker_answer, world: deployment_files(deployment_tag: deployment_tag)),
+    subject: fn(_scope) { tool_subject_text() },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: text, route: _, state: _ } => text
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => "REFUSED:frame refused"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => "REFUSED:frame interrupted"
+    _ => "REFUSED:the frame did not return"
+  }
+}
+
+fn tool_observe(digests: List<ToolDigestRow>, linker_answer: String) -> String {
+  tool_observe_in_world(digests: digests, linker_answer: linker_answer, deployment_tag: "one")
+}
+
+fn tool_is_text(text: String) -> Bool {
+  match first(split(s: text, delimiter: "=")) {
+    std.optional.Present { value: head } => head == "manifest"
+    std.optional.Absent => false
+  }
+}
+
+fn observed_address_of(text: String) -> String {
+  if !tool_is_text(text: text) {
+    ""
+  } else {
+    match gunbc.compute.restricted_compile_compiler_identity.restricted_compile_compiler_generation(
+      bundle: tool_bundle(),
+      observed: gunbc.compute.restricted_compile_compiler_identity.restricted_compile_compiler_observation_of(
+        subject_identity_text: tool_subject_identity,
+        toolchain_identity_text: text,
+        roster: test.claim.compute.restricted_compile_reuse_fixture.w_roster(tag: "t4"),
+      )) {
+      gunbc.compute.restricted_compile_compiler_identity.Folded { generation } => test.claim.compute.restricted_compile_reuse_fixture.w_address_text(req: test.claim.compute.restricted_compile_reuse_fixture.w_request(generation: generation))
+      gunbc.compute.restricted_compile_compiler_identity.FoldRefused { reason: _ } => ""
+    }
+  }
+}
+
+
+test fn deployment_never_moves_the_build_toolchain_address() -> Bool {
+  let left = tool_observe_in_world(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n", deployment_tag: "one")
+  let right = tool_observe_in_world(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n", deployment_tag: "two")
+  tool_is_text(text: left)
+    && left == right
+    && observed_address_of(text: left) == observed_address_of(text: right)
+    && observed_address_of(text: left) != ""
+}
+
+
+test fn the_bundle_manifest_moves_the_address() -> Bool {
+  let base = tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n")
+  let moved = tool_observe(digests: tool_rows_with(path: tool_manifest_path, hex: tool_moved_hex), linker_answer: "/usr/bin/ld\n")
+  tool_is_text(text: base)
+    && tool_is_text(text: moved)
+    && observed_address_of(text: base) != observed_address_of(text: moved)
+}
+
+test fn the_compiler_driver_moves_the_address() -> Bool {
+  let base = tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n")
+  let moved = tool_observe(digests: tool_rows_with(path: tool_cc_path, hex: tool_moved_hex), linker_answer: "/usr/bin/ld\n")
+  tool_is_text(text: base)
+    && tool_is_text(text: moved)
+    && observed_address_of(text: base) != observed_address_of(text: moved)
+}
+
+test fn the_linker_moves_the_address() -> Bool {
+  let base = tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n")
+  let moved = tool_observe(digests: tool_rows_with(path: tool_ld_path, hex: tool_moved_hex), linker_answer: "/usr/bin/ld\n")
+  tool_is_text(text: base)
+    && tool_is_text(text: moved)
+    && observed_address_of(text: base) != observed_address_of(text: moved)
+}
+
+test fn the_interpreter_moves_the_address() -> Bool {
+  let base = tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n")
+  let moved = tool_observe(digests: tool_rows_with(path: tool_interpreter_path, hex: tool_moved_hex), linker_answer: "/usr/bin/ld\n")
+  tool_is_text(text: base)
+    && tool_is_text(text: moved)
+    && observed_address_of(text: base) != observed_address_of(text: moved)
+}
+
+
+test fn a_driver_without_a_linker_answer_refuses_naming_the_driver() -> Bool {
+  tool_observe(digests: tool_digest_rows(), linker_answer: "\n")
+    == "REFUSED:the host compiler driver at /usr/bin/gcc printed no linker path for -print-prog-name=ld"
+}
+
+
+test fn the_deployment_files_are_part_of_the_frame_world() -> Bool {
+  match std.list.first_where(xs: deployment_files(deployment_tag: "one"), keep: f => f.path == "/etc/systemd/system/gunbc-serve.service") {
+    std.optional.Present { value: f } => f.content == concat("[Unit]\nDescription=gunbc serve ", "one", "\n")
+    std.optional.Absent => false
+  }
+    && match std.list.first_where(xs: deployment_files(deployment_tag: "one"), keep: f => f.path == "/proc/sys/kernel/random/boot_id") {
+      std.optional.Present { value: f } => f.content == concat("boot-", "one", "\n")
+      std.optional.Absent => false
+    }
+}
+
+test fn zz_probe_frame_returns() -> Bool {
+  tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n") != "REFUSED:the frame did not return"
+}
+
+test fn zz_probe_digest_answered() -> Bool {
+  tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n") == "REFUSED:the host compiler driver at /usr/bin/gcc printed no linker path for -print-prog-name=ld"
+}
+
+test fn zz_probe_kind() -> Bool {
+  tool_observe(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n") == "REFUSED:frame refused"
+}
+
+fn tool_run_subject(digests: List<ToolDigestRow>, linker_answer: String, which: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: tool_frame(digests: digests, linker_answer: linker_answer, world: deployment_files(deployment_tag: "one")),
+    subject: fn(_scope) {
+      if which == "digest" {
+        match gunbc.compute.restricted_compile_compiler_identity.restricted_compile_digest_at(path: tool_manifest_path as std.types.NonEmptyStr, label: "m" as std.types.NonEmptyStr) {
+          gunbc.compute.restricted_compile_compiler_identity.DigestReading { hex: h } => concat("HEX:", h as String)
+          gunbc.compute.restricted_compile_compiler_identity.DigestReadingRefused { path: _, label: _, reason: r } => concat("REF:", r)
+        }
+      } else {
+        match gunbc.compute.restricted_compile_compiler_identity.restricted_compile_linker_program() {
+          std.optional.Present { value: v } => concat("LD:", v)
+          std.optional.Absent => "LD:absent"
+        }
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: text, route: _, state: _ } => text
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => "REFUSED:frame refused"
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => "REFUSED:frame interrupted"
+    _ => "REFUSED:no return"
+  }
+}
+
+test fn zz_probe_digest_leg() -> Bool {
+  tool_run_subject(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n", which: "digest") == concat("HEX:", tool_manifest_hex)
+}
+
+test fn zz_probe_linker_leg() -> Bool {
+  tool_run_subject(digests: tool_digest_rows(), linker_answer: "/usr/bin/ld\n", which: "linker") == "LD:/usr/bin/ld"
+}

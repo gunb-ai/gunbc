@@ -33,7 +33,11 @@ import std.fabric_blob {
 }
 import gunbc.compute.restricted_compile_compiler_identity {
   RestrictedCompileServeBuildSource, ServeBuildFromTheBuild, ServeBuildFromTheStore,
-  restricted_compile_serve_build_source
+  restricted_compile_serve_build_source,
+  RestrictedCompileBuildToolchain, BuildToolchainObserved, BuildToolchainRefused,
+  restricted_compile_build_toolchain_observe, restricted_compile_build_toolchain_text,
+  RestrictedCompileBundleManifestVerdict, BundleManifestVerified, BundleManifestMismatch, BundleManifestUnreadable,
+  restricted_compile_bundle_manifest_verified
 }
 import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, canonical_preimage_sha256 }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
@@ -1141,9 +1145,13 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, attempt: 
   match work.operation {
 
     RemoteCompileEntry { entry } =>
-      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: CompileEntry { entry: entry }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
-        serve_build: restricted_compile_serve_build_source(bundle: bundle, src: src, consult: instance.serve_binary as String, store: store),
-        run_of: (op, identity, request) => RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request })
+      match restricted_compile_build_toolchain_observe(bundle: bundle) {
+        BuildToolchainRefused { reason } => restricted_compile_refused(text: concat("the build toolchain observation refused the request: ", reason))
+        BuildToolchainObserved { manifest_digest, cc_digest, linker_digest, interpreter_digest } =>
+          restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: CompileEntry { entry: entry }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
+            serve_build: restricted_compile_serve_build_source(bundle: bundle, src: src, consult: instance.serve_binary as String, store: store, toolchain_text: restricted_compile_build_toolchain_text(manifest_digest: manifest_digest, cc_digest: cc_digest, linker_digest: linker_digest, interpreter_digest: interpreter_digest)),
+            run_of: (op, identity, request) => RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request })
+      }
     RemoteRunDeclared { row } =>
       if count(declared_operation_outputs(key: row)) != 0 {
         restricted_compile_refused(text: join(["the declared operation ", declared_operation_word(key: row) as String, " declares outputs, and this route returns none yet: its answer would drop them"], ""))
@@ -1662,15 +1670,26 @@ fn restricted_compile_build(instance: HostDashboardInstance, attempt: Restricted
               ComputeExecOk { stdout: listing, stderr: _ } =>
                 match restricted_compile_archive_check(listing: listing, members: members) {
                   RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
-                  RestrictedCompileArchiveMatches => match restricted_compile_serve_build_install(serve_build: serve_build, scratch: scratch) {
-                    Absent => restricted_compile_transfer(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, before: before, store: store, archive: archive, answer: answer)
-                    Present { value: why } => restricted_compile_run_unprepared(run: run, detail: why)
+                  RestrictedCompileArchiveMatches => match restricted_compile_bundle_manifest_guard(serve_build: serve_build, bundle: bundle) {
+                    BundleManifestMismatch { file, detail } => restricted_compile_run_unprepared(run: run, detail: join(["the approved bundle does not match its manifest, so nothing is built or committed: ", file, ": ", detail], ""))
+                    BundleManifestUnreadable { path, detail } => restricted_compile_run_unprepared(run: run, detail: join(["the approved bundle's manifest did not read, so nothing is built or committed: ", path, ": ", detail], ""))
+                    BundleManifestVerified => match restricted_compile_serve_build_install(serve_build: serve_build, scratch: scratch) {
+                      Absent => restricted_compile_transfer(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, before: before, store: store, archive: archive, answer: answer)
+                      Present { value: why } => restricted_compile_run_unprepared(run: run, detail: why)
+                    }
                   }
                 }
             }
         }
       }
     }
+  }
+}
+
+fn restricted_compile_bundle_manifest_guard(serve_build: RestrictedCompileServeBuildSource, bundle: RestrictedCompileBundle) -> RestrictedCompileBundleManifestVerdict {
+  match serve_build {
+    ServeBuildFromTheBuild => restricted_compile_bundle_manifest_verified(bundle: bundle)
+    ServeBuildFromTheStore { executable: _, digest_text: _ } => BundleManifestVerified
   }
 }
 
