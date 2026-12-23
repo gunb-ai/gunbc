@@ -3,7 +3,7 @@ module v2.test.claim.namespace_xl0.qualified_site_enumerator_differential
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data qsd_source: String = "module v2.test.qsd_subject\n\nimport std.types { Bool }\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> Bool { true }\n\nfn qsd_call() -> Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n"
+data qsd_source: String = "module v2.test.qsd_subject\n\nimport std.types { Bool }\n\ntype QsdWrapper { fld: v2.test.qsd_provider.QsdFieldType }\n\nfn qsd_param(p: v2.test.qsd_provider.QsdParamType) -> Bool { true }\n\nfn qsd_call() -> Bool { v2.test.qsd_provider.qsd_callee(x: v2.test.qsd_provider.qsd_argument) }\n\nfn qsd_record() -> QsdWrapper { QsdWrapper { fld: v2.test.qsd_provider.qsd_marked } }\n\nfn qsd_infix(a: Bool, b: Bool) -> Bool { a && b }\n\nfn qsd_fn_value() -> Bool { let ok = fn(x) { x }; ok(true) }\n"
 
 data qsd_field_spelling: String = "v2.test.qsd_provider.QsdFieldType"
 
@@ -24,55 +24,28 @@ fn qsd_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compi
   v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: qsd_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn collector_sees(spelling: String) -> Bool {
-  match qsd_normalized() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
-      std.algebra.fold_list(
-        xs: v2.compiler.reference_site_collector.collect_reference_sites(roots: v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots)).sites,
-        empty: false,
-        cons: fn(acc, site) { acc || v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.spelling) == spelling }
-      )
-  }
-}
-
-fn qsd_sites() -> std.algebra.FreeMonoid<String> {
+fn qsd_spellings() -> std.algebra.FreeMonoid<String> {
   match qsd_normalized() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
     v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
-      std.algebra.fold_list(
-        xs: v2.compiler.reference_site_collector.collect_reference_sites(roots: v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots)).sites,
-        empty: std.algebra.Empty,
-        cons: fn(acc, site) {
-          std.algebra.Cons {
-            head: concat(concat(v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.position), " @ "), v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.spelling)),
-            tail: acc
-          }
-        }
-      )
+      match v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots) {
+        std.algebra.Cons { head: root, tail: _ } =>
+          std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: root).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.spelling) })
+        std.algebra.Empty => std.algebra.Empty
+      }
   }
 }
 
-data qsd_call_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call.arrow_body_edge"
-
-data qsd_callee_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call.arrow_body_edge @ v2.test.qsd_provider.qsd_callee"
-
-data qsd_argument_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call.arrow_body_edge.x @ v2.test.qsd_provider.qsd_argument"
-
-fn qsd_call_body_rows() -> std.algebra.FreeMonoid<String> {
-  std.algebra.fold_list(
-    xs: qsd_sites(),
-    empty: std.algebra.Empty,
-    cons: fn(acc, row) {
-      if starts_with(s: row, prefix: qsd_call_body_position) { std.algebra.Cons { head: row, tail: acc } } else { acc }
-    }
-  )
+fn collector_sees(spelling: String) -> Bool {
+  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { sp == spelling }) >= 1
 }
 
-fn qsd_call_body_has_exactly(row: String) -> Bool {
-  let rows = qsd_call_body_rows()
-  std.algebra.length(xs: rows) == 2
-    && std.algebra.fold_list(xs: rows, empty: false, cons: fn(acc, r) { acc || r == row })
+data qsd_callee_spelling: String = "v2.test.qsd_provider.qsd_callee"
+
+data qsd_argument_spelling: String = "v2.test.qsd_provider.qsd_argument"
+
+fn qsd_has_exactly_one(needle: String) -> Bool {
+  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { sp == needle }) == 1
 }
 
 test fn collector_sees_a_qualified_parameter_type_holds() -> Bool {
@@ -84,9 +57,27 @@ test fn collector_sees_a_qualified_field_type_holds() -> Bool {
 }
 
 test fn collector_sees_exactly_the_dotted_callee_site_holds() -> Bool {
-  qsd_call_body_has_exactly(row: qsd_callee_row)
+  qsd_has_exactly_one(needle: qsd_callee_spelling)
 }
 
 test fn collector_sees_exactly_the_call_argument_site_holds() -> Bool {
-  qsd_call_body_has_exactly(row: qsd_argument_row)
+  qsd_has_exactly_one(needle: qsd_argument_spelling)
+}
+
+data qsd_marked_spelling: String = "v2.test.qsd_provider.qsd_marked"
+
+test fn collector_sees_the_qualified_record_field_initializer_holds() -> Bool {
+  collector_sees(spelling: qsd_marked_spelling)
+}
+
+data qsd_token_spelling_fragment: String = "dag_token_"
+
+test fn collector_emits_no_token_spelling_sites_holds() -> Bool {
+  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) == 0
+}
+
+data qsd_placeholder_spelling_fragment: String = "<"
+
+test fn collector_emits_no_placeholder_spelling_sites_holds() -> Bool {
+  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_placeholder_spelling_fragment) }) == 0
 }
