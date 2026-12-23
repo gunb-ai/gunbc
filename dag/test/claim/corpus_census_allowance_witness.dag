@@ -22,16 +22,16 @@ fn synthetic_allowance(subject: String) -> v2.workflow.required_floor.CorpusCens
   )
 }
 
-fn synthetic_observed_steps(entries: Int, rate: Int) -> std.measure.EvalStepCount {
+fn synthetic_observed_steps(entries: std.nat.Nat, rate: std.nat.Nat) -> std.measure.EvalStepCount {
   std.measure.eval_step_count(
-    count: v2.std.integer.int_add(
+    count: std.nat.nat_add(
       a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.corpus_census_allowance_policy.base_steps),
-      b: v2.std.integer.int_mul(a: rate, b: entries),
+      b: std.nat.nat_mul(a: rate, b: entries),
     ),
   )
 }
 
-fn policy_per_entry() -> Int {
+fn policy_per_entry() -> std.nat.Nat {
   std.measure.eval_step_count_value(s: v2.workflow.required_floor.corpus_census_allowance_policy.per_entry_steps)
 }
 
@@ -43,7 +43,7 @@ fn allowance_blocks(allowance: v2.workflow.required_floor.CorpusCensusAllowance,
   }
 }
 
-fn synthetic_blocks(subject: String, entries: Int, rate: Int) -> Bool {
+fn synthetic_blocks(subject: String, entries: std.nat.Nat, rate: std.nat.Nat) -> Bool {
   allowance_blocks(
     allowance: synthetic_allowance(subject: subject),
     observed: synthetic_observed_steps(entries: entries, rate: rate),
@@ -67,7 +67,7 @@ test fn census_at_the_policy_rate_is_within_its_allowance_as_the_subject_grows()
 }
 
 test fn census_with_an_inflated_per_entry_cost_is_refused_at_every_subject_size() -> Bool {
-  let inflated = v2.std.integer.int_add(a: policy_per_entry(), b: 1)
+  let inflated = std.nat.nat_add(a: policy_per_entry(), b: 1)
   synthetic_blocks(subject: synthetic_census_subject, entries: 5, rate: inflated)
     && synthetic_blocks(subject: synthetic_census_subject_grown, entries: 9, rate: inflated)
 }

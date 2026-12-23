@@ -15,41 +15,16 @@ use self::Stage0PartitionRowDepsOutcome::*;
 use self::Stage0PartitionRowSpecOutcome::*;
 use self::Stage0ReexportLinesOutcome::*;
 use self::Stage0ReexportPathDepsOutcome::*;
-use crate::extdeps_rust_cargo::CargoDepSource::{LocalPathDep, RegistryDep};
+use crate::extdeps_rust_cargo::CargoDepSource::*;
 pub use crate::extdeps_rust_cargo::{CargoDepSource, CargoDependency, CargoFeature};
-pub use crate::extdeps_rust_version::render_cargo_package_header_prefix;
-use crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::*;
-use crate::gunbc_rust_crate_package_ident::PackageIdentSetOutcome::{
-    PackageIdentSetOk, PackageIdentSetRefused,
-};
-pub use crate::gunbc_rust_crate_package_ident::{
-    package_ident_bound, package_ident_refusal_message, rust_crate_package_idents,
-    PackageIdentBinding, PackageIdentRefusalCause, PackageIdentSetOutcome,
-};
+pub use crate::gunbc_rust_crate_package_ident::PackageIdentBinding;
 pub use crate::gunbc_rust_emitted_crate::EmittedCrateDependencyDemand;
-pub use crate::gunbc_stage0_stage0_cargo_manifest::{
-    stage0_package_root, stage0_source_dir_relative_to_package,
-};
-use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::{
-    GeneratedEmitCoreCrate, GeneratedFacadeCrate, GeneratedFoundationCrate,
-    GeneratedLayeredCoreCrate,
-};
+use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::*;
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::{
-    generated_partition_crate_rows, GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
+    GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
 };
-pub use crate::gunbc_stage0_stage0_emitted_edge_admission::partition_module_owner_packages_over;
-pub use crate::gunbc_stage0_stage0_partition_package_graph::{
-    partition_package_dependency_names_over, stage0_host_shell_dependency_names,
-};
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
-pub use crate::v1_compiler_emit_rust::{
-    emit_cargo_dep, emit_cargo_dep_no_default_features, emit_cargo_features_section,
-    emit_non_empty_wrappers, generated_rust_lint_relaxations,
-};
-pub use crate::v1_compiler_runtime_rust::{
-    rt_text_lookup_work_counter_forward, rust_runtime_cargo_features,
-};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::TextFile;
@@ -77,11 +52,13 @@ pub struct Stage0CrateSpec {
     pub header_doc: String,
     pub modules: Rc<Vec<String>>,
     pub reexport_packages: Rc<Vec<String>>,
-    pub dependencies: Rc<Vec<Rc<CargoDependency>>>,
-    pub features: Rc<Vec<Rc<CargoFeature>>>,
+    pub dependencies: Rc<Vec<Rc<crate::extdeps_rust_cargo::CargoDependency>>>,
+    pub features: Rc<Vec<Rc<crate::extdeps_rust_cargo::CargoFeature>>>,
     pub carries_non_empty_wrappers: bool,
-    pub package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
-    pub partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    pub package_idents: Rc<Vec<Rc<crate::gunbc_rust_crate_package_ident::PackageIdentBinding>>>,
+    pub partition_rows: Rc<
+        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
+    >,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -93,7 +70,10 @@ pub fn stage0_crate_allow_block() -> String {
     {
         let lints = Rc::new({
             let mut __result = Vec::new();
-            for lint in generated_rust_lint_relaxations().iter().cloned() {
+            for lint in crate::v1_compiler_emit_rust::generated_rust_lint_relaxations()
+                .iter()
+                .cloned()
+            {
                 __result.push(v1_rt::concat("    ".to_string(), lint.clone()));
             }
             __result
@@ -120,9 +100,9 @@ pub fn stage0_foundation_header_doc() -> String {
             v1_rt::concat(
                 v1_rt::concat(
                     "//! Module bodies remain generated into `".to_string(),
-                    stage0_package_root(),
+                    crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
                 ),
-                stage0_source_dir_relative_to_package(),
+                crate::gunbc_stage0_stage0_cargo_manifest::stage0_source_dir_relative_to_package(),
             ),
             "`. The root".to_string(),
         ),
@@ -226,7 +206,7 @@ pub enum Stage0PackageCrateDirLookup {
 #[serde(tag = "_variant")]
 pub enum Stage0ReexportPathDepsOutcome {
     Stage0ReexportPathDepsOk {
-        deps: Rc<Vec<Rc<CargoDependency>>>,
+        deps: Rc<Vec<Rc<crate::extdeps_rust_cargo::CargoDependency>>>,
     },
     Stage0ReexportPathDepsRefused {
         cause: Rc<Stage0PackageCrateDirRefusalCause>,
@@ -251,7 +231,7 @@ pub enum Stage0EmitShellReexportsOutcome {
 #[serde(tag = "_variant")]
 pub enum Stage0PartitionRowDepsOutcome {
     Stage0PartitionRowDepsOk {
-        deps: Rc<Vec<Rc<CargoDependency>>>,
+        deps: Rc<Vec<Rc<crate::extdeps_rust_cargo::CargoDependency>>>,
     },
     Stage0PartitionRowDepsRefused {
         cause: Rc<Stage0PackageCrateDirRefusalCause>,
@@ -279,7 +259,7 @@ pub enum Stage0CratePlanOutcome {
         cause: Rc<Stage0PackageCrateDirRefusalCause>,
     },
     Stage0CratePlanIdentRefused {
-        cause: Rc<PackageIdentRefusalCause>,
+        cause: Rc<crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause>,
     },
 }
 
@@ -287,7 +267,7 @@ pub enum Stage0CratePlanOutcome {
 #[serde(tag = "_variant")]
 pub enum Stage0CrateLibEmitOutcome {
     Stage0CrateLibEmitOk {
-        file: Rc<TextFile>,
+        file: Rc<crate::v1_std_core::TextFile>,
     },
     Stage0CrateLibEmitRefused {
         cause: Rc<Stage0ModuleOwnerRefusalCause>,
@@ -307,17 +287,25 @@ pub enum Stage0ReexportLinesOutcome {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum Stage0CrateBoundaryEmitRefusalCause {
-    Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: String },
-    Stage0CrateBoundaryEmitPackageCrateDirMissing { package_name: String },
-    Stage0CrateBoundaryEmitPackageIdentRefused { cause: Rc<PackageIdentRefusalCause> },
-    Stage0CrateBoundaryEmitPackageIdentUnbound { package_name: String },
+    Stage0CrateBoundaryEmitModuleOwnerMissing {
+        module_basename: String,
+    },
+    Stage0CrateBoundaryEmitPackageCrateDirMissing {
+        package_name: String,
+    },
+    Stage0CrateBoundaryEmitPackageIdentRefused {
+        cause: Rc<crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause>,
+    },
+    Stage0CrateBoundaryEmitPackageIdentUnbound {
+        package_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum Stage0CrateBoundaryEmitOutcome {
     Stage0CrateBoundaryEmitOk {
-        files: Rc<Vec<Rc<TextFile>>>,
+        files: Rc<Vec<Rc<crate::v1_std_core::TextFile>>>,
     },
     Stage0CrateBoundaryEmitRefused {
         cause: Rc<Stage0CrateBoundaryEmitRefusalCause>,
@@ -424,7 +412,7 @@ pub fn emitted_crate_registry_dep(
     version: String,
     features: Rc<Vec<String>>,
 ) -> Rc<CargoDependency> {
-    Rc::new(CargoDependency {
+    Rc::new(crate::extdeps_rust_cargo::CargoDependency {
         name: name.clone(),
         source: Rc::new(CargoDepSource::RegistryDep {
             version: version.clone(),
@@ -486,7 +474,7 @@ pub fn emitted_crate_dependencies(
                     "1".to_string(),
                     Rc::new(vec!["full".to_string()]),
                 ),
-                Rc::new(CargoDependency {
+                Rc::new(crate::extdeps_rust_cargo::CargoDependency {
                     name: "reqwest".to_string(),
                     source: Rc::new(CargoDepSource::RegistryDep {
                         version: "0.12".to_string(),
@@ -517,7 +505,7 @@ pub fn emitted_crate_dependencies(
 
 pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> {
     Rc::new(vec![
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "stacker".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "0.1".to_string(),
@@ -525,7 +513,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec![]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "im".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "15.1".to_string(),
@@ -533,7 +521,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec!["serde".to_string()]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "libc".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "0.2".to_string(),
@@ -541,7 +529,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec![]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "serde".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "1".to_string(),
@@ -549,7 +537,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec!["derive".to_string(), "rc".to_string()]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "serde_json".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "1".to_string(),
@@ -557,7 +545,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec!["arbitrary_precision".to_string()]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "unicode-ident".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "1".to_string(),
@@ -565,7 +553,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec![]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "unicode-properties".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "0.1".to_string(),
@@ -573,7 +561,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 features: Rc::new(vec!["emoji".to_string()]),
             }),
         }),
-        Rc::new(CargoDependency {
+        Rc::new(crate::extdeps_rust_cargo::CargoDependency {
             name: "sha2".to_string(),
             source: Rc::new(CargoDepSource::RegistryDep {
                 version: "0.10".to_string(),
@@ -597,7 +585,7 @@ pub fn stage0_reexport_path_dependencies_outcome(
 }),
     crate::v1_compiler_stage0_crates::Stage0ReexportPathDepsOutcome::Stage0ReexportPathDepsOk { deps: deps, .. } => match (*stage0_lookup_package_crate_dir(pkg.clone(), rows.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0PackageCrateDirLookup::Stage0PackageCrateDirFound { crate_dir: crate_dir, .. } => Rc::new(Stage0ReexportPathDepsOutcome::Stage0ReexportPathDepsOk {
-    deps: v1_rt::concat(deps.clone(), Rc::new(vec![Rc::new(CargoDependency {
+    deps: v1_rt::concat(deps.clone(), Rc::new(vec![Rc::new(crate::extdeps_rust_cargo::CargoDependency {
     name: pkg.clone(),
     source: Rc::new(CargoDepSource::LocalPathDep {
     path: partition_crate_dep_path(from_crate_dir.clone(), crate_dir.clone()),
@@ -835,7 +823,7 @@ pub fn emit_stage0_crate_manifest(spec: Rc<Stage0CrateSpec>) -> Rc<TextFile> {
             ),
             deps.clone(),
         );
-        Rc::new(TextFile {
+        Rc::new(crate::v1_std_core::TextFile {
             path: v1_rt::concat(spec.crate_dir.clone(), "/Cargo.toml".to_string()),
             content: content.clone(),
         })
@@ -926,7 +914,7 @@ pub fn render_stage0_layered_core_lib_outcome(
     package_name: package_name.clone(),
 }),
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesOk { lines: idents, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
-    file: Rc::new(TextFile {
+    file: Rc::new(crate::v1_std_core::TextFile {
     path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
     content: render_stage0_layered_core_lib(spec.clone(), idents.clone()),
 }),
@@ -1035,7 +1023,7 @@ pub fn render_stage0_emit_core_lib_outcome(
     package_name: package_name.clone(),
 }),
     crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk { lines: lines, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
-    file: Rc::new(TextFile {
+    file: Rc::new(crate::v1_std_core::TextFile {
     path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
     content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(spec.header_doc.clone(), "\n\n".to_string()), stage0_crate_allow_block()), "\n\n".to_string()), "pub use v1_stage0_runtime::{NonEmptyBTreeSet, NonEmptyVec};".to_string()), "\n\n".to_string()), lines.clone().join(&"\n\n".to_string())), "\n\n".to_string()), "#[rustfmt::skip]\n#[path = \"../../stage0/src/v1_compiler_emit_core_support.rs\"]\npub mod v1_compiler_emit_core_support;".to_string()), "\n\n".to_string()), "pub use v1_compiler_emit_core_support::*;".to_string()), "\n".to_string()),
 }),
@@ -1062,7 +1050,7 @@ pub fn render_partition_facade_lib_outcome(
     package_name: package_name.clone(),
 }),
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesOk { lines: wrapper_lines, .. } => Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
-    file: Rc::new(TextFile {
+    file: Rc::new(crate::v1_std_core::TextFile {
     path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
     content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(spec.header_doc.clone(), "\n\n".to_string()), stage0_crate_allow_block()), "\n\n".to_string()), v1_rt::concat(wrapper_lines.clone(), lines.clone()).join(&"\n\n".to_string())), "\n".to_string()),
 }),
@@ -1095,7 +1083,7 @@ pub fn emit_stage0_crate_lib_outcome(spec: Rc<Stage0CrateSpec>) -> Rc<Stage0Crat
     match spec.kind.clone() {
         crate::v1_compiler_stage0_crates::Stage0CrateKind::FoundationCrate => {
             Rc::new(Stage0CrateLibEmitOutcome::Stage0CrateLibEmitOk {
-                file: Rc::new(TextFile {
+                file: Rc::new(crate::v1_std_core::TextFile {
                     path: v1_rt::concat(spec.crate_dir.clone(), "/src/lib.rs".to_string()),
                     content: render_stage0_foundation_lib(spec.clone()),
                 }),
@@ -1115,7 +1103,7 @@ pub fn emit_stage0_crate_lib_outcome(spec: Rc<Stage0CrateSpec>) -> Rc<Stage0Crat
 
 pub fn stage0_crate_plan_outcome() -> Rc<Stage0CratePlanOutcome> {
     partition_crate_plan_outcome_over(
-        generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
         stage0_foundation_runtime_dependencies(),
     )
 }
@@ -1206,7 +1194,7 @@ pub fn emit_stage0_crate_boundary_files_outcome(
 
 pub fn stage0_crate_boundary_emit_outcome() -> Rc<Stage0CrateBoundaryEmitOutcome> {
     partition_crate_boundary_emit_outcome_over(
-        generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
         stage0_foundation_runtime_dependencies(),
     )
 }
