@@ -5,7 +5,7 @@ type RentedHostAccessDeclaration {
   node: std.types.NonEmptyStr
   address: extdeps.network.endpoint.SocketAddress
   principal: std.types.NonEmptyStr
-  host_key: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow
+  host_key: gunbc.fleet.fleet_host_keys.KnownHostKeyRow
   operator_key: extdeps.ssh.keys.SshPublicKey
   operator_key_fingerprint: std.types.NonEmptyStr
 }
@@ -16,11 +16,11 @@ type RentedHostAccess
 
 fn rented_host_access(declaration: RentedHostAccessDeclaration, attempt_raw: String, kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind) -> RentedHostAccess {
   let declared = extdeps.ssh.known_hosts.known_hosts_host_field(address: declaration.address) as String
-  if gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: declaration.host_key) != declared {
+  if gunbc.fleet.fleet_host_keys.known_host_row_field(k: declaration.host_key) != declared {
     RentedHostAccessRefused {
       node: declaration.node,
       cause: join([
-        "rented host access refused: the host key row is for endpoint `", gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: declaration.host_key),
+        "rented host access refused: the host key row is for endpoint `", gunbc.fleet.fleet_host_keys.known_host_row_field(k: declaration.host_key),
         "` but the node is declared at `", declared, "`, so the key would anchor a different host",
       ], ""),
     }
@@ -42,7 +42,7 @@ fn rented_host_access(declaration: RentedHostAccessDeclaration, attempt_raw: Str
           },
           receipt: join([
             "rented host ", declaration.node as String, " host_key_provenance=",
-            gunbc.fleet.fleet_host_key_enrollment.host_key_provenance_label(p: declaration.host_key.provenance), "\n", receipt,
+            gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: declaration.host_key.provenance), "\n", receipt,
           ], ""),
         }
     }

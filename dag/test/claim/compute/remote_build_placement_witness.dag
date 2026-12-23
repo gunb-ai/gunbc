@@ -35,7 +35,7 @@ fn w_candidate(host: product.host_identity.HostIdentity) -> gunbc.compute.remote
 fn w_surveyed_through_the_door(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
   match w_door_probe(host: host, admission: admission) {
     gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } =>
-      match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: detail) {
+      match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: detail) {
         gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => gunbc.compute.remote_build_placement.remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
         gunbc.cli_wire.CliWireUnprintable { cause } => gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: host, answer: gunbc.compute.remote_build.HostCannotServe { detail: cause as String } } }
       }

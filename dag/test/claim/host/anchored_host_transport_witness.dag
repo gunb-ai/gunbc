@@ -26,7 +26,7 @@ fn fleet_transport_to(host: product.host_identity.HostIdentity) -> gunbc.host.ho
   match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
     std.optional.Absent => none
     std.optional.Present { value: ctx } =>
-      match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: host) {
+      match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host) {
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => std.optional.Present { value: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: t, context: ctx } }
       }
@@ -59,7 +59,7 @@ test fn a_wrong_presented_key_refuses_the_transport() -> Bool {
   match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
-      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: join([gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", wrong_public_key_base64], "")) {
+      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: join([gunbc.fleet.fleet_host_keys.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", wrong_public_key_base64], "")) {
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: expected, observed_line: observed } =>
@@ -78,7 +78,7 @@ test fn a_wrong_presented_key_refuses_the_transport() -> Bool {
   }
 }
 
-fn the_present_anchor(row: gunbc.host.per_boot_console_pin.AnchoredHostRow) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow admit_callers: [
+fn the_present_anchor(row: gunbc.host.per_boot_console_pin.AnchoredHostRow) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow admit_callers: [
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_bound"),
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_per_boot_pin_carries_its_own_provenance_arm"),
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_binding"),
@@ -96,13 +96,13 @@ fn the_present_anchor(row: gunbc.host.per_boot_console_pin.AnchoredHostRow) -> g
   }
 }
 
-data mtcollins1_placeholder_anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+data mtcollins1_placeholder_anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
   host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
   address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
   key_type: "ssh-ed25519",
   public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0",
   sha256_fingerprint: "SHA256:PLACEHOLDERPLACEHOLDERPLACEHOLDER0",
-  provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "never used: placeholder for a comparison the fixture never runs" as std.types.NonEmptyStr },
+  provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "never used: placeholder for a comparison the fixture never runs" as std.types.NonEmptyStr },
 }
 
 test fn an_empty_presented_line_never_binds() -> Bool {
@@ -155,7 +155,7 @@ test fn no_anchor_refuses_the_transport() -> Bool {
         match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
           std.optional.Absent => false
           std.optional.Present { value: t } =>
-            match gunbc.host.anchored_host_transport.anchored_host_transport_of(transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: anchored_fixture_row()))) {
+            match gunbc.host.anchored_host_transport.anchored_host_transport_of(transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: anchored_fixture_row()))) {
               gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: cause } =>
                 std.algebra.string_contains(s: cause, pattern: "Read obligation")
                 && std.algebra.string_contains(s: cause, pattern: "mtcollins1-ssh-host-key")
@@ -180,7 +180,7 @@ test fn matching_presented_key_binds_the_anchored_host() -> Bool {
   match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
-      let outcome = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: row)))
+      let outcome = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: row)))
       match outcome {
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: outcome) == "bound; not a refusal"
         gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
@@ -202,7 +202,7 @@ test fn a_transport_to_another_machine_never_binds_the_anchored_host() -> Bool {
   match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
-      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: row))) {
+      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: row))) {
         gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "is not the endpoint of any managed host")
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: cause } => std.algebra.string_contains(s: cause, pattern: "srv2") && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
@@ -220,7 +220,7 @@ test fn a_transport_to_another_machine_never_binds_the_anchored_host() -> Bool {
 
 test fn a_local_shell_refuses_before_any_key_is_read() -> Bool {
   let row = anchored_fixture_row()
-  match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: gunbc.host.host_effect.LocalShell, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: row))) {
+  match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: gunbc.host.host_effect.LocalShell, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: row))) {
     gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "local shell")
     gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
@@ -241,7 +241,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
   match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: t } => {
-      let foreign_host_anchor = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+      let foreign_host_anchor = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
         host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
         address: anchor.address,
         key_type: anchor.key_type,
@@ -249,19 +249,19 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         sha256_fingerprint: anchor.sha256_fingerprint,
         provenance: anchor.provenance,
       }
-      let foreign_address_anchor = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+      let foreign_address_anchor = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
         host: anchor.host,
-        address: gunbc.fleet.fleet_host_key_enrollment.fleet_name_at_ssh_port(labels: ["srv2" as extdeps.dns.domain_name.DnsLabel]),
+        address: gunbc.fleet.fleet_host_keys.fleet_name_at_ssh_port(labels: ["srv2" as extdeps.dns.domain_name.DnsLabel]),
         key_type: anchor.key_type,
         public_key_base64: anchor.public_key_base64,
         sha256_fingerprint: anchor.sha256_fingerprint,
         provenance: anchor.provenance,
       }
-      let presented_by_host = gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: foreign_host_anchor)
-      let presented_by_address = gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: foreign_address_anchor)
+      let presented_by_host = gunbc.fleet.fleet_host_keys.known_hosts_line(k: foreign_host_anchor)
+      let presented_by_address = gunbc.fleet.fleet_host_keys.known_hosts_line(k: foreign_address_anchor)
       let by_host = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: foreign_host_anchor, transport: t, presented_key_line: presented_by_host)
       let by_address = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: foreign_address_anchor, transport: t, presented_key_line: presented_by_address)
-      let host_sibling = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+      let host_sibling = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
         host: row.host,
         address: foreign_host_anchor.address,
         key_type: foreign_host_anchor.key_type,
@@ -269,7 +269,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         sha256_fingerprint: foreign_host_anchor.sha256_fingerprint,
         provenance: foreign_host_anchor.provenance,
       }
-      let address_sibling = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+      let address_sibling = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
         host: foreign_address_anchor.host,
         address: row.address,
         key_type: foreign_address_anchor.key_type,
@@ -277,7 +277,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         sha256_fingerprint: foreign_address_anchor.sha256_fingerprint,
         provenance: foreign_address_anchor.provenance,
       }
-      let host_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: host_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: host_sibling)) {
+      let host_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: host_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: host_sibling)) {
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => true
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
@@ -290,7 +290,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
-      let address_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: address_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: address_sibling)) {
+      let address_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: address_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: address_sibling)) {
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => true
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
@@ -303,7 +303,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
-      let host_case_lines_are_identical = presented_by_host == gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: anchor)
+      let host_case_lines_are_identical = presented_by_host == gunbc.fleet.fleet_host_keys.known_hosts_line(k: anchor)
       anchored_pairing_refused(b: by_host) && anchored_pairing_refused(b: by_address)
         && host_sibling_binds && address_sibling_binds && host_case_lines_are_identical
     }
@@ -483,7 +483,7 @@ fn per_boot_binding(pin_in: gunbc.host.per_boot_console_pin.PerBootHostPin?, exp
       transport: t,
       expected_boot_id: expected_boot,
       pin: pin_in,
-      presented_key_line: join([gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", key_b64], ""),
+      presented_key_line: join([gunbc.fleet.fleet_host_keys.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", key_b64], ""),
     ))
   }
 }
@@ -494,10 +494,10 @@ test fn a_per_boot_pin_binds_the_key_printed_at_that_boot() -> Bool {
 
 test fn a_per_boot_pin_carries_its_own_provenance_arm() -> Bool {
   match per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64) {
-    std.optional.Present { value: pin } => gunbc.fleet.fleet_host_key_enrollment.host_key_provenance_label(p: pin.anchor.provenance) == "console-per-boot"
+    std.optional.Present { value: pin } => gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: pin.anchor.provenance) == "console-per-boot"
     std.optional.Absent => false
   }
-  && gunbc.fleet.fleet_host_key_enrollment.host_key_provenance_label(p: the_present_anchor(row: anchored_fixture_row()).provenance) == "scanned-first-contact"
+  && gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: the_present_anchor(row: anchored_fixture_row()).provenance) == "scanned-first-contact"
 }
 
 test fn a_pin_from_another_boot_refuses() -> Bool {
@@ -529,7 +529,7 @@ fn per_boot_bound() -> AnchoredHostBinding {
       transport: t,
       expected_boot_id: per_boot_a as std.types.NonEmptyStr,
       pin: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64),
-      presented_key_line: join([gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", per_boot_valid_key_b64], ""),
+      presented_key_line: join([gunbc.fleet.fleet_host_keys.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", per_boot_valid_key_b64], ""),
     )
   }
 }
@@ -551,7 +551,7 @@ test fn a_pinned_host_reporting_another_boot_refuses() -> Bool {
     && per_boot_binding_kind(b: gunbc.host.anchored_host_transport.anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as std.types.NonEmptyStr, read: live_boot_read(stdout: "not a boot id\n"))) == "refused"
 }
 
-fn provisioned_pin_fixture(install_attempt: String, install_client_mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow admit_callers: [
+fn provisioned_pin_fixture(install_attempt: String, install_client_mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow admit_callers: [
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
@@ -562,13 +562,13 @@ fn provisioned_pin_fixture(install_attempt: String, install_client_mac: extdeps.
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
 ] {
   let base = gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row
-  gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
     host: base.host,
     address: base.address,
     key_type: "ssh-ed25519",
     public_key_base64: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String,
     sha256_fingerprint: "SHA256:HERMETICWITNESSFIXTUREFINGERPRINT0",
-    provenance: gunbc.fleet.fleet_host_key_enrollment.ProvisionedInstall {
+    provenance: gunbc.fleet.fleet_host_keys.ProvisionedInstall {
       install_client_mac: install_client_mac,
       install_attempt: install_attempt as std.types.NonEmptyStr,
       authority: "fixture: the install-boot console capture and the complete install receipt" as std.types.NonEmptyStr,
@@ -618,9 +618,9 @@ test fn anchored_pin_and_current_install_record_bind_the_host() -> Bool {
           pin: pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
         ) {
-          gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: a } => gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: a) == gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin)
+          gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: a } => gunbc.fleet.fleet_host_keys.known_hosts_line(k: a) == gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin)
           _ => false
         }
     }
@@ -638,7 +638,7 @@ test fn a_reinstall_without_re_enrolment_refuses_the_old_pin() -> Bool {
           pin: pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
         )
         match outcome {
           gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: pinned, current_install: current } =>
@@ -682,7 +682,7 @@ test fn an_unattested_install_never_binds_a_provisioned_pin() -> Bool {
           pin: pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
         ) {
           gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: why } => std.algebra.string_contains(s: why, pattern: "attempt-1")
         _ => false
@@ -697,19 +697,19 @@ test fn a_pin_from_another_record_never_vouches_an_installed_contact() -> Bool {
     std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
       std.optional.Absent => false
       std.optional.Present { value: t } =>
-        let scanned_pin = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+        let scanned_pin = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
           host: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.host,
           address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
           key_type: "ssh-ed25519",
           public_key_base64: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String,
           sha256_fingerprint: "SHA256:HERMETICWITNESSFIXTUREFINGERPRINT0",
-          provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "fixture: a scan, not an install record" as std.types.NonEmptyStr },
+          provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "fixture: a scan, not an install record" as std.types.NonEmptyStr },
         }
         match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: scanned_pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: scanned_pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: scanned_pin),
         ) {
         gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: cause } => std.algebra.string_contains(s: cause, pattern: "scanned first contact")
         _ => false
@@ -729,7 +729,7 @@ test fn a_transport_to_another_machine_never_binds_a_provisioned_pin() -> Bool {
           pin: pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
         ) {
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: cause } =>
           std.algebra.string_contains(s: cause, pattern: "srv2") && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
@@ -752,7 +752,7 @@ test fn an_install_record_of_another_machine_never_vouches_a_provisioned_pin() -
           pin: pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
         ) {
         gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: why } =>
           std.algebra.string_contains(s: why, pattern: "not this machine's")
@@ -773,7 +773,7 @@ test fn a_current_install_carrier_for_another_host_never_binds() -> Bool {
           pin: pin,
           current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, install: receipt),
           transport: t,
-          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
         ) {
         gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: why } =>
           std.algebra.string_contains(s: why, pattern: "not the transport's bound host")
@@ -792,7 +792,7 @@ test fn an_unestablished_current_install_never_binds_a_provisioned_pin() -> Bool
         pin: pin,
         current_install: gunbc.provisioning.network_install_receipt.current_install_unestablished(why: "no selection of the latest complete install exists for this host yet" as std.types.NonEmptyStr),
         transport: t,
-        presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
+        presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: pin),
       ) {
       gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: why } =>
         std.algebra.string_contains(s: why, pattern: "latest complete install")
