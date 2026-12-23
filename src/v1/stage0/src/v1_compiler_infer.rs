@@ -7763,10 +7763,12 @@ pub fn structured_application_lit_is_declared_optional_variant(
         if ((formal.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
             && (((lit_name.clone() == "Present".to_string())
                 || (lit_name.clone() == "Absent".to_string()))
-                || crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(
-                    lit_name.clone(),
-                    scope.type_env.clone(),
-                )))
+                || (((lit_name.clone() == "std.optional.Present".to_string())
+                    || (lit_name.clone() == "std.optional.Absent".to_string()))
+                    && crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(
+                        lit_name.clone(),
+                        scope.type_env.clone(),
+                    ))))
         {
             true
         } else {

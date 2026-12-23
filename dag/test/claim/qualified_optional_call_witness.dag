@@ -45,6 +45,13 @@ test fn another_owners_present_does_not_fit() -> gunbc.instruments.multi_module_
   )
 }
 
+test fn optional_type_name_is_not_a_variant() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: optional_call_fixture(argument: "std.optional.Optional { value: \"ok\" }"),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
 test fn qualified_present_requires_the_declared_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
     fixture: optional_call_fixture(argument: "std.optional.Present { value: 3 }"),
@@ -68,4 +75,15 @@ test fn none_seeded_fold_accepts_its_first_present_payload() -> gunbc.instrument
       entry: "reader.dag"
     )
   )
+}
+
+fn optional_flag_value(flag: std.types.Bool? = none) -> std.types.Bool {
+  match flag {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => false
+  }
+}
+
+test fn a_qualified_present_literal_passed_to_an_optional_parameter_is_its_present_value() -> Bool {
+  optional_flag_value(flag: std.optional.Present { value: true })
 }
