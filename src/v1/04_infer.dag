@@ -15219,7 +15219,10 @@ fn unify_occurs(target: String, value: Node, subst: Map<String, Node>, seen: Lis
       }
     }
   } else {
-    vc.children |> any(child => unify_occurs(target: target, value: child, subst: subst, seen: seen, source_indices: source_indices))
+    let in_children = vc.children |> any(child => unify_occurs(target: target, value: child, subst: subst, seen: seen, source_indices: source_indices))
+    let in_params = vc.params |> any(p => unify_occurs(target: target, value: p, subst: subst, seen: seen, source_indices: source_indices))
+    let in_return = match vc.inferred { Present { value: Resolved { node: rt } } => unify_occurs(target: target, value: rt, subst: subst, seen: seen, source_indices: source_indices)  _ => false }
+    in_children || in_params || in_return
   }
 }
 
@@ -15293,7 +15296,20 @@ fn unify_values(existing: Node, value: Node, generic_names: List<String>, source
   let e_is_var = unify_is_type_variable(n: ec)
   let v_is_var = unify_is_type_variable(n: vc)
   if e_name != "" && e_name == v_name {
-    UnifyOk { subst: acc }
+    if rigid_names |> any(r => r == e_name) {
+      match ec.declaration {
+        Present { value: da } =>
+          match vc.declaration {
+            Present { value: db } =>
+              if declaration_ref_eq(a: da, b: db) { UnifyOk { subst: acc } }
+              else { UnifyConflict { variable: e_name, left: ec, right: vc } }
+            _ => UnifyConflict { variable: e_name, left: ec, right: vc }
+          }
+        _ => UnifyConflict { variable: e_name, left: ec, right: vc }
+      }
+    } else {
+      UnifyOk { subst: acc }
+    }
   } else if e_is_var && unify_is_flexible_name(name: e_name, rigid_names: rigid_names) {
     unify_bind(acc: acc, name: e_name, value: vc, generic_names: generic_names, source_indices: source_indices, rigid_names: rigid_names)
   } else if v_is_var && unify_is_flexible_name(name: v_name, rigid_names: rigid_names) {
@@ -20643,13 +20659,46 @@ fn instantiate_value_params(params: List<Node>, subst: Map<String, Node>, source
   params |> map(p => make_param_node(occurrence_identity: p.occurrence_identity, name: p.name, type_expr: substitute_generics(n: param_node_type_expr(n: p), subst: subst, source_indices: source_indices), default_value: param_node_default_value(n: p), span: p.span, name_span: p.span))
 }
 
-fn transitive_close_subst_once(subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
-  map_keys(subst) |> fold(init: empty_map(), f: (m, k) => match map_get(subst, k) {
-    Absent => m
-    Present { value: v } => map_insert(m, k, substitute_generics(n: v, subst: subst, source_indices: source_indices))
-  })
+fn normalize_closed_value(n: Node, subst: Map<String, Node>, seen: List<String>, source_indices: Map<String, NewlineIndex>) -> Node {
+  if unify_is_type_variable(n: n) {
+    let lbl = type_node_label(n: n, source_indices: source_indices)
+    if lbl == "" {
+      n
+    } else {
+      match unify_resolve_var(subst: subst, name: lbl, seen: seen, source_indices: source_indices) {
+        ResolveConflict { variable: _ } => n
+        Resolved { rep } =>
+          match map_get(subst, rep) {
+            Absent => n
+            Present { value: b } => normalize_closed_value(n: b, subst: subst, seen: concat(seen, [lbl]), source_indices: source_indices)
+          }
+      }
+    }
+  } else {
+    let new_children = n.children |> map(c => normalize_closed_value(n: c, subst: subst, seen: seen, source_indices: source_indices))
+    let new_params = n.params |> map(p => normalize_closed_value(n: p, subst: subst, seen: seen, source_indices: source_indices))
+    let new_inferred = match n.inferred {
+      Present { value: Resolved { node: rt } } => Present { value: Resolved { node: normalize_closed_value(n: rt, subst: subst, seen: seen, source_indices: source_indices) } }
+      _ => n.inferred
+    }
+    Node {
+      ident: Absent,
+      occurrence_identity: OccurrenceSynthetic, name: n.name, span: n.span, ident_span: n.ident_span,
+      children: new_children,
+      connective: n.connective,
+      params: new_params,
+      inferred: new_inferred,
+      return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+      properties: n.properties, type_annotation: n.type_annotation,
+      is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+      match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+    }
+  }
 }
 
 fn transitive_close_subst(subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
-  map_keys(subst) |> fold(init: subst, f: (s, _) => transitive_close_subst_once(subst: s, source_indices: source_indices))
+  map_keys(subst) |> fold(init: empty_map(), f: (m, k) => match map_get(subst, k) {
+    Absent => m
+    Present { value: v } => map_insert(m, k, normalize_closed_value(n: v, subst: subst, seen: [], source_indices: source_indices))
+  })
 }
