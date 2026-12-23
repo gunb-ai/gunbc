@@ -56,27 +56,31 @@ fn use_site_names_generic_declaration(scrut_node: v1.std.core.Node, env: v1.comp
 
 fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> SettledArmApplication {
   let type_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: scrut_node)
-  match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: 16) {
-    Present { value: settled } =>
-      match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
-        Present { value: head_decl } =>
-          let head_bears_arms = head_decl.connective == v1.std.core.Disj || head_decl.connective == v1.std.core.Conj
-          let params = head_decl.params |> count
-          if params == 0 {
-            SettledArmPlain
-          } else if head_bears_arms && params == (settled.args |> count) {
-            SettledArmInstantiated { node: instantiate_decl_from_args(decl: head_decl, args: settled.args, env: env) }
-          } else {
-            SettledArmUndecided { type_name: type_name }
-          }
-        Absent => SettledArmUndecided { type_name: type_name }
-      }
-    Absent =>
-      if use_site_names_generic_declaration(scrut_node: scrut_node, env: env) {
-        SettledArmUndecided { type_name: type_name }
-      } else {
-        SettledArmPlain
-      }
+  if scrut_node.connective == v1.std.core.Disj || scrut_node.connective == v1.std.core.Conj {
+    SettledArmPlain
+  } else {
+    match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: 16) {
+      Present { value: settled } =>
+        match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
+          Present { value: head_decl } =>
+            let head_bears_arms = head_decl.connective == v1.std.core.Disj || head_decl.connective == v1.std.core.Conj
+            let params = head_decl.params |> count
+            if params == 0 {
+              SettledArmPlain
+            } else if head_bears_arms && params == (settled.args |> count) {
+              SettledArmInstantiated { node: instantiate_decl_from_args(decl: head_decl, args: settled.args, env: env) }
+            } else {
+              SettledArmUndecided { type_name: type_name }
+            }
+          Absent => SettledArmUndecided { type_name: type_name }
+        }
+      Absent =>
+        if use_site_names_generic_declaration(scrut_node: scrut_node, env: env) {
+          SettledArmUndecided { type_name: type_name }
+        } else {
+          SettledArmPlain
+        }
+    }
   }
 }
 
@@ -86,34 +90,27 @@ fn arm_instantiation_undecided_result(scrut: v1.std.core.Node, variant_name: Str
   )
 }
 
-fn settled_scrutinee_expansion(use_site: v1.std.core.Node, expanded: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  let keeps_its_own_head = v1.compiler.infer_env.authored_name(env: env, node: expanded) == v1.compiler.infer_env.authored_name(env: env, node: use_site)
-  if use_site.return_cardinality == v1.std.core.CardOptional && keeps_its_own_head {
-    expanded
-  } else {
-    match settled_arm_application(scrut_node: use_site, env: env) {
-      SettledArmInstantiated { node: instantiated } => instantiated
-      _ => expanded
+fn optional_aliased_body(use_site: v1.std.core.Node, expanded: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  if use_site.return_cardinality != v1.std.core.CardOptional { false }
+  else {
+    match v1.compiler.infer_env.declaration_ref_of_type_node(rt: use_site, source_indices: env.source_indices, env: env) {
+      Present { value: use_ref } =>
+        match v1.compiler.infer_env.declaration_ref_of_type_node(rt: expanded, source_indices: env.source_indices, env: env) {
+          Present { value: body_ref } => !std.decl_ref.declaration_ref_eq(a: use_ref, b: body_ref)
+          Absent => true
+        }
+      Absent => false
     }
   }
 }
 
 fn instantiate_scrutinee_expansion(use_site: v1.std.core.Node, expanded: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  let is_generic_coproduct_use = use_site.connective == v1.std.core.NoConnective && use_site.children |> count > 0 && expanded.connective == v1.std.core.Disj
-  if is_generic_coproduct_use {
-    let decl = v1.compiler.infer_resolve.resolve_generic_use_decl(env: env, n: use_site)
-    let decl_is_generic_coproduct = decl.connective == v1.std.core.Disj && (decl.params |> count) > 0
-    if decl_is_generic_coproduct {
-      let resolved_args = use_site.children |> map(fn(arg) {
-        match arg.inferred {
-          Present { value: v1.std.core.Resolved { node: target } } =>
-            if arg.children |> count == 0 && arg.connective == v1.std.core.NoConnective { target } else { arg }
-          _ => arg
-        }
-      })
-      expand_scrut_from_decl(decl: decl, scrut_node: v1.compiler.infer_env.node_with_children(n: use_site, children: resolved_args), name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl), env: env)
-    } else { settled_scrutinee_expansion(use_site: use_site, expanded: expanded, env: env) }
-  } else { settled_scrutinee_expansion(use_site: use_site, expanded: expanded, env: env) }
+  match settled_arm_application(scrut_node: use_site, env: env) {
+    SettledArmInstantiated { node: instantiated } =>
+      if optional_aliased_body(use_site: use_site, expanded: expanded, env: env) { use_site } else { instantiated }
+    SettledArmPlain => expanded
+    SettledArmUndecided { type_name: _ } => use_site
+  }
 }
 
 fn expand_scrut_from_decl(decl: v1.std.core.Node, scrut_node: v1.std.core.Node, name: String, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
@@ -445,12 +442,10 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             } else if field_binding_count == 0 {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
-              match settled_arm_application(scrut_node: scrut_node, env: env) {
-                SettledArmInstantiated { node: instantiated } =>
-                  if instantiated.connective == v1.std.core.Conj { node_lookup_resolved(node: instantiated) } else { node_lookup_resolved(node: resolved) }
-                SettledArmPlain => node_lookup_resolved(node: resolved)
-                SettledArmUndecided { type_name: _ } =>
-                  arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+              if scrut_node.connective == v1.std.core.Conj {
+                node_lookup_resolved(node: scrut_node)
+              } else {
+                arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
               }
             }
           Absent =>
@@ -569,7 +564,8 @@ fn resolve_scrutinee_type(type_node: v1.std.core.Node, env: v1.compiler.infer_en
   let resolved = match settled_arm_application(scrut_node: type_node, env: env) {
     SettledArmInstantiated { node: instantiated } =>
       if instantiated.connective == v1.std.core.Disj || instantiated.connective == v1.std.core.Conj { instantiated } else { resolved_raw }
-    _ => resolved_raw
+    SettledArmPlain => resolved_raw
+    SettledArmUndecided { type_name: _ } => type_node
   }
   if scrut_is_optional { v1.std.core.with_optional_cardinality(n: resolved) } else { resolved }
 }
@@ -730,42 +726,62 @@ fn default_pattern_rows(rows: List<List<v1.std.core.MatchPattern>>) -> List<List
   rows |> filter(r => pattern_row_is_irrefutable(row: r)) |> map(r => r |> skip(1))
 }
 
-fn exhaustiveness_witnesses(rows: List<List<v1.std.core.MatchPattern>>, columns: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> List<PatternWitnessRow> {
+type WitnessOutcome
+  = Witnesses { rows: List<PatternWitnessRow> }
+  | WitnessFieldsUnreadable { ctor: String }
+
+fn exhaustiveness_witnesses(rows: List<List<v1.std.core.MatchPattern>>, columns: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> WitnessOutcome {
   match columns |> first {
-    Absent => if (rows |> count) > 0 { [] } else { [PatternWitnessRow { cells: [] }] }
+    Absent => if (rows |> count) > 0 { Witnesses { rows: [] } } else { Witnesses { rows: [PatternWitnessRow { cells: [] }] } }
     Present { value: head_type } =>
       let rest_columns = columns |> skip(1)
       match constructor_roster_for(type_node: head_type, env: env) {
         ConstructorsOpen =>
           let defaulted = default_pattern_rows(rows: rows)
-          if (defaulted |> count) == 0 && (rows |> count) > 0 { [] } else {
-            exhaustiveness_witnesses(rows: defaulted, columns: rest_columns, env: env, module_name: module_name)
-              |> map(w => PatternWitnessRow { cells: concat(["_"], w.cells) })
+          if (defaulted |> count) == 0 && (rows |> count) > 0 {
+            Witnesses { rows: [] }
+          } else {
+            let opened = exhaustiveness_witnesses(rows: defaulted, columns: rest_columns, env: env, module_name: module_name)
+            match opened {
+              Witnesses { rows: ws } => Witnesses { rows: ws |> map(w => PatternWitnessRow { cells: concat(["_"], w.cells) }) }
+              WitnessFieldsUnreadable { ctor: c } => WitnessFieldsUnreadable { ctor: c }
+            }
           }
         ConstructorsClosed { names: ctors } =>
           let absent_ctors = ctors |> filter(c => constructor_appears_at_row_head(rows: rows, ctor: c) == false)
           if (absent_ctors |> count) > 0 {
-            let sub = exhaustiveness_witnesses(
-              rows: default_pattern_rows(rows: rows),
-              columns: rest_columns, env: env, module_name: module_name
-            )
-            absent_ctors |> flat_map(c => sub |> map(w => PatternWitnessRow { cells: concat([variant_pattern_coverage_key(name: c)], w.cells) }))
+            let absent_sub = exhaustiveness_witnesses(rows: default_pattern_rows(rows: rows), columns: rest_columns, env: env, module_name: module_name)
+            match absent_sub {
+              Witnesses { rows: ws } => Witnesses { rows: absent_ctors |> flat_map(c => ws |> map(w => PatternWitnessRow { cells: concat([variant_pattern_coverage_key(name: c)], w.cells) })) }
+              WitnessFieldsUnreadable { ctor: c } => WitnessFieldsUnreadable { ctor: c }
+            }
           } else {
-            ctors |> fold(init: [], f: (acc, c) =>
-              let fields = constructor_fields(type_node: head_type, ctor: c, env: env, module_name: module_name)
-              let field_count = fields |> count
-              let sub = exhaustiveness_witnesses(
-                rows: rows |> flat_map(r => specialize_pattern_row(row: r, ctor: c, fields: fields, source_indices: env.source_indices)),
-                columns: concat(fields |> map(f => f.type_node), rest_columns),
-                env: env, module_name: module_name
-              )
-              concat(acc, sub |> map(w => PatternWitnessRow {
-                cells: concat(
-                  [render_constructor_witness(ctor: c, fields: fields, cells: w.cells |> take(field_count))],
-                  w.cells |> skip(field_count)
-                )
-              }))
-            )
+            ctors |> fold(init: Witnesses { rows: [] }, f: (acc, c) =>
+              match acc {
+                WitnessFieldsUnreadable { ctor: u } => WitnessFieldsUnreadable { ctor: u }
+                Witnesses { rows: acc_rows } =>
+                  match constructor_fields(type_node: head_type, ctor: c, env: env, module_name: module_name) {
+                    Absent => WitnessFieldsUnreadable { ctor: c }
+                    Present { value: fields } =>
+                      let field_count = fields |> count
+                      let sub = exhaustiveness_witnesses(
+                        rows: rows |> flat_map(r => specialize_pattern_row(row: r, ctor: c, fields: fields, source_indices: env.source_indices)),
+                        columns: concat(fields |> map(f => f.type_node), rest_columns),
+                        env: env,
+                        module_name: module_name
+                      )
+                      match sub {
+                        Witnesses { rows: ws } =>
+                          Witnesses { rows: concat(acc_rows, ws |> map(w => PatternWitnessRow {
+                            cells: concat(
+                              [render_constructor_witness(ctor: c, fields: fields, cells: w.cells |> take(field_count))],
+                              w.cells |> skip(field_count)
+                            )
+                          })) }
+                        WitnessFieldsUnreadable { ctor: u } => WitnessFieldsUnreadable { ctor: u }
+                      }
+                  }
+              })
           }
       }
   }
@@ -788,22 +804,34 @@ fn check_match_exhaustiveness(
   match constructor_roster_for(type_node: scrutinee_type, env: env) {
     ConstructorsOpen => []
     ConstructorsClosed { names: _ } =>
-      let witnesses = exhaustiveness_witnesses(
+      let outcome = exhaustiveness_witnesses(
         rows: arms |> map(a => [v1.std.core.arm_pattern(n: a)]),
         columns: [scrutinee_type],
         env: env,
         module_name: module_name
       )
-      if (witnesses |> count) > 0 {
-        [v1.std.core.make_error_node(
-          diagnostic: v1.std.core.NonExhaustiveMatch {
-            missing: witnesses |> map(w => witness_row_missing_name(w: w)),
-            span: span
-          },
-          module_name: module_name
-        )]
-      } else {
-        []
+      match outcome {
+        WitnessFieldsUnreadable { ctor: c } =>
+          [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.PatternArmInstantiationUndecided {
+              arm: c,
+              type_name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: scrutinee_type),
+              span: span
+            },
+            module_name: module_name
+          )]
+        Witnesses { rows: witnesses } =>
+          if (witnesses |> count) > 0 {
+            [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.NonExhaustiveMatch {
+                missing: witnesses |> map(w => witness_row_missing_name(w: w)),
+                span: span
+              },
+              module_name: module_name
+            )]
+          } else {
+            []
+          }
       }
   }
 }
