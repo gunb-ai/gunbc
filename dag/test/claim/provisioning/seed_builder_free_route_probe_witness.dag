@@ -1,8 +1,9 @@
 module test.claim.provisioning.seed_builder_free_route_probe_witness
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data control_source: String = "module probe_seed_builder_free_route_control\nimport std.types { String }\nimport gunbc.provisioning.ubuntu_autoinstall_seed { build_seed_for_control }\nfn named() -> String { \"control\" }\n"
 
 test fn a_source_that_only_names_the_builder_calls_nothing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "build_seed_for_control", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())

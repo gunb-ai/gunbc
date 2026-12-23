@@ -1,17 +1,35 @@
 module test.claim.std_attempt_workspace_identity
 
 
-
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
-
-fn admitted_attempt(subject: std.types.String) -> std.attempt_workspace_identity.WorkspaceAttempt? {
+fn admitted_attempt(subject: String) -> std.attempt_workspace_identity.WorkspaceAttempt? {
   match std.attempt_workspace_identity.workspace_attempt_of(subject: subject) {
     std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } => std.optional.Present { value: a }
     std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => none
   }
 }
 
-fn admitted_key(subject: std.types.String, slot: std.types.String) -> std.attempt_workspace_identity.WorkspaceKey? {
+fn attempt_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+fn attempt_blocking_total(source: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: attempt_fixture(source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn attempt_refused_at(source: String, parameter: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: attempt_fixture(source),
+    diagnostic_class: "DeclaredTypeNotInhabited",
+    subject_name: join(["direct call argument for parameter '", parameter, "'"], ""),
+    k: 1)
+}
+
+fn admitted_key(subject: String, slot: String) -> std.attempt_workspace_identity.WorkspaceKey? {
   match std.attempt_workspace_identity.workspace_attempt_of(subject: subject) {
     std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => none
     std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: slot) {
@@ -21,14 +39,14 @@ fn admitted_key(subject: std.types.String, slot: std.types.String) -> std.attemp
   }
 }
 
-fn admitted_writer(subject: std.types.String, slot: std.types.String, generation: std.types.Int) -> std.attempt_workspace_identity.WorkspaceWriter? {
+fn admitted_writer(subject: String, slot: String, generation: Int) -> std.attempt_workspace_identity.WorkspaceWriter? {
   match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
     std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => std.optional.Present { value: w }
     _ => none
   }
 }
 
-test fn each_identity_refuses_its_own_parts_at_its_own_derivation() -> std.types.Bool {
+test fn each_identity_refuses_its_own_parts_at_its_own_derivation() -> Bool {
   let attempt_empty = match std.attempt_workspace_identity.workspace_attempt_of(subject: "") {
     std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
     _ => false
@@ -112,7 +130,7 @@ test fn each_identity_refuses_its_own_parts_at_its_own_derivation() -> std.types
     && reusable_empty_subject && reusable_hostile_subject && all_admit && one_law
 }
 
-test fn a_writer_is_admitted_only_through_the_attempt_key_and_generation_derivations() -> std.types.Bool {
+test fn a_writer_is_admitted_only_through_the_attempt_key_and_generation_derivations() -> Bool {
   let subject_refused = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "", slot: "worker", generation: 1) {
     std.attempt_workspace_identity.WorkspaceWriterSubjectRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
     _ => false
@@ -147,20 +165,20 @@ test fn a_writer_is_admitted_only_through_the_attempt_key_and_generation_derivat
   let admitted_with_the_generation_the_law_named = match admitted_writer(subject: "ops", slot: "worker", generation: 3) {
     std.optional.Absent => false
     std.optional.Present { value: w } => std.attempt_workspace_identity.workspace_writer_generation(writer: w) == 3
-      && (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as std.types.String) == "A3:opsS6:worker"
+      && (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String) == "A3:opsS6:worker"
   }
   subject_refused && subject_hostile && slot_refused_only_when_the_attempt_is_good && slot_hostile
     && zero_generation && negative_generation && key_at_zero_generation && admitted_with_the_generation_the_law_named
 }
 
-test fn a_key_spelling_is_one_to_one_and_splits_back_to_its_parts() -> std.types.Bool {
+test fn a_key_spelling_is_one_to_one_and_splits_back_to_its_parts() -> Bool {
   let short_pair = match admitted_key(subject: "a", slot: "b") {
     std.optional.Absent => ""
-    std.optional.Present { value: k } => std.attempt_workspace_identity.workspace_key_spelling(key: k) as std.types.String
+    std.optional.Present { value: k } => std.attempt_workspace_identity.workspace_key_spelling(key: k) as String
   }
   let empty_slot_never_gets_a_spelling = match admitted_key(subject: "ab", slot: "") {
     std.optional.Absent => true
-    std.optional.Present { value: k } => (std.attempt_workspace_identity.workspace_key_spelling(key: k) as std.types.String) != "A2:abS0:"
+    std.optional.Present { value: k } => (std.attempt_workspace_identity.workspace_key_spelling(key: k) as String) != "A2:abS0:"
   }
   let round_trips = match admitted_key(subject: "ops", slot: "worker") {
     std.optional.Absent => false
@@ -184,7 +202,7 @@ test fn a_key_spelling_is_one_to_one_and_splits_back_to_its_parts() -> std.types
     && wrong_marker && missing_slot && digits_not_digits && split_is_not_admission
 }
 
-test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shards_one() -> std.types.Bool {
+test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shards_one() -> Bool {
   match admitted_writer(subject: "ops", slot: "worker", generation: 1) {
     std.optional.Absent => false
     std.optional.Present { value: one } => match admitted_writer(subject: "ops", slot: "worker", generation: 2) {
@@ -201,13 +219,13 @@ test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shar
               let three_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: three)
               let other_slot_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: other_slot)
               let alpha_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: alpha)
-              let same_resource_across_generations = (one_fence.resource as std.types.String) == (two_fence.resource as std.types.String)
-              let slot_shards_the_resource = (one_fence.resource as std.types.String) != (other_slot_fence.resource as std.types.String)
-              let attempt_shards_the_resource = (one_fence.resource as std.types.String) != (alpha_fence.resource as std.types.String)
-              let one_scope_for_all = (one_fence.counter_scope as std.types.String) == (std.attempt_workspace_identity.workspace_fence_scope() as std.types.String)
-                && (alpha_fence.counter_scope as std.types.String) == (std.attempt_workspace_identity.workspace_fence_scope() as std.types.String)
-              let resource_is_the_key_spelling = (std.attempt_workspace_identity.workspace_fence_resource(key: std.attempt_workspace_identity.workspace_writer_key(writer: one)) as std.types.String)
-                == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: one)) as std.types.String)
+              let same_resource_across_generations = (one_fence.resource as String) == (two_fence.resource as String)
+              let slot_shards_the_resource = (one_fence.resource as String) != (other_slot_fence.resource as String)
+              let attempt_shards_the_resource = (one_fence.resource as String) != (alpha_fence.resource as String)
+              let one_scope_for_all = (one_fence.counter_scope as String) == (std.attempt_workspace_identity.workspace_fence_scope() as String)
+                && (alpha_fence.counter_scope as String) == (std.attempt_workspace_identity.workspace_fence_scope() as String)
+              let resource_is_the_key_spelling = (std.attempt_workspace_identity.workspace_fence_resource(key: std.attempt_workspace_identity.workspace_writer_key(writer: one)) as String)
+                == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: one)) as String)
               let current_admits = std.durable_fence.fence_admits_current(current: one_fence, presented: one_fence)
               let same_generation_of_another_workspace_refuses = !std.durable_fence.fence_admits_current(current: one_fence, presented: alpha_fence)
               let successor_admits = std.attempt_workspace_identity.workspace_fence_admits_successor(current: one_fence, presented: two_fence)
@@ -232,7 +250,7 @@ test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shar
   }
 }
 
-test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() -> std.types.Bool {
+test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() -> Bool {
   match admitted_key(subject: "ops", slot: "worker") {
     std.optional.Absent => false
     std.optional.Present { value: k } => match admitted_key(subject: "alpha", slot: "worker") {
@@ -242,9 +260,9 @@ test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() 
           std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i1 } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "run-2") {
             std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i2 } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "run-1") {
               std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i1_again } =>
-                (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as std.types.String) != (std.attempt_workspace_identity.workspace_invocation_name(invocation: i2) as std.types.String)
-                  && (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as std.types.String) == (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1_again) as std.types.String)
-                  && (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as std.types.String) != (std.attempt_workspace_identity.workspace_key_spelling(key: k) as std.types.String)
+                (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as String) != (std.attempt_workspace_identity.workspace_invocation_name(invocation: i2) as String)
+                  && (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as String) == (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1_again) as String)
+                  && (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as String) != (std.attempt_workspace_identity.workspace_key_spelling(key: k) as String)
               _ => false
             }
             _ => false
@@ -290,9 +308,9 @@ test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() 
   }
 }
 
-data confusion_source: std.types.String = "module probe_workspace_identity_confusion\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_key_of, WorkspaceKeyDerivation }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_attempt_where_key_expected(k: WorkspaceKey) -> Int = take_attempt(a: k)\nfn probe_key_where_attempt_expected(a: WorkspaceAttempt) -> Int = take_key(k: a)\nfn probe_key_of_gets_a_key(k: WorkspaceKey) -> WorkspaceKeyDerivation = std.attempt_workspace_identity.workspace_key_of(attempt: k, slot: \"s\")\n"
+data confusion_source: String = "module probe_workspace_identity_confusion\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_key_of, WorkspaceKeyDerivation }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_attempt_where_key_expected(k: WorkspaceKey) -> Int = take_attempt(a: k)\nfn probe_key_where_attempt_expected(a: WorkspaceAttempt) -> Int = take_key(k: a)\nfn probe_key_of_gets_a_key(k: WorkspaceKey) -> WorkspaceKeyDerivation = workspace_key_of(attempt: k, slot: \"s\")\n"
 
-data control_source: std.types.String = "module probe_workspace_identity_control\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_attempt_of, workspace_key_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused, WorkspaceKeyAdmitted, WorkspaceKeyRefused }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_take_both() -> Int = match std.attempt_workspace_identity.workspace_attempt_of(subject: \"ops\") { WorkspaceAttemptAdmitted { attempt: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: \"worker\") { WorkspaceKeyAdmitted { key: k } => take_attempt(a: a) + take_key(k: k)  WorkspaceKeyRefused { slot: _, cause: _ } => 0 }  WorkspaceAttemptRefused { subject: _, cause: _ } => 0 }\n"
+data control_source: String = "module probe_workspace_identity_control\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_attempt_of, workspace_key_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused, WorkspaceKeyAdmitted, WorkspaceKeyRefused }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_take_both() -> Int = match workspace_attempt_of(subject: \"ops\") { WorkspaceAttemptAdmitted { attempt: a } => match workspace_key_of(attempt: a, slot: \"worker\") { WorkspaceKeyAdmitted { key: k } => take_attempt(a: a) + take_key(k: k)  WorkspaceKeyRefused { slot: _, cause: _ } => 0 }  WorkspaceAttemptRefused { subject: _, cause: _ } => 0 }\n"
 
 test data an_identity_handed_where_another_is_expected_is_refused_by_the_compiler: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([

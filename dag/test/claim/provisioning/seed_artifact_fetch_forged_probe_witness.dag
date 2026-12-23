@@ -1,8 +1,13 @@
 module test.claim.provisioning.seed_artifact_fetch_forged_probe_witness
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data control_source: String = "module probe_seed_artifact_fetch_harness_control\nimport std.types { Bool, String }\nimport extdeps.provisioning.ubuntu_seeded_install_media { AdmittedSeedArtifact }\nimport extdeps.provisioning.ubuntu_seeded_install_media_remaster { install_media_remaster_write_nocloud_seed }\nfn named(a: AdmittedSeedArtifact) -> String { a.basename.value as String }\n"
+
+data sealed_helpers: std.types.List<String> = ["install_media_remaster_fetch_artifact", "install_media_remaster_fetch_artifacts"]
+
+data sealed_records: std.types.List<String> = ["SeedArtifactBasename", "AdmittedSeedArtifact"]
 
 test fn a_source_that_only_names_the_remaster_rebinds_nothing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: std.algebra.list_append(

@@ -1,45 +1,44 @@
 module test.claim.shell.shell_typed_invocation_witness
 
 
+data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
 
-data shell_control_words: std.types.List<std.types.String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
-
-test fn usb_gadget_setup_emits_no_shell_control_word() -> std.types.Bool {
+test fn usb_gadget_setup_emits_no_shell_control_word() -> Bool {
   let rendered = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_setup_display()
   rendered != ""
     && !starts_with(s: rendered, prefix: "refused: ")
     && !any(shell_control_words, w => string_contains(s: rendered, pattern: w))
 }
 
-test fn usb_gadget_teardown_emits_no_shell_control_word() -> std.types.Bool {
+test fn usb_gadget_teardown_emits_no_shell_control_word() -> Bool {
   let rendered = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_teardown_display()
   rendered != ""
     && !starts_with(s: rendered, prefix: "refused: ")
     && !any(shell_control_words, w => string_contains(s: rendered, pattern: w))
 }
 
-fn staging_reason(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> std.types.String {
+fn staging_reason(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> String {
   match staging {
-    extdeps.linux.usb_gadget.ConfigfsStagingRefused { reason: r } => r as std.types.String
+    extdeps.linux.usb_gadget.ConfigfsStagingRefused { reason: r } => r as String
     extdeps.linux.usb_gadget.ConfigfsStagingReady { operations: _ } => ""
   }
 }
 
-fn staging_ready(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> std.types.Bool {
+fn staging_ready(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> Bool {
   match staging {
     extdeps.linux.usb_gadget.ConfigfsStagingReady { operations: _ } => true
     extdeps.linux.usb_gadget.ConfigfsStagingRefused { reason: _ } => false
   }
 }
 
-fn staging_ready_count(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> std.types.Int {
+fn staging_ready_count(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> Int {
   match staging {
     extdeps.linux.usb_gadget.ConfigfsStagingReady { operations: os } => std.algebra.length(xs: os)
     extdeps.linux.usb_gadget.ConfigfsStagingRefused { reason: _ } => 0
   }
 }
 
-fn is_link_op(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool {
+fn is_link_op(op: extdeps.linux.usb_gadget.ConfigfsOp) -> Bool {
   match op {
     extdeps.linux.usb_gadget.ConfigfsLinkFunction { function: _, configuration: _ } => true
     extdeps.linux.usb_gadget.ConfigfsUnlinkFunction { function: _, configuration: _ } => true
@@ -49,7 +48,7 @@ fn is_link_op(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool {
   }
 }
 
-fn path_verdict_inside(g: extdeps.linux.usb_gadget.UsbGadget, p: std.types.NonEmptyStr) -> std.types.Bool {
+fn path_verdict_inside(g: extdeps.linux.usb_gadget.UsbGadget, p: std.types.NonEmptyStr) -> Bool {
   match extdeps.linux.usb_gadget.configfs_path_verdict(gadget: g, path: p) {
     extdeps.linux.usb_gadget.ConfigfsPathInside { path: _ } => true
     extdeps.linux.usb_gadget.ConfigfsPathEscaped { path: _ } => false
@@ -57,7 +56,7 @@ fn path_verdict_inside(g: extdeps.linux.usb_gadget.UsbGadget, p: std.types.NonEm
   }
 }
 
-fn op_validates_inside(g: extdeps.linux.usb_gadget.UsbGadget, op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool {
+fn op_validates_inside(g: extdeps.linux.usb_gadget.UsbGadget, op: extdeps.linux.usb_gadget.ConfigfsOp) -> Bool {
   match op {
     extdeps.linux.usb_gadget.ConfigfsMkdir { path: p } => path_verdict_inside(g: g, p: p)
     extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: p, value: _ } => path_verdict_inside(g: g, p: p)
@@ -67,7 +66,7 @@ fn op_validates_inside(g: extdeps.linux.usb_gadget.UsbGadget, op: extdeps.linux.
   }
 }
 
-test fn bad_arguments_refuse_the_whole_staging_before_any_command_acts() -> std.types.Bool {
+test fn bad_arguments_refuse_the_whole_staging_before_any_command_acts() -> Bool {
   let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
   let outside = extdeps.linux.usb_gadget.configfs_staging_of(gadget: g, ops: [extdeps.linux.usb_gadget.ConfigfsMkdir { path: "/etc" }])
   let attr_outside = extdeps.linux.usb_gadget.configfs_staging_of(gadget: g, ops: [extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: "/etc/passwd", value: "x" }])
@@ -109,7 +108,7 @@ test fn bad_arguments_refuse_the_whole_staging_before_any_command_acts() -> std.
     && staging_ready_count(staging: good) == 1
 }
 
-test fn link_function_relates_this_gadgets_function_to_this_gadgets_configuration() -> std.types.Bool {
+test fn link_function_relates_this_gadgets_function_to_this_gadgets_configuration() -> Bool {
   let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
   let gd = extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g)
   let staged = extdeps.linux.usb_gadget.configfs_staging_of(gadget: g, ops: [extdeps.linux.usb_gadget.ConfigfsLinkFunction {
@@ -121,14 +120,14 @@ test fn link_function_relates_this_gadgets_function_to_this_gadgets_configuratio
       std.algebra.length(xs: os) == 1
         && all(os, op => match op.disposition {
           extdeps.linux.usb_gadget.ConfigfsPreparedLinkFunction { gadget_dir: d, function: f, configuration: c } =>
-            (d as std.types.String) == (gd as std.types.String) && f == "mass_storage.0" && c == "c.1"
+            (d as String) == (gd as String) && f == "mass_storage.0" && c == "c.1"
           _ => false
         })
     extdeps.linux.usb_gadget.ConfigfsStagingRefused { reason: _ } => false
   }
 }
 
-test fn link_names_that_are_not_single_segments_refuse_the_staging() -> std.types.Bool {
+test fn link_names_that_are_not_single_segments_refuse_the_staging() -> Bool {
   let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
   let slash = extdeps.linux.usb_gadget.configfs_staging_of(gadget: g, ops: [extdeps.linux.usb_gadget.ConfigfsLinkFunction {
     function: "mass/storage.0",
@@ -143,12 +142,12 @@ test fn link_names_that_are_not_single_segments_refuse_the_staging() -> std.type
     && !staging_ready(staging: dotdot)
     && string_contains(s: staging_reason(staging: slash), pattern: "well-formed")
     && match named {
-      extdeps.linux.usb_gadget.ConfigfsNameWellFormed { name: n } => (n as std.types.String) == "mass_storage.0"
+      extdeps.linux.usb_gadget.ConfigfsNameWellFormed { name: n } => (n as String) == "mass_storage.0"
       extdeps.linux.usb_gadget.ConfigfsNameNotASegment { name: _ } => false
     }
 }
 
-test fn usb_gadget_setup_is_typed_configfs_ops_under_the_gadget_root() -> std.types.Bool {
+test fn usb_gadget_setup_is_typed_configfs_ops_under_the_gadget_root() -> Bool {
   let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
   let ops = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_setup_ops()
   std.algebra.length(xs: ops) == 16
@@ -187,11 +186,11 @@ fn alternate_mount_fixture() -> extdeps.linux.usb_gadget.UsbGadget {
   }
 }
 
-test fn gadget_stages_against_its_own_mount_not_a_hard_coded_root() -> std.types.Bool {
+test fn gadget_stages_against_its_own_mount_not_a_hard_coded_root() -> Bool {
   let g = alternate_mount_fixture()
   let ops = extdeps.linux.usb_gadget.usb_gadget_setup_ops(gadget: g)
   let staged = extdeps.linux.usb_gadget.configfs_staging_of(gadget: g, ops: ops)
-  string_contains(s: extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g) as std.types.String, pattern: "/mnt/configfs/usb_gadget/")
+  string_contains(s: extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g) as String, pattern: "/mnt/configfs/usb_gadget/")
     && staging_ready(staging: staged)
     && staging_ready_count(staging: staged) == 16
     && all(ops, op => op_validates_inside(g: g, op: op))
@@ -206,9 +205,9 @@ type TeardownPhase
   | PhaseRemovingDirs
   | PhaseBroken
 
-fn is_empty_udc_write(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool {
+fn is_empty_udc_write(op: extdeps.linux.usb_gadget.ConfigfsOp) -> Bool {
   match op {
-    extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: p, value: v } => string_contains(s: p as std.types.String, pattern: "/UDC") && v == ""
+    extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: p, value: v } => string_contains(s: p as String, pattern: "/UDC") && v == ""
     extdeps.linux.usb_gadget.ConfigfsMkdir { path: _ } => false
     extdeps.linux.usb_gadget.ConfigfsLinkFunction { function: _, configuration: _ } => false
     extdeps.linux.usb_gadget.ConfigfsUnlinkFunction { function: _, configuration: _ } => false
@@ -216,7 +215,7 @@ fn is_empty_udc_write(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool
   }
 }
 
-fn is_mass_storage_unlink(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool {
+fn is_mass_storage_unlink(op: extdeps.linux.usb_gadget.ConfigfsOp) -> Bool {
   match op {
     extdeps.linux.usb_gadget.ConfigfsUnlinkFunction { function: f, configuration: _ } => f == "mass_storage.0"
     extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: _, value: _ } => false
@@ -226,7 +225,7 @@ fn is_mass_storage_unlink(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.
   }
 }
 
-fn is_rmdir_op(op: extdeps.linux.usb_gadget.ConfigfsOp) -> std.types.Bool {
+fn is_rmdir_op(op: extdeps.linux.usb_gadget.ConfigfsOp) -> Bool {
   match op {
     extdeps.linux.usb_gadget.ConfigfsRmdir { path: _ } => true
     extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: _, value: _ } => false
@@ -245,7 +244,7 @@ fn teardown_phase_after(phase: TeardownPhase, op: extdeps.linux.usb_gadget.Confi
   }
 }
 
-fn teardown_walks_detach_unlink_then_rmdirs(ops: std.types.List<extdeps.linux.usb_gadget.ConfigfsOp>) -> std.types.Bool {
+fn teardown_walks_detach_unlink_then_rmdirs(ops: std.types.List<extdeps.linux.usb_gadget.ConfigfsOp>) -> Bool {
   match fold(ops, init: PhaseAwaitDetach, f: (acc, op) => teardown_phase_after(phase: acc, op: op)) {
     PhaseRemovingDirs => true
     PhaseAwaitDetach => false
@@ -254,9 +253,9 @@ fn teardown_walks_detach_unlink_then_rmdirs(ops: std.types.List<extdeps.linux.us
   }
 }
 
-test fn usb_gadget_teardown_walks_detach_unlink_then_five_rmdirs_inside_the_gadget() -> std.types.Bool {
+test fn usb_gadget_teardown_walks_detach_unlink_then_five_rmdirs_inside_the_gadget() -> Bool {
   let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
-  let gd = extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g) as std.types.String
+  let gd = extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g) as String
   let ops = extdeps.linux.usb_gadget.usb_gadget_teardown_ops(gadget: g)
   std.algebra.length(xs: ops) == 7
     && teardown_walks_detach_unlink_then_rmdirs(ops: ops)
@@ -265,24 +264,24 @@ test fn usb_gadget_teardown_walks_detach_unlink_then_five_rmdirs_inside_the_gadg
     && count(filter(ops, op => is_mass_storage_unlink(op: op))) == 1
     && all(ops, op => op_validates_inside(g: g, op: op))
     && count(filter(ops, op => match op {
-      extdeps.linux.usb_gadget.ConfigfsRmdir { path: p } => (p as std.types.String) == gd
+      extdeps.linux.usb_gadget.ConfigfsRmdir { path: p } => (p as String) == gd
       _ => false
     })) == 1
 }
 
-data prepared_op_bypass_probe_source: std.types.String = "module probe.prepared_op_bypass\nimport extdeps.linux.usb_gadget { ConfigfsPreparedOp, ConfigfsPreparedLinkFunction, ConfigfsOpCommand, configfs_prepared_realization }\n\ndata probe_bypass_prepared: ConfigfsPreparedOp = ConfigfsPreparedOp {\n  disposition: ConfigfsPreparedLinkFunction {\n    gadget_dir: \"/sys/kernel/config/usb_gadget/gunbcvm\",\n    function: \"mass_storage.0\",\n    configuration: \"c.1\",\n  },\n}\n\nfn probe_bypass_run(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {\n  configfs_prepared_realization(op: op)\n}\n"
+data prepared_op_bypass_probe_source: String = "module probe.prepared_op_bypass\nimport extdeps.linux.usb_gadget { ConfigfsPreparedOp, ConfigfsPreparedLinkFunction, ConfigfsOpCommand, configfs_prepared_realization }\n\ndata probe_bypass_prepared: ConfigfsPreparedOp = ConfigfsPreparedOp {\n  disposition: ConfigfsPreparedLinkFunction {\n    gadget_dir: \"/sys/kernel/config/usb_gadget/gunbcvm\",\n    function: \"mass_storage.0\",\n    configuration: \"c.1\",\n  },\n}\n\nfn probe_bypass_run(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {\n  configfs_prepared_realization(op: op)\n}\n"
 
 test fn foreign_module_cannot_hand_author_a_prepared_op_to_the_realization() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prepared_op_bypass_probe_source)), classes: ["SoleConstructorViolation"], k: 1)
 }
 
-data direct_mint_call_probe_source: std.types.String = "module probe.direct_mint_call\nimport extdeps.linux.usb_gadget { UsbGadget, MassStorageLun, ConfigfsMkdir, ConfigfsStaging, configfs_op_prepared }\n\nfn unadmitted_direct_mint() -> ConfigfsStaging {\n  configfs_op_prepared(\n    gadget: UsbGadget {\n      config_root: \"/sys/kernel/config/usb_gadget\",\n      name: \"a/b\",\n      id_vendor: \"0x1d6b\",\n      id_product: \"0x0104\",\n      manufacturer: \"gunbc\",\n      product: \"gunbc-virtual-media\",\n      serial: \"srv4-0001\",\n      config_label: \"c.1\",\n      lun: MassStorageLun {\n        backing_device: \"/dev/nbd0\",\n        cdrom: false,\n        read_only: true,\n        removable: true,\n      },\n      udc: \"1e6a0000.usb-vhub:p3\",\n    },\n    op: ConfigfsMkdir { path: \"/sys/kernel/config/usb_gadget/a/b\" },\n  )\n}\n"
+data direct_mint_call_probe_source: String = "module probe.direct_mint_call\nimport extdeps.linux.usb_gadget { UsbGadget, MassStorageLun, ConfigfsMkdir, ConfigfsStaging, configfs_op_prepared }\n\nfn unadmitted_direct_mint() -> ConfigfsStaging {\n  configfs_op_prepared(\n    gadget: UsbGadget {\n      config_root: \"/sys/kernel/config/usb_gadget\",\n      name: \"a/b\",\n      id_vendor: \"0x1d6b\",\n      id_product: \"0x0104\",\n      manufacturer: \"gunbc\",\n      product: \"gunbc-virtual-media\",\n      serial: \"srv4-0001\",\n      config_label: \"c.1\",\n      lun: MassStorageLun {\n        backing_device: \"/dev/nbd0\",\n        cdrom: false,\n        read_only: true,\n        removable: true,\n      },\n      udc: \"1e6a0000.usb-vhub:p3\",\n    },\n    op: ConfigfsMkdir { path: \"/sys/kernel/config/usb_gadget/a/b\" },\n  )\n}\n"
 
 test fn foreign_module_cannot_call_the_prepared_mint_directly() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_mint_call_probe_source)), classes: ["ConstructorCallAdmissionRefused"], k: 1)
 }
 
-test fn gadget_name_segment_law_refuses_slash_and_stages_the_estate_name_ready_on_the_production_route() -> std.types.Bool {
+test fn gadget_name_segment_law_refuses_slash_and_stages_the_estate_name_ready_on_the_production_route() -> Bool {
   let slash_gadget = extdeps.linux.usb_gadget.UsbGadget {
     config_root: "/sys/kernel/config/usb_gadget",
     name: "a/b",

@@ -2,7 +2,54 @@ module test.claim.sk11_witness_arm_payload_use_site
 
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+fn sk11_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+fn sk11_at(source: String, diagnostic_class: String, subject_name: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: sk11_fixture(source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+      diagnostic_class: diagnostic_class,
+      subject_name: subject_name,
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())
+}
+
+fn sk11_class(source: String, diagnostic_class: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: sk11_fixture(source),
+    classes: [diagnostic_class],
+    k: k)
+}
+
+fn sk11_clean_keys(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([sk11_class(source, "VariantNotFound", 0),
+   sk11_at(source, "ArithmeticWithoutCarrier", "add", 0),
+   sk11_class(source, "UnresolvedType", 0),
+   sk11_class(source, "NonExhaustiveMatch", 0)])
+}
+
+data imported_bool_producer_head: String = "module probe_sk11_wap_imported_producer\nimport v2.std.witness { Witness, witness_from_optional, witness_violates }\nimport std.optional { Present, Absent, optional_absent }\nimport v2.std.diagnostic { Diagnostic }\nfn my_bool_lookup(found: Bool, d: Diagnostic) -> Witness<Bool> {\n  if found {\n    witness_from_optional(opt: Present { value: true }, absent: d)\n  } else {\n    witness_violates(diagnostic: d)\n  }\n}\n"
+
+data qualified_bool_producer_head: String = "module probe_sk11_wap_qualified_producer\nfn my_bool_lookup(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<Bool> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\n"
+
+data qualified_event_producer_head: String = "module probe_sk11_wap_event_producer\nfn my_lookup(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<v2.std.provenance.OriginEvent> {\n  if found {\n    v2.std.witness.witness_from_optional(opt: std.optional.optional_present(value: v2.std.diagnostic.Textual { file: \"x\", extent: v2.std.diagnostic.WholeFile }), absent: d)\n  } else {\n    v2.std.witness.witness_violates(diagnostic: d)\n  }\n}\n"
+
+data int_on_bool_client: String = "fn probe_int_on_bool(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Int {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => v + 1\n    v2.std.witness.Violates { diagnostic: _ } => 0\n  }\n}\n"
+
+data bool_cond_client: String = "fn probe_bool_cond(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Int {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => if v { 1 } else { 0 }\n    v2.std.witness.Violates { diagnostic: _ } => 0\n  }\n}\n"
+
+data bool_scrut_client: String = "fn probe_bool_scrut(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Int {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => match v { true => 1, false => 0 }\n    v2.std.witness.Violates { diagnostic: _ } => 0\n  }\n}\n"
+
+data bool_eq_client: String = "fn probe_bool_eq(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_bool_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: v } => v == true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+
+data int_on_the_bool_payload_refuses_at_the_add_key_red_imported: String = concat(imported_bool_producer_head, int_on_bool_client)
+
+data int_on_the_bool_payload_refuses_at_the_add_key_red_qualified: String = concat(qualified_bool_producer_head, int_on_bool_client)
 
 test data int_on_the_bool_payload_refuses_at_the_add_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
@@ -11,13 +58,13 @@ test data int_on_the_bool_payload_refuses_at_the_add_key: gunbc.instruments.mult
       sk11_at(int_on_the_bool_payload_refuses_at_the_add_key_red_qualified, "ArithmeticWithoutCarrier", "add", 1),
       sk11_class(int_on_the_bool_payload_refuses_at_the_add_key_red_qualified, "VariantNotFound", 0)])
 
-data the_bool_payload_admits_every_bool_consumer_imported_cond: std.types.String = concat(imported_bool_producer_head, bool_cond_client)
+data the_bool_payload_admits_every_bool_consumer_imported_cond: String = concat(imported_bool_producer_head, bool_cond_client)
 
-data the_bool_payload_admits_every_bool_consumer_imported_scrut: std.types.String = concat(imported_bool_producer_head, bool_scrut_client)
+data the_bool_payload_admits_every_bool_consumer_imported_scrut: String = concat(imported_bool_producer_head, bool_scrut_client)
 
-data the_bool_payload_admits_every_bool_consumer_imported_eq: std.types.String = concat(imported_bool_producer_head, bool_eq_client)
+data the_bool_payload_admits_every_bool_consumer_imported_eq: String = concat(imported_bool_producer_head, bool_eq_client)
 
-data the_bool_payload_admits_every_bool_consumer_qualified_cond: std.types.String = concat(qualified_bool_producer_head, bool_cond_client)
+data the_bool_payload_admits_every_bool_consumer_qualified_cond: String = concat(qualified_bool_producer_head, bool_cond_client)
 
 test data the_bool_payload_admits_every_bool_consumer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
@@ -26,20 +73,20 @@ test data the_bool_payload_admits_every_bool_consumer: gunbc.instruments.multi_m
       sk11_clean_keys(the_bool_payload_admits_every_bool_consumer_imported_eq),
       sk11_clean_keys(the_bool_payload_admits_every_bool_consumer_qualified_cond)])
 
-data foreign_witness_source: std.types.String = "module probe_sk11_wap_foreign_witness\ntype Witness<A> = Holds { value: A } | Violates { diagnostic: A }\nfn make_foreign_witness() -> Witness<Int> {\n  Holds { value: 1 }\n}\nfn probe_pick_std_arms() -> Bool {\n  match make_foreign_witness() {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+data foreign_witness_source: String = "module probe_sk11_wap_foreign_witness\ntype Witness<A> = Holds { value: A } | Violates { diagnostic: A }\nfn make_foreign_witness() -> Witness<Int> {\n  Holds { value: 1 }\n}\nfn probe_pick_std_arms() -> Bool {\n  match make_foreign_witness() {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
 test data std_arms_over_a_foreign_witness_spelling_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
       sk11_at(foreign_witness_source, "VariantNotFound", "v2.std.witness.Holds", 1),
       sk11_at(foreign_witness_source, "VariantNotFound", "v2.std.witness.Violates", 1)])
 
-data wrong_arm_client: std.types.String = "fn probe_wrong_arm(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.NotAVar { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+data wrong_arm_client: String = "fn probe_wrong_arm(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.NotAVar { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
-data imported_event_producer_head: std.types.String = "module probe_sk11_wap_imported_event_producer\nimport v2.std.witness { Witness, witness_from_optional, witness_violates }\nimport std.optional { Present, Absent, optional_absent }\nimport v2.std.diagnostic { Diagnostic }\nimport v2.std.provenance { OriginEvent }\nfn my_lookup(found: Bool, d: Diagnostic) -> Witness<OriginEvent> {\n  if found {\n    witness_from_optional(opt: Present { value: v2.std.diagnostic.Textual { file: \"x\", extent: v2.std.diagnostic.WholeFile } }, absent: d)\n  } else {\n    witness_violates(diagnostic: d)\n  }\n}\n"
+data imported_event_producer_head: String = "module probe_sk11_wap_imported_event_producer\nimport v2.std.witness { Witness, witness_from_optional, witness_violates }\nimport std.optional { Present, Absent, optional_absent }\nimport v2.std.diagnostic { Diagnostic }\nimport v2.std.provenance { OriginEvent }\nfn my_lookup(found: Bool, d: Diagnostic) -> Witness<OriginEvent> {\n  if found {\n    witness_from_optional(opt: Present { value: v2.std.diagnostic.Textual { file: \"x\", extent: v2.std.diagnostic.WholeFile } }, absent: d)\n  } else {\n    witness_violates(diagnostic: d)\n  }\n}\n"
 
-data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_imported: std.types.String = concat(imported_event_producer_head, wrong_arm_client)
+data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_imported: String = concat(imported_event_producer_head, wrong_arm_client)
 
-data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_qualified: std.types.String = concat(qualified_event_producer_head, wrong_arm_client)
+data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_qualified: String = concat(qualified_event_producer_head, wrong_arm_client)
 
 test data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
@@ -48,13 +95,13 @@ test data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes: gunb
       sk11_at(an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_qualified, "VariantNotFound", "v2.std.witness.NotAVar", 1),
       sk11_at(an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_qualified, "NonExhaustiveMatch", "(non-exhaustive)", 1)])
 
-data std_arms_over_event_client: std.types.String = "fn probe_pick(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+data std_arms_over_event_client: String = "fn probe_pick(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
-data pe_bare_arms_source: std.types.String = "module probe_sk11_wap_pe\nfn probe_witness_param_bare(w: v2.std.witness.Witness<Int>) -> Bool {\n  match w {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
+data pe_bare_arms_source: String = "module probe_sk11_wap_pe\nfn probe_witness_param_bare(w: v2.std.witness.Witness<Int>) -> Bool {\n  match w {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
 
-data pg_bare_arms_source: std.types.String = "module probe_sk11_wap_pg\nfn probe_witness_bare(index: v2.std.provenance.SpanIndex, id: std.occurrence_identity.OccurrenceId) -> Bool {\n  match v2.std.provenance.span_index_lookup(index: index, id: id) {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
+data pg_bare_arms_source: String = "module probe_sk11_wap_pg\nfn probe_witness_bare(index: v2.std.provenance.SpanIndex, id: std.occurrence_identity.OccurrenceId) -> Bool {\n  match v2.std.provenance.span_index_lookup(index: index, id: id) {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
 
-data accepted_twins_bind_without_a_single_probe_key_q18: std.types.String = concat(qualified_event_producer_head, std_arms_over_event_client)
+data accepted_twins_bind_without_a_single_probe_key_q18: String = concat(qualified_event_producer_head, std_arms_over_event_client)
 
 test data accepted_twins_bind_without_a_single_probe_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
@@ -62,9 +109,9 @@ test data accepted_twins_bind_without_a_single_probe_key: gunbc.instruments.mult
       sk11_clean_keys(pe_bare_arms_source),
       sk11_clean_keys(pg_bare_arms_source)])
 
-data u1_qualified_source: std.types.String = "module probe_sk11_wap_u1\nfn my_lookup_unresolved(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<UndefinedType> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\nfn probe_pick_unresolved(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup_unresolved(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+data u1_qualified_source: String = "module probe_sk11_wap_u1\nfn my_lookup_unresolved(found: Bool, d: v2.std.diagnostic.Diagnostic) -> v2.std.witness.Witness<UndefinedType> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\nfn probe_pick_unresolved(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup_unresolved(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
-data u2_imported_source: std.types.String = "module probe_sk11_wap_u2\nimport v2.std.witness { Witness, witness_violates }\nimport v2.std.diagnostic { Diagnostic }\nfn my_lookup_unresolved(found: Bool, d: Diagnostic) -> Witness<UndefinedType> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\nfn probe_pick_unresolved(found: Bool, d: Diagnostic) -> Bool {\n  match my_lookup_unresolved(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
+data u2_imported_source: String = "module probe_sk11_wap_u2\nimport v2.std.witness { Witness, witness_violates }\nimport v2.std.diagnostic { Diagnostic }\nfn my_lookup_unresolved(found: Bool, d: Diagnostic) -> Witness<UndefinedType> {\n  v2.std.witness.witness_violates(diagnostic: d)\n}\nfn probe_pick_unresolved(found: Bool, d: Diagnostic) -> Bool {\n  match my_lookup_unresolved(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
 test data an_unresolvable_written_argument_refuses_loudly_at_the_producer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
