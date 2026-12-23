@@ -189,10 +189,10 @@ test fn the_compile_is_answered_only_by_exactly_one_record_of_each_command_it_ra
 
 test fn the_check_refuses_a_host_whose_status_recorder_does_not_run_or_report() -> Bool {
   let report = join(["\tCommand being timed: \"/usr/bin/true\"", "\tMaximum resident set size (kbytes): 1024", "\tExit status: 0"], "\n")
-  let present = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.work_provider_local.ComputeExecOk { stdout: "", stderr: report })
-  let absent = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 127, stdout: "", stderr: "/usr/bin/env: '/usr/bin/time': No such file or directory" })
-  let silent = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.work_provider_local.ComputeExecOk { stdout: "", stderr: "0.00user 0.00system 0:00.00elapsed" })
-  let other = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.work_provider_local.ComputeExecOk { stdout: "", stderr: join(["Command exited with non-zero status 1", "\tCommand being timed: \"/usr/bin/true\"", "\tExit status: 1"], "\n") })
+  let present = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: report })
+  let absent = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 127, stdout: "", stderr: "/usr/bin/env: '/usr/bin/time': No such file or directory" })
+  let silent = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "0.00user 0.00system 0:00.00elapsed" })
+  let other = gunbc.compute.restricted_compile_setup.restricted_compile_status_recorder_finding(ran: gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: join(["Command exited with non-zero status 1", "\tCommand being timed: \"/usr/bin/true\"", "\tExit status: 1"], "\n") })
   present.holds && present.subject == "command status recorder /usr/bin/time"
     && !absent.holds && std.algebra.string_contains(s: absent.detail, pattern: "No such file or directory")
     && !silent.holds && !other.holds && std.algebra.string_contains(s: other.detail, pattern: "exit status 1")
