@@ -16,11 +16,12 @@ fn current(expected: String, actual: String, expected_main: String, main: String
 fn readable(plan: Bool, log: Bool, prs: Bool) -> Bool { plan && log && prs }
 
 fn reachable(rows: std.types.List<Row>, roots: std.types.List<String>, id: String, budget: Int) -> Bool {
-  if count(roots) == 0 { false } else if any(roots, root => root == id) { true }
-  else if budget <= 0 { false }
+  if any(roots, root => root == id) { true }
+  else if budget <= 0 || count(roots) == 0 { false }
   else {
-    let parents = map(filter(rows, r => any(r.needs, n => n == id)), r => r.id)
-    any(parents, parent => reachable(rows: rows, roots: roots, id: parent, budget: budget - 1))
+    let additional = filter(rows, r => !any(roots, root => root == r.id) &&
+      any(r.needs, dep => any(roots, root => root == dep)))
+    count(additional) > 0 && reachable(rows: rows, roots: concat(roots, map(additional, r => r.id)), id: id, budget: budget - 1)
   }
 }
 
@@ -40,7 +41,7 @@ fn blockers(rows: std.types.List<Row>, roots: std.types.List<String>, id: String
   match filter(rows, r => r.id == id).first() {
     Absent => ["NotInPlan", id]
     Present { value: r } => if r.state != "open" && !(r.changed && (r.state == "started" || r.state == "finished" || r.state == "judging")) { ["NotOpen", id] }
-    else if !reachable(rows: rows, roots: roots, id: id, budget: count(rows)) { ["NotActive", id] }
+    else if !any(roots, root => reachable(rows: rows, roots: [id], id: root, budget: count(rows))) { ["NotActive", id] }
     else if r.checks == 0 { ["RequirementsUnset", id] }
     else {
       let stopped = fold(r.needs, init: [], f: (acc, n) => concat(acc, obstruction(rows: rows, id: n, limit: limit)))

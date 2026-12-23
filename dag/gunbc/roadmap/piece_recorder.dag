@@ -78,14 +78,19 @@ fn finish(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, index: Int) -> 
   if order <= 0 || gunbc.roadmap.piece_snapshot.backlog(item: item) || gunbc.roadmap.piece_snapshot.changed(item: item) || count(item.piece.checks) == 0 { Refuse { reason: concat("not finished ", item.piece.id as String) } }
   else if any(merged, pr => !gunbc.roadmap.piece_store.ancestor(layout: ctx.layout, before: pr.commit, after: ctx.snapshot.main)) { Refuse { reason: "merge absent from main" } }
   else {
-    let records = fold(merged, init: [], f: (acc, pr) => {
+    let latest = fold(ctx.snapshot.items, init: 0, f: (acc, other) => {
+      let seq = gunbc.roadmap.piece_history.number(doc: other.history.finish, key: "sequence")
+      if seq > acc { seq } else { acc }
+    })
+    let empty: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> = []
+    let records = fold(merged, init: empty, f: (acc, pr) => {
       let parent = match acc.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
       let evidence = gunbc.roadmap.roadmap_event_log.PullRequestMergeEvidence { pr_url: pr.url as std.types.NonEmptyStr, head_sha: pr.head as std.types.NonEmptyStr, merged_at: pr.at as std.types.NonEmptyStr, merge_sha: pr.commit as std.types.NonEmptyStr }
       if any(item.events, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } => merge.merge_sha == evidence.merge_sha _ => false }) { acc }
       else { concat([entry(ctx: ctx, item: item, kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: evidence }, parent: parent)], acc) }
     })
     let parent = match records.first() { Present { value: e } => Present { value: e.id } Absent => prior(item: item) }
-    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: ctx.now * 10000 + index), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: order), gunbc.roadmap.piece_history.list_member(key: "merges", values: map(merged, pr => pr.commit))])
+    let body = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "sequence", n: latest + 1 + index), gunbc.roadmap.piece_history.integer_member(key: "last_merge", n: order), gunbc.roadmap.piece_history.list_member(key: "merges", values: map(merged, pr => pr.commit))])
     Append { events: concat(records, [mark(ctx: ctx, item: item, action: "piece_finished", body: body, parent: parent)]), token: "" }
   }
 }
@@ -135,9 +140,14 @@ fn accept(ctx: Context, item: gunbc.roadmap.piece_snapshot.Item, verdict: extdep
   else { match gunbc.roadmap.roadmap_status.red_observation_validate(kind: gunbc.roadmap.roadmap_status.Probe, red_at: red, green_at: green, red_base: gunbc.roadmap.piece_history.text(doc: verdict, key: "red_base"), probe_ref: gunbc.roadmap.piece_history.text(doc: verdict, key: "probe_ref")) {
     gunbc.roadmap.roadmap_status.RedObsRefused { cause: _ } => Refuse { reason: "invalid control observation" }
     gunbc.roadmap.roadmap_status.RedObsBuilt { observation } => {
+      let witness = match item.piece.checks.first() {
+        Present { value: gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsThatExist { anchor } } } => [anchor.module_path as String, anchor.decl_name as String]
+        Present { value: gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsOwed { module_path } } } => [module_path as String, "all"]
+        _ => []
+      }
       let receipt = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
         identity: item.piece.identity, criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: gunbc.roadmap.roadmap_status.piece_ticket(p: item.piece)),
-        red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: "gunbc.roadmap.piece_recorder" as std.types.NonEmptyStr, witness_fn: "accept" as std.types.NonEmptyStr, executed_on: ctx.day, observation: observation },
+        red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: join(witness.take(n: 1), "") as std.types.NonEmptyStr, witness_fn: join(witness.skip(n: 1), "") as std.types.NonEmptyStr, executed_on: ctx.day, observation: observation },
         handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: delivery.pr_url, further_artifacts: [] },
         accepted_by: ctx.principal as std.types.NonEmptyStr, accepted_on: ctx.day,
       }

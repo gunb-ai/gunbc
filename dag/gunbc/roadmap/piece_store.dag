@@ -59,9 +59,21 @@ fn inventory_page(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrie
   }
 }
 
+fn valid_inventory_rows(baseline: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match gunbc.roadmap.piece_history.field(doc: baseline, key: key) {
+    extdeps.languages.json.emit.JsonArray { elements } => !any(elements, row => {
+      let number = gunbc.roadmap.piece_history.number(doc: row, key: "number")
+      number <= 0 || !std.types.commit_sha_text_holds(head: gunbc.roadmap.piece_history.text(doc: row, key: "head"))
+        || (key == "backlog" && gunbc.roadmap.piece_history.text(doc: row, key: "body") == "")
+        || count(filter(elements, other => gunbc.roadmap.piece_history.number(doc: other, key: "number") == number)) != 1
+    })
+    _ => false
+  }
+}
+
 fn inventory(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue) -> Inventory {
   let since = gunbc.roadmap.piece_history.text(doc: baseline, key: "since")
-  if since == "" { ListingFailed { reason: "missing cutover inventory" } }
+  if !valid_inventory_rows(baseline: baseline, key: "exempt") || !valid_inventory_rows(baseline: baseline, key: "backlog") || merged_order(at: concat(since, "T00:00:00Z"), number: 0) <= 0 { ListingFailed { reason: "missing cutover inventory" } }
   else { match inventory_page(layout: layout, baseline: baseline, state: "open", search: []) {
     ListingFailed { reason } => ListingFailed { reason: reason }
     Listed { pulls: opened } => match inventory_page(layout: layout, baseline: baseline, state: "merged", search: ["--search", concat("merged:>=", since)]) {

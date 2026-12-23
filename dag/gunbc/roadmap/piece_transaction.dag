@@ -22,6 +22,16 @@ fn command(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout
   gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: layout.worktree as String, args: args))
 }
 
+fn lease_current(ctx: gunbc.roadmap.piece_recorder.Context) -> Bool {
+  if gunbc.roadmap.piece_history.text(doc: ctx.request, key: "kind") != "verdict" { true }
+  else { match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: _ } => false
+    extdeps.clock.ClockUnixMillisObserved { millis } => any(ctx.snapshot.items, i =>
+      (i.piece.id as String) == gunbc.roadmap.piece_history.text(doc: ctx.request, key: "id") &&
+      (millis as Int) >= ctx.now && (millis as Int) < gunbc.roadmap.piece_history.number(doc: i.history.lease, key: "expires"))
+  } }
+}
+
 fn publish(ctx: gunbc.roadmap.piece_recorder.Context, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, token: String, baseline: extdeps.languages.json.emit.JsonValue) -> Response {
   let layout = ctx.layout
   let snapshot = ctx.snapshot
@@ -36,6 +46,7 @@ fn publish(ctx: gunbc.roadmap.piece_recorder.Context, events: std.types.List<gun
         let before = extdeps.languages.json.emit.serialize_json_array(elements: map(snapshot.pulls, pr => gunbc.roadmap.piece_snapshot.pull_json(pr: pr)))
         let after = extdeps.languages.json.emit.serialize_json_array(elements: map(pulls, pr => gunbc.roadmap.piece_snapshot.pull_json(pr: pr)))
         if before != after || gunbc.roadmap.piece_store.main_tip(layout: layout) != snapshot.main { error(status: 409, reason: "PR inventory or main changed") }
+        else if !lease_current(ctx: ctx) { error(status: 409, reason: "lease expired before publication") }
         else if !command(layout: layout, args: ["push", "-q", concat("--force-with-lease=refs/heads/roadmap-events:", snapshot.head), layout.remote, "HEAD:refs/heads/roadmap-events"]) { error(status: 409, reason: "conditional publication failed, refresh log") }
         else { Response { status: 200, body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
           extdeps.languages.json.emit.json_kv(key: "ok", value: extdeps.languages.json.emit.json_bool(b: true)), gunbc.roadmap.piece_history.string_member(key: "token", value: token)
