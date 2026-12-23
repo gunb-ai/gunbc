@@ -3536,6 +3536,7 @@ fn structured_application_record_lit_nominal_name(
 fn structured_application_lit_is_declared_optional_variant(
   formal: v1.std.core.Node,
   lit_name: String,
+  actual_expr: v1.std.core.Node,
   scope: InferScope
 ) -> Bool {
   let source_indices = scope.type_env.source_indices
@@ -3543,10 +3544,41 @@ fn structured_application_lit_is_declared_optional_variant(
     Present { value: resolved } => resolved
     Absent => v1.std.core.with_required_cardinality(n: formal)
   }
-  if formal.return_cardinality == v1.std.core.CardOptional && (lit_name == "Present" || lit_name == "Absent") {
+  if formal.return_cardinality != v1.std.core.CardOptional {
+    v1.std.core.has_child_named(n: formal_resolved, name: lit_name, source_indices: source_indices)
+  } else if lit_name == "Present" || lit_name == "Absent" {
     true
+  } else if v1.compiler.infer_patterns.qualified_constructor_is_std_optional(variant_name: lit_name, env: scope.type_env) {
+    structured_application_qualified_optional_payload_matches(formal: formal, actual_expr: actual_expr, scope: scope)
   } else {
     v1.std.core.has_child_named(n: formal_resolved, name: lit_name, source_indices: source_indices)
+  }
+}
+
+fn structured_application_qualified_optional_payload_matches(
+  formal: v1.std.core.Node,
+  actual_expr: v1.std.core.Node,
+  scope: InferScope
+) -> Bool {
+  let source_indices = scope.type_env.source_indices
+  let value_inits = actual_expr.children |> filter(ci =>
+    v1.std.core.field_init_node_name_at(n: ci, source_indices: source_indices) == "value")
+  if (value_inits |> count) != 1 {
+    true
+  } else {
+    match value_inits |> first {
+      Present { value: ci } =>
+        match infer_expr_body(texpr: v1.std.core.field_init_node_value(n: ci), scope: scope, expected: none).typed.inferred {
+          Present { value: v1.std.core.Resolved { node: payload_type } } =>
+            v1.compiler.infer_types.node_type_compatible(
+              left: v1.std.core.with_required_cardinality(n: formal),
+              right: payload_type,
+              source_indices: source_indices,
+              text: (v1.compiler.infer_types.TextJudgedIn { env: scope.type_env }))
+          _ => true
+        }
+      Absent => true
+    }
   }
 }
 
@@ -4999,7 +5031,7 @@ fn structured_application_site_type_mismatch_with_peeled(
               } else {
               let lit_nominal = structured_application_record_lit_nominal_name(lit_name: lit_name, scope: scope)
               if lit_name == "" || structured_application_lit_is_declared_optional_variant(
-                formal: formal, lit_name: lit_name, scope: scope) {
+                formal: formal, lit_name: lit_name, actual_expr: actual_expr, scope: scope) {
                 false
               } else if match record_lit_alias_struct_expansion(type_name: lit_name, scope: scope) {
                 Present { value: expansion } =>

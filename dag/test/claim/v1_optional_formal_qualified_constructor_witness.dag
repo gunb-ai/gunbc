@@ -1,0 +1,226 @@
+module test.claim.v1_optional_formal_qualified_constructor_witness
+
+data vofc_int_source: String = join([
+  "module zz.specimen.vofint",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => v",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn use_qualified() -> Int {",
+  "  take_int(x: std.optional.Present { value: 3 })",
+  "}"
+], "\n")
+
+data vofc_sum_source: String = join([
+  "module zz.specimen.vofsum",
+  "",
+  "type OfInt =",
+  "  | Alpha(Int)",
+  "  | Beta { k: Int }",
+  "",
+  "fn take_sum(x: OfInt?) -> Int {",
+  "  match x {",
+  "    Present { value: Alpha(n) } => n",
+    "    Present { value: Beta { k: k } } => k",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn use_qualified() -> Int {",
+  "  take_sum(x: std.optional.Present { value: zz.specimen.vofsum.Beta { k: 3 } })",
+  "}"
+], "\n")
+
+data vofc_nat_succ_source: String = join([
+  "module zz.specimen.vofnat",
+  "",
+  "fn take_nat(x: std.nat.Nat?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => 1",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn use_qualified() -> Int {",
+  "  take_nat(x: std.optional.Present { value: std.nat.Succ { prev: std.nat.Zero } })",
+  "}"
+], "\n")
+
+data vofc_nat_literal_source: String = join([
+  "module zz.specimen.vofnatlit",
+  "",
+  "fn take_nat(x: std.nat.Nat?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => 1",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn build_complete() -> Int {",
+  "  take_nat(x: std.optional.Present { value: 6 })",
+  "}"
+], "\n")
+
+data vofc_spawn_source: String = join([
+  "module zz.specimen.spawnmode",
+  "",
+  "type SpawnMode =",
+  "  | Ready",
+  "  | ManualReady",
+  ""
+], "\n")
+
+data vofc_spawn_use_source: String = join([
+  "module zz.specimen.spawnuse",
+  "",
+  "import zz.specimen.spawnmode { SpawnMode }",
+  "",
+  "fn plan_with_manual() -> Int {",
+  "  describe(spawn_mode_override: std.optional.Present { value: zz.specimen.spawnmode.ManualReady })",
+  "}",
+  "",
+  "fn describe(spawn_mode_override: SpawnMode?) -> Int {",
+  "  1",
+  "}"
+], "\n")
+
+data vofc_absent_source: String = join([
+  "module zz.specimen.vofabs",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => v",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn use_qualified() -> Int {",
+  "  take_int(x: std.optional.Absent)",
+  "}"
+], "\n")
+
+data vofc_bare_source: String = join([
+  "module zz.specimen.vofbare",
+  "",
+  "type OfInt =",
+  "  | Alpha(Int)",
+  "  | Beta { k: Int }",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => v",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn take_sum(x: OfInt?) -> Int {",
+  "  match x {",
+  "    Present { value: Alpha(n) } => n",
+    "    Present { value: Beta { k: k } } => k",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn bare_forms() -> Int {",
+  "  take_int(x: Present { value: 1 })",
+  "  + take_int(x: Absent)",
+  "  + take_sum(x: Present { value: Beta { k: 2 } })",
+  "}"
+], "\n")
+
+data vofc_wrong_payload_qualified_source: String = join([
+  "module zz.specimen.vofwq",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => v",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn bad_qualified() -> Int {",
+  "  take_int(x: std.optional.Present { value: \"a\" })",
+  "}"
+], "\n")
+
+data vofc_foreign_source: String = join([
+  "module zz.specimen.foreign",
+  "",
+  "type Wrapped =",
+  "  | Present { value: Int }",
+  "  | Missing",
+  ""
+], "\n")
+
+data vofc_foreign_use_source: String = join([
+  "module zz.specimen.foreignuse",
+  "",
+  "import zz.specimen.foreign { Wrapped }",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    Present { value: v } => v",
+  "    Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn bad_qualified(x: Wrapped) -> Int {",
+  "  take_int(x: zz.specimen.foreign.Present { value: 1 })",
+  "}"
+], "\n")
+
+fn vofc_single(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
+  )
+}
+
+fn vofc_pair(peer_path: String, peer_source: String, entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(peer_path, peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(entry_path, entry_source)
+    ],
+    entry_path
+  )
+}
+
+test fn qualified_int_present_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_int_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_imported_sum_present_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_sum_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_nat_succ_present_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_nat_succ_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_nat_literal_present_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_nat_literal_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_payloadless_sum_variant_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_pair("zz/specimen/spawnmode.dag", vofc_spawn_source, "zz/specimen/spawnuse.dag", vofc_spawn_use_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_absent_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_absent_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn bare_present_forms_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_bare_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn wrong_payload_qualified_still_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_single(vofc_wrong_payload_qualified_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn foreign_present_qualified_still_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vofc_pair("zz/specimen/foreign.dag", vofc_foreign_source, "zz/specimen/foreignuse.dag", vofc_foreign_use_source), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
