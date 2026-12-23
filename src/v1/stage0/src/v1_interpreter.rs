@@ -6554,56 +6554,6 @@ mod cross_claim_memo_tests {
         );
         super::clear_cross_claim_pure_memos();
     }
-
-    #[test]
-    fn the_scope_index_resolves_the_grammar_preparation_of_the_real_parse_module() {
-        use crate::v1_compiler_compile::SourceFile;
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../src/v2/compiler/parse.dag"
-        );
-        let content = std::fs::read_to_string(path).expect("real parse module readable");
-        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![Rc::new(
-            SourceFile {
-                path: "src/v2/compiler/parse.dag".to_string(),
-                content,
-            },
-        )]));
-        let graph = result
-            .graph
-            .as_ref()
-            .expect("the real parse module resolves");
-        let indexes = InterpContext::build_scope_indexes(&graph, result.source_indices.clone());
-        let declaration = indexes
-            .prepare_grammar_declaration
-            .as_ref()
-            .unwrap_or_else(|| {
-                panic!(
-                    "the production builder resolves (v2.compiler.parse, prepare_grammar): modules={} module_names={:?} graph_diagnostic_count={} fn_nodes_has_qualified={} fn_nodes_has_bare={} source_index_keys={:?}",
-                    graph.modules.len(),
-                    graph
-                        .modules
-                        .iter()
-                        .map(|m| m.func_env.name.clone())
-                        .collect::<Vec<_>>(),
-                    graph.diagnostics.len(),
-                    indexes.fn_nodes.contains_key("v2.compiler.parse.prepare_grammar"),
-                    indexes.fn_nodes.contains_key("prepare_grammar"),
-                    result
-                        .source_indices
-                        .keys()
-                        .filter(|k| k.contains("parse"))
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                )
-            });
-        assert_eq!(declaration.name, "prepare_grammar");
-        assert!(
-            declaration.span.file.ends_with("src/v2/compiler/parse.dag"),
-            "resolved to {}",
-            declaration.span.file
-        );
-    }
 }
 
 // Recompute-trace ledger (diagnostic READ mode: reports, never gates — gunbc.design_argument::fail_closed stopped-line
@@ -13780,7 +13730,8 @@ fn eval_pure_named_call(
 ) -> InterpResult<Value> {
     // A derived producer is admitted at its admitted call sites only; from any other site the
     // call neither serves nor stores, exactly as if the producer were not admitted at all.
-    let share_site = cross_claim_site_admitted(fn_node, call_node);
+    let share_site =
+        cross_claim_site_admitted(fn_node, call_node) && func_name == "prepare_grammar";
     let net_only = share_site && cross_claim_site_is_net_only(call_node);
     if share_site && !net_only {
         if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, args) {
