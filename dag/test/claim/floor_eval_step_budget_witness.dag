@@ -189,7 +189,7 @@ test fn the_cpu_observation_is_still_carried_when_another_limit_fires() -> Bool 
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
-    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_wall_ms: std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
     observed_eval_steps: std.measure.eval_step_count(count: 2884),
     eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
     wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
@@ -199,7 +199,7 @@ test fn the_cpu_observation_is_still_carried_when_another_limit_fires() -> Bool 
     v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
     v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
     v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: wall, preemption: _ } =>
-      (cpu == 4000) && (wall == v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1))
+      (cpu == 4000) && (wall == std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1))
   }
 }
 
@@ -232,7 +232,7 @@ test fn the_eval_step_standing_carries_both_figures_in_its_refusing_arm() -> Boo
     v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
     v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
       (std.measure.eval_step_count_value(s: observed)
-         == v2.std.integer.int_add(
+         == std.integer.int_add(
               a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
               b: 1,
             ))
@@ -302,7 +302,7 @@ test fn an_observed_specimen_step_count_that_moved_refuses() -> Bool {
   !v2.workflow.floor_eval_step_calibration.specimen_steps_grounding_holds(
     grounding: v2.workflow.floor_eval_step_calibration.specimen_steps_grounding(
       calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
-      observed_eval_steps: v2.std.integer.int_add(
+      observed_eval_steps: std.integer.int_add(
         a: std.measure.eval_step_count_value(
           s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
         ),
@@ -402,7 +402,7 @@ test fn a_member_of_the_declared_drop_still_blocks_on_the_wall() -> Bool {
     identity: drop_member_identity(),
     reached_verdict: true,
     observed_cpu_ms: 3,
-    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_wall_ms: std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
     observed_eval_steps: drop_probe_steps(),
     eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
     wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),

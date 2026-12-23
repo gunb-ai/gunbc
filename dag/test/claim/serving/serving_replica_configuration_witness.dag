@@ -7,11 +7,11 @@ fn all_on_host(host: product.host_identity.HostIdentity, candidates: std.types.L
 
 test fn the_field_is_per_host_with_its_configurations() -> Bool {
   gunbc.serving.serving_replica_configuration.replica_configuration_field.length() == 7
-    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).length() == 3
-    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).length() == 1
-    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_srv4).length() == 1
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).length() == 3
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).length() == 1
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).length() == 1
     && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c).length() == 2
-    && all_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, candidates: gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_srv1))
+    && all_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, candidates: gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
 }
 
 test fn srv1_candidates_are_the_three_shapes_it_could_run() -> Bool {
@@ -62,7 +62,7 @@ test fn h11_candidates_refuse_to_charge_ram_they_have_not_read() -> Bool {
 }
 
 test fn unmeasured_candidates_name_the_reading_they_need() -> Bool {
-  let unmeasured = gunbc.serving.serving_replica_configuration.per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, id: "fixture-unmeasured", figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: read one turn at 229376 tokens on this card" as std.types.NonEmptyStr })
+  let unmeasured = gunbc.serving.serving_replica_configuration.per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "fixture-unmeasured", figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: read one turn at 229376 tokens on this card" as std.types.NonEmptyStr })
   (match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: unmeasured) {
     std.optional.Absent => match gunbc.serving.serving_replica_configuration.configuration_figures_refusal(c: unmeasured) {
       std.optional.Present { value: reason } => std.algebra.string_contains(s: reason as String, pattern: "229376" as String)

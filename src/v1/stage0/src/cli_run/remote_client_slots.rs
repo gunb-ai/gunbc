@@ -662,6 +662,76 @@ pub(crate) fn remote_identity_file_from_env(
 /// Run `operation` (`"test"` or `"compile"`) for `target` on a remote-build serving host in-process, through the
 /// remote client's own entry, with `host` as its pin (empty: the client walks the roster). The pin
 /// is read by the client (`gunbc.compute.remote_build` `remote_build_host_pin`), never here.
+/// The program the remote client runs: one entry function, read from the running binary's own
+/// sources under these roots. `try_remote_dag_operation` loads it on every dispatch and
+/// [`prepare_remote_client_program`] stores it at publish time, so both name the program from here and
+/// the stored program's key (compiler, roots, entry, function, slice) is the one the dispatch looks up.
+struct RemoteClientProgram {
+    source_roots: Vec<String>,
+    entry_path: String,
+    qualified_declaration: String,
+}
+
+impl RemoteClientProgram {
+    fn of_running_binary() -> Result<Self, String> {
+        let entry_path =
+            super::source_layout_lookup::module_storage_relative(REMOTE_BUILD_CLIENT_MODULE)
+                .map_err(|_| format!("no source path for {REMOTE_BUILD_CLIENT_MODULE}"))?;
+        Ok(Self {
+            source_roots: vec!["dag".to_string(), "src/v2".to_string()],
+            entry_path,
+            qualified_declaration: format!(
+                "{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}"
+            ),
+        })
+    }
+}
+
+/// THE CLIENT'S PROGRAM, RESOLVED ONCE WHERE THE CLIENT IS BUILT (`gunbc stage0
+/// prepare-client-program`, run by `gunbc.host.gunbc_client_publish`). The program a client dispatch
+/// loads is a pure function of the running binary and its source slice, so the binary that will be
+/// published resolves it here into the store beside itself, and the published archive carries that
+/// store. Nothing is sent and no identity file is read: this loads the program and evaluates nothing.
+/// The store must already be provisioned (a missing store would resolve and store nothing, which is
+/// not a preparation), and the answer is a readback AFTER the resolve: a commit that did not land, or
+/// an entry that cannot be read back under the dispatch's own key, refuses rather than reporting
+/// ready.
+pub fn prepare_remote_client_program() -> Result<String, String> {
+    let seed_identity = super::SEED_BUILD_IDENTITY
+        .get()
+        .copied()
+        .ok_or_else(|| "no seed build identity is bound".to_string())?;
+    let program = RemoteClientProgram::of_running_binary()?;
+    let root = super::resolved_program_store_beside_running_binary()
+        .map_err(|cause| cause.to_string())?
+        .ok_or_else(|| {
+            "no provisioned store beside this executable; create its resolved-programs directory \
+             first"
+                .to_string()
+        })?;
+    let (repo, slice) = super::running_binary_source_slice(seed_identity, &program.source_roots)?;
+    let functions = std::slice::from_ref(&program.qualified_declaration);
+    let (graph, ctx, _subject) = super::load_entry_from_binary_slice(
+        &repo,
+        &slice,
+        &program.source_roots,
+        &program.entry_path,
+        functions,
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+        Some(&root),
+    )
+    .map_err(|cause| cause.to_string())?;
+    std::mem::forget(ctx);
+    std::mem::forget(graph);
+    super::binary_slice_stored_key(
+        &root,
+        &slice,
+        &program.source_roots,
+        &program.entry_path,
+        functions,
+    )
+}
+
 pub fn try_remote_dag_operation(
     operation: &str,
     target: &str,
@@ -688,16 +758,11 @@ pub fn try_remote_dag_operation(
         Ok(path) => path.to_string_lossy().into_owned(),
         Err(detail) => return refused(RemoteClientUnavailable::ReceiptPathRefused { detail }),
     };
-    let source_roots = ["dag".to_string(), "src/v2".to_string()];
-    let Ok(entry_path) =
-        super::source_layout_lookup::module_storage_relative(REMOTE_BUILD_CLIENT_MODULE)
-    else {
-        return refused(RemoteClientUnavailable::ClientSourceUnresolved {
-            detail: format!("no source path for {REMOTE_BUILD_CLIENT_MODULE}"),
-        });
+    let program = match RemoteClientProgram::of_running_binary() {
+        Ok(program) => program,
+        Err(detail) => return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail }),
     };
-    let qualified_declaration =
-        format!("{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}");
+    let qualified_declaration = program.qualified_declaration.clone();
     let store = match super::resolved_program_store_beside_running_binary() {
         Ok(store) => store,
         Err(cause) => {
@@ -706,15 +771,18 @@ pub fn try_remote_dag_operation(
             })
         }
     };
-    let (repo, slice) = match super::running_binary_source_slice(seed_identity, &source_roots) {
-        Ok(found) => found,
-        Err(detail) => return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail }),
-    };
+    let (repo, slice) =
+        match super::running_binary_source_slice(seed_identity, &program.source_roots) {
+            Ok(found) => found,
+            Err(detail) => {
+                return refused(RemoteClientUnavailable::ClientSourceUnresolved { detail })
+            }
+        };
     let (graph, ctx, _subject) = match super::load_entry_from_binary_slice(
         &repo,
         &slice,
-        &source_roots,
-        &entry_path,
+        &program.source_roots,
+        &program.entry_path,
         std::slice::from_ref(&qualified_declaration),
         crate::v1_interpreter::ExecutionMode::Wet,
         store.as_deref(),

@@ -28053,7 +28053,7 @@ mod walkable_root_refusal_tests {
     }
 }
 
-fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
+pub(crate) fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
     match val {
         Some(Value::List(items)) => {
             let mut out: Vec<String> = Vec::new();
