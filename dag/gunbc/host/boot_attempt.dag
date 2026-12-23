@@ -1,17 +1,10 @@
 module gunbc.host.boot_attempt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Second, second }
-import std.algebra { FreeSemigroup, trim }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, DissolutionStatus, dissolution_status, retires_dissolution }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
-import gunbc.host.managed_host_boot_phase_timing { BootPhaseTiming }
 
 type HostPowerState
   = PowerOn
   | PowerOff
-  | PowerUnread { reason: NonEmptyStr }
+  | PowerUnread { reason: std.types.NonEmptyStr }
 
 fn host_power_text(state: HostPowerState) -> String {
   match state {
@@ -23,9 +16,9 @@ fn host_power_text(state: HostPowerState) -> String {
 
 type BootPresentation
   = Presented
-  | PresentationSessionHeld { detail: NonEmptyStr }
-  | PresentationNotServed { reason: NonEmptyStr }
-  | PresentationUnread { reason: NonEmptyStr }
+  | PresentationSessionHeld { detail: std.types.NonEmptyStr }
+  | PresentationNotServed { reason: std.types.NonEmptyStr }
+  | PresentationUnread { reason: std.types.NonEmptyStr }
 
 fn presentation_text(p: BootPresentation) -> String {
   match p {
@@ -48,7 +41,7 @@ fn medium_power_off_purpose_text(purpose: MediumPowerOffPurpose) -> String {
 }
 
 type StaleMediumPowerOff
-  = StalePowerOffNotNeeded { reason: NonEmptyStr }
+  = StalePowerOffNotNeeded { reason: std.types.NonEmptyStr }
   | StalePowerOffObserved { purpose: MediumPowerOffPurpose, before: HostPowerState }
   | StalePowerOffCommandRefused { purpose: MediumPowerOffPurpose, before: HostPowerState }
   | StalePowerOffNotObserved { purpose: MediumPowerOffPurpose, before: HostPowerState, last: HostPowerState }
@@ -63,11 +56,11 @@ fn stale_power_off_text(record: StaleMediumPowerOff) -> String {
 }
 
 type MediaAttachRecord
-  = MediaAttachNotAttempted { reason: NonEmptyStr }
-  | MediaAttachWithheld { medium_image_name: NonEmptyStr, medium_image_sha256: NonEmptyStr, power: HostPowerState, reason: NonEmptyStr }
+  = MediaAttachNotAttempted { reason: std.types.NonEmptyStr }
+  | MediaAttachWithheld { medium_image_name: std.types.NonEmptyStr, medium_image_sha256: std.types.NonEmptyStr, power: HostPowerState, reason: std.types.NonEmptyStr }
   | MediaAttachAttempted {
-      medium_image_name: NonEmptyStr,
-      medium_image_sha256: NonEmptyStr,
+      medium_image_name: std.types.NonEmptyStr,
+      medium_image_sha256: std.types.NonEmptyStr,
       power: HostPowerState,
       stale_power_off: StaleMediumPowerOff,
       presentation: BootPresentation
@@ -94,11 +87,11 @@ fn media_attach_text(record: MediaAttachRecord) -> String {
 
 type HandoffCallResult
   = HandoffConfirmed
-  | HandoffAttemptedUnconfirmed { reason: NonEmptyStr }
+  | HandoffAttemptedUnconfirmed { reason: std.types.NonEmptyStr }
 
 type HandoffMedia
-  = HandoffMediaNotReached { reason: NonEmptyStr }
-  | HandoffMediaWithheldAtRecheck { reason: NonEmptyStr }
+  = HandoffMediaNotReached { reason: std.types.NonEmptyStr }
+  | HandoffMediaWithheldAtRecheck { reason: std.types.NonEmptyStr }
   | HandoffMediaAttempted {
       handoff: HandoffCallResult,
       after: BootPresentation
@@ -127,7 +120,7 @@ fn handoff_media_text(record: HandoffMedia) -> String {
 }
 
 type EndMedia
-  = EndMediaNotTaken { reason: NonEmptyStr }
+  = EndMediaNotTaken { reason: std.types.NonEmptyStr }
   | EndMediaObserved { look: BootPresentation }
 
 fn end_media_text(record: EndMedia) -> String {
@@ -139,7 +132,7 @@ fn end_media_text(record: EndMedia) -> String {
 }
 
 type TerminalObserved
-  = TerminalMarker { marker: NonEmptyStr }
+  = TerminalMarker { marker: std.types.NonEmptyStr }
   | TerminalNotObserved
 
 fn terminal_text(t: TerminalObserved) -> String {
@@ -153,12 +146,12 @@ type PowerAfterAttempt
   = PoweredOffAfterTerminal
   | PoweredOffWithoutTerminal
   | PoweredOnAfterAttempt
-  | PowerAfterUnobserved { reason: NonEmptyStr }
-  | PowerAfterNotTaken { reason: NonEmptyStr }
+  | PowerAfterUnobserved { reason: std.types.NonEmptyStr }
+  | PowerAfterNotTaken { reason: std.types.NonEmptyStr }
 
 type HostPowerReading
   = HostPowerRead { state: HostPowerState }
-  | HostPowerNotTaken { reason: NonEmptyStr }
+  | HostPowerNotTaken { reason: std.types.NonEmptyStr }
 
 fn power_after_attempt(power: HostPowerReading, terminal: TerminalObserved) -> PowerAfterAttempt {
   match power {
@@ -191,13 +184,13 @@ type BootOverrideConsumption
   | OverrideNoLongerPendingAfterAttempt
   | OverridePendingBeforeAttempt
   | OverrideStillPendingAfterAttempt
-  | OverrideNotHandedOff { reason: NonEmptyStr }
-  | OverrideConsumptionUnread { reason: NonEmptyStr }
+  | OverrideNotHandedOff { reason: std.types.NonEmptyStr }
+  | OverrideConsumptionUnread { reason: std.types.NonEmptyStr }
 
 type BootOverrideStanding
   = OverrideFlagPending
   | OverrideFlagNotPending
-  | OverrideReadUnanswered { reason: NonEmptyStr }
+  | OverrideReadUnanswered { reason: std.types.NonEmptyStr }
 
 fn boot_override_consumption(before: BootOverrideStanding, after: BootOverrideStanding, booted_through_override_device: Bool) -> BootOverrideConsumption {
   match before {
@@ -218,17 +211,17 @@ fn boot_override_consumption(before: BootOverrideStanding, after: BootOverrideSt
 }
 
 type BootOverrideClear
-  = OverrideClearNotRequired { reason: NonEmptyStr }
+  = OverrideClearNotRequired { reason: std.types.NonEmptyStr }
   | OverrideCleared
   | OverrideClearLeftPending
-  | OverrideClearUnread { reason: NonEmptyStr }
+  | OverrideClearUnread { reason: std.types.NonEmptyStr }
 
 type StaleOverrideClearance
   = StaleOverrideNoneFound
   | StaleOverrideCleared
-  | StaleOverrideClearedUnread { reason: NonEmptyStr }
+  | StaleOverrideClearedUnread { reason: std.types.NonEmptyStr }
   | StaleOverrideWouldNotClear { write: StaleOverrideClearWrite }
-  | StaleOverrideUnread { reason: NonEmptyStr }
+  | StaleOverrideUnread { reason: std.types.NonEmptyStr }
 
 type StaleOverrideClearWrite
   = ClearWriteAccepted
@@ -238,8 +231,8 @@ type StaleOverrideClearWrite
 fn stale_override_clear_write_text(w: StaleOverrideClearWrite) -> String {
   match w {
     ClearWriteAccepted => "the controller accepted the write"
-    ClearWriteRefused { code: c, detail: d } => join(["the controller refused the write with code ", to_string(c), ": ", trim(d)], "")
-    ClearWriteUnanswered { exit_code: x, detail: d } => join(["the write was not answered (client exited ", to_string(x), " naming no code), so whether it landed is unknown: ", trim(d)], "")
+    ClearWriteRefused { code: c, detail: d } => join(["the controller refused the write with code ", to_string(c), ": ", std.algebra.trim(d)], "")
+    ClearWriteUnanswered { exit_code: x, detail: d } => join(["the write was not answered (client exited ", to_string(x), " naming no code), so whether it landed is unknown: ", std.algebra.trim(d)], "")
   }
 }
 
@@ -285,8 +278,8 @@ fn override_consumption_text(c: BootOverrideConsumption) -> String {
 }
 
 type AttemptIdentityReading
-  = AttemptRunId { run_id: NonEmptyStr }
-  | AttemptIdentityUnavailable { variable: NonEmptyStr, detail: String }
+  = AttemptRunId { run_id: std.types.NonEmptyStr }
+  | AttemptIdentityUnavailable { variable: std.types.NonEmptyStr, detail: String }
 
 fn attempt_identity_text(a: AttemptIdentityReading) -> String {
   match a {
@@ -297,17 +290,17 @@ fn attempt_identity_text(a: AttemptIdentityReading) -> String {
 
 type DiagnosticRef
   = DiagnosticRetained {
-      path: NonEmptyStr,
-      digest: Sha256FileDigest
+      path: std.types.NonEmptyStr,
+      digest: extdeps.tools.sha256sum.Sha256FileDigest
     }
-  | DiagnosticNotRetained { reason: NonEmptyStr }
-  | DiagnosticUnavailable { reason: NonEmptyStr }
+  | DiagnosticNotRetained { reason: std.types.NonEmptyStr }
+  | DiagnosticUnavailable { reason: std.types.NonEmptyStr }
 
 fn diagnostic_ref_text(d: DiagnosticRef) -> String {
   match d {
     DiagnosticRetained { path: p, digest: dg } => match dg {
-      Sha256FileDigest { digest: x } => concat(concat("retained at ", p), concat(" (sha256 ", x.hex as String))
-      Sha256FileDigestUnavailable { path: up, reason: r } =>
+      extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => concat(concat("retained at ", p), concat(" (sha256 ", x.hex as String))
+      extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: up, reason: r } =>
         concat(concat("retained at ", p), concat(" (digest unavailable for ", concat(up, concat(": ", r))))
     }
     DiagnosticNotRetained { reason: r } => concat("not retained: ", r as String)
@@ -317,7 +310,7 @@ fn diagnostic_ref_text(d: DiagnosticRef) -> String {
 
 
 type StandingFinding
-  = EveryReadFailed { channels: FreeSemigroup<NonEmptyStr> }
+  = EveryReadFailed { channels: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
   | CredentialMayRemain
 
 type DerivedFinding
@@ -327,7 +320,7 @@ type DerivedFinding
   | HandoffUnconfirmed { handoff: HandoffMedia }
   | OverrideNotConsumed { consumption: BootOverrideConsumption }
   | OverrideStaleNotCleared { clearance: StaleOverrideClearance }
-  | OverrideStaleClearedUnread { reason: NonEmptyStr }
+  | OverrideStaleClearedUnread { reason: std.types.NonEmptyStr }
   | OverrideLeftPendingAtRelease { clear: BootOverrideClear }
   | PoweredOffWithoutTerminalMarker
   | PresentationAfterHandoff { presentation: BootPresentation }
@@ -359,8 +352,8 @@ fn override_not_consumed_text(c: BootOverrideConsumption) -> String {
 }
 
 type RunRecordFindings {
-  standing: List<StandingFinding>,
-  derived: List<DerivedFinding>,
+  standing: std.types.List<StandingFinding>,
+  derived: std.types.List<DerivedFinding>,
 }
 
 
@@ -373,10 +366,10 @@ type BootRunRecord {
   override_stale: StaleOverrideClearance,
   override_release: BootOverrideClear,
   power_after: PowerAfterAttempt,
-  timing: BootPhaseTiming,
+  timing: gunbc.host.managed_host_boot_phase_timing.BootPhaseTiming,
   identity: AttemptIdentityReading,
   diagnostic: DiagnosticRef,
-  standing: List<StandingFinding>
+  standing: std.types.List<StandingFinding>
 }
 
 
@@ -387,7 +380,7 @@ fn run_record_findings(record: BootRunRecord) -> RunRecordFindings {
   }
 }
 
-fn run_record_derived_findings(record: BootRunRecord) -> List<DerivedFinding> {
+fn run_record_derived_findings(record: BootRunRecord) -> std.types.List<DerivedFinding> {
   let attach = match record.media {
     MediaAttachNotAttempted { reason: _ } => []
     MediaAttachWithheld { medium_image_name: _, medium_image_sha256: _, power: _, reason: _ } => [MediaAttachNotReady { record: record.media }]
@@ -450,38 +443,38 @@ fn run_record_derived_findings(record: BootRunRecord) -> List<DerivedFinding> {
 }
 
 
-data publish_allowance: Second = second(count: 60)
+data publish_allowance: std.measure.Second = std.measure.second(count: 60)
 
 
-data boot_attempt_console_reading_decl_ref: DeclarationRef = decl_ref(
+data boot_attempt_console_reading_decl_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.host.boot_attempt",
   decl_name: "ConsoleReading",
 )
 
-data boot_attempt_console_debt_refs: List<DeclarationRef> = [
+data boot_attempt_console_debt_refs: std.types.List<std.decl_ref.DeclarationRef> = [
   boot_attempt_console_reading_decl_ref,
-  decl_ref(module_path: "gunbc.machine_intake.mtcollins1_power_on_account", decl_name: "SpanConsoleReading"),
-  decl_ref(module_path: "gunbc.machine_intake.mtcollins1_power_on_account", decl_name: "span_console_readings"),
-  decl_ref(
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_power_on_account", decl_name: "SpanConsoleReading"),
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_power_on_account", decl_name: "span_console_readings"),
+  std.decl_ref.decl_ref(
     module_path: "gunbc.machine_intake.mtcollins1_console_milestone_observation",
     decl_name: "ConsoleMilestoneObservation",
   ),
-  decl_ref(
+  std.decl_ref.decl_ref(
     module_path: "gunbc.machine_intake.mtcollins1_console_milestone_observation",
     decl_name: "mtcollins1_console_milestones",
   ),
-  decl_ref(
+  std.decl_ref.decl_ref(
     module_path: "gunbc.machine_intake.mtcollins1_console_milestone_observation",
     decl_name: "console_milestone_sighting_text",
   ),
 ]
 
-fn boot_attempt_console_debt_condition(ref: DeclarationRef) -> DissolutionCondition {
-  retires_dissolution(ref: ref)
+fn boot_attempt_console_debt_condition(ref: std.decl_ref.DeclarationRef) -> std.dissolution.DissolutionCondition {
+  std.dissolution.retires_dissolution(ref: ref)
 }
 
-fn boot_attempt_console_debt_outstanding(present_decls: List<DeclarationRef>) -> List<DeclarationRef> {
-  filter(boot_attempt_console_debt_refs, ref => match dissolution_status(
+fn boot_attempt_console_debt_outstanding(present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.decl_ref.DeclarationRef> {
+  filter(boot_attempt_console_debt_refs, ref => match std.dissolution.dissolution_status(
     condition: boot_attempt_console_debt_condition(ref: ref),
     present_decls: present_decls,
   ) {
@@ -491,7 +484,7 @@ fn boot_attempt_console_debt_outstanding(present_decls: List<DeclarationRef>) ->
   })
 }
 
-fn boot_attempt_console_debt_status(present_decls: List<DeclarationRef>) -> DissolutionStatus {
+fn boot_attempt_console_debt_status(present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.dissolution.DissolutionStatus {
   if length(xs: boot_attempt_console_debt_outstanding(present_decls: present_decls)) == 0 {
     DissolutionFired
   } else {

@@ -1,141 +1,130 @@
 module test.claim.srv3.srv3_install_media_fetch_real_execution_witness
 
-import std.types { String, NonEmptyStr, FilePath }
-import gunbc.url_file_acquisition { observe_url_file }
-import gunbc.artifact_acquisition {
-  AcquisitionObservation, AcquisitionAbsent, AcquisitionVerified, AcquisitionDigestMismatch, AcquisitionProbeFailed,
-}
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host_state_root { isolated_host_state_tree }
-import gunbc.provisioning.install_media_store { install_media_store, install_media_store_path, InstallMediaStoreReading, InstallMediaStoreReady, InstallMediaStoreUnready, install_media_install_path, install_media_part_path, install_media_parent_directory }
-import extdeps.provisioning.ubuntu_install_media { noble_numbat_2404_3_live_server_arm64, ubuntu_install_media_filename }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data real_execution_home_doc: String = "These three witnesses drive real shell/filesystem effects (shell.Mktemp.Dir, Filesystem.Write, shell.Remove.RecursiveForce have no mock_response - dag/extdeps/shell/shell.dag - so they cannot run in CI's default Hermetic discovery corpus, dag/std/execution_mode.dag). Split out of srv3_install_media_fetch_witness.dag so that file's pure classification witnesses keep hermetic per-PR discovery; these three are excluded from discovery (gunbc.ci.ci_layer_roots witness_exclusion_substrings) and re-enrolled as declared Wet explicit entries (bin_witness_wet_entries), same lane as the bin-execution witnesses."
 
 data install_media_fetch_fixture_content: String = "gunbc-fetch-fixture\n"
-data install_media_fetch_fixture_sha256: NonEmptyStr = "eaa07ba0ed4429e01ecb4a645b81efd5cc718c1b5a4d3e021a63bdecc89290ba" as NonEmptyStr
-data install_media_fetch_fixture_wrong_sha256: NonEmptyStr = "0000000000000000000000000000000000000000000000000000000000000000" as NonEmptyStr
+data install_media_fetch_fixture_sha256: std.types.NonEmptyStr = "eaa07ba0ed4429e01ecb4a645b81efd5cc718c1b5a4d3e021a63bdecc89290ba" as std.types.NonEmptyStr
+data install_media_fetch_fixture_wrong_sha256: std.types.NonEmptyStr = "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr
 
 test fn install_media_hash_matches_true_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let path = concat(dir.path as String, "/fixture") as NonEmptyStr
-  let wrote = Filesystem.Write(path: path as String, content: install_media_fetch_fixture_content)
-  let matched = observe_url_file(path: path, expected_hash: install_media_fetch_fixture_sha256) == AcquisitionVerified
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let path = concat(dir.path as String, "/fixture") as std.types.NonEmptyStr
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: install_media_fetch_fixture_content)
+  let matched = gunbc.url_file_acquisition.observe_url_file(path: path, expected_hash: install_media_fetch_fixture_sha256) == gunbc.artifact_acquisition.AcquisitionVerified
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && matched
 }
 
 test fn install_media_hash_matches_false_on_wrong_hash_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let path = concat(dir.path as String, "/fixture") as NonEmptyStr
-  let wrote = Filesystem.Write(path: path as String, content: install_media_fetch_fixture_content)
-  let matched = observe_url_file(path: path, expected_hash: install_media_fetch_fixture_wrong_sha256) == AcquisitionDigestMismatch
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let path = concat(dir.path as String, "/fixture") as std.types.NonEmptyStr
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: install_media_fetch_fixture_content)
+  let matched = gunbc.url_file_acquisition.observe_url_file(path: path, expected_hash: install_media_fetch_fixture_wrong_sha256) == gunbc.artifact_acquisition.AcquisitionDigestMismatch
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && matched
 }
 
 test fn observe_install_media_fetch_covers_absent_verified_and_mismatch_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let missing_path = concat(dir.path as String, "/does-not-exist") as NonEmptyStr
-  let present_path = concat(dir.path as String, "/present") as NonEmptyStr
-  let wrote = Filesystem.Write(path: present_path as String, content: install_media_fetch_fixture_content)
-  let absent_ok = observe_url_file(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let missing_path = concat(dir.path as String, "/does-not-exist") as std.types.NonEmptyStr
+  let present_path = concat(dir.path as String, "/present") as std.types.NonEmptyStr
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: present_path as String, content: install_media_fetch_fixture_content)
+  let absent_ok = gunbc.url_file_acquisition.observe_url_file(
     path: missing_path,
     expected_hash: install_media_fetch_fixture_sha256,
-  ) == AcquisitionAbsent
-  let verified_ok = observe_url_file(
+  ) == gunbc.artifact_acquisition.AcquisitionAbsent
+  let verified_ok = gunbc.url_file_acquisition.observe_url_file(
     path: present_path,
     expected_hash: install_media_fetch_fixture_sha256,
-  ) == AcquisitionVerified
-  let mismatch_ok = observe_url_file(
+  ) == gunbc.artifact_acquisition.AcquisitionVerified
+  let mismatch_ok = gunbc.url_file_acquisition.observe_url_file(
     path: present_path,
     expected_hash: install_media_fetch_fixture_wrong_sha256,
-  ) == AcquisitionDigestMismatch
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  ) == gunbc.artifact_acquisition.AcquisitionDigestMismatch
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && absent_ok && verified_ok && mismatch_ok
 }
 
-fn probe_failed(o: AcquisitionObservation) -> Bool {
+fn probe_failed(o: gunbc.artifact_acquisition.AcquisitionObservation) -> Bool {
   match o {
-    AcquisitionProbeFailed { reason: _ } => true
-    AcquisitionAbsent => false
-    AcquisitionVerified => false
-    AcquisitionDigestMismatch => false
+    gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: _ } => true
+    gunbc.artifact_acquisition.AcquisitionAbsent => false
+    gunbc.artifact_acquisition.AcquisitionVerified => false
+    gunbc.artifact_acquisition.AcquisitionDigestMismatch => false
   }
 }
 
 test fn a_non_regular_entry_refuses_and_a_missing_parent_is_absent_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let occupied = concat(dir.path as String, "/occupied") as NonEmptyStr
-  let made = shell.Mkdir.Parents(path: occupied as FilePath)
-  let refused = probe_failed(o: observe_url_file(path: occupied, expected_hash: install_media_fetch_fixture_sha256))
-  let occupied_slashed = concat(dir.path as String, "/occupied/") as NonEmptyStr
-  let refused_slash = probe_failed(o: observe_url_file(path: occupied_slashed, expected_hash: install_media_fetch_fixture_sha256))
-  let nested = concat(dir.path as String, "/not-yet/fixture") as NonEmptyStr
-  let absent_ok = observe_url_file(path: nested, expected_hash: install_media_fetch_fixture_sha256) == AcquisitionAbsent
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let occupied = concat(dir.path as String, "/occupied") as std.types.NonEmptyStr
+  let made = extdeps.shell.shell.Mkdir.Parents(path: occupied as std.types.FilePath)
+  let refused = probe_failed(o: gunbc.url_file_acquisition.observe_url_file(path: occupied, expected_hash: install_media_fetch_fixture_sha256))
+  let occupied_slashed = concat(dir.path as String, "/occupied/") as std.types.NonEmptyStr
+  let refused_slash = probe_failed(o: gunbc.url_file_acquisition.observe_url_file(path: occupied_slashed, expected_hash: install_media_fetch_fixture_sha256))
+  let nested = concat(dir.path as String, "/not-yet/fixture") as std.types.NonEmptyStr
+  let absent_ok = gunbc.url_file_acquisition.observe_url_file(path: nested, expected_hash: install_media_fetch_fixture_sha256) == gunbc.artifact_acquisition.AcquisitionAbsent
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && made.success && refused && refused_slash && absent_ok
 }
 
 test fn media_bytes_written_before_the_cutover_read_back_through_the_sealed_store() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let tree = isolated_host_state_tree(dir: dir.path)
-  let made = shell.Mkdir.Parents(path: install_media_store_path(tree: tree) as FilePath)
-  let old_name = concat(concat(install_media_store_path(tree: tree) as String, "/"), ubuntu_install_media_filename(artifact: noble_numbat_2404_3_live_server_arm64) as String)
-  let wrote = Filesystem.Write(path: old_name, content: install_media_fetch_fixture_content)
-  let read = Filesystem.Read(path: old_name)
-  let ok = match install_media_store(tree: tree) {
-    InstallMediaStoreReady { store: s } =>
-      install_media_install_path(store: s, artifact: noble_numbat_2404_3_live_server_arm64) as String == old_name
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let tree = gunbc.host_state_root.isolated_host_state_tree(dir: dir.path)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.provisioning.install_media_store.install_media_store_path(tree: tree) as std.types.FilePath)
+  let old_name = concat(concat(gunbc.provisioning.install_media_store.install_media_store_path(tree: tree) as String, "/"), extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64) as String)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: old_name, content: install_media_fetch_fixture_content)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: old_name)
+  let ok = match gunbc.provisioning.install_media_store.install_media_store(tree: tree) {
+    gunbc.provisioning.install_media_store.InstallMediaStoreReady { store: s } =>
+      gunbc.provisioning.install_media_store.install_media_install_path(store: s, artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64) as String == old_name
         && read.success
         && read.content == install_media_fetch_fixture_content
-        && install_media_part_path(store: s, artifact: noble_numbat_2404_3_live_server_arm64) as String == concat(old_name, ".part")
-    InstallMediaStoreUnready { detail: _ } => false
+        && gunbc.provisioning.install_media_store.install_media_part_path(store: s, artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64) as String == concat(old_name, ".part")
+    gunbc.provisioning.install_media_store.InstallMediaStoreUnready { detail: _ } => false
   }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && made.success && wrote.success && ok && cleaned.success
 }
 
 test fn the_mint_refuses_an_unconverged_host_and_creates_nothing_itself() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let tree = isolated_host_state_tree(dir: dir.path)
-  let reading = install_media_store(tree: tree)
-  let listed_after = Filesystem.List(path: join([dir.path as String, "/", "artifacts"], ""))
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let tree = gunbc.host_state_root.isolated_host_state_tree(dir: dir.path)
+  let reading = gunbc.provisioning.install_media_store.install_media_store(tree: tree)
+  let listed_after = extdeps.filesystem.filesystem_io.Filesystem.List(path: join([dir.path as String, "/", "artifacts"], ""))
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   let refused = match reading {
-    InstallMediaStoreReady { store: _ } => false
-    InstallMediaStoreUnready { detail: _ } => true
+    gunbc.provisioning.install_media_store.InstallMediaStoreReady { store: _ } => false
+    gunbc.provisioning.install_media_store.InstallMediaStoreUnready { detail: _ } => true
   }
   dir.success && refused && !listed_after.success && cleaned.success
 }
 
 test fn the_mint_admits_a_converged_host_where_provisioning_created_artifacts() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let tree = isolated_host_state_tree(dir: dir.path)
-  let made = shell.Mkdir.Parents(path: join([dir.path as String, "/", "artifacts"], "") as FilePath)
-  let reading = install_media_store(tree: tree)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let tree = gunbc.host_state_root.isolated_host_state_tree(dir: dir.path)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: join([dir.path as String, "/", "artifacts"], "") as std.types.FilePath)
+  let reading = gunbc.provisioning.install_media_store.install_media_store(tree: tree)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   let ok = match reading {
-    InstallMediaStoreReady { store: s } => install_media_parent_directory(store: s) as String == join([dir.path as String, "/", "artifacts"], "")
-    InstallMediaStoreUnready { detail: _ } => false
+    gunbc.provisioning.install_media_store.InstallMediaStoreReady { store: s } => gunbc.provisioning.install_media_store.install_media_parent_directory(store: s) as String == join([dir.path as String, "/", "artifacts"], "")
+    gunbc.provisioning.install_media_store.InstallMediaStoreUnready { detail: _ } => false
   }
   dir.success && made.success && ok && cleaned.success
 }
 
 test fn the_mint_refuses_when_the_artifacts_path_is_not_a_directory() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let tree = isolated_host_state_tree(dir: dir.path)
-  let artifacts = join([dir.path as String, "/", "artifacts"], "") as NonEmptyStr
-  let wrote = Filesystem.WriteCreateNew(path: artifacts as String, content: "not a directory" as NonEmptyStr)
-  let reading = install_media_store(tree: tree)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let tree = gunbc.host_state_root.isolated_host_state_tree(dir: dir.path)
+  let artifacts = join([dir.path as String, "/", "artifacts"], "") as std.types.NonEmptyStr
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: artifacts as String, content: "not a directory" as std.types.NonEmptyStr)
+  let reading = gunbc.provisioning.install_media_store.install_media_store(tree: tree)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   let refused = match reading {
-    InstallMediaStoreReady { store: _ } => false
-    InstallMediaStoreUnready { detail: _ } => true
+    gunbc.provisioning.install_media_store.InstallMediaStoreReady { store: _ } => false
+    gunbc.provisioning.install_media_store.InstallMediaStoreUnready { detail: _ } => true
   }
   dir.success && wrote.success && cleaned.success && refused
 }

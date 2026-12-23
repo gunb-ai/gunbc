@@ -1,164 +1,152 @@
 module extdeps.tax.us_irs_fica
 
-import std.types { Int, List }
-import std.measure { MoneyAmountMicro, basis_point, money_amount_micro }
-import extdeps.currency.currency { Usd }
-import extdeps.payroll.contribution {
-  ContributionSpec,
-  FromFirstDollarUncapped, CappedAtAnnualLimit, AboveAnnualThreshold,
-  Employer, Worker,
-  CalendarYearAssessed, EmployerWorkerRelationship,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.irs.gov/publications/p15"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tax.us_irs_fica",
       decl_name: "fica_specs_2025",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data us_social_security_wage_base_2025: MoneyAmountMicro = money_amount_micro(count: 176100000000)
+data us_social_security_wage_base_2025: std.measure.MoneyAmountMicro = std.measure.money_amount_micro(count: 176100000000)
 
-data us_social_security_wage_base_2026: MoneyAmountMicro = money_amount_micro(count: 184500000000)
+data us_social_security_wage_base_2026: std.measure.MoneyAmountMicro = std.measure.money_amount_micro(count: 184500000000)
 
-data us_additional_medicare_withholding_threshold: MoneyAmountMicro = money_amount_micro(count: 200000000000)
+data us_additional_medicare_withholding_threshold: std.measure.MoneyAmountMicro = std.measure.money_amount_micro(count: 200000000000)
 
-data us_social_security_employee_2025: ContributionSpec = ContributionSpec {
+data us_social_security_employee_2025: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-oasdi-employee-2025",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 620),
-  band: CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2025 },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 620),
+  band: extdeps.payroll.contribution.CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2025 },
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-social-security-wages",
 }
 
-data us_social_security_employer_2025: ContributionSpec = ContributionSpec {
+data us_social_security_employer_2025: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-oasdi-employer-2025",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 620),
-  band: CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2025 },
-  borne_by: Employer,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 620),
+  band: extdeps.payroll.contribution.CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2025 },
+  borne_by: extdeps.payroll.contribution.Employer,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-social-security-wages",
 }
 
-data us_medicare_employee_2025: ContributionSpec = ContributionSpec {
+data us_medicare_employee_2025: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-hi-employee-2025",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 145),
-  band: FromFirstDollarUncapped,
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 145),
+  band: extdeps.payroll.contribution.FromFirstDollarUncapped,
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-medicare-wages",
 }
 
-data us_medicare_employer_2025: ContributionSpec = ContributionSpec {
+data us_medicare_employer_2025: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-hi-employer-2025",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 145),
-  band: FromFirstDollarUncapped,
-  borne_by: Employer,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 145),
+  band: extdeps.payroll.contribution.FromFirstDollarUncapped,
+  borne_by: extdeps.payroll.contribution.Employer,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-medicare-wages",
 }
 
-data us_additional_medicare_employer_withholding_2025: ContributionSpec = ContributionSpec {
+data us_additional_medicare_employer_withholding_2025: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-additional-medicare-employer-withholding-2025",
   effective_year: 2025,
-  currency: Usd,
-  rate: basis_point(count: 90),
-  band: AboveAnnualThreshold { annual_threshold: us_additional_medicare_withholding_threshold },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 90),
+  band: extdeps.payroll.contribution.AboveAnnualThreshold { annual_threshold: us_additional_medicare_withholding_threshold },
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-medicare-wages",
 }
 
-data us_social_security_employee_2026: ContributionSpec = ContributionSpec {
+data us_social_security_employee_2026: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-oasdi-employee-2026",
   effective_year: 2026,
-  currency: Usd,
-  rate: basis_point(count: 620),
-  band: CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2026 },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 620),
+  band: extdeps.payroll.contribution.CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2026 },
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-social-security-wages",
 }
 
-data us_social_security_employer_2026: ContributionSpec = ContributionSpec {
+data us_social_security_employer_2026: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-oasdi-employer-2026",
   effective_year: 2026,
-  currency: Usd,
-  rate: basis_point(count: 620),
-  band: CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2026 },
-  borne_by: Employer,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 620),
+  band: extdeps.payroll.contribution.CappedAtAnnualLimit { annual_limit: us_social_security_wage_base_2026 },
+  borne_by: extdeps.payroll.contribution.Employer,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-social-security-wages",
 }
 
-data us_medicare_employee_2026: ContributionSpec = ContributionSpec {
+data us_medicare_employee_2026: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-hi-employee-2026",
   effective_year: 2026,
-  currency: Usd,
-  rate: basis_point(count: 145),
-  band: FromFirstDollarUncapped,
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 145),
+  band: extdeps.payroll.contribution.FromFirstDollarUncapped,
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-medicare-wages",
 }
 
-data us_medicare_employer_2026: ContributionSpec = ContributionSpec {
+data us_medicare_employer_2026: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-hi-employer-2026",
   effective_year: 2026,
-  currency: Usd,
-  rate: basis_point(count: 145),
-  band: FromFirstDollarUncapped,
-  borne_by: Employer,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 145),
+  band: extdeps.payroll.contribution.FromFirstDollarUncapped,
+  borne_by: extdeps.payroll.contribution.Employer,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-medicare-wages",
 }
 
-data us_additional_medicare_employer_withholding_2026: ContributionSpec = ContributionSpec {
+data us_additional_medicare_employer_withholding_2026: extdeps.payroll.contribution.ContributionSpec = extdeps.payroll.contribution.ContributionSpec {
   name: "us-irs-additional-medicare-employer-withholding-2026",
   effective_year: 2026,
-  currency: Usd,
-  rate: basis_point(count: 90),
-  band: AboveAnnualThreshold { annual_threshold: us_additional_medicare_withholding_threshold },
-  borne_by: Worker,
-  assessment_window: CalendarYearAssessed,
-  aggregation_scope: EmployerWorkerRelationship,
+  currency: extdeps.currency.currency.Usd,
+  rate: std.measure.basis_point(count: 90),
+  band: extdeps.payroll.contribution.AboveAnnualThreshold { annual_threshold: us_additional_medicare_withholding_threshold },
+  borne_by: extdeps.payroll.contribution.Worker,
+  assessment_window: extdeps.payroll.contribution.CalendarYearAssessed,
+  aggregation_scope: extdeps.payroll.contribution.EmployerWorkerRelationship,
   contribution_base: "us-irs-medicare-wages",
 }
 
-data fica_specs_2025: List<ContributionSpec> = [
+data fica_specs_2025: std.types.List<extdeps.payroll.contribution.ContributionSpec> = [
   us_social_security_employee_2025,
   us_social_security_employer_2025,
   us_medicare_employee_2025,
@@ -166,7 +154,7 @@ data fica_specs_2025: List<ContributionSpec> = [
   us_additional_medicare_employer_withholding_2025,
 ]
 
-data fica_specs_2026: List<ContributionSpec> = [
+data fica_specs_2026: std.types.List<extdeps.payroll.contribution.ContributionSpec> = [
   us_social_security_employee_2026,
   us_social_security_employer_2026,
   us_medicare_employee_2026,

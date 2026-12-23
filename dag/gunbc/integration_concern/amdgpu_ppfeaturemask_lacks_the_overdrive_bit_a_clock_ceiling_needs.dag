@@ -1,39 +1,33 @@
 module gunbc.integration_concern.amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern {
-  ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap, CitesDeclaration,
-  fleet_host_state_pass_2026_11_24_revision,
-}
 
-data amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs: IntegrationConcern = IntegrationConcern {
+data amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs",
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "extdeps.gpu.amd", decl_name: "amd_radeon_ai_pro_r9700_catalog"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "extdeps.gpu.amd", decl_name: "amd_radeon_ai_pro_r9700_catalog"),
     tail: [
-      decl_ref(module_path: "gunbc.fleet.gpu_power_cap_boot_state", decl_name: "fleet_power_cap_boot_units_beyond_srv1"),
-      decl_ref(module_path: "gunbc.serving.gpu_power_state_policy", decl_name: "h11_r9700_cap_decision"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.gpu_power_cap_boot_state", decl_name: "fleet_power_cap_boot_units_beyond_srv1"),
+      std.decl_ref.decl_ref(module_path: "gunbc.serving.gpu_power_state_policy", decl_name: "h11_r9700_cap_decision"),
     ],
   },
   question: "Is a clock ceiling on the R9700 required -- that is, are its 400-450 W two-second spikes what trips the strip -- and if so, who authorizes the kernel parameter and the reboot that would set the OverDrive bit?",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "extdeps.gpu.amd", decl_name: "amd_radeon_ai_pro_r9700_catalog"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "extdeps.gpu.amd", decl_name: "amd_radeon_ai_pro_r9700_catalog"),
     requirement: "A per-card SM clock ceiling for the Radeon AI PRO R9700 at host-6ce85c (h11-a16), the amdgpu counterpart of the `nvidia-smi -lgc` locks recorded on srv4 and ken. It cannot be expressed or applied today: the card's ppfeaturemask reads 0xfff7bfff and lacks the OverDrive bit the ceiling needs, so the route is a kernel parameter plus a reboot (operator's call, not taken), and neither the published-figure catalog nor any model of this host's kernel module parameters carries a feature mask or an amdgpu module parameter to record the finding or the change in.",
-    standing: RequirementUnestablished {
+    standing: gunbc.integration_concern.RequirementUnestablished {
       decided_by: "a reading that ties the R9700's 400-450 W two-second spikes to the surge-strip trips of 2026-11-24 (~09:19 and ~21:57 UTC): per-socket power on the strip, or the spike's timestamp against the trip's. If they coincide, the ceiling is required and the kernel parameter and reboot become the thing to schedule; if they do not, the operator's decision to leave this card unlocked at the 2026-11-24 pass stands and this row closes as distinct.",
     },
   },
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
-      revision: fleet_host_state_pass_2026_11_24_revision,
-      evidence: FreeSemigroup {
-        head: CitesDeclaration {
-          declaration: decl_ref(module_path: "gunbc.fleet.gpu_power_cap_boot_state", decl_name: "fleet_power_cap_boot_units_beyond_srv1"),
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: gunbc.integration_concern.fleet_host_state_pass_2026_11_24_revision,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration {
+          declaration: std.decl_ref.decl_ref(module_path: "gunbc.fleet.gpu_power_cap_boot_state", decl_name: "fleet_power_cap_boot_units_beyond_srv1"),
         },
         tail: [
-          CitesDeclaration {
-            declaration: decl_ref(module_path: "extdeps.gpu.amd", decl_name: "r9700_figures_standing"),
+          gunbc.integration_concern.CitesDeclaration {
+            declaration: std.decl_ref.decl_ref(module_path: "extdeps.gpu.amd", decl_name: "r9700_figures_standing"),
           },
         ],
       },
@@ -41,5 +35,5 @@ data amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs: Integra
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Open,
 }

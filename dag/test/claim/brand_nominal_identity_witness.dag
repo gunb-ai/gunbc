@@ -1,25 +1,9 @@
 module test.claim.brand_nominal_identity_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import std.algebra { list_flat_map, list_append, for_all }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  single_module_fixture,
-  selector_all_blocking,
-  selector_classes,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  row_count,
-  row_selector_counts_eq,
-  rows_all, measure_occurrences }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type BrandArm {
   name: String
@@ -28,7 +12,7 @@ type BrandArm {
   expect_class: String
 }
 
-data brand_arms: List<BrandArm> = [
+data brand_arms: std.types.List<BrandArm> = [
   BrandArm {
     name: "collision",
     source: "module bni_probe\ntype BniA = String where brand(\"bni_collide\")\ntype BniB = String where brand(\"bni_collide\")\nfn bni_f(a: BniA) -> BniB { a as BniB }\n",
@@ -67,65 +51,65 @@ data brand_arms: List<BrandArm> = [
   }
 ]
 
-fn arm_fixture(a: BrandArm) -> RunnerFixtureManifest {
-  single_module_fixture(source: inline_fixture_module(content: a.source))
+fn arm_fixture(a: BrandArm) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: a.source))
 }
 
 data no_arm_probe_source: String = "module bni_probe_unmatched_lookup\nfn bni_identity(x: String) -> String { x }\n"
 
-fn unmatched_lookup_rows() -> List<CompileFixtureRow> {
-  [row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: no_arm_probe_source)),
-    selector: selector_classes(classes: ["ClaimInvariantArmNameNotFound"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn unmatched_lookup_rows() -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
+  [gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: no_arm_probe_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ClaimInvariantArmNameNotFound"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )]
 }
 
-fn refusing_rows(wanted: String) -> List<CompileFixtureRow> {
+fn refusing_rows(wanted: String) -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
   let matched = brand_arms |> filter(a => a.name == wanted)
   if (matched |> count) == 0 { unmatched_lookup_rows() } else {
     matched
       |> map(a =>
-        row_count(
+        gunbc.instruments.multi_module_compile_fixture.row_count(
           fixture: arm_fixture(a),
-          selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-          cmp: cmp_at_least(),
+          selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [a.expect_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+          cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
           k: 1,
-          measure: measure_occurrences(),
+          measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
         ),
       )
   }
 }
 
-fn targeted_equals_blocking(a: BrandArm) -> CompileFixtureRow {
-  row_selector_counts_eq(
+fn targeted_equals_blocking(a: BrandArm) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
     fixture: arm_fixture(a),
-    selector_a: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-    cmp: cmp_eq(),
-    selector_b: selector_all_blocking()
+    selector_a: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [a.expect_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    selector_b: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking()
   )
 }
 
-fn accepting_rows(wanted: String) -> List<CompileFixtureRow> {
+fn accepting_rows(wanted: String) -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
   let matched = brand_arms |> filter(a => a.name == wanted)
   if (matched |> count) == 0 { unmatched_lookup_rows() } else {
     matched
       |> map(a =>
-        row_count(fixture: arm_fixture(a), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()))
+        gunbc.instruments.multi_module_compile_fixture.row_count(fixture: arm_fixture(a), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()))
   }
 }
 
-fn arm_rows(a: BrandArm) -> List<CompileFixtureRow> {
-  if a.expect_blocking { list_append(left: refusing_rows(wanted: a.name), right: [targeted_equals_blocking(a)]) } else { accepting_rows(wanted: a.name) }
+fn arm_rows(a: BrandArm) -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
+  if a.expect_blocking { std.algebra.list_append(left: refusing_rows(wanted: a.name), right: [targeted_equals_blocking(a)]) } else { accepting_rows(wanted: a.name) }
 }
 
-fn arm_names() -> List<String> {
+fn arm_names() -> std.types.List<String> {
   brand_arms |> map(a => a.name)
 }
 
-fn count_occurrences(xs: List<String>, wanted: String) -> Int {
+fn count_occurrences(xs: std.types.List<String>, wanted: String) -> Int {
   xs |> filter(x => x == wanted) |> count
 }
 
@@ -136,30 +120,30 @@ test fn b_all_six_arms_are_enrolled() -> Bool {
   let names = arm_names()
   let required = ["collision", "mismatch", "construct", "dual", "strip", "undeclared_site"]
   total == 6 && refusing == 3 && accepting == 3 && refusing + accepting == total
-    && for_all(xs: required, predicate: fn(n) { count_occurrences(xs: names, wanted: n) == 1 })
+    && std.algebra.for_all(xs: required, predicate: fn(n) { count_occurrences(xs: names, wanted: n) == 1 })
 }
 
 test fn b_arm_names_are_pairwise_distinct() -> Bool {
   arm_names() |> all(n => count_occurrences(xs: arm_names(), wanted: n) == 1)
 }
 
-test fn b_every_arm_behaves_as_declared() -> CompileFixtureRow {
-  rows_all(list_flat_map(xs: brand_arms, f: a => arm_rows(a)))
+test fn b_every_arm_behaves_as_declared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(std.algebra.list_flat_map(xs: brand_arms, f: a => arm_rows(a)))
 }
 
 
-test fn b_collision_and_dual_are_distinguished() -> CompileFixtureRow {
-  rows_all(list_append(left: refusing_rows(wanted: "collision"), right: accepting_rows(wanted: "dual")))
+test fn b_collision_and_dual_are_distinguished() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(std.algebra.list_append(left: refusing_rows(wanted: "collision"), right: accepting_rows(wanted: "dual")))
 }
 
-test fn b_mismatch_and_construct_are_distinguished() -> CompileFixtureRow {
-  rows_all(list_append(left: refusing_rows(wanted: "mismatch"), right: accepting_rows(wanted: "construct")))
+test fn b_mismatch_and_construct_are_distinguished() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(std.algebra.list_append(left: refusing_rows(wanted: "mismatch"), right: accepting_rows(wanted: "construct")))
 }
 
-test fn b_strip_is_accepted_where_bare_mismatch_refuses() -> CompileFixtureRow {
-  rows_all(list_append(left: refusing_rows(wanted: "mismatch"), right: accepting_rows(wanted: "strip")))
+test fn b_strip_is_accepted_where_bare_mismatch_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(std.algebra.list_append(left: refusing_rows(wanted: "mismatch"), right: accepting_rows(wanted: "strip")))
 }
 
-test fn b_undeclared_site_refuses_like_a_declared_mismatch() -> CompileFixtureRow {
-  rows_all(list_append(left: refusing_rows(wanted: "undeclared_site"), right: refusing_rows(wanted: "mismatch")))
+test fn b_undeclared_site_refuses_like_a_declared_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(std.algebra.list_append(left: refusing_rows(wanted: "undeclared_site"), right: refusing_rows(wanted: "mismatch")))
 }

@@ -1,73 +1,58 @@
 module test.claim.fabric.fabric_store_operation_admission_witness
 
-import std.types { String, NonEmptyStr, Secret, List }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.effect_grant { Grant, Write, NamespacePosition, CodeNameTree }
-import std.scoped_authorization { AttemptIdentity, AuthorizationScope, AuthorizedAction, intent_frame_head }
-import extdeps.crypto.mac { MacKey, HmacSha256 }
-import gunbc.auth.approval_decision_store { StoredApprovalRequest, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyFileAbsent, approval_mac_key_id }
-import gunbc.auth.approval_store_receipt { approval_store_receipt_mac_key_id, approval_store_receipt_mac_key_path, store_receipt_claims }
-import gunbc.auth.approval_capability { ApprovalCapability }
-import gunbc.fabric.fabric_store_operation_admission {
-  protected_head_of, ConsentClaimSlotHead, ConsentFilingSlotHead, AuthorityPartitionHead,
-  admit_store_operation, approved_operation, ClaimConsent, NoApprovalFlowForOperation, StoreOperationAdmitted, StoreOperationRefused, StoreOperationCredential, StoreOperationAdmission,
-  NoOperationCredential, PresentedApproval,
-  ApprovalAbsent, IntentNotTheApprovedRevision, IntentScopeNotAdmissible, OperationUnclassifiable, ReceiptKeyUnavailable,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fw_receipt_key_hex: String = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 data fw_consent_head: String = "cas-slot-scoped-authorization-esc-d0-1"
 
-fn fw_receipt_key() -> MacKey {
-  MacKey { id: approval_store_receipt_mac_key_id, suite: HmacSha256, material: fw_receipt_key_hex as Secret }
+fn fw_receipt_key() -> extdeps.crypto.mac.MacKey {
+  extdeps.crypto.mac.MacKey { id: gunbc.auth.approval_store_receipt.approval_store_receipt_mac_key_id, suite: extdeps.crypto.mac.HmacSha256, material: fw_receipt_key_hex as Secret }
 }
 
-fn fw_d0_scope() -> AuthorizationScope {
-  AuthorizationScope { verb: Write, resource: NamespacePosition { tree: CodeNameTree, path: ["gunbc", "spark", "pair_serving_authority"] }, action: ("suspend-pair-serving-authority" as NonEmptyStr) as AuthorizedAction }
+fn fw_d0_scope() -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.CodeNameTree, path: ["gunbc", "spark", "pair_serving_authority"] }, action: ("suspend-pair-serving-authority" as std.types.NonEmptyStr) as std.scoped_authorization.AuthorizedAction }
 }
 
-fn fw_other_scope() -> AuthorizationScope {
-  AuthorizationScope { verb: Write, resource: NamespacePosition { tree: CodeNameTree, path: ["gunbc", "spark", "something_else"] }, action: ("other-operation" as NonEmptyStr) as AuthorizedAction }
+fn fw_other_scope() -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope { verb: std.effect_grant.Write, resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.CodeNameTree, path: ["gunbc", "spark", "something_else"] }, action: ("other-operation" as std.types.NonEmptyStr) as std.scoped_authorization.AuthorizedAction }
 }
 
-fn fw_intent(scope: AuthorizationScope) -> String {
-  match intent_frame_head(schema: "witness-intent/v1" as NonEmptyStr, scopes: [scope]) {
-    Present { value: h } => join([h, "\ntarget=group-a\nattempt=tx-d0\n"], "")
-    Absent => ""
+fn fw_intent(scope: std.scoped_authorization.AuthorizationScope) -> String {
+  match std.scoped_authorization.intent_frame_head(schema: "witness-intent/v1" as std.types.NonEmptyStr, scopes: [scope]) {
+    std.optional.Present { value: h } => join([h, "\ntarget=group-a\nattempt=tx-d0\n"], "")
+    std.optional.Absent => ""
   }
 }
 
-fn fw_pinned_receipt(intent: String, revision: NonEmptyStr, tag: NonEmptyStr) -> StoreOperationCredentialOrNone {
-  let filed = StoredApprovalRequest {
-    escalation_id: "esc-d0-1", request_revision: revision, attempt: ("tx-d0" as NonEmptyStr) as AttemptIdentity,
+fn fw_pinned_receipt(intent: String, revision: std.types.NonEmptyStr, tag: std.types.NonEmptyStr) -> StoreOperationCredentialOrNone {
+  let filed = gunbc.auth.approval_decision_store.StoredApprovalRequest {
+    escalation_id: "esc-d0-1", request_revision: revision, attempt: ("tx-d0" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity,
     requester: "witness", purpose: "witness d0", destructive: true,
-    issued_at: "2026-09-28T00:00:00Z", expires_at: "2026-09-28T01:00:00Z", key_id: approval_mac_key_id,
+    issued_at: "2026-09-28T00:00:00Z", expires_at: "2026-09-28T01:00:00Z", key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
-  HaveReceipt { credential: PresentedApproval {
-    receipt: ApprovalCapability { claims: store_receipt_claims(filed: filed, revision: revision, decided_at: "2026-09-28T00:10:00Z", execute_by: "2026-09-28T01:00:00Z"), tag_b64url: tag },
+  HaveReceipt { credential: gunbc.fabric.fabric_store_operation_admission.PresentedApproval {
+    receipt: gunbc.auth.approval_capability.ApprovalCapability { claims: gunbc.auth.approval_store_receipt.store_receipt_claims(filed: filed, revision: revision, decided_at: "2026-09-28T00:10:00Z", execute_by: "2026-09-28T01:00:00Z"), tag_b64url: tag },
     intent_text: intent,
   } }
 }
 
 fn fw_receipt_d0() -> StoreOperationCredentialOrNone {
-  fw_pinned_receipt(intent: fw_intent(scope: fw_d0_scope()), revision: "sha256:c9bd53d25b2756f52cbffe878e28dfb8e121ec0177e8da265adcb1e5221af1ca" as NonEmptyStr, tag: "KadxLVqCx5DF7rP9FT1ENLSKl7rLJhiMAyXDil5SOyQ=" as NonEmptyStr)
+  fw_pinned_receipt(intent: fw_intent(scope: fw_d0_scope()), revision: "sha256:c9bd53d25b2756f52cbffe878e28dfb8e121ec0177e8da265adcb1e5221af1ca" as std.types.NonEmptyStr, tag: "KadxLVqCx5DF7rP9FT1ENLSKl7rLJhiMAyXDil5SOyQ=" as std.types.NonEmptyStr)
 }
 
 fn fw_receipt_other_scope() -> StoreOperationCredentialOrNone {
-  fw_pinned_receipt(intent: fw_intent(scope: fw_other_scope()), revision: "sha256:d729323109c0374ffffad30492948e41be5c53dddeb364059afabe49f0707f27" as NonEmptyStr, tag: "ar7XylYrvpB1gEF8gmyz7b132n_UBG1Q9k9tk0ub6uk=" as NonEmptyStr)
+  fw_pinned_receipt(intent: fw_intent(scope: fw_other_scope()), revision: "sha256:d729323109c0374ffffad30492948e41be5c53dddeb364059afabe49f0707f27" as std.types.NonEmptyStr, tag: "ar7XylYrvpB1gEF8gmyz7b132n_UBG1Q9k9tk0ub6uk=" as std.types.NonEmptyStr)
 }
 
 type StoreOperationCredentialOrNone
-  = HaveReceipt { credential: StoreOperationCredential }
+  = HaveReceipt { credential: gunbc.fabric.fabric_store_operation_admission.StoreOperationCredential }
   | NoReceipt
 
-fn fw_admit(credential: StoreOperationCredential) -> StoreOperationAdmission {
-  approved_operation(
-    op: ClaimConsent, admissible: [fw_d0_scope()], credential: credential,
-    receipt_keyring: ApprovalKeyLoaded { key: fw_receipt_key() },
+fn fw_admit(credential: gunbc.fabric.fabric_store_operation_admission.StoreOperationCredential) -> gunbc.fabric.fabric_store_operation_admission.StoreOperationAdmission {
+  gunbc.fabric.fabric_store_operation_admission.approved_operation(
+    op: gunbc.fabric.fabric_store_operation_admission.ClaimConsent, admissible: [fw_d0_scope()], credential: credential,
+    receipt_keyring: gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: fw_receipt_key() },
     observed_at: "2026-09-28T00:20:00Z",
   )
 }
@@ -76,8 +61,8 @@ test fn the_store_refuses_a_consent_write_now_that_no_flow_is_admitted() -> Bool
   match fw_receipt_d0() {
     NoReceipt => false
     HaveReceipt { credential: c } =>
-      match admit_store_operation(head: ConsentClaimSlotHead, target_text: "", credential: c, principal_grants: [] as List<Grant>, receipt_keyring: ApprovalKeyLoaded { key: fw_receipt_key() }, observed_at: "2026-09-28T00:20:00Z") {
-        StoreOperationRefused { operation: _, refusal: NoApprovalFlowForOperation } => true
+      match gunbc.fabric.fabric_store_operation_admission.admit_store_operation(head: gunbc.fabric.fabric_store_operation_admission.ConsentClaimSlotHead, target_text: "", credential: c, principal_grants: [] as std.types.List<std.effect_grant.Grant>, receipt_keyring: (gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: fw_receipt_key() }), observed_at: "2026-09-28T00:20:00Z") {
+        gunbc.fabric.fabric_store_operation_admission.StoreOperationRefused { operation: _, refusal: gunbc.fabric.fabric_store_operation_admission.NoApprovalFlowForOperation } => true
         _ => false
       }
   }
@@ -86,18 +71,18 @@ test fn the_store_refuses_a_consent_write_now_that_no_flow_is_admitted() -> Bool
 test fn a_receipt_over_an_intent_stating_the_d0_scope_admits_a_consent_write() -> Bool {
   match fw_receipt_d0() {
     NoReceipt => false
-    HaveReceipt { credential: c } => match fw_admit(credential: c) { StoreOperationAdmitted { operation: _ } => true  _ => false }
+    HaveReceipt { credential: c } => match fw_admit(credential: c) { gunbc.fabric.fabric_store_operation_admission.StoreOperationAdmitted { operation: _ } => true  _ => false }
   }
 }
 
 test fn a_consent_write_with_no_approval_is_refused_at_the_store() -> Bool {
-  match fw_admit(credential: NoOperationCredential) { StoreOperationRefused { operation: _, refusal: ApprovalAbsent } => true  _ => false }
+  match fw_admit(credential: gunbc.fabric.fabric_store_operation_admission.NoOperationCredential) { gunbc.fabric.fabric_store_operation_admission.StoreOperationRefused { operation: _, refusal: gunbc.fabric.fabric_store_operation_admission.ApprovalAbsent } => true  _ => false }
 }
 
 test fn a_receipt_whose_approved_intent_states_another_scope_is_refused() -> Bool {
   match fw_receipt_other_scope() {
     NoReceipt => false
-    HaveReceipt { credential: c } => match fw_admit(credential: c) { StoreOperationRefused { operation: _, refusal: IntentScopeNotAdmissible { stated: _, admissible: _ } } => true  _ => false }
+    HaveReceipt { credential: c } => match fw_admit(credential: c) { gunbc.fabric.fabric_store_operation_admission.StoreOperationRefused { operation: _, refusal: gunbc.fabric.fabric_store_operation_admission.IntentScopeNotAdmissible { stated: _, admissible: _ } } => true  _ => false }
   }
 }
 
@@ -105,27 +90,27 @@ test fn an_intent_edited_after_approval_is_refused() -> Bool {
   match fw_receipt_d0() {
     NoReceipt => false
     HaveReceipt { credential: c } => match c {
-      PresentedApproval { receipt: r, intent_text: t } =>
-        match fw_admit(credential: PresentedApproval { receipt: r, intent_text: join([t, "attempt=tx-other\n"], "") }) { StoreOperationRefused { operation: _, refusal: IntentNotTheApprovedRevision } => true  _ => false }
-      NoOperationCredential => false
+      gunbc.fabric.fabric_store_operation_admission.PresentedApproval { receipt: r, intent_text: t } =>
+        match fw_admit(credential: (gunbc.fabric.fabric_store_operation_admission.PresentedApproval { receipt: r, intent_text: join([t, "attempt=tx-other\n"], "") })) { gunbc.fabric.fabric_store_operation_admission.StoreOperationRefused { operation: _, refusal: gunbc.fabric.fabric_store_operation_admission.IntentNotTheApprovedRevision } => true  _ => false }
+      gunbc.fabric.fabric_store_operation_admission.NoOperationCredential => false
     }
   }
 }
 
 test fn protected_heads_are_recognized_and_unclassifiable_objects_refuse() -> Bool {
-  (match protected_head_of(name: fw_consent_head) { Present { value: ConsentClaimSlotHead } => true  _ => false })
-    && (match protected_head_of(name: "cas-slot-pair-serving-d0-filing-esc-d0-1") { Present { value: ConsentFilingSlotHead } => true  _ => false })
-    && (match protected_head_of(name: "pair-serving-authority-group-a") { Present { value: AuthorityPartitionHead } => true  _ => false })
-    && (match protected_head_of(name: "harness-seat-group-a") { Absent => true  Present { value: _ } => false })
-    && (match admit_store_operation(head: AuthorityPartitionHead, target_text: "not an event", credential: NoOperationCredential, principal_grants: [] as List<Grant>, receipt_keyring: ApprovalKeyLoaded { key: fw_receipt_key() }, observed_at: "2026-09-28T00:20:00Z") { StoreOperationRefused { operation: _, refusal: OperationUnclassifiable { reason: _ } } => true  _ => false })
+  (match gunbc.fabric.fabric_store_operation_admission.protected_head_of(name: fw_consent_head) { std.optional.Present { value: gunbc.fabric.fabric_store_operation_admission.ConsentClaimSlotHead } => true  _ => false })
+    && (match gunbc.fabric.fabric_store_operation_admission.protected_head_of(name: "cas-slot-pair-serving-d0-filing-esc-d0-1") { std.optional.Present { value: gunbc.fabric.fabric_store_operation_admission.ConsentFilingSlotHead } => true  _ => false })
+    && (match gunbc.fabric.fabric_store_operation_admission.protected_head_of(name: "pair-serving-authority-group-a") { std.optional.Present { value: gunbc.fabric.fabric_store_operation_admission.AuthorityPartitionHead } => true  _ => false })
+    && (match gunbc.fabric.fabric_store_operation_admission.protected_head_of(name: "harness-seat-group-a") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.fabric.fabric_store_operation_admission.admit_store_operation(head: gunbc.fabric.fabric_store_operation_admission.AuthorityPartitionHead, target_text: "not an event", credential: gunbc.fabric.fabric_store_operation_admission.NoOperationCredential, principal_grants: [] as std.types.List<std.effect_grant.Grant>, receipt_keyring: (gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: fw_receipt_key() }), observed_at: "2026-09-28T00:20:00Z") { gunbc.fabric.fabric_store_operation_admission.StoreOperationRefused { operation: _, refusal: gunbc.fabric.fabric_store_operation_admission.OperationUnclassifiable { reason: _ } } => true  _ => false })
 }
 
 test fn a_store_without_the_receipt_key_refuses() -> Bool {
   match fw_receipt_d0() {
     NoReceipt => false
     HaveReceipt { credential: c } =>
-      match approved_operation(op: ClaimConsent, admissible: [fw_d0_scope()], credential: c, receipt_keyring: ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path: approval_store_receipt_mac_key_path } }, observed_at: "2026-09-28T00:20:00Z") {
-        StoreOperationRefused { operation: _, refusal: ReceiptKeyUnavailable } => true
+      match gunbc.fabric.fabric_store_operation_admission.approved_operation(op: gunbc.fabric.fabric_store_operation_admission.ClaimConsent, admissible: [fw_d0_scope()], credential: c, receipt_keyring: (gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: (gunbc.auth.mac_keyring.ApprovalKeyFileAbsent { path: gunbc.auth.approval_store_receipt.approval_store_receipt_mac_key_path }) }), observed_at: "2026-09-28T00:20:00Z") {
+        gunbc.fabric.fabric_store_operation_admission.StoreOperationRefused { operation: _, refusal: gunbc.fabric.fabric_store_operation_admission.ReceiptKeyUnavailable } => true
         _ => false
       }
   }

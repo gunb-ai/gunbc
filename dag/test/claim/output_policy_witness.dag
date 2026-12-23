@@ -1,89 +1,74 @@
 module test.claim.output_policy_witness
 
-import std.live_tree { LiveTreeDisposition }
-import gunbc.output_policy {
-  AdvisoryDiagnostic, ClaimResult, Condensed, Diagnostic, ExpectedOutcome, Full, Instrumentation, Quiet, Normal,
-  Progress, ShellTrace, Suppressed, Verbose,
-  channel_decision, channel_policy, effect_stream_disposition, env_var_for, installed_output_decision,
-  installed_output_policy_decision_refusal, installed_output_policy_refusal, installed_output_policy_value,
-  installed_output_policy_variable, observed_outcome_from_exit, output_channels, output_decision_from_word,
-  output_decision_word, require_output_policy_flag, require_output_policy_refusal, resolve_channel_policy,
-  resolve_shell_trace_stream_policy, resolve_verbosity, surface_effect_stream,
-}
-import std.algebra { string_contains }
-import extdeps.github.log_annotations { neutralize_workflow_commands, subject_text_line_guard }
-import gunbc.observation_rollup { routine_rollup_grain_for }
-import std.observation { BatchGrain }
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn dec_is(d: OutputDecision, suppressed: Bool, condensed: Bool, full: Bool) -> Bool {
   match d {
-    Suppressed => suppressed
-    Condensed => condensed
-    Full => full
+    gunbc.output_policy.Suppressed => suppressed
+    gunbc.output_policy.Condensed => condensed
+    gunbc.output_policy.Full => full
   }
 }
 
 fn verbosity_is_verbose(v: Verbosity) -> Bool {
-  match v { Verbose => true, _ => false }
+  match v { gunbc.output_policy.Verbose => true, _ => false }
 }
 
 fn verbosity_is_quiet(v: Verbosity) -> Bool {
-  match v { Quiet => true, _ => false }
+  match v { gunbc.output_policy.Quiet => true, _ => false }
 }
 
 fn verbosity_is_normal(v: Verbosity) -> Bool {
-  match v { Normal => true, _ => false }
+  match v { gunbc.output_policy.Normal => true, _ => false }
 }
 
 test fn w_diagnostic_never_hidden() -> Bool {
-  dec_is(d: channel_decision(channel: gunbc.output_policy.Diagnostic, verbosity: Quiet), suppressed: false, condensed: false, full: true) &&
-  dec_is(d: channel_decision(channel: gunbc.output_policy.Diagnostic, verbosity: Normal), suppressed: false, condensed: false, full: true) &&
-  dec_is(d: channel_decision(channel: gunbc.output_policy.Diagnostic, verbosity: Verbose), suppressed: false, condensed: false, full: true)
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Diagnostic, verbosity: gunbc.output_policy.Quiet), suppressed: false, condensed: false, full: true) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Diagnostic, verbosity: gunbc.output_policy.Normal), suppressed: false, condensed: false, full: true) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Diagnostic, verbosity: gunbc.output_policy.Verbose), suppressed: false, condensed: false, full: true)
 }
 
 test fn w_instrumentation_is_debug_only() -> Bool {
-  dec_is(d: channel_decision(channel: Instrumentation, verbosity: Normal), suppressed: true, condensed: false, full: false) &&
-  dec_is(d: channel_decision(channel: Instrumentation, verbosity: Quiet), suppressed: true, condensed: false, full: false) &&
-  dec_is(d: channel_decision(channel: Instrumentation, verbosity: Verbose), suppressed: false, condensed: false, full: true)
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Instrumentation, verbosity: gunbc.output_policy.Normal), suppressed: true, condensed: false, full: false) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Instrumentation, verbosity: gunbc.output_policy.Quiet), suppressed: true, condensed: false, full: false) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Instrumentation, verbosity: gunbc.output_policy.Verbose), suppressed: false, condensed: false, full: true)
 }
 
 test fn w_shell_trace_is_debug_only_at_normal() -> Bool {
-  dec_is(d: channel_decision(channel: ShellTrace, verbosity: Normal), suppressed: true, condensed: false, full: false) &&
-  dec_is(d: channel_decision(channel: ShellTrace, verbosity: Quiet), suppressed: true, condensed: false, full: false) &&
-  dec_is(d: channel_decision(channel: ShellTrace, verbosity: Verbose), suppressed: false, condensed: false, full: true)
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.ShellTrace, verbosity: gunbc.output_policy.Normal), suppressed: true, condensed: false, full: false) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.ShellTrace, verbosity: gunbc.output_policy.Quiet), suppressed: true, condensed: false, full: false) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.ShellTrace, verbosity: gunbc.output_policy.Verbose), suppressed: false, condensed: false, full: true)
 }
 
 test fn w_claim_result_shown_at_normal_hidden_at_quiet() -> Bool {
-  dec_is(d: channel_decision(channel: ClaimResult, verbosity: Normal), suppressed: false, condensed: false, full: true) &&
-  dec_is(d: channel_decision(channel: ClaimResult, verbosity: Quiet), suppressed: true, condensed: false, full: false)
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.ClaimResult, verbosity: gunbc.output_policy.Normal), suppressed: false, condensed: false, full: true) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.ClaimResult, verbosity: gunbc.output_policy.Quiet), suppressed: true, condensed: false, full: false)
 }
 
 test fn w_progress_condenses_at_normal() -> Bool {
-  dec_is(d: channel_decision(channel: Progress, verbosity: Normal), suppressed: false, condensed: true, full: false) &&
-  dec_is(d: channel_decision(channel: Progress, verbosity: Quiet), suppressed: true, condensed: false, full: false)
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Progress, verbosity: gunbc.output_policy.Normal), suppressed: false, condensed: true, full: false) &&
+  dec_is(d: gunbc.output_policy.channel_decision(channel: gunbc.output_policy.Progress, verbosity: gunbc.output_policy.Quiet), suppressed: true, condensed: false, full: false)
 }
 
 test fn w_verbose_wins_over_quiet() -> Bool {
-  verbosity_is_verbose(v: resolve_verbosity(env: VerbosityEnv { verbose: true, quiet: true })) &&
-  verbosity_is_quiet(v: resolve_verbosity(env: VerbosityEnv { verbose: false, quiet: true })) &&
-  verbosity_is_normal(v: resolve_verbosity(env: VerbosityEnv { verbose: false, quiet: false }))
+  verbosity_is_verbose(v: gunbc.output_policy.resolve_verbosity(env: VerbosityEnv { verbose: true, quiet: true })) &&
+  verbosity_is_quiet(v: gunbc.output_policy.resolve_verbosity(env: VerbosityEnv { verbose: false, quiet: true })) &&
+  verbosity_is_normal(v: gunbc.output_policy.resolve_verbosity(env: VerbosityEnv { verbose: false, quiet: false }))
 }
 
 test fn w_env_var_dispatch_names_grounded() -> Bool {
-  env_var_for(v: Verbose) == "GUNBC_VERBOSE" &&
-  env_var_for(v: Quiet) == "GUNBC_QUIET"
+  gunbc.output_policy.env_var_for(v: gunbc.output_policy.Verbose) == "GUNBC_VERBOSE" &&
+  gunbc.output_policy.env_var_for(v: gunbc.output_policy.Quiet) == "GUNBC_QUIET"
 }
 
 test fn w_shell_trace_cap_is_authority() -> Bool {
-  shell_trace_summary_max_columns == 100
+  gunbc.output_policy.shell_trace_summary_max_columns == 100
 }
 
 test fn w_resolve_channel_policy_normal_bundles_decisions() -> Bool {
-  let p = resolve_channel_policy(verbose: false, quiet: false)
+  let p = gunbc.output_policy.resolve_channel_policy(verbose: false, quiet: false)
   dec_is(d: p.diagnostic, suppressed: false, condensed: false, full: true) &&
   dec_is(d: p.claim_result, suppressed: false, condensed: false, full: true) &&
   dec_is(d: p.progress, suppressed: false, condensed: true, full: false) &&
@@ -92,7 +77,7 @@ test fn w_resolve_channel_policy_normal_bundles_decisions() -> Bool {
 }
 
 test fn w_resolve_channel_policy_verbose_all_full() -> Bool {
-  let p = resolve_channel_policy(verbose: true, quiet: false)
+  let p = gunbc.output_policy.resolve_channel_policy(verbose: true, quiet: false)
   dec_is(d: p.shell_trace, suppressed: false, condensed: false, full: true) &&
   dec_is(d: p.instrumentation, suppressed: false, condensed: false, full: true) &&
   dec_is(d: p.progress, suppressed: false, condensed: false, full: true)
@@ -100,51 +85,51 @@ test fn w_resolve_channel_policy_verbose_all_full() -> Bool {
 
 fn disp_is(d: StreamDisposition, surface: Bool, counts: Bool, suppressed: Bool) -> Bool {
   match d {
-    SurfaceContent => surface
-    SummarizeCounts => counts
-    StreamSuppressed => suppressed
+    gunbc.output_policy.SurfaceContent => surface
+    gunbc.output_policy.SummarizeCounts => counts
+    gunbc.output_policy.StreamSuppressed => suppressed
   }
 }
 
 fn shell_stream(verbosity: Verbosity, expected: ExpectedOutcome, observed: ObservedOutcome) -> StreamDisposition {
-  effect_stream_disposition(channel: ShellTrace, verbosity: verbosity, expected: expected, observed: observed)
+  gunbc.output_policy.effect_stream_disposition(channel: gunbc.output_policy.ShellTrace, verbosity: verbosity, expected: expected, observed: observed)
 }
 
 fn surfaced_text_or_marker(d: StreamDisposition, text: String) -> String {
-  match surface_effect_stream(disposition: d, text: text) {
+  match gunbc.output_policy.surface_effect_stream(disposition: d, text: text) {
     Present { value: surfaced } => surfaced
     Absent => "<omitted>"
   }
 }
 
 test fn w_divergence_surfaces_agreement_counts_at_normal() -> Bool {
-  disp_is(d: shell_stream(verbosity: Normal, expected: ExpectSuccess, observed: observed_outcome_from_exit(exit: 1)),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Normal, expected: ExpectSuccess, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.ObservedSuccess),
           surface: false, counts: true, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Normal, expected: ExpectFailure, observed: observed_outcome_from_exit(exit: 1)),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: false, counts: true, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Normal, expected: ExpectFailure, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.ObservedSuccess),
           surface: true, counts: false, suppressed: false)
 }
 
 test fn w_red_control_failing_as_declared_does_not_replay_content() -> Bool {
   surfaced_text_or_marker(
-    d: shell_stream(verbosity: Normal, expected: ExpectFailure, observed: observed_outcome_from_exit(exit: 1)),
+    d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
     text: "::error::build verification: declared artifact absent"
   ) == "<omitted>"
 }
 
 test fn w_red_control_that_unexpectedly_succeeds_surfaces() -> Bool {
   surfaced_text_or_marker(
-    d: shell_stream(verbosity: Normal, expected: ExpectFailure, observed: ObservedSuccess),
+    d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.ObservedSuccess),
     text: "wall did not fire"
   ) == "| wall did not fire"
 }
 
 test fn w_surfaced_subject_text_cannot_mint_annotations() -> Bool {
   surfaced_text_or_marker(
-    d: shell_stream(verbosity: Normal, expected: ExpectSuccess, observed: observed_outcome_from_exit(exit: 1)),
+    d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
     text: "::error::boom\n::warning::next"
   ) == "| ::error::boom\n| ::warning::next"
 }
@@ -155,34 +140,34 @@ test fn w_neutralization_is_the_only_route_to_surfaced_text() -> Bool {
 }
 
 test fn w_quiet_ambient_silent_but_divergence_still_surfaces() -> Bool {
-  disp_is(d: shell_stream(verbosity: Quiet, expected: ExpectFailure, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.ObservedSuccess),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Quiet, expected: ExpectSuccess, observed: observed_outcome_from_exit(exit: 1)),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Quiet, expected: ExpectSuccess, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Quiet, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.ObservedSuccess),
           surface: false, counts: true, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Verbose, expected: ExpectSuccess, observed: ObservedSuccess),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Verbose, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.ObservedSuccess),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Verbose, expected: ExpectFailure, observed: observed_outcome_from_exit(exit: 1)),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Verbose, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1)),
           surface: true, counts: false, suppressed: false)
 }
 
 test fn w_effect_stream_disposition_is_exit_invariant() -> Bool {
-  disp_is(d: shell_stream(verbosity: Normal, expected: ExpectSuccess, observed: observed_outcome_from_exit(exit: 137)),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 137)),
           surface: true, counts: false, suppressed: false) &&
-  disp_is(d: shell_stream(verbosity: Normal, expected: ExpectFailure, observed: observed_outcome_from_exit(exit: 137)),
+  disp_is(d: shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 137)),
           surface: false, counts: true, suppressed: false)
 }
 
 test fn w_expectation_axis_is_load_bearing_red_control() -> Bool {
-  let agree = shell_stream(verbosity: Normal, expected: ExpectFailure, observed: observed_outcome_from_exit(exit: 1))
-  let diverge = shell_stream(verbosity: Normal, expected: ExpectSuccess, observed: observed_outcome_from_exit(exit: 1))
+  let agree = shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectFailure, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1))
+  let diverge = shell_stream(verbosity: gunbc.output_policy.Normal, expected: gunbc.output_policy.ExpectSuccess, observed: gunbc.output_policy.observed_outcome_from_exit(exit: 1))
   disp_is(d: agree, surface: true, counts: false, suppressed: false) == false &&
   disp_is(d: diverge, surface: false, counts: true, suppressed: false) == false
 }
 
 test fn w_shell_trace_stream_policy_projects_the_four_corners() -> Bool {
-  let p = resolve_shell_trace_stream_policy(verbose: false, quiet: false)
+  let p = gunbc.output_policy.resolve_shell_trace_stream_policy(verbose: false, quiet: false)
   disp_is(d: p.expect_success_observed_success, surface: false, counts: true, suppressed: false) &&
   disp_is(d: p.expect_success_observed_failure, surface: true, counts: false, suppressed: false) &&
   disp_is(d: p.expect_failure_observed_success, surface: true, counts: false, suppressed: false) &&
@@ -197,7 +182,7 @@ fn disp_surfaces(d: StreamDisposition) -> Bool {
 }
 
 test fn w_outcome_is_data_is_exit_invariant() -> Bool {
-  let p = resolve_shell_trace_stream_policy(verbose: false, quiet: false)
+  let p = gunbc.output_policy.resolve_shell_trace_stream_policy(verbose: false, quiet: false)
   let es_flips = disp_surfaces(d: p.expect_success_observed_failure) && !disp_surfaces(d: p.expect_success_observed_success)
   let ef_flips = disp_surfaces(d: p.expect_failure_observed_success) && !disp_surfaces(d: p.expect_failure_observed_failure)
   let oid_still = disp_surfaces(d: p.outcome_is_data_observed_success) == disp_surfaces(d: p.outcome_is_data_observed_failure)
@@ -205,7 +190,7 @@ test fn w_outcome_is_data_is_exit_invariant() -> Bool {
 }
 
 test fn w_normal_folds_routine_work_to_batch_grain() -> Bool {
-  match routine_rollup_grain_for(verbosity: Normal) {
+  match gunbc.output_policy.routine_rollup_grain_for(verbosity: gunbc.output_policy.Normal) {
     Absent => false
     Present { value: g } => match g {
       BatchGrain => true
@@ -215,14 +200,14 @@ test fn w_normal_folds_routine_work_to_batch_grain() -> Bool {
 }
 
 test fn w_verbose_keeps_leaf_grain_so_the_operator_sees_individual_work() -> Bool {
-  match routine_rollup_grain_for(verbosity: Verbose) {
+  match gunbc.output_policy.routine_rollup_grain_for(verbosity: gunbc.output_policy.Verbose) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn w_quiet_folds_too_rather_than_relying_on_claim_result_suppression() -> Bool {
-  match routine_rollup_grain_for(verbosity: Quiet) {
+  match gunbc.output_policy.routine_rollup_grain_for(verbosity: gunbc.output_policy.Quiet) {
     Absent => false
     Present { value: g } => match g {
       BatchGrain => true
@@ -232,50 +217,50 @@ test fn w_quiet_folds_too_rather_than_relying_on_claim_result_suppression() -> B
 }
 
 test fn w_suppressed_word_round_trips_through_the_authority() -> Bool {
-  match output_decision_from_word(word: output_decision_word(decision: Suppressed)) {
-    Present { value: v } => v == Suppressed
+  match gunbc.output_policy.output_decision_from_word(word: gunbc.output_policy.output_decision_word(decision: gunbc.output_policy.Suppressed)) {
+    Present { value: v } => v == gunbc.output_policy.Suppressed
     Absent => false
   }
 }
 
 test fn w_condensed_word_round_trips_through_the_authority() -> Bool {
-  match output_decision_from_word(word: output_decision_word(decision: Condensed)) {
-    Present { value: v } => v == Condensed
+  match gunbc.output_policy.output_decision_from_word(word: gunbc.output_policy.output_decision_word(decision: gunbc.output_policy.Condensed)) {
+    Present { value: v } => v == gunbc.output_policy.Condensed
     Absent => false
   }
 }
 
 test fn w_full_word_round_trips_through_the_authority() -> Bool {
-  match output_decision_from_word(word: output_decision_word(decision: Full)) {
-    Present { value: v } => v == Full
+  match gunbc.output_policy.output_decision_from_word(word: gunbc.output_policy.output_decision_word(decision: gunbc.output_policy.Full)) {
+    Present { value: v } => v == gunbc.output_policy.Full
     Absent => false
   }
 }
 
 test fn w_a_word_the_authority_does_not_spell_is_not_decoded() -> Bool {
-  match output_decision_from_word(word: "RolledUp") {
+  match gunbc.output_policy.output_decision_from_word(word: "RolledUp") {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn w_the_decision_drift_refusal_names_channel_and_word() -> Bool {
-  let r = installed_output_policy_decision_refusal(channel: "claim_result", word: "RolledUp")
+  let r = gunbc.output_policy.installed_output_policy_decision_refusal(channel: "claim_result", word: "RolledUp")
   string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "RolledUp")
 }
 
 test fn w_the_required_policy_refusal_names_the_flag_and_the_variable() -> Bool {
-  let r = require_output_policy_refusal()
-  string_contains(s: r, pattern: require_output_policy_flag as String)
-    && string_contains(s: r, pattern: installed_output_policy_variable as String)
+  let r = gunbc.output_policy.require_output_policy_refusal()
+  string_contains(s: r, pattern: gunbc.output_policy.require_output_policy_flag as String)
+    && string_contains(s: r, pattern: gunbc.output_policy.installed_output_policy_variable as String)
 }
 
 fn whole_policy_value() -> String {
-  installed_output_policy_value(read: output_channels)
+  gunbc.output_policy.installed_output_policy_value(read: gunbc.output_policy.output_channels)
 }
 
 test fn w_a_whole_installed_policy_carries_no_refusal() -> Bool {
-  match installed_output_policy_refusal(value: whole_policy_value()) {
+  match gunbc.output_policy.installed_output_policy_refusal(value: whole_policy_value()) {
     Present { value: _ } => false
     Absent => true
   }
@@ -283,23 +268,23 @@ test fn w_a_whole_installed_policy_carries_no_refusal() -> Bool {
 
 test fn w_every_declared_channel_decodes_from_the_installed_policy() -> Bool {
   let value = whole_policy_value()
-  all(output_channels, c => match installed_output_decision(value: value, channel: c) {
-    Present { value: d } => d == Full
+  all(gunbc.output_policy.output_channels, c => match gunbc.output_policy.installed_output_decision(value: value, channel: c) {
+    Present { value: d } => d == gunbc.output_policy.Full
     Absent => false
   })
 }
 
 test fn w_a_channel_left_out_of_the_read_decodes_as_suppressed() -> Bool {
-  let value = installed_output_policy_value(read: [Diagnostic])
-  match installed_output_decision(value: value, channel: ClaimResult) {
-    Present { value: d } => d == Suppressed
+  let value = gunbc.output_policy.installed_output_policy_value(read: [gunbc.output_policy.Diagnostic])
+  match gunbc.output_policy.installed_output_decision(value: value, channel: gunbc.output_policy.ClaimResult) {
+    Present { value: d } => d == gunbc.output_policy.Suppressed
     Absent => false
   }
 }
 
 test fn w_a_pair_without_a_decision_is_refused_by_name() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result,progress:Full,shell_trace:Full,instrumentation:Full"
-  match installed_output_policy_refusal(value: value) {
+  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
     Present { value: r } => string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "pair")
     Absent => false
   }
@@ -307,7 +292,7 @@ test fn w_a_pair_without_a_decision_is_refused_by_name() -> Bool {
 
 test fn w_an_undeclared_channel_word_is_refused_by_word() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full,bogus:Full"
-  match installed_output_policy_refusal(value: value) {
+  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
     Present { value: r } => string_contains(s: r, pattern: "bogus")
     Absent => false
   }
@@ -315,7 +300,7 @@ test fn w_an_undeclared_channel_word_is_refused_by_word() -> Bool {
 
 test fn w_a_missing_declared_channel_is_refused_by_name() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full"
-  match installed_output_policy_refusal(value: value) {
+  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
     Present { value: r } => string_contains(s: r, pattern: "instrumentation")
     Absent => false
   }
@@ -323,7 +308,7 @@ test fn w_a_missing_declared_channel_is_refused_by_name() -> Bool {
 
 test fn w_a_duplicated_channel_is_refused_by_name() -> Bool {
   let value = "diagnostic:Full,diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full,instrumentation:Full"
-  match installed_output_policy_refusal(value: value) {
+  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
     Present { value: r } => string_contains(s: r, pattern: "diagnostic")
     Absent => false
   }
@@ -331,7 +316,7 @@ test fn w_a_duplicated_channel_is_refused_by_name() -> Bool {
 
 test fn w_a_decision_word_the_authority_does_not_spell_refuses_the_whole_policy() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:RolledUp,progress:Full,shell_trace:Full,instrumentation:Full"
-  match installed_output_policy_refusal(value: value) {
+  match gunbc.output_policy.installed_output_policy_refusal(value: value) {
     Present { value: r } =>
       string_contains(s: r, pattern: "claim_result") && string_contains(s: r, pattern: "RolledUp")
     Absent => false
@@ -340,7 +325,7 @@ test fn w_a_decision_word_the_authority_does_not_spell_refuses_the_whole_policy(
 
 test fn w_a_channel_the_policy_does_not_name_decodes_to_nothing() -> Bool {
   let value = "diagnostic:Full,advisory_diagnostic:Full,claim_result:Full,progress:Full,shell_trace:Full"
-  match installed_output_decision(value: value, channel: Instrumentation) {
+  match gunbc.output_policy.installed_output_decision(value: value, channel: gunbc.output_policy.Instrumentation) {
     Present { value: _ } => false
     Absent => true
   }

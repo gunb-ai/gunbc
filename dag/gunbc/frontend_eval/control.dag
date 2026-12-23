@@ -1,49 +1,25 @@
 module gunbc.frontend_eval.control
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.algebra { FreeMonoid, Cons, Empty }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import v2.compiler.module_file_read {
-  ModuleFileAbsent, ModuleFileDisagrees, ModuleFileNoDeclaration, ModuleFileRead, ModuleFileUnread,
-  diagnostics_cause_text, file_source_read, module_source_read
-}
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.algebra { empty_map, list_append, map_contains_key, map_insert }
-import std.optional { Absent, Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.gunbc
-import gunbc.instruments.claim_operand {
-  claim_identity_operand, ClaimOperandAdmission, ClaimOperand, ClaimOperandUnnameable
-}
-import extdeps.shell
-import std.decl_ref { decl_ref }
-import gunbc.frontend_eval.task {
-  EvalTask, EvalFrontendStage, TextMutation, CrossModuleNameSentinel, RefusedAtParse, RefusedAtResolve,
-  frontend_eval_tasks, frontend_stage_key, pareto_path, pareto_entry,
-}
 
 type ControlReading
-  = ReadingPrepared { grammar: PreparedGrammar, lex: PreparedLexRules }
+  = ReadingPrepared { grammar: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules }
   | ReadingRefused { cause: String }
 
 fn control_reading() -> ControlReading {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: ds } =>
-      ReadingRefused { cause: diagnostics_cause_text(stage: "grammar", path: "<prepared grammar>", ds: ds) }
-    Accepted { value: grammar, diagnostics: _ } => ReadingPrepared { grammar: grammar, lex: dag_prepared_lex() }
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      ReadingRefused { cause: v2.compiler.module_file_read.diagnostics_cause_text(stage: "grammar", path: "<prepared grammar>", ds: ds) }
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } => ReadingPrepared { grammar: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex() }
   }
 }
 
 type ClosureWalk
-  = WalkStep { seen: Map<String, Bool>, pending: List<String>, paths: List<String> }
+  = WalkStep { seen: Map<String, Bool>, pending: std.types.List<String>, paths: std.types.List<String> }
   | WalkRefused { detail: String }
 
-type RestOfFirst { dropped: Bool, out: List<String> }
+type RestOfFirst { dropped: Bool, out: std.types.List<String> }
 
-fn rest_after_first(xs: List<String>) -> List<String> {
+fn rest_after_first(xs: std.types.List<String>) -> std.types.List<String> {
   let r = fold_list(
     xs: xs,
     empty: RestOfFirst { dropped: false, out: [] },
@@ -58,33 +34,33 @@ fn rest_after_first(xs: List<String>) -> List<String> {
   r.out
 }
 
-fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWalk) -> ClosureWalk {
+fn walk_imports(grammar: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules, step: ClosureWalk) -> ClosureWalk {
   match step {
     WalkRefused { detail: _ } => step
     WalkStep { seen, pending, paths } =>
       match first(pending) {
-        Absent => step
-        Present { value: name } =>
+        std.optional.Absent => step
+        std.optional.Present { value: name } =>
           let rest = rest_after_first(xs: pending)
-          if map_contains_key(m: seen, key: name) {
+          if std.algebra.map_contains_key(m: seen, key: name) {
             walk_imports(grammar: grammar, lex: lex, step: WalkStep { seen: seen, pending: rest, paths: paths })
           } else {
-            match module_source_read(module_name: name, prepared: grammar, lex: lex) {
-              ModuleFileRead { path, declared_module, imports } =>
+            match v2.compiler.module_file_read.module_source_read(module_name: name, prepared: grammar, lex: lex) {
+              v2.compiler.module_file_read.ModuleFileRead { path, declared_module, imports } =>
                 walk_imports(
                   grammar: grammar,
                   lex: lex,
                   step: WalkStep {
-                    seen: map_insert(
-                      m: map_insert(m: seen, key: name, value: true),
+                    seen: std.algebra.map_insert(
+                      m: std.algebra.map_insert(m: seen, key: name, value: true),
                       key: declared_module,
                       value: true
                     ),
-                    pending: list_append(left: rest, right: imports),
+                    pending: std.algebra.list_append(left: rest, right: imports),
                     paths: list_snoc_item(xs: paths, item: path)
                   }
                 )
-              ModuleFileAbsent { path, established, cause } => WalkRefused {
+              v2.compiler.module_file_read.ModuleFileAbsent { path, established, cause } => WalkRefused {
                 detail: join(
                   [
                     "import ", name, " at ", path, " is not there (established=",
@@ -93,13 +69,13 @@ fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWa
                   ""
                 )
               }
-              ModuleFileNoDeclaration { path, cause } => WalkRefused {
+              v2.compiler.module_file_read.ModuleFileNoDeclaration { path, cause } => WalkRefused {
                 detail: join(["import ", name, " at ", path, " carries no module header: ", cause], "")
               }
-              ModuleFileUnread { path, cause } => WalkRefused {
+              v2.compiler.module_file_read.ModuleFileUnread { path, cause } => WalkRefused {
                 detail: join(["import ", name, " at ", path, " did not read: ", cause], "")
               }
-              ModuleFileDisagrees { path, requested, declared } => WalkRefused {
+              v2.compiler.module_file_read.ModuleFileDisagrees { path, requested, declared } => WalkRefused {
                 detail: join(["import ", name, " at ", path, " declares ", declared, ", not ", requested], "")
               }
             }
@@ -108,24 +84,24 @@ fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWa
   }
 }
 
-fn closure_paths(m: FreeMonoid<String>) -> List<String> {
+fn closure_paths(m: std.algebra.FreeMonoid<String>) -> std.types.List<String> {
   match m {
-    Empty => []
-    Cons { head, tail } => concat([head], closure_paths(m: tail))
+    std.algebra.Empty => []
+    std.algebra.Cons { head, tail } => concat([head], closure_paths(m: tail))
   }
 }
 
 type ClosureCopy
-  = ClosureCopied { modules: List<String> }
+  = ClosureCopied { modules: std.types.List<String> }
   | ClosureRefused { detail: String }
 
 fn copy_one(workspace: String, rel: String) -> String {
-  let r = Filesystem.Read(path: rel)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: rel)
   if r.success == false {
     join(["closure path does not read: ", rel, ": ", r.error], "")
   } else {
-    let dir = shell.Mkdir.Parents(path: parent_dir(path: join([workspace, "/", rel], "")) as FilePath)
-    let w = Filesystem.Write(path: join([workspace, "/", rel], ""), content: r.content)
+    let dir = extdeps.shell.shell.Mkdir.Parents(path: parent_dir(path: join([workspace, "/", rel], "")) as std.types.FilePath)
+    let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([workspace, "/", rel], ""), content: r.content)
     if dir.success && w.success { "" } else { join(["write failed for ", rel, ": ", w.error], "") }
   }
 }
@@ -135,13 +111,13 @@ fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) 
     ReadingRefused { cause } =>
       ClosureRefused { detail: join(["prepared grammar refused: ", cause], "") }
     ReadingPrepared { grammar, lex } =>
-      match file_source_read(path: entry_path, prepared: grammar, lex: lex) {
-        ModuleFileRead { path, declared_module, imports } =>
+      match v2.compiler.module_file_read.file_source_read(path: entry_path, prepared: grammar, lex: lex) {
+        v2.compiler.module_file_read.ModuleFileRead { path, declared_module, imports } =>
           match walk_imports(
             grammar: grammar,
             lex: lex,
             step: WalkStep {
-              seen: map_insert(m: empty_map(), key: declared_module, value: true),
+              seen: std.algebra.map_insert(m: std.algebra.empty_map(), key: declared_module, value: true),
               pending: imports,
               paths: [path]
             }
@@ -150,12 +126,12 @@ fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) 
             WalkStep { seen: _, pending: _, paths } => {
               let failures = paths |> map(rel => copy_one(workspace: workspace, rel: rel)) |> filter(f => f != "")
               match failures |> first {
-                Present { value: f } => ClosureRefused { detail: f }
-                Absent => ClosureCopied { modules: paths }
+                std.optional.Present { value: f } => ClosureRefused { detail: f }
+                std.optional.Absent => ClosureCopied { modules: paths }
               }
             }
           }
-        ModuleFileAbsent { path, established, cause } => ClosureRefused {
+        v2.compiler.module_file_read.ModuleFileAbsent { path, established, cause } => ClosureRefused {
           detail: join(
             [
               "entry ", path, " is not there (established=",
@@ -164,23 +140,23 @@ fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) 
             ""
           )
         }
-        ModuleFileNoDeclaration { path, cause } => ClosureRefused {
+        v2.compiler.module_file_read.ModuleFileNoDeclaration { path, cause } => ClosureRefused {
           detail: join(["entry ", path, " carries no module header: ", cause], "")
         }
-        ModuleFileUnread { path, cause } => ClosureRefused {
+        v2.compiler.module_file_read.ModuleFileUnread { path, cause } => ClosureRefused {
           detail: join(["entry ", path, " did not read: ", cause], "")
         }
-        ModuleFileDisagrees { path, requested, declared } => ClosureRefused {
+        v2.compiler.module_file_read.ModuleFileDisagrees { path, requested, declared } => ClosureRefused {
           detail: join(["entry ", path, " declares ", declared, ", not ", requested], "")
         }
       }
   }
 }
 
-fn first_line_item_or_empty(items: List<String>) -> String {
+fn first_line_item_or_empty(items: std.types.List<String>) -> String {
   match items |> first {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
@@ -189,7 +165,7 @@ fn parent_dir(path: String) -> String {
   join(parts |> take(n: count(parts) - 1), "/")
 }
 
-fn test_fns(source: String) -> List<String> {
+fn test_fns(source: String) -> std.types.List<String> {
   split(s: source, delimiter: "\n")
     |> filter(line => starts_with(s: line, prefix: "test fn "))
     |> map(line => first_line_item_or_empty(items: split(s: substring(s: line, start: 8, end: length(line)), delimiter: "(")))
@@ -201,16 +177,16 @@ type FrontendRun {
 }
 
 fn run_entry(gunbc_program: String, workspace: String, entry: String, function: String) -> FrontendRun {
-  match claim_identity_operand(entry: entry, function: function) {
-    ClaimOperandUnnameable { entry: e, function: f, reason } =>
+  match gunbc.instruments.claim_operand.claim_identity_operand(entry: entry, function: function) {
+    gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: e, function: f, reason } =>
       FrontendRun {
         accepted: false,
         text: join(["claim operand unnameable: ", e, " ", f, ": ", reason], ""),
       }
-    ClaimOperand { label } => {
-      let r = gunbc.WitnessBin.Run(
-        workdir: "." as FilePath,
-        bin_path: gunbc_program as FilePath,
+    gunbc.instruments.claim_operand.ClaimOperand { label } => {
+      let r = extdeps.gunbc.gunbc.WitnessBin.Run(
+        workdir: "." as std.types.FilePath,
+        bin_path: gunbc_program as std.types.FilePath,
         args: ["test", "--source-root", workspace, "--source-root", "dag", "--source-root", "src/v2", label],
       )
       FrontendRun { accepted: r.exit_code == 0, text: join([r.stdout, r.stderr], "") }
@@ -219,39 +195,39 @@ fn run_entry(gunbc_program: String, workspace: String, entry: String, function: 
 }
 
 type RefusalStageRead
-  = StageRead { stage: EvalFrontendStage }
+  = StageRead { stage: gunbc.frontend_eval.task.EvalFrontendStage }
   | StageUnclassified
 
 fn refusal_stage(text: String) -> RefusalStageRead {
   if contains(text, ", found ") || contains(text, "heads-only parse") || contains(text, "expected item declaration") {
-    StageRead { stage: RefusedAtParse }
+    StageRead { stage: gunbc.frontend_eval.task.RefusedAtParse }
   } else {
     if contains(text, "resolve failed for") || contains(text, "outcome=ResolveInfrastructure") || contains(text, "outcome=EntryMissing") || contains(text, "outcome=ClosureDiagnostics") {
-      StageRead { stage: RefusedAtResolve }
+      StageRead { stage: gunbc.frontend_eval.task.RefusedAtResolve }
     } else {
       StageUnclassified
     }
   }
 }
 
-fn diagnostic_messages(text: String) -> List<String> {
+fn diagnostic_messages(text: String) -> std.types.List<String> {
   split(s: text, delimiter: "\n")
     |> filter(line => contains(line, " error: ") || contains(line, "does not parse: ") || contains(line, "detail="))
     |> map(line =>
       if contains(line, " error: ") {
         match split(s: line, delimiter: " error: ") |> last {
-          Present { value: m } => m
-          Absent => ""
+          std.optional.Present { value: m } => m
+          std.optional.Absent => ""
         }
       } else if contains(line, "does not parse: ") {
         match split(s: line, delimiter: "does not parse: ") |> last {
-          Present { value: m } => m
-          Absent => ""
+          std.optional.Present { value: m } => m
+          std.optional.Absent => ""
         }
       } else {
         match split(s: line, delimiter: "detail=") |> last {
-          Present { value: m } => m
-          Absent => ""
+          std.optional.Present { value: m } => m
+          std.optional.Absent => ""
         }
       })
     |> filter(m => m != "")
@@ -261,8 +237,8 @@ fn refusal_names(text: String, lexeme: String) -> Bool {
   count(diagnostic_messages(text: text) |> filter(m => contains(m, lexeme))) > 0
 }
 
-fn stage_eq(a: EvalFrontendStage, b: EvalFrontendStage) -> Bool {
-  frontend_stage_key(stage: a) == frontend_stage_key(stage: b)
+fn stage_eq(a: gunbc.frontend_eval.task.EvalFrontendStage, b: gunbc.frontend_eval.task.EvalFrontendStage) -> Bool {
+  gunbc.frontend_eval.task.frontend_stage_key(stage: a) == gunbc.frontend_eval.task.frontend_stage_key(stage: b)
 }
 
 fn mutation_site_occurrences(haystack: String, needle: String) -> Int {
@@ -270,16 +246,16 @@ fn mutation_site_occurrences(haystack: String, needle: String) -> Int {
 }
 
 type TaskControl
-  = ControlHeld { task: NonEmptyStr, stage: EvalFrontendStage, tests: Int }
-  | ControlRefused { task: NonEmptyStr, detail: String }
+  = ControlHeld { task: std.types.NonEmptyStr, stage: gunbc.frontend_eval.task.EvalFrontendStage, tests: Int }
+  | ControlRefused { task: std.types.NonEmptyStr, detail: String }
 
-fn all_tests_pass(gunbc_program: String, workspace: String, entry: String, fns: List<String>) -> Int {
+fn all_tests_pass(gunbc_program: String, workspace: String, entry: String, fns: std.types.List<String>) -> Int {
   count(fns |> filter(f => run_entry(gunbc_program: gunbc_program, workspace: workspace, entry: entry, function: f).accepted == false))
 }
 
-fn control_task(gunbc_program: String, workspace_root: String, reading: ControlReading, task: EvalTask) -> TaskControl {
+fn control_task(gunbc_program: String, workspace_root: String, reading: ControlReading, task: gunbc.frontend_eval.task.EvalTask) -> TaskControl {
   let workspace = join([workspace_root, "/", task.id as String], "")
-  let cleared = shell.Remove.RecursiveForce(path: workspace as FilePath)
+  let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: workspace as std.types.FilePath)
   if cleared.success == false {
     ControlRefused { task: task.id, detail: join(["could not clear workspace ", workspace], "") }
   } else {
@@ -287,7 +263,7 @@ fn control_task(gunbc_program: String, workspace_root: String, reading: ControlR
     ClosureRefused { detail } => ControlRefused { task: task.id, detail: detail }
     ClosureCopied { modules: _ } => {
       let subject_path = join([workspace, "/", task.subject_path], "")
-      let subject = Filesystem.Read(path: subject_path)
+      let subject = extdeps.filesystem.filesystem_io.Filesystem.Read(path: subject_path)
       let n = mutation_site_occurrences(haystack: subject.content, needle: task.mutation.old)
       if subject.success == false {
         ControlRefused { task: task.id, detail: join(["subject unreadable: ", subject.error], "") }
@@ -295,11 +271,11 @@ fn control_task(gunbc_program: String, workspace_root: String, reading: ControlR
         if n != 1 {
           ControlRefused { task: task.id, detail: join(["mutation site occurs ", to_string(value: n), " times"], "") }
         } else {
-          let mutated = Filesystem.Write(path: subject_path, content: replace(subject.content, task.mutation.old, task.mutation.new))
+          let mutated = extdeps.filesystem.filesystem_io.Filesystem.Write(path: subject_path, content: replace(subject.content, task.mutation.old, task.mutation.new))
           if mutated.success == false {
             ControlRefused { task: task.id, detail: join(["mutation write failed: ", mutated.error], "") }
           } else {
-            let entry_source = Filesystem.Read(path: join([workspace, "/", task.entry_path], ""))
+            let entry_source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([workspace, "/", task.entry_path], ""))
             let fns = test_fns(source: entry_source.content)
             let red = run_entry(gunbc_program: gunbc_program, workspace: workspace, entry: task.entry_path, function: first_line_item_or_empty(items: fns))
             if entry_source.success == false {
@@ -312,12 +288,12 @@ fn control_task(gunbc_program: String, workspace_root: String, reading: ControlR
                   StageUnclassified => ControlRefused { task: task.id, detail: join(["frontend run carried neither stage's vocabulary: ", red.text], "") }
                   StageRead { stage } =>
                 if stage_eq(a: stage, b: task.expected_stage) == false {
-                  ControlRefused { task: task.id, detail: join(["refused at ", frontend_stage_key(stage: stage), ", expected ", frontend_stage_key(stage: task.expected_stage)], "") }
+                  ControlRefused { task: task.id, detail: join(["refused at ", gunbc.frontend_eval.task.frontend_stage_key(stage: stage), ", expected ", gunbc.frontend_eval.task.frontend_stage_key(stage: task.expected_stage)], "") }
                 } else {
                   if task.expected_lexeme != "" && refusal_names(text: red.text, lexeme: task.expected_lexeme) == false {
                     ControlRefused { task: task.id, detail: join(["refusal does not name ", task.expected_lexeme], "") }
                   } else {
-                    let restored = Filesystem.Write(path: subject_path, content: subject.content)
+                    let restored = extdeps.filesystem.filesystem_io.Filesystem.Write(path: subject_path, content: subject.content)
                     if restored.success == false {
                       ControlRefused { task: task.id, detail: join(["restore write failed: ", restored.error], "") }
                     } else {
@@ -343,7 +319,7 @@ fn control_task(gunbc_program: String, workspace_root: String, reading: ControlR
 
 fn control_line(c: TaskControl) -> String {
   match c {
-    ControlHeld { task, stage, tests } => join([task as String, ": RED at ", frontend_stage_key(stage: stage), " naming the lexeme; reference repair green on ", to_string(value: tests), " test fns"], "")
+    ControlHeld { task, stage, tests } => join([task as String, ": RED at ", gunbc.frontend_eval.task.frontend_stage_key(stage: stage), " naming the lexeme; reference repair green on ", to_string(value: tests), " test fns"], "")
     ControlRefused { task, detail } => join([task as String, ": CONTROL REFUSED -- ", detail], "")
   }
 }
@@ -355,40 +331,40 @@ fn control_refused(c: TaskControl) -> Bool {
   }
 }
 
-fn control_run(gunbc_program: String, workspace_root: String, receipt_path: String) -> ProcessExit {
+fn control_run(gunbc_program: String, workspace_root: String, receipt_path: String) -> std.process.ProcessExit {
   let reading = control_reading()
-  let controls = frontend_eval_tasks |> map(t => control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, reading: reading, task: t))
+  let controls = gunbc.frontend_eval.task.frontend_eval_tasks |> map(t => control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, reading: reading, task: t))
   let receipt = join(controls |> map(c => control_line(c: c)), "\n")
-  let w = Filesystem.Write(path: receipt_path, content: concat(receipt, "\n"))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: concat(receipt, "\n"))
   let refused = count(controls |> filter(c => control_refused(c: c)))
   if w.success == false {
-    exit_failure(reason: join(["receipt write failed: ", w.error], ""))
+    std.process.exit_failure(reason: join(["receipt write failed: ", w.error], ""))
   } else {
     if refused == 0 {
-      ExitSuccess
+      std.process.ExitSuccess
     } else {
-      exit_failure(reason: join([to_string(value: refused), " of ", to_string(value: count(controls)), " task controls refused; see ", receipt_path], ""))
+      std.process.exit_failure(reason: join([to_string(value: refused), " of ", to_string(value: count(controls)), " task controls refused; see ", receipt_path], ""))
     }
   }
 }
 
-data dropped_import_specimen: EvalTask = EvalTask {
-  id: "pareto.dropped_import" as NonEmptyStr, class: CrossModuleNameSentinel,
-  subject: decl_ref(module_path: "std.pareto", decl_name: "oriented_ordering"),
-  subject_path: pareto_path, entry_path: pareto_entry,
-  mutation: TextMutation { old: "import std.algebra { Ordering }\n", new: "" },
-  expected_stage: RefusedAtResolve, expected_lexeme: "Ordering",
+data dropped_import_specimen: gunbc.frontend_eval.task.EvalTask = gunbc.frontend_eval.task.EvalTask {
+  id: "pareto.dropped_import" as std.types.NonEmptyStr, class: gunbc.frontend_eval.task.CrossModuleNameSentinel,
+  subject: std.decl_ref.decl_ref(module_path: "std.pareto", decl_name: "oriented_ordering"),
+  subject_path: gunbc.frontend_eval.task.pareto_path, entry_path: gunbc.frontend_eval.task.pareto_entry,
+  mutation: gunbc.frontend_eval.task.TextMutation { old: "import std.algebra { Ordering }\n", new: "" },
+  expected_stage: gunbc.frontend_eval.task.RefusedAtResolve, expected_lexeme: "Ordering",
 }
 
-fn dropped_import_probe(gunbc_program: String, workspace_root: String) -> ProcessExit {
+fn dropped_import_probe(gunbc_program: String, workspace_root: String) -> std.process.ProcessExit {
   match control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, reading: control_reading(), task: dropped_import_specimen) {
     ControlRefused { task: _, detail } =>
       if contains(detail, "ACCEPTED") {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(["dropped import refused for another reason: ", detail], ""))
+        std.process.exit_failure(reason: join(["dropped import refused for another reason: ", detail], ""))
       }
     ControlHeld { task: _, stage: _, tests: _ } =>
-      exit_failure(reason: "the frontend now REFUSES a dropped import: retire the receipt and re-admit the dropped-import sentinel")
+      std.process.exit_failure(reason: "the frontend now REFUSES a dropped import: retire the receipt and re-admit the dropped-import sentinel")
   }
 }

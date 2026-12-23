@@ -1,24 +1,16 @@
 module gunbc.upstream_document_carriage
 
-import std.types { Bool, NonEmptyStr, String }
-import extdeps.publication {
-  AccessGatedNotPubliclyPublished,
-  DocumentPublicationStatus,
-  PubliclyPublishedUnderOpenLicense,
-  PubliclyPublishedWithRestrictiveMarking,
-  PubliclyPublishedWithoutStatedTerms,
-}
 
 type UpstreamFactCarriage
   = FactsMayBeCarried
-  | FactsBarredDocumentNotPublic { gate: NonEmptyStr }
+  | FactsBarredDocumentNotPublic { gate: std.types.NonEmptyStr }
 
-fn upstream_fact_carriage(status: DocumentPublicationStatus) -> UpstreamFactCarriage {
+fn upstream_fact_carriage(status: extdeps.publication.DocumentPublicationStatus) -> UpstreamFactCarriage {
   match status {
-    PubliclyPublishedUnderOpenLicense { license } => FactsMayBeCarried
-    PubliclyPublishedWithRestrictiveMarking { marking } => FactsMayBeCarried
-    PubliclyPublishedWithoutStatedTerms { absence_basis } => FactsMayBeCarried
-    AccessGatedNotPubliclyPublished { gate } => FactsBarredDocumentNotPublic { gate: gate }
+    extdeps.publication.PubliclyPublishedUnderOpenLicense { license } => FactsMayBeCarried
+    extdeps.publication.PubliclyPublishedWithRestrictiveMarking { marking } => FactsMayBeCarried
+    extdeps.publication.PubliclyPublishedWithoutStatedTerms { absence_basis } => FactsMayBeCarried
+    extdeps.publication.AccessGatedNotPubliclyPublished { gate } => FactsBarredDocumentNotPublic { gate: gate }
   }
 }
 
@@ -29,6 +21,6 @@ fn carriage_permits_facts(carriage: UpstreamFactCarriage) -> Bool {
   }
 }
 
-data ampere_customer_connect_collateral_status: DocumentPublicationStatus = AccessGatedNotPubliclyPublished {
+data ampere_customer_connect_collateral_status: extdeps.publication.DocumentPublicationStatus = extdeps.publication.AccessGatedNotPubliclyPublished {
   gate: "Ampere Customer Connect, NDA registration required",
 }

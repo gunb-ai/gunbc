@@ -1,32 +1,26 @@
 module test.claim.fsf_spelling_resolves_as_kernel_keyed_container_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission,
-  rows_all, row_count, selector_all_rows, cmp_eq, measure_occurrences }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fsk_definer_source: String = "module fsk.definer\n\ntype FinitelySupportedFunction<key, value> {\n  support: List<key>\n  codomain: List<value>\n}\n"
 
 data fsk_user_source: String = "module fsk.user\n\nimport fsk.definer { FinitelySupportedFunction }\n\nfn fsk_keys(m: FinitelySupportedFunction<String, Int>) -> List<String> {\n  m |> map_keys\n}\n"
 
-fn fsk_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn fsk_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      inline_fixture_module_at(path: "fsk/definer.dag", content: fsk_definer_source),
-      inline_fixture_module_at(path: "fsk/user.dag", content: fsk_user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fsk/definer.dag", content: fsk_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fsk/user.dag", content: fsk_user_source)
     ],
     entry: "fsk/user.dag"
   )
 }
 
-test fn a_directly_spelled_finitely_supported_function_receiver_dispatches_map_keys() -> CompileFixtureRow {
+test fn a_directly_spelled_finitely_supported_function_receiver_dispatches_map_keys() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = fsk_manifest()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fx, selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }

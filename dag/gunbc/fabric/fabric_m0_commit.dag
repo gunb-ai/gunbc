@@ -1,84 +1,54 @@
 module gunbc.fabric.fabric_m0_commit
 
-import std.types { List, NonEmptyStr, brand }
-import std.content_hash { Sha256Digest }
-import std.scoped_authorization { AttemptIdentity }
-import product.fabric.identity { WorkKey }
-import product.fabric.work { OutputObligationsResolution }
-import std.durable_compare_and_set { CasOutcome }
-import gunbc.fabric.fabric_m0_origin_readback {
-  OriginReading,
-  OriginReadingOutcome,
-  OriginReadingTaken,
-  OriginReadingUnavailable,
-  OriginFetchOutcome,
-  OriginObjectStaged,
-  OriginObjectAbsent,
-  OriginFetchUnavailable,
-}
-import gunbc.fabric.fabric_m0_completion {
-  ComputationOutcome,
-  CommittedOutput,
-  CommitManifest,
-  OriginObservation,
-  CommitManifestSubject,
-  ManifestMember,
-  OriginReadback,
-  ReadbackConfirmed,
-  ReadbackAbsent,
-  ReadbackUnknown,
-  JobPublication,
-  admit_job_publication,
-}
 
 type CommitTransportOutcome
-  = StoreAnswered { slot: NonEmptyStr, outcome: CasOutcome<Sha256Digest> }
-  | StoreDidNotAnswer { slot: NonEmptyStr, cause: NonEmptyStr }
+  = StoreAnswered { slot: std.types.NonEmptyStr, outcome: std.durable_compare_and_set.CasOutcome<std.content_hash.Sha256Digest> }
+  | StoreDidNotAnswer { slot: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-type CommitNamespace = NonEmptyStr where brand("CommitNamespace")
+type CommitNamespace = std.types.NonEmptyStr where brand("CommitNamespace")
 
-fn commit_slot_key(namespace: CommitNamespace, attempt: AttemptIdentity) -> NonEmptyStr {
+fn commit_slot_key(namespace: CommitNamespace, attempt: std.scoped_authorization.AttemptIdentity) -> std.types.NonEmptyStr {
   namespace + "/" + attempt
 }
 
-fn transport_slot(transport: CommitTransportOutcome) -> NonEmptyStr {
+fn transport_slot(transport: CommitTransportOutcome) -> std.types.NonEmptyStr {
   match transport {
     StoreAnswered { slot: s, outcome: _ } => s
     StoreDidNotAnswer { slot: s, cause: _ } => s
   }
 }
 
-fn slot_mismatch_readback(expected: NonEmptyStr, actual: NonEmptyStr) -> OriginReadback {
-  ReadbackUnknown { cause: "store answered about a different slot: expected " + expected + ", answer names " + actual }
+fn slot_mismatch_readback(expected: std.types.NonEmptyStr, actual: std.types.NonEmptyStr) -> gunbc.fabric.fabric_m0_completion.OriginReadback {
+  gunbc.fabric.fabric_m0_completion.ReadbackUnknown { cause: "store answered about a different slot: expected " + expected + ", answer names " + actual }
 }
 
 type ManifestReadbackObservation
-  = ManifestRead { reading: OriginReading }
+  = ManifestRead { reading: gunbc.fabric.fabric_m0_origin_readback.OriginReading }
   | ManifestNotFound
-  | ManifestReadUnavailable { cause: NonEmptyStr }
+  | ManifestReadUnavailable { cause: std.types.NonEmptyStr }
 
-fn manifest_read_of(outcome: OriginReadingOutcome) -> ManifestReadbackObservation {
+fn manifest_read_of(outcome: gunbc.fabric.fabric_m0_origin_readback.OriginReadingOutcome) -> ManifestReadbackObservation {
   match outcome {
-    OriginReadingTaken { reading: r } => ManifestRead { reading: r }
-    OriginReadingUnavailable { staged_path: _, cause: c } => ManifestReadUnavailable { cause: c }
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } => ManifestRead { reading: r }
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: c } => ManifestReadUnavailable { cause: c }
   }
 }
 
-fn manifest_read_of_origin_fetch(fetch: OriginFetchOutcome) -> ManifestReadbackObservation {
+fn manifest_read_of_origin_fetch(fetch: gunbc.fabric.fabric_m0_origin_readback.OriginFetchOutcome) -> ManifestReadbackObservation {
   match fetch {
-    OriginObjectStaged { key: _, reading: r } => ManifestRead { reading: r }
-    OriginObjectAbsent { key: _ } => ManifestNotFound
-    OriginFetchUnavailable { key: _, cause: c } => ManifestReadUnavailable { cause: c }
+    gunbc.fabric.fabric_m0_origin_readback.OriginObjectStaged { key: _, reading: r } => ManifestRead { reading: r }
+    gunbc.fabric.fabric_m0_origin_readback.OriginObjectAbsent { key: _ } => ManifestNotFound
+    gunbc.fabric.fabric_m0_origin_readback.OriginFetchUnavailable { key: _, cause: c } => ManifestReadUnavailable { cause: c }
   }
 }
 
-fn cache_manifest_read(provider: NonEmptyStr) -> ManifestReadbackObservation {
+fn cache_manifest_read(provider: std.types.NonEmptyStr) -> ManifestReadbackObservation {
   ManifestReadUnavailable {
     cause: "manifest read from disposable cache " + provider + ", not the durable origin; durability unestablished",
   }
 }
 
-fn manifest_readback(namespace: CommitNamespace, attempt: AttemptIdentity, transport: CommitTransportOutcome, observed: ManifestReadbackObservation) -> OriginReadback {
+fn manifest_readback(namespace: CommitNamespace, attempt: std.scoped_authorization.AttemptIdentity, transport: CommitTransportOutcome, observed: ManifestReadbackObservation) -> gunbc.fabric.fabric_m0_completion.OriginReadback {
   let expected = commit_slot_key(namespace: namespace, attempt: attempt)
   let actual = transport_slot(transport: transport)
   if (expected == actual) == false {
@@ -88,20 +58,20 @@ fn manifest_readback(namespace: CommitNamespace, attempt: AttemptIdentity, trans
   }
 }
 
-fn manifest_readback_for_slot(transport: CommitTransportOutcome, observed: ManifestReadbackObservation) -> OriginReadback {
+fn manifest_readback_for_slot(transport: CommitTransportOutcome, observed: ManifestReadbackObservation) -> gunbc.fabric.fabric_m0_completion.OriginReadback {
   match observed {
-    ManifestRead { reading: r } => ReadbackConfirmed { reading: r }
-    ManifestReadUnavailable { cause: rc } => ReadbackUnknown { cause: rc }
+    ManifestRead { reading: r } => gunbc.fabric.fabric_m0_completion.ReadbackConfirmed { reading: r }
+    ManifestReadUnavailable { cause: rc } => gunbc.fabric.fabric_m0_completion.ReadbackUnknown { cause: rc }
     ManifestNotFound =>
       match transport {
-        StoreAnswered { slot: _, outcome: _ } => ReadbackAbsent
-        StoreDidNotAnswer { slot: _, cause: c } => ReadbackUnknown { cause: c }
+        StoreAnswered { slot: _, outcome: _ } => gunbc.fabric.fabric_m0_completion.ReadbackAbsent
+        StoreDidNotAnswer { slot: _, cause: c } => gunbc.fabric.fabric_m0_completion.ReadbackUnknown { cause: c }
       }
   }
 }
 
-fn commit_manifest(attempt: AttemptIdentity, manifest_digest: Sha256Digest, members: List<ManifestMember>) -> CommitManifest {
-  CommitManifest {
+fn commit_manifest(attempt: std.scoped_authorization.AttemptIdentity, manifest_digest: std.content_hash.Sha256Digest, members: std.types.List<gunbc.fabric.fabric_m0_completion.ManifestMember>) -> gunbc.fabric.fabric_m0_completion.CommitManifest {
+  gunbc.fabric.fabric_m0_completion.CommitManifest {
     attempt: attempt,
     manifest_digest: manifest_digest,
     members: members,
@@ -110,30 +80,30 @@ fn commit_manifest(attempt: AttemptIdentity, manifest_digest: Sha256Digest, memb
 
 fn manifest_observation(
   namespace: CommitNamespace,
-  attempt: AttemptIdentity,
+  attempt: std.scoped_authorization.AttemptIdentity,
   transport: CommitTransportOutcome,
   observed: ManifestReadbackObservation
-) -> OriginObservation {
-  OriginObservation {
-    subject: CommitManifestSubject {},
+) -> gunbc.fabric.fabric_m0_completion.OriginObservation {
+  gunbc.fabric.fabric_m0_completion.OriginObservation {
+    subject: gunbc.fabric.fabric_m0_completion.CommitManifestSubject {},
     readback: manifest_readback(namespace: namespace, attempt: attempt, transport: transport, observed: observed),
   }
 }
 
 fn publish_after_commit(
   namespace: CommitNamespace,
-  attempt: AttemptIdentity,
-  computation: ComputationOutcome,
-  resolution: OutputObligationsResolution,
-  judged_work: WorkKey,
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
-  manifest_digest: Sha256Digest,
-  members: List<ManifestMember>,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  computation: gunbc.fabric.fabric_m0_completion.ComputationOutcome,
+  resolution: product.fabric.work.OutputObligationsResolution,
+  judged_work: product.fabric.identity.WorkKey,
+  committed: std.types.List<gunbc.fabric.fabric_m0_completion.CommittedOutput>,
+  observations: std.types.List<gunbc.fabric.fabric_m0_completion.OriginObservation>,
+  manifest_digest: std.content_hash.Sha256Digest,
+  members: std.types.List<gunbc.fabric.fabric_m0_completion.ManifestMember>,
   transport: CommitTransportOutcome,
   observed: ManifestReadbackObservation
-) -> JobPublication {
-  admit_job_publication(
+) -> gunbc.fabric.fabric_m0_completion.JobPublication {
+  gunbc.fabric.fabric_m0_completion.admit_job_publication(
     attempt: attempt,
     computation: computation,
     resolution: resolution,

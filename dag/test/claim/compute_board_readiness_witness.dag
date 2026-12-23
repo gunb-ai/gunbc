@@ -1,145 +1,85 @@
 module test.claim.compute_board_readiness_witness
 
-import std.types { NonEmptyStr, List }
-import std.measure { hardware_thread_count }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.ipc.dpmx {
-  CarriedInFormat,
-  FormatSemanticRow,
-  ManufacturingSemantic,
-  NetlistConnectivity,
-  NotCarried,
-  SemanticCarriage,
-  ipc_dpmx_semantic_carriage,
-}
-import extdeps.ucamco.gerber { gerber_semantic_carriage }
-import extdeps.cpu.ampere_altra_package {
-  ContactPopulationIncomplete,
-  DuplicateContactDesignator,
-  IncompleteDifferentialPolarity,
-  altra_pin_summary_total,
-  altra_reference_board_collateral_standing,
-  ReferenceBoardCollateralAvailable,
-  ReferenceBoardCollateralUnderNda,
-  FunctionUnstated,
-  PackageContact,
-  PackageContactMap,
-  PackageContactMapAdmitted,
-  PackageContactMapStanding,
-  PowerSupplyContact,
-  admit_package_contact_map,
-  altra_declared_contact_count,
-  altra_fclga_socket,
-}
-import extdeps.cpu.ampere_altra_package_contact_map { altra_contact_map_standing }
-import product.compute_board.intent {
-  Compute,
-  Management,
-  RemoteManagement,
-  MemorySubsystem,
-  ComputeBoardIntent,
-  ComputeCores,
-  NetworkPaths,
-  narrow_compute_node_intent,
-}
-import product.compute_board.composition {
-  BoardReadiness,
-  ComponentInstance,
-  DischargesCapability,
-  ImposedByComponent,
-  ProvidesCores,
-  ProvidesManagement,
-  requirement_met,
-  board_is_ready,
-  board_readiness,
-  capability_satisfied,
-  unearned_components,
-  unsatisfied_board_capabilities,
-  FabricatorStackupUnconfirmed,
-  project_contact_map_standing,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data witness_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "amperecomputing.com/briefs/ampere-altra-family-product-brief"
   }
 }
 
-fn list_is_empty<T>(xs: List<T>) -> Bool {
+fn list_is_empty<T>(xs: std.types.List<T>) -> Bool {
   fold(xs, init: true, f: (acc, _) => false)
 }
 
-fn list_count<T>(xs: List<T>) -> Int {
+fn list_count<T>(xs: std.types.List<T>) -> Int {
   fold(xs, init: 0, f: (acc, _) => acc + 1)
 }
 
-fn contact(designator: NonEmptyStr) -> PackageContact {
-  PackageContact { designator: designator, function: FunctionUnstated }
+fn contact(designator: std.types.NonEmptyStr) -> extdeps.cpu.ampere_altra_package.PackageContact {
+  extdeps.cpu.ampere_altra_package.PackageContact { designator: designator, function: extdeps.cpu.ampere_altra_package.FunctionUnstated }
 }
 
-fn three_contact_map() -> PackageContactMap {
-  PackageContactMap {
-    socket: altra_fclga_socket,
+fn three_contact_map() -> extdeps.cpu.ampere_altra_package.PackageContactMap {
+  extdeps.cpu.ampere_altra_package.PackageContactMap {
+    socket: extdeps.cpu.ampere_altra_package.altra_fclga_socket,
     contacts: [contact(designator: "A1"), contact(designator: "A2"), contact(designator: "A3")],
     authority: witness_authority,
   }
 }
 
-fn duplicated_contact_map() -> PackageContactMap {
-  PackageContactMap {
-    socket: altra_fclga_socket,
+fn duplicated_contact_map() -> extdeps.cpu.ampere_altra_package.PackageContactMap {
+  extdeps.cpu.ampere_altra_package.PackageContactMap {
+    socket: extdeps.cpu.ampere_altra_package.altra_fclga_socket,
     contacts: [contact(designator: "A1"), contact(designator: "A2"), contact(designator: "A1")],
     authority: witness_authority,
   }
 }
 
-fn standing_is_admitted(s: PackageContactMapStanding) -> Bool {
+fn standing_is_admitted(s: extdeps.cpu.ampere_altra_package.PackageContactMapStanding) -> Bool {
   match s {
-    PackageContactMapAdmitted { resolved: _ } => true
+    extdeps.cpu.ampere_altra_package.PackageContactMapAdmitted { resolved: _ } => true
     _ => false
   }
 }
 
 test fn w_exact_population_admits() -> Bool {
-  standing_is_admitted(s: admit_package_contact_map(map: three_contact_map(), expected: 3))
+  standing_is_admitted(s: extdeps.cpu.ampere_altra_package.admit_package_contact_map(map: three_contact_map(), expected: 3))
 }
 
 test fn w_stub_population_refuses_against_declared_package_count() -> Bool {
-  match admit_package_contact_map(
+  match extdeps.cpu.ampere_altra_package.admit_package_contact_map(
     map: three_contact_map(),
-    expected: altra_declared_contact_count()
+    expected: extdeps.cpu.ampere_altra_package.altra_declared_contact_count()
   ) {
-    ContactPopulationIncomplete { expected: e, resolved: r } => e == 4926 && r == 3
+    extdeps.cpu.ampere_altra_package.ContactPopulationIncomplete { expected: e, resolved: r } => e == 4926 && r == 3
     _ => false
   }
 }
 
 test fn w_duplicate_designator_refuses_at_correct_count() -> Bool {
-  match admit_package_contact_map(map: duplicated_contact_map(), expected: 3) {
-    DuplicateContactDesignator { designator: d } => d == "A1"
+  match extdeps.cpu.ampere_altra_package.admit_package_contact_map(map: duplicated_contact_map(), expected: 3) {
+    extdeps.cpu.ampere_altra_package.DuplicateContactDesignator { designator: d } => d == "A1"
     _ => false
   }
 }
 
 test fn w_incomplete_differential_polarity_projects_to_design_refusal() -> Bool {
-  let projected = project_contact_map_standing(
-    standing: IncompleteDifferentialPolarity { pair: "DDR4_CLK_0" }
+  let projected = product.compute_board.composition.project_contact_map_standing(
+    standing: extdeps.cpu.ampere_altra_package.IncompleteDifferentialPolarity { pair: "DDR4_CLK_0" }
   )
   list_count(xs: projected.design) == 1
     && list_is_empty(xs: projected.collateral)
-    && !board_is_ready(r: projected)
+    && !product.compute_board.composition.board_is_ready(r: projected)
 }
 
 test fn w_altra_contact_map_is_published_and_lands_in_design_family() -> Bool {
-  match altra_contact_map_standing() {
-    PackageContactMapAdmitted { resolved: n } => {
-      let contact_only = project_contact_map_standing(standing: altra_contact_map_standing())
-      n == altra_declared_contact_count()
+  match extdeps.cpu.ampere_altra_package_contact_map.altra_contact_map_standing() {
+    extdeps.cpu.ampere_altra_package.PackageContactMapAdmitted { resolved: n } => {
+      let contact_only = product.compute_board.composition.project_contact_map_standing(standing: extdeps.cpu.ampere_altra_package_contact_map.altra_contact_map_standing())
+      n == extdeps.cpu.ampere_altra_package.altra_declared_contact_count()
         && list_is_empty(xs: contact_only.collateral)
         && list_is_empty(xs: contact_only.design)
     }
@@ -148,55 +88,55 @@ test fn w_altra_contact_map_is_published_and_lands_in_design_family() -> Bool {
 }
 
 test fn w_reference_board_collateral_reaches_the_readiness_fold() -> Bool {
-  let blocked = board_readiness(
-    intent: narrow_compute_node_intent,
+  let blocked = product.compute_board.composition.board_readiness(
+    intent: product.compute_board.intent.narrow_compute_node_intent,
     components: [],
-    contact_standing: PackageContactMapAdmitted { resolved: 4926 },
-    reference_board_standing: altra_reference_board_collateral_standing()
+    contact_standing: extdeps.cpu.ampere_altra_package.PackageContactMapAdmitted { resolved: 4926 },
+    reference_board_standing: extdeps.cpu.ampere_altra_package.altra_reference_board_collateral_standing()
   )
-  let clear = board_readiness(
-    intent: narrow_compute_node_intent,
+  let clear = product.compute_board.composition.board_readiness(
+    intent: product.compute_board.intent.narrow_compute_node_intent,
     components: [],
-    contact_standing: PackageContactMapAdmitted { resolved: 4926 },
-    reference_board_standing: ReferenceBoardCollateralAvailable
+    contact_standing: extdeps.cpu.ampere_altra_package.PackageContactMapAdmitted { resolved: 4926 },
+    reference_board_standing: extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralAvailable
   )
   list_count(xs: blocked.collateral) == 1
-    && !board_is_ready(r: blocked)
+    && !product.compute_board.composition.board_is_ready(r: blocked)
     && list_is_empty(xs: clear.collateral)
 }
 
 test fn w_pin_summary_cross_foots_to_declared_package_count() -> Bool {
-  altra_pin_summary_total() == altra_declared_contact_count()
+  extdeps.cpu.ampere_altra_package.altra_pin_summary_total() == extdeps.cpu.ampere_altra_package.altra_declared_contact_count()
 }
 
 test fn w_empty_board_leaves_every_capability_unsatisfied() -> Bool {
-  list_count(xs: unsatisfied_board_capabilities(intent: narrow_compute_node_intent, components: [])) == list_count(xs: narrow_compute_node_intent.requirements)
+  list_count(xs: product.compute_board.composition.unsatisfied_board_capabilities(intent: product.compute_board.intent.narrow_compute_node_intent, components: [])) == list_count(xs: product.compute_board.intent.narrow_compute_node_intent.requirements)
 }
 
-fn cpu_component() -> ComponentInstance {
-  ComponentInstance {
+fn cpu_component() -> product.compute_board.composition.ComponentInstance {
+  product.compute_board.composition.ComponentInstance {
     designator: "U1",
     part: "processor",
-    justifications: [DischargesCapability { capability: Compute }],
-    provisions: [ProvidesCores { cores: hardware_thread_count(128) }],
+    justifications: [product.compute_board.composition.DischargesCapability { capability: product.compute_board.intent.Compute }],
+    provisions: [product.compute_board.composition.ProvidesCores { cores: std.measure.hardware_thread_count(128) }],
   }
 }
 
-fn undersized_cpu_component() -> ComponentInstance {
-  ComponentInstance {
+fn undersized_cpu_component() -> product.compute_board.composition.ComponentInstance {
+  product.compute_board.composition.ComponentInstance {
     designator: "U1",
     part: "processor",
-    justifications: [DischargesCapability { capability: Compute }],
-    provisions: [ProvidesCores { cores: hardware_thread_count(127) }],
+    justifications: [product.compute_board.composition.DischargesCapability { capability: product.compute_board.intent.Compute }],
+    provisions: [product.compute_board.composition.ProvidesCores { cores: std.measure.hardware_thread_count(127) }],
   }
 }
 
-fn decoupling_component() -> ComponentInstance {
-  ComponentInstance {
+fn decoupling_component() -> product.compute_board.composition.ComponentInstance {
+  product.compute_board.composition.ComponentInstance {
     designator: "C1",
     part: "decoupling network",
     justifications: [
-      ImposedByComponent {
+      product.compute_board.composition.ImposedByComponent {
         by: "U1",
         requirement: "supply decoupling required by the processor's power delivery specification",
         authority: witness_authority,
@@ -206,39 +146,39 @@ fn decoupling_component() -> ComponentInstance {
   }
 }
 
-fn unjustified_component() -> ComponentInstance {
-  ComponentInstance { designator: "J9", part: "expansion header", justifications: [], provisions: [] }
+fn unjustified_component() -> product.compute_board.composition.ComponentInstance {
+  product.compute_board.composition.ComponentInstance { designator: "J9", part: "expansion header", justifications: [], provisions: [] }
 }
 
 test fn w_discharging_component_satisfies_its_capability() -> Bool {
-  capability_satisfied(components: [cpu_component()], cap: Compute)
-    && !capability_satisfied(components: [cpu_component()], cap: MemorySubsystem)
+  product.compute_board.composition.capability_satisfied(components: [cpu_component()], cap: product.compute_board.intent.Compute)
+    && !product.compute_board.composition.capability_satisfied(components: [cpu_component()], cap: product.compute_board.intent.MemorySubsystem)
 }
 
 test fn w_imposed_component_is_earned_but_discharges_no_capability() -> Bool {
-  list_is_empty(xs: unearned_components(components: [decoupling_component()]))
-    && !capability_satisfied(components: [decoupling_component()], cap: Compute)
+  list_is_empty(xs: product.compute_board.composition.unearned_components(components: [decoupling_component()]))
+    && !product.compute_board.composition.capability_satisfied(components: [decoupling_component()], cap: product.compute_board.intent.Compute)
 }
 
 test fn w_unjustified_component_is_unearned() -> Bool {
-  let unearned = unearned_components(components: [cpu_component(), unjustified_component()])
+  let unearned = product.compute_board.composition.unearned_components(components: [cpu_component(), unjustified_component()])
   list_count(xs: unearned) == 1 && fold(unearned, init: false, f: fn(acc, c) { acc || c.designator == "J9" })
 }
 
 test fn w_manufacturing_refusal_alone_blocks_readiness() -> Bool {
-  !board_is_ready(r: BoardReadiness {
+  !product.compute_board.composition.board_is_ready(r: product.compute_board.composition.BoardReadiness {
     collateral: [],
     design: [],
-    manufacturing: [FabricatorStackupUnconfirmed { fabricator: "unselected" }],
+    manufacturing: [product.compute_board.composition.FabricatorStackupUnconfirmed { fabricator: "unselected" }],
   })
-    && board_is_ready(r: BoardReadiness { collateral: [], design: [], manufacturing: [] })
+    && product.compute_board.composition.board_is_ready(r: product.compute_board.composition.BoardReadiness { collateral: [], design: [], manufacturing: [] })
 }
 
-fn carriage_of(rows: List<FormatSemanticRow>, semantic: ManufacturingSemantic) -> SemanticCarriage {
-  fold(rows, init: NotCarried, f: fn(acc, row) {
+fn carriage_of(rows: std.types.List<extdeps.ipc.dpmx.FormatSemanticRow>, semantic: extdeps.ipc.dpmx.ManufacturingSemantic) -> extdeps.ipc.dpmx.SemanticCarriage {
+  fold(rows, init: extdeps.ipc.dpmx.NotCarried, f: fn(acc, row) {
     match row.semantic {
-      NetlistConnectivity => match semantic {
-        NetlistConnectivity => row.carriage
+      extdeps.ipc.dpmx.NetlistConnectivity => match semantic {
+        extdeps.ipc.dpmx.NetlistConnectivity => row.carriage
         _ => acc
       }
       _ => acc
@@ -246,40 +186,40 @@ fn carriage_of(rows: List<FormatSemanticRow>, semantic: ManufacturingSemantic) -
   })
 }
 
-fn carriage_is_in_format(c: SemanticCarriage) -> Bool {
+fn carriage_is_in_format(c: extdeps.ipc.dpmx.SemanticCarriage) -> Bool {
   match c {
-    CarriedInFormat => true
+    extdeps.ipc.dpmx.CarriedInFormat => true
     _ => false
   }
 }
 
 test fn w_connectivity_survives_dpmx_and_not_gerber() -> Bool {
   carriage_is_in_format(
-    c: carriage_of(rows: ipc_dpmx_semantic_carriage, semantic: NetlistConnectivity)
+    c: carriage_of(rows: extdeps.ipc.dpmx.ipc_dpmx_semantic_carriage, semantic: extdeps.ipc.dpmx.NetlistConnectivity)
   )
     && !carriage_is_in_format(
-      c: carriage_of(rows: gerber_semantic_carriage, semantic: NetlistConnectivity)
+      c: carriage_of(rows: extdeps.ucamco.gerber.gerber_semantic_carriage, semantic: extdeps.ipc.dpmx.NetlistConnectivity)
     )
 }
 
 test fn w_cores_requirement_compares_quantity_not_capability_tag() -> Bool {
-  !requirement_met(components: [undersized_cpu_component()], r: ComputeCores { minimum_cores: hardware_thread_count(128) })
-    && requirement_met(components: [cpu_component()], r: ComputeCores { minimum_cores: hardware_thread_count(128) })
+  !product.compute_board.composition.requirement_met(components: [undersized_cpu_component()], r: product.compute_board.intent.ComputeCores { minimum_cores: std.measure.hardware_thread_count(128) })
+    && product.compute_board.composition.requirement_met(components: [cpu_component()], r: product.compute_board.intent.ComputeCores { minimum_cores: std.measure.hardware_thread_count(128) })
 }
 
 test fn w_management_requirement_demands_every_declared_sub_facility() -> Bool {
-  let partial = ComponentInstance {
+  let partial = product.compute_board.composition.ComponentInstance {
     designator: "U2",
     part: "management controller",
-    justifications: [DischargesCapability { capability: Management }],
-    provisions: [ProvidesManagement { power_control: true, console: true, recovery: false }],
+    justifications: [product.compute_board.composition.DischargesCapability { capability: product.compute_board.intent.Management }],
+    provisions: [product.compute_board.composition.ProvidesManagement { power_control: true, console: true, recovery: false }],
   }
-  let complete = ComponentInstance {
+  let complete = product.compute_board.composition.ComponentInstance {
     designator: "U2",
     part: "management controller",
-    justifications: [DischargesCapability { capability: Management }],
-    provisions: [ProvidesManagement { power_control: true, console: true, recovery: true }],
+    justifications: [product.compute_board.composition.DischargesCapability { capability: product.compute_board.intent.Management }],
+    provisions: [product.compute_board.composition.ProvidesManagement { power_control: true, console: true, recovery: true }],
   }
-  !requirement_met(components: [partial], r: RemoteManagement { power_control: true, console: true, recovery: true })
-    && requirement_met(components: [complete], r: RemoteManagement { power_control: true, console: true, recovery: true })
+  !product.compute_board.composition.requirement_met(components: [partial], r: product.compute_board.intent.RemoteManagement { power_control: true, console: true, recovery: true })
+    && product.compute_board.composition.requirement_met(components: [complete], r: product.compute_board.intent.RemoteManagement { power_control: true, console: true, recovery: true })
 }

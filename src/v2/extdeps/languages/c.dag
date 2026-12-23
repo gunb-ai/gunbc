@@ -1,175 +1,29 @@
 module v2.extdeps.languages.c
 
-import gunbc.crate_partition {
-  ByValueTypeCycle,
-  CompilationUnitId,
-  ModuleId,
-  PartitionInputRejected,
-  PartitionR4Refused,
-  PartitionR4Valid,
-  PartitionR4ValidityVerdict
-}
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import extdeps.languages.c.emit {
-  c_header_extension,
-  c_include_directive_for_header_path,
-  c_object_extension,
-  c_path_with_extension,
-  c_source_extension
-}
-import v2.extdeps.languages.c_decl {
-  c_semantic_decl_emission_bundle_node
-}
-import std.algebra { Empty, list_append, length, fold_list, empty_map, map_insert, collection_concat_shape, collection_count_shape, collection_map_shape, list_push }
-import std.graph {
-  CallGraph,
-  GraphEdge,
-  graph_has_multi_node_scc
-}
-import std.types { Int, NonEmptyStr, String, List, Map }
 
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent
-}
-import v2.std.compilers.lexing {
-  CharClassPattern,
-  DigitChar,
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  LiteralPattern,
-  ModeledLexRules,
-  OneOrMorePattern,
-  TokenRule
-}
-import v2.std.grammar {
-  GrammarExpr,
-  GrammarProduction,
-  Sequence,
-  StampClass,
-  Terminal,
-  grammar_production_to_node,
-  grammar_relation_tokens_node
-}
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  target_bind_let_separator_present,
-  ListIntroductionUnwired,
-  IntLiteralDecimal,
-  InfixToken,
-  canonical_operation_op_add,
-  Prepend,
-  ProducedDeclSupport,
-  ProducedDeclUnwired,
-  ProducedDeclWired,
-  ProducedDeclRenderRows,
-  ProducedSignatureFixed,
-  ProducedSignatureDeclName,
-  ProducedSignatureParams,
-  ProducedSignatureReturnType,
-  ProducedParamName,
-  ProducedParamType,
-  StatementSequenced,
-  TargetBindLetShape,
-  TargetBindingRefShape,
-  TargetCallApplyShape,
-  TargetClosureShape,
-  ConditionalSelfDelimiting,
-  TargetConditionalShape,
-  TargetEffectApplyShape,
-  TargetFieldAccessShape,
-  TargetLoopShape,
-  TargetMatchShape,
-  TargetBoolLiteralShape,
-  TargetPrimitiveApplyShape,
-  TargetRecordConstructShape,
-  TargetValueExpressionProjection,
-  target_operator_realization_node,
-  target_operator_realizations_catalog_node,
-  value_expr_projection_bundle_node,
-  TargetModel,
-  ConcreteSyntaxToken,
-  FixedToken,
-  BoundToken,
-  target_model_emit_transforms_empty,
-  concrete_syntax_token_class,
-  concrete_syntax_token_to_node
-}
-import v2.std.host_transport {
-  HostBuildEnvironment,
-  host_process_location_names,
-  EmitHostRuntimeRow,
-  EmittedWithSuffix,
-  FixedText,
-  FixedWidthBytes,
-  HostRuntimeRowPresent,
-  HostToolProgram,
-  HostTransportDescriptor,
-  LiteralArg,
-  ProcessInvocation,
-  ProducedProgram,
-  TargetEmitHostRuntimeRow,
-  WorkspaceFile
-}
-import v2.std.compilers.compilation_unit {
-  CompilationUnit,
-  ModuleDag,
-  ModuleTypeDefinitionRow,
-  MembersResolve,
-  MembersResolveOk,
-  MembersResolveRefused,
-  PartitionFoldOk,
-  PartitionFoldOutcome,
-  PartitionFoldRefused,
-  ResolvedModuleInterface,
-  module_unit_id,
-  partition_fold_outcome,
-  partition_unit_by_id,
-  resolve_member_interfaces,
-  type_definition_row_identity
-}
-import v2.std.node {
-  ComputationNode,
-  Arrow,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  NotADeclaration
-}
-import std.host_text { chars }
 
 data c_by_value_type_cycle_detail: String = "incomplete by-value type containment cycle across partition units"
 
 data c_by_value_type_ambiguous_identity_detail: String = "ambiguous type identity across modules for by-value R4 lookup"
 
 fn c_partition_fold_outcome(
-  module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>
-) -> PartitionFoldOutcome {
-  partition_fold_outcome(module_dag: module_dag, assignment: assignment)
+  module_dag: v2.std.compilers.compilation_unit.ModuleDag,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>
+) -> v2.std.compilers.compilation_unit.PartitionFoldOutcome {
+  v2.std.compilers.compilation_unit.partition_fold_outcome(module_dag: module_dag, assignment: assignment)
 }
 
 type CTranslationUnitSpelling {
-  unit_id: CompilationUnitId
+  unit_id: gunbc.crate_partition.CompilationUnitId
   header_path: String
   source_path: String
-  include_directives: List<String>
-  include_closure: List<CompilationUnitId>
+  include_directives: std.types.List<String>
+  include_closure: std.types.List<gunbc.crate_partition.CompilationUnitId>
   object_path: String
-  interface_nodes: List<Node>
+  interface_nodes: std.types.List<v2.std.node.Node>
 }
 
 fn c_basename_char_allowed(cp: Int) -> Bool {
@@ -200,7 +54,7 @@ fn c_basename_all_chars_allowed(text: String, index: Int) -> Bool {
   }
 }
 
-type CTranslationUnitBasename = NonEmptyStr where c_translation_unit_basename_safe
+type CTranslationUnitBasename = std.types.NonEmptyStr where c_translation_unit_basename_safe
 
 fn c_hex_digit(v: Int) -> String {
   if v == 0 { "0" } else if v == 1 { "1" } else if v == 2 { "2" } else if v == 3 { "3" }
@@ -235,49 +89,49 @@ fn c_basename_encode_go(text: String, index: Int, acc: String) -> String {
   }
 }
 
-fn c_translation_unit_basename(unit_id: CompilationUnitId) -> CTranslationUnitBasename {
+fn c_translation_unit_basename(unit_id: gunbc.crate_partition.CompilationUnitId) -> CTranslationUnitBasename {
   c_basename_encode_go(text: unit_id as String, index: 0, acc: "") as CTranslationUnitBasename
 }
 
-fn c_unit_basename(unit_id: CompilationUnitId) -> String {
+fn c_unit_basename(unit_id: gunbc.crate_partition.CompilationUnitId) -> String {
   c_translation_unit_basename(unit_id: unit_id) as String
 }
 
-fn c_unit_header_path(unit_id: CompilationUnitId) -> String {
-  c_path_with_extension(
+fn c_unit_header_path(unit_id: gunbc.crate_partition.CompilationUnitId) -> String {
+  extdeps.languages.c.emit.c_path_with_extension(
     basename: c_unit_basename(unit_id: unit_id),
-    extension: c_header_extension
+    extension: extdeps.languages.c.emit.c_header_extension
   )
 }
 
-fn c_unit_source_path(unit_id: CompilationUnitId) -> String {
-  c_path_with_extension(
+fn c_unit_source_path(unit_id: gunbc.crate_partition.CompilationUnitId) -> String {
+  extdeps.languages.c.emit.c_path_with_extension(
     basename: c_unit_basename(unit_id: unit_id),
-    extension: c_source_extension
+    extension: extdeps.languages.c.emit.c_source_extension
   )
 }
 
-fn c_unit_object_path(unit_id: CompilationUnitId) -> String {
-  c_path_with_extension(
+fn c_unit_object_path(unit_id: gunbc.crate_partition.CompilationUnitId) -> String {
+  extdeps.languages.c.emit.c_path_with_extension(
     basename: c_unit_basename(unit_id: unit_id),
-    extension: c_object_extension
+    extension: extdeps.languages.c.emit.c_object_extension
   )
 }
 
-fn c_include_directive_for_dep(dep_id: CompilationUnitId) -> String {
-  c_include_directive_for_header_path(
+fn c_include_directive_for_dep(dep_id: gunbc.crate_partition.CompilationUnitId) -> String {
+  extdeps.languages.c.emit.c_include_directive_for_header_path(
     header_path: c_unit_header_path(unit_id: dep_id)
   )
 }
 
-fn c_unit_include_directives(deps: List<CompilationUnitId>) -> List<String> {
+fn c_unit_include_directives(deps: std.types.List<gunbc.crate_partition.CompilationUnitId>) -> std.types.List<String> {
   deps |> map(dep => c_include_directive_for_dep(dep_id: dep))
 }
 
 fn c_include_closure_snoc_unique(
-  items: List<CompilationUnitId>,
-  item: CompilationUnitId
-) -> List<CompilationUnitId> {
+  items: std.types.List<gunbc.crate_partition.CompilationUnitId>,
+  item: gunbc.crate_partition.CompilationUnitId
+) -> std.types.List<gunbc.crate_partition.CompilationUnitId> {
   if any(xs: items, predicate: fn(id) { id == item }) {
     items
   } else {
@@ -286,33 +140,33 @@ fn c_include_closure_snoc_unique(
 }
 
 fn c_include_closure_grow_once(
-  units: List<CompilationUnit>,
-  closed: List<CompilationUnitId>
-) -> List<CompilationUnitId> {
+  units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>,
+  closed: std.types.List<gunbc.crate_partition.CompilationUnitId>
+) -> std.types.List<gunbc.crate_partition.CompilationUnitId> {
   closed
     |> fold(init: closed, f: fn(acc, dep_id) {
-      match partition_unit_by_id(units: units, unit_id: dep_id) {
-        Present { value: dep_unit } =>
+      match v2.std.compilers.compilation_unit.partition_unit_by_id(units: units, unit_id: dep_id) {
+        std.optional.Present { value: dep_unit } =>
           dep_unit.deps
             |> fold(init: acc, f: fn(inner, next) {
               c_include_closure_snoc_unique(items: inner, item: next)
             })
-        Absent => acc
+        std.optional.Absent => acc
       }
     })
     |> sort_by(id => id)
 }
 
 fn c_include_closure_saturate_with_fuel(
-  units: List<CompilationUnit>,
-  closed: List<CompilationUnitId>,
+  units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>,
+  closed: std.types.List<gunbc.crate_partition.CompilationUnitId>,
   fuel: Int
-) -> List<CompilationUnitId> {
+) -> std.types.List<gunbc.crate_partition.CompilationUnitId> {
   if fuel <= 0 {
     closed
   } else {
     let grown = c_include_closure_grow_once(units: units, closed: closed)
-    if length(xs: grown) == length(xs: closed) {
+    if std.algebra.length(xs: grown) == std.algebra.length(xs: closed) {
       grown
     } else {
       c_include_closure_saturate_with_fuel(
@@ -325,9 +179,9 @@ fn c_include_closure_saturate_with_fuel(
 }
 
 fn c_include_closure(
-  unit: CompilationUnit,
-  units: List<CompilationUnit>
-) -> List<CompilationUnitId> {
+  unit: v2.std.compilers.compilation_unit.CompilationUnit,
+  units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>
+) -> std.types.List<gunbc.crate_partition.CompilationUnitId> {
   c_include_closure_saturate_with_fuel(
     units: units,
     closed: unit.deps,
@@ -336,8 +190,8 @@ fn c_include_closure(
 }
 
 fn c_translation_unit_spelling(
-  unit: CompilationUnit,
-  units: List<CompilationUnit>
+  unit: v2.std.compilers.compilation_unit.CompilationUnit,
+  units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>
 ) -> CTranslationUnitSpelling {
   CTranslationUnitSpelling {
     unit_id: unit.id
@@ -350,15 +204,15 @@ fn c_translation_unit_spelling(
   }
 }
 
-fn c_unit_graph_call_graph(units: List<CompilationUnit>) -> CallGraph {
-  CallGraph {
+fn c_unit_graph_call_graph(units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>) -> std.graph.CallGraph {
+  std.graph.CallGraph {
     edges: units
-      |> fold(init: Empty, f: fn(acc, unit) {
+      |> fold(init: std.algebra.Empty, f: fn(acc, unit) {
         unit.deps
           |> fold(init: acc, f: fn(inner, dep) {
             inner
               |> list_push(
-                GraphEdge {
+                std.graph.GraphEdge {
                   caller: unit.id,
                   callee: dep
                 }
@@ -368,20 +222,20 @@ fn c_unit_graph_call_graph(units: List<CompilationUnit>) -> CallGraph {
   }
 }
 
-fn c_unit_graph_names(units: List<CompilationUnit>) -> List<String> {
+fn c_unit_graph_names(units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>) -> std.types.List<String> {
   units |> map(unit => unit.id) |> sort_by(id => id)
 }
 
-fn c_partition_unit_graph_has_cycle(units: List<CompilationUnit>) -> Bool {
-  graph_has_multi_node_scc(
+fn c_partition_unit_graph_has_cycle(units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>) -> Bool {
+  std.graph.graph_has_multi_node_scc(
     names: c_unit_graph_names(units: units),
     graph: c_unit_graph_call_graph(units: units)
   )
 }
 
 type CTypeOwner {
-  module: ModuleId
-  identity: Symbol
+  module: gunbc.crate_partition.ModuleId
+  identity: v2.std.node.Symbol
 }
 
 type CByValueTypeEdge {
@@ -392,46 +246,46 @@ type CByValueTypeEdge {
 type CTypeOwnerLookup
   = CTypeOwnerFound { owner: CTypeOwner }
   | CTypeOwnerAbsent
-  | CTypeOwnerAmbiguous { identity: Symbol }
+  | CTypeOwnerAmbiguous { identity: v2.std.node.Symbol }
 
 fn c_type_owner_eq(left: CTypeOwner, right: CTypeOwner) -> Bool {
   left.module == right.module && left.identity == right.identity
 }
 
-fn c_list_snoc_type_owner(items: List<CTypeOwner>, item: CTypeOwner) -> List<CTypeOwner> {
+fn c_list_snoc_type_owner(items: std.types.List<CTypeOwner>, item: CTypeOwner) -> std.types.List<CTypeOwner> {
   items |> list_push(item)
 }
 
-fn c_type_atoms_by_value_in_node(node: Node) -> List<Symbol> {
+fn c_type_atoms_insert(inner: std.types.List<v2.std.node.Symbol>, sym: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
+  if any(xs: inner, predicate: fn(s) { s == sym }) { inner } else { inner |> list_push(sym) }
+}
+
+fn c_type_atoms_by_value_in_node(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   match node.kind {
-    TypeNode { connective: Atom { identity: sym } } => [sym]
-    TypeNode { connective: Arrow } => []
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => [sym]
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => []
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       node.children
         |> fold(init: [], f: fn(acc, child) {
           c_type_atoms_by_value_in_node(node: child.target)
             |> fold(init: acc, f: fn(inner, sym) {
-              if any(xs: inner, predicate: fn(s) { s == sym }) {
-                inner
-              } else {
-                inner |> list_push(sym)
-              }
+              c_type_atoms_insert(inner: inner, sym: sym)
             })
         })
-    TypeNode { connective: _ } => []
-    ComputationNode { behavior: _ } => []
+    v2.std.node.TypeNode { connective: _ } => []
+    v2.std.node.ComputationNode { behavior: _ } => []
   }
 }
 
-fn c_type_definition_body(row: ModuleTypeDefinitionRow) -> Node {
+fn c_type_definition_body(row: v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow) -> v2.std.node.Node {
   row.definition
 }
 
-fn c_resolved_modules(module_dag: ModuleDag) -> MembersResolve {
-  resolve_member_interfaces(module_dag: module_dag, members: module_dag.modules)
+fn c_resolved_modules(module_dag: v2.std.compilers.compilation_unit.ModuleDag) -> v2.std.compilers.compilation_unit.MembersResolve {
+  v2.std.compilers.compilation_unit.resolve_member_interfaces(module_dag: module_dag, members: module_dag.modules)
 }
 
-fn c_all_type_owners(resolved: List<ResolvedModuleInterface>) -> List<CTypeOwner> {
+fn c_all_type_owners(resolved: std.types.List<v2.std.compilers.compilation_unit.ResolvedModuleInterface>) -> std.types.List<CTypeOwner> {
   resolved
     |> fold(init: [], f: fn(acc, member) {
       member.type_definitions
@@ -440,7 +294,7 @@ fn c_all_type_owners(resolved: List<ResolvedModuleInterface>) -> List<CTypeOwner
             |> list_push(
               CTypeOwner {
                 module: member.module,
-                identity: type_definition_row_identity(row: row),
+                identity: v2.std.compilers.compilation_unit.type_definition_row_identity(row: row),
               }
             )
         })
@@ -448,20 +302,20 @@ fn c_all_type_owners(resolved: List<ResolvedModuleInterface>) -> List<CTypeOwner
 }
 
 fn c_type_owner_for_symbol_in_module(
-  owners: List<CTypeOwner>,
-  member_module: ModuleId,
-  sym: Symbol
-) -> Optional<CTypeOwner> {
-  fold_list(
+  owners: std.types.List<CTypeOwner>,
+  member_module: gunbc.crate_partition.ModuleId,
+  sym: v2.std.node.Symbol
+) -> std.optional.Optional<CTypeOwner> {
+  std.algebra.fold_list(
     xs: owners,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, owner) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           match (owner.module == member_module) && (owner.identity == sym) {
-            true => Present { value: owner }
-            false => Absent
+            true => std.optional.Present { value: owner }
+            false => std.optional.Absent
           }
       }
     }
@@ -469,10 +323,10 @@ fn c_type_owner_for_symbol_in_module(
 }
 
 fn c_type_owner_singleton_match(
-  owners: List<CTypeOwner>,
-  sym: Symbol
+  owners: std.types.List<CTypeOwner>,
+  sym: v2.std.node.Symbol
 ) -> CTypeOwnerLookup {
-  fold_list(
+  std.algebra.fold_list(
     xs: owners,
     empty: CTypeOwnerAbsent,
     cons: fn(acc, owner) {
@@ -490,44 +344,44 @@ fn c_type_owner_singleton_match(
 }
 
 fn c_type_owner_for_symbol(
-  owners: List<CTypeOwner>,
-  home_module: ModuleId,
-  sym: Symbol
+  owners: std.types.List<CTypeOwner>,
+  home_module: gunbc.crate_partition.ModuleId,
+  sym: v2.std.node.Symbol
 ) -> CTypeOwnerLookup {
   match c_type_owner_for_symbol_in_module(
     owners: owners,
     member_module: home_module,
     sym: sym
   ) {
-    Present { value: owner } => CTypeOwnerFound { owner: owner }
-    Absent => c_type_owner_singleton_match(owners: owners, sym: sym)
+    std.optional.Present { value: owner } => CTypeOwnerFound { owner: owner }
+    std.optional.Absent => c_type_owner_singleton_match(owners: owners, sym: sym)
   }
 }
 
 fn c_type_definition_for_owner(
-  resolved: List<ResolvedModuleInterface>,
+  resolved: std.types.List<v2.std.compilers.compilation_unit.ResolvedModuleInterface>,
   owner: CTypeOwner
-) -> Optional<Node> {
-  fold_list(
+) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: resolved,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, member) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           match member.module == owner.module {
-            false => Absent
+            false => std.optional.Absent
             true =>
-              fold_list(
+              std.algebra.fold_list(
                 xs: member.type_definitions,
-                empty: Absent,
+                empty: std.optional.Absent,
                 cons: fn(inner, row) {
                   match inner {
-                    Present { value: _ } => inner
-                    Absent =>
-                      match type_definition_row_identity(row: row) == owner.identity {
-                        true => Present { value: c_type_definition_body(row: row) }
-                        false => Absent
+                    std.optional.Present { value: _ } => inner
+                    std.optional.Absent =>
+                      match v2.std.compilers.compilation_unit.type_definition_row_identity(row: row) == owner.identity {
+                        true => std.optional.Present { value: c_type_definition_body(row: row) }
+                        false => std.optional.Absent
                       }
                   }
                 }
@@ -539,13 +393,13 @@ fn c_type_definition_for_owner(
 }
 
 fn c_by_value_type_edges(
-  resolved: List<ResolvedModuleInterface>,
-  owners: List<CTypeOwner>
-) -> List<CByValueTypeEdge> {
+  resolved: std.types.List<v2.std.compilers.compilation_unit.ResolvedModuleInterface>,
+  owners: std.types.List<CTypeOwner>
+) -> std.types.List<CByValueTypeEdge> {
   owners
     |> fold(init: [], f: fn(acc, owner) {
       match c_type_definition_for_owner(resolved: resolved, owner: owner) {
-        Present { value: defn } =>
+        std.optional.Present { value: defn } =>
           c_type_atoms_by_value_in_node(node: defn)
             |> fold(init: acc, f: fn(inner, sym) {
               match c_type_owner_for_symbol(
@@ -565,67 +419,67 @@ fn c_by_value_type_edges(
                 CTypeOwnerAmbiguous { identity: _ } => inner
               }
             })
-        Absent => acc
+        std.optional.Absent => acc
       }
     })
 }
 
 fn c_by_value_type_identity_resolution_refusal(
-  resolved: List<ResolvedModuleInterface>,
-  owners: List<CTypeOwner>
-) -> Optional<String> {
+  resolved: std.types.List<v2.std.compilers.compilation_unit.ResolvedModuleInterface>,
+  owners: std.types.List<CTypeOwner>
+) -> std.optional.Optional<String> {
   owners
-    |> fold(init: optional_absent(), f: fn(acc, owner) {
+    |> fold(init: std.optional.optional_absent(), f: fn(acc, owner) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           match c_type_definition_for_owner(resolved: resolved, owner: owner) {
-            Present { value: defn } =>
+            std.optional.Present { value: defn } =>
               c_type_atoms_by_value_in_node(node: defn)
-                |> fold(init: optional_absent(), f: fn(inner_acc, sym) {
+                |> fold(init: std.optional.optional_absent(), f: fn(inner_acc, sym) {
                   match inner_acc {
-                    Present { value: _ } => inner_acc
-                    Absent =>
+                    std.optional.Present { value: _ } => inner_acc
+                    std.optional.Absent =>
                       match c_type_owner_for_symbol(
                         owners: owners,
                         home_module: owner.module,
                         sym: sym
                       ) {
                         CTypeOwnerAmbiguous { identity: _ } =>
-                          Present { value: c_by_value_type_ambiguous_identity_detail }
-                        CTypeOwnerFound { owner: _ } => Absent
-                        CTypeOwnerAbsent => Absent
+                          std.optional.Present { value: c_by_value_type_ambiguous_identity_detail }
+                        CTypeOwnerFound { owner: _ } => std.optional.Absent
+                        CTypeOwnerAbsent => std.optional.Absent
                       }
                   }
                 })
-            Absent => Absent
+            std.optional.Absent => std.optional.Absent
           }
       }
     })
 }
 
-fn c_path_contains_type_owner(path: List<CTypeOwner>, node: CTypeOwner) -> Bool {
+fn c_path_contains_type_owner(path: std.types.List<CTypeOwner>, node: CTypeOwner) -> Bool {
   path |> any(step => c_type_owner_eq(left: step, right: node))
 }
 
 fn c_by_value_edge_crosses_units(
   edge: CByValueTypeEdge,
-  assignment: Map<ModuleId, CompilationUnitId>
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>
 ) -> Bool {
-  match module_unit_id(assignment: assignment, module: edge.from.module) {
-    Present { value: from_unit } =>
-      match module_unit_id(assignment: assignment, module: edge.to.module) {
-        Present { value: to_unit } => from_unit != to_unit
-        Absent => false
+  match v2.std.compilers.compilation_unit.module_unit_id(assignment: assignment, module: edge.from.module) {
+    std.optional.Present { value: from_unit } =>
+      match v2.std.compilers.compilation_unit.module_unit_id(assignment: assignment, module: edge.to.module) {
+        std.optional.Present { value: to_unit } => from_unit != to_unit
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn c_by_value_cycle_has_cross_unit_edge(
-  edges: List<CByValueTypeEdge>,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  cycle: List<CTypeOwner>
+  edges: std.types.List<CByValueTypeEdge>,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  cycle: std.types.List<CTypeOwner>
 ) -> Bool {
   edges |> any(edge =>
     c_path_contains_type_owner(path: cycle, node: edge.from)
@@ -635,14 +489,14 @@ fn c_by_value_cycle_has_cross_unit_edge(
 }
 
 fn c_dfs_by_value_type_cycle(
-  edges: List<CByValueTypeEdge>,
-  assignment: Map<ModuleId, CompilationUnitId>,
+  edges: std.types.List<CByValueTypeEdge>,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
   current: CTypeOwner,
-  path: List<CTypeOwner>,
+  path: std.types.List<CTypeOwner>,
   fuel: Int
-) -> Optional<String> {
+) -> std.optional.Optional<String> {
   match fuel <= 0 {
-    true => Absent
+    true => std.optional.Absent
     false =>
       match c_path_contains_type_owner(path: path, node: current) {
         true =>
@@ -651,16 +505,16 @@ fn c_dfs_by_value_type_cycle(
             assignment: assignment,
             cycle: path
           ) {
-            true => Present { value: c_by_value_type_cycle_detail }
-            false => Absent
+            true => std.optional.Present { value: c_by_value_type_cycle_detail }
+            false => std.optional.Absent
           }
         false =>
           let next_path = c_list_snoc_type_owner(items: path, item: current)
           edges
-            |> fold(init: optional_absent(), f: fn(acc, edge) {
+            |> fold(init: std.optional.optional_absent(), f: fn(acc, edge) {
               match acc {
-                Present { value: _ } => acc
-                Absent =>
+                std.optional.Present { value: _ } => acc
+                std.optional.Absent =>
                   match c_type_owner_eq(left: edge.from, right: current) {
                     true =>
                       c_dfs_by_value_type_cycle(
@@ -670,7 +524,7 @@ fn c_dfs_by_value_type_cycle(
                         path: next_path,
                         fuel: fuel - 1
                       )
-                    false => Absent
+                    false => std.optional.Absent
                   }
               }
             })
@@ -679,15 +533,15 @@ fn c_dfs_by_value_type_cycle(
 }
 
 fn c_find_by_value_type_cycle_detail(
-  edges: List<CByValueTypeEdge>,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  owners: List<CTypeOwner>
-) -> Optional<String> {
+  edges: std.types.List<CByValueTypeEdge>,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  owners: std.types.List<CTypeOwner>
+) -> std.optional.Optional<String> {
   owners
-    |> fold(init: optional_absent(), f: fn(acc, owner) {
+    |> fold(init: std.optional.optional_absent(), f: fn(acc, owner) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           c_dfs_by_value_type_cycle(
             edges: edges,
             assignment: assignment,
@@ -700,10 +554,10 @@ fn c_find_by_value_type_cycle_detail(
 }
 
 fn c_by_value_type_cycle_detail_after_resolution(
-  resolved: List<ResolvedModuleInterface>,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  owners: List<CTypeOwner>
-) -> Optional<String> {
+  resolved: std.types.List<v2.std.compilers.compilation_unit.ResolvedModuleInterface>,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  owners: std.types.List<CTypeOwner>
+) -> std.optional.Optional<String> {
   let edges = c_by_value_type_edges(resolved: resolved, owners: owners)
   c_find_by_value_type_cycle_detail(
     edges: edges,
@@ -713,18 +567,18 @@ fn c_by_value_type_cycle_detail_after_resolution(
 }
 
 fn c_partition_by_value_type_cycle_cause(
-  resolved: List<ResolvedModuleInterface>,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  units: List<CompilationUnit>
-) -> Optional<String> {
+  resolved: std.types.List<v2.std.compilers.compilation_unit.ResolvedModuleInterface>,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>
+) -> std.optional.Optional<String> {
   let _ = units
   let owners = c_all_type_owners(resolved: resolved)
   match c_by_value_type_identity_resolution_refusal(
     resolved: resolved,
     owners: owners
   ) {
-    Present { value: detail } => Present { value: detail }
-    Absent =>
+    std.optional.Present { value: detail } => std.optional.Present { value: detail }
+    std.optional.Absent =>
       c_by_value_type_cycle_detail_after_resolution(
         resolved: resolved,
         assignment: assignment,
@@ -734,23 +588,23 @@ fn c_partition_by_value_type_cycle_cause(
 }
 
 fn c_validate_partition_r4(
-  module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  units: List<CompilationUnit>
-) -> PartitionR4ValidityVerdict {
+  module_dag: v2.std.compilers.compilation_unit.ModuleDag,
+  assignment: std.types.Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  units: std.types.List<v2.std.compilers.compilation_unit.CompilationUnit>
+) -> gunbc.crate_partition.PartitionR4ValidityVerdict {
   match c_resolved_modules(module_dag: module_dag) {
-    MembersResolveRefused { cause: cause } =>
-      PartitionR4Refused { cause: PartitionInputRejected { cause: cause } }
-    MembersResolveOk { members: resolved } =>
+    v2.std.compilers.compilation_unit.MembersResolveRefused { cause: cause } =>
+      gunbc.crate_partition.PartitionR4Refused { cause: gunbc.crate_partition.PartitionInputRejected { cause: cause } }
+    v2.std.compilers.compilation_unit.MembersResolveOk { members: resolved } =>
       match c_partition_by_value_type_cycle_cause(
         resolved: resolved,
         assignment: assignment,
         units: units
       ) {
-        Absent => PartitionR4Valid
-        Present { value: detail } =>
-          PartitionR4Refused {
-            cause: ByValueTypeCycle { detail: detail },
+        std.optional.Absent => gunbc.crate_partition.PartitionR4Valid
+        std.optional.Present { value: detail } =>
+          gunbc.crate_partition.PartitionR4Refused {
+            cause: gunbc.crate_partition.ByValueTypeCycle { detail: detail },
           }
       }
   }
@@ -761,22 +615,22 @@ type CStage0EmitStandardEdition
 
 data c_stage0_emit_standard_edition: CStage0EmitStandardEdition = CStage0EmitStandardC17
 
-data c_stage0_emit_standard_citation: DeclarationRef = DeclarationRef {
+data c_stage0_emit_standard_citation: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.languages.c.emit",
   decl_name: "extdeps_external_authority_anchor",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
 type CTranslationUnitPreambleDefect
   = MissingStdboolInclude {
-      emitted_bool_literal_requires: DeclarationRef
+      emitted_bool_literal_requires: std.decl_ref.DeclarationRef
     }
 
 type CValueExpressionEmitValidityUnderStandard
   = ValidUnderDeclaredStandard
   | KnownInvalidUnderDeclaredStandard {
       standard_edition: CStage0EmitStandardEdition,
-      standard_citation: DeclarationRef,
+      standard_citation: std.decl_ref.DeclarationRef,
       defect: CTranslationUnitPreambleDefect
     }
 
@@ -785,10 +639,10 @@ fn c_bool_literal_emit_validity_under_declared_standard() -> CValueExpressionEmi
     standard_edition: c_stage0_emit_standard_edition,
     standard_citation: c_stage0_emit_standard_citation,
     defect: MissingStdboolInclude {
-      emitted_bool_literal_requires: DeclarationRef {
+      emitted_bool_literal_requires: std.decl_ref.DeclarationRef {
         module_path: "v2.extdeps.languages.c",
         decl_name: "c_stdbool_include_directive",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     }
   }
@@ -806,29 +660,29 @@ fn c_bool_literal_host_source_text(literal: String) -> String {
   )
 }
 
-fn c_bool_literal_host_runtime_row(literal: String) -> TargetEmitHostRuntimeRow {
-  HostRuntimeRowPresent {
-    row: EmitHostRuntimeRow {
-      transport: HostTransportDescriptor {
+fn c_bool_literal_host_runtime_row(literal: String) -> v2.std.host_transport.TargetEmitHostRuntimeRow {
+  v2.std.host_transport.HostRuntimeRowPresent {
+    row: v2.std.host_transport.EmitHostRuntimeRow {
+      transport: v2.std.host_transport.HostTransportDescriptor {
         build_environment: c_host_build_environment(),
         identity: ^c_bool_literal_host_transport_identity,
         workspace: [
-          WorkspaceFile {
+          v2.std.host_transport.WorkspaceFile {
             path: "fixture.c",
-            content: FixedText { text: c_bool_literal_host_source_text(literal: literal) }
+            content: v2.std.host_transport.FixedText { text: c_bool_literal_host_source_text(literal: literal) }
           }
         ],
         build: [
-          ProcessInvocation {
-            program: HostToolProgram { executable: "cc" },
-            args: [LiteralArg { text: "fixture.c" }, LiteralArg { text: "-o" }, LiteralArg { text: "fixture" }]
+          v2.std.host_transport.ProcessInvocation {
+            program: v2.std.host_transport.HostToolProgram { executable: "cc" },
+            args: [v2.std.host_transport.LiteralArg { text: "fixture.c" }, v2.std.host_transport.LiteralArg { text: "-o" }, v2.std.host_transport.LiteralArg { text: "fixture" }]
           }
         ],
-        run: ProcessInvocation {
-          program: ProducedProgram { path: "fixture" },
+        run: v2.std.host_transport.ProcessInvocation {
+          program: v2.std.host_transport.ProducedProgram { path: "fixture" },
           args: []
         },
-        runtime_value_codec: FixedWidthBytes { width: 0 }
+        runtime_value_codec: v2.std.host_transport.FixedWidthBytes { width: 0 }
       },
       runtime_primitive_type: c_emit_host_runtime_primitive_type_node()
     }
@@ -841,83 +695,83 @@ data c_emit_host_main_suffix: String = "\n\nextern long write(int, const void *,
 
 data c_emit_host_inject_fault_main_suffix: String = "\n\nextern long write(int, const void *, unsigned long);\nint main(void) { int value = add(2, 2); unsigned char b[5] = {0, (unsigned char)(value & 0xff), (unsigned char)((value >> 8) & 0xff), (unsigned char)((value >> 16) & 0xff), (unsigned char)((value >> 24) & 0xff)}; write(1, b, 5); return 0; }\n"
 
-data c_emit_host_main_suffix_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: c_emit_host_main_suffix + c_emit_host_inject_fault_main_suffix — smoke-driver main harness fragments spliced after emitted add via EmittedWithSuffix (parallel to rust_emit_host_main_suffix / slb_driver_main_source). DISSOLVES WHEN a modeled C main producer emits the harness from grammar rows — retire these string carriers then.")
+data c_emit_host_main_suffix_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: c_emit_host_main_suffix + c_emit_host_inject_fault_main_suffix — smoke-driver main harness fragments spliced after emitted add via EmittedWithSuffix (parallel to rust_emit_host_main_suffix / slb_driver_main_source). DISSOLVES WHEN a modeled C main producer emits the harness from grammar rows — retire these string carriers then.")
 
-fn c_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn c_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn c_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn c_concrete_tokens() -> List<ConcreteSyntaxToken> {
+fn c_concrete_tokens() -> std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   [
-    FixedToken { token_class: ^c_token_ty_int },
-    BoundToken { token_class: ^c_token_ident, binding: ^c_binding_fn_add },
-    FixedToken { token_class: ^c_token_lparen },
-    FixedToken { token_class: ^c_token_ty_int },
-    BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_x },
-    FixedToken { token_class: ^c_token_comma },
-    FixedToken { token_class: ^c_token_ty_int },
-    BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_y },
-    FixedToken { token_class: ^c_token_rparen },
-    FixedToken { token_class: ^c_token_lbrace },
-    FixedToken { token_class: ^c_token_kw_return },
-    BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_x },
-    FixedToken { token_class: ^c_token_plus },
-    BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_y },
-    FixedToken { token_class: ^c_token_semicolon },
-    FixedToken { token_class: ^c_token_rbrace }
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_ty_int },
+    v2.std.compilers.target_model.BoundToken { token_class: ^c_token_ident, binding: ^c_binding_fn_add },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_lparen },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_ty_int },
+    v2.std.compilers.target_model.BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_x },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_comma },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_ty_int },
+    v2.std.compilers.target_model.BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_y },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_rparen },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_lbrace },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_kw_return },
+    v2.std.compilers.target_model.BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_x },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_plus },
+    v2.std.compilers.target_model.BoundToken { token_class: ^c_token_ident, binding: ^c_binding_param_y },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_semicolon },
+    v2.std.compilers.target_model.FixedToken { token_class: ^c_token_rbrace }
   ]
 }
 
-fn c_int_inhabitant_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn c_int_inhabitant_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       c_named_edge(name: ^c_inhabitant_field_atom, target: c_atom(id: ^c_inhabitant_int))
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_emitted_add_fn_node() -> Node {
-  anonymous_signature_arrow(domain_types: [c_int_inhabitant_node(), c_int_inhabitant_node()], codomain: c_int_inhabitant_node(), source: c_int_inhabitant_node())
+fn c_emitted_add_fn_node() -> v2.std.node.Node {
+  v2.std.arrow_signature.anonymous_signature_arrow(domain_types: [c_int_inhabitant_node(), c_int_inhabitant_node()], codomain: c_int_inhabitant_node(), source: c_int_inhabitant_node())
 }
 
-fn c_concrete_token_node(token: ConcreteSyntaxToken) -> Node {
-  concrete_syntax_token_to_node(token: token)
+fn c_concrete_token_node(token: v2.std.compilers.target_model.ConcreteSyntaxToken) -> v2.std.node.Node {
+  v2.std.compilers.target_model.concrete_syntax_token_to_node(token: token)
 }
 
-fn c_grammar_terminal(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn c_grammar_terminal(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
 type CGramBuild1State
   = CGramBuild1StateInit
-  | CGramBuild1StateReady { expr: GrammarExpr }
+  | CGramBuild1StateReady { expr: v2.std.grammar.GrammarExpr }
 
-fn c_grammar_sequence_from_token_classes() -> GrammarExpr {
-  match fold_list(
+fn c_grammar_sequence_from_token_classes() -> v2.std.grammar.GrammarExpr {
+  match std.algebra.fold_list(
     xs: c_concrete_tokens(),
     empty: CGramBuild1StateInit,
     cons: fn(state, token) {
       match state {
         CGramBuild1StateInit =>
           CGramBuild1StateReady {
-            expr: c_grammar_terminal(token_class: concrete_syntax_token_class(token: token))
+            expr: c_grammar_terminal(token_class: v2.std.compilers.target_model.concrete_syntax_token_class(token: token))
           }
         CGramBuild1StateReady { expr: acc } =>
           CGramBuild1StateReady {
-            expr: Sequence {
+            expr: (v2.std.grammar.Sequence {
               left: acc,
-              right: c_grammar_terminal(token_class: concrete_syntax_token_class(token: token))
-            }
+              right: c_grammar_terminal(token_class: v2.std.compilers.target_model.concrete_syntax_token_class(token: token))
+            })
           }
       }
     }
@@ -928,8 +782,8 @@ fn c_grammar_sequence_from_token_classes() -> GrammarExpr {
   }
 }
 
-fn c_grammar_production_fn_add() -> GrammarProduction {
-  GrammarProduction {
+fn c_grammar_production_fn_add() -> v2.std.grammar.GrammarProduction {
+  v2.std.grammar.GrammarProduction {
     name: ^c_production_fn_add,
     expression: c_grammar_sequence_from_token_classes(),
     emitted: c_emitted_add_fn_node()
@@ -937,9 +791,9 @@ fn c_grammar_production_fn_add() -> GrammarProduction {
 }
 
 type CGrammarRelationRow {
-  production: GrammarProduction
-  emitted: Node
-  tokens: List<ConcreteSyntaxToken>
+  production: v2.std.grammar.GrammarProduction
+  emitted: v2.std.node.Node
+  tokens: std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>
 }
 
 fn c_grammar_relation_row() -> CGrammarRelationRow {
@@ -950,64 +804,64 @@ fn c_grammar_relation_row() -> CGrammarRelationRow {
   }
 }
 
-fn c_grammar_relation_row_node(row: CGrammarRelationRow) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn c_grammar_relation_row_node(row: CGrammarRelationRow) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      c_named_edge(name: ^grammar_relation_field_production, target: grammar_production_to_node(production: row.production)),
+      c_named_edge(name: ^grammar_relation_field_production, target: v2.std.grammar.grammar_production_to_node(production: row.production)),
       c_named_edge(name: ^grammar_relation_field_emitted, target: row.emitted),
       c_named_edge(
         name: ^grammar_relation_field_tokens,
-        target: grammar_relation_tokens_node(
+        target: v2.std.grammar.grammar_relation_tokens_node(
           tokens: row.tokens,
           token_to_node: c_concrete_token_node
         )
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_translation_rules_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn c_translation_rules_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       c_named_edge(name: ^c_relation_rule_fn_add, target: c_grammar_relation_row_node(row: c_grammar_relation_row()))
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_selection_policy_node() -> Node {
+fn c_selection_policy_node() -> v2.std.node.Node {
   c_int_inhabitant_node()
 }
 
-fn c_add_declared_inhabitants_root() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn c_add_declared_inhabitants_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       c_named_edge(name: ^c_inhabitant_field_int, target: c_int_inhabitant_node()),
       c_named_edge(name: ^c_inhabitant_field_add_fn, target: c_emitted_add_fn_node())
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_value_expression_projection() -> TargetValueExpressionProjection {
-  TargetValueExpressionProjection {
-    binding_ref_form: TargetBindingRefShape { ident_token: ^c_token_ident },
-    primitive_apply_form: TargetPrimitiveApplyShape {
+fn c_value_expression_projection() -> v2.std.compilers.target_model.TargetValueExpressionProjection {
+  v2.std.compilers.target_model.TargetValueExpressionProjection {
+    binding_ref_form: v2.std.compilers.target_model.TargetBindingRefShape { ident_token: ^c_token_ident },
+    primitive_apply_form: v2.std.compilers.target_model.TargetPrimitiveApplyShape {
       open: ^c_token_lparen,
       close: ^c_token_rparen,
       separator: ^c_token_comma
     },
-    callable_apply_form: TargetCallApplyShape {
+    callable_apply_form: v2.std.compilers.target_model.TargetCallApplyShape {
       callee_ident_token: ^c_token_ident,
       open: ^c_token_lparen,
       separator: ^c_token_comma,
       close: ^c_token_rparen
     },
-    closure_form: TargetClosureShape {
+    closure_form: v2.std.compilers.target_model.TargetClosureShape {
       fn_token: ^c_token_unwired_closure,
       open: ^c_token_lparen,
       separator: ^c_token_comma,
@@ -1016,35 +870,35 @@ fn c_value_expression_projection() -> TargetValueExpressionProjection {
       body_close: ^c_token_rbrace,
       param_ident_token: ^c_token_ident
     },
-    effect_apply_form: TargetEffectApplyShape {
+    effect_apply_form: v2.std.compilers.target_model.TargetEffectApplyShape {
       callees: [],
       open: ^c_token_lparen,
       close: ^c_token_rparen,
       separator: ^c_token_comma
     },
-    conditional_form: TargetConditionalShape {
+    conditional_form: v2.std.compilers.target_model.TargetConditionalShape {
       if_token: ^c_token_ternary_nop,
       then_token: ^c_token_ternary_question,
-      then_close_token: Absent,
+      then_close_token: std.optional.Absent,
       else_token: ^c_token_ternary_colon,
-      else_open_token: Absent,
-      delimiting: ConditionalSelfDelimiting
+      else_open_token: std.optional.Absent,
+      delimiting: v2.std.compilers.target_model.ConditionalSelfDelimiting
     },
-    let_form: TargetBindLetShape {
+    let_form: v2.std.compilers.target_model.TargetBindLetShape {
       let_token: ^c_token_unwired_let,
       assign_token: ^c_token_unwired_assign,
-      in_token: target_bind_let_separator_present(token: ^c_token_semicolon)
+      in_token: v2.std.compilers.target_model.target_bind_let_separator_present(token: ^c_token_semicolon)
     },
-    loop_form: TargetLoopShape { loop_token: ^c_token_unwired_loop },
-    record_construct_form: TargetRecordConstructShape {
+    loop_form: v2.std.compilers.target_model.TargetLoopShape { loop_token: ^c_token_unwired_loop },
+    record_construct_form: v2.std.compilers.target_model.TargetRecordConstructShape {
       open: ^c_token_lbrace,
       close: ^c_token_rbrace,
       separator: ^c_token_comma,
       assign: ^c_token_unwired_assign,
-      record_literal_names_type: Prepend
+      record_literal_names_type: v2.std.compilers.target_model.Prepend
     },
-    field_access_form: TargetFieldAccessShape { dot: ^c_token_unwired_dot },
-    match_form: TargetMatchShape {
+    field_access_form: v2.std.compilers.target_model.TargetFieldAccessShape { dot: ^c_token_unwired_dot },
+    match_form: v2.std.compilers.target_model.TargetMatchShape {
       match_token: ^c_token_unwired_match,
       scrutinee_open: ^c_token_lparen,
       scrutinee_close: ^c_token_rparen,
@@ -1053,56 +907,56 @@ fn c_value_expression_projection() -> TargetValueExpressionProjection {
       fat_arrow: ^c_token_unwired_fat_arrow,
       arm_separator: ^c_token_comma
     },
-    bool_literal_form: TargetBoolLiteralShape {
+    bool_literal_form: v2.std.compilers.target_model.TargetBoolLiteralShape {
       true_token: ^c_token_kw_true,
       false_token: ^c_token_kw_false
     },
-    int_literal_form: IntLiteralDecimal { literal_token: ^c_token_int_literal },
-    list_introduction_form: ListIntroductionUnwired,
-    block_evaluation_mode: StatementSequenced {
+    int_literal_form: v2.std.compilers.target_model.IntLiteralDecimal { literal_token: ^c_token_int_literal },
+    list_introduction_form: v2.std.compilers.target_model.ListIntroductionUnwired,
+    block_evaluation_mode: v2.std.compilers.target_model.StatementSequenced {
       return_token: ^c_token_kw_return,
       statement_terminator: ^c_token_semicolon
     }
   }
 }
 
-fn c_operator_realizations_catalog_node() -> Node {
-  target_operator_realizations_catalog_node(rows: [
-    target_operator_realization_node(
-      operation: canonical_operation_op_add(),
-      shape: InfixToken { token: ^c_token_plus }
+fn c_operator_realizations_catalog_node() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [
+    v2.std.compilers.target_model.target_operator_realization_node(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      shape: v2.std.compilers.target_model.InfixToken { token: ^c_token_plus }
     )
   ])
 }
 
-fn c_target_model_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn c_target_model_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       c_named_edge(name: ^target_model_edge_selection_policy, target: c_selection_policy_node()),
       c_named_edge(name: ^target_model_edge_declared_inhabitants, target: c_add_declared_inhabitants_root()),
       c_named_edge(name: ^target_model_edge_translation_rules, target: c_translation_rules_node()),
       c_named_edge(
         name: ^target_model_edge_semantic_decl_emission,
-        target: c_semantic_decl_emission_bundle_node()
+        target: v2.extdeps.languages.c_decl.c_semantic_decl_emission_bundle_node()
       ),
       c_named_edge(
         name: ^target_model_edge_value_expression_projection,
-        target: value_expr_projection_bundle_node(projection: c_value_expression_projection())
+        target: v2.std.compilers.target_model.value_expr_projection_bundle_node(projection: c_value_expression_projection())
       ),
       c_named_edge(
         name: ^target_model_edge_operator_realizations,
         target: c_operator_realizations_catalog_node()
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_binding_spellings() -> Map<Symbol, String> {
-  map_insert(
-    map_insert(
-      map_insert(empty_map(), ^c_binding_fn_add, "add"),
+fn c_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.map_insert(std.algebra.empty_map(), ^c_binding_fn_add, "add"),
       ^c_binding_param_x,
       "x"
     ),
@@ -1111,11 +965,11 @@ fn c_binding_spellings() -> Map<Symbol, String> {
   )
 }
 
-fn c_binding_spellings_with_dag_fixture() -> Map<Symbol, String> {
-  map_insert(
-    map_insert(
-      map_insert(
-        map_insert(c_binding_spellings(), ^dag_binding_type_int, "int "),
+fn c_binding_spellings_with_dag_fixture() -> std.types.Map<v2.std.node.Symbol, String> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.map_insert(
+        std.algebra.map_insert(c_binding_spellings(), ^dag_binding_type_int, "int "),
         ^dag_binding_param_x,
         "x"
       ),
@@ -1127,11 +981,11 @@ fn c_binding_spellings_with_dag_fixture() -> Map<Symbol, String> {
   )
 }
 
-fn c_lex_rule(token_class: Symbol, text: String) -> LexRule {
-  TokenRule { token_class: token_class, pattern: LiteralPattern { text: chars(text: text) } }
+fn c_lex_rule(token_class: v2.std.node.Symbol, text: String) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule { token_class: token_class, pattern: v2.std.compilers.lexing.LiteralPattern { text: std.host_text.chars(text: text) } }
 }
 
-fn c_lex_rules() -> List<LexRule> {
+fn c_lex_rules() -> std.types.List<v2.std.compilers.lexing.LexRule> {
   [
     c_lex_rule(token_class: ^c_token_ty_int, text: "int "),
     c_lex_rule(token_class: ^c_token_lparen, text: "("),
@@ -1142,7 +996,7 @@ fn c_lex_rules() -> List<LexRule> {
     c_lex_rule(token_class: ^c_token_plus, text: " + "),
     c_lex_rule(token_class: ^c_token_semicolon, text: ";"),
     c_lex_rule(token_class: ^c_token_rbrace, text: " }"),
-    TokenRule { token_class: ^c_token_int_literal, pattern: OneOrMorePattern { element: CharClassPattern { class: DigitChar } } },
+    v2.std.compilers.lexing.TokenRule { token_class: ^c_token_int_literal, pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.DigitChar } } },
     c_lex_rule(token_class: ^c_token_kw_true, text: "true"),
     c_lex_rule(token_class: ^c_token_kw_false, text: "false"),
     c_lex_rule(token_class: ^c_token_ternary_nop, text: ""),
@@ -1151,58 +1005,58 @@ fn c_lex_rules() -> List<LexRule> {
   ]
 }
 
-fn c_lex() -> LexRules {
-  ModeledLexRules { root: LexRuleSet { rules: c_lex_rules(), modes: [] } }
+fn c_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules { root: v2.std.compilers.lexing.LexRuleSet { rules: c_lex_rules(), modes: [] } }
 }
 
-fn c_emit_host_runtime_primitive_type_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^c_emit_host_runtime_primitive_symbol } },
+fn c_emit_host_runtime_primitive_type_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^c_emit_host_runtime_primitive_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn c_host_build_environment() -> HostBuildEnvironment {
-  HostBuildEnvironment { ambient_names: concat(host_process_location_names(), ["CC", "CXX", "AR", "LD_LIBRARY_PATH", "LIBRARY_PATH", "CPATH", "PKG_CONFIG_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"]) }
+fn c_host_build_environment() -> v2.std.host_transport.HostBuildEnvironment {
+  v2.std.host_transport.HostBuildEnvironment { ambient_names: concat(v2.std.host_transport.host_process_location_names(), ["CC", "CXX", "AR", "LD_LIBRARY_PATH", "LIBRARY_PATH", "CPATH", "PKG_CONFIG_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"]) }
 }
 
-fn c_host_transport_descriptor(main_suffix: String) -> HostTransportDescriptor {
-  HostTransportDescriptor {
+fn c_host_transport_descriptor(main_suffix: String) -> v2.std.host_transport.HostTransportDescriptor {
+  v2.std.host_transport.HostTransportDescriptor {
     build_environment: c_host_build_environment(),
     identity: ^c_host_transport_identity,
     workspace: [
-      WorkspaceFile {
+      v2.std.host_transport.WorkspaceFile {
         path: "fixture.c",
-        content: EmittedWithSuffix { suffix: main_suffix }
+        content: v2.std.host_transport.EmittedWithSuffix { suffix: main_suffix }
       }
     ],
     build: [
-      ProcessInvocation {
-        program: HostToolProgram { executable: "cc" },
-        args: [LiteralArg { text: "fixture.c" }, LiteralArg { text: "-o" }, LiteralArg { text: "fixture" }]
+      v2.std.host_transport.ProcessInvocation {
+        program: v2.std.host_transport.HostToolProgram { executable: "cc" },
+        args: [v2.std.host_transport.LiteralArg { text: "fixture.c" }, v2.std.host_transport.LiteralArg { text: "-o" }, v2.std.host_transport.LiteralArg { text: "fixture" }]
       }
     ],
-    run: ProcessInvocation {
-      program: ProducedProgram { path: "fixture" },
+    run: v2.std.host_transport.ProcessInvocation {
+      program: v2.std.host_transport.ProducedProgram { path: "fixture" },
       args: []
     },
-    runtime_value_codec: FixedWidthBytes { width: 5 }
+    runtime_value_codec: v2.std.host_transport.FixedWidthBytes { width: 5 }
   }
 }
 
-fn c_runtime_row() -> TargetEmitHostRuntimeRow {
-  HostRuntimeRowPresent {
-    row: EmitHostRuntimeRow {
+fn c_runtime_row() -> v2.std.host_transport.TargetEmitHostRuntimeRow {
+  v2.std.host_transport.HostRuntimeRowPresent {
+    row: v2.std.host_transport.EmitHostRuntimeRow {
       transport: c_host_transport_descriptor(main_suffix: c_emit_host_main_suffix),
       runtime_primitive_type: c_emit_host_runtime_primitive_type_node()
     }
   }
 }
 
-fn c_inject_fault_runtime_row() -> TargetEmitHostRuntimeRow {
-  HostRuntimeRowPresent {
-    row: EmitHostRuntimeRow {
+fn c_inject_fault_runtime_row() -> v2.std.host_transport.TargetEmitHostRuntimeRow {
+  v2.std.host_transport.HostRuntimeRowPresent {
+    row: v2.std.host_transport.EmitHostRuntimeRow {
       transport: c_host_transport_descriptor(main_suffix: c_emit_host_inject_fault_main_suffix),
       runtime_primitive_type: c_emit_host_runtime_primitive_type_node()
     }
@@ -1213,102 +1067,102 @@ data c_emit_host_type_decl_main_suffix: String = "\n\nint main(void) {\n  Point 
 
 data c_emit_host_type_decl_inject_fault_main_suffix: String = "\n\nint main(void) {\n  Point p = { 2, 3 };\n  unsigned char out[5] = {0, 4, 0, 0, 0};\n  extern long write(int, const void *, unsigned long);\n  write(1, out, 5);\n  return 0;\n}\n"
 
-data c_emit_host_type_decl_main_suffix_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: c_emit_host_type_decl_main_suffix + c_emit_host_type_decl_inject_fault_main_suffix — type-decl smoke-driver main harness fragments spliced after emitted Point/Bool/Answer typedefs via EmittedWithSuffix (parallel to c_emit_host_main_suffix_dissolution_trigger). DISSOLVES WHEN a modeled C main producer emits the harness from grammar rows — retire these string carriers then.")
+data c_emit_host_type_decl_main_suffix_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: c_emit_host_type_decl_main_suffix + c_emit_host_type_decl_inject_fault_main_suffix — type-decl smoke-driver main harness fragments spliced after emitted Point/Bool/Answer typedefs via EmittedWithSuffix (parallel to c_emit_host_main_suffix_dissolution_trigger). DISSOLVES WHEN a modeled C main producer emits the harness from grammar rows — retire these string carriers then.")
 
-fn c_type_decl_host_transport_descriptor(main_suffix: String) -> HostTransportDescriptor {
-  HostTransportDescriptor {
+fn c_type_decl_host_transport_descriptor(main_suffix: String) -> v2.std.host_transport.HostTransportDescriptor {
+  v2.std.host_transport.HostTransportDescriptor {
     build_environment: c_host_build_environment(),
     identity: ^c_type_decl_host_transport_identity,
     workspace: [
-      WorkspaceFile {
+      v2.std.host_transport.WorkspaceFile {
         path: "fixture.c",
-        content: EmittedWithSuffix { suffix: main_suffix }
+        content: v2.std.host_transport.EmittedWithSuffix { suffix: main_suffix }
       }
     ],
     build: [
-      ProcessInvocation {
-        program: HostToolProgram { executable: "cc" },
-        args: [LiteralArg { text: "fixture.c" }, LiteralArg { text: "-o" }, LiteralArg { text: "fixture" }]
+      v2.std.host_transport.ProcessInvocation {
+        program: v2.std.host_transport.HostToolProgram { executable: "cc" },
+        args: [v2.std.host_transport.LiteralArg { text: "fixture.c" }, v2.std.host_transport.LiteralArg { text: "-o" }, v2.std.host_transport.LiteralArg { text: "fixture" }]
       }
     ],
-    run: ProcessInvocation {
-      program: ProducedProgram { path: "fixture" },
+    run: v2.std.host_transport.ProcessInvocation {
+      program: v2.std.host_transport.ProducedProgram { path: "fixture" },
       args: []
     },
-    runtime_value_codec: FixedWidthBytes { width: 5 }
+    runtime_value_codec: v2.std.host_transport.FixedWidthBytes { width: 5 }
   }
 }
 
-fn c_type_decl_runtime_row() -> TargetEmitHostRuntimeRow {
-  HostRuntimeRowPresent {
-    row: EmitHostRuntimeRow {
+fn c_type_decl_runtime_row() -> v2.std.host_transport.TargetEmitHostRuntimeRow {
+  v2.std.host_transport.HostRuntimeRowPresent {
+    row: v2.std.host_transport.EmitHostRuntimeRow {
       transport: c_type_decl_host_transport_descriptor(main_suffix: c_emit_host_type_decl_main_suffix),
       runtime_primitive_type: c_emit_host_runtime_primitive_type_node()
     }
   }
 }
 
-fn c_type_decl_inject_fault_runtime_row() -> TargetEmitHostRuntimeRow {
-  HostRuntimeRowPresent {
-    row: EmitHostRuntimeRow {
+fn c_type_decl_inject_fault_runtime_row() -> v2.std.host_transport.TargetEmitHostRuntimeRow {
+  v2.std.host_transport.HostRuntimeRowPresent {
+    row: v2.std.host_transport.EmitHostRuntimeRow {
       transport: c_type_decl_host_transport_descriptor(main_suffix: c_emit_host_type_decl_inject_fault_main_suffix),
       runtime_primitive_type: c_emit_host_runtime_primitive_type_node()
     }
   }
 }
 
-fn c_type_decl_target_model() -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
+fn c_type_decl_target_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
     bundle: c_target_model_node(),
     lex: c_lex(),
     binding_spellings: c_binding_spellings(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
     authority_source_text: "",
     runtime_row: c_type_decl_runtime_row()
   }
 }
 
-data c_produced_decl_render_rows: ProducedDeclRenderRows = ProducedDeclRenderRows {
+data c_produced_decl_render_rows: v2.std.compilers.target_model.ProducedDeclRenderRows = v2.std.compilers.target_model.ProducedDeclRenderRows {
   signature: [
-    ProducedSignatureReturnType,
-    ProducedSignatureDeclName { token_class: ^c_token_ident },
-    ProducedSignatureFixed { token_class: ^c_token_lparen },
-    ProducedSignatureParams,
-    ProducedSignatureFixed { token_class: ^c_token_rparen },
-    ProducedSignatureFixed { token_class: ^c_token_lbrace }
+    v2.std.compilers.target_model.ProducedSignatureReturnType,
+    v2.std.compilers.target_model.ProducedSignatureDeclName { token_class: ^c_token_ident },
+    v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^c_token_lparen },
+    v2.std.compilers.target_model.ProducedSignatureParams,
+    v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^c_token_rparen },
+    v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^c_token_lbrace }
   ],
   param_layout: [
-    ProducedParamType,
-    ProducedParamName { token_class: ^c_token_ident }
+    v2.std.compilers.target_model.ProducedParamType,
+    v2.std.compilers.target_model.ProducedParamName { token_class: ^c_token_ident }
   ],
   param_separator: [^c_token_comma],
   type_ref_token_class: ^c_token_ident,
-  block_close: [FixedToken { token_class: ^c_token_rbrace }],
-  block_evaluation_mode: StatementSequenced {
+  block_close: [v2.std.compilers.target_model.FixedToken { token_class: ^c_token_rbrace }],
+  block_evaluation_mode: v2.std.compilers.target_model.StatementSequenced {
     return_token: ^c_token_kw_return,
     statement_terminator: ^c_token_semicolon
   },
   function_type_realizations: []
 }
 
-fn c_produced_decl_support() -> ProducedDeclSupport {
-  ProducedDeclWired {
+fn c_produced_decl_support() -> v2.std.compilers.target_model.ProducedDeclSupport {
+  v2.std.compilers.target_model.ProducedDeclWired {
     render_rows: c_produced_decl_render_rows,
     scaffold_relation_rule_name: ^c_relation_rule_fn_add,
     scaffold_base_row: c_grammar_relation_row_node(row: c_grammar_relation_row())
   }
 }
 
-fn c_target_model() -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
+fn c_target_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
     produced_decl_support: c_produced_decl_support(),
     bundle: c_target_model_node(),
     lex: c_lex(),
     binding_spellings: c_binding_spellings_with_dag_fixture(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
     authority_source_text: c_source_text,
     runtime_row: c_runtime_row()
   }

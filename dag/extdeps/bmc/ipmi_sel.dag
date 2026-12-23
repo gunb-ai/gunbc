@@ -1,23 +1,19 @@
 module extdeps.bmc.ipmi_sel
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmi_sel",
       decl_name: "OemSelPayload",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -25,8 +21,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type OemSelPayload {
-  manufacturer_id_rendering: NonEmptyStr
-  oem_bytes_rendering: NonEmptyStr
+  manufacturer_id_rendering: std.types.NonEmptyStr
+  oem_bytes_rendering: std.types.NonEmptyStr
 }
 
 fn oem_sel_payload_eq(a: OemSelPayload, b: OemSelPayload) -> Bool {
@@ -46,4 +42,4 @@ type SystemBootInitiatedOffset
 type SystemFirmwareProgressOffset
   = FirmwareError
   | FirmwareHang
-  | FirmwareProgress { progress_rendering: NonEmptyStr }
+  | FirmwareProgress { progress_rendering: std.types.NonEmptyStr }

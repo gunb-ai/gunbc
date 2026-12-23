@@ -1,22 +1,5 @@
 module gunbc.path_writer_set
 
-import std.types { Bool, Int, List, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.render {
-  Document,
-  Leaf,
-  RenderFrame,
-  Append,
-  RenderCapability,
-  plain_line
-}
-import std.symbols { Ascii }
-import extdeps.render.surface { RenderTarget, PlainTerminal }
-import gunbc.cli_wire { CliWireResponse, cli_wire_response }
-import gunbc.cross_pr_contradiction {
-  PrDiffUnobservedCause,
-  pr_diff_unobserved_cause_text
-}
 
 type PathMatchRule
   = ExactPath
@@ -72,10 +55,10 @@ fn pull_identity_text(pull: PullIdentity) -> String {
 }
 
 type PrPathObservation
-  = PrPathsRead { pull: PullIdentity, head_oid: String, touched: List<String> }
+  = PrPathsRead { pull: PullIdentity, head_oid: String, touched: std.types.List<String> }
   | PrPathsEmptyDerived { pull: PullIdentity, head_oid: String }
   | PrPathsEmptyCorroborated { pull: PullIdentity, head_oid: String }
-  | PrPathsUnobserved { pull: PullIdentity, cause: PrDiffUnobservedCause }
+  | PrPathsUnobserved { pull: PullIdentity, cause: gunbc.cross_pr_contradiction.PrDiffUnobservedCause }
 
 fn pr_path_observation_pull(observation: PrPathObservation) -> PullIdentity {
   match observation {
@@ -98,14 +81,14 @@ fn pr_path_observation_is_unobserved(observation: PrPathObservation) -> Bool {
 type WriterRow {
   pull: PullIdentity
   head_oid: String
-  matched: List<String>
+  matched: std.types.List<String>
 }
 
 fn observation_writer_row(
   observation: PrPathObservation,
   subject: String,
   rule: PathMatchRule
-) -> List<WriterRow> {
+) -> std.types.List<WriterRow> {
   match observation {
     PrPathsRead { pull: pull, head_oid: oid, touched: touched } => {
       let matched = filter(touched, p => path_touches_subject(changed: p, subject: subject, rule: rule))
@@ -125,11 +108,11 @@ type WriterSetReport {
   subject: String
   rule: PathMatchRule
   scope: DiffPathScope
-  observations: List<PrPathObservation>
-  writers: List<WriterRow>
+  observations: std.types.List<PrPathObservation>
+  writers: std.types.List<WriterRow>
 }
 
-fn writer_set_report(subject: String, observations: List<PrPathObservation>) -> WriterSetReport {
+fn writer_set_report(subject: String, observations: std.types.List<PrPathObservation>) -> WriterSetReport {
   let rule = path_match_rule(subject: subject)
   WriterSetReport {
     subject: subject,
@@ -143,7 +126,7 @@ fn writer_set_report(subject: String, observations: List<PrPathObservation>) -> 
   }
 }
 
-fn report_unobserved(report: WriterSetReport) -> List<PrPathObservation> {
+fn report_unobserved(report: WriterSetReport) -> std.types.List<PrPathObservation> {
   filter(report.observations, o => pr_path_observation_is_unobserved(observation: o))
 }
 
@@ -151,7 +134,7 @@ fn report_is_complete(report: WriterSetReport) -> Bool {
   report_unobserved(report: report).length() == 0
 }
 
-fn writer_row_lines(row: WriterRow) -> List<String> {
+fn writer_row_lines(row: WriterRow) -> std.types.List<String> {
   append(
     [
       concat(
@@ -163,13 +146,13 @@ fn writer_row_lines(row: WriterRow) -> List<String> {
   )
 }
 
-fn unobserved_line(observation: PrPathObservation) -> List<String> {
+fn unobserved_line(observation: PrPathObservation) -> std.types.List<String> {
   match observation {
     PrPathsUnobserved { pull: pull, cause: cause } =>
       [
         concat(
           concat("unobserved\t", pull_identity_text(pull: pull)),
-          concat("\t", pr_diff_unobserved_cause_text(cause: cause))
+          concat("\t", gunbc.cross_pr_contradiction.pr_diff_unobserved_cause_text(cause: cause))
         )
       ]
     PrPathsRead { pull: _, head_oid: _, touched: _ } => []
@@ -178,7 +161,7 @@ fn unobserved_line(observation: PrPathObservation) -> List<String> {
   }
 }
 
-fn writer_summary_lines(report: WriterSetReport) -> List<String> {
+fn writer_summary_lines(report: WriterSetReport) -> std.types.List<String> {
   if report.writers.length() > 0 {
     flat_map(report.writers, row => writer_row_lines(row: row))
   } else {
@@ -195,7 +178,7 @@ fn writer_summary_lines(report: WriterSetReport) -> List<String> {
   }
 }
 
-fn writer_set_lines(report: WriterSetReport) -> List<String> {
+fn writer_set_lines(report: WriterSetReport) -> std.types.List<String> {
   append(
     append(
       [
@@ -212,11 +195,11 @@ fn writer_set_lines(report: WriterSetReport) -> List<String> {
   )
 }
 
-fn writer_set_exit(report: WriterSetReport) -> ProcessExit {
+fn writer_set_exit(report: WriterSetReport) -> std.process.ProcessExit {
   if report_is_complete(report: report) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(
+    std.process.exit_failure(
       reason: concat(
         to_string(report_unobserved(report: report).length()),
         " open pull request(s) could not be read — the printed writer set is real but is not known to be complete"
@@ -225,38 +208,38 @@ fn writer_set_exit(report: WriterSetReport) -> ProcessExit {
   }
 }
 
-data plain_terminal_capability: RenderCapability = RenderCapability {
+data plain_terminal_capability: std.render.RenderCapability = std.render.RenderCapability {
   color: false,
-  tier: Ascii,
+  tier: std.symbols.Ascii,
   cursor_addressable: false
 }
 
-data plain_terminal_target: RenderTarget = PlainTerminal
+data plain_terminal_target: extdeps.render.surface.RenderTarget = extdeps.render.surface.PlainTerminal
 
-fn text_lines_document(lines: List<String>) -> Document {
-  Document {
+fn text_lines_document(lines: std.types.List<String>) -> std.render.Document {
+  std.render.Document {
     blocks: [
-      Leaf {
-        frame: RenderFrame {
-          lines: map(lines, l => plain_line(text: l)),
-          cursor_action: Append
+      std.render.Leaf {
+        frame: std.render.RenderFrame {
+          lines: map(lines, l => std.render.plain_line(text: l)),
+          cursor_action: std.render.Append
         }
       }
     ]
   }
 }
 
-fn writer_set_refusal(reason: String) -> CliWireResponse {
-  cli_wire_response(
+fn writer_set_refusal(reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.cli_wire_response(
     doc: text_lines_document(lines: [concat("refused\t", reason)]),
     target: plain_terminal_target,
     capability: plain_terminal_capability,
-    exit: exit_failure(reason: reason)
+    exit: std.process.exit_failure(reason: reason)
   )
 }
 
-fn writer_set_response(report: WriterSetReport) -> CliWireResponse {
-  cli_wire_response(
+fn writer_set_response(report: WriterSetReport) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.cli_wire_response(
     doc: text_lines_document(lines: writer_set_lines(report: report)),
     target: plain_terminal_target,
     capability: plain_terminal_capability,

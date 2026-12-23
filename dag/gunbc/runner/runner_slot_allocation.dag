@@ -1,194 +1,165 @@
 module gunbc.runner.runner_slot_allocation
 
-import gunbc.fleet.fleet_enrollment { CiRunnerParticipation, hosts_enrolled_for }
-import std.types { Int, String, List, Bool }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.design_ruling { srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves, hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign, ken_build_pool_one_seat_default_approved_2026_11_26, srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13, remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16, remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16, remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16, remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17 }
-import std.algebra { take_prefix }
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend, measure_fit_count_floor, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
-import std.realization_width { byte_size_saturating_sub }
-import std.disposition { Disposition, Terminal, SingleAuthority, Scaffold }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.host_identity { HostIdentity }
-import extdeps.github.actions { runner_labels_equivalent }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
-import gunbc.whole_corpus_compile_admission { whole_corpus_compile_public_root_peak }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_c7692b }
-import gunbc.session_reservation_policy { SessionReservationBytesResolution, ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished, session_reservation_bytes }
-import gunbc.host.host_memory_observation { gunbc_ci_host_memory_observation_for, oomd_actuation_floor }
-import gunbc.host.host_memory_carrier { HostUsableRam, HostFixedOverhead, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
-import gunbc.fabric.fabric_control_plane_charge { HostFabricControlPlaneClaim, ControlPlaneNotPlaced, ControlPlaneClaimResolved, ControlPlaneClaimUnmeasured, host_fabric_control_plane_claim }
-import gunbc.live_deploy.served_slice_charge { HostServedDeploymentClaim, ServedDeploymentNotPlaced, ServedDeploymentClaimResolved, ServedDeploymentClaimUnmeasured, host_served_deployment_claim }
-import gunbc.serving.serving_reservation { host_memory_reserved, host_cores_withheld_from_runner }
-import gunbc.ci.ci_failure_class { FloorOutcome, NoFailure, FloorFailed, Structural, floor_outcome_blocks_merge }
-import product.fabric.envelope { ResourceEnvelope, memory_envelope }
-import gunbc.floor.floor_demand { gunbc_floor_measured_peak_observation, gunbc_floor_measured_peak_is_uncensored }
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
-import gunbc.ci.ci_fleet { fleet_compute_offer_for }
-import gunbc.fleet.fleet_intent { ComputeHost, host_hardware_census_of, processor_rows_thread_total, HostHardwareCensus, ProcessorAxis, ProcessorsUnread, ProcessorsSurveyed }
-import gunbc.runner.runner_slot_desired { RunnerSlotDesired, gunbc_runner_slot_desired, gunbc_runner_slot_memory_max, host_build_pool_reservation, CpuQuotaResolved }
-import gunbc.workspace_allocation { workspace_profile_vcpus, LargeWorkspace }
 
 type HostRunnerSlotAllocation {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   slots_per_host: Int
-  runner_slice_cap: ByteSize
-  per_slot: RunnerSlotDesired
+  runner_slice_cap: std.measure.ByteSize
+  per_slot: gunbc.runner.runner_slot_desired.RunnerSlotDesired
 }
 
-data gunbc_runner_slot_allocation_authority_disposition: Disposition = Terminal {
+data gunbc_runner_slot_allocation_authority_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "RE-DERIVED 2026-09-19 UNDER THE OPERATOR RULING 'there is no CPU demand - the processes we run are single core - do NOT overthink it please': cores_per_slot is an AUTHORED POLICY of 1 (gunbc_runner_cores_per_slot_policy), no longer derived from MemoryMax against a vendor memory-per-vCPU ratio, so the CPU axis admits 128 on every M128-30 host and STOPS BINDING; committed width is the memory-admitted width -- srv1 15, srv3/srv4 17 at the 26 GiB slot, fleet 49; and cpu_quota is SlotCpuQuotaUnbounded, so no finite CPU ceiling is declared for a runner unit or a fabric cell slice and the affirmative reset `CPUQuota=` is emitted in its place (the reported srv4 runner-unit census found unlimited quotas -- other units and the fabric boundary require their own readback -- and a 100% quota would throttle parallel link/codegen; the reset is a declared representation -- applying it to an EXISTING finite quota is explicitly blocked at gunbc.fabric.fabric_cell_effect and gunbc.host.host_converge, each naming its trigger). Every figure below that names a cores_per_slot of 6 or 10, a CPU admission of 21 or 12, or a CPU-bound committed width is PRIOR configuration retained as history.\n\nSingle authority for fleet runner-slot desired allocation (operator rulings 2026-07-10 superseding the 2026-07-05 brief; MemoryHigh-emit + swap-provisioning 2026-07-11; srv3 host-standup converge 2026-07-21; PER-HOST WIDTH + 14GiB slot 2026-08-05; srv4 disk row-pin retired + apply-time preflight 2026-08-06). Fleet-uniform per-slot row: 6 cores (DERIVED 2026-08-23 from the 16GiB MemoryMax at the surveyed 1 core : 3 GiB memory-per-vCPU convention, superseding an authored 8 that stated no relation to the ceiling beside it -- gunbc_runner_memory_per_core reads it from gunbc.runner.runner_shape_census rather than restating it as a literal here) · 16GiB MemoryMax · 15GiB MemoryHigh (the authored max−1GiB relation, its own emitted knob per the 2026-07-11 ruling — a hit at 16GiB spills to swap after throttling at 15; raised from 14/13 by the 2026-08-17 floor-peak ruling in gunbc_runner_slot_memory_max_ruling_note) · 32GiB MemorySwapMax · TasksMax 16384 (the 2026-06-21 incident REPAIR value restored by operator ruling 2026-08-08 on PR 8045: TasksMax=512 WAS the diagnosed EAGAIN/process-creation outage value, and the earlier 512 row here inverted that diagnosis; any lower derived envelope value must be separately accepted and never below live task demand) · cpu_weight 100. PER-HOST width, RE-DERIVED 2026-08-27: MEMORY admits 25 on srv1 and 29 on srv3/srv4 at the 16GiB slot, and on srv2 IT IS UNESTABLISHED. CPU admits 21 on every host (128 cited cores at 6 per slot); disk admits nothing numeric anywhere. COMMITTED width is the minimum over those axes. SUPERSEDED 2026-09-13 BY THE 26/25 GiB TRANSITION: the slot is 26 GiB MemoryMax / 25 GiB MemoryHigh, cores_per_slot rises 6 -> 10, and CPU admits 12 on every host (128 cited cores at 10 per slot), so srv1/srv3/srv4 commit 12 and the fleet commits 36. srv2 NO LONGER HOLDS 5 AND HOLDS NOTHING: the held arm is deleted, its width RESOLVES TO A TYPED REFUSAL, and `gunbc.runner.runner_host_deploy` constructs no operational deploy row for it at all. The figures in the rest of this row that describe the 16/15 slot and the 21-wide commitment are the PRIOR configuration and are retained only as the transition's starting point -- they are not the current standing and must not be cited as one.\n\nsrv1 MOVED 27 -> 25 AND THAT IS A SYNCHRONIZATION, NOT A NEW TARGET. The 27 was consistent with an ungrounded 20 GiB fleet-wide session figure; that figure is deleted and srv1 carries an evidence-backed 52 GiB allowance, which removes three slots from the derivation this literal claims to report. No committed width moves, because srv1's CPU axis binds at 21 either way.\n\nsrv2's HELD 5 IS DELETED (2026-09-13) AND WHAT REPLACED IT IS THE TYPED REFUSAL THIS NOTE ASKED FOR. The paragraph below states the eventual construction fix as replacing the Int API with a typed standing so an unestablished host cannot be read as a number at all; that is now done at the DEPLOY seam -- `RunnerHostDeployAdmission` constructs an operational row only in the admitted arm, so srv2 yields a cause and no row, and zero can no longer inhabit `RunnerHostDeploy`. The historical argument is kept because it is what motivated the construction; the held number it defends no longer exists. Its session reservation is unestablished, so the memory subtraction cannot be performed at all -- there is no denominator to subtract. A held number and a derived one are different claims: the first says what the host is currently running while it is re-grounded, the second says what the conservation wall would pass, and only the second is evidence. The previous revision of this sentence listed 5 beside three derived figures as though the four were the same kind of fact, which is exactly the reading the ruling forbids. test.claim.host.host_allocation_conservation the_srv2_width_derivation_is_zero_and_an_unsized_hosts_is_unestablished is the executed statement of this (its srv2 half answers zero since the operator's 2026-12-13 split was authored; the unestablished half stands on ken), and derived_width_reproduces_the_surviving_host_classes carries the hosts whose widths DO derive. A third witness, every_derived_width_matches_its_authored_copy, used to sit beside them asserting that each derived width equalled an authored copy of itself; it is DELETED, because the authored copies it compared against are gone and a check whose RED is no longer authorable is a permanently green row cited as coverage (gunbc.design_argument::guarantee_ladder). The eventual construction fix is to replace this Int API with a typed standing (MemoryWidthDerived / MemoryWidthUnestablished) so an unestablished host cannot be read as a number at all; until then this note is the boundary and those two surviving witnesses are the wall. THE BINDING AXIS CHANGED AND THAT IS THE HEADLINE: memory bound every host in this fleet's entire history until 2026-08-22, and now binds only srv2, the one host whose 64GiB install failed training and was reverted. Everywhere else CPU binds, which is why host_memory_admitted_width reporting 29 is not a commitment to 29 (width_minimum_now_spans_three_axes_note). srv4's disk stays DiskWidthUnconstrained at allocation with the apply-time gate gunbc.runner.runner_lifecycle runner_width_disk_preflight unchanged. Live fleet ran 5 slots on EVERY host when this was written, so srv3/srv4's sixth slot is a provisioning target rather than a description (gunbc_runner_slot_width_ruling_note). GUARANTEED mode is now STRUCTURAL rather than checked — runner_slice_cap is DERIVED as slots × MemoryMax instead of being a second literal, so Σ per-slot MemoryMax ≤ slice_cap holds by construction and an oversubscribed slice has no representation here (gunbc.design_argument::fail_closed construction-over-validation; the prior 80GiB literal was kept coherent with 5 × 16GiB by hand, which the old note admitted when it called them 'coherent by construction at these values' — a coincidence maintained by an author, not a derivation). The real remaining constraint is CONSERVATION against host RAM, which is not this module's to check: gunbc.ci.ci_runner_placement holds it, now against OS-usable RAM with the per-host session slice and per-host fixed overhead charged. Per-axis targets are operator-set; never reconcile this row toward live readback (live is not automatically truth — the 32-vs-0 swap fork existed precisely because the apply was assumed rather than readback-proven). Downstream: gunbc.ci.ci_floor_measurement (declared vs live cap fork), gunbc.ci.ci_runner_placement, gunbc.host.host_converge, gunbc.host.host_standup (prefix:host-converge + P1:runner-deploy-slot), gunbc.runner.runner_slot_enforcement, gunbc.fleet.fleet_show_effective_read. ctrl applies host-side; gunbc emits converge — never apply from this module."
 }
 
 data gunbc_runner_slot_width_ruling_note: String = "SUPERSEDED 2026-08-23 AND RETAINED AS METHOD. Everything below is the derivation as it stood when memory bound every host in the fleet, and its METHOD is unchanged and still correct: width is the largest count the conservation wall passes, charging each host its own overhead and sessions slice against OS-usable RAM. What changed is an INPUT and an AXIS. The input: the 2026-08-22 DIMM upgrade plus the /proc/meminfo reads that followed took srv1, srv3 and srv4 from about 125 GiB usable to about 502 GiB, so memory admission moved to 27/5/29/29. The axis: CPU is now charged too, at 128 cited cores and 6 cores per slot, admitting 21 everywhere. Committed width is 21/5/21/21.\n\nSO THE QUESTION THIS NOTE ANSWERS NO LONGER HAS THE ANSWER IT GIVES. Reading on for CURRENT widths will mislead; read on for how a width is derived, which is the part worth keeping. The one claim below that has fully inverted is the tightest-number warning: it says srv1/srv2 hold 5 slots with roughly a gibibyte to spare and that any upward correction to the sessions reservation drops them to 4. That is now true of srv2 ALONE. srv1 has roughly 170 GiB of slack at its committed width and is bound by cores, not bytes.\n\nPRIOR TEXT FOLLOWS UNEDITED. WHY srv3/srv4 GET 6 AND srv1/srv2 STAY AT 5, RE-DERIVED AT THE 16GiB SLOT (operator ruling 2026-08-17). The derivation below is unchanged in method and re-run on the new per-slot ceiling: with runner-available RAM of about 111.4GiB on the managed hosts and about 81.0GiB on the legacy pair, a 16GiB slot admits 6 on srv3/srv4 (7 x 16 = 112GiB exceeds 111.4GiB) and still 5 on srv1/srv2 (5 x 16 = 80GiB against 81.0GiB). Fleet total 24 -> 22.\n\nTHE LEGACY MARGIN IS 1.0GiB AND IT IS THE TIGHTEST NUMBER IN THIS MODULE. srv1/srv2 hold 5 slots with roughly one gibibyte to spare, so any upward correction to the 20GiB sessions reservation or to the legacy fixed-overhead allowance drops them to 4. That is the first thing to re-check if either input moves, and it is why the sessions reservation's own dissolve-on (a measured concurrent-peak series) now has a width consequence attached to it rather than only a budget one.\n\nWIDTH IS NOW AHEAD OF THE FLEET, WHICH IS THE OPPOSITE OF THE MEMORY AXIS AND MUST NOT BE READ AS A DESCRIPTION. Observed 2026-08-17 across all four hosts: srv1, srv2, srv3 and srv4 each run FIVE loaded actions-runner instances. So 6 on srv3/srv4 is a PROVISIONING TARGET — two slots that do not exist yet — while 5 on srv1/srv2 matches live. A reader checking this row against systemctl will find srv3/srv4 short by one and that is the model leading, not drifting behind.\n\nSUPERSEDED DERIVATION AT THE 14GiB SLOT, RETAINED AS METHOD (operator ruling 2026-08-05): the width difference is DERIVED from two per-host facts, not granted by preference. First, sessions: gunbc.session_residency host_session_residency places interactive session containers on srv1 and srv2 and on neither managed host, so srv1/srv2 owe a sessions reservation out of the same host RAM and srv3/srv4 do not. Second, fixed overhead: gunbc.ci.ci_floor_measurement carries a measured upper bound for the managed hosts and an operator allowance for the legacy pair, which differ by 10.4GiB per host.\n\nRun the conservation arithmetic with both charged and the MEMORY admissions fall out — srv3/srv4 admit 7 slots at 14GiB and refuse 8 (an eighth would need 112GiB against ~111.6GiB available, over by less than a gibibyte), srv1/srv2 admit 5 and refuse 6. Neither number is authored here as a target; both are the largest width gunbc.ci.ci_runner_placement's wall will pass, and if either per-host fact is corrected the admissible width moves with it.\n\nMEMORY ADMISSION IS NOT THE FULL STORY FOR DISK ON srv4. This note explains the memory axis; gunbc_runner_committed_width derives committed width as the minimum over allocation-time axes. srv4's disk row-pin is retired: host_disk_admitted_width returns DiskWidthUnconstrained and srv4 commits 6 like srv3 at allocation (7 before the 2026-08-17 16GiB ruling); insufficient or unobservable disk at apply is refused by gunbc.runner.runner_lifecycle runner_width_disk_preflight rather than lowering allocation to 5.\n\nTHE SESSIONS FACT IS RESIDENCY, AND SAYING SO HERE IS LOAD-BEARING. An earlier revision of this note derived the same widths from gunbc.build_cache.build_cache_instance instead — whether a host carried an InteractiveSessionCompiles cache instance — which merely CORRELATED with sessions living there. That proxy is the defect this change removes, and gunbc.session_residency why_this_is_not_derived_from_the_build_cache_roster_note records how close it came: the session cache on srv1 and srv2 was found provably dead on 2026-08-06 and deleted, so dropping its now-meaningless roster rows would have stopped charging both hosts their reservation and admitted 7 slots each on a wall returning true. A note still reasoning from the roster would invite exactly that edit, which is why it is corrected rather than left as harmless prose.\n\nTHE FLEET-UNIFORM ROW IS WHY THIS COULD NOT BE EXPRESSED BEFORE. gunbc_committed_host_runner_slot_allocation took a host and then read three globals, so 'this host is different' had nowhere to live and the only way to raise srv3/srv4 was to raise all four — which on srv1/srv2 would have overcommitted by 17GiB against a wall that could not see the sessions it was overcommitting against."
 
-fn gunbc_runner_slot_offer_envelope() -> ResourceEnvelope {
-  memory_envelope(min_bytes: gunbc_runner_slot_desired().memory_max)
+fn gunbc_runner_slot_offer_envelope() -> product.fabric.envelope.ResourceEnvelope {
+  product.fabric.envelope.memory_envelope(min_bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
 }
 
-data gunbc_microvm_shakedown_slot_memory_max: ByteSize = byte_size(30064771072)
+data gunbc_microvm_shakedown_slot_memory_max: std.measure.ByteSize = std.measure.byte_size(30064771072)
 
-data gunbc_microvm_shakedown_slot_index: Nat = 13
+data gunbc_microvm_shakedown_slot_index: std.nat.Nat = 13
 
-fn srv1_microvm_shakedown_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: gunbc_microvm_shakedown_slot_index }
+fn srv1_microvm_shakedown_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: gunbc_microvm_shakedown_slot_index }
 }
 
-data srv1_revision_job_slot_index: Nat = 14
+data srv1_revision_job_slot_index: std.nat.Nat = 14
 
-fn srv1_revision_job_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: srv1_revision_job_slot_index }
+fn srv1_revision_job_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: srv1_revision_job_slot_index }
 }
 
-data revision_job_slots: List<RunnerSlotIdentity> = [srv1_revision_job_slot()]
+data revision_job_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = [srv1_revision_job_slot()]
 
-data srv1_deploy_slot_index: Nat = 2
+data srv1_deploy_slot_index: std.nat.Nat = 2
 
-fn srv1_deploy_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: srv1_deploy_slot_index }
+fn srv1_deploy_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: srv1_deploy_slot_index }
 }
 
-data deploy_slot_identities: List<RunnerSlotIdentity> = [srv1_deploy_slot()]
+data deploy_slot_identities: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = [srv1_deploy_slot()]
 
 type TransitionalCiSlot {
-  identity: RunnerSlotIdentity
-  ruling: DeclarationRef
+  identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  ruling: std.decl_ref.DeclarationRef
 }
 
-data transitional_ci_slots: List<TransitionalCiSlot> = [
+data transitional_ci_slots: std.types.List<TransitionalCiSlot> = [
   TransitionalCiSlot {
-    identity: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 },
-    ruling: srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves.reference,
+    identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 },
+    ruling: gunbc.design_ruling.srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves.reference,
   },
 ]
 
-fn host_transitional_ci_slot_identities(host: HostIdentity) -> List<RunnerSlotIdentity> {
+fn host_transitional_ci_slot_identities(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   map(filter(transitional_ci_slots, t => (t.identity.host as String) == (host as String)), t => t.identity)
 }
 
-fn host_transitional_ci_slot_count(host: HostIdentity) -> Int {
+fn host_transitional_ci_slot_count(host: product.host_identity.HostIdentity) -> Int {
   host_transitional_ci_slot_identities(host: host).length()
 }
 
 type RuledCiWidth {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   slots: Int
-  ruling: DeclarationRef
+  ruling: std.decl_ref.DeclarationRef
 }
 
-data ruled_ci_widths: List<RuledCiWidth> = [
+data ruled_ci_widths: std.types.List<RuledCiWidth> = [
   RuledCiWidth {
-    host: operator_host_srv14,
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     slots: 0,
-    ruling: hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference,
+    ruling: gunbc.design_ruling.hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference,
   },
   RuledCiWidth {
-    host: operator_host_e2d4b7,
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     slots: 0,
-    ruling: ken_build_pool_one_seat_default_approved_2026_11_26.reference,
+    ruling: gunbc.design_ruling.ken_build_pool_one_seat_default_approved_2026_11_26.reference,
   },
   RuledCiWidth {
-    host: operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
     slots: 0,
-    ruling: srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference,
+    ruling: gunbc.design_ruling.srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference,
   },
   RuledCiWidth {
-    host: operator_host_33d28b,
+    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
     slots: 0,
-    ruling: remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
+    ruling: gunbc.design_ruling.remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
   },
   RuledCiWidth {
-    host: operator_host_021171,
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     slots: 0,
-    ruling: remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
+    ruling: gunbc.design_ruling.remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
   },
   RuledCiWidth {
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     slots: 4,
-    ruling: remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
+    ruling: gunbc.design_ruling.remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
   },
   RuledCiWidth {
-    host: operator_host_c7692b,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
     slots: 0,
-    ruling: remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
+    ruling: gunbc.design_ruling.remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
   },
 ]
 
-fn host_ruled_ci_width(host: HostIdentity) -> Optional<Int> {
+fn host_ruled_ci_width(host: product.host_identity.HostIdentity) -> Optional<Int> {
   match filter(ruled_ci_widths, r => (r.host as String) == (host as String)) |> first() {
     Present { value: r } => Present { value: r.slots }
     Absent => Absent
   }
 }
 
-fn host_ci_width_is_ruled(host: HostIdentity) -> Bool {
+fn host_ci_width_is_ruled(host: product.host_identity.HostIdentity) -> Bool {
   match host_ruled_ci_width(host: host) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
-fn host_ci_width_is_ruled_zero(host: HostIdentity) -> Bool {
+fn host_ci_width_is_ruled_zero(host: product.host_identity.HostIdentity) -> Bool {
   match host_ruled_ci_width(host: host) {
     Present { value: n } => n == 0
     Absent => false
   }
 }
 
-data authored_microvm_slots: List<RunnerSlotIdentity> = [srv1_microvm_shakedown_slot(), srv1_revision_job_slot()]
+data authored_microvm_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = [srv1_microvm_shakedown_slot(), srv1_revision_job_slot()]
 
-fn host_authored_microvm_slots(host: HostIdentity) -> List<RunnerSlotIdentity> {
+fn host_authored_microvm_slots(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   filter(authored_microvm_slots, s => (s.host as String) == (host as String))
 }
 
-fn host_authored_slots_within_width(host: HostIdentity, width: Int) -> List<RunnerSlotIdentity> {
-  take_prefix(host_authored_microvm_slots(host: host), width)
+fn host_authored_slots_within_width(host: product.host_identity.HostIdentity, width: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  std.algebra.take_prefix(host_authored_microvm_slots(host: host), width)
 }
 
 fn revision_job_slots_match_the_fleet_row() -> Bool {
   fold(
     revision_job_slots,
     init: true,
-    f: (ok, s) => ok && byte_size_count(b: gunbc_runner_slot_desired_for(slot: s).memory_max)
-      == byte_size_count(b: gunbc_runner_slot_memory_max)
+    f: (ok, s) => ok && std.measure.byte_size_count(b: gunbc_runner_slot_desired_for(slot: s).memory_max)
+      == std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
   )
 }
 
-fn slot_is_microvm_shakedown_slot(slot: RunnerSlotIdentity) -> Bool {
-  runner_slot_identity_equal(a: slot, b: srv1_microvm_shakedown_slot())
+fn slot_is_microvm_shakedown_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
+  gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv1_microvm_shakedown_slot())
 }
 
-fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
+fn gunbc_runner_slot_desired_for(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_slot_desired.RunnerSlotDesired {
   let base = gunbc_runner_slot_desired_base_for(slot: slot)
   if identity_in_list(identity: slot, members: host_transitional_ci_slot_identities(host: slot.host)) && !host_ci_width_is_ruled(host: slot.host) {
     let remainder = match transitional_ci_slot_memory_max(host: slot.host) {
       Present { value: r } => r
-      Absent => byte_size(0)
+      Absent => std.measure.byte_size(0)
     }
-    RunnerSlotDesired {
+    gunbc.runner.runner_slot_desired.RunnerSlotDesired {
       memory_max: remainder,
-      memory_swap_max: byte_size(0),
+      memory_swap_max: std.measure.byte_size(0),
       memory_high: remainder,
       tasks_max: base.tasks_max,
       cpu_weight: base.cpu_weight,
@@ -200,17 +171,17 @@ fn gunbc_runner_slot_desired_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired 
   }
 }
 
-fn gunbc_runner_slot_desired_base_for(slot: RunnerSlotIdentity) -> RunnerSlotDesired {
-  let fleet = gunbc_runner_slot_desired()
+fn gunbc_runner_slot_desired_base_for(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_slot_desired.RunnerSlotDesired {
+  let fleet = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
   if slot_is_microvm_shakedown_slot(slot: slot) {
-    RunnerSlotDesired {
+    gunbc.runner.runner_slot_desired.RunnerSlotDesired {
       memory_max: gunbc_microvm_shakedown_slot_memory_max,
-      memory_swap_max: byte_size(0),
+      memory_swap_max: std.measure.byte_size(0),
       memory_high: gunbc_microvm_shakedown_slot_memory_max,
       tasks_max: fleet.tasks_max,
       cpu_weight: fleet.cpu_weight,
       cpu_quota: if identity_is_workspace_execution_member(identity: slot) {
-        CpuQuotaResolved { threads: hardware_thread_count(count: workspace_profile_vcpus(profile: LargeWorkspace) as Int) }
+        gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: std.measure.hardware_thread_count(count: gunbc.workspace_allocation.workspace_profile_vcpus(profile: gunbc.workspace_allocation.LargeWorkspace) as Int) }
       } else { fleet.cpu_quota },
       labels: fleet.labels,
     }
@@ -219,66 +190,66 @@ fn gunbc_runner_slot_desired_base_for(slot: RunnerSlotIdentity) -> RunnerSlotDes
   }
 }
 
-fn runner_label_set_contains(labels: List<String>, label: String) -> Bool {
-  labels |> any(l => runner_labels_equivalent(a: l, b: label))
+fn runner_label_set_contains(labels: std.types.List<String>, label: String) -> Bool {
+  labels |> any(l => extdeps.github.actions.runner_labels_equivalent(a: l, b: label))
 }
 
-fn runner_label_set_union(a: List<String>, b: List<String>) -> List<String> {
+fn runner_label_set_union(a: std.types.List<String>, b: std.types.List<String>) -> std.types.List<String> {
   concat(a, b |> filter(l => !runner_label_set_contains(labels: a, label: l)))
 }
 
-fn runner_labels_satisfy_selector(held: List<String>, selector: List<String>) -> Bool {
+fn runner_labels_satisfy_selector(held: std.types.List<String>, selector: std.types.List<String>) -> Bool {
   selector |> all(l => runner_label_set_contains(labels: held, label: l))
 }
 
-fn runner_label_sets_equal(a: List<String>, b: List<String>) -> Bool {
+fn runner_label_sets_equal(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   runner_labels_satisfy_selector(held: a, selector: b) && runner_labels_satisfy_selector(held: b, selector: a)
 }
 
 type HostWidthFacts {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   cpu: HostCpuWidthResolution
-  usable_ram: HostUsableRam
-  fixed_overhead: HostFixedOverhead
-  session: SessionReservationBytesResolution
-  control_plane: HostFabricControlPlaneClaim
-  served_deployment: HostServedDeploymentClaim
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRam
+  fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead
+  session: gunbc.session_reservation_policy.SessionReservationBytesResolution
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim
+  served_deployment: gunbc.live_deploy.served_slice_charge.HostServedDeploymentClaim
   disk: HostDiskWidthConstraint
-  authored_slots: List<RunnerSlotIdentity>
+  authored_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>
 }
 
-fn host_width_facts(host: HostIdentity) -> HostWidthFacts {
-  let memory = gunbc_ci_host_memory_observation_for(host: host)
+fn host_width_facts(host: product.host_identity.HostIdentity) -> HostWidthFacts {
+  let memory = gunbc.host.host_memory_observation.gunbc_ci_host_memory_observation_for(host: host)
   HostWidthFacts {
     host: host,
     cpu: host_cpu_admitted_width(host: host),
     usable_ram: memory.usable_ram,
     fixed_overhead: memory.fixed_overhead,
-    session: session_reservation_bytes(host: host),
-    control_plane: host_fabric_control_plane_claim(host: host),
-    served_deployment: host_served_deployment_claim(host: host),
+    session: gunbc.session_reservation_policy.session_reservation_bytes(host: host),
+    control_plane: gunbc.fabric.fabric_control_plane_charge.host_fabric_control_plane_claim(host: host),
+    served_deployment: gunbc.live_deploy.served_slice_charge.host_served_deployment_claim(host: host),
     disk: host_disk_admitted_width(host: host),
     authored_slots: host_authored_microvm_slots(host: host),
   }
 }
 
 type RunnerMemoryEnvelope
-  = RunnerMemoryEnvelopeDerived { bytes: ByteSize }
+  = RunnerMemoryEnvelopeDerived { bytes: std.measure.ByteSize }
   | RunnerMemoryEnvelopeUnestablished { cause: String }
 
-fn host_runner_memory_envelope_resolution(host: HostIdentity) -> RunnerMemoryEnvelope {
+fn host_runner_memory_envelope_resolution(host: product.host_identity.HostIdentity) -> RunnerMemoryEnvelope {
   runner_memory_envelope_of(f: host_width_facts(host: host))
 }
 
-fn host_runner_memory_envelope_resolution_with_serving(host: HostIdentity, serving: ByteSize) -> RunnerMemoryEnvelope {
+fn host_runner_memory_envelope_resolution_with_serving(host: product.host_identity.HostIdentity, serving: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   runner_memory_envelope_of_with_serving(f: host_width_facts(host: host), serving: serving)
 }
 
 fn runner_memory_envelope_of(f: HostWidthFacts) -> RunnerMemoryEnvelope {
-  runner_memory_envelope_of_optional(f: f, serving: host_memory_reserved(host: f.host))
+  runner_memory_envelope_of_optional(f: f, serving: gunbc.serving.serving_reservation.host_memory_reserved(host: f.host))
 }
 
-fn runner_memory_envelope_of_optional(f: HostWidthFacts, serving: Optional<ByteSize>) -> RunnerMemoryEnvelope {
+fn runner_memory_envelope_of_optional(f: HostWidthFacts, serving: Optional<std.measure.ByteSize>) -> RunnerMemoryEnvelope {
   match serving {
     Present { value: s } => runner_memory_envelope_of_with_serving(f: f, serving: s)
     Absent => RunnerMemoryEnvelopeUnestablished {
@@ -287,80 +258,80 @@ fn runner_memory_envelope_of_optional(f: HostWidthFacts, serving: Optional<ByteS
   }
 }
 
-fn runner_memory_envelope_of_with_serving(f: HostWidthFacts, serving: ByteSize) -> RunnerMemoryEnvelope {
+fn runner_memory_envelope_of_with_serving(f: HostWidthFacts, serving: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   match f.fixed_overhead {
-    HostFixedOverheadUnmeasured { reason: why } =>
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: why } =>
       RunnerMemoryEnvelopeUnestablished {
         cause: concat("host fixed overhead is unmeasured: the envelope cannot be derived without knowing what the host owes its own residents: ", why as String)
       }
-    HostFixedOverheadMeasured { bytes: overhead, provenance: _ } =>
+    gunbc.host.host_memory_carrier.HostFixedOverheadMeasured { bytes: overhead, provenance: _ } =>
       envelope_after_overhead(f: f, overhead: overhead, serving: serving)
-    HostFixedOverheadAllowance { bytes: overhead, reason: _ } =>
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: overhead, reason: _ } =>
       envelope_after_overhead(f: f, overhead: overhead, serving: serving)
   }
 }
 
-fn envelope_after_overhead(f: HostWidthFacts, overhead: ByteSize, serving: ByteSize) -> RunnerMemoryEnvelope {
+fn envelope_after_overhead(f: HostWidthFacts, overhead: std.measure.ByteSize, serving: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   match f.usable_ram {
-    HostUsableRamUnmeasured { reason: why } =>
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: why } =>
       RunnerMemoryEnvelopeUnestablished {
         cause: concat("host usable RAM is unmeasured: no /proc/meminfo MemTotal read exists for this host: ", why as String)
       }
-    HostUsableRamMeasured { bytes: usable, provenance: _ } =>
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: usable, provenance: _ } =>
       envelope_after_usable(f: f, usable: usable, overhead: overhead, serving: serving)
-    HostUsableRamConservativeLowerBound { bytes: usable, basis: _ } =>
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: usable, basis: _ } =>
       envelope_after_usable(f: f, usable: usable, overhead: overhead, serving: serving)
   }
 }
 
-fn envelope_after_usable(f: HostWidthFacts, usable: ByteSize, overhead: ByteSize, serving: ByteSize) -> RunnerMemoryEnvelope {
+fn envelope_after_usable(f: HostWidthFacts, usable: std.measure.ByteSize, overhead: std.measure.ByteSize, serving: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   match f.session {
-    ReservationBytesUnestablished { cause: why } =>
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: why } =>
       RunnerMemoryEnvelopeUnestablished {
         cause: concat("host session reservation is unestablished, so the subtraction cannot be performed: ", why)
       }
-    ReservationBytesNotApplicable =>
-      envelope_after_session(f: f, usable: usable, overhead: overhead, session: byte_size(0), serving: serving)
-    ReservationBytes { bytes: session } =>
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable =>
+      envelope_after_session(f: f, usable: usable, overhead: overhead, session: std.measure.byte_size(0), serving: serving)
+    gunbc.session_reservation_policy.ReservationBytes { bytes: session } =>
       envelope_after_session(f: f, usable: usable, overhead: overhead, session: session, serving: serving)
   }
 }
 
-fn envelope_after_session(f: HostWidthFacts, usable: ByteSize, overhead: ByteSize, session: ByteSize, serving: ByteSize) -> RunnerMemoryEnvelope {
+fn envelope_after_session(f: HostWidthFacts, usable: std.measure.ByteSize, overhead: std.measure.ByteSize, session: std.measure.ByteSize, serving: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   match f.control_plane {
-    ControlPlaneClaimUnmeasured { cause: why } =>
+    gunbc.fabric.fabric_control_plane_charge.ControlPlaneClaimUnmeasured { cause: why } =>
       RunnerMemoryEnvelopeUnestablished {
         cause: concat("fabric control-plane resident is placed on this host with an unmeasured envelope: ", why)
       }
-    ControlPlaneNotPlaced =>
-      envelope_after_control_plane(f: f, usable: usable, overhead: overhead, session: session, control_plane: byte_size(0), serving: serving)
-    ControlPlaneClaimResolved { memory: m } =>
+    gunbc.fabric.fabric_control_plane_charge.ControlPlaneNotPlaced =>
+      envelope_after_control_plane(f: f, usable: usable, overhead: overhead, session: session, control_plane: std.measure.byte_size(0), serving: serving)
+    gunbc.fabric.fabric_control_plane_charge.ControlPlaneClaimResolved { memory: m } =>
       envelope_after_control_plane(f: f, usable: usable, overhead: overhead, session: session, control_plane: m, serving: serving)
   }
 }
 
-fn envelope_after_control_plane(f: HostWidthFacts, usable: ByteSize, overhead: ByteSize, session: ByteSize, control_plane: ByteSize, serving: ByteSize) -> RunnerMemoryEnvelope {
+fn envelope_after_control_plane(f: HostWidthFacts, usable: std.measure.ByteSize, overhead: std.measure.ByteSize, session: std.measure.ByteSize, control_plane: std.measure.ByteSize, serving: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   match f.served_deployment {
-    ServedDeploymentClaimUnmeasured { cause: why } =>
+    gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimUnmeasured { cause: why } =>
       RunnerMemoryEnvelopeUnestablished {
         cause: concat("served deployment is placed on this host with an unmeasured allowance: ", why)
       }
-    ServedDeploymentNotPlaced =>
-      envelope_final(usable: usable, overhead: overhead, session: session, control_plane: control_plane, served_deployment: byte_size(0), serving: serving, build_pool: host_build_pool_reservation(host: f.host))
-    ServedDeploymentClaimResolved { memory: m } =>
-      envelope_final(usable: usable, overhead: overhead, session: session, control_plane: control_plane, served_deployment: m, serving: serving, build_pool: host_build_pool_reservation(host: f.host))
+    gunbc.live_deploy.served_slice_charge.ServedDeploymentNotPlaced =>
+      envelope_final(usable: usable, overhead: overhead, session: session, control_plane: control_plane, served_deployment: std.measure.byte_size(0), serving: serving, build_pool: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: f.host))
+    gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimResolved { memory: m } =>
+      envelope_final(usable: usable, overhead: overhead, session: session, control_plane: control_plane, served_deployment: m, serving: serving, build_pool: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: f.host))
   }
 }
 
-fn envelope_final(usable: ByteSize, overhead: ByteSize, session: ByteSize, control_plane: ByteSize, served_deployment: ByteSize, serving: ByteSize, build_pool: ByteSize) -> RunnerMemoryEnvelope {
+fn envelope_final(usable: std.measure.ByteSize, overhead: std.measure.ByteSize, session: std.measure.ByteSize, control_plane: std.measure.ByteSize, served_deployment: std.measure.ByteSize, serving: std.measure.ByteSize, build_pool: std.measure.ByteSize) -> RunnerMemoryEnvelope {
   RunnerMemoryEnvelopeDerived {
-    bytes: byte_size_saturating_sub(
-      total: byte_size_saturating_sub(
-        total: byte_size_saturating_sub(
-          total: byte_size_saturating_sub(
-            total: byte_size_saturating_sub(
-              total: byte_size_saturating_sub(
-                total: byte_size_saturating_sub(total: usable, reserved: overhead),
+    bytes: std.realization_width.byte_size_saturating_sub(
+      total: std.realization_width.byte_size_saturating_sub(
+        total: std.realization_width.byte_size_saturating_sub(
+          total: std.realization_width.byte_size_saturating_sub(
+            total: std.realization_width.byte_size_saturating_sub(
+              total: std.realization_width.byte_size_saturating_sub(
+                total: std.realization_width.byte_size_saturating_sub(total: usable, reserved: overhead),
                 reserved: session
               ),
               reserved: control_plane
@@ -369,7 +340,7 @@ fn envelope_final(usable: ByteSize, overhead: ByteSize, session: ByteSize, contr
           ),
           reserved: serving
         ),
-        reserved: oomd_actuation_floor(host: usable)
+        reserved: gunbc.host.host_memory_observation.oomd_actuation_floor(host: usable)
       ),
       reserved: build_pool
     )
@@ -380,15 +351,15 @@ fn memory_envelope_refusal(f: HostWidthFacts, cause: String) -> RunnerWidthResol
   RunnerWidthUnresolved { cause: WidthMemoryEnvelopeUnestablished { host: f.host, cause: cause as NonEmptyStr } }
 }
 
-fn host_memory_admitted_width(host: HostIdentity) -> RunnerWidthResolution {
+fn host_memory_admitted_width(host: product.host_identity.HostIdentity) -> RunnerWidthResolution {
   memory_admitted_width_of(f: host_width_facts(host: host))
 }
 
-fn memory_admitted_total_width(host: HostIdentity) -> RunnerWidthResolution {
+fn memory_admitted_total_width(host: product.host_identity.HostIdentity) -> RunnerWidthResolution {
   memory_admitted_total_width_over(f: host_width_facts(host: host), rows: microvm_slot_realization_rows)
 }
 
-fn memory_admitted_total_width_over(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+fn memory_admitted_total_width_over(f: HostWidthFacts, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
   match runner_memory_envelope_of(f: f) {
     RunnerMemoryEnvelopeUnestablished { cause: c } => memory_envelope_refusal(f: f, cause: c)
     RunnerMemoryEnvelopeDerived { bytes: envelope } =>
@@ -396,7 +367,7 @@ fn memory_admitted_total_width_over(f: HostWidthFacts, rows: List<MicrovmSlotRea
   }
 }
 
-fn memory_admitted_total_width_of_envelope_over(f: HostWidthFacts, envelope: ByteSize, rows: List<MicrovmSlotRealizationRow>) -> Int {
+fn memory_admitted_total_width_of_envelope_over(f: HostWidthFacts, envelope: std.measure.ByteSize, rows: std.types.List<MicrovmSlotRealizationRow>) -> Int {
   memory_admitted_width_of_envelope_over(
     envelope: envelope,
     authored_slots: f.authored_slots,
@@ -414,11 +385,11 @@ fn memory_admitted_width_of(f: HostWidthFacts) -> RunnerWidthResolution {
 
 type MicrovmSlotRealization
   = MicrovmSlotRealized { observed_at: String, reading: String }
-  | MicrovmSlotNotRealized { observed_at: String, reading: String, invalidated_by: DeclarationRef }
+  | MicrovmSlotNotRealized { observed_at: String, reading: String, invalidated_by: std.decl_ref.DeclarationRef }
   | MicrovmSlotRealizationUnobserved { cause: String }
 
 type MicrovmSlotRealizationRow {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   realization: MicrovmSlotRealization
 }
 
@@ -427,7 +398,7 @@ data srv1_microvm_shakedown_slot_realization: MicrovmSlotRealizationRow = Microv
   realization: MicrovmSlotNotRealized {
     observed_at: "2026-11-09T01:20Z",
     reading: "no controller unit and no microVM slot instance is installed or live on srv1; the only active microVM unit is the network ruleset gunbc-microvm-nft.service",
-    invalidated_by: decl_ref("gunbc.live_deploy.apply", "microvm_controller_install_wet"),
+    invalidated_by: std.decl_ref.decl_ref("gunbc.live_deploy.apply", "microvm_controller_install_wet"),
   },
 }
 
@@ -436,24 +407,24 @@ data srv1_microvm_revision_job_slot_realization: MicrovmSlotRealizationRow = Mic
   realization: MicrovmSlotNotRealized {
     observed_at: "2026-11-09T01:20Z",
     reading: "no controller unit and no microVM slot instance is installed or live on srv1; the only active microVM unit is the network ruleset gunbc-microvm-nft.service",
-    invalidated_by: decl_ref("gunbc.live_deploy.apply", "microvm_controller_install_wet"),
+    invalidated_by: std.decl_ref.decl_ref("gunbc.live_deploy.apply", "microvm_controller_install_wet"),
   },
 }
 
-data microvm_slot_realization_rows: List<MicrovmSlotRealizationRow> = [
+data microvm_slot_realization_rows: std.types.List<MicrovmSlotRealizationRow> = [
   srv1_microvm_shakedown_slot_realization,
   srv1_microvm_revision_job_slot_realization,
 ]
 
-fn microvm_slot_realization_over(rows: List<MicrovmSlotRealizationRow>, slot: RunnerSlotIdentity) -> MicrovmSlotRealization {
+fn microvm_slot_realization_over(rows: std.types.List<MicrovmSlotRealizationRow>, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> MicrovmSlotRealization {
   fold(
     rows,
     init: MicrovmSlotRealizationUnobserved { cause: "no realization row is declared for this slot: the host has not been read, so authorship's charge stands" },
-    f: (found, row) => if runner_slot_identity_equal(a: row.slot, b: slot) { row.realization } else { found }
+    f: (found, row) => if gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: row.slot, b: slot) { row.realization } else { found }
   )
 }
 
-fn microvm_slot_realization(slot: RunnerSlotIdentity) -> MicrovmSlotRealization {
+fn microvm_slot_realization(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> MicrovmSlotRealization {
   microvm_slot_realization_over(rows: microvm_slot_realization_rows, slot: slot)
 }
 
@@ -465,69 +436,69 @@ fn microvm_slot_charge_is_owed(standing: MicrovmSlotRealization) -> Bool {
   }
 }
 
-fn microvm_slot_charge_is_owed_for(slot: RunnerSlotIdentity) -> Bool {
+fn microvm_slot_charge_is_owed_for(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
   microvm_slot_charge_is_owed(standing: microvm_slot_realization(slot: slot))
 }
 
-fn microvm_slots_releasing_their_charge_over(rows: List<MicrovmSlotRealizationRow>) -> List<RunnerSlotIdentity> {
+fn microvm_slots_releasing_their_charge_over(rows: std.types.List<MicrovmSlotRealizationRow>) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   map(filter(rows, r => !microvm_slot_charge_is_owed(standing: r.realization)), r => r.slot)
 }
 
-fn microvm_slots_releasing_their_charge() -> List<RunnerSlotIdentity> {
+fn microvm_slots_releasing_their_charge() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   microvm_slots_releasing_their_charge_over(rows: microvm_slot_realization_rows)
 }
 
-data microvm_controller_slice_cache_headroom: ByteSize = byte_size(8589934592)
+data microvm_controller_slice_cache_headroom: std.measure.ByteSize = std.measure.byte_size(8589934592)
 
-fn microvm_controller_slice_memory_max() -> ByteSize {
-  measure_add(a: whole_corpus_compile_public_root_peak, b: microvm_controller_slice_cache_headroom)
+fn microvm_controller_slice_memory_max() -> std.measure.ByteSize {
+  std.measure.measure_add(a: gunbc.whole_corpus_compile_admission.whole_corpus_compile_public_root_peak, b: microvm_controller_slice_cache_headroom)
 }
 
-fn authored_microvm_slot_charge(slot: RunnerSlotIdentity) -> ByteSize {
-  measure_add(a: gunbc_runner_slot_desired_base_for(slot: slot).memory_max, b: microvm_controller_slice_memory_max())
+fn authored_microvm_slot_charge(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.measure.ByteSize {
+  std.measure.measure_add(a: gunbc_runner_slot_desired_base_for(slot: slot).memory_max, b: microvm_controller_slice_memory_max())
 }
 
-fn gunbc_microvm_shakedown_slot_charge() -> ByteSize {
+fn gunbc_microvm_shakedown_slot_charge() -> std.measure.ByteSize {
   authored_microvm_slot_charge(slot: srv1_microvm_shakedown_slot())
 }
 
-fn authored_microvm_slot_envelope_charge_over(slot: RunnerSlotIdentity, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
+fn authored_microvm_slot_envelope_charge_over(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, rows: std.types.List<MicrovmSlotRealizationRow>) -> std.measure.ByteSize {
   if microvm_slot_charge_is_owed(standing: microvm_slot_realization_over(rows: rows, slot: slot)) {
     authored_microvm_slot_charge(slot: slot)
   } else {
-    byte_size(0)
+    std.measure.byte_size(0)
   }
 }
 
-fn authored_microvm_slots_charge_over(slots: List<RunnerSlotIdentity>, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
+fn authored_microvm_slots_charge_over(slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, rows: std.types.List<MicrovmSlotRealizationRow>) -> std.measure.ByteSize {
   fold(
     slots,
-    init: byte_size(0),
-    f: (acc, s) => measure_add(a: acc, b: authored_microvm_slot_envelope_charge_over(slot: s, rows: rows))
+    init: std.measure.byte_size(0),
+    f: (acc, s) => std.measure.measure_add(a: acc, b: authored_microvm_slot_envelope_charge_over(slot: s, rows: rows))
   )
 }
 
-fn authored_microvm_slots_charge(slots: List<RunnerSlotIdentity>) -> ByteSize {
+fn authored_microvm_slots_charge(slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> std.measure.ByteSize {
   authored_microvm_slots_charge_over(slots: slots, rows: microvm_slot_realization_rows)
 }
 
-fn memory_admitted_width_of_envelope(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>) -> Int {
+fn memory_admitted_width_of_envelope(envelope: std.measure.ByteSize, authored_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> Int {
   memory_admitted_width_of_envelope_over(envelope: envelope, authored_slots: authored_slots, rows: microvm_slot_realization_rows)
 }
 
-fn memory_admitted_width_of_envelope_over(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>, rows: List<MicrovmSlotRealizationRow>) -> Int {
+fn memory_admitted_width_of_envelope_over(envelope: std.measure.ByteSize, authored_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, rows: std.types.List<MicrovmSlotRealizationRow>) -> Int {
   if authored_slots.length() > 0 {
-    match measure_sub(a: envelope, b: authored_microvm_slots_charge_over(slots: authored_slots, rows: rows)) {
-      MeasureSubtrahendExceedsMinuend => 0
-      MeasureDifference { value: rest } =>
-        authored_slots.length() + (measure_fit_count_floor(capacity: rest, each: gunbc_runner_slot_memory_max) as Int)
+    match std.measure.measure_sub(a: envelope, b: authored_microvm_slots_charge_over(slots: authored_slots, rows: rows)) {
+      std.measure.MeasureSubtrahendExceedsMinuend => 0
+      std.measure.MeasureDifference { value: rest } =>
+        authored_slots.length() + (std.measure.measure_fit_count_floor(capacity: rest, each: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max) as Int)
     }
   } else {
-    measure_fit_count_floor(capacity: envelope, each: gunbc_runner_slot_memory_max) as Int
+    std.measure.measure_fit_count_floor(capacity: envelope, each: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max) as Int
   }
 }
 
-fn transitional_ci_slot_memory_max_of_envelope(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>, transitional_count: Int) -> ByteSize {
+fn transitional_ci_slot_memory_max_of_envelope(envelope: std.measure.ByteSize, authored_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, transitional_count: Int) -> std.measure.ByteSize {
   transitional_ci_slot_memory_max_of_envelope_over(
     envelope: envelope,
     authored_slots: authored_slots,
@@ -536,25 +507,25 @@ fn transitional_ci_slot_memory_max_of_envelope(envelope: ByteSize, authored_slot
   )
 }
 
-fn transitional_ci_slot_memory_max_of_envelope_over(envelope: ByteSize, authored_slots: List<RunnerSlotIdentity>, transitional_count: Int, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
-  match measure_sub(a: envelope, b: authored_microvm_slots_charge_over(slots: authored_slots, rows: rows)) {
-    MeasureSubtrahendExceedsMinuend => byte_size(0)
-    MeasureDifference { value: rest } =>
-      match measure_sub(
+fn transitional_ci_slot_memory_max_of_envelope_over(envelope: std.measure.ByteSize, authored_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, transitional_count: Int, rows: std.types.List<MicrovmSlotRealizationRow>) -> std.measure.ByteSize {
+  match std.measure.measure_sub(a: envelope, b: authored_microvm_slots_charge_over(slots: authored_slots, rows: rows)) {
+    std.measure.MeasureSubtrahendExceedsMinuend => std.measure.byte_size(0)
+    std.measure.MeasureDifference { value: rest } =>
+      match std.measure.measure_sub(
         a: rest,
         b: gunbc_runner_slot_demand_sum_memory_max(
-          slots: measure_fit_count_floor(capacity: rest, each: gunbc_runner_slot_memory_max) as Int,
-          per_slot: gunbc_runner_slot_memory_max
+          slots: std.measure.measure_fit_count_floor(capacity: rest, each: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max) as Int,
+          per_slot: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max
         )
       ) {
-        MeasureSubtrahendExceedsMinuend => byte_size(0)
-        MeasureDifference { value: remainder } =>
-          if transitional_count > 0 { byte_size(byte_size_count(b: remainder) / transitional_count) } else { byte_size(0) }
+        std.measure.MeasureSubtrahendExceedsMinuend => std.measure.byte_size(0)
+        std.measure.MeasureDifference { value: remainder } =>
+          if transitional_count > 0 { std.measure.byte_size(std.measure.byte_size_count(b: remainder) / transitional_count) } else { std.measure.byte_size(0) }
       }
   }
 }
 
-fn transitional_ci_slot_memory_max(host: HostIdentity) -> ByteSize? {
+fn transitional_ci_slot_memory_max(host: product.host_identity.HostIdentity) -> std.measure.ByteSize? {
   let f = host_width_facts(host: host)
   match runner_memory_envelope_of(f: f) {
     RunnerMemoryEnvelopeUnestablished { cause: _ } => none
@@ -573,8 +544,8 @@ type HostDiskWidthConstraint
   = DiskAdmitsWidth { slots: Int, provenance: String }
   | DiskWidthUnconstrained { reason: String }
 
-fn host_disk_admitted_width(host: HostIdentity) -> HostDiskWidthConstraint {
-  if (host as String) == (operator_host_srv4 as String) {
+fn host_disk_admitted_width(host: product.host_identity.HostIdentity) -> HostDiskWidthConstraint {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String) {
     DiskWidthUnconstrained {
       reason: "srv4 disk width is gated at apply-time by gunbc.runner.runner_lifecycle runner_width_disk_preflight (operator 2026-08-06); runner_host_deploy runner_count names materialization target 6 (7 before the 2026-08-17 16GiB ruling), not a row pin that silently caps allocation"
     }
@@ -585,35 +556,35 @@ fn host_disk_admitted_width(host: HostIdentity) -> HostDiskWidthConstraint {
   }
 }
 
-fn compute_host_cpu_admitted_width(host: ComputeHost) -> HostCpuWidthResolution {
-  let census = host_hardware_census_of(host: host)
+fn compute_host_cpu_admitted_width(host: gunbc.fleet.fleet_intent.ComputeHost) -> HostCpuWidthResolution {
+  let census = gunbc.fleet.fleet_intent.host_hardware_census_of(host: host)
   match census.processors {
-    ProcessorsUnread => CpuWidthCensusAbsent { host: host.identity }
-    ProcessorsSurveyed { rows: rows } =>
+    gunbc.fleet.fleet_intent.ProcessorsUnread => CpuWidthCensusAbsent { host: host.identity }
+    gunbc.fleet.fleet_intent.ProcessorsSurveyed { rows: rows } =>
       cpu_width_of_threads_withheld(
         host: host.identity,
-        threads: processor_rows_thread_total(rows: rows),
-        withheld: host_cores_withheld_from_runner(host: host.identity))
+        threads: gunbc.fleet.fleet_intent.processor_rows_thread_total(rows: rows),
+        withheld: gunbc.serving.serving_reservation.host_cores_withheld_from_runner(host: host.identity))
   }
 }
 
-fn cpu_width_of_threads_withheld(host: HostIdentity, threads: HardwareThreadCount, withheld: HardwareThreadCount) -> HostCpuWidthResolution {
-  match measure_sub(a: threads, b: withheld) {
-    MeasureDifference { value: available } =>
-      CpuWidthDerived { slots: measure_fit_count_floor(capacity: available, each: gunbc_runner_cores_per_slot()) as Int }
-    MeasureSubtrahendExceedsMinuend =>
+fn cpu_width_of_threads_withheld(host: product.host_identity.HostIdentity, threads: std.measure.HardwareThreadCount, withheld: std.measure.HardwareThreadCount) -> HostCpuWidthResolution {
+  match std.measure.measure_sub(a: threads, b: withheld) {
+    std.measure.MeasureDifference { value: available } =>
+      CpuWidthDerived { slots: std.measure.measure_fit_count_floor(capacity: available, each: gunbc_runner_cores_per_slot()) as Int }
+    std.measure.MeasureSubtrahendExceedsMinuend =>
       CpuWidthOverCommitted { host: host, threads: threads, withheld: withheld }
   }
 }
 
 type HostCpuWidthResolution
   = CpuWidthDerived { slots: Int }
-  | CpuWidthOfferAbsent { host: HostIdentity }
-  | CpuWidthOverCommitted { host: HostIdentity, threads: HardwareThreadCount, withheld: HardwareThreadCount }
-  | CpuWidthCensusAbsent { host: HostIdentity }
+  | CpuWidthOfferAbsent { host: product.host_identity.HostIdentity }
+  | CpuWidthOverCommitted { host: product.host_identity.HostIdentity, threads: std.measure.HardwareThreadCount, withheld: std.measure.HardwareThreadCount }
+  | CpuWidthCensusAbsent { host: product.host_identity.HostIdentity }
 
-fn host_cpu_admitted_width(host: HostIdentity) -> HostCpuWidthResolution {
-  match fleet_compute_offer_for(host: host) {
+fn host_cpu_admitted_width(host: product.host_identity.HostIdentity) -> HostCpuWidthResolution {
+  match gunbc.ci.ci_fleet.fleet_compute_offer_for(host: host) {
     Absent => CpuWidthOfferAbsent { host: host }
     Present { value: o } => compute_host_cpu_admitted_width(host: o.supply.physical)
   }
@@ -641,24 +612,24 @@ type MemoryDenominatorStanding
   = MemoryDenominatorEstablished
   | MemoryDenominatorUnestablished { cause: NonEmptyStr }
 
-fn host_memory_denominator(host: HostIdentity) -> MemoryDenominatorStanding {
+fn host_memory_denominator(host: product.host_identity.HostIdentity) -> MemoryDenominatorStanding {
   memory_denominator_of(f: host_width_facts(host: host))
 }
 
 fn memory_denominator_of(f: HostWidthFacts) -> MemoryDenominatorStanding {
   match f.session {
-    ReservationBytes { bytes: _ } => MemoryDenominatorEstablished
-    ReservationBytesNotApplicable => MemoryDenominatorEstablished
-    ReservationBytesUnestablished { cause: c } =>
+    gunbc.session_reservation_policy.ReservationBytes { bytes: _ } => MemoryDenominatorEstablished
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable => MemoryDenominatorEstablished
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: c } =>
       MemoryDenominatorUnestablished { cause: c as NonEmptyStr }
   }
 }
 
-fn host_width_axes(host: HostIdentity) -> List<WidthAxisStanding> {
+fn host_width_axes(host: product.host_identity.HostIdentity) -> std.types.List<WidthAxisStanding> {
   width_axes_of(f: host_width_facts(host: host))
 }
 
-fn width_axes_of(f: HostWidthFacts) -> List<WidthAxisStanding> {
+fn width_axes_of(f: HostWidthFacts) -> std.types.List<WidthAxisStanding> {
   let memory = match memory_denominator_of(f: f) {
     MemoryDenominatorEstablished =>
       match memory_admitted_width_of(f: f) {
@@ -677,8 +648,8 @@ fn width_axes_of(f: HostWidthFacts) -> List<WidthAxisStanding> {
       AxisRefused {
         axis: "cores" as NonEmptyStr,
         reason: join([
-          "exclusive serving reservations withhold ", to_string(hardware_thread_count_value(t: w)),
-          " cores from a machine of ", to_string(hardware_thread_count_value(t: t)),
+          "exclusive serving reservations withhold ", to_string(std.measure.hardware_thread_count_value(t: w)),
+          " cores from a machine of ", to_string(std.measure.hardware_thread_count_value(t: t)),
           " threads -- contradictory input, refused not clamped (fail_closed)",
         ], "") as NonEmptyStr,
       }
@@ -704,7 +675,7 @@ fn width_axis_binds_at(standing: WidthAxisStanding, committed: Int) -> Bool {
   }
 }
 
-fn host_binding_width_axes(host: HostIdentity) -> List<WidthAxisStanding> {
+fn host_binding_width_axes(host: product.host_identity.HostIdentity) -> std.types.List<WidthAxisStanding> {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: _ } => []
     RunnerWidthDerived { slots: committed } =>
@@ -712,7 +683,7 @@ fn host_binding_width_axes(host: HostIdentity) -> List<WidthAxisStanding> {
   }
 }
 
-fn width_binding_head(host: HostIdentity) -> String {
+fn width_binding_head(host: product.host_identity.HostIdentity) -> String {
   let binding = host_binding_width_axes(host: host)
   if (binding |> count) > 0 {
     join([
@@ -732,7 +703,7 @@ fn width_binding_head(host: HostIdentity) -> String {
   }
 }
 
-fn host_width_binding_label(host: HostIdentity) -> String {
+fn host_width_binding_label(host: product.host_identity.HostIdentity) -> String {
   let unmeasured = filter(host_width_axes(host: host), a =>
     match a {
       AxisAdmits { axis: _, slots: _ } => false
@@ -758,8 +729,8 @@ type RunnerSlotShapeStanding
   = RunnerSlotShapeAdmitted
   | RunnerSlotShapeRefusedZeroMemoryMax
 
-fn runner_slot_shape_standing(d: RunnerSlotDesired) -> RunnerSlotShapeStanding {
-  if byte_size_count(b: d.memory_max) == 0 {
+fn runner_slot_shape_standing(d: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> RunnerSlotShapeStanding {
+  if std.measure.byte_size_count(b: d.memory_max) == 0 {
     RunnerSlotShapeRefusedZeroMemoryMax
   } else {
     RunnerSlotShapeAdmitted
@@ -767,13 +738,13 @@ fn runner_slot_shape_standing(d: RunnerSlotDesired) -> RunnerSlotShapeStanding {
 }
 
 type RunnerWidthUnresolvedCause
-  = WidthMemoryDenominatorUnestablished { host: HostIdentity, cause: NonEmptyStr }
-  | WidthMemoryEnvelopeUnestablished { host: HostIdentity, cause: NonEmptyStr }
+  = WidthMemoryDenominatorUnestablished { host: product.host_identity.HostIdentity, cause: NonEmptyStr }
+  | WidthMemoryEnvelopeUnestablished { host: product.host_identity.HostIdentity, cause: NonEmptyStr }
   | WidthSlotShapeInadmissible { reason: NonEmptyStr }
-  | WidthComputeOfferAbsent { host: HostIdentity }
-  | WidthCpuCensusAbsent { host: HostIdentity }
-  | WidthCpuOverCommitted { host: HostIdentity, threads: HardwareThreadCount, withheld: HardwareThreadCount }
-  | WidthServingMemoryUnestablished { host: HostIdentity, reason: NonEmptyStr }
+  | WidthComputeOfferAbsent { host: product.host_identity.HostIdentity }
+  | WidthCpuCensusAbsent { host: product.host_identity.HostIdentity }
+  | WidthCpuOverCommitted { host: product.host_identity.HostIdentity, threads: std.measure.HardwareThreadCount, withheld: std.measure.HardwareThreadCount }
+  | WidthServingMemoryUnestablished { host: product.host_identity.HostIdentity, reason: NonEmptyStr }
 
 type RunnerWidthResolution
   = RunnerWidthDerived { slots: Int }
@@ -811,8 +782,8 @@ fn runner_width_unresolved_cause_text(cause: RunnerWidthUnresolvedCause) -> Stri
     WidthCpuOverCommitted { host: h, threads: t, withheld: w } =>
       join([
         "the committed runner width of ", h as String,
-        " is UNRESOLVED, not zero: its exclusive serving reservations withhold ", to_string(hardware_thread_count_value(t: w)),
-        " cores from a machine of only ", to_string(hardware_thread_count_value(t: t)),
+        " is UNRESOLVED, not zero: its exclusive serving reservations withhold ", to_string(std.measure.hardware_thread_count_value(t: w)),
+        " cores from a machine of only ", to_string(std.measure.hardware_thread_count_value(t: t)),
         " threads -- contradictory input, REFUSED rather than clamped to a plausible zero (fail_closed)",
       ], "")
     WidthServingMemoryUnestablished { host: h, reason: r } =>
@@ -824,7 +795,7 @@ fn runner_width_unresolved_cause_text(cause: RunnerWidthUnresolvedCause) -> Stri
   }
 }
 
-fn gunbc_runner_committed_width(host: HostIdentity) -> RunnerWidthResolution {
+fn gunbc_runner_committed_width(host: product.host_identity.HostIdentity) -> RunnerWidthResolution {
   committed_width_of(f: host_width_facts(host: host))
 }
 
@@ -832,12 +803,12 @@ fn committed_width_of(f: HostWidthFacts) -> RunnerWidthResolution {
   committed_width_of_over(f: f, rows: microvm_slot_realization_rows)
 }
 
-fn committed_width_of_over(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
-  committed_width_with_serving(f: f, serving: host_memory_reserved(host: f.host), rows: rows)
+fn committed_width_of_over(f: HostWidthFacts, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  committed_width_with_serving(f: f, serving: gunbc.serving.serving_reservation.host_memory_reserved(host: f.host), rows: rows)
 }
 
-fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
-  match runner_slot_shape_standing(d: gunbc_runner_slot_desired()) {
+fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<std.measure.ByteSize>, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  match runner_slot_shape_standing(d: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()) {
     RunnerSlotShapeRefusedZeroMemoryMax =>
       RunnerWidthUnresolved {
         cause: WidthSlotShapeInadmissible {
@@ -869,7 +840,7 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<ByteSize>, 
   }
 }
 
-fn committed_width_by_envelope(f: HostWidthFacts, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+fn committed_width_by_envelope(f: HostWidthFacts, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
   match f.cpu {
     CpuWidthOfferAbsent { host: h } =>
       RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: h } }
@@ -885,8 +856,8 @@ fn committed_width_by_envelope(f: HostWidthFacts, rows: List<MicrovmSlotRealizat
   }
 }
 
-fn committed_width_within_envelope(f: HostWidthFacts, by_cpu: Int, envelope: ByteSize, rows: List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
-  if host_transitional_ci_slot_count(host: f.host) > 0 && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: envelope, authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
+fn committed_width_within_envelope(f: HostWidthFacts, by_cpu: Int, envelope: std.measure.ByteSize, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+  if host_transitional_ci_slot_count(host: f.host) > 0 && std.measure.byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: envelope, authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
     RunnerWidthUnresolved {
       cause: WidthSlotShapeInadmissible {
         reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
@@ -905,7 +876,7 @@ fn derived_runner_slots_of(f: HostWidthFacts, by_cpu: Int) -> RunnerWidthResolut
   }
 }
 
-fn derived_runner_slots_of_over(f: HostWidthFacts, by_cpu: Int, envelope: ByteSize, rows: List<MicrovmSlotRealizationRow>) -> Int {
+fn derived_runner_slots_of_over(f: HostWidthFacts, by_cpu: Int, envelope: std.measure.ByteSize, rows: std.types.List<MicrovmSlotRealizationRow>) -> Int {
   let by_memory_plus_transitional = memory_admitted_total_width_of_envelope_over(f: f, envelope: envelope, rows: rows)
   let by_mem_cpu = if by_cpu < by_memory_plus_transitional { by_cpu } else { by_memory_plus_transitional }
   match f.disk {
@@ -914,63 +885,63 @@ fn derived_runner_slots_of_over(f: HostWidthFacts, by_cpu: Int, envelope: ByteSi
   }
 }
 
-data gunbc_runner_cores_per_slot_policy: HardwareThreadCount = hardware_thread_count(count: 1)
+data gunbc_runner_cores_per_slot_policy: std.measure.HardwareThreadCount = std.measure.hardware_thread_count(count: 1)
 
-fn gunbc_runner_cores_per_slot() -> HardwareThreadCount {
+fn gunbc_runner_cores_per_slot() -> std.measure.HardwareThreadCount {
   gunbc_runner_cores_per_slot_policy
 }
 
-fn gunbc_runner_slice_cap_for_width(slots: Int) -> ByteSize {
+fn gunbc_runner_slice_cap_for_width(slots: Int) -> std.measure.ByteSize {
   gunbc_runner_slot_demand_sum_memory_max(
     slots: slots,
-    per_slot: gunbc_runner_slot_desired().memory_max
+    per_slot: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max
   )
 }
 
-fn host_runner_pool_charge(host: HostIdentity, slots: Int) -> ByteSize {
+fn host_runner_pool_charge(host: product.host_identity.HostIdentity, slots: Int) -> std.measure.ByteSize {
   host_runner_pool_charge_over(host: host, slots: slots, rows: microvm_slot_realization_rows)
 }
 
-fn host_runner_pool_charge_over(host: HostIdentity, slots: Int, rows: List<MicrovmSlotRealizationRow>) -> ByteSize {
+fn host_runner_pool_charge_over(host: product.host_identity.HostIdentity, slots: Int, rows: std.types.List<MicrovmSlotRealizationRow>) -> std.measure.ByteSize {
   let authored = host_authored_slots_within_width(host: host, width: slots)
   let transitional = host_transitional_slots_within_width(host: host, committed: slots)
   if authored.length() > 0 {
-    byte_size(
-      byte_size_count(b: gunbc_runner_slice_cap_for_width(slots: slots - authored.length() - transitional.length()))
-        + byte_size_count(b: authored_microvm_slots_charge_over(slots: authored, rows: rows))
-        + byte_size_count(b: transitional_slots_charge(slots: transitional))
+    std.measure.byte_size(
+      std.measure.byte_size_count(b: gunbc_runner_slice_cap_for_width(slots: slots - authored.length() - transitional.length()))
+        + std.measure.byte_size_count(b: authored_microvm_slots_charge_over(slots: authored, rows: rows))
+        + std.measure.byte_size_count(b: transitional_slots_charge(slots: transitional))
     )
   } else {
     gunbc_runner_slice_cap_for_width(slots: slots)
   }
 }
 
-fn transitional_slots_charge(slots: List<RunnerSlotIdentity>) -> ByteSize {
+fn transitional_slots_charge(slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> std.measure.ByteSize {
   fold(
     slots,
-    init: byte_size(0),
-    f: (acc, s) => measure_add(a: acc, b: gunbc_runner_slot_desired_for(slot: s).memory_max)
+    init: std.measure.byte_size(0),
+    f: (acc, s) => std.measure.measure_add(a: acc, b: gunbc_runner_slot_desired_for(slot: s).memory_max)
   )
 }
 
-fn gunbc_runner_slot_demand_sum_memory_max(slots: Int, per_slot: ByteSize) -> ByteSize {
-  byte_size(byte_size_count(b: per_slot) * slots)
+fn gunbc_runner_slot_demand_sum_memory_max(slots: Int, per_slot: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.byte_size(std.measure.byte_size_count(b: per_slot) * slots)
 }
 
-fn gunbc_runner_slot_oversubscription_within_slice(slots: Int, per_slot: ByteSize, slice_cap: ByteSize) -> Bool {
-  byte_size_count(b: gunbc_runner_slot_demand_sum_memory_max(slots: slots, per_slot: per_slot)) <=
-    byte_size_count(b: slice_cap)
+fn gunbc_runner_slot_oversubscription_within_slice(slots: Int, per_slot: std.measure.ByteSize, slice_cap: std.measure.ByteSize) -> Bool {
+  std.measure.byte_size_count(b: gunbc_runner_slot_demand_sum_memory_max(slots: slots, per_slot: per_slot)) <=
+    std.measure.byte_size_count(b: slice_cap)
 }
 
 type HostRunnerSlotAllocationStanding
   = HostSlotAllocationAdmitted { allocation: HostRunnerSlotAllocation }
-  | HostSlotAllocationWidthUnresolved { host: HostIdentity, cause: RunnerWidthUnresolvedCause }
+  | HostSlotAllocationWidthUnresolved { host: product.host_identity.HostIdentity, cause: RunnerWidthUnresolvedCause }
 
-fn gunbc_committed_host_runner_slot_allocation(host: HostIdentity) -> HostRunnerSlotAllocationStanding {
+fn gunbc_committed_host_runner_slot_allocation(host: product.host_identity.HostIdentity) -> HostRunnerSlotAllocationStanding {
   host_slot_allocation_from_width(host: host, width: gunbc_runner_committed_width(host: host))
 }
 
-fn host_slot_allocation_from_width(host: HostIdentity, width: RunnerWidthResolution) -> HostRunnerSlotAllocationStanding {
+fn host_slot_allocation_from_width(host: product.host_identity.HostIdentity, width: RunnerWidthResolution) -> HostRunnerSlotAllocationStanding {
   match width {
     RunnerWidthUnresolved { cause: c } =>
       HostSlotAllocationWidthUnresolved { host: host, cause: c }
@@ -980,25 +951,25 @@ fn host_slot_allocation_from_width(host: HostIdentity, width: RunnerWidthResolut
           host: host,
           slots_per_host: slots,
           runner_slice_cap: gunbc_runner_slice_cap_for_width(slots: slots),
-          per_slot: gunbc_runner_slot_desired(),
+          per_slot: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(),
         },
       }
   }
 }
 
 data gunbc_runner_slot_allocation_srv3: HostRunnerSlotAllocationStanding = gunbc_committed_host_runner_slot_allocation(
-  host: operator_host_srv3
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3
 )
 
 data gunbc_runner_slot_allocation_srv4: HostRunnerSlotAllocationStanding = gunbc_committed_host_runner_slot_allocation(
-  host: operator_host_srv4
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4
 )
 
-fn gunbc_committed_runner_slot_allocation_standings() -> List<HostRunnerSlotAllocationStanding> {
-  map(hosts_enrolled_for(wanted: CiRunnerParticipation), h => gunbc_committed_host_runner_slot_allocation(host: h))
+fn gunbc_committed_runner_slot_allocation_standings() -> std.types.List<HostRunnerSlotAllocationStanding> {
+  map(gunbc.fleet.fleet_enrollment.hosts_enrolled_for(wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation), h => gunbc_committed_host_runner_slot_allocation(host: h))
 }
 
-fn gunbc_admitted_runner_slot_allocations() -> List<HostRunnerSlotAllocation> {
+fn gunbc_admitted_runner_slot_allocations() -> std.types.List<HostRunnerSlotAllocation> {
   fold(
     gunbc_committed_runner_slot_allocation_standings(),
     init: [],
@@ -1010,23 +981,23 @@ fn gunbc_admitted_runner_slot_allocations() -> List<HostRunnerSlotAllocation> {
   )
 }
 
-fn gunbc_runner_slot_enforcement_expected_cap() -> ByteSize {
-  gunbc_runner_slot_desired().memory_max
+fn gunbc_runner_slot_enforcement_expected_cap() -> std.measure.ByteSize {
+  gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max
 }
 
 type RunnerSlotEffectiveCapObservation
   = RunnerSlotEffectiveCapMeasured {
       runner_unit: String,
-      memory_max: ByteSize,
-      memory_high: ByteSize,
+      memory_max: std.measure.ByteSize,
+      memory_high: std.measure.ByteSize,
       probed_at: String,
     }
   | RunnerSlotEffectiveCapUnmeasured
 
 data gunbc_srv2_03_effective_cap_observation: RunnerSlotEffectiveCapObservation = RunnerSlotEffectiveCapMeasured {
   runner_unit: "actions-runner@srv2-03.service",
-  memory_max: byte_size(17179869184),
-  memory_high: byte_size(16106127360),
+  memory_max: std.measure.byte_size(17179869184),
+  memory_high: std.measure.byte_size(16106127360),
   probed_at: "2026-08-16",
 }
 
@@ -1044,9 +1015,9 @@ data gunbc_srv2_03_floor_t5_leaf_cgroup_events_at_entry: FloorCgroupLeafEventAtE
 
 type ConvergedSlotThrottleObservation {
   runner_unit: String
-  armed_memory_max: ByteSize
-  armed_memory_high: ByteSize
-  memory_peak: ByteSize
+  armed_memory_max: std.measure.ByteSize
+  armed_memory_high: std.measure.ByteSize
+  memory_peak: std.measure.ByteSize
   memory_high_events: Int
   memory_max_events: Int
   oom_kill_events: Int
@@ -1055,9 +1026,9 @@ type ConvergedSlotThrottleObservation {
 
 data gunbc_srv1_04_converged_slot_throttle_observation: ConvergedSlotThrottleObservation = ConvergedSlotThrottleObservation {
   runner_unit: "actions-runner@srv1-04.service",
-  armed_memory_max: byte_size(15032385536),
-  armed_memory_high: byte_size(13958643712),
-  memory_peak: byte_size(13958643712),
+  armed_memory_max: std.measure.byte_size(15032385536),
+  armed_memory_high: std.measure.byte_size(13958643712),
+  memory_peak: std.measure.byte_size(13958643712),
   memory_high_events: 829,
   memory_max_events: 0,
   oom_kill_events: 0,
@@ -1066,9 +1037,9 @@ data gunbc_srv1_04_converged_slot_throttle_observation: ConvergedSlotThrottleObs
 
 data gunbc_srv1_05_converged_slot_throttle_observation: ConvergedSlotThrottleObservation = ConvergedSlotThrottleObservation {
   runner_unit: "actions-runner@srv1-05.service",
-  armed_memory_max: byte_size(15032385536),
-  armed_memory_high: byte_size(13958643712),
-  memory_peak: byte_size(13958643712),
+  armed_memory_max: std.measure.byte_size(15032385536),
+  armed_memory_high: std.measure.byte_size(13958643712),
+  memory_peak: std.measure.byte_size(13958643712),
   memory_high_events: 44803,
   memory_max_events: 0,
   oom_kill_events: 0,
@@ -1076,14 +1047,14 @@ data gunbc_srv1_05_converged_slot_throttle_observation: ConvergedSlotThrottleObs
 }
 
 fn converged_slot_is_pinned_at_armed_throttle_line(obs: ConvergedSlotThrottleObservation) -> Bool {
-  byte_size_count(b: obs.memory_peak) == byte_size_count(b: obs.armed_memory_high)
+  std.measure.byte_size_count(b: obs.memory_peak) == std.measure.byte_size_count(b: obs.armed_memory_high)
     && obs.memory_high_events > 0
 }
 
 data gunbc_synthetic_drifted_cap_observation: RunnerSlotEffectiveCapObservation = RunnerSlotEffectiveCapMeasured {
   runner_unit: "synthetic-drifted-slot.service",
-  memory_max: byte_size(21474836480),
-  memory_high: byte_size(20401094656),
+  memory_max: std.measure.byte_size(21474836480),
+  memory_high: std.measure.byte_size(20401094656),
   probed_at: "synthetic",
 }
 
@@ -1100,12 +1071,12 @@ fn srv2_03_floor_leaf_cgroup_events_at_entry_are_zero() -> Bool {
     && gunbc_srv2_03_floor_t5_leaf_cgroup_events_at_entry.oom_kill_events == 0
 }
 
-fn runner_slot_effective_memory_max_drifts_from_declaration(effective: ByteSize) -> Bool {
-  byte_size_count(b: effective) != byte_size_count(b: gunbc_runner_slot_desired().memory_max)
+fn runner_slot_effective_memory_max_drifts_from_declaration(effective: std.measure.ByteSize) -> Bool {
+  std.measure.byte_size_count(b: effective) != std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
 }
 
-fn runner_slot_effective_memory_high_drifts_from_declaration(effective: ByteSize) -> Bool {
-  byte_size_count(b: effective) != byte_size_count(b: gunbc_runner_slot_desired().memory_high)
+fn runner_slot_effective_memory_high_drifts_from_declaration(effective: std.measure.ByteSize) -> Bool {
+  std.measure.byte_size_count(b: effective) != std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high)
 }
 
 fn runner_slot_effective_cap_drifts_from_declaration(obs: RunnerSlotEffectiveCapObservation) -> Bool {
@@ -1127,17 +1098,17 @@ fn gunbc_runner_slot_allocation_refuses_effective_readback_reconciliation(obs: R
 
 fn runner_slot_allocation_zero_is_authorized(a: HostRunnerSlotAllocation) -> Bool {
   a.slots_per_host > 0
-    || (host_ci_width_is_ruled_zero(a.host) && byte_size_count(b: a.runner_slice_cap) == 0)
+    || (host_ci_width_is_ruled_zero(a.host) && std.measure.byte_size_count(b: a.runner_slice_cap) == 0)
 }
 
 fn gunbc_runner_slot_allocation_wall_holds() -> Bool {
   gunbc_runner_slot_allocation_wall_holds_over(admitted: gunbc_admitted_runner_slot_allocations())
 }
 
-fn gunbc_runner_slot_allocation_wall_holds_over(admitted: List<HostRunnerSlotAllocation>) -> Bool {
-  let per_slot = gunbc_runner_slot_desired()
-  (byte_size_count(b: per_slot.memory_high) == byte_size_count(b: per_slot.memory_max))
-    && (byte_size_count(b: per_slot.memory_swap_max) == 0)
+fn gunbc_runner_slot_allocation_wall_holds_over(admitted: std.types.List<HostRunnerSlotAllocation>) -> Bool {
+  let per_slot = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  (std.measure.byte_size_count(b: per_slot.memory_high) == std.measure.byte_size_count(b: per_slot.memory_max))
+    && (std.measure.byte_size_count(b: per_slot.memory_swap_max) == 0)
     && all(
       admitted,
       a =>
@@ -1150,26 +1121,26 @@ fn gunbc_runner_slot_allocation_wall_holds_over(admitted: List<HostRunnerSlotAll
     )
 }
 
-data gunbc_runner_slot_allocation_live_cap_dissolve_on: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_runner_slot_allocation_live_cap_dissolve_on: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.runner.runner_slot_desired",
     decl_name: "gunbc_runner_slot_desired",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data gunbc_floor_armed_budget_doomed_exit_137_outcome: FloorOutcome = FloorFailed {
-  class: Structural { reason: "Process completed with exit code 137." }
+data gunbc_floor_armed_budget_doomed_exit_137_outcome: gunbc.ci.ci_failure_class.FloorOutcome = gunbc.ci.ci_failure_class.FloorFailed {
+  class: gunbc.ci.ci_failure_class.Structural { reason: "Process completed with exit code 137." }
 }
 
 type FloorArmedBudgetDoomedWitness
   = FloorArmedBudgetDoomedMeasured {
       run_id: String,
       runner_unit: String,
-      armed_budget: ByteSize,
+      armed_budget: std.measure.ByteSize,
       budget_source: String,
-      floor_outcome: FloorOutcome,
+      floor_outcome: gunbc.ci.ci_failure_class.FloorOutcome,
     }
   | FloorArmedBudgetDoomedUnmeasured
 
@@ -1177,24 +1148,24 @@ type FloorArmedBudgetSuccessClassWitness
   = FloorArmedBudgetSuccessClassMeasured {
       run_id: String,
       runner_unit: String,
-      armed_budget: ByteSize,
-      floor_peak_post: ByteSize,
-      floor_outcome: FloorOutcome,
+      armed_budget: std.measure.ByteSize,
+      floor_peak_post: std.measure.ByteSize,
+      floor_outcome: gunbc.ci.ci_failure_class.FloorOutcome,
     }
   | FloorArmedBudgetSuccessClassUnmeasured
 
-data gunbc_floor_armed_budget_doomed_witness_receipts: List<FloorArmedBudgetDoomedWitness> = [
+data gunbc_floor_armed_budget_doomed_witness_receipts: std.types.List<FloorArmedBudgetDoomedWitness> = [
   FloorArmedBudgetDoomedMeasured {
     run_id: "29834380839",
     runner_unit: "srv3-05",
-    armed_budget: byte_size(6987137024),
+    armed_budget: std.measure.byte_size(6987137024),
     budget_source: "/proc/meminfo MemAvailable",
     floor_outcome: gunbc_floor_armed_budget_doomed_exit_137_outcome,
   },
   FloorArmedBudgetDoomedMeasured {
     run_id: "29845210061",
     runner_unit: "srv3-02",
-    armed_budget: byte_size(5971566592),
+    armed_budget: std.measure.byte_size(5971566592),
     budget_source: "/proc/meminfo MemAvailable",
     floor_outcome: gunbc_floor_armed_budget_doomed_exit_137_outcome,
   },
@@ -1203,27 +1174,27 @@ data gunbc_floor_armed_budget_doomed_witness_receipts: List<FloorArmedBudgetDoom
 data gunbc_floor_armed_budget_success_class_receipt: FloorArmedBudgetSuccessClassWitness = FloorArmedBudgetSuccessClassMeasured {
   run_id: "29835983525",
   runner_unit: "srv1-05",
-  armed_budget: byte_size(16106127360),
-  floor_peak_post: byte_size(16108544000),
-  floor_outcome: NoFailure,
+  armed_budget: std.measure.byte_size(16106127360),
+  floor_peak_post: std.measure.byte_size(16108544000),
+  floor_outcome: gunbc.ci.ci_failure_class.NoFailure,
 }
 
-data gunbc_floor_minimum_viable_armed_budget: ByteSize = byte_size(12884901888)
+data gunbc_floor_minimum_viable_armed_budget: std.measure.ByteSize = std.measure.byte_size(12884901888)
 
-data gunbc_floor_minimum_viable_armed_budget_disposition: Disposition = Terminal {
+data gunbc_floor_minimum_viable_armed_budget_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "MEASURED minimum viable armed budget for the CI floor (operator ruling 2026-07-21, post-#6995): 12GiB (12884901888 bytes) is the conservative lower bound of the healthy capped-box success class (~12.5-16GiB floor_peak_post), NOT the typical peak. Derivation: doomed witnesses gunbc_floor_armed_budget_doomed_witness_receipts prove armed budgets 5.97-6.99GiB at arm time (MemAvailable on crowded uncapped srv3) cannot complete the floor walk - runs 29834380839 and 29845210061 died in batch witness phase after ~30min; success-class receipt gunbc_floor_armed_budget_success_class_receipt (run 29835983525 post-#6995, srv1-05, armed_budget=15GiB memory.high, floor_peak_post=16108544000) proves the healthy class sits above this bound. bright-seal #6999 fill-deferral is perf-only (entry-closure memo); coordinate via gunbc_floor_minimum_viable_armed_budget_dissolve_on if a future change cuts mature index residency. Consumed by claim_executor arm-time FloorBudgetBelowMinimumFootprint refusal (fail-fast, requeue-able)."
 }
 
-data gunbc_floor_minimum_viable_armed_budget_dissolve_on: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_floor_minimum_viable_armed_budget_dissolve_on: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.runner.runner_slot_allocation",
     decl_name: "gunbc_floor_minimum_viable_armed_budget",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn gunbc_floor_minimum_viable_armed_budget_bytes() -> ByteSize {
+fn gunbc_floor_minimum_viable_armed_budget_bytes() -> std.measure.ByteSize {
   gunbc_floor_minimum_viable_armed_budget
 }
 
@@ -1233,7 +1204,7 @@ fn witness_floor_minimum_viable_above_doomed_receipts() -> Bool {
     r =>
       match r {
         FloorArmedBudgetDoomedMeasured { run_id: _, runner_unit: _, armed_budget: budget, budget_source: _, floor_outcome: _ } =>
-          byte_size_count(b: budget) < byte_size_count(b: gunbc_floor_minimum_viable_armed_budget)
+          std.measure.byte_size_count(b: budget) < std.measure.byte_size_count(b: gunbc_floor_minimum_viable_armed_budget)
         FloorArmedBudgetDoomedUnmeasured => false
       }
   )
@@ -1242,7 +1213,7 @@ fn witness_floor_minimum_viable_above_doomed_receipts() -> Bool {
 fn witness_floor_minimum_viable_below_success_class() -> Bool {
   match gunbc_floor_armed_budget_success_class_receipt {
     FloorArmedBudgetSuccessClassMeasured { run_id: _, runner_unit: _, armed_budget: budget, floor_peak_post: _, floor_outcome: _ } =>
-      byte_size_count(b: budget) >= byte_size_count(b: gunbc_floor_minimum_viable_armed_budget)
+      std.measure.byte_size_count(b: budget) >= std.measure.byte_size_count(b: gunbc_floor_minimum_viable_armed_budget)
     FloorArmedBudgetSuccessClassUnmeasured => false
   }
 }
@@ -1253,7 +1224,7 @@ fn witness_floor_armed_budget_doomed_outcomes_are_failures() -> Bool {
     r =>
       match r {
         FloorArmedBudgetDoomedMeasured { run_id: _, runner_unit: _, armed_budget: _, budget_source: _, floor_outcome: o } =>
-          floor_outcome_blocks_merge(o: o)
+          gunbc.ci.ci_failure_class.floor_outcome_blocks_merge(o: o)
         FloorArmedBudgetDoomedUnmeasured => false
       }
   )
@@ -1263,8 +1234,8 @@ fn witness_floor_armed_budget_success_outcome_is_no_failure() -> Bool {
   match gunbc_floor_armed_budget_success_class_receipt {
     FloorArmedBudgetSuccessClassMeasured { run_id: _, runner_unit: _, armed_budget: _, floor_peak_post: _, floor_outcome: o } =>
       match o {
-        NoFailure => true
-        FloorFailed { class: _ } => false
+        gunbc.ci.ci_failure_class.NoFailure => true
+        gunbc.ci.ci_failure_class.FloorFailed { class: _ } => false
       }
     FloorArmedBudgetSuccessClassUnmeasured => false
   }
@@ -1275,7 +1246,7 @@ fn gunbc_floor_minimum_viable_armed_budget_wall_holds() -> Bool {
     && witness_floor_minimum_viable_below_success_class()
     && witness_floor_armed_budget_doomed_outcomes_are_failures()
     && witness_floor_armed_budget_success_outcome_is_no_failure()
-    && byte_size_count(b: gunbc_floor_minimum_viable_armed_budget) == byte_size_count(b: byte_size(12884901888))
+    && std.measure.byte_size_count(b: gunbc_floor_minimum_viable_armed_budget) == std.measure.byte_size_count(b: std.measure.byte_size(12884901888))
 }
 
 type RunnerSlotPurpose
@@ -1283,34 +1254,34 @@ type RunnerSlotPurpose
   | SlotServesFabricExecution
 
 type RunnerSlotMembership
-  = CommittedSlotMember { identity: RunnerSlotIdentity, purpose: RunnerSlotPurpose }
-  | SlotOutsideCommittedPopulation { identity: RunnerSlotIdentity, committed_width: Int }
-  | SlotMembershipWidthUnresolved { identity: RunnerSlotIdentity, cause: RunnerWidthUnresolvedCause }
+  = CommittedSlotMember { identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, purpose: RunnerSlotPurpose }
+  | SlotOutsideCommittedPopulation { identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, committed_width: Int }
+  | SlotMembershipWidthUnresolved { identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, cause: RunnerWidthUnresolvedCause }
 
-fn fabric_execution_slot_identities() -> List<RunnerSlotIdentity> {
+fn fabric_execution_slot_identities() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   [
     srv1_microvm_shakedown_slot(),
     srv1_revision_job_slot(),
   ]
 }
 
-fn identity_is_fabric_execution_member(identity: RunnerSlotIdentity) -> Bool {
+fn identity_is_fabric_execution_member(identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
   identity_in_list(identity: identity, members: fabric_execution_slot_identities())
 }
 
-fn identity_in_list(identity: RunnerSlotIdentity, members: List<RunnerSlotIdentity>) -> Bool {
+fn identity_in_list(identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> Bool {
   fold(
     members,
     init: false,
-    f: (found, m) => found || runner_slot_identity_equal(a: m, b: identity)
+    f: (found, m) => found || gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: m, b: identity)
   )
 }
 
 type CommittedSlotPopulation
-  = CommittedPopulationDerived { members: List<RunnerSlotIdentity> }
-  | CommittedPopulationWidthUnresolved { host: HostIdentity, cause: RunnerWidthUnresolvedCause }
+  = CommittedPopulationDerived { members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> }
+  | CommittedPopulationWidthUnresolved { host: product.host_identity.HostIdentity, cause: RunnerWidthUnresolvedCause }
 
-fn committed_slot_identities(host: HostIdentity) -> CommittedSlotPopulation {
+fn committed_slot_identities(host: product.host_identity.HostIdentity) -> CommittedSlotPopulation {
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: c } =>
       CommittedPopulationWidthUnresolved { host: host, cause: c }
@@ -1321,55 +1292,55 @@ fn committed_slot_identities(host: HostIdentity) -> CommittedSlotPopulation {
   }
 }
 
-fn host_deploy_slot_identities(host: HostIdentity) -> List<RunnerSlotIdentity> {
+fn host_deploy_slot_identities(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   filter(deploy_slot_identities, d => (d.host as String) == (host as String))
 }
 
-fn host_transitional_slots_within_width(host: HostIdentity, committed: Int) -> List<RunnerSlotIdentity> {
+fn host_transitional_slots_within_width(host: product.host_identity.HostIdentity, committed: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   let fleet_count = committed - host_authored_slots_within_width(host: host, width: committed).length()
-  let deploy_kept = take_prefix(host_deploy_slot_identities(host: host), fleet_count)
-  take_prefix(host_transitional_ci_slot_identities(host: host), fleet_count - deploy_kept.length())
+  let deploy_kept = std.algebra.take_prefix(host_deploy_slot_identities(host: host), fleet_count)
+  std.algebra.take_prefix(host_transitional_ci_slot_identities(host: host), fleet_count - deploy_kept.length())
 }
 
-fn host_fleet_slot_indices(host: HostIdentity, committed: Int) -> List<Nat> {
+fn host_fleet_slot_indices(host: product.host_identity.HostIdentity, committed: Int) -> std.types.List<std.nat.Nat> {
   let authored = host_authored_slots_within_width(host: host, width: committed)
   let fleet_count = committed - authored.length()
   let deploy = host_deploy_slot_identities(host: host)
-  let deploy_kept = take_prefix(deploy, fleet_count)
+  let deploy_kept = std.algebra.take_prefix(deploy, fleet_count)
   let transitional = host_transitional_ci_slot_identities(host: host)
   let transitional_kept = host_transitional_slots_within_width(host: host, committed: committed)
-  let ci_kept = take_prefix(
+  let ci_kept = std.algebra.take_prefix(
     filter(
-      map(nat_range_inclusive(lo: 1, hi: committed), i => RunnerSlotIdentity { host: host, slot_index: i }),
+      map(std.nat.nat_range_inclusive(lo: 1, hi: committed), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }),
       id => !identity_in_list(identity: id, members: authored) && !identity_in_list(identity: id, members: deploy) && !identity_in_list(identity: id, members: transitional)
     ),
     fleet_count - deploy_kept.length() - transitional_kept.length()
   )
   map(
     filter(
-      map(nat_range_inclusive(lo: 1, hi: committed), i => RunnerSlotIdentity { host: host, slot_index: i }),
+      map(std.nat.nat_range_inclusive(lo: 1, hi: committed), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }),
       id => identity_in_list(identity: id, members: deploy_kept) || identity_in_list(identity: id, members: transitional_kept) || identity_in_list(identity: id, members: ci_kept)
     ),
     id => id.slot_index
   )
 }
 
-fn host_authored_members_above_fleet_range(host: HostIdentity, committed: Int) -> List<RunnerSlotIdentity> {
+fn host_authored_members_above_fleet_range(host: product.host_identity.HostIdentity, committed: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   host_authored_slots_within_width(host: host, width: committed)
 }
 
-fn host_committed_identities_at(host: HostIdentity, committed: Int) -> List<RunnerSlotIdentity> {
+fn host_committed_identities_at(host: product.host_identity.HostIdentity, committed: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   concat(
     map(
       host_fleet_slot_indices(host: host, committed: committed),
-      i => RunnerSlotIdentity { host: host, slot_index: i }
+      i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }
     ),
     host_authored_members_above_fleet_range(host: host, committed: committed)
   )
 }
 
-fn runner_slot_membership(host: HostIdentity, slot_index: Nat) -> RunnerSlotMembership {
-  let identity = RunnerSlotIdentity { host: host, slot_index: slot_index }
+fn runner_slot_membership(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> RunnerSlotMembership {
+  let identity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: slot_index }
   match gunbc_runner_committed_width(host: host) {
     RunnerWidthUnresolved { cause: c } =>
       SlotMembershipWidthUnresolved { identity: identity, cause: c }
@@ -1384,7 +1355,7 @@ fn runner_slot_membership(host: HostIdentity, slot_index: Nat) -> RunnerSlotMemb
   }
 }
 
-fn count_fabric_members(identities: List<RunnerSlotIdentity>) -> Int {
+fn count_fabric_members(identities: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> Int {
   fold(
     identities,
     init: 0,
@@ -1392,7 +1363,7 @@ fn count_fabric_members(identities: List<RunnerSlotIdentity>) -> Int {
   )
 }
 
-fn count_github_members(identities: List<RunnerSlotIdentity>) -> Int {
+fn count_github_members(identities: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> Int {
   fold(
     identities,
     init: 0,
@@ -1400,7 +1371,7 @@ fn count_github_members(identities: List<RunnerSlotIdentity>) -> Int {
   )
 }
 
-fn host_fabric_slot_count(host: HostIdentity) -> RunnerWidthResolution {
+fn host_fabric_slot_count(host: product.host_identity.HostIdentity) -> RunnerWidthResolution {
   match committed_slot_identities(host: host) {
     CommittedPopulationWidthUnresolved { host: _, cause: c } => RunnerWidthUnresolved { cause: c }
     CommittedPopulationDerived { members: m } =>
@@ -1408,7 +1379,7 @@ fn host_fabric_slot_count(host: HostIdentity) -> RunnerWidthResolution {
   }
 }
 
-fn host_github_slot_count(host: HostIdentity) -> RunnerWidthResolution {
+fn host_github_slot_count(host: product.host_identity.HostIdentity) -> RunnerWidthResolution {
   match committed_slot_identities(host: host) {
     CommittedPopulationWidthUnresolved { host: _, cause: c } => RunnerWidthUnresolved { cause: c }
     CommittedPopulationDerived { members: m } =>
@@ -1416,13 +1387,13 @@ fn host_github_slot_count(host: HostIdentity) -> RunnerWidthResolution {
   }
 }
 
-data workspace_dedicated_slot_designations: List<RunnerSlotIdentity> = [srv1_microvm_shakedown_slot()]
+data workspace_dedicated_slot_designations: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = [srv1_microvm_shakedown_slot()]
 
-fn identity_is_workspace_execution_member(identity: RunnerSlotIdentity) -> Bool {
+fn identity_is_workspace_execution_member(identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
   identity_is_fabric_execution_member(identity: identity)
     && identity_in_list(identity: identity, members: workspace_dedicated_slot_designations)
 }
 
-fn workspace_execution_slot_identities() -> List<RunnerSlotIdentity> {
+fn workspace_execution_slot_identities() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   filter(fabric_execution_slot_identities(), slot => identity_is_workspace_execution_member(identity: slot))
 }

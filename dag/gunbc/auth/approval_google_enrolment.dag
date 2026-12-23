@@ -1,69 +1,50 @@
 module gunbc.auth.approval_google_enrolment
 
-import std.types { NonEmptyStr, String, Timestamp, Bool, List }
-import std.decl_ref { decl_ref }
-import std.error_primitives { pure_dag_seam_unreachable_string }
-import std.encoding { base64_encode, base64_octets, UrlSafe }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import extdeps.crypto.sha2 { sha256 }
-import extdeps.crypto.signature { VerifyingKey }
-import extdeps.auth.jwt { JwtStringOrUri, JwtBareString, JwtAudience, JwtAudienceSingle, JwtAudienceMultiple, NumericDate, jwt_string_or_uri_wire }
-import extdeps.auth.oidc { OidcIdTokenClaims, OidcIdTokenSignature, OidcIdTokenVerified, OidcIdTokenRefused, OidcIdTokenRefusal, OidcIdTokenVerdictPolicy, verify_oidc_id_token }
-import extdeps.apple.app_attest { AttestKeyId, AttestationVerification, AttestationVerified, AttestationRefused, AttestationRefusal }
-import gunbc.auth.google_workspace_login { google_workspace_issuer, gunb_ai_hosted_domain }
-import gunbc.auth.approval_device_wire { MobilePlatform, MobileIos, MobileAndroid, platform_wire, framed }
-import gunbc.auth.tracker_web_oauth_client { approve_ios_oauth_client }
-import gunbc.auth.approval_decision_store { approval_google_approver_emails, json_field_string }
-import std.durable_compare_and_set { CasGeneration, cas_generation_first, cas_generation_count }
-import extdeps.crypto.signature { EcdsaP256Sha256, Sec1Uncompressed }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, serialize_json, json_object, json_kv, json_string }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
 
-data approval_google_enrolment_protocol: NonEmptyStr = "gunbc.approval-google-enrolment.v1" as NonEmptyStr
+data approval_google_enrolment_protocol: std.types.NonEmptyStr = "gunbc.approval-google-enrolment.v1" as std.types.NonEmptyStr
 
-fn google_enrolment_transcript(platform: MobilePlatform, decision_key: VerifyingKey, attest_key_id: AttestKeyId) -> NonEmptyStr {
-  framed(fields: [
+fn google_enrolment_transcript(platform: gunbc.auth.approval_device_wire.MobilePlatform, decision_key: extdeps.crypto.signature.VerifyingKey, attest_key_id: extdeps.apple.app_attest.AttestKeyId) -> std.types.NonEmptyStr {
+  gunbc.auth.approval_device_wire.framed(fields: [
     approval_google_enrolment_protocol as String,
-    platform_wire(p: platform) as String,
+    gunbc.auth.approval_device_wire.platform_wire(p: platform) as String,
     decision_key.point_b64url as String,
     attest_key_id as String,
   ])
 }
 
-fn sha256_b64url(text: NonEmptyStr) -> NonEmptyStr {
-  match base64_octets(values: sha256(message: bytes_octets(b: utf8_encode_bytes(s: text as String)))) {
-    QualifiedOctetsReady { value: qualified } => base64_encode(octets: qualified, variant: UrlSafe) as NonEmptyStr
-    QualifiedOctetsRefused { observed: _ } => pure_dag_seam_unreachable_string() as NonEmptyStr
+fn sha256_b64url(text: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  match std.encoding.base64_octets(values: extdeps.crypto.sha2.sha256(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text as String)))) {
+    std.integer.QualifiedOctetsReady { value: qualified } => std.encoding.base64_encode(octets: qualified, variant: std.encoding.UrlSafe) as std.types.NonEmptyStr
+    std.integer.QualifiedOctetsRefused { observed: _ } => std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr
   }
 }
 
-fn google_enrolment_nonce(transcript: NonEmptyStr) -> NonEmptyStr {
+fn google_enrolment_nonce(transcript: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   sha256_b64url(text: transcript)
 }
 
-fn approve_ios_audience() -> JwtStringOrUri {
-  JwtBareString { value: approve_ios_oauth_client.client_id }
+fn approve_ios_audience() -> extdeps.auth.jwt.JwtStringOrUri {
+  extdeps.auth.jwt.JwtBareString { value: gunbc.auth.tracker_web_oauth_client.approve_ios_oauth_client.client_id }
 }
 
-fn approval_google_enrolment_policy(transcript: NonEmptyStr, observed_at: NumericDate) -> OidcIdTokenVerdictPolicy {
-  OidcIdTokenVerdictPolicy {
-    expected_issuer: google_workspace_issuer(),
+fn approval_google_enrolment_policy(transcript: std.types.NonEmptyStr, observed_at: extdeps.auth.jwt.NumericDate) -> extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+  extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+    expected_issuer: gunbc.auth.google_workspace_login.google_workspace_issuer(),
     admitted_audiences: [approve_ios_audience()],
-    expected_hosted_domain: gunb_ai_hosted_domain,
+    expected_hosted_domain: gunbc.auth.google_workspace_login.gunb_ai_hosted_domain,
     expected_nonce: Present { value: google_enrolment_nonce(transcript: transcript) },
     observed_at: observed_at,
   }
 }
 
-fn audience_is_exactly_approve_ios(aud: JwtAudience) -> Bool {
+fn audience_is_exactly_approve_ios(aud: extdeps.auth.jwt.JwtAudience) -> Bool {
   match aud {
-    JwtAudienceSingle { value: v } => v == approve_ios_audience()
-    JwtAudienceMultiple { values: vs } => all(vs, v => v == approve_ios_audience())
+    extdeps.auth.jwt.JwtAudienceSingle { value: v } => v == approve_ios_audience()
+    extdeps.auth.jwt.JwtAudienceMultiple { values: vs } => all(vs, v => v == approve_ios_audience())
   }
 }
 
-fn authorized_party_admitted(azp: JwtStringOrUri?) -> Bool {
+fn authorized_party_admitted(azp: extdeps.auth.jwt.JwtStringOrUri?) -> Bool {
   match azp {
     Absent => true
     Present { value: v } => v == approve_ios_audience()
@@ -71,59 +52,59 @@ fn authorized_party_admitted(azp: JwtStringOrUri?) -> Bool {
 }
 
 type GoogleEnrolmentKeys {
-  platform: MobilePlatform
-  decision_key: VerifyingKey
-  attest_key_id: AttestKeyId
+  platform: gunbc.auth.approval_device_wire.MobilePlatform
+  decision_key: extdeps.crypto.signature.VerifyingKey
+  attest_key_id: extdeps.apple.app_attest.AttestKeyId
 }
 
-fn google_enrolment_keys_transcript(k: GoogleEnrolmentKeys) -> NonEmptyStr {
+fn google_enrolment_keys_transcript(k: GoogleEnrolmentKeys) -> std.types.NonEmptyStr {
   google_enrolment_transcript(platform: k.platform, decision_key: k.decision_key, attest_key_id: k.attest_key_id)
 }
 
 type VerifiedGoogleApprover sole_constructor {
-  email: NonEmptyStr
-  subject: NonEmptyStr
+  email: std.types.NonEmptyStr
+  subject: std.types.NonEmptyStr
   keys: GoogleEnrolmentKeys
 }
 
 type GoogleEnrolmentRefusal
-  = GoogleEnrolmentTokenRefused { cause: OidcIdTokenRefusal }
+  = GoogleEnrolmentTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenRefusal }
   | GoogleEnrolmentAudienceNotExact
   | GoogleEnrolmentAuthorizedPartyNotAdmitted
   | GoogleEnrolmentEmailAbsent
-  | GoogleEnrolmentNotAnApprover { email: NonEmptyStr }
-  | GoogleEnrolmentSubjectMismatch { email: NonEmptyStr }
-  | GoogleEnrolmentAttestationRefused { cause: AttestationRefusal }
+  | GoogleEnrolmentNotAnApprover { email: std.types.NonEmptyStr }
+  | GoogleEnrolmentSubjectMismatch { email: std.types.NonEmptyStr }
+  | GoogleEnrolmentAttestationRefused { cause: extdeps.apple.app_attest.AttestationRefusal }
   | GoogleEnrolmentAttestationForOtherBytes
   | GoogleEnrolmentAttestKeyMismatch
   | GoogleEnrolmentAndroidUnrealized
   | GoogleEnrolmentRevokedKey
   | GoogleEnrolmentStoredMismatch { field: StoredEnrolmentField }
-  | GoogleEnrolmentStoreUnreadable { detail: NonEmptyStr }
+  | GoogleEnrolmentStoreUnreadable { detail: std.types.NonEmptyStr }
 
 type GoogleApproverAdmission
   = GoogleApproverAdmitted { approver: VerifiedGoogleApprover }
   | GoogleApproverRefused { cause: GoogleEnrolmentRefusal }
 
-fn email_on_roster(email: NonEmptyStr, roster: List<NonEmptyStr>) -> Bool {
+fn email_on_roster(email: std.types.NonEmptyStr, roster: std.types.List<std.types.NonEmptyStr>) -> Bool {
   any(roster, e => (e as String) == (email as String))
 }
 
 fn admit_google_approver_on_roster(
-  roster: List<NonEmptyStr>,
-  claims: OidcIdTokenClaims,
-  signature: OidcIdTokenSignature,
+  roster: std.types.List<std.types.NonEmptyStr>,
+  claims: extdeps.auth.oidc.OidcIdTokenClaims,
+  signature: extdeps.auth.oidc.OidcIdTokenSignature,
   keys: GoogleEnrolmentKeys,
-  observed_at: NumericDate,
+  observed_at: extdeps.auth.jwt.NumericDate,
 ) -> GoogleApproverAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_google_enrolment", decl_name: "admit_google_approver"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_approver_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_google_enrolment", decl_name: "admit_google_approver"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_approver_admission"),
   ]
 {
-  match verify_oidc_id_token(claims: claims, signature: signature, policy: approval_google_enrolment_policy(transcript: google_enrolment_keys_transcript(k: keys), observed_at: observed_at)) {
-    OidcIdTokenRefused { cause: c } => GoogleApproverRefused { cause: GoogleEnrolmentTokenRefused { cause: c } }
-    OidcIdTokenVerified { claims: verified } =>
+  match extdeps.auth.oidc.verify_oidc_id_token(claims: claims, signature: signature, policy: approval_google_enrolment_policy(transcript: google_enrolment_keys_transcript(k: keys), observed_at: observed_at)) {
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: c } => GoogleApproverRefused { cause: GoogleEnrolmentTokenRefused { cause: c } }
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: verified } =>
       if !audience_is_exactly_approve_ios(aud: verified.audience) {
         GoogleApproverRefused { cause: GoogleEnrolmentAudienceNotExact }
       } else if !authorized_party_admitted(azp: verified.azp) {
@@ -132,30 +113,30 @@ fn admit_google_approver_on_roster(
         match verified.standard.email {
           Absent => GoogleApproverRefused { cause: GoogleEnrolmentEmailAbsent }
           Present { value: email_value } =>
-            let email = email_value as NonEmptyStr
+            let email = email_value as std.types.NonEmptyStr
             if !email_on_roster(email: email, roster: roster) {
               GoogleApproverRefused { cause: GoogleEnrolmentNotAnApprover { email: email } }
             } else {
-              GoogleApproverAdmitted { approver: VerifiedGoogleApprover { email: email, subject: jwt_string_or_uri_wire(value: verified.subject), keys: keys } }
+              GoogleApproverAdmitted { approver: VerifiedGoogleApprover { email: email, subject: extdeps.auth.jwt.jwt_string_or_uri_wire(value: verified.subject), keys: keys } }
             }
         }
       }
   }
 }
 
-fn admit_google_approver(claims: OidcIdTokenClaims, signature: OidcIdTokenSignature, keys: GoogleEnrolmentKeys, observed_at: NumericDate) -> GoogleApproverAdmission
+fn admit_google_approver(claims: extdeps.auth.oidc.OidcIdTokenClaims, signature: extdeps.auth.oidc.OidcIdTokenSignature, keys: GoogleEnrolmentKeys, observed_at: extdeps.auth.jwt.NumericDate) -> GoogleApproverAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_enrol_admit"),
-    decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_production_approver_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_routes", decl_name: "device_enrol_admit"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_production_approver_admission"),
   ]
 {
-  admit_google_approver_on_roster(roster: approval_google_approver_emails, claims: claims, signature: signature, keys: keys, observed_at: observed_at)
+  admit_google_approver_on_roster(roster: gunbc.auth.approval_decision_store.approval_google_approver_emails, claims: claims, signature: signature, keys: keys, observed_at: observed_at)
 }
 
 type SubjectPinCreateOrRead
   = SubjectPinCreatedForPresented
-  | SubjectPinReread { subject: NonEmptyStr }
-  | SubjectPinUnreadable { detail: NonEmptyStr }
+  | SubjectPinReread { subject: std.types.NonEmptyStr }
+  | SubjectPinUnreadable { detail: std.types.NonEmptyStr }
 
 type SubjectPinnedToPresentedSubject sole_constructor {
   approver: VerifiedGoogleApprover
@@ -178,30 +159,30 @@ fn join_subject_pin(approver: VerifiedGoogleApprover, observed: SubjectPinCreate
   }
 }
 
-fn google_enrollment_id(subject: NonEmptyStr, decision_key: VerifyingKey) -> NonEmptyStr {
-  let digest = sha256_b64url(text: framed(fields: [approval_google_enrolment_protocol as String, subject as String, decision_key.point_b64url as String]))
-  join(["genr-", digest as String], "") as NonEmptyStr
+fn google_enrollment_id(subject: std.types.NonEmptyStr, decision_key: extdeps.crypto.signature.VerifyingKey) -> std.types.NonEmptyStr {
+  let digest = sha256_b64url(text: gunbc.auth.approval_device_wire.framed(fields: [approval_google_enrolment_protocol as String, subject as String, decision_key.point_b64url as String]))
+  join(["genr-", digest as String], "") as std.types.NonEmptyStr
 }
 
 type VerifiedPlatformEvidence
-  = IosAttestedAppInstance { attest_key_id: AttestKeyId, attest_public_key_b64url: NonEmptyStr, receipt_b64: NonEmptyStr }
+  = IosAttestedAppInstance { attest_key_id: extdeps.apple.app_attest.AttestKeyId, attest_public_key_b64url: std.types.NonEmptyStr, receipt_b64: std.types.NonEmptyStr }
   | AndroidAttestedDecisionKey
 
 type GoogleDeviceEnrollment sole_constructor {
-  enrollment_id: NonEmptyStr
-  google_subject: NonEmptyStr
-  google_email: NonEmptyStr
-  platform: MobilePlatform
-  decision_key: VerifyingKey
+  enrollment_id: std.types.NonEmptyStr
+  google_subject: std.types.NonEmptyStr
+  google_email: std.types.NonEmptyStr
+  platform: gunbc.auth.approval_device_wire.MobilePlatform
+  decision_key: extdeps.crypto.signature.VerifyingKey
   evidence: VerifiedPlatformEvidence
-  enrolled_at: Timestamp
+  enrolled_at: std.types.Timestamp
 }
 
 type GoogleEnrolmentSlot
   = GoogleEnrolmentAbsent
   | GoogleEnrolmentActive { enrollment: GoogleDeviceEnrollment }
-  | GoogleEnrolmentRevoked { enrollment: GoogleDeviceEnrollment, revoked_at: Timestamp }
-  | GoogleEnrolmentUnreadable { detail: NonEmptyStr }
+  | GoogleEnrolmentRevoked { enrollment: GoogleDeviceEnrollment, revoked_at: std.types.Timestamp }
+  | GoogleEnrolmentUnreadable { detail: std.types.NonEmptyStr }
 
 type GoogleEnrolmentAdmission
   = GoogleEnrolmentWrites { enrollment: GoogleDeviceEnrollment }
@@ -235,17 +216,17 @@ fn stored_enrolment_disagreement(e: GoogleDeviceEnrollment, a: VerifiedGoogleApp
 
 fn google_enrolment_admission(
   pinned: SubjectPinnedToPresentedSubject,
-  attestation: AttestationVerification,
+  attestation: extdeps.apple.app_attest.AttestationVerification,
   slot: GoogleEnrolmentSlot,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 ) -> GoogleEnrolmentAdmission {
   let a = pinned.approver
   match a.keys.platform {
-    MobileAndroid => GoogleEnrolmentRefused { cause: GoogleEnrolmentAndroidUnrealized }
-    MobileIos =>
+    gunbc.auth.approval_device_wire.MobileAndroid => GoogleEnrolmentRefused { cause: GoogleEnrolmentAndroidUnrealized }
+    gunbc.auth.approval_device_wire.MobileIos =>
       match attestation {
-        AttestationRefused { cause: r } => GoogleEnrolmentRefused { cause: GoogleEnrolmentAttestationRefused { cause: r } }
-        AttestationVerified { verified: v } =>
+        extdeps.apple.app_attest.AttestationRefused { cause: r } => GoogleEnrolmentRefused { cause: GoogleEnrolmentAttestationRefused { cause: r } }
+        extdeps.apple.app_attest.AttestationVerified { verified: v } =>
           if (v.key_id as String) != (a.keys.attest_key_id as String) {
             GoogleEnrolmentRefused { cause: GoogleEnrolmentAttestKeyMismatch }
           } else if v.client_data != google_enrolment_keys_transcript(k: a.keys) {
@@ -269,7 +250,7 @@ fn google_enrolment_admission(
                     enrollment_id: google_enrollment_id(subject: a.subject, decision_key: a.keys.decision_key),
                     google_subject: a.subject,
                     google_email: a.email,
-                    platform: MobileIos,
+                    platform: gunbc.auth.approval_device_wire.MobileIos,
                     decision_key: a.keys.decision_key,
                     evidence: IosAttestedAppInstance { attest_key_id: v.key_id, attest_public_key_b64url: v.public_key_point_b64url, receipt_b64: v.receipt_b64 },
                     enrolled_at: observed_at,
@@ -291,10 +272,10 @@ fn deciding_google_enrollment(slot: GoogleEnrolmentSlot) -> GoogleDeviceEnrollme
 }
 
 type NewDeviceNotice {
-  enrollment_id: NonEmptyStr
-  google_email: NonEmptyStr
-  attest_key_id: AttestKeyId
-  enrolled_at: Timestamp
+  enrollment_id: std.types.NonEmptyStr
+  google_email: std.types.NonEmptyStr
+  attest_key_id: extdeps.apple.app_attest.AttestKeyId
+  enrolled_at: std.types.Timestamp
 }
 
 fn new_device_notice(a: GoogleEnrolmentAdmission) -> NewDeviceNotice? {
@@ -314,77 +295,77 @@ type GoogleEnrolmentRecordKind
   = GoogleEnrolledRecord
   | GoogleRevokedRecord
 
-fn google_enrolment_record_kind_wire(k: GoogleEnrolmentRecordKind) -> NonEmptyStr {
+fn google_enrolment_record_kind_wire(k: GoogleEnrolmentRecordKind) -> std.types.NonEmptyStr {
   match k {
-    GoogleEnrolledRecord => "enrolled" as NonEmptyStr
-    GoogleRevokedRecord => "revoked" as NonEmptyStr
+    GoogleEnrolledRecord => "enrolled" as std.types.NonEmptyStr
+    GoogleRevokedRecord => "revoked" as std.types.NonEmptyStr
   }
 }
 
-fn google_enrolment_record_kind_generation(k: GoogleEnrolmentRecordKind) -> CasGeneration {
+fn google_enrolment_record_kind_generation(k: GoogleEnrolmentRecordKind) -> std.durable_compare_and_set.CasGeneration {
   match k {
-    GoogleEnrolledRecord => cas_generation_first()
+    GoogleEnrolledRecord => std.durable_compare_and_set.cas_generation_first()
     GoogleRevokedRecord => 2
   }
 }
 
-fn google_enrolment_members(kind: GoogleEnrolmentRecordKind, e: GoogleDeviceEnrollment) -> List<JsonKeyValue> {
+fn google_enrolment_members(kind: GoogleEnrolmentRecordKind, e: GoogleDeviceEnrollment) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let evidence = match e.evidence {
     IosAttestedAppInstance { attest_key_id: k, attest_public_key_b64url: pk, receipt_b64: r } => [
-      json_kv(key: "attest_key_id", value: json_string(s: k as String)),
-      json_kv(key: "attest_public_key_b64url", value: json_string(s: pk as String)),
-      json_kv(key: "receipt_b64", value: json_string(s: r as String)),
+      extdeps.languages.json.emit.json_kv(key: "attest_key_id", value: extdeps.languages.json.emit.json_string(s: k as String)),
+      extdeps.languages.json.emit.json_kv(key: "attest_public_key_b64url", value: extdeps.languages.json.emit.json_string(s: pk as String)),
+      extdeps.languages.json.emit.json_kv(key: "receipt_b64", value: extdeps.languages.json.emit.json_string(s: r as String)),
     ]
     AndroidAttestedDecisionKey => []
   }
   concat([
-    json_kv(key: "kind", value: json_string(s: google_enrolment_record_kind_wire(k: kind) as String)),
-    json_kv(key: "enrollment_id", value: json_string(s: e.enrollment_id as String)),
-    json_kv(key: "google_subject", value: json_string(s: e.google_subject as String)),
-    json_kv(key: "google_email", value: json_string(s: e.google_email as String)),
-    json_kv(key: "platform", value: json_string(s: platform_wire(p: e.platform) as String)),
-    json_kv(key: "decision_key_point_b64url", value: json_string(s: e.decision_key.point_b64url as String)),
-    json_kv(key: "enrolled_at", value: json_string(s: e.enrolled_at)),
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: google_enrolment_record_kind_wire(k: kind) as String)),
+    extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: e.enrollment_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "google_subject", value: extdeps.languages.json.emit.json_string(s: e.google_subject as String)),
+    extdeps.languages.json.emit.json_kv(key: "google_email", value: extdeps.languages.json.emit.json_string(s: e.google_email as String)),
+    extdeps.languages.json.emit.json_kv(key: "platform", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_device_wire.platform_wire(p: e.platform) as String)),
+    extdeps.languages.json.emit.json_kv(key: "decision_key_point_b64url", value: extdeps.languages.json.emit.json_string(s: e.decision_key.point_b64url as String)),
+    extdeps.languages.json.emit.json_kv(key: "enrolled_at", value: extdeps.languages.json.emit.json_string(s: e.enrolled_at)),
   ], evidence)
 }
 
 fn google_enrolment_json(e: GoogleDeviceEnrollment) -> String {
-  serialize_json(v: json_object(members: google_enrolment_members(kind: GoogleEnrolledRecord, e: e)))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: google_enrolment_members(kind: GoogleEnrolledRecord, e: e)))
 }
 
-fn google_revocation_json(e: GoogleDeviceEnrollment, revoked_at: Timestamp) -> String {
-  serialize_json(v: json_object(members: concat(google_enrolment_members(kind: GoogleRevokedRecord, e: e), [
-    json_kv(key: "revoked_at", value: json_string(s: revoked_at)),
+fn google_revocation_json(e: GoogleDeviceEnrollment, revoked_at: std.types.Timestamp) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(google_enrolment_members(kind: GoogleRevokedRecord, e: e), [
+    extdeps.languages.json.emit.json_kv(key: "revoked_at", value: extdeps.languages.json.emit.json_string(s: revoked_at)),
   ])))
 }
 
-fn field_or_empty(v: JsonValue, key: String) -> String {
-  match json_field_string(v: v, key: key) { Present { value: s } => s  Absent => "" }
+fn field_or_empty(v: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match gunbc.auth.approval_decision_store.json_field_string(v: v, key: key) { Present { value: s } => s  Absent => "" }
 }
 
-fn first_missing(v: JsonValue, keys: List<String>) -> NonEmptyStr? {
+fn first_missing(v: extdeps.languages.json.emit.JsonValue, keys: std.types.List<String>) -> std.types.NonEmptyStr? {
   fold(keys, init: none, f: (acc, k) => match acc {
     Present { value: _ } => acc
-    Absent => if field_or_empty(v: v, key: k) == "" { Present { value: k as NonEmptyStr } } else { none }
+    Absent => if field_or_empty(v: v, key: k) == "" { Present { value: k as std.types.NonEmptyStr } } else { none }
   })
 }
 
-data google_enrolment_required_keys: List<String> = ["enrollment_id", "google_subject", "google_email", "platform", "decision_key_point_b64url", "enrolled_at", "attest_key_id", "attest_public_key_b64url", "receipt_b64"]
+data google_enrolment_required_keys: std.types.List<String> = ["enrollment_id", "google_subject", "google_email", "platform", "decision_key_point_b64url", "enrolled_at", "attest_key_id", "attest_public_key_b64url", "receipt_b64"]
 
-fn parse_google_enrolment_fields(v: JsonValue) -> GoogleDeviceEnrollment? {
+fn parse_google_enrolment_fields(v: extdeps.languages.json.emit.JsonValue) -> GoogleDeviceEnrollment? {
   if first_missing(v: v, keys: google_enrolment_required_keys) != none || field_or_empty(v: v, key: "platform") != "ios" {
     none
   } else {
     Present { value: GoogleDeviceEnrollment {
-      enrollment_id: field_or_empty(v: v, key: "enrollment_id") as NonEmptyStr,
-      google_subject: field_or_empty(v: v, key: "google_subject") as NonEmptyStr,
-      google_email: field_or_empty(v: v, key: "google_email") as NonEmptyStr,
-      platform: MobileIos,
-      decision_key: VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: field_or_empty(v: v, key: "decision_key_point_b64url") as NonEmptyStr },
+      enrollment_id: field_or_empty(v: v, key: "enrollment_id") as std.types.NonEmptyStr,
+      google_subject: field_or_empty(v: v, key: "google_subject") as std.types.NonEmptyStr,
+      google_email: field_or_empty(v: v, key: "google_email") as std.types.NonEmptyStr,
+      platform: gunbc.auth.approval_device_wire.MobileIos,
+      decision_key: extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: field_or_empty(v: v, key: "decision_key_point_b64url") as std.types.NonEmptyStr },
       evidence: IosAttestedAppInstance {
-        attest_key_id: field_or_empty(v: v, key: "attest_key_id") as AttestKeyId,
-        attest_public_key_b64url: field_or_empty(v: v, key: "attest_public_key_b64url") as NonEmptyStr,
-        receipt_b64: field_or_empty(v: v, key: "receipt_b64") as NonEmptyStr,
+        attest_key_id: field_or_empty(v: v, key: "attest_key_id") as extdeps.apple.app_attest.AttestKeyId,
+        attest_public_key_b64url: field_or_empty(v: v, key: "attest_public_key_b64url") as std.types.NonEmptyStr,
+        receipt_b64: field_or_empty(v: v, key: "receipt_b64") as std.types.NonEmptyStr,
       },
       enrolled_at: field_or_empty(v: v, key: "enrolled_at"),
     } }
@@ -397,14 +378,14 @@ fn google_enrolment_kind_of_wire(s: String) -> GoogleEnrolmentRecordKind? {
   else { none }
 }
 
-fn parse_google_enrolment_record(text: String, generation: CasGeneration) -> GoogleEnrolmentSlot {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => GoogleEnrolmentUnreadable { detail: "enrolment record is not a JSON document" }
-    JsonDocumentParsed { value: v } =>
+fn parse_google_enrolment_record(text: String, generation: std.durable_compare_and_set.CasGeneration) -> GoogleEnrolmentSlot {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => GoogleEnrolmentUnreadable { detail: "enrolment record is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match google_enrolment_kind_of_wire(s: field_or_empty(v: v, key: "kind")) {
         Absent => GoogleEnrolmentUnreadable { detail: "enrolment record names no known kind" }
         Present { value: kind } =>
-          if cas_generation_count(g: google_enrolment_record_kind_generation(k: kind)) != cas_generation_count(g: generation) {
+          if std.durable_compare_and_set.cas_generation_count(g: google_enrolment_record_kind_generation(k: kind)) != std.durable_compare_and_set.cas_generation_count(g: generation) {
             GoogleEnrolmentUnreadable { detail: "enrolment record kind disagrees with its generation" }
           } else {
             match parse_google_enrolment_fields(v: v) {
@@ -422,26 +403,26 @@ fn parse_google_enrolment_record(text: String, generation: CasGeneration) -> Goo
   }
 }
 
-fn subject_pin_key(email: NonEmptyStr) -> NonEmptyStr {
-  join(["gpin-", sha256_b64url(text: email) as String], "") as NonEmptyStr
+fn subject_pin_key(email: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["gpin-", sha256_b64url(text: email) as String], "") as std.types.NonEmptyStr
 }
 
-fn subject_pin_json(email: NonEmptyStr, subject: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "kind", value: json_string(s: "subject_pin")),
-    json_kv(key: "email", value: json_string(s: email as String)),
-    json_kv(key: "subject", value: json_string(s: subject as String)),
+fn subject_pin_json(email: std.types.NonEmptyStr, subject: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "subject_pin")),
+    extdeps.languages.json.emit.json_kv(key: "email", value: extdeps.languages.json.emit.json_string(s: email as String)),
+    extdeps.languages.json.emit.json_kv(key: "subject", value: extdeps.languages.json.emit.json_string(s: subject as String)),
   ]))
 }
 
-fn parse_subject_pin(text: String, email: NonEmptyStr) -> SubjectPinCreateOrRead {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => SubjectPinUnreadable { detail: "subject pin record is not a JSON document" }
-    JsonDocumentParsed { value: v } =>
+fn parse_subject_pin(text: String, email: std.types.NonEmptyStr) -> SubjectPinCreateOrRead {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => SubjectPinUnreadable { detail: "subject pin record is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       if first_missing(v: v, keys: ["kind", "email", "subject"]) != none || field_or_empty(v: v, key: "kind") != "subject_pin" || field_or_empty(v: v, key: "email") != (email as String) {
         SubjectPinUnreadable { detail: "subject pin record lacks a field or names another email" }
       } else {
-        SubjectPinReread { subject: field_or_empty(v: v, key: "subject") as NonEmptyStr }
+        SubjectPinReread { subject: field_or_empty(v: v, key: "subject") as std.types.NonEmptyStr }
       }
   }
 }

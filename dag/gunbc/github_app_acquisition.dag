@@ -1,184 +1,77 @@
 module gunbc.github_app_acquisition
 
-import extdeps.github.auth { github_rest }
-import std.types { NonEmptyStr, String, Bool, List, Int, Secret }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain, proven_not_sent }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionIdentity,
-  FleetOnce,
-  EveryProvision,
-  NoDischargeSiteModeled,
-}
-import std.upsert_decision {
-  UpsertClassification,
-  Converged,
-  Absent,
-  Drifted,
-  Conflict,
-  Inaccessible,
-  UnknownRefused,
-  Noop,
-  Apply,
-  Refuse,
-}
-import std.algebra { trim }
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import extdeps.uri { Uri, uri_https, uri_wire }
-import extdeps.github.app {
-  GitHubAppId,
-  GitHubAppPermission,
-  GitHubAppPermissionAccess,
-  AppAccessRead,
-  GitHubPermissionAxis,
-  ActionsAxis,
-  ContentsAxis,
-  IssuesAxis,
-  MetadataAxis,
-  PullRequestsAxis,
-  ChecksAxis,
-  ObservedGitHubPermission,
-  observed_access_for,
-  permission_access_at_least,
-  permission_axis_wire_name,
-  permission_access_wire_name,
-  GitHubAppManifest,
-  GitHubAppHookAttributes,
-  AppPublic,
-  GitHubWebhookEvent,
-  GitHubAppRegistrationTarget,
-  RegisterUnderOrganization,
-  AppManifestSubmissionDocument,
-  ManifestSubmissionRendered,
-  ManifestSubmissionNotRenderable,
-  app_manifest_submission_document,
-  AppInstallUrl,
-  InstallUrlBuilt,
-  InstallUrlSlugUnencodable,
-  app_install_url,
-  GitHubAppInstallation,
-  GitHubAppInstallationId,
-  GitHubAppInstallationRecord,
-  InstallationRecordDecode,
-  InstallationDecoded,
-  InstallationSelectionUnreadable,
-  InstallationPermissionsUnreadable,
-  InstallationSlugEmpty,
-  InstallationHtmlUrlUnreadable,
-  installation_from_record,
-  GitHubAppRepositorySelectionMode,
-  SelectionSelected,
-  repository_selection_wire_name,
-  GitHubAppManifestCode,
-  GitHubAppManifestState,
-  GitHubAppManifestConversion,
-  GitHubAppCredentialIssuance,
-  CredentialIssuedOnce,
-  ConversionIssuance,
-  IssuanceRead,
-  IssuanceSlugEmpty,
-  IssuanceClientIdEmpty,
-  conversion_issuance,
-  GitHubAppPublicRecord,
-  ObservedPermissionMapDecode,
-  ObservedPermissionsDecoded,
-  ObservedPermissionAccessUnreadable,
-  ObservedPermissionKeyUnanswered,
-  observed_permissions_from_wire_map,
-}
-import std.page_fold { PageFoldOutcome, PagesClosed, PagesRefused, page_fold_refusal_key }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestReadExchange,
-  RestMutationExchange,
-  RestExchangeRefusal,
-  RestExchangeStatusRefused,
-  RestExchangeCommitAmbiguous,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  classify_rest_refusal,
-}
 
-data census_app_permissions: List<GitHubAppPermission> = [
-  GitHubAppPermission { name: MetadataAxis, access: AppAccessRead },
-  GitHubAppPermission { name: ContentsAxis, access: AppAccessRead },
-  GitHubAppPermission { name: IssuesAxis, access: AppAccessRead },
-  GitHubAppPermission { name: PullRequestsAxis, access: AppAccessRead },
-  GitHubAppPermission { name: ChecksAxis, access: AppAccessRead },
-  GitHubAppPermission { name: ActionsAxis, access: AppAccessRead }
+data census_app_permissions: std.types.List<extdeps.github.app.GitHubAppPermission> = [
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessRead },
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ContentsAxis, access: extdeps.github.app.AppAccessRead },
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.IssuesAxis, access: extdeps.github.app.AppAccessRead },
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.PullRequestsAxis, access: extdeps.github.app.AppAccessRead },
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ChecksAxis, access: extdeps.github.app.AppAccessRead },
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ActionsAxis, access: extdeps.github.app.AppAccessRead }
 ]
 
-data census_app_default_events: List<GitHubWebhookEvent> = []
+data census_app_default_events: std.types.List<extdeps.github.app.GitHubWebhookEvent> = []
 
-data census_app_name: NonEmptyStr = "gunbc-global-census"
+data census_app_name: std.types.NonEmptyStr = "gunbc-global-census"
 
 type GitHubAppDeclaredIdentity {
-  name: NonEmptyStr
-  target: GitHubAppRegistrationTarget
+  name: std.types.NonEmptyStr
+  target: extdeps.github.app.GitHubAppRegistrationTarget
 }
 
-data census_app_homepage: Uri = uri_https(locator: "github.com/gunb-ai/gunbc")
+data census_app_homepage: extdeps.uri.Uri = extdeps.uri.uri_https(locator: "github.com/gunb-ai/gunbc")
 
-data census_app_hook_url: Uri = uri_https(locator: "github.com/gunb-ai/gunbc/blob/main/DESIGN.md")
+data census_app_hook_url: extdeps.uri.Uri = extdeps.uri.uri_https(locator: "github.com/gunb-ai/gunbc/blob/main/DESIGN.md")
 
-data census_app_redirect_url: Uri = uri_https(locator: "gunb.ai/github-app-manifest-return")
+data census_app_redirect_url: extdeps.uri.Uri = extdeps.uri.uri_https(locator: "gunb.ai/github-app-manifest-return")
 
-data census_app_registration_target: GitHubAppRegistrationTarget = RegisterUnderOrganization { organization: "gunb-ai" }
+data census_app_registration_target: extdeps.github.app.GitHubAppRegistrationTarget = extdeps.github.app.RegisterUnderOrganization { organization: "gunb-ai" }
 
 data census_app_identity: GitHubAppDeclaredIdentity = GitHubAppDeclaredIdentity {
   name: census_app_name,
   target: census_app_registration_target,
 }
 
-data census_app_manifest: GitHubAppManifest = GitHubAppManifest {
+data census_app_manifest: extdeps.github.app.GitHubAppManifest = extdeps.github.app.GitHubAppManifest {
   name: census_app_name,
   url: census_app_homepage,
-  hook_attributes: GitHubAppHookAttributes { url: census_app_hook_url, active: false },
+  hook_attributes: extdeps.github.app.GitHubAppHookAttributes { url: census_app_hook_url, active: false },
   redirect_url: Present { value: census_app_redirect_url },
   callback_urls: [],
   setup_url: none,
   description: "Reads public repository metadata for the gunbc global GitHub census. Installations multiply this fleet's API budget; the App holds read-only axes and no write access.",
-  public: AppPublic,
+  public: extdeps.github.app.AppPublic,
   default_events: census_app_default_events,
   request_oauth_on_install: false,
   setup_on_update: false,
   default_permissions: census_app_permissions,
 }
 
-data census_app_private_key_custody: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "github-app-gunbc-global-census-pem" as NonEmptyStr,
-  version: "latest" as NonEmptyStr,
-  hash_state: HashPending,
+data census_app_private_key_custody: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: "github-app-gunbc-global-census-pem" as std.types.NonEmptyStr,
+  version: "latest" as std.types.NonEmptyStr,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
-data census_app_webhook_secret_custody: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "github-app-gunbc-global-census-webhook-secret" as NonEmptyStr,
-  version: "latest" as NonEmptyStr,
-  hash_state: HashPending,
+data census_app_webhook_secret_custody: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: "github-app-gunbc-global-census-webhook-secret" as std.types.NonEmptyStr,
+  version: "latest" as std.types.NonEmptyStr,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
-data census_app_client_secret_custody: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "github-app-gunbc-global-census-client-secret" as NonEmptyStr,
-  version: "latest" as NonEmptyStr,
-  hash_state: HashPending,
+data census_app_client_secret_custody: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+  secret: "github-app-gunbc-global-census-client-secret" as std.types.NonEmptyStr,
+  version: "latest" as std.types.NonEmptyStr,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
 type GitHubAppCustody {
-  pem: SecretRef
-  webhook_secret: SecretRef
-  client_secret: SecretRef
+  pem: extdeps.cloud.gcp.secret_ref.SecretRef
+  webhook_secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  client_secret: extdeps.cloud.gcp.secret_ref.SecretRef
 }
 
 fn census_app_custody() -> GitHubAppCustody {
@@ -191,7 +84,7 @@ fn census_app_custody() -> GitHubAppCustody {
 
 data census_app_custody_handoff_directory: String = ".gunbc"
 
-fn custody_name_is_path_safe(name: NonEmptyStr) -> Bool {
+fn custody_name_is_path_safe(name: std.types.NonEmptyStr) -> Bool {
   !string_contains(s: name as String, pattern: "/")
     && !string_contains(s: name as String, pattern: "\\")
     && !string_contains(s: name as String, pattern: ".")
@@ -208,13 +101,13 @@ type CustodyHandoffPaths {
 
 type CustodyHandoffAddressing
   = CustodyAddressed { paths: CustodyHandoffPaths }
-  | CustodyNameNotPathSafe { name: NonEmptyStr }
+  | CustodyNameNotPathSafe { name: std.types.NonEmptyStr }
 
-fn custody_handoff_path(name: NonEmptyStr, suffix: String) -> String {
+fn custody_handoff_path(name: std.types.NonEmptyStr, suffix: String) -> String {
   join([census_app_custody_handoff_directory, "/github-app-", name as String, suffix], "")
 }
 
-fn custody_handoff_addressing(name: NonEmptyStr) -> CustodyHandoffAddressing {
+fn custody_handoff_addressing(name: std.types.NonEmptyStr) -> CustodyHandoffAddressing {
   if custody_name_is_path_safe(name: name) {
     CustodyAddressed {
       paths: CustodyHandoffPaths {
@@ -230,9 +123,9 @@ fn custody_handoff_addressing(name: NonEmptyStr) -> CustodyHandoffAddressing {
   }
 }
 
-fn custody_identity_document(issuance: GitHubAppCredentialIssuance) -> String {
+fn custody_identity_document(issuance: extdeps.github.app.GitHubAppCredentialIssuance) -> String {
   match issuance {
-    CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: _, client_id: cid, client_secret: _ } =>
+    extdeps.github.app.CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: _, client_id: cid, client_secret: _ } =>
       join(
         [
           "app_id=", to_string(id.value), "\n",
@@ -250,29 +143,29 @@ fn custody_identity_document(issuance: GitHubAppCredentialIssuance) -> String {
 
 type GitHubAppAcquisitionRecord
   = AppNeverAcquired
-  | AppAcquired { app_id: GitHubAppId, slug: NonEmptyStr }
+  | AppAcquired { app_id: extdeps.github.app.GitHubAppId, slug: std.types.NonEmptyStr }
 
 data census_app_declared_adoption: GitHubAppAcquisitionRecord = AppNeverAcquired
 
 type AcquisitionRecordReading
-  = AcquisitionRecordRead { record: GitHubAppAcquisitionRecord, source: NonEmptyStr }
+  = AcquisitionRecordRead { record: GitHubAppAcquisitionRecord, source: std.types.NonEmptyStr }
   | AcquisitionRecordConflict {
-      declared_app_id: GitHubAppId
-      declared_slug: NonEmptyStr
-      handoff_app_id: GitHubAppId
-      handoff_slug: NonEmptyStr
+      declared_app_id: extdeps.github.app.GitHubAppId
+      declared_slug: std.types.NonEmptyStr
+      handoff_app_id: extdeps.github.app.GitHubAppId
+      handoff_slug: std.types.NonEmptyStr
     }
-  | AcquisitionRecordUnparseable { path: String, cause: NonEmptyStr }
+  | AcquisitionRecordUnparseable { path: String, cause: std.types.NonEmptyStr }
 
 fn acquisition_record_field(document: String, key: String) -> String? {
   fold(split(s: document, delimiter: "\n"), init: none, f: fn(found, line) {
     match found {
       Present { value: v } => Present { value: v }
-      Absent =>
+      std.upsert_decision.Absent =>
         if starts_with(line, prefix: concat(key, "=")) {
           match split(s: line, delimiter: "=") |> skip(n: 1) |> first {
-            Absent => none
-            Present { value: v } => Present { value: trim(v) }
+            std.upsert_decision.Absent => none
+            Present { value: v } => Present { value: std.algebra.trim(v) }
           }
         } else {
           none
@@ -283,26 +176,26 @@ fn acquisition_record_field(document: String, key: String) -> String? {
 
 fn acquisition_record_from_document(path: String, content_document: String) -> AcquisitionRecordReading {
   match acquisition_record_field(document: content_document, key: "slug") {
-    Absent =>
-      AcquisitionRecordUnparseable { path: path, cause: "custody handoff names no slug" as NonEmptyStr }
+    std.upsert_decision.Absent =>
+      AcquisitionRecordUnparseable { path: path, cause: "custody handoff names no slug" as std.types.NonEmptyStr }
     Present { value: slug } =>
       if slug == "" {
-        AcquisitionRecordUnparseable { path: path, cause: "custody handoff slug is empty" as NonEmptyStr }
+        AcquisitionRecordUnparseable { path: path, cause: "custody handoff slug is empty" as std.types.NonEmptyStr }
       } else {
         match acquisition_record_field(document: content_document, key: "app_id") {
-          Absent =>
-            AcquisitionRecordUnparseable { path: path, cause: "custody handoff names no app_id" as NonEmptyStr }
+          std.upsert_decision.Absent =>
+            AcquisitionRecordUnparseable { path: path, cause: "custody handoff names no app_id" as std.types.NonEmptyStr }
           Present { value: raw_id } =>
             match parse_int(raw_id) {
-              Absent =>
+              std.upsert_decision.Absent =>
                 AcquisitionRecordUnparseable {
                   path: path,
-                  cause: concat("custody handoff app_id is not an integer: ", raw_id) as NonEmptyStr,
+                  cause: concat("custody handoff app_id is not an integer: ", raw_id) as std.types.NonEmptyStr,
                 }
               Present { value: id } =>
                 AcquisitionRecordRead {
-                  record: AppAcquired { app_id: GitHubAppId { value: id }, slug: slug as NonEmptyStr },
-                  source: path as NonEmptyStr,
+                  record: AppAcquired { app_id: extdeps.github.app.GitHubAppId { value: id }, slug: slug as std.types.NonEmptyStr },
+                  source: path as std.types.NonEmptyStr,
                 }
             }
         }
@@ -315,10 +208,10 @@ fn reconcile_acquisition_record(
   from_handoff: AcquisitionRecordReading?,
 ) -> AcquisitionRecordReading {
   match from_handoff {
-    Absent =>
+    std.upsert_decision.Absent =>
       AcquisitionRecordRead {
         record: declared,
-        source: "gunbc.github_app_acquisition census_app_declared_adoption" as NonEmptyStr,
+        source: "gunbc.github_app_acquisition census_app_declared_adoption" as std.types.NonEmptyStr,
       }
     Present { value: reading } =>
       match reading {
@@ -350,12 +243,12 @@ fn reconcile_acquisition_record(
 fn app_registration_submit_intervention(
   identity: GitHubAppDeclaredIdentity,
   addressing: CustodyHandoffAddressing,
-) -> HumanIntervention {
+) -> std.human_intervention.HumanIntervention {
   match addressing {
     CustodyNameNotPathSafe { name: unsafe_name } =>
-      HumanIntervention {
-        identity: join(["github-app-submit-", identity.name as String], "") as HumanInterventionIdentity,
-        frequency: EveryProvision,
+      std.human_intervention.HumanIntervention {
+        identity: join(["github-app-submit-", identity.name as String], "") as std.human_intervention.HumanInterventionIdentity,
+        frequency: std.human_intervention.EveryProvision,
         subject: identity.name,
         instruction: join(
           [
@@ -364,8 +257,8 @@ fn app_registration_submit_intervention(
             " cannot address a file safely -- it carries a separator or a parent reference -- so writing the form would put it outside the git-ignored handoff directory. Correct the declared name; nothing about this flow is runnable until the artifact has a safe address.",
           ],
           "",
-        ) as NonEmptyStr,
-        completion_evidence: NoDischargeSiteModeled,
+        ) as std.types.NonEmptyStr,
+        completion_evidence: std.human_intervention.NoDischargeSiteModeled,
       }
     CustodyAddressed { paths: paths } => app_registration_submit_open_intervention(identity: identity, artifact_path: paths.registration_form)
   }
@@ -374,10 +267,10 @@ fn app_registration_submit_intervention(
 fn app_registration_submit_open_intervention(
   identity: GitHubAppDeclaredIdentity,
   artifact_path: String,
-) -> HumanIntervention {
-  HumanIntervention {
-    identity: join(["github-app-submit-", identity.name as String], "") as HumanInterventionIdentity,
-    frequency: EveryProvision,
+) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: join(["github-app-submit-", identity.name as String], "") as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.EveryProvision,
     subject: identity.name,
     instruction: join(
       [
@@ -386,18 +279,18 @@ fn app_registration_submit_open_intervention(
         " in a browser that is signed in as an owner of the target account, and press the submit button on it. That page is a form whose action is the manifest registration endpoint and whose one hidden field carries the declared manifest under the parameter name GitHub reads it from, so the submission is a POST rather than a paste. DO NOT open the registration URL directly: a GET of it renders the ordinary App-creation form, which carries no field for a manifest and ignores it entirely -- that was the instruction this replaced, and an operator followed it and found exactly that. GitHub requires ownership consent to create an App and exposes no API for it, so pressing the button is the one act in this flow nothing here can perform.",
       ],
       "",
-    ) as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+    ) as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
 fn app_installation_consent_intervention(
   identity: GitHubAppDeclaredIdentity,
   install_url: String,
-) -> HumanIntervention {
-  HumanIntervention {
-    identity: join(["github-app-install-", identity.name as String], "") as HumanInterventionIdentity,
-    frequency: EveryProvision,
+) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: join(["github-app-install-", identity.name as String], "") as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.EveryProvision,
     subject: identity.name,
     instruction: join(
       [
@@ -406,44 +299,44 @@ fn app_installation_consent_intervention(
         " while signed in as an account holder for the target org, choose the repositories the census may read, and install. This is NOT the registration step and is not implied by it: a registered App with no installation has access to nothing and lifts no rate limit, and GitHub exposes no API that installs an App on an account -- consent is the account holder's act. Once it is granted, the installation id is read back automatically by the installations entry point; nothing needs transcribing.",
       ],
       "",
-    ) as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+    ) as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn app_registration_capture_intervention(identity: GitHubAppDeclaredIdentity) -> HumanIntervention {
-  HumanIntervention {
-    identity: join(["github-app-capture-code-", identity.name as String], "") as HumanInterventionIdentity,
-    frequency: EveryProvision,
+fn app_registration_capture_intervention(identity: GitHubAppDeclaredIdentity) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: join(["github-app-capture-code-", identity.name as String], "") as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.EveryProvision,
     subject: identity.name,
     instruction: join(
       [
         "After submitting, GitHub redirects to ",
-        uri_wire(uri: census_app_redirect_url) as String,
+        extdeps.uri.uri_wire(uri: census_app_redirect_url) as String,
         " with ?code= and &state= in the address bar and nothing serving that URL. Copy the code and the state into the handoff files the acquire entry point names, within one hour of the click. THIS STEP IS A DECLARED CHOICE, NOT A LIMIT: a redirect catcher would take both values automatically with no browser automation, and until one exists the operator pays this.",
       ],
       "",
-    ) as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+    ) as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn app_key_supply_intervention(identity: GitHubAppDeclaredIdentity) -> HumanIntervention {
-  HumanIntervention {
-    identity: join(["github-app-supply-pem-", identity.name as String], "") as HumanInterventionIdentity,
-    frequency: EveryProvision,
+fn app_key_supply_intervention(identity: GitHubAppDeclaredIdentity) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: join(["github-app-supply-pem-", identity.name as String], "") as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.EveryProvision,
     subject: identity.name,
     instruction: join(
       [
         "No private key for this App is at its custody path. GitHub returns an App private key ONCE, at the App's creation, and exposes no endpoint that reissues it -- so the original bytes are not retrievable now, and this step says nothing about how the App came to exist: it is the same act whether this converge registered it and the key was never stored or was later removed, or it was created by hand before this converge existed. Place a pem this fleet holds for it at the custody handoff path, or generate a NEW key in the App's settings and place that. This step does not dissolve with browser automation: there is nothing to click, because the original bytes no longer exist anywhere GitHub will show them.",
       ],
       "",
-    ) as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+    ) as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-fn census_app_registration_submit_step() -> HumanIntervention {
+fn census_app_registration_submit_step() -> std.human_intervention.HumanIntervention {
   app_registration_submit_intervention(
     identity: census_app_identity,
     addressing: custody_handoff_addressing(name: census_app_identity.name),
@@ -455,20 +348,20 @@ data census_app_submission_heading: String = "Register the gunbc global census G
 data census_app_submission_guidance: String = "Pressing the button below POSTs the manifest under the exact form parameter GitHub reads it from, to the registration endpoint for the declared owner, carrying the state nonce this converge issued. The manifest is shown below the button so it can be read before it is submitted. Opening the registration URL directly instead renders the ordinary App-creation form, which has no manifest field."
 
 type AppRegistrationInstruction
-  = RegistrationInstructionReady { intervention: HumanIntervention, artifact_path: String, artifact_html: String }
-  | RegistrationInstructionUnavailable { reason: NonEmptyStr }
+  = RegistrationInstructionReady { intervention: std.human_intervention.HumanIntervention, artifact_path: String, artifact_html: String }
+  | RegistrationInstructionUnavailable { reason: std.types.NonEmptyStr }
 
-fn census_app_registration_instruction(state: GitHubAppManifestState) -> AppRegistrationInstruction {
-  match app_manifest_submission_document(
+fn census_app_registration_instruction(state: extdeps.github.app.GitHubAppManifestState) -> AppRegistrationInstruction {
+  match extdeps.github.app.app_manifest_submission_document(
     target: census_app_identity.target,
-    state: state as NonEmptyStr,
+    state: state as std.types.NonEmptyStr,
     m: census_app_manifest,
     heading: census_app_submission_heading,
     guidance: census_app_submission_guidance,
   ) {
-    ManifestSubmissionNotRenderable { cause: c } =>
+    extdeps.github.app.ManifestSubmissionNotRenderable { cause: c } =>
       RegistrationInstructionUnavailable { reason: c }
-    ManifestSubmissionRendered { html: html } =>
+    extdeps.github.app.ManifestSubmissionRendered { html: html } =>
       match custody_handoff_addressing(name: census_app_identity.name) {
         CustodyNameNotPathSafe { name: unsafe_name } =>
           RegistrationInstructionUnavailable {
@@ -479,7 +372,7 @@ fn census_app_registration_instruction(state: GitHubAppManifestState) -> AppRegi
                 " cannot address a file safely, so the submission document has no write target inside the handoff directory",
               ],
               "",
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
         CustodyAddressed { paths: paths } =>
           RegistrationInstructionReady {
@@ -495,22 +388,22 @@ fn census_app_registration_instruction(state: GitHubAppManifestState) -> AppRegi
 }
 
 type AppInstallationInstruction
-  = InstallationInstructionReady { intervention: HumanIntervention, install_url: String }
-  | InstallationInstructionUnavailable { reason: NonEmptyStr }
+  = InstallationInstructionReady { intervention: std.human_intervention.HumanIntervention, install_url: String }
+  | InstallationInstructionUnavailable { reason: std.types.NonEmptyStr }
 
 fn census_app_installation_instruction(record: GitHubAppAcquisitionRecord) -> AppInstallationInstruction {
   match record {
     AppNeverAcquired =>
       InstallationInstructionUnavailable {
-        reason: "the census App is not registered, so it has no slug and no install page; registration is a different fact and must be established first" as NonEmptyStr
+        reason: "the census App is not registered, so it has no slug and no install page; registration is a different fact and must be established first" as std.types.NonEmptyStr
       }
     AppAcquired { app_id: _, slug: slug } =>
-      match app_install_url(slug: slug) {
-        InstallUrlSlugUnencodable { cause: _ } =>
+      match extdeps.github.app.app_install_url(slug: slug) {
+        extdeps.github.app.InstallUrlSlugUnencodable { cause: _ } =>
           InstallationInstructionUnavailable {
-            reason: join(["the recorded slug ", slug as String, " is not percent-encodable, so no install page can be addressed for it"], "") as NonEmptyStr
+            reason: join(["the recorded slug ", slug as String, " is not percent-encodable, so no install page can be addressed for it"], "") as std.types.NonEmptyStr
           }
-        InstallUrlBuilt { url: url } =>
+        extdeps.github.app.InstallUrlBuilt { url: url } =>
           InstallationInstructionReady {
             intervention: app_installation_consent_intervention(
               identity: census_app_identity,
@@ -523,51 +416,51 @@ fn census_app_installation_instruction(record: GitHubAppAcquisitionRecord) -> Ap
 }
 
 type CensusAppObservation
-  = AppRecordObserved { record: GitHubAppPublicRecord }
+  = AppRecordObserved { record: extdeps.github.app.GitHubAppPublicRecord }
   | AppRecordAbsent
-  | AppRecordUnreadable { reason: NonEmptyStr }
+  | AppRecordUnreadable { reason: std.types.NonEmptyStr }
   | AppNotYetAddressable
 
 fn app_observation_from_exchange(
-  performance: RestExchangeRefusal,
+  performance: extdeps.transports.rest.RestExchangeRefusal,
 ) -> CensusAppObservation {
   match performance {
-    RestExchangeStatusRefused { status: status, body: body } =>
+    extdeps.transports.rest.RestExchangeStatusRefused { status: status, body: body } =>
       if status == 404 {
         AppRecordAbsent
       } else {
         AppRecordUnreadable {
-          reason: join(["public app read refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          reason: join(["public app read refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
       }
-    RestExchangeCommitAmbiguous { detail: detail } =>
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: detail } =>
       AppRecordUnreadable { reason: detail }
-    RestExchangeUnreached { cause: cause } =>
-      AppRecordUnreadable { reason: join(["public app read never reached GitHub: ", cause as String], "") as NonEmptyStr }
-    RestExchangeUndecodable { status: _, cause: cause } =>
-      AppRecordUnreadable { reason: join(["public app record undecodable: ", cause as String], "") as NonEmptyStr }
+    extdeps.transports.rest.RestExchangeUnreached { cause: cause } =>
+      AppRecordUnreadable { reason: join(["public app read never reached GitHub: ", cause as String], "") as std.types.NonEmptyStr }
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: cause } =>
+      AppRecordUnreadable { reason: join(["public app record undecodable: ", cause as String], "") as std.types.NonEmptyStr }
   }
 }
 
 fn observe_census_app(
-  outcome: RestResult<GitHubAppPublicRecord>,
+  outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord>,
 ) -> CensusAppObservation {
   match outcome {
-    RestAnswered { answer } => AppRecordObserved { record: answer }
-    RestRefused { refusal } => app_observation_from_exchange(
-      performance: classify_rest_refusal(standing: RestReadExchange { refusal: refusal }),
+    extdeps.transports.rest.RestAnswered { answer } => AppRecordObserved { record: answer }
+    extdeps.transports.rest.RestRefused { refusal } => app_observation_from_exchange(
+      performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal }),
     )
   }
 }
 
 type PermissionAgreement
   = PermissionsAgree
-  | PermissionAxisMissing { axis: GitHubPermissionAxis }
-  | PermissionAxisWeaker { axis: GitHubPermissionAxis, declared: GitHubAppPermissionAccess, observed: GitHubAppPermissionAccess }
+  | PermissionAxisMissing { axis: extdeps.github.app.GitHubPermissionAxis }
+  | PermissionAxisWeaker { axis: extdeps.github.app.GitHubPermissionAxis, declared: extdeps.github.app.GitHubAppPermissionAccess, observed: extdeps.github.app.GitHubAppPermissionAccess }
 
 fn permission_agreement(
-  declared: List<GitHubAppPermission>,
-  observed: List<ObservedGitHubPermission>,
+  declared: std.types.List<extdeps.github.app.GitHubAppPermission>,
+  observed: std.types.List<extdeps.github.app.ObservedGitHubPermission>,
 ) -> PermissionAgreement {
   fold(declared, init: PermissionsAgree, f: fn(acc, p) {
     match acc {
@@ -575,10 +468,10 @@ fn permission_agreement(
       PermissionAxisWeaker { axis: a, declared: d, observed: o } =>
         PermissionAxisWeaker { axis: a, declared: d, observed: o }
       PermissionsAgree =>
-        match observed_access_for(perms: observed, axis: p.name) {
-          Absent => PermissionAxisMissing { axis: p.name }
+        match extdeps.github.app.observed_access_for(perms: observed, axis: p.name) {
+          std.upsert_decision.Absent => PermissionAxisMissing { axis: p.name }
           Present { value: held } =>
-            if permission_access_at_least(held: held, requested: p.access) {
+            if extdeps.github.app.permission_access_at_least(held: held, requested: p.access) {
               PermissionsAgree
             } else {
               PermissionAxisWeaker { axis: p.name, declared: p.access, observed: held }
@@ -591,18 +484,18 @@ fn permission_agreement(
 type CensusAppAgreement
   = AppAgreesWithManifest
   | AppPermissionDrift { agreement: PermissionAgreement }
-  | AppPermissionsUnreadable { decode: ObservedPermissionMapDecode }
+  | AppPermissionsUnreadable { decode: extdeps.github.app.ObservedPermissionMapDecode }
   | AppIdentityDrift {
-      expected_app_id: GitHubAppId
+      expected_app_id: extdeps.github.app.GitHubAppId
       observed_app_id: Int
-      expected_slug: NonEmptyStr
+      expected_slug: std.types.NonEmptyStr
       observed_slug: String
     }
 
 fn census_app_agreement(
-  expected_app_id: GitHubAppId,
-  expected_slug: NonEmptyStr,
-  record: GitHubAppPublicRecord,
+  expected_app_id: extdeps.github.app.GitHubAppId,
+  expected_slug: std.types.NonEmptyStr,
+  record: extdeps.github.app.GitHubAppPublicRecord,
 ) -> CensusAppAgreement {
   if (record.id != expected_app_id.value) || (record.slug != (expected_slug as String)) {
     AppIdentityDrift {
@@ -610,12 +503,12 @@ fn census_app_agreement(
       expected_slug: expected_slug, observed_slug: record.slug,
     }
   } else {
-    match observed_permissions_from_wire_map(m: record.permissions) {
-      ObservedPermissionAccessUnreadable { wire_name: n, access: a } =>
-        AppPermissionsUnreadable { decode: ObservedPermissionAccessUnreadable { wire_name: n, access: a } }
-      ObservedPermissionKeyUnanswered { wire_name: n } =>
-        AppPermissionsUnreadable { decode: ObservedPermissionKeyUnanswered { wire_name: n } }
-      ObservedPermissionsDecoded { permissions: observed } =>
+    match extdeps.github.app.observed_permissions_from_wire_map(m: record.permissions) {
+      extdeps.github.app.ObservedPermissionAccessUnreadable { wire_name: n, access: a } =>
+        AppPermissionsUnreadable { decode: extdeps.github.app.ObservedPermissionAccessUnreadable { wire_name: n, access: a } }
+      extdeps.github.app.ObservedPermissionKeyUnanswered { wire_name: n } =>
+        AppPermissionsUnreadable { decode: extdeps.github.app.ObservedPermissionKeyUnanswered { wire_name: n } }
+      extdeps.github.app.ObservedPermissionsDecoded { permissions: observed } =>
         match permission_agreement(declared: census_app_permissions, observed: observed) {
           PermissionAxisMissing { axis: a } =>
             AppPermissionDrift { agreement: PermissionAxisMissing { axis: a } }
@@ -628,27 +521,27 @@ fn census_app_agreement(
 }
 
 type CensusAppPlan {
-  code: GitHubAppManifestCode
-  custody_name: NonEmptyStr
+  code: extdeps.github.app.GitHubAppManifestCode
+  custody_name: std.types.NonEmptyStr
   custody: GitHubAppCustody
 }
 
 fn classify_census_app(
-  policy: EnsurePolicy,
+  policy: gunbc.ensure.EnsurePolicy,
   record: GitHubAppAcquisitionRecord,
   observation: CensusAppObservation,
-  code: GitHubAppManifestCode?,
-) -> UpsertClassification<CensusAppPlan> {
+  code: extdeps.github.app.GitHubAppManifestCode?,
+) -> std.upsert_decision.UpsertClassification<CensusAppPlan> {
   match observation {
     AppRecordUnreadable { reason: r } =>
-      UpsertClassification { verdict: Inaccessible, decision: Refuse { reason: r } }
+      std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Inaccessible, decision: std.upsert_decision.Refuse { reason: r } }
     AppNotYetAddressable =>
       match record {
         AppAcquired { app_id: _, slug: s } =>
-          UpsertClassification {
-            verdict: UnknownRefused,
-            decision: Refuse {
-              reason: join(["census App ", s as String, " is recorded as acquired but the observation was not addressed at it"], "") as NonEmptyStr
+          std.upsert_decision.UpsertClassification {
+            verdict: std.upsert_decision.UnknownRefused,
+            decision: std.upsert_decision.Refuse {
+              reason: join(["census App ", s as String, " is recorded as acquired but the observation was not addressed at it"], "") as std.types.NonEmptyStr
             },
           }
         AppNeverAcquired => census_app_not_acquired_classification(policy: policy, code: code)
@@ -656,9 +549,9 @@ fn classify_census_app(
     AppRecordAbsent =>
       match record {
         AppAcquired { app_id: _, slug: s } =>
-          UpsertClassification {
-            verdict: Conflict,
-            decision: Refuse {
+          std.upsert_decision.UpsertClassification {
+            verdict: std.upsert_decision.Conflict,
+            decision: std.upsert_decision.Refuse {
               reason: join(
                 [
                   "census App ",
@@ -666,7 +559,7 @@ fn classify_census_app(
                   " is recorded as acquired and the public app record is absent; a registration here would mint a SECOND App with a different private key while the first one's name stays spent. Read the App's settings page and reconcile the custody handoff (or census_app_declared_adoption, if this App was adopted) before any converge is authorized",
                 ],
                 "",
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             },
           }
         AppNeverAcquired => census_app_not_acquired_classification(policy: policy, code: code)
@@ -674,9 +567,9 @@ fn classify_census_app(
     AppRecordObserved { record: observed } =>
       match record {
         AppNeverAcquired =>
-          UpsertClassification {
-            verdict: Conflict,
-            decision: Refuse {
+          std.upsert_decision.UpsertClassification {
+            verdict: std.upsert_decision.Conflict,
+            decision: std.upsert_decision.Refuse {
               reason: join(
                 [
                   "a public App already answers at slug ",
@@ -684,149 +577,149 @@ fn classify_census_app(
                   " while neither the custody handoff nor census_app_declared_adoption says this fleet acquired one; either this fleet holds an App it has not recorded, or the name is held by someone else, and neither is repaired by registering again",
                 ],
                 "",
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             },
           }
         AppAcquired { app_id: id, slug: s } =>
           match census_app_agreement(expected_app_id: id, expected_slug: s, record: observed) {
             AppAgreesWithManifest =>
-              UpsertClassification { verdict: Converged, decision: Noop }
+              std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: std.upsert_decision.Noop }
             AppIdentityDrift { expected_app_id: ei, observed_app_id: oi, expected_slug: e, observed_slug: o } =>
-              UpsertClassification {
-                verdict: Conflict,
-                decision: Refuse {
+              std.upsert_decision.UpsertClassification {
+                verdict: std.upsert_decision.Conflict,
+                decision: std.upsert_decision.Refuse {
                   reason: join([
                     "public app record answers as app id ", to_string(oi), " slug ", o,
                     " which is not the recorded app id ", to_string(ei.value), " slug ", e as String,
-                  ], "") as NonEmptyStr
+                  ], "") as std.types.NonEmptyStr
                 },
               }
             AppPermissionsUnreadable { decode: _ } =>
-              UpsertClassification {
-                verdict: Inaccessible,
-                decision: Refuse {
-                  reason: join(["census App ", s as String, " permissions object could not be decoded"], "") as NonEmptyStr
+              std.upsert_decision.UpsertClassification {
+                verdict: std.upsert_decision.Inaccessible,
+                decision: std.upsert_decision.Refuse {
+                  reason: join(["census App ", s as String, " permissions object could not be decoded"], "") as std.types.NonEmptyStr
                 },
               }
             AppPermissionDrift { agreement: a } =>
-              UpsertClassification {
-                verdict: Drifted,
-                decision: Refuse { reason: permission_drift_reason(slug: s, agreement: a) },
+              std.upsert_decision.UpsertClassification {
+                verdict: std.upsert_decision.Drifted,
+                decision: std.upsert_decision.Refuse { reason: permission_drift_reason(slug: s, agreement: a) },
               }
           }
       }
   }
 }
 
-fn permission_drift_reason(slug: NonEmptyStr, agreement: PermissionAgreement) -> NonEmptyStr {
+fn permission_drift_reason(slug: std.types.NonEmptyStr, agreement: PermissionAgreement) -> std.types.NonEmptyStr {
   match agreement {
     PermissionsAgree =>
-      join(["census App ", slug as String, " permissions agree"], "") as NonEmptyStr
+      join(["census App ", slug as String, " permissions agree"], "") as std.types.NonEmptyStr
     PermissionAxisMissing { axis: a } =>
       join(
         [
           "census App ",
           slug as String,
           " does not hold declared permission ",
-          permission_axis_wire_name(axis: a) as String,
+          extdeps.github.app.permission_axis_wire_name(axis: a) as String,
           "; the manifest flow creates Apps and cannot edit one, so repair this on the App's settings page and re-approve the installations",
         ],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     PermissionAxisWeaker { axis: a, declared: d, observed: o } =>
       join(
         [
           "census App ",
           slug as String,
           " holds ",
-          permission_axis_wire_name(axis: a) as String,
+          extdeps.github.app.permission_axis_wire_name(axis: a) as String,
           " at ",
-          permission_access_wire_name(access: o) as String,
+          extdeps.github.app.permission_access_wire_name(access: o) as String,
           " where the manifest declares ",
-          permission_access_wire_name(access: d) as String,
+          extdeps.github.app.permission_access_wire_name(access: d) as String,
         ],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
   }
 }
 
 fn census_app_not_acquired_classification(
-  policy: EnsurePolicy,
-  code: GitHubAppManifestCode?,
-) -> UpsertClassification<CensusAppPlan> {
+  policy: gunbc.ensure.EnsurePolicy,
+  code: extdeps.github.app.GitHubAppManifestCode?,
+) -> std.upsert_decision.UpsertClassification<CensusAppPlan> {
   match policy {
-    EnsureObserveOnly =>
-      UpsertClassification {
-        verdict: Absent,
-        decision: Refuse { reason: "census App is not acquired and the policy is observe-only" as NonEmptyStr },
+    gunbc.ensure.EnsureObserveOnly =>
+      std.upsert_decision.UpsertClassification {
+        verdict: std.upsert_decision.Absent,
+        decision: std.upsert_decision.Refuse { reason: "census App is not acquired and the policy is observe-only" as std.types.NonEmptyStr },
       }
-    EnsureMayApply =>
+    gunbc.ensure.EnsureMayApply =>
       match code {
-        Absent =>
-          UpsertClassification {
-            verdict: Absent,
-            decision: Refuse {
-              reason: "census App is not acquired and no manifest code is in hand; the owner must submit the manifest form first, which is what app_registration_submit_intervention instructs" as NonEmptyStr
+        std.upsert_decision.Absent =>
+          std.upsert_decision.UpsertClassification {
+            verdict: std.upsert_decision.Absent,
+            decision: std.upsert_decision.Refuse {
+              reason: "census App is not acquired and no manifest code is in hand; the owner must submit the manifest form first, which is what app_registration_submit_intervention instructs" as std.types.NonEmptyStr
             },
           }
         Present { value: c } =>
-          UpsertClassification {
-            verdict: Absent,
-            decision: Apply { plan: CensusAppPlan { code: c, custody_name: census_app_identity.name, custody: census_app_custody() } },
+          std.upsert_decision.UpsertClassification {
+            verdict: std.upsert_decision.Absent,
+            decision: std.upsert_decision.Apply { plan: CensusAppPlan { code: c, custody_name: census_app_identity.name, custody: census_app_custody() } },
           }
       }
   }
 }
 
 type CensusAppExchangeAnswer
-  = ExchangeIssued { issuance: GitHubAppCredentialIssuance }
+  = ExchangeIssued { issuance: extdeps.github.app.GitHubAppCredentialIssuance }
   | ExchangeCodeNotLive { body: String }
-  | ExchangeRefused { reason: NonEmptyStr }
-  | ExchangeReplyIncomplete { issuance: ConversionIssuance }
+  | ExchangeRefused { reason: std.types.NonEmptyStr }
+  | ExchangeReplyIncomplete { issuance: extdeps.github.app.ConversionIssuance }
 
-fn exchange_outcome_unknown(detail: String) -> Delivery<CensusAppExchangeAnswer, NonEmptyStr> {
-  uncertain(cause: join(
+fn exchange_outcome_unknown(detail: String) -> std.delivery.Delivery<CensusAppExchangeAnswer, std.types.NonEmptyStr> {
+  std.delivery.uncertain(cause: join(
     [
       detail,
       " -- READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING: if the App was created, its private key was returned in the reply this client could not read and no endpoint will return it again",
     ],
     "",
-  ) as NonEmptyStr)
+  ) as std.types.NonEmptyStr)
 }
 
 fn classify_census_app_exchange(
-  outcome: RestResult<GitHubAppManifestConversion>,
-) -> Delivery<CensusAppExchangeAnswer, NonEmptyStr> {
+  outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppManifestConversion>,
+) -> std.delivery.Delivery<CensusAppExchangeAnswer, std.types.NonEmptyStr> {
   match outcome {
-    RestAnswered { answer } =>
-      match conversion_issuance(c: answer) {
-        IssuanceRead { issuance: i } => settled_by_answer(answer: ExchangeIssued { issuance: i })
-        IssuanceSlugEmpty => settled_by_answer(answer: ExchangeReplyIncomplete { issuance: IssuanceSlugEmpty })
-        IssuanceClientIdEmpty => settled_by_answer(answer: ExchangeReplyIncomplete { issuance: IssuanceClientIdEmpty })
+    extdeps.transports.rest.RestAnswered { answer } =>
+      match extdeps.github.app.conversion_issuance(c: answer) {
+        extdeps.github.app.IssuanceRead { issuance: i } => std.delivery.settled_by_answer(answer: ExchangeIssued { issuance: i })
+        extdeps.github.app.IssuanceSlugEmpty => std.delivery.settled_by_answer(answer: ExchangeReplyIncomplete { issuance: extdeps.github.app.IssuanceSlugEmpty })
+        extdeps.github.app.IssuanceClientIdEmpty => std.delivery.settled_by_answer(answer: ExchangeReplyIncomplete { issuance: extdeps.github.app.IssuanceClientIdEmpty })
       }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: status, body: body } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status: status, body: body } =>
           if status == 404 {
-            settled_by_answer(answer: ExchangeCodeNotLive { body: body })
+            std.delivery.settled_by_answer(answer: ExchangeCodeNotLive { body: body })
           } else {
-            settled_by_answer(answer: ExchangeRefused {
-              reason: join(["manifest conversion refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+            std.delivery.settled_by_answer(answer: ExchangeRefused {
+              reason: join(["manifest conversion refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
             })
           }
-        RestExchangeCommitAmbiguous { detail: detail } =>
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: detail } =>
           exchange_outcome_unknown(detail: detail as String)
-        RestExchangeUnreached { cause: cause } =>
-          proven_not_sent(cause: cause)
-        RestExchangeUndecodable { status: _, cause: cause } =>
+        extdeps.transports.rest.RestExchangeUnreached { cause: cause } =>
+          std.delivery.proven_not_sent(cause: cause)
+        extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: cause } =>
           exchange_outcome_unknown(detail: cause as String)
       }
   }
 }
 
-fn acquisition_record_from_issuance(issuance: GitHubAppCredentialIssuance) -> GitHubAppAcquisitionRecord {
+fn acquisition_record_from_issuance(issuance: extdeps.github.app.GitHubAppCredentialIssuance) -> GitHubAppAcquisitionRecord {
   match issuance {
-    CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: _, client_id: _, client_secret: _ } =>
+    extdeps.github.app.CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: _, client_id: _, client_secret: _ } =>
       AppAcquired { app_id: id, slug: s }
   }
 }
@@ -834,17 +727,17 @@ fn acquisition_record_from_issuance(issuance: GitHubAppCredentialIssuance) -> Gi
 type CensusAppReadback
   = ReadbackConverged { record: GitHubAppAcquisitionRecord }
   | ReadbackDisagrees { agreement: CensusAppAgreement }
-  | ReadbackUnavailable { reason: NonEmptyStr }
+  | ReadbackUnavailable { reason: std.types.NonEmptyStr }
 
 fn census_app_readback(
-  issuance: GitHubAppCredentialIssuance,
+  issuance: extdeps.github.app.GitHubAppCredentialIssuance,
   observation: CensusAppObservation,
 ) -> CensusAppReadback {
   match issuance {
-    CredentialIssuedOnce { app_id: issued_id, slug: slug, pem: _, webhook_secret: _, client_id: _, client_secret: _ } =>
+    extdeps.github.app.CredentialIssuedOnce { app_id: issued_id, slug: slug, pem: _, webhook_secret: _, client_id: _, client_secret: _ } =>
       match observation {
         AppNotYetAddressable =>
-          ReadbackUnavailable { reason: "readback was not addressed at the issued slug" as NonEmptyStr }
+          ReadbackUnavailable { reason: "readback was not addressed at the issued slug" as std.types.NonEmptyStr }
         AppRecordAbsent =>
           ReadbackUnavailable {
             reason: join(
@@ -854,7 +747,7 @@ fn census_app_readback(
                 " and the independent public read does not find it; the exchange's own reply is not evidence that it landed",
               ],
               "",
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
         AppRecordUnreadable { reason: r } => ReadbackUnavailable { reason: r }
         AppRecordObserved { record: observed } =>
@@ -875,7 +768,7 @@ fn census_app_readback(
 }
 
 type CensusAppReadAddress
-  = ReadAddressedAt { slug: NonEmptyStr }
+  = ReadAddressedAt { slug: std.types.NonEmptyStr }
   | ReadNotAddressable
 
 fn census_app_read_address(record: GitHubAppAcquisitionRecord) -> CensusAppReadAddress {
@@ -886,7 +779,7 @@ fn census_app_read_address(record: GitHubAppAcquisitionRecord) -> CensusAppReadA
 }
 
 type ManifestHandoffValue
-  = HandoffValueRead { value: NonEmptyStr }
+  = HandoffValueRead { value: std.types.NonEmptyStr }
   | HandoffValueMissing { path: String, cause: String }
   | HandoffValueEmpty { path: String }
 
@@ -900,8 +793,8 @@ fn handoff_value_refusal(v: ManifestHandoffValue) -> String {
 }
 
 type ManifestCodeAdmission
-  = ManifestCodeAdmitted { code: GitHubAppManifestCode }
-  | ManifestCodeStateMismatch { issued: NonEmptyStr, observed: NonEmptyStr }
+  = ManifestCodeAdmitted { code: extdeps.github.app.GitHubAppManifestCode }
+  | ManifestCodeStateMismatch { issued: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
   | ManifestCodeUnavailable { reason: String }
 
 fn admit_manifest_code(
@@ -930,7 +823,7 @@ fn admit_manifest_code(
               HandoffValueEmpty { path: p } =>
                 ManifestCodeUnavailable { reason: handoff_value_refusal(v: HandoffValueEmpty { path: p }) }
               HandoffValueRead { value: c } =>
-                ManifestCodeAdmitted { code: c as GitHubAppManifestCode }
+                ManifestCodeAdmitted { code: c as extdeps.github.app.GitHubAppManifestCode }
             }
           }
       }
@@ -939,57 +832,57 @@ fn admit_manifest_code(
 
 type CustodyAtHandoff {
   path: String
-  destination: SecretRef
+  destination: extdeps.cloud.gcp.secret_ref.SecretRef
 }
 
 type CustodyStanding
   = CustodyAtHandoffOnly { custody: CustodyAtHandoff }
-  | CustodyNotEstablished { reason: NonEmptyStr }
+  | CustodyNotEstablished { reason: std.types.NonEmptyStr }
 
 type RegistrationStanding
-  = RegistrationEstablished { app_id: GitHubAppId, slug: NonEmptyStr }
-  | RegistrationNotEstablished { reason: NonEmptyStr }
+  = RegistrationEstablished { app_id: extdeps.github.app.GitHubAppId, slug: std.types.NonEmptyStr }
+  | RegistrationNotEstablished { reason: std.types.NonEmptyStr }
 
 type InstallationAdmissionDisposition
-  = InstallationAdmissible { installation: GitHubAppInstallation, subject: CensusAppInstallationSubject }
-  | InstallationNotEstablished { reason: NonEmptyStr }
-  | InstallationInsufficient { reason: NonEmptyStr }
-  | InstallationAmbiguous { reason: NonEmptyStr }
-  | InstallationUnreadable { reason: NonEmptyStr }
+  = InstallationAdmissible { installation: extdeps.github.app.GitHubAppInstallation, subject: CensusAppInstallationSubject }
+  | InstallationNotEstablished { reason: std.types.NonEmptyStr }
+  | InstallationInsufficient { reason: std.types.NonEmptyStr }
+  | InstallationAmbiguous { reason: std.types.NonEmptyStr }
+  | InstallationUnreadable { reason: std.types.NonEmptyStr }
 
 fn registration_standing(
   record: GitHubAppAcquisitionRecord,
-  classification: UpsertClassification<CensusAppPlan>,
+  classification: std.upsert_decision.UpsertClassification<CensusAppPlan>,
 ) -> RegistrationStanding {
   match classification.decision {
-    Noop =>
+    std.upsert_decision.Noop =>
       match record {
         AppAcquired { app_id: id, slug: s } => RegistrationEstablished { app_id: id, slug: s }
         AppNeverAcquired =>
           RegistrationNotEstablished {
-            reason: "the classification converged while no acquisition record names an App; nothing here establishes which App converged" as NonEmptyStr
+            reason: "the classification converged while no acquisition record names an App; nothing here establishes which App converged" as std.types.NonEmptyStr
           }
       }
-    Apply { plan: _ } =>
+    std.upsert_decision.Apply { plan: _ } =>
       RegistrationNotEstablished {
-        reason: "the census App is not registered: the classification decided to register one" as NonEmptyStr
+        reason: "the census App is not registered: the classification decided to register one" as std.types.NonEmptyStr
       }
-    Refuse { reason: r } => RegistrationNotEstablished { reason: r }
+    std.upsert_decision.Refuse { reason: r } => RegistrationNotEstablished { reason: r }
   }
 }
 
 type CensusAppInstallationSubject {
-  app_id: GitHubAppId
-  expected_account: NonEmptyStr
-  repository_selection: GitHubAppRepositorySelectionMode
-  required_permissions: List<GitHubAppPermission>
+  app_id: extdeps.github.app.GitHubAppId
+  expected_account: std.types.NonEmptyStr
+  repository_selection: extdeps.github.app.GitHubAppRepositorySelectionMode
+  required_permissions: std.types.List<extdeps.github.app.GitHubAppPermission>
 }
 
-data census_app_installation_account: NonEmptyStr = "gunb-ai"
+data census_app_installation_account: std.types.NonEmptyStr = "gunb-ai"
 
-data census_app_installation_selection: GitHubAppRepositorySelectionMode = SelectionSelected
+data census_app_installation_selection: extdeps.github.app.GitHubAppRepositorySelectionMode = extdeps.github.app.SelectionSelected
 
-fn census_app_installation_subject(app_id: GitHubAppId) -> CensusAppInstallationSubject {
+fn census_app_installation_subject(app_id: extdeps.github.app.GitHubAppId) -> CensusAppInstallationSubject {
   CensusAppInstallationSubject {
     app_id: app_id,
     expected_account: census_app_installation_account,
@@ -999,54 +892,54 @@ fn census_app_installation_subject(app_id: GitHubAppId) -> CensusAppInstallation
 }
 
 type InstallationPopulation
-  = PopulationWalked { outcome: PageFoldOutcome<GitHubAppInstallation> }
-  | PopulationUnreadable { reason: NonEmptyStr }
+  = PopulationWalked { outcome: std.page_fold.PageFoldOutcome<extdeps.github.app.GitHubAppInstallation> }
+  | PopulationUnreadable { reason: std.types.NonEmptyStr }
 
 fn first_unmet_permission(
-  required: List<GitHubAppPermission>,
-  observed: List<ObservedGitHubPermission>,
-) -> GitHubAppPermission? {
+  required: std.types.List<extdeps.github.app.GitHubAppPermission>,
+  observed: std.types.List<extdeps.github.app.ObservedGitHubPermission>,
+) -> extdeps.github.app.GitHubAppPermission? {
   fold(required, init: none, f: fn(found, p) {
     match found {
       Present { value: v } => Present { value: v }
-      Absent =>
-        match observed_access_for(perms: observed, axis: p.name) {
-          Absent => Present { value: p }
+      std.upsert_decision.Absent =>
+        match extdeps.github.app.observed_access_for(perms: observed, axis: p.name) {
+          std.upsert_decision.Absent => Present { value: p }
           Present { value: held } =>
-            if permission_access_at_least(held: held, requested: p.access) { none } else { Present { value: p } }
+            if extdeps.github.app.permission_access_at_least(held: held, requested: p.access) { none } else { Present { value: p } }
         }
     }
   })
 }
 
-fn installation_unattributable(reason: NonEmptyStr) -> InstallationAdmissionDisposition {
+fn installation_unattributable(reason: std.types.NonEmptyStr) -> InstallationAdmissionDisposition {
   InstallationNotEstablished {
-    reason: join(["no installation can be attributed to an unregistered App: ", reason as String], "") as NonEmptyStr
+    reason: join(["no installation can be attributed to an unregistered App: ", reason as String], "") as std.types.NonEmptyStr
   }
 }
 
 fn admit_census_installation(
   subject: CensusAppInstallationSubject,
-  slug: NonEmptyStr,
+  slug: std.types.NonEmptyStr,
   population: InstallationPopulation,
 ) -> InstallationAdmissionDisposition {
   match population {
     PopulationUnreadable { reason: r } => InstallationUnreadable { reason: r }
     PopulationWalked { outcome: outcome } =>
       match outcome {
-        PagesRefused { refusal: refusal } =>
+        std.page_fold.PagesRefused { refusal: refusal } =>
           InstallationUnreadable {
             reason: join([
               "the installation population was not read to exhaustion (",
-              page_fold_refusal_key(r: refusal) as String,
+              std.page_fold.page_fold_refusal_key(r: refusal) as String,
               "); an installation later in the listing may exist, so this is neither an absence nor an admission",
-            ], "") as NonEmptyStr
+            ], "") as std.types.NonEmptyStr
           }
-        PagesClosed { subject: _, pages_read: _, items: all } => {
+        std.page_fold.PagesClosed { subject: _, pages_read: _, items: all } => {
           let of_app = filter(all, i => i.app_id.value == subject.app_id.value)
           let on_account = filter(of_app, i => i.account.login == (subject.expected_account as String))
           match first(on_account) {
-            Absent =>
+            std.upsert_decision.Absent =>
               InstallationNotEstablished {
                 reason: join([
                   "census App ", slug as String,
@@ -1054,7 +947,7 @@ fn admit_census_installation(
                   " installation(s), ", to_string(count(of_app)),
                   " of this App) holds none on account ", subject.expected_account as String,
                   "; an installation on another account or of another App does not install this one, and registering an App grants it access to nothing, so the account holder must still consent on its install page",
-                ], "") as NonEmptyStr
+                ], "") as std.types.NonEmptyStr
               }
             Present { value: i } =>
               if count(on_account) > 1 {
@@ -1064,16 +957,16 @@ fn admit_census_installation(
                     " installations of app id ", to_string(subject.app_id.value),
                     " on account ", subject.expected_account as String,
                     "; GitHub installs an App once per account, so the reading contradicts itself and none is admitted",
-                  ], "") as NonEmptyStr
+                  ], "") as std.types.NonEmptyStr
                 }
               } else if i.repository_selection != subject.repository_selection {
                 InstallationInsufficient {
                   reason: join([
                     "installation ", to_string(i.installation_id.value),
                     " on ", subject.expected_account as String,
-                    " has repository selection ", repository_selection_wire_name(mode: i.repository_selection) as String,
-                    " and the census consent is for ", repository_selection_wire_name(mode: subject.repository_selection) as String,
-                  ], "") as NonEmptyStr
+                    " has repository selection ", extdeps.github.app.repository_selection_wire_name(mode: i.repository_selection) as String,
+                    " and the census consent is for ", extdeps.github.app.repository_selection_wire_name(mode: subject.repository_selection) as String,
+                  ], "") as std.types.NonEmptyStr
                 }
               } else {
                 match first_unmet_permission(required: subject.required_permissions, observed: i.permissions) {
@@ -1082,12 +975,12 @@ fn admit_census_installation(
                       reason: join([
                         "installation ", to_string(i.installation_id.value),
                         " on ", subject.expected_account as String,
-                        " does not hold ", permission_axis_wire_name(axis: p.name) as String,
-                        ":", permission_access_wire_name(access: p.access) as String,
+                        " does not hold ", extdeps.github.app.permission_axis_wire_name(axis: p.name) as String,
+                        ":", extdeps.github.app.permission_access_wire_name(access: p.access) as String,
                         ", which the census manifest declares; the account holder must approve the App's requested permissions on that installation",
-                      ], "") as NonEmptyStr
+                      ], "") as std.types.NonEmptyStr
                     }
-                  Absent =>
+                  std.upsert_decision.Absent =>
                     InstallationAdmissible { installation: i, subject: subject }
                 }
               }
@@ -1109,45 +1002,45 @@ fn installation_admission_disposition(
 }
 
 type CensusAppInstallationReading
-  = InstallationsFirstPageOnly { installations: List<GitHubAppInstallation> }
-  | InstallationsUndecodable { decode: InstallationRecordDecode }
-  | InstallationsUnreadable { reason: NonEmptyStr }
+  = InstallationsFirstPageOnly { installations: std.types.List<extdeps.github.app.GitHubAppInstallation> }
+  | InstallationsUndecodable { decode: extdeps.github.app.InstallationRecordDecode }
+  | InstallationsUnreadable { reason: std.types.NonEmptyStr }
 
 fn read_census_app_installations() -> CensusAppInstallationReading uses net: Network {
-  match github.AppInstallations.ListInstallations() {
-    RestAnswered { answer } => decode_installation_records(records: answer.result)
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: status, body: body } =>
+  match extdeps.github.app.github.AppInstallations.ListInstallations() {
+    extdeps.transports.rest.RestAnswered { answer } => decode_installation_records(records: answer.result)
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status: status, body: body } =>
           InstallationsUnreadable {
             reason: join([
               "GET /app/installations refused with status ", to_string(status),
               ". It needs an RS256-signed App JWT in GITHUB_APP_JWT, minted externally from the stored pem; this instrument does not sign one itself, because the census App key is not custodied as a file where it runs. Body: ", body,
-            ], "") as NonEmptyStr
+            ], "") as std.types.NonEmptyStr
           }
-        RestExchangeUnreached { cause: c } => InstallationsUnreadable { reason: c }
-        RestExchangeUndecodable { status: _, cause: c } => InstallationsUnreadable { reason: c }
-        RestExchangeCommitAmbiguous { detail: d } => InstallationsUnreadable { reason: d }
+        extdeps.transports.rest.RestExchangeUnreached { cause: c } => InstallationsUnreadable { reason: c }
+        extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: c } => InstallationsUnreadable { reason: c }
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: d } => InstallationsUnreadable { reason: d }
       }
   }
 }
 
-fn decode_installation_records(records: List<GitHubAppInstallationRecord>) -> CensusAppInstallationReading {
+fn decode_installation_records(records: std.types.List<extdeps.github.app.GitHubAppInstallationRecord>) -> CensusAppInstallationReading {
   fold(records, init: InstallationsFirstPageOnly { installations: [] }, f: fn(acc, record) {
     match acc {
       InstallationsUndecodable { decode: d } => InstallationsUndecodable { decode: d }
       InstallationsUnreadable { reason: r } => InstallationsUnreadable { reason: r }
       InstallationsFirstPageOnly { installations: got } =>
-        match installation_from_record(record: record) {
-          InstallationDecoded { installation: i } =>
+        match extdeps.github.app.installation_from_record(record: record) {
+          extdeps.github.app.InstallationDecoded { installation: i } =>
             InstallationsFirstPageOnly { installations: concat(got, [i]) }
-          InstallationSelectionUnreadable { raw: raw } =>
-            InstallationsUndecodable { decode: InstallationSelectionUnreadable { raw: raw } }
-          InstallationPermissionsUnreadable { decode: d } =>
-            InstallationsUndecodable { decode: InstallationPermissionsUnreadable { decode: d } }
-          InstallationSlugEmpty => InstallationsUndecodable { decode: InstallationSlugEmpty }
-          InstallationHtmlUrlUnreadable { raw: raw } =>
-            InstallationsUndecodable { decode: InstallationHtmlUrlUnreadable { raw: raw } }
+          extdeps.github.app.InstallationSelectionUnreadable { raw: raw } =>
+            InstallationsUndecodable { decode: extdeps.github.app.InstallationSelectionUnreadable { raw: raw } }
+          extdeps.github.app.InstallationPermissionsUnreadable { decode: d } =>
+            InstallationsUndecodable { decode: extdeps.github.app.InstallationPermissionsUnreadable { decode: d } }
+          extdeps.github.app.InstallationSlugEmpty => InstallationsUndecodable { decode: extdeps.github.app.InstallationSlugEmpty }
+          extdeps.github.app.InstallationHtmlUrlUnreadable { raw: raw } =>
+            InstallationsUndecodable { decode: extdeps.github.app.InstallationHtmlUrlUnreadable { raw: raw } }
         }
     }
   })
@@ -1158,42 +1051,42 @@ fn live_installation_population() -> InstallationPopulation uses net: Network {
     InstallationsUnreadable { reason: r } => PopulationUnreadable { reason: r }
     InstallationsUndecodable { decode: _ } =>
       PopulationUnreadable {
-        reason: "an installation record did not decode; refusing rather than reading a partial list as an absence" as NonEmptyStr
+        reason: "an installation record did not decode; refusing rather than reading a partial list as an absence" as std.types.NonEmptyStr
       }
     InstallationsFirstPageOnly { installations: got } =>
       PopulationUnreadable {
         reason: join([
           "GET /app/installations returned a first page of ", to_string(count(got)),
           " installation(s), and the transport does not surface the Link response header GitHub states continuation in, so the listing was not read to exhaustion; a first page is not the population",
-        ], "") as NonEmptyStr
+        ], "") as std.types.NonEmptyStr
       }
   }
 }
 
-data census_app_installation_population_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.github_app_acquisition", decl_name: "live_installation_population"),
+data census_app_installation_population_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.github_app_acquisition", decl_name: "live_installation_population"),
     reason: "the live installation read cannot be walked to exhaustion: github.AppInstallations.ListInstallations is declared on the REST transport, whose result is a RestResult over the decoded body and carries no response header, and GitHub states whether another page exists only in the RFC 8288 Link header (extdeps.github.pagination). A short or empty page is not closure (std.page_fold PageContinuation), so every live read is refused as unreadable and the acquisition receipt cannot admit an installation until this lands",
-    dissolution: unbound_dissolution(
+    dissolution: std.dissolution.unbound_dissolution(
       description: "NAMED CAPABILITY: a REST operation result carries the response's Link header field value, so live_installation_population can drive std.page_fold page_fold_live over ListInstallations with github_continuation_from_link_header and return PopulationWalked. SUFFICIENT FOR admitting an installation over a population the authority itself closed. NOT satisfied by a larger per_page, by stopping at a short or empty page, or by routing the read through a CLI whose credential a PAT could satisfy"
     )
   )
 ]
 
 type CensusAppAcquisitionReceipt sole_constructor {
-  app_id: GitHubAppId
-  slug: NonEmptyStr
-  installation: GitHubAppInstallation
+  app_id: extdeps.github.app.GitHubAppId
+  slug: std.types.NonEmptyStr
+  installation: extdeps.github.app.GitHubAppInstallation
   key_custody: CustodyAtHandoff
 }
 
 type AcquisitionFactMissing
-  = RegistrationMissing { reason: NonEmptyStr }
-  | InstallationConsentMissing { reason: NonEmptyStr }
-  | InstallationConsentInsufficient { reason: NonEmptyStr }
-  | InstallationReadingAmbiguous { reason: NonEmptyStr }
-  | InstallationReadingUnavailable { reason: NonEmptyStr }
-  | CustodyMissing { reason: NonEmptyStr }
+  = RegistrationMissing { reason: std.types.NonEmptyStr }
+  | InstallationConsentMissing { reason: std.types.NonEmptyStr }
+  | InstallationConsentInsufficient { reason: std.types.NonEmptyStr }
+  | InstallationReadingAmbiguous { reason: std.types.NonEmptyStr }
+  | InstallationReadingUnavailable { reason: std.types.NonEmptyStr }
+  | CustodyMissing { reason: std.types.NonEmptyStr }
 
 type CensusAppAcquisitionStanding
   = CensusAppAcquired { receipt: CensusAppAcquisitionReceipt }
@@ -1201,9 +1094,9 @@ type CensusAppAcquisitionStanding
 
 type AcquisitionJudgment
   = AcquisitionFactsHold {
-      app_id: GitHubAppId
-      slug: NonEmptyStr
-      installation: GitHubAppInstallation
+      app_id: extdeps.github.app.GitHubAppId
+      slug: std.types.NonEmptyStr
+      installation: extdeps.github.app.GitHubAppInstallation
       key_custody: CustodyAtHandoff
     }
   | AcquisitionFactsMissing { missing: AcquisitionFactMissing }
@@ -1233,7 +1126,7 @@ fn census_app_acquisition_judgment(
                 reason: join([
                   "the admitted installation was admitted for app id ", to_string(s.app_id.value),
                   " and the registration names app id ", to_string(id.value),
-                ], "") as NonEmptyStr
+                ], "") as std.types.NonEmptyStr
               }
             }
           } else {
@@ -1252,12 +1145,12 @@ fn observe_census_app_live(address: CensusAppReadAddress) -> CensusAppObservatio
   match address {
     ReadNotAddressable => AppNotYetAddressable
     ReadAddressedAt { slug: slug } =>
-      observe_census_app(outcome: match github_rest(call: token => github.AppPublicRegistry.GetApp(
+      observe_census_app(outcome: match extdeps.github.auth.github_rest(call: token => extdeps.github.app.github.AppPublicRegistry.GetApp(
         auth_token: token,
         app_slug: slug as String,
       )) {
-        RestAnswered { answer } => RestAnswered { answer: answer.result }
-        RestRefused { refusal } => RestRefused { refusal: refusal }
+        extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+        extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
       })
   }
 }
@@ -1266,14 +1159,14 @@ fn live_custody_standing() -> CustodyStanding uses fs: std.resources.Filesystem 
   match custody_handoff_addressing(name: census_app_identity.name) {
     CustodyNameNotPathSafe { name: n } =>
       CustodyNotEstablished {
-        reason: join(["the declared App name ", n as String, " is not safe to address a handoff file with"], "") as NonEmptyStr
+        reason: join(["the declared App name ", n as String, " is not safe to address a handoff file with"], "") as std.types.NonEmptyStr
       }
     CustodyAddressed { paths: paths } => {
-      let read = Filesystem.Read(path: paths.pem)
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: paths.pem)
       if read.success {
-        if trim(read.content) == "" {
+        if std.algebra.trim(read.content) == "" {
           CustodyNotEstablished {
-            reason: join(["the private key handoff at ", paths.pem, " is empty"], "") as NonEmptyStr
+            reason: join(["the private key handoff at ", paths.pem, " is empty"], "") as std.types.NonEmptyStr
           }
         } else {
           CustodyAtHandoffOnly { custody: CustodyAtHandoff { path: paths.pem, destination: census_app_private_key_custody } }
@@ -1283,7 +1176,7 @@ fn live_custody_standing() -> CustodyStanding uses fs: std.resources.Filesystem 
           reason: join([
             "no private key at ", paths.pem, ": ", read.error,
             ". GitHub returns an App private key once at creation and no endpoint reissues it, so this is not repaired by re-reading anything.",
-          ], "") as NonEmptyStr
+          ], "") as std.types.NonEmptyStr
         }
       }
     }
@@ -1295,7 +1188,7 @@ fn census_app_acquisition_standing(record: GitHubAppAcquisitionRecord) -> Census
   let registration = registration_standing(
     record: record,
     classification: classify_census_app(
-      policy: EnsureObserveOnly,
+      policy: gunbc.ensure.EnsureObserveOnly,
       record: record,
       observation: observe_census_app_live(address: census_app_read_address(record: record)),
       code: none,
@@ -1317,9 +1210,9 @@ fn census_app_acquisition_standing(record: GitHubAppAcquisitionRecord) -> Census
 }
 
 fn acquisition_receipt_line(
-  app_id: GitHubAppId,
-  slug: NonEmptyStr,
-  installation: GitHubAppInstallation,
+  app_id: extdeps.github.app.GitHubAppId,
+  slug: std.types.NonEmptyStr,
+  installation: extdeps.github.app.GitHubAppInstallation,
   key_custody: CustodyAtHandoff,
 ) -> String {
   join(

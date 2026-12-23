@@ -1,127 +1,110 @@
 module test.claim.serving.strata_parked_tier_witness
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure { millisecond, gibibyte, gibibyte_to_byte_size, byte_size_count, mebibyte, mebibyte_to_byte_size, kibibyte, kibibyte_to_byte_size, token_count }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread,
-  ConversationSnapshotCost, serving_reading_bytes_or_zero,
-}
-import gunbc.serving.strata_parked_tier {
-  ServingRungAdmissibility, RungAdmissible, RungRefused, StrataRungRefusal, StrataRestoreGuard, StrataRestoreSafety,
-  strata_slot_file_admissible, strata_warm_admission,
-}
-import gunbc.serving.serving_capacity_anchor {
-  ServingWarmSwap, WarmSwapRestores, WarmSwapRefused, SwapTierDisk, SwapByRouterSlotFile, slot_file_warm_swap,
-  SurvivesProcessRestart, RungSharingUnread,
-}
-import extdeps.external_authority { TranscribedUncited, CitedFigureStanding }
 
-fn ad(why: StrataRungRefusal, v: ServingRungAdmissibility) -> Bool {
+fn ad(why: gunbc.serving.strata_parked_tier.StrataRungRefusal, v: gunbc.serving.strata_parked_tier.ServingRungAdmissibility) -> Bool {
   match v {
-    RungRefused { why: w, reason: _, cites: _ } => w == why
-    RungAdmissible { admission_standings: _ } => false
+    gunbc.serving.strata_parked_tier.RungRefused { why: w, reason: _, cites: _ } => w == why
+    gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: _ } => false
   }
 }
 
-fn admitted(v: ServingRungAdmissibility) -> Bool {
+fn admitted(v: gunbc.serving.strata_parked_tier.ServingRungAdmissibility) -> Bool {
   match v {
-    RungAdmissible { admission_standings: _ } => true
-    RungRefused { why: _, reason: _, cites: _ } => false
+    gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: _ } => true
+    gunbc.serving.strata_parked_tier.RungRefused { why: _, reason: _, cites: _ } => false
   }
 }
 
 test fn witness_batch_over_one_refuses_the_rung_the_way_an_inactive_knob_never_would() -> Bool {
   admitted(v: fx_rung_admissible())
-    && admitted(v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard))
-    && ad(why: BatchDisablesSlotFiles { active_slots: 8 }, v: strata_slot_file_admissible(active_slots: 8, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard))
+    && admitted(v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard))
+    && ad(why: BatchDisablesSlotFiles { active_slots: 8 }, v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 8, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard))
 
 }
 
 test fn witness_declared_budget_is_the_figure_and_free_space_only_admits_it() -> Bool {
-  let too_big = ServingMemoryAssumed { bytes: gibibyte_to_byte_size(g: gibibyte(count: 300)), reason: "fixture: a budget past this host's free space" as NonEmptyStr }
-  let unread_free = ServingMemoryUnread { reason: "fixture: df was never run" as NonEmptyStr }
-  let unread_budget = ServingMemoryUnread { reason: "fixture: nobody declared a cap" as NonEmptyStr }
-  let more_free_than_budget = ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 256)), provenance: "fixture" as NonEmptyStr }
-  ad(why: FreeSpaceBelowBudget { budget_bytes: gibibyte_to_byte_size(g: gibibyte(count: 300)), free_bytes: gibibyte_to_byte_size(g: gibibyte(count: 186)) },
-     v: strata_slot_file_admissible(active_slots: 1, budget: too_big, free: fx_host_free_disk, guard: fx_restore_guard))
-    && ad(why: FreeSpaceUnread { detail: "fixture: df was never run" as NonEmptyStr },
-          v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: unread_free, guard: fx_restore_guard))
-    && ad(why: BudgetUndeclared { detail: "fixture: nobody declared a cap" as NonEmptyStr },
-          v: strata_slot_file_admissible(active_slots: 1, budget: unread_budget, free: fx_host_free_disk, guard: fx_restore_guard))
-    && match slot_file_warm_swap(admissible: strata_warm_admission(v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: more_free_than_budget, guard: fx_restore_guard)), budget: fx_parked_budget, cost: fx_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, durability: SurvivesProcessRestart) {
-         WarmSwapRestores { tier: SwapTierDisk, mechanism: SwapByRouterSlotFile, durability: SurvivesProcessRestart, sharing: RungSharingUnread { reason: _ }, restore: _, cache: c, slots: Absent, cost: _, standing: _, admission_standings: _ } =>
-           byte_size_count(b: serving_reading_bytes_or_zero(r: c)) == byte_size_count(b: serving_reading_bytes_or_zero(r: fx_parked_budget))
-             && byte_size_count(b: serving_reading_bytes_or_zero(r: c)) != byte_size_count(b: serving_reading_bytes_or_zero(r: more_free_than_budget))
+  let too_big = gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 300)), reason: "fixture: a budget past this host's free space" as std.types.NonEmptyStr }
+  let unread_free = gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: df was never run" as std.types.NonEmptyStr }
+  let unread_budget = gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: nobody declared a cap" as std.types.NonEmptyStr }
+  let more_free_than_budget = gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 256)), provenance: "fixture" as std.types.NonEmptyStr }
+  ad(why: FreeSpaceBelowBudget { budget_bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 300)), free_bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 186)) },
+     v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: too_big, free: fx_host_free_disk, guard: fx_restore_guard))
+    && ad(why: FreeSpaceUnread { detail: "fixture: df was never run" as std.types.NonEmptyStr },
+          v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: unread_free, guard: fx_restore_guard))
+    && ad(why: BudgetUndeclared { detail: "fixture: nobody declared a cap" as std.types.NonEmptyStr },
+          v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: unread_budget, free: fx_host_free_disk, guard: fx_restore_guard))
+    && match gunbc.serving.serving_capacity_anchor.slot_file_warm_swap(admissible: gunbc.serving.strata_parked_tier.strata_warm_admission(v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: more_free_than_budget, guard: fx_restore_guard)), budget: fx_parked_budget, cost: fx_snapshot_cost, restore: std.measure.millisecond(count: 1500), standing: (extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }), durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart) {
+         gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk, mechanism: gunbc.serving.serving_capacity_anchor.SwapByRouterSlotFile, durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart, sharing: gunbc.serving.serving_capacity_anchor.RungSharingUnread { reason: _ }, restore: _, cache: c, slots: std.optional.Absent, cost: _, standing: _, admission_standings: _ } =>
+           std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: c)) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: fx_parked_budget))
+             && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: c)) != std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: more_free_than_budget))
          _ => false
        }
 }
 
 test fn witness_restore_guard_refuses_before_bytes_are_ever_counted() -> Bool {
-  let mutable_guard = StrataRestoreGuard { model_immutable: SafetyViolated { reason: "the model file is being rewritten in place" } as StrataRestoreSafety, engine_build_matches: SafetyEstablished { evidence: "fixture: the release the engine runs" } as StrataRestoreSafety, cites: "fixture: the model file is being rewritten in place" as NonEmptyStr }
-  let changed_guard = StrataRestoreGuard { model_immutable: SafetyEstablished { evidence: "fixture: a release directory" } as StrataRestoreSafety, engine_build_matches: SafetyViolated { reason: "a new engine build replaced the one that saved" } as StrataRestoreSafety, cites: "fixture: a new engine build replaced the one that saved" as NonEmptyStr }
-  ad(why: ModelNotImmutable, v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: mutable_guard))
-    && ad(why: EngineBuildChanged, v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: changed_guard))
-    && match slot_file_warm_swap(admissible: strata_warm_admission(v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: mutable_guard)), budget: fx_parked_budget, cost: fx_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, durability: SurvivesProcessRestart) {
-         WarmSwapRefused { reason: _, cites: _ } => true
+  let mutable_guard = gunbc.serving.strata_parked_tier.StrataRestoreGuard { model_immutable: SafetyViolated { reason: "the model file is being rewritten in place" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, engine_build_matches: SafetyEstablished { evidence: "fixture: the release the engine runs" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, cites: "fixture: the model file is being rewritten in place" as std.types.NonEmptyStr }
+  let changed_guard = gunbc.serving.strata_parked_tier.StrataRestoreGuard { model_immutable: SafetyEstablished { evidence: "fixture: a release directory" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, engine_build_matches: SafetyViolated { reason: "a new engine build replaced the one that saved" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, cites: "fixture: a new engine build replaced the one that saved" as std.types.NonEmptyStr }
+  ad(why: ModelNotImmutable, v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: mutable_guard))
+    && ad(why: EngineBuildChanged, v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: changed_guard))
+    && match gunbc.serving.serving_capacity_anchor.slot_file_warm_swap(admissible: gunbc.serving.strata_parked_tier.strata_warm_admission(v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: mutable_guard)), budget: fx_parked_budget, cost: fx_snapshot_cost, restore: std.measure.millisecond(count: 1500), standing: (extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }), durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart) {
+         gunbc.serving.serving_capacity_anchor.WarmSwapRefused { reason: _, cites: _ } => true
          _ => false
        }
-    && match slot_file_warm_swap(admissible: strata_warm_admission(v: strata_slot_file_admissible(active_slots: 1, budget: ServingMemoryUnread { reason: "fixture: nobody declared a cap" as NonEmptyStr }, free: fx_host_free_disk, guard: fx_restore_guard)), budget: fx_parked_budget, cost: fx_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "fixture" as NonEmptyStr }, durability: SurvivesProcessRestart) {
-         WarmSwapRestores { tier: _, mechanism: _, durability: _, sharing: _, restore: _, cache: ServingMemoryUnread { reason: r }, slots: _, cost: _, standing: _, admission_standings: _ } =>
-           byte_size_count(b: serving_reading_bytes_or_zero(r: ServingMemoryUnread { reason: r })) == 0 && byte_size_count(b: serving_reading_bytes_or_zero(r: fx_parked_budget)) != 0
+    && match gunbc.serving.serving_capacity_anchor.slot_file_warm_swap(admissible: gunbc.serving.strata_parked_tier.strata_warm_admission(v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: (gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: nobody declared a cap" as std.types.NonEmptyStr }), free: fx_host_free_disk, guard: fx_restore_guard)), budget: fx_parked_budget, cost: fx_snapshot_cost, restore: std.measure.millisecond(count: 1500), standing: (extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }), durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart) {
+         gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: _, mechanism: _, durability: _, sharing: _, restore: _, cache: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r }, slots: _, cost: _, standing: _, admission_standings: _ } =>
+           std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r })) == 0 && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: fx_parked_budget)) != 0
          _ => false
        }
 }
 
 test fn witness_restore_safety_unread_refuses_the_rung_fail_closed() -> Bool {
-  let unread_build = StrataRestoreGuard { model_immutable: SafetyEstablished { evidence: "fixture: a release directory" } as StrataRestoreSafety, engine_build_matches: SafetyUnread { reason: "the build match has not been read on the live host" } as StrataRestoreSafety, cites: "fixture: build match unread" as NonEmptyStr }
-  let unread_model = StrataRestoreGuard { model_immutable: SafetyUnread { reason: "the model path has not been read on the live host" } as StrataRestoreSafety, engine_build_matches: SafetyEstablished { evidence: "fixture: the release the engine runs" } as StrataRestoreSafety, cites: "fixture: model unread" as NonEmptyStr }
-  ad(why: RestoreSafetyUnread { which: "engine build match" }, v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: unread_build))
-    && ad(why: RestoreSafetyUnread { which: "model immutability" }, v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: unread_model))
-    && admitted(v: strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard))
+  let unread_build = gunbc.serving.strata_parked_tier.StrataRestoreGuard { model_immutable: SafetyEstablished { evidence: "fixture: a release directory" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, engine_build_matches: SafetyUnread { reason: "the build match has not been read on the live host" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, cites: "fixture: build match unread" as std.types.NonEmptyStr }
+  let unread_model = gunbc.serving.strata_parked_tier.StrataRestoreGuard { model_immutable: SafetyUnread { reason: "the model path has not been read on the live host" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, engine_build_matches: SafetyEstablished { evidence: "fixture: the release the engine runs" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, cites: "fixture: model unread" as std.types.NonEmptyStr }
+  ad(why: RestoreSafetyUnread { which: "engine build match" }, v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: unread_build))
+    && ad(why: RestoreSafetyUnread { which: "model immutability" }, v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: unread_model))
+    && admitted(v: gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard))
 }
 
-fn is_uncited_bet(x: CitedFigureStanding) -> Bool {
-  match x { TranscribedUncited { read_obligation: _ } => true, _ => false }
+fn is_uncited_bet(x: extdeps.external_authority.CitedFigureStanding) -> Bool {
+  match x { extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true, _ => false }
 }
 
 test fn witness_assumed_build_match_is_carried_as_a_bet_not_a_fact() -> Bool {
-  let both_established = StrataRestoreGuard { model_immutable: SafetyEstablished { evidence: "fixture: a release directory" } as StrataRestoreSafety, engine_build_matches: SafetyEstablished { evidence: "fixture: the engine runs the release the slot was saved under" } as StrataRestoreSafety, cites: "fixture: both established" as NonEmptyStr }
+  let both_established = gunbc.serving.strata_parked_tier.StrataRestoreGuard { model_immutable: SafetyEstablished { evidence: "fixture: a release directory" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, engine_build_matches: SafetyEstablished { evidence: "fixture: the engine runs the release the slot was saved under" } as gunbc.serving.strata_parked_tier.StrataRestoreSafety, cites: "fixture: both established" as std.types.NonEmptyStr }
   match fx_rung_admissible() {
-    RungAdmissible { admission_standings: adm } =>
+    gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: adm } =>
       adm.length() == 1 && adm.any(x => is_uncited_bet(x: x))
-        && match strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: both_established) {
-             RungAdmissible { admission_standings: est } => est.length() == 0
-             RungRefused { why: _, reason: _, cites: _ } => false
+        && match gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: both_established) {
+             gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: est } => est.length() == 0
+             gunbc.serving.strata_parked_tier.RungRefused { why: _, reason: _, cites: _ } => false
            }
-    RungRefused { why: _, reason: _, cites: _ } => false
+    gunbc.serving.strata_parked_tier.RungRefused { why: _, reason: _, cites: _ } => false
   }
 }
 
-data fx_snapshot_cost: ConversationSnapshotCost = ConversationSnapshotCost {
-  fixed: mebibyte_to_byte_size(m: mebibyte(count: 800)),
-  per_token: kibibyte_to_byte_size(k: kibibyte(count: 10)),
-  provenance: "fixture copied from the retired srv4 row: srv4 Strata 406c9de18cef conversation-cache park lines, state/*.log, read 2026-10-30" as NonEmptyStr,
-  observed_up_to: token_count(count: 203349),
+data fx_snapshot_cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost = gunbc.serving.serving_host_memory.ConversationSnapshotCost {
+  fixed: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 800)),
+  per_token: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 10)),
+  provenance: "fixture copied from the retired srv4 row: srv4 Strata 406c9de18cef conversation-cache park lines, state/*.log, read 2026-10-30" as std.types.NonEmptyStr,
+  observed_up_to: std.measure.token_count(count: 203349),
 }
 
-data fx_parked_budget: ServingMemoryReading = ServingMemoryAssumed {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 128)),
-  reason: "fixture copied from the retired srv4 row: declared cap on router-driven slot-file saves (workflow decision, 2026-11-09, under the operator's capped-disk instruction): read the bytes actually written per parked conversation on srv4 (du over slot_save_path through real turns) and revise this to what the engine really costs, not what was guessed" as NonEmptyStr
+data fx_parked_budget: gunbc.serving.serving_host_memory.ServingMemoryReading = gunbc.serving.serving_host_memory.ServingMemoryAssumed {
+  bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 128)),
+  reason: "fixture copied from the retired srv4 row: declared cap on router-driven slot-file saves (workflow decision, 2026-11-09, under the operator's capped-disk instruction): read the bytes actually written per parked conversation on srv4 (du over slot_save_path through real turns) and revise this to what the engine really costs, not what was guessed" as std.types.NonEmptyStr
 }
 
-data fx_host_free_disk: ServingMemoryReading = ServingMemoryRead {
-  bytes: gibibyte_to_byte_size(g: gibibyte(count: 186)),
-  provenance: "fixture copied from the retired srv4 row: read 2026-11-09 by bold-wren-111 over ssh: ~200 GB free on srv4 after the swap files were deleted (the disk was 85% full at 69 GB before); recorded as 186 GiB, the round figure at or under the reading (~200 GB = 186.3 GiB), so a budget this row admits is admitted by the host -- recording the observed GB as GiB would round UP and widen the very wall that admits the disk budget (gunbc.design_argument::fail_closed)" as NonEmptyStr
+data fx_host_free_disk: gunbc.serving.serving_host_memory.ServingMemoryReading = gunbc.serving.serving_host_memory.ServingMemoryRead {
+  bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 186)),
+  provenance: "fixture copied from the retired srv4 row: read 2026-11-09 by bold-wren-111 over ssh: ~200 GB free on srv4 after the swap files were deleted (the disk was 85% full at 69 GB before); recorded as 186 GiB, the round figure at or under the reading (~200 GB = 186.3 GiB), so a budget this row admits is admitted by the host -- recording the observed GB as GiB would round UP and widen the very wall that admits the disk budget (gunbc.design_argument::fail_closed)" as std.types.NonEmptyStr
 }
 
-data fx_restore_guard: StrataRestoreGuard = StrataRestoreGuard {
-  model_immutable: SafetyEstablished { evidence: "a release directory (/opt/gunbc-serving/srv4-daily) replaced only by a deployment that also changes the build, so the model file a slot was saved against does not move under it" as NonEmptyStr },
-  engine_build_matches: SafetyAssumed { reason: "taken from the same release the engine runs (406c9de18cef); a replaced release changes the build and strands every save, so it is a bet re-checked on deploy, not re-read on the live host" as NonEmptyStr },
-  cites: "fixture copied from the retired srv4 row; extdeps.strata.session_file; /opt/gunbc-serving/srv4-daily release 406c9de18cef (a replaced release changes the build and strands every saved file: re-check on deploy)" as NonEmptyStr
+data fx_restore_guard: gunbc.serving.strata_parked_tier.StrataRestoreGuard = gunbc.serving.strata_parked_tier.StrataRestoreGuard {
+  model_immutable: SafetyEstablished { evidence: "a release directory (/opt/gunbc-serving/srv4-daily) replaced only by a deployment that also changes the build, so the model file a slot was saved against does not move under it" as std.types.NonEmptyStr },
+  engine_build_matches: SafetyAssumed { reason: "taken from the same release the engine runs (406c9de18cef); a replaced release changes the build and strands every save, so it is a bet re-checked on deploy, not re-read on the live host" as std.types.NonEmptyStr },
+  cites: "fixture copied from the retired srv4 row; extdeps.strata.session_file; /opt/gunbc-serving/srv4-daily release 406c9de18cef (a replaced release changes the build and strands every saved file: re-check on deploy)" as std.types.NonEmptyStr
 }
 
-fn fx_rung_admissible() -> ServingRungAdmissibility {
-  strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard)
+fn fx_rung_admissible() -> gunbc.serving.strata_parked_tier.ServingRungAdmissibility {
+  gunbc.serving.strata_parked_tier.strata_slot_file_admissible(active_slots: 1, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard)
 }

@@ -1,113 +1,96 @@
 module test.claim.fabric.selected_offer_fixture
 
-import std.types { List, NonEmptyStr }
-import std.measure { MoneyRate, MoneyPerSecond, money_amount_micro, second }
-import extdeps.currency.currency { Usd }
-import product.fabric.identity { FabricIdentity, DemandKey, WorkKey }
-import product.fabric.work { ExecutionRequirements, ControlPlaneCapacity , WarmResidencyRequired }
-import product.fabric.provider_admission { ProviderUseAdmission }
-import product.fabric.supply {
-  SupplierOffer, StableRosterOrder, PlacementAffinityKey, GrantDuration, ExactGrantDuration,
-}
-import product.fabric.selection {
-  CandidateOffer, SelectedOffer, DispatchInputs, bind_candidate, select_supply,
-  CandidateBound, DispatchInputsNameAnotherOffer, OfferNotAdmittedForUse,
-  PermitNamesAnotherOffer, PermitNamesAnotherRoute, PermitNamesAnotherWork, PermitNamesAnotherDemand,
-  AvailableIndefinitely, PayAsYouGo, StartCostMeasured, NoTransitionRequired,
-  OperatingCostBorneBySupplier, NoFeasibleAlternativeUse,
-  SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
-}
 
-fn quote_only_inputs(offer: SupplierOffer<NonEmptyStr>) -> DispatchInputs<NonEmptyStr> {
-  DispatchInputs {
+fn quote_only_inputs(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> product.fabric.selection.DispatchInputs<std.types.NonEmptyStr> {
+  product.fabric.selection.DispatchInputs {
     offer: offer.id,
-    availability: AvailableIndefinitely {
-      delay: second(count: 0),
+    availability: product.fabric.selection.AvailableIndefinitely {
+      delay: std.measure.second(count: 0),
       receipt: "gunbc.observation.availability-1",
     },
-    commitment: PayAsYouGo,
-    start: StartCostMeasured {
-      amount: MoneyRate { amount: money_amount_micro(count: 0), currency: Usd },
+    commitment: product.fabric.selection.PayAsYouGo,
+    start: product.fabric.selection.StartCostMeasured {
+      amount: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd },
       receipt: "gunbc.observation.start-cost-1",
     },
-    transition: NoTransitionRequired,
-    operating: OperatingCostBorneBySupplier,
-    opportunity: NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" },
+    transition: product.fabric.selection.NoTransitionRequired,
+    operating: product.fabric.selection.OperatingCostBorneBySupplier,
+    opportunity: product.fabric.selection.NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" },
   }
 }
 
-fn requirements_met_by(offer: SupplierOffer<NonEmptyStr>) -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
+fn requirements_met_by(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
     shape: offer.shape,
     capabilities: offer.capabilities,
     trust_domain: offer.trust_domain,
     isolation: offer.isolation,
-    revocation: WarmResidencyRequired,
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn no_delay_valuation() -> MoneyPerSecond {
-  MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }
+fn no_delay_valuation() -> std.measure.MoneyPerSecond {
+  std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }
 }
 
-fn ninety_seconds() -> GrantDuration {
-  ExactGrantDuration { seconds: second(count: 90) }
+fn ninety_seconds() -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 90) }
 }
 
 fn bound(
-  offer: SupplierOffer<NonEmptyStr>,
-  admission: ProviderUseAdmission<NonEmptyStr>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-) -> List<CandidateOffer<NonEmptyStr>> {
-  match bind_candidate(
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  admission: product.fabric.provider_admission.ProviderUseAdmission<std.types.NonEmptyStr>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
+  match product.fabric.selection.bind_candidate(
     offer: offer,
     dispatch: quote_only_inputs(offer: offer),
     admission: admission,
     demand: demand,
     work: work,
   ) {
-    CandidateBound { candidate: c } => [c]
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
-    OfferNotAdmittedForUse { offer: _, cause: _ } => []
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
-    PermitNamesAnotherRoute { offer: _ } => []
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
+    product.fabric.selection.CandidateBound { candidate: c } => [c]
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => []
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => []
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
   }
 }
 
-fn winner_of(s: SupplySelection<NonEmptyStr>) -> List<SelectedOffer<NonEmptyStr>> {
+fn winner_of(s: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
   match s {
-    OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => [sel]
-    NoAdmissibleOffer { considered: _ } => []
-    EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
+    product.fabric.selection.OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => [sel]
+    product.fabric.selection.NoAdmissibleOffer { considered: _ } => []
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } => []
   }
 }
 
 fn ranked(
-  requirements: ExecutionRequirements,
-  candidates: List<CandidateOffer<NonEmptyStr>>,
-) -> List<SelectedOffer<NonEmptyStr>> {
-  winner_of(s: select_supply(
+  requirements: product.fabric.work.ExecutionRequirements,
+  candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
+) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
+  winner_of(s: product.fabric.selection.select_supply(
     requirements: requirements,
     candidates: candidates,
     duration: ninety_seconds(),
-    maximum_buy_order: money_amount_micro(count: 1000000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+    budget_currency: extdeps.currency.currency.Usd,
     delay_valuation: no_delay_valuation(),
-    tie: StableRosterOrder,
-    affinity: "test.demand" as PlacementAffinityKey,
+    tie: product.fabric.supply.StableRosterOrder,
+    affinity: "test.demand" as product.fabric.supply.PlacementAffinityKey,
   ))
 }
 
 fn selected_under(
-  offer: SupplierOffer<NonEmptyStr>,
-  admission: ProviderUseAdmission<NonEmptyStr>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-) -> List<SelectedOffer<NonEmptyStr>> {
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  admission: product.fabric.provider_admission.ProviderUseAdmission<std.types.NonEmptyStr>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
   ranked(
     requirements: requirements_met_by(offer: offer),
     candidates: bound(offer: offer, admission: admission, demand: demand, work: work),
@@ -115,8 +98,8 @@ fn selected_under(
 }
 
 fn selected_from_population(
-  requirements: ExecutionRequirements,
-  candidates: List<CandidateOffer<NonEmptyStr>>,
-) -> List<SelectedOffer<NonEmptyStr>> {
+  requirements: product.fabric.work.ExecutionRequirements,
+  candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
+) -> std.types.List<product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>> {
   ranked(requirements: requirements, candidates: candidates)
 }

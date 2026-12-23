@@ -1,12 +1,7 @@
 module test.claim.build_cache_ensure
 
-import std.live_tree { LiveTreeDisposition }
-import gunbc.build_cache.build_cache_ensure {
-  build_cache_ensure_is_converged
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn ci() -> BuildCacheInstance { ci_cache_instance(host: "srv1") }
 fn session() -> BuildCacheInstance { session_cache_instance(host: "srv1") }
@@ -111,7 +106,7 @@ test fn witness_srv1_live_wrong_owner_refuses_rather_than_evicting() -> Bool {
     },
     path: EndpointListening { owner: srv1_stranded_owner() },
   )
-  (ensure_yields_unit(admission: a) == false) && (build_cache_ensure_is_converged(admission: a) == false)
+  (ensure_yields_unit(admission: a) == false) && (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
 }
 
 test fn witness_srv4_stale_socket_is_admitted_with_unlink_first() -> Bool {
@@ -134,7 +129,7 @@ test fn witness_an_already_managed_endpoint_is_converged_and_emits_nothing() -> 
     placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
     path: EndpointListening { owner: srv1_stranded_owner() },
   )
-  build_cache_ensure_is_converged(admission: a) && (ensure_yields_unit(admission: a) == false)
+  gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) && (ensure_yields_unit(admission: a) == false)
 }
 
 test fn witness_our_unit_holding_a_dead_socket_is_not_converged() -> Bool {
@@ -144,7 +139,7 @@ test fn witness_our_unit_holding_a_dead_socket_is_not_converged() -> Bool {
       detail: "the socket at the endpoint path is held open by a live process but has no listen entry" as NonEmptyStr,
     },
   )
-  (build_cache_ensure_is_converged(admission: a) == false)
+  (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
     && (ensure_yields_unit(admission: a) == false)
     && string_contains(
       s: gunbc.build_cache.build_cache_ensure.ensure_admission_refusal_reason(admission: a),
@@ -159,7 +154,7 @@ test fn witness_an_unreadable_path_under_our_own_unit_is_not_converged() -> Bool
       reason: EndpointPathUnreadable { detail: "stat on the endpoint path was denied" as NonEmptyStr },
     },
   )
-  (build_cache_ensure_is_converged(admission: a) == false) && (ensure_yields_unit(admission: a) == false)
+  (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false) && (ensure_yields_unit(admission: a) == false)
 }
 
 test fn witness_a_managed_unit_that_is_not_ours_is_not_converged() -> Bool {
@@ -167,7 +162,7 @@ test fn witness_a_managed_unit_that_is_not_ours_is_not_converged() -> Bool {
     placement: ServerManagedUnitOwned { unit: "ctrl-sccache.service" as NonEmptyStr },
     path: EndpointListening { owner: srv1_stranded_owner() },
   )
-  build_cache_ensure_is_converged(admission: a) == false
+  gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false
 }
 
 test fn witness_unknown_placement_refuses_before_reading_the_path() -> Bool {
@@ -175,7 +170,7 @@ test fn witness_unknown_placement_refuses_before_reading_the_path() -> Bool {
     placement: ServerPlacementUnknown { detail: "owner cgroup unclassifiable" as NonEmptyStr },
     path: EndpointPathAbsent,
   )
-  (ensure_yields_unit(admission: a) == false) && (build_cache_ensure_is_converged(admission: a) == false)
+  (ensure_yields_unit(admission: a) == false) && (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
 }
 
 test fn witness_a_path_conflict_is_never_admitted() -> Bool {

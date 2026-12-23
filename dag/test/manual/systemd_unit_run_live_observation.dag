@@ -1,52 +1,39 @@
 module test.manual.systemd_unit_run_live_observation
 
-import std.types { String, NonEmptyStr, Bool }
-import std.resources { Filesystem }
-import extdeps.filesystem.filesystem_io
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.systemd { systemd_unit_property_wire, InvocationIDProperty }
-import extdeps.systemd.systemctl
-import extdeps.linux.kernel_random { kernel_boot_id_path }
-import extdeps.linux.proc_stat { proc_stat_path }
-import gunbc.systemd_unit_invocation_liveness {
-  SystemManager, UnitInvocationPresent, UnitInvocationUnreadable,
-  unit_invocation_observation, unit_invocation_holder_liveness,
-}
-import std.durable_exclusive_hold { HolderObservedLive, HolderLivenessUnobservable }
 
 fn live_unit_observation(unit: String) -> UnitInvocationObservation
   uses fs: Filesystem
 {
-  let inv = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
-  let boot = Filesystem.Read(path: kernel_boot_id_path)
-  let stat = Filesystem.Read(path: proc_stat_path)
-  if !inv.success || !boot.success || !stat.success { UnitInvocationUnreadable { cause: "the unit run was not read from the host" as NonEmptyStr } }
-  else { unit_invocation_observation(manager: SystemManager, unit: unit as NonEmptyStr, boot_id_text: boot.content, proc_stat_text: stat.content, invocation_text: inv.value) }
+  let inv = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
+  let boot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
+  let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
+  if !inv.success || !boot.success || !stat.success { gunbc.systemd_unit_invocation_liveness.UnitInvocationUnreadable { cause: "the unit run was not read from the host" as std.types.NonEmptyStr } }
+  else { gunbc.systemd_unit_invocation_liveness.unit_invocation_observation(manager: gunbc.systemd_unit_invocation_liveness.SystemManager, unit: unit as std.types.NonEmptyStr, boot_id_text: boot.content, proc_stat_text: stat.content, invocation_text: inv.value) }
 }
 
-fn systemd_unit_run_live_observation(unit: String, other_unit: String, expected_invocation: String, expected_boot_id: String, expected_btime: String) -> ProcessExit
+fn systemd_unit_run_live_observation(unit: String, other_unit: String, expected_invocation: String, expected_boot_id: String, expected_btime: String) -> std.process.ProcessExit
   uses fs: Filesystem
 {
   match live_unit_observation(unit: unit) {
-    UnitInvocationPresent { unit: _, run: r } => {
+    gunbc.systemd_unit_invocation_liveness.UnitInvocationPresent { unit: _, run: r } => {
       let again = live_unit_observation(unit: unit)
-      match unit_invocation_holder_liveness(recorded: r, holder_unit: unit as NonEmptyStr, observed: again) {
-        HolderObservedLive { evidence: _ } =>
+      match gunbc.systemd_unit_invocation_liveness.unit_invocation_holder_liveness(recorded: r, holder_unit: unit as std.types.NonEmptyStr, observed: again) {
+        std.durable_exclusive_hold.HolderObservedLive { evidence: _ } =>
           if expected_invocation != "" && !((r.invocation_id as String) == expected_invocation && (r.boot_id as String) == expected_boot_id && concat("", r.boot_started_at) == expected_btime) {
-            exit_failure(reason: join(["the observed run differs from the referent: invocation=", r.invocation_id as String, " boot_id=", r.boot_id as String, " btime=", concat("", r.boot_started_at)], ""))
-          } else if other_unit == "" { ExitSuccess }
+            std.process.exit_failure(reason: join(["the observed run differs from the referent: invocation=", r.invocation_id as String, " boot_id=", r.boot_id as String, " btime=", concat("", r.boot_started_at)], ""))
+          } else if other_unit == "" { std.process.ExitSuccess }
           else { match live_unit_observation(unit: other_unit) {
-            UnitInvocationPresent { unit: _, run: o } =>
-              if (o.invocation_id as String) == (r.invocation_id as String) { exit_failure(reason: "a second, different unit carries the same InvocationID") }
-              else { match unit_invocation_holder_liveness(recorded: r, holder_unit: unit as NonEmptyStr, observed: live_unit_observation(unit: other_unit)) {
-                HolderLivenessUnobservable { cause: _ } => ExitSuccess
-                _ => exit_failure(reason: "an observation of another unit was judged a verdict on the first unit's holder")
+            gunbc.systemd_unit_invocation_liveness.UnitInvocationPresent { unit: _, run: o } =>
+              if (o.invocation_id as String) == (r.invocation_id as String) { std.process.exit_failure(reason: "a second, different unit carries the same InvocationID") }
+              else { match gunbc.systemd_unit_invocation_liveness.unit_invocation_holder_liveness(recorded: r, holder_unit: unit as std.types.NonEmptyStr, observed: live_unit_observation(unit: other_unit)) {
+                std.durable_exclusive_hold.HolderLivenessUnobservable { cause: _ } => std.process.ExitSuccess
+                _ => std.process.exit_failure(reason: "an observation of another unit was judged a verdict on the first unit's holder")
               } }
-            _ => exit_failure(reason: "the second unit was not observed")
+            _ => std.process.exit_failure(reason: "the second unit was not observed")
           } }
-        _ => exit_failure(reason: "the second fresh observation was not judged the same live run")
+        _ => std.process.exit_failure(reason: "the second fresh observation was not judged the same live run")
       }
     }
-    _ => exit_failure(reason: "the unit run was not observed")
+    _ => std.process.exit_failure(reason: "the unit run was not observed")
   }
 }

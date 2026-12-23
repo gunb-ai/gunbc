@@ -1,43 +1,32 @@
 module gunbc.review_sheet_ci_prospect_kind
 
-import std.types { List, NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import gunbc.review_sheet_projection { ci_prospect_sheet_schema }
-import gunbc.review_sheet_drive_converge { ci_prospect_sheet_marker_value }
-import gunbc.review_sheet_format_actuator {
-  FormatRule,
-  RuleTextContains,
-  standing_admitted_color,
-  standing_refused_color,
-}
-import gunbc.review_sheet_kind { ReviewSheetKind, ReviewSheetTab, TabRowsWrittenElsewhere }
 
-data ci_prospect_sheet_name: NonEmptyStr = "CI prospect sheet"
+data ci_prospect_sheet_name: std.types.NonEmptyStr = "CI prospect sheet"
 
-data ci_prospect_tab_title: NonEmptyStr = "Sheet1"
+data ci_prospect_tab_title: std.types.NonEmptyStr = "Sheet1"
 
-fn ci_prospect_format_rules() -> List<FormatRule> {
+fn ci_prospect_format_rules() -> std.types.List<gunbc.review_sheet_format_actuator.FormatRule> {
   [
-    FormatRule { column: "Standing" as NonEmptyStr, condition: RuleTextContains { fragment: "Opportunity" }, color: standing_admitted_color() },
-    FormatRule { column: "Standing" as NonEmptyStr, condition: RuleTextContains { fragment: "Arbitrage" }, color: standing_admitted_color() },
-    FormatRule { column: "Standing" as NonEmptyStr, condition: RuleTextContains { fragment: "Incompatible" }, color: standing_refused_color() },
-    FormatRule { column: "Standing" as NonEmptyStr, condition: RuleTextContains { fragment: "Required" }, color: standing_refused_color() },
-    FormatRule { column: "Standing" as NonEmptyStr, condition: RuleTextContains { fragment: "Replay" }, color: standing_refused_color() },
+    gunbc.review_sheet_format_actuator.FormatRule { column: "Standing" as std.types.NonEmptyStr, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: "Opportunity" }, color: gunbc.review_sheet_format_actuator.standing_admitted_color() },
+    gunbc.review_sheet_format_actuator.FormatRule { column: "Standing" as std.types.NonEmptyStr, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: "Arbitrage" }, color: gunbc.review_sheet_format_actuator.standing_admitted_color() },
+    gunbc.review_sheet_format_actuator.FormatRule { column: "Standing" as std.types.NonEmptyStr, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: "Incompatible" }, color: gunbc.review_sheet_format_actuator.standing_refused_color() },
+    gunbc.review_sheet_format_actuator.FormatRule { column: "Standing" as std.types.NonEmptyStr, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: "Required" }, color: gunbc.review_sheet_format_actuator.standing_refused_color() },
+    gunbc.review_sheet_format_actuator.FormatRule { column: "Standing" as std.types.NonEmptyStr, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: "Replay" }, color: gunbc.review_sheet_format_actuator.standing_refused_color() },
   ]
 }
 
-fn ci_prospect_review_sheet_kind() -> ReviewSheetKind {
-  ReviewSheetKind {
-    kind_id: "ci-prospect" as NonEmptyStr,
+fn ci_prospect_review_sheet_kind() -> gunbc.review_sheet_kind.ReviewSheetKind {
+  gunbc.review_sheet_kind.ReviewSheetKind {
+    kind_id: "ci-prospect" as std.types.NonEmptyStr,
     sheet_name: ci_prospect_sheet_name,
-    marker_value: ci_prospect_sheet_marker_value,
-    tabs: FreeSemigroup {
-      head: ReviewSheetTab {
+    marker_value: gunbc.review_sheet_drive_converge.ci_prospect_sheet_marker_value,
+    tabs: std.algebra.FreeSemigroup {
+      head: gunbc.review_sheet_kind.ReviewSheetTab {
         title: ci_prospect_tab_title,
-        schema: ci_prospect_sheet_schema(),
+        schema: gunbc.review_sheet_projection.ci_prospect_sheet_schema(),
         rules: ci_prospect_format_rules(),
         content: [],
-        rows: TabRowsWrittenElsewhere { writer: "a writer outside this converge: the live rows were written once from outside the corpus, and the planned writer strategy.ci_prospect_sheet_write (gunbc-private) has not landed" as NonEmptyStr },
+        rows: gunbc.review_sheet_kind.TabRowsWrittenElsewhere { writer: "a writer outside this converge: the live rows were written once from outside the corpus, and the planned writer strategy.ci_prospect_sheet_write (gunbc-private) has not landed" as std.types.NonEmptyStr },
       },
       tail: [],
     },

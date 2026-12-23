@@ -1,15 +1,12 @@
 module gunbc.guarantee_stall.information_retrieval_transport_cannot_report_status_stall
 
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data information_retrieval_transport_cannot_report_status_stall: GuaranteeStall = GuaranteeStall {
+data information_retrieval_transport_cannot_report_status_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "gunbc.information_retrieval -- a live retrieval cannot reach CitationRepresentationVerified, so admissible evidence is unreachable from the network path",
-  current: Mitigatable,
-  ceiling: StructurallyGuaranteed,
-  blocker: ClimbableButUnbuilt,
-  population: BoundedPopulation {
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+  population: gunbc.guarantee_stall.BoundedPopulation {
     members: [
       "gunbc.information_retrieval information_retrieve_evidence -- the reachable arm yields InformationEvidenceUnobservable because neither the response status nor a body digest is observed",
       "gunbc.information_query information_evidence_from_verification -- its CitationRepresentationVerified arm is exercised only by witnesses over authored receipts, never by a live fetch",
@@ -17,5 +14,5 @@ data information_retrieval_transport_cannot_report_status_stall: GuaranteeStall 
       "gunbc.information_retrieval information_retrieve_evidence, success arm -- UNEXERCISED BY ANY EXECUTING CONSUMER. http.Client.GetBounded answers the merge envelope from a mock_response fixed at { success: false }, so the reaching-the-network branch never runs on the path that gates; an always-Unavailable regression cannot be caught there. Enrolling the witness as a bin_wet row would NOT close this: that lane has executed nothing since 2026-08-15 (gunbc.ci.ci_layer_roots excl_bin_wet_reason), so it would report the arm as covered while running it less often than the hermetic path does"
     ]
   },
-  next_rung_trigger: climbs_when(capability: "EITHER a live-execution lane that actually runs -- the bin_wet batch restored, or an equivalent whose members are joined back at identity grain so a member that stops executing refuses rather than reading as covered -- OR mock_response coverage whose success is a parameter of the fixture rather than a constant, so both arms are reachable hermetically. AND a retrieval operation that reports what it actually saw -- the response status code, and a digest of the response body computed without a filesystem round trip -- so that a CitationRetrievalObservation can be constructed with every field witnessed rather than one field inferred. NOT satisfied by adding a status field that the transport still does not observe, which is the fabrication this row exists to keep refused.")
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "EITHER a live-execution lane that actually runs -- the bin_wet batch restored, or an equivalent whose members are joined back at identity grain so a member that stops executing refuses rather than reading as covered -- OR mock_response coverage whose success is a parameter of the fixture rather than a constant, so both arms are reachable hermetically. AND a retrieval operation that reports what it actually saw -- the response status code, and a digest of the response body computed without a filesystem round trip -- so that a CitationRetrievalObservation can be constructed with every field witnessed rather than one field inferred. NOT satisfied by adding a status field that the transport still does not observe, which is the fabrication this row exists to keep refused.")
 }

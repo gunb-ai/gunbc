@@ -1,11 +1,5 @@
 module test.claim.plain_call_result_wrap_roster
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 fn plain_call_declared_shadow_source() -> String {
   "module wrapplaincall\n\nimport std.types { Int }\n\nfn skip(xs: List<Int>, n: Int) -> List<Int> {\n  xs\n}\n\nfn remaining(xs: List<Int>) -> List<Int> {\n  skip(xs: xs, n: 1)\n}\n"
 }
@@ -18,11 +12,11 @@ fn method_template_source() -> String {
   "module wrapmethodcall\n\nimport std.types { Int }\n\nfn rest(xs: List<Int>) -> List<Int> {\n  xs.skip(n: 1)\n}\n"
 }
 
-test data plain_call_to_declared_method_roster_name_is_not_wrapped: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(plain_call_declared_shadow_source())), "src/wrapplaincall.rs", ["pub fn remaining("], ["Rc::new(skip("])
+test data plain_call_to_declared_method_roster_name_is_not_wrapped: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(plain_call_declared_shadow_source())), "src/wrapplaincall.rs", ["pub fn remaining("], ["Rc::new(skip("])
 
-test data plain_call_to_rt_bridge_keeps_its_wrap: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(plain_call_rt_bridge_source())), "src/wrapplaincallrt.rs", ["Rc::new(v1_rt::map_keys("], [])
+test data plain_call_to_rt_bridge_keeps_its_wrap: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(plain_call_rt_bridge_source())), "src/wrapplaincallrt.rs", ["Rc::new(v1_rt::map_keys("], [])
 
-test data method_template_call_keeps_its_wrap: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(method_template_source())), "src/wrapmethodcall.rs", ["Rc::new(", "v1_rt::list_skip(&"], [])
+test data method_template_call_keeps_its_wrap: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(method_template_source())), "src/wrapmethodcall.rs", ["Rc::new(", "v1_rt::list_skip(&"], [])

@@ -1,41 +1,5 @@
 module gunbc.harness.harness_reasoning_wire
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count }
-import extdeps.languages.json.emit { JsonKeyValue, JsonBool, json_kv, json_string, json_object }
-import extdeps.openrouter.openrouter {
-  OpenRouterReasoningEffort, EffortHigh, EffortMedium, OpenRouterEffortAdmission, EffortAdmitted, EffortNotSupported,
-  openrouter_effort_admitted, openrouter_reasoning_effort_wire, openrouter_message_reasoning_field,
-}
-import extdeps.openrouter.nvidia_nemotron_3_ultra_free {
-  nemotron_ultra_free_model_id, nemotron_ultra_free_context_length, nemotron_ultra_free_supported_efforts,
-  nemotron_ultra_free_reasoning_mandatory,
-}
-import extdeps.nvidia.nemotron_3_ultra { nemotron_ultra_thinking_end_token }
-import gunbc.spark.serving_arm {
-  ReasoningResponseProjection, ParsedReasoningField, InlineReasoning,
-  gitcommit90_sm121_exl3_row, gunbc_sparkrun_ds4_row,
-}
-import extdeps.ninfer.ninfer_serve { ninfer_message_reasoning_field, ninfer_inline_think_end_token }
-import extdeps.ninfer.qwen3_8_27b_nvfp4 { qwen3_8_27b_nvfp4_row }
-import gunbc.harness.operator_pod_launch { operator_pod_ninfer_launch }
-import gunbc.serving.router_dev_policy { router_dev_srv1_site }
-import std.optional { Present, Absent }
-import extdeps.strata.strata_server { strata_message_reasoning_field, strata_thinking_end_token, strata_reasoning_effort_off , strata_reasoning_effort_standard, strata_reasoning_effort_max, strata_server_parses_reasoning }
-import extdeps.cited_field { row_field_grounded }
-import extdeps.deepseek.deepseek_v4 {
-  deepseek_v4_vllm_thinking_kwarg, deepseek_v4_vllm_reasoning_effort_kwarg,
-  deepseek_v4_thinking_end_token, deepseek_v4_chat_reasoning_field,
-  deepseek_v4_chat_reasoning_field_vllm_alias, deepseek_v4_context_length,
-  DeepseekV4ThinkMax, deepseek_v4_reasoning_mode_wire,
-}
-import extdeps.zhipu.glm_5_3_flash {
-  glm_5_3_flash_model_id, glm_5_3_flash_reasoning_effort_kwarg, glm_5_3_flash_clear_thinking_kwarg,
-  glm_5_3_flash_thinking_end_token, glm_5_3_flash_chat_reasoning_field, glm_5_3_flash_context_length,
-  GlmEffortHigh, GlmEffortMax, glm_5_3_flash_reasoning_effort_wire,
-  glm_5_3_flash_vllm_tool_call_parser,
-}
 
 type HarnessServingUnit
   = DeepseekV4FlashOnVllm
@@ -50,7 +14,7 @@ type HarnessServingUnitFungibilityPair {
   right: HarnessServingUnit
 }
 
-data harness_serving_unit_fungible_pairs: List<HarnessServingUnitFungibilityPair> = []
+data harness_serving_unit_fungible_pairs: std.types.List<HarnessServingUnitFungibilityPair> = []
 
 type HarnessServingUnitCompatibility
   = HarnessUnitsIdentical
@@ -102,14 +66,14 @@ fn harness_serving_unit_compatibility(
   }
 }
 
-fn harness_serving_unit_wire(unit: HarnessServingUnit) -> NonEmptyStr {
+fn harness_serving_unit_wire(unit: HarnessServingUnit) -> std.types.NonEmptyStr {
   match unit {
-    DeepseekV4FlashOnVllm => "deepseek-v4-flash on vllm" as NonEmptyStr
-    Glm53FlashOnVllm => "glm-5.3-flash on vllm" as NonEmptyStr
-    NemotronUltraFreeOnOpenRouter => "nemotron-3-ultra:free on openrouter" as NonEmptyStr
-    Qwen3_8_27bOnNinfer => "qwen3.8-27b on ninfer" as NonEmptyStr
-    Qwen38FlashNextOnFabricRouter => "qwen3.8-flash-next on fabric router" as NonEmptyStr
-    Qwen38FlashNextIq3sOnSrv4Strata => "qwen3.8-flash-next-iq3_s on srv4 strata" as NonEmptyStr
+    DeepseekV4FlashOnVllm => "deepseek-v4-flash on vllm" as std.types.NonEmptyStr
+    Glm53FlashOnVllm => "glm-5.3-flash on vllm" as std.types.NonEmptyStr
+    NemotronUltraFreeOnOpenRouter => "nemotron-3-ultra:free on openrouter" as std.types.NonEmptyStr
+    Qwen3_8_27bOnNinfer => "qwen3.8-27b on ninfer" as std.types.NonEmptyStr
+    Qwen38FlashNextOnFabricRouter => "qwen3.8-flash-next on fabric router" as std.types.NonEmptyStr
+    Qwen38FlashNextIq3sOnSrv4Strata => "qwen3.8-flash-next-iq3_s on srv4 strata" as std.types.NonEmptyStr
   }
 }
 
@@ -134,30 +98,30 @@ type HarnessReasoningLevel
   | ReasoningStandard
   | ReasoningMaximum
 
-fn harness_reasoning_level_wire(level: HarnessReasoningLevel) -> NonEmptyStr {
+fn harness_reasoning_level_wire(level: HarnessReasoningLevel) -> std.types.NonEmptyStr {
   match level {
-    ReasoningOff => "off" as NonEmptyStr
-    ReasoningStandard => "standard" as NonEmptyStr
-    ReasoningMaximum => "maximum" as NonEmptyStr
+    ReasoningOff => "off" as std.types.NonEmptyStr
+    ReasoningStandard => "standard" as std.types.NonEmptyStr
+    ReasoningMaximum => "maximum" as std.types.NonEmptyStr
   }
 }
 
 type HarnessReasoningKwargs
-  = ReasoningKwargsAdmitted { kwargs: List<JsonKeyValue> }
-  | ReasoningLevelUnsupported { unit: NonEmptyStr, level: NonEmptyStr, cause: NonEmptyStr }
+  = ReasoningKwargsAdmitted { kwargs: std.types.List<extdeps.languages.json.emit.JsonKeyValue> }
+  | ReasoningLevelUnsupported { unit: std.types.NonEmptyStr, level: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn harness_deepseek_reasoning_kwargs(level: HarnessReasoningLevel) -> HarnessReasoningKwargs {
   match level {
     ReasoningOff => ReasoningKwargsAdmitted { kwargs: [] }
     ReasoningStandard =>
-      ReasoningKwargsAdmitted { kwargs: [json_kv(key: "chat_template_kwargs", value: json_object([
-        json_kv(key: deepseek_v4_vllm_thinking_kwarg as String, value: JsonBool { value: true }),
+      ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "chat_template_kwargs", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: extdeps.deepseek.deepseek_v4.deepseek_v4_vllm_thinking_kwarg as String, value: extdeps.languages.json.emit.JsonBool { value: true }),
       ]))] }
     ReasoningMaximum =>
-      ReasoningKwargsAdmitted { kwargs: [json_kv(key: "chat_template_kwargs", value: json_object([
-        json_kv(key: deepseek_v4_vllm_thinking_kwarg as String, value: JsonBool { value: true }),
-        json_kv(key: deepseek_v4_vllm_reasoning_effort_kwarg as String,
-                value: json_string(s: deepseek_v4_reasoning_mode_wire(mode: DeepseekV4ThinkMax) as String)),
+      ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "chat_template_kwargs", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: extdeps.deepseek.deepseek_v4.deepseek_v4_vllm_thinking_kwarg as String, value: extdeps.languages.json.emit.JsonBool { value: true }),
+        extdeps.languages.json.emit.json_kv(key: extdeps.deepseek.deepseek_v4.deepseek_v4_vllm_reasoning_effort_kwarg as String,
+                value: extdeps.languages.json.emit.json_string(s: extdeps.deepseek.deepseek_v4.deepseek_v4_reasoning_mode_wire(mode: extdeps.deepseek.deepseek_v4.DeepseekV4ThinkMax) as String)),
       ]))] }
   }
 }
@@ -167,58 +131,58 @@ fn harness_glm_reasoning_kwargs(level: HarnessReasoningLevel) -> HarnessReasonin
     ReasoningOff => ReasoningLevelUnsupported {
       unit: harness_serving_unit_wire(unit: Glm53FlashOnVllm),
       level: harness_reasoning_level_wire(level: ReasoningOff),
-      cause: "GLM-5.3-Flash reasons unconditionally: its generation prompt opens the think block and reasoning_effort defaults to max when the key is absent, so no request turns reasoning off. Its floor is the low effort, which is a reduction and not a disable; sending it under the name of off would answer a question the model cannot be asked" as NonEmptyStr,
+      cause: "GLM-5.3-Flash reasons unconditionally: its generation prompt opens the think block and reasoning_effort defaults to max when the key is absent, so no request turns reasoning off. Its floor is the low effort, which is a reduction and not a disable; sending it under the name of off would answer a question the model cannot be asked" as std.types.NonEmptyStr,
     }
     ReasoningStandard =>
-      ReasoningKwargsAdmitted { kwargs: [json_kv(key: "chat_template_kwargs", value: json_object([
-        json_kv(key: glm_5_3_flash_reasoning_effort_kwarg as String,
-                value: json_string(s: glm_5_3_flash_reasoning_effort_wire(effort: GlmEffortHigh) as String)),
-        json_kv(key: glm_5_3_flash_clear_thinking_kwarg as String, value: JsonBool { value: false }),
+      ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "chat_template_kwargs", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_kwarg as String,
+                value: extdeps.languages.json.emit.json_string(s: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_wire(effort: extdeps.zhipu.glm_5_3_flash.GlmEffortHigh) as String)),
+        extdeps.languages.json.emit.json_kv(key: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_clear_thinking_kwarg as String, value: extdeps.languages.json.emit.JsonBool { value: false }),
       ]))] }
     ReasoningMaximum =>
-      ReasoningKwargsAdmitted { kwargs: [json_kv(key: "chat_template_kwargs", value: json_object([
-        json_kv(key: glm_5_3_flash_reasoning_effort_kwarg as String,
-                value: json_string(s: glm_5_3_flash_reasoning_effort_wire(effort: GlmEffortMax) as String)),
-        json_kv(key: glm_5_3_flash_clear_thinking_kwarg as String, value: JsonBool { value: false }),
+      ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "chat_template_kwargs", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_kwarg as String,
+                value: extdeps.languages.json.emit.json_string(s: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_wire(effort: extdeps.zhipu.glm_5_3_flash.GlmEffortMax) as String)),
+        extdeps.languages.json.emit.json_kv(key: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_clear_thinking_kwarg as String, value: extdeps.languages.json.emit.JsonBool { value: false }),
       ]))] }
   }
 }
 
-fn harness_openrouter_level_effort(level: HarnessReasoningLevel) -> OpenRouterReasoningEffort? {
+fn harness_openrouter_level_effort(level: HarnessReasoningLevel) -> extdeps.openrouter.openrouter.OpenRouterReasoningEffort? {
   match level {
     ReasoningOff => none
-    ReasoningStandard => Present { value: EffortMedium }
-    ReasoningMaximum => Present { value: EffortHigh }
+    ReasoningStandard => std.optional.Present { value: extdeps.openrouter.openrouter.EffortMedium }
+    ReasoningMaximum => std.optional.Present { value: extdeps.openrouter.openrouter.EffortHigh }
   }
 }
 
-fn harness_openrouter_reasoning_kwargs(unit: HarnessServingUnit, level: HarnessReasoningLevel, supported: List<OpenRouterReasoningEffort>, mandatory: Bool) -> HarnessReasoningKwargs {
+fn harness_openrouter_reasoning_kwargs(unit: HarnessServingUnit, level: HarnessReasoningLevel, supported: std.types.List<extdeps.openrouter.openrouter.OpenRouterReasoningEffort>, mandatory: Bool) -> HarnessReasoningKwargs {
   match harness_openrouter_level_effort(level: level) {
-    Absent =>
+    std.optional.Absent =>
       if mandatory {
         ReasoningLevelUnsupported {
           unit: harness_serving_unit_wire(unit: unit),
           level: harness_reasoning_level_wire(level: level),
-          cause: "the listing marks reasoning mandatory, so a request with reasoning disabled is not one it admits" as NonEmptyStr,
+          cause: "the listing marks reasoning mandatory, so a request with reasoning disabled is not one it admits" as std.types.NonEmptyStr,
         }
       } else {
-        ReasoningKwargsAdmitted { kwargs: [json_kv(key: "reasoning", value: json_object([
-          json_kv(key: "enabled", value: JsonBool { value: false }),
+        ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "reasoning", value: extdeps.languages.json.emit.json_object([
+          extdeps.languages.json.emit.json_kv(key: "enabled", value: extdeps.languages.json.emit.JsonBool { value: false }),
         ]))] }
       }
-    Present { value: effort } =>
-      match openrouter_effort_admitted(effort: effort, supported: supported) {
-        EffortNotSupported { effort: e, supported: _ } => ReasoningLevelUnsupported {
+    std.optional.Present { value: effort } =>
+      match extdeps.openrouter.openrouter.openrouter_effort_admitted(effort: effort, supported: supported) {
+        extdeps.openrouter.openrouter.EffortNotSupported { effort: e, supported: _ } => ReasoningLevelUnsupported {
           unit: harness_serving_unit_wire(unit: unit),
           level: harness_reasoning_level_wire(level: level),
           cause: join([
-            "the level maps to reasoning effort ", openrouter_reasoning_effort_wire(e: e) as String,
+            "the level maps to reasoning effort ", extdeps.openrouter.openrouter.openrouter_reasoning_effort_wire(e: e) as String,
             ", which the listing's supported_efforts do not include; an unsupported effort is translated by the router to a setting the caller never sees, so it is refused rather than sent",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
-        EffortAdmitted { effort: e } =>
-          ReasoningKwargsAdmitted { kwargs: [json_kv(key: "reasoning", value: json_object([
-            json_kv(key: "effort", value: json_string(s: openrouter_reasoning_effort_wire(e: e) as String)),
+        extdeps.openrouter.openrouter.EffortAdmitted { effort: e } =>
+          ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "reasoning", value: extdeps.languages.json.emit.json_object([
+            extdeps.languages.json.emit.json_kv(key: "effort", value: extdeps.languages.json.emit.json_string(s: extdeps.openrouter.openrouter.openrouter_reasoning_effort_wire(e: e) as String)),
           ]))] }
       }
   }
@@ -229,7 +193,7 @@ fn harness_ninfer_reasoning_kwargs(unit: HarnessServingUnit, level: HarnessReaso
     ReasoningOff => ReasoningLevelUnsupported {
       unit: harness_serving_unit_wire(unit: unit),
       level: harness_reasoning_level_wire(level: level),
-      cause: "thinking is on server-side by default and only the launch flag --no-thinking is known to turn it off; no per-request switch has been read" as NonEmptyStr,
+      cause: "thinking is on server-side by default and only the launch flag --no-thinking is known to turn it off; no per-request switch has been read" as std.types.NonEmptyStr,
     }
     ReasoningStandard => ReasoningKwargsAdmitted { kwargs: [] }
     ReasoningMaximum => ReasoningKwargsAdmitted { kwargs: [] }
@@ -237,8 +201,8 @@ fn harness_ninfer_reasoning_kwargs(unit: HarnessServingUnit, level: HarnessReaso
 }
 
 fn harness_fabric_router_reasoning_kwargs(level: HarnessReasoningLevel) -> HarnessReasoningKwargs {
-  ReasoningKwargsAdmitted { kwargs: [json_kv(key: "chat_template_kwargs", value: json_object([
-    json_kv(key: "reasoning_effort", value: json_string(s: match level {
+  ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "chat_template_kwargs", value: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "reasoning_effort", value: extdeps.languages.json.emit.json_string(s: match level {
       ReasoningOff => "none"
       ReasoningStandard => "medium"
       ReasoningMaximum => "xhigh"
@@ -246,37 +210,37 @@ fn harness_fabric_router_reasoning_kwargs(level: HarnessReasoningLevel) -> Harne
   ]))] }
 }
 
-fn harness_fabric_router_context_ceiling() -> TokenCount {
-  token_count(count: 229376)
+fn harness_fabric_router_context_ceiling() -> std.measure.TokenCount {
+  std.measure.token_count(count: 229376)
 }
 
 fn harness_strata_reasoning_kwargs(unit: HarnessServingUnit, level: HarnessReasoningLevel) -> HarnessReasoningKwargs {
   match level {
     ReasoningOff =>
-      match row_field_grounded(field: strata_reasoning_effort_off) {
-        Present { value: off } => ReasoningKwargsAdmitted { kwargs: [json_kv(key: "reasoning_effort", value: json_string(s: off as String))] }
-        Absent => ReasoningLevelUnsupported {
+      match extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_reasoning_effort_off) {
+        std.optional.Present { value: off } => ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "reasoning_effort", value: extdeps.languages.json.emit.json_string(s: off as String))] }
+        std.optional.Absent => ReasoningLevelUnsupported {
           unit: harness_serving_unit_wire(unit: unit),
           level: harness_reasoning_level_wire(level: level),
-          cause: "the engine's reasoning-off spelling is a TranscribedUncited figure and has not been read off a live reply" as NonEmptyStr,
+          cause: "the engine's reasoning-off spelling is a TranscribedUncited figure and has not been read off a live reply" as std.types.NonEmptyStr,
         }
       }
     ReasoningStandard =>
-      match row_field_grounded(field: strata_reasoning_effort_standard) {
-        Present { value: word } => ReasoningKwargsAdmitted { kwargs: [json_kv(key: "reasoning_effort", value: json_string(s: word as String))] }
-        Absent => ReasoningLevelUnsupported {
+      match extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_reasoning_effort_standard) {
+        std.optional.Present { value: word } => ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "reasoning_effort", value: extdeps.languages.json.emit.json_string(s: word as String))] }
+        std.optional.Absent => ReasoningLevelUnsupported {
           unit: harness_serving_unit_wire(unit: unit),
           level: harness_reasoning_level_wire(level: level),
-          cause: "the engine's word for an ordinary thinking round is a TranscribedUncited figure and has not been read off a live reply" as NonEmptyStr,
+          cause: "the engine's word for an ordinary thinking round is a TranscribedUncited figure and has not been read off a live reply" as std.types.NonEmptyStr,
         }
       }
     ReasoningMaximum =>
-      match row_field_grounded(field: strata_reasoning_effort_max) {
-        Present { value: word } => ReasoningKwargsAdmitted { kwargs: [json_kv(key: "reasoning_effort", value: json_string(s: word as String))] }
-        Absent => ReasoningLevelUnsupported {
+      match extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_reasoning_effort_max) {
+        std.optional.Present { value: word } => ReasoningKwargsAdmitted { kwargs: [extdeps.languages.json.emit.json_kv(key: "reasoning_effort", value: extdeps.languages.json.emit.json_string(s: word as String))] }
+        std.optional.Absent => ReasoningLevelUnsupported {
           unit: harness_serving_unit_wire(unit: unit),
           level: harness_reasoning_level_wire(level: level),
-          cause: "the engine's word for a maximum thinking round is a TranscribedUncited figure and has not been read off a live reply" as NonEmptyStr,
+          cause: "the engine's word for a maximum thinking round is a TranscribedUncited figure and has not been read off a live reply" as std.types.NonEmptyStr,
         }
       }
   }
@@ -287,7 +251,7 @@ fn harness_reasoning_kwargs_for(unit: HarnessServingUnit, level: HarnessReasonin
     DeepseekV4FlashOnVllm => harness_deepseek_reasoning_kwargs(level: level)
     Glm53FlashOnVllm => harness_glm_reasoning_kwargs(level: level)
     NemotronUltraFreeOnOpenRouter =>
-      harness_openrouter_reasoning_kwargs(unit: unit, level: level, supported: nemotron_ultra_free_supported_efforts, mandatory: nemotron_ultra_free_reasoning_mandatory)
+      harness_openrouter_reasoning_kwargs(unit: unit, level: level, supported: extdeps.openrouter.nvidia_nemotron_3_ultra_free.nemotron_ultra_free_supported_efforts, mandatory: extdeps.openrouter.nvidia_nemotron_3_ultra_free.nemotron_ultra_free_reasoning_mandatory)
     Qwen3_8_27bOnNinfer => harness_ninfer_reasoning_kwargs(unit: unit, level: level)
     Qwen38FlashNextOnFabricRouter => harness_fabric_router_reasoning_kwargs(level: level)
     Qwen38FlashNextIq3sOnSrv4Strata => harness_strata_reasoning_kwargs(unit: unit, level: level)
@@ -330,23 +294,23 @@ fn harness_unit_thinking_requested(unit: HarnessServingUnit, level: HarnessReaso
   }
 }
 
-data strata_srv4_daily_model_id: NonEmptyStr = "qwen3.8-flash-next-iq3_s" as NonEmptyStr
+data strata_srv4_daily_model_id: std.types.NonEmptyStr = "qwen3.8-flash-next-iq3_s" as std.types.NonEmptyStr
 
-fn harness_unit_model_id(unit: HarnessServingUnit) -> NonEmptyStr {
+fn harness_unit_model_id(unit: HarnessServingUnit) -> std.types.NonEmptyStr {
   match unit {
-    DeepseekV4FlashOnVllm => "deepseek-v4-flash:iq3s-split" as NonEmptyStr
-    Glm53FlashOnVllm => glm_5_3_flash_model_id
-    NemotronUltraFreeOnOpenRouter => nemotron_ultra_free_model_id
-    Qwen3_8_27bOnNinfer => operator_pod_ninfer_launch.model_id
-    Qwen38FlashNextOnFabricRouter => router_dev_srv1_site().model_alias as NonEmptyStr
+    DeepseekV4FlashOnVllm => "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr
+    Glm53FlashOnVllm => extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_model_id
+    NemotronUltraFreeOnOpenRouter => extdeps.openrouter.nvidia_nemotron_3_ultra_free.nemotron_ultra_free_model_id
+    Qwen3_8_27bOnNinfer => gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch.model_id
+    Qwen38FlashNextOnFabricRouter => gunbc.serving.router_dev_policy.router_dev_srv1_site().model_alias as std.types.NonEmptyStr
     Qwen38FlashNextIq3sOnSrv4Strata => strata_srv4_daily_model_id
   }
 }
 
-fn harness_unit_tool_call_parser(unit: HarnessServingUnit) -> NonEmptyStr? {
+fn harness_unit_tool_call_parser(unit: HarnessServingUnit) -> std.types.NonEmptyStr? {
   match unit {
-    DeepseekV4FlashOnVllm => Present { value: "deepseek_v4" as NonEmptyStr }
-    Glm53FlashOnVllm => Present { value: glm_5_3_flash_vllm_tool_call_parser }
+    DeepseekV4FlashOnVllm => std.optional.Present { value: "deepseek_v4" as std.types.NonEmptyStr }
+    Glm53FlashOnVllm => std.optional.Present { value: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_vllm_tool_call_parser }
     NemotronUltraFreeOnOpenRouter => none
     Qwen3_8_27bOnNinfer => none
     Qwen38FlashNextOnFabricRouter => none
@@ -354,49 +318,49 @@ fn harness_unit_tool_call_parser(unit: HarnessServingUnit) -> NonEmptyStr? {
   }
 }
 
-fn harness_unit_reasoning_projection(unit: HarnessServingUnit) -> ReasoningResponseProjection? {
+fn harness_unit_reasoning_projection(unit: HarnessServingUnit) -> gunbc.spark.serving_arm.ReasoningResponseProjection? {
   match unit {
-    DeepseekV4FlashOnVllm => gunbc_sparkrun_ds4_row.reasoning_projection
-    Glm53FlashOnVllm => gitcommit90_sm121_exl3_row.reasoning_projection
-    NemotronUltraFreeOnOpenRouter => Present { value: ParsedReasoningField { field: openrouter_message_reasoning_field } }
-    Qwen3_8_27bOnNinfer => Present { value: ParsedReasoningField { field: ninfer_message_reasoning_field } }
+    DeepseekV4FlashOnVllm => gunbc.spark.serving_arm.gunbc_sparkrun_ds4_row.reasoning_projection
+    Glm53FlashOnVllm => gunbc.spark.serving_arm.gitcommit90_sm121_exl3_row.reasoning_projection
+    NemotronUltraFreeOnOpenRouter => std.optional.Present { value: gunbc.spark.serving_arm.ParsedReasoningField { field: extdeps.openrouter.openrouter.openrouter_message_reasoning_field } }
+    Qwen3_8_27bOnNinfer => std.optional.Present { value: gunbc.spark.serving_arm.ParsedReasoningField { field: extdeps.ninfer.ninfer_serve.ninfer_message_reasoning_field } }
     Qwen38FlashNextOnFabricRouter => none
     Qwen38FlashNextIq3sOnSrv4Strata =>
-      match row_field_grounded(field: strata_message_reasoning_field) {
-        Present { value: f } => Present { value: ParsedReasoningField { field: f } }
-        Absent => none
+      match extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_message_reasoning_field) {
+        std.optional.Present { value: f } => std.optional.Present { value: gunbc.spark.serving_arm.ParsedReasoningField { field: f } }
+        std.optional.Absent => none
       }
   }
 }
 
-fn harness_unit_reasoning_field(unit: HarnessServingUnit) -> NonEmptyStr? {
+fn harness_unit_reasoning_field(unit: HarnessServingUnit) -> std.types.NonEmptyStr? {
   match harness_unit_reasoning_projection(unit: unit) {
-    Absent => harness_unit_model_reasoning_field(unit: unit)
-    Present { value: ParsedReasoningField { field: f } } => Present { value: f }
-    Present { value: InlineReasoning { end_token: _ } } => harness_unit_model_reasoning_field(unit: unit)
+    std.optional.Absent => harness_unit_model_reasoning_field(unit: unit)
+    std.optional.Present { value: gunbc.spark.serving_arm.ParsedReasoningField { field: f } } => std.optional.Present { value: f }
+    std.optional.Present { value: gunbc.spark.serving_arm.InlineReasoning { end_token: _ } } => harness_unit_model_reasoning_field(unit: unit)
   }
 }
 
-fn harness_unit_model_reasoning_field(unit: HarnessServingUnit) -> NonEmptyStr? {
+fn harness_unit_model_reasoning_field(unit: HarnessServingUnit) -> std.types.NonEmptyStr? {
   match unit {
-    DeepseekV4FlashOnVllm => Present { value: deepseek_v4_chat_reasoning_field }
-    Glm53FlashOnVllm => Present { value: glm_5_3_flash_chat_reasoning_field }
-    NemotronUltraFreeOnOpenRouter => Present { value: openrouter_message_reasoning_field }
-    Qwen3_8_27bOnNinfer => Present { value: ninfer_message_reasoning_field }
-    Qwen38FlashNextOnFabricRouter => Present { value: ninfer_message_reasoning_field }
-    Qwen38FlashNextIq3sOnSrv4Strata => row_field_grounded(field: strata_message_reasoning_field)
+    DeepseekV4FlashOnVllm => std.optional.Present { value: extdeps.deepseek.deepseek_v4.deepseek_v4_chat_reasoning_field }
+    Glm53FlashOnVllm => std.optional.Present { value: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_chat_reasoning_field }
+    NemotronUltraFreeOnOpenRouter => std.optional.Present { value: extdeps.openrouter.openrouter.openrouter_message_reasoning_field }
+    Qwen3_8_27bOnNinfer => std.optional.Present { value: extdeps.ninfer.ninfer_serve.ninfer_message_reasoning_field }
+    Qwen38FlashNextOnFabricRouter => std.optional.Present { value: extdeps.ninfer.ninfer_serve.ninfer_message_reasoning_field }
+    Qwen38FlashNextIq3sOnSrv4Strata => extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_message_reasoning_field)
   }
 }
 
-fn harness_unit_reasoning_field_aliases(unit: HarnessServingUnit) -> List<NonEmptyStr> {
+fn harness_unit_reasoning_field_aliases(unit: HarnessServingUnit) -> std.types.List<std.types.NonEmptyStr> {
   match harness_unit_reasoning_projection(unit: unit) {
-    Absent => [] as List<NonEmptyStr>
-    Present { value: ParsedReasoningField { field: _ } } =>
+    std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
+    std.optional.Present { value: gunbc.spark.serving_arm.ParsedReasoningField { field: _ } } =>
       match harness_unit_model_reasoning_field(unit: unit) {
-        Present { value: m } => [m]
-        Absent => [] as List<NonEmptyStr>
+        std.optional.Present { value: m } => [m]
+        std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
       }
-    Present { value: InlineReasoning { end_token: _ } } => [] as List<NonEmptyStr>
+    std.optional.Present { value: gunbc.spark.serving_arm.InlineReasoning { end_token: _ } } => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
@@ -408,41 +372,41 @@ fn harness_unit_server_parses_reasoning(unit: HarnessServingUnit) -> Bool {
     Qwen3_8_27bOnNinfer => true
     Qwen38FlashNextOnFabricRouter => false
     Qwen38FlashNextIq3sOnSrv4Strata =>
-      match row_field_grounded(field: strata_server_parses_reasoning) {
-        Present { value: parsed } => parsed
-        Absent => false
+      match extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_server_parses_reasoning) {
+        std.optional.Present { value: parsed } => parsed
+        std.optional.Absent => false
       }
   }
 }
 
-fn harness_unit_thinking_end_token(unit: HarnessServingUnit) -> NonEmptyStr? {
+fn harness_unit_thinking_end_token(unit: HarnessServingUnit) -> std.types.NonEmptyStr? {
   match unit {
-    DeepseekV4FlashOnVllm => Present { value: deepseek_v4_thinking_end_token }
-    Glm53FlashOnVllm => Present { value: glm_5_3_flash_thinking_end_token }
-    NemotronUltraFreeOnOpenRouter => Present { value: nemotron_ultra_thinking_end_token }
-    Qwen3_8_27bOnNinfer => Present { value: ninfer_inline_think_end_token.token }
-    Qwen38FlashNextOnFabricRouter => Present { value: ninfer_inline_think_end_token.token }
-    Qwen38FlashNextIq3sOnSrv4Strata => row_field_grounded(field: strata_thinking_end_token)
+    DeepseekV4FlashOnVllm => std.optional.Present { value: extdeps.deepseek.deepseek_v4.deepseek_v4_thinking_end_token }
+    Glm53FlashOnVllm => std.optional.Present { value: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_thinking_end_token }
+    NemotronUltraFreeOnOpenRouter => std.optional.Present { value: extdeps.nvidia.nemotron_3_ultra.nemotron_ultra_thinking_end_token }
+    Qwen3_8_27bOnNinfer => std.optional.Present { value: extdeps.ninfer.ninfer_serve.ninfer_inline_think_end_token.token }
+    Qwen38FlashNextOnFabricRouter => std.optional.Present { value: extdeps.ninfer.ninfer_serve.ninfer_inline_think_end_token.token }
+    Qwen38FlashNextIq3sOnSrv4Strata => extdeps.cited_field.row_field_grounded(field: extdeps.strata.strata_server.strata_thinking_end_token)
   }
 }
 
-fn harness_unit_declared_context_ceiling(unit: HarnessServingUnit) -> TokenCount {
+fn harness_unit_declared_context_ceiling(unit: HarnessServingUnit) -> std.measure.TokenCount {
   match unit {
-    DeepseekV4FlashOnVllm => deepseek_v4_context_length
-    Glm53FlashOnVllm => glm_5_3_flash_context_length
-    NemotronUltraFreeOnOpenRouter => nemotron_ultra_free_context_length
-    Qwen3_8_27bOnNinfer => qwen3_8_27b_nvfp4_row.context_tokens
+    DeepseekV4FlashOnVllm => extdeps.deepseek.deepseek_v4.deepseek_v4_context_length
+    Glm53FlashOnVllm => extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_context_length
+    NemotronUltraFreeOnOpenRouter => extdeps.openrouter.nvidia_nemotron_3_ultra_free.nemotron_ultra_free_context_length
+    Qwen3_8_27bOnNinfer => extdeps.ninfer.qwen3_8_27b_nvfp4.qwen3_8_27b_nvfp4_row.context_tokens
     Qwen38FlashNextOnFabricRouter => harness_fabric_router_context_ceiling()
-    Qwen38FlashNextIq3sOnSrv4Strata => token_count(count: strata_context_budget_policy.value)
+    Qwen38FlashNextIq3sOnSrv4Strata => std.measure.token_count(count: strata_context_budget_policy.value)
   }
 }
 
 type PoolBudgetPolicy {
-  value: Nat
-  reason: NonEmptyStr
+  value: std.nat.Nat
+  reason: std.types.NonEmptyStr
 }
 
 data strata_context_budget_policy: PoolBudgetPolicy = PoolBudgetPolicy {
   value: 229376,
-  reason: "the srv4 engine operator's stated maximum context (eager-lynx-183, 2026-10-28), adopted as the harness's own ceiling before any live reading, so a turn over it refuses locally instead of being sent" as NonEmptyStr,
+  reason: "the srv4 engine operator's stated maximum context (eager-lynx-183, 2026-10-28), adopted as the harness's own ceiling before any live reading, so a turn over it refuses locally instead of being sent" as std.types.NonEmptyStr,
 }

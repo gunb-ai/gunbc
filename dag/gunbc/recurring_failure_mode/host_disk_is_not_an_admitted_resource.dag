@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.host_disk_is_not_an_admitted_resource
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundBelowTheLadder, BelowCeiling }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data host_disk_is_not_an_admitted_resource: RecurringFailureMode = RecurringFailureMode {
-  identity: "host_disk_is_not_an_admitted_resource" as NonEmptyStr,
+data host_disk_is_not_an_admitted_resource: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "host_disk_is_not_an_admitted_resource" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundBelowTheLadder,
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "disk is a capacity dimension of the admission model (product.capacity and the runner slot shape gunbc.runner.runner_slot_desired), consumed by the runner slot and by the ad-hoc job queue, so admission refuses a job whose declared disk need exceeds the filesystem's free bytes minus a declared reserve",
     },
   },
@@ -28,7 +23,7 @@ data host_disk_is_not_an_admitted_resource: RecurringFailureMode = RecurringFail
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_desired", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.host.memory_envelope", decl_name: "memory_envelope_verdict", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_desired", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.host.memory_envelope", decl_name: "memory_envelope_verdict", field: std.decl_ref.WholeDeclaration },
   ],
 }
