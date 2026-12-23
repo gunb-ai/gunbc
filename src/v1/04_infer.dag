@@ -8136,7 +8136,7 @@ fn qualified_or_service_projection(texpr: Node, scope: InferScope, expected: Nod
           )
           let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
           let qv_generic_names = callable_generic_names(arrow: value_type, source_indices: scope.type_env.source_indices)
-          let qv_identity_key = instantiate_identity_key(node: texpr, parent_occurrence_identity: texpr.occurrence_identity, site_discriminator: Present { value: "qvalue" })
+          let qv_identity_key = instantiate_identity_key(node: texpr)
           let qv_inst_subst = match qv_identity_key {
             Present { value: ikey } => instantiate_subst(generic_names: qv_generic_names, identity_key: ikey)
             Absent => empty_map()
@@ -8671,7 +8671,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     false =>
                       let fv_arrow = resolved_callable_type(func_params: fsig.params, ret: fsig.inferred)
                       let fv_generic_names = callable_generic_names(arrow: fv_arrow, source_indices: scope.type_env.source_indices)
-                      let fv_identity_key = instantiate_identity_key(node: texpr, parent_occurrence_identity: texpr.occurrence_identity, site_discriminator: Present { value: "bvalue" })
+                      let fv_identity_key = instantiate_identity_key(node: texpr)
                       let fv_inst_subst = match fv_identity_key {
                         Present { value: ikey } => instantiate_subst(generic_names: fv_generic_names, identity_key: ikey)
                         Absent => empty_map()
@@ -8827,7 +8827,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         Absent => []
       }
       let call_sig_split = split_sig_params(params: sig_params, source_indices: scope.type_env.source_indices)
-      let inst_identity_key = instantiate_identity_key(node: texpr, parent_occurrence_identity: texpr.occurrence_identity, site_discriminator: Present { value: "dcall" })
+      let inst_identity_key = instantiate_identity_key(node: texpr)
       let inst_identity_ok = match inst_identity_key {
         Present { value: _ } => true
         Absent => false
@@ -20397,20 +20397,10 @@ fn instantiate_subst(generic_names: List<String>, identity_key: String) -> Map<S
   generic_names |> fold(init: empty_map(), f: (m, g) => map_insert(m, g, type_variable_node(id: instantiate_var_id(name: g, identity_key: identity_key))))
 }
 
-fn instantiate_identity_key(
-  node: Node,
-  parent_occurrence_identity: NodeOccurrenceIdentity,
-  site_discriminator: String?
-) -> String? {
+fn instantiate_identity_key(node: Node) -> String? {
   match authored_occurrence_of(identity: node.occurrence_identity) {
     Present { value: oid } => Present { value: concat("a", to_string(value: oid.value)) }
-    Absent => match authored_occurrence_of(identity: parent_occurrence_identity) {
-      Present { value: pid } => match site_discriminator {
-        Present { value: d } => Present { value: concat("p", to_string(value: pid.value), "_", d) }
-        Absent => Absent
-      }
-      Absent => Absent
-    }
+    Absent => Absent
   }
 }
 
