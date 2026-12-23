@@ -2589,15 +2589,7 @@ fn discovered_cargo_config_digest_at(
     probe_root: &Path,
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
-    // PASS 1 folds every discovered file's bytes and parsed-table facts; PASS 2 (below, after
-    // every occurrence has folded) decides root binding, because the merged [env] rule needs
-    // EVERY file's relative declarations before any file is bound: cargo merges nearer configs
-    // first and the winning entry keeps the definition of the table it merged into
-    // (cargo@083ac5135f96 mod.rs L1328, config_value.rs L177, schema.rs L475-L502), so a
-    // relative declaration in any one file makes every file declaring that variable an input
-    // of the effective config. Cross-file ACCUMULATED values (arrays) keep their own defining
-    // directories and are covered by the per-file walk alone.
-    let mut folds: Vec<DiscoveredConfigFold> = Vec::new();
+    let mut entries: Vec<String> = Vec::new();
     // CARGO'S ANCESTOR CHAIN IS LEXICAL FROM A PHYSICAL ANCHOR: its walk starts at the process
     // working directory (`GlobalContext::cwd` via `std::env::current_dir`, which is the `getcwd`
     // syscall - the KERNEL-RESOLVED path), and `paths::ancestors(pwd, search_stop_path)` is then
@@ -2649,7 +2641,7 @@ fn discovered_cargo_config_digest_at(
                 &path,
                 &format!("ancestor-{depth}/.cargo/{name}"),
                 &mut std::collections::BTreeSet::new(),
-                &mut folds,
+                &mut entries,
             )?;
         }
         if stop_at.as_ref().is_some_and(|stop| stop == &cursor) {
@@ -2691,47 +2683,9 @@ fn discovered_cargo_config_digest_at(
                     &path,
                     &format!("cargo-home/{name}"),
                     &mut std::collections::BTreeSet::new(),
-                    &mut folds,
+                    &mut entries,
                 )?;
             }
-        }
-    }
-    // PASS 2: root binding. REL is the cross-file union of relative variable declarations over
-    // this probe's whole discovered set; a file binds when the per-file walk fired OR it
-    // declares a variable some file declared relative. The bound root is the file's definition
-    // root - the grandparent of its `.cargo` directory, RAW spelling as discovery named it
-    // (cargo takes Definition::root from the path it read, only normalize_path'd), folded as
-    // the ROOT BYTES IN HEX: lossless by construction (std::os::unix::ffi::OsStrExt::as_bytes),
-    // no Display or Debug round-trip whose escaping rules could shift with the toolchain.
-    let mut rel: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
-    for fold in &folds {
-        rel.extend(fold.env_relative.iter().map(String::as_str));
-    }
-    let mut entries: Vec<String> = Vec::new();
-    for fold in &folds {
-        let bind = fold.other_fires || fold.env_decls.iter().any(|var| rel.contains(var.as_str()));
-        if bind {
-            let root = fold
-                .path
-                .parent()
-                .and_then(|parent| parent.parent())
-                .ok_or_else(|| {
-                    format!(
-                        "CargoConfigUnrootable: {} has no grandparent directory to name cargo's \
-                     definition root for its relative values",
-                        fold.path.display()
-                    )
-                })?;
-            let hex: String = std::os::unix::ffi::OsStrExt::as_bytes(root.as_os_str())
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
-            entries.push(format!(
-                "{}\u{1c}root={hex}\u{1c}={}",
-                fold.label, fold.body
-            ));
-        } else {
-            entries.push(format!("{}={}", fold.label, fold.body));
         }
     }
     entries.sort();
@@ -2739,48 +2693,29 @@ fn discovered_cargo_config_digest_at(
     Ok(format!("{:x}", sha2::Sha256::digest(preimage.as_bytes())))
 }
 
-/// The config key SEGMENTS whose values cargo 1.93 can resolve RELATIVE TO a definition root -
-/// the directory above the defining file's `.cargo` (rust-lang/cargo@083ac5135f96
-/// src/cargo/util/context/value.rs L105-112) - enumerated conservatively from the pinned
-/// source, unstable and non-build consumers included:
+/// The config keys whose values cargo 1.93 resolves RELATIVE TO `Definition::root` - the
+/// directory above the defining file's `.cargo` (rust-lang/cargo@083ac5135f96
+/// src/cargo/util/context/value.rs L105-112) - enumerated from the pinned source:
 /// - `paths` entries: tests/testsuite/path.rs L1214 and L1573 (`b/.cargo/config.toml` with
 ///   `paths = ["../a"]` resolves `../a` against that config's root);
-/// - `target-dir`, `build-dir`, `rustc-wrapper`, `rustc-workspace-wrapper`, `rustc`,
-///   `rustdoc`, `out-dir`, `artifact-dir`, `dep-info-basedir` (`build.*`,
-///   src/cargo/util/context/schema.rs L195-L214; `build.target-dir` also mod.rs L682;
-///   `build.rustc`/`build.rustdoc` tools, mod.rs L1794-1812, `ConfigRelativePath`);
-/// - `target` for custom JSON target files (schema.rs L275-L297);
-/// - `relative` (`[env] <k>.relative`, src/cargo/util/context/schema.rs L492-L502);
-/// - `linker`, `runner` (src/cargo/util/context/target.rs L97-L127, `OptValue<
-///   ConfigRelativePath>` / `OptValue<PathAndArgs>`; util/context/path.rs L32-33, L75);
-/// - `directory`, `local-registry` (src/cargo/sources/config.rs L277-L283);
-/// - `cainfo`, `proxy-cainfo` (src/cargo/util/network/http.rs L60-L67);
-/// - `index` for relative file URLs (`registries.*.index`, mod.rs L1725-L1734);
-/// - `credential-provider`, `global-credential-providers`, `credential-alias`
-///   (src/cargo/util/auth/mod.rs L30-L54, L105-L126, L346-L367);
-/// - `browser` (`doc.browser`, src/cargo/ops/cargo_doc.rs L79-L80) and `root`
-///   (`install.root`, src/cargo/ops/common_for_install_and_uninstall.rs L550-L558);
-/// - `path` and `patch`, `path-bases` (`patch.*.*.path`, `path-bases.*`;
-///   src/cargo/core/workspace.rs L484-L518, src/cargo/util/toml/mod.rs L2439-L2447).
-/// This is ONE segment more than the conservative 26-count reading: `patch` is kept because
-/// `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
-/// (`cargo_segments_hit_semantic_key`) is deliberately over-approximate in three stated ways,
-/// every one of which separates digests for distinct homes - a cache MISS, never a collision,
-/// the safe direction; the collision side is MISSING a key cargo really resolves:
-/// - VALUE-BLIND: the name fires whatever its value, including `relative = false`, which cargo
-///   does not resolve;
-/// - CASE-INSENSITIVE: the match lowercases, where cargo's table lookups are case-sensitive;
-/// - GENERIC NAMES: `target` fires on unrelated `[target.<triple>]` tables, and `index`,
-///   `root`, `path`, `patch` are common words that fire where cargo reads no path at all.
-/// A folded file that binds (per the rule in `discovered_cargo_config_digest_at`: this list,
-/// or a merged-`[env]` participation) contributes its definition root - the directory above
-/// the file's `.cargo`, cargo's `Definition::root` - to the digest, so two byte-identical
-/// configs whose relative values cargo resolves against different directories cannot share a
-/// key. A file that binds nothing folds as bare bytes, so two worktree roots carrying
-/// identical non-relative config keep ONE key. The product key's pinned `toolchain` axis
-/// (rustc -vV, with the resolved cargo's identity) bounds this enumeration against a future
-/// cargo's relative-key set.
-const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 27] = [
+/// - `target-dir` (`build.target-dir`, src/cargo/util/context/mod.rs L682) and `path`;
+/// - `linker` (src/cargo/util/context/target.rs L16, L34, `OptValue<ConfigRelativePath>`);
+/// - `runner` (target.rs L14, L28, `OptValue<PathAndArgs>`; util/context/path.rs L32-33, L75);
+/// - `local-registry` and `directory` (src/cargo/sources/config.rs L39-44, L277-283);
+/// - `relative` (`[env] <k>.relative = true`, src/cargo/util/context/schema.rs L422-452,
+///   L492-509);
+/// - `rustc` and `rustdoc` (`build.rustc` tools, mod.rs L1794-1812, via
+///   `ConfigRelativePath::resolve_program`).
+/// A folded file that DEFINES any of these keys (as a key segment or a table header segment)
+/// contributes its own definition root - the directory above the file's `.cargo`, cargo's
+/// `Definition::root` - to the digest, so two byte-identical configs whose relative values
+/// cargo resolves against different directories cannot share a key. A file defining none of
+/// them folds as bare bytes at its position in the merge order, so two worktree roots carrying
+/// identical non-relative config keep ONE key. The scan is a key-name scan, not a TOML model:
+/// it also fires on a commented line naming one of these keys (over-binding, a miss-side error
+/// only), and the product key's pinned `toolchain` axis (rustc -vV) is what bounds this
+/// enumeration against a future cargo's relative-key set.
+const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 10] = [
     "paths",
     "target-dir",
     "path",
@@ -2791,126 +2726,51 @@ const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 27] = [
     "relative",
     "rustc",
     "rustdoc",
-    "build-dir",
-    "rustc-wrapper",
-    "rustc-workspace-wrapper",
-    "out-dir",
-    "artifact-dir",
-    "dep-info-basedir",
-    "target",
-    "cainfo",
-    "proxy-cainfo",
-    "index",
-    "credential-provider",
-    "global-credential-providers",
-    "credential-alias",
-    "browser",
-    "root",
-    "patch",
-    "path-bases",
 ];
 
-/// One folded config file before root binding: its fold label, the path discovery named it by
-/// (its grandparent directory is cargo's `Definition::root`), the raw bytes, and the parsed-
-/// table facts the binding rule needs. Root binding is DEFERRED to the rule in
-/// `discovered_cargo_config_digest_at` because the merged `[env]` case needs every folded
-/// file's facts before any file is bound.
-struct DiscoveredConfigFold {
-    label: String,
-    path: PathBuf,
-    body: String,
-    other_fires: bool,
-    env_decls: Vec<String>,
-    env_relative: Vec<String>,
-}
-
-/// Key-name walk over the ONE parsed TOML table every admitted config file receives: fires iff
-/// a DECODED key segment at any depth (tables, inline tables, arrays of tables; dotted keys
-/// split on `.`) equals a member of `CARGO_RELATIVE_SEMANTIC_KEYS`, regardless of the key's
-/// value. The three stated over-approximations (value-blind, case-insensitive, generic names)
-/// and the per-segment cargo sources are on the const. The walk fires wherever the retired
-/// line-scan fired (same trim, quote-trim and lowercase), plus every position the line-scan
-/// could not see: rhs inline tables (`[env] ASSET = { relative = true }`), decoded quoted and
-/// escaped keys, and any nesting depth. Unparseable TOML never reaches this walk:
-/// `collect_discovered_cargo_config` parses first and refuses with `CargoConfigUnparseable`.
-fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
-    fn segment_hits(key: &str) -> bool {
-        key.split('.')
-            .map(|segment| {
-                segment
-                    .trim()
-                    .trim_matches('"')
-                    .trim_matches('\'')
-                    .to_ascii_lowercase()
-            })
-            .any(|segment| CARGO_RELATIVE_SEMANTIC_KEYS.contains(&segment.as_str()))
-    }
-    fn value_hits(value: &toml::Value) -> bool {
-        match value {
-            toml::Value::Table(nested) => table_hits(nested),
-            toml::Value::Array(items) => items.iter().any(value_hits),
-            _ => false,
-        }
-    }
-    fn table_hits(table: &toml::Table) -> bool {
-        table
+fn cargo_config_relative_binding(path: &Path, body: &str) -> Result<Option<String>, String> {
+    for raw in body.lines() {
+        let line = raw.trim();
+        let candidates: Vec<String> = if let Some(header) = line.strip_prefix('[') {
+            let name = header
+                .trim_start_matches('[')
+                .split(']')
+                .next()
+                .unwrap_or("");
+            name.split('.')
+                .map(|segment| segment.trim().to_ascii_lowercase())
+                .collect()
+        } else if let Some((lhs, _rhs)) = line.split_once('=') {
+            lhs.split('.')
+                .map(|segment| {
+                    segment
+                        .trim()
+                        .trim_matches('"')
+                        .trim_matches('\'')
+                        .to_ascii_lowercase()
+                })
+                .collect()
+        } else {
+            continue;
+        };
+        if candidates
             .iter()
-            .any(|(key, value)| segment_hits(key) || value_hits(value))
-    }
-    // The table/array walk recurses on INPUT-shaped values, so it runs under the value-depth
-    // guard like every other Value walker in this crate (gunbc.recurring_failure_mode
-    // recursion_over_value_depth_uncounted_by_the_call_limit; enforced by build.rs).
-    crate::v1_interpreter::value_depth_guarded(|| table_hits(table))
-}
-
-/// Decoded variable names declared by the file's TOP-LEVEL `[env]` table (exact `env`,
-/// case-sensitive - cargo looks the table up by exact key). A non-table `[env]` declares none.
-fn cargo_env_declarations(table: &toml::Table) -> Vec<String> {
-    match table.get("env") {
-        Some(toml::Value::Table(entries)) => entries.keys().cloned().collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Variables of the file's TOP-LEVEL `[env]` whose entry contains a decoded `relative` segment
-/// at any depth - VALUE-BLIND (`relative = false` counts; the chosen over-approximation and its
-/// safe direction are on `CARGO_RELATIVE_SEMANTIC_KEYS`). Cargo merges `[env]` across the
-/// discovered files, nearest first, and the winning entry KEEPS THE DEFINITION OF THE TABLE IT
-/// MERGED INTO (cargo@083ac5135f96 src/cargo/util/context/mod.rs L1328, config_value.rs L177,
-/// schema.rs L475-L502): a `relative` declared by a FARTHER file resolves a NEARER file's value
-/// against the NEARER file's root, so the declaration alone cannot bind the file that needs
-/// binding - the rule in `discovered_cargo_config_digest_at` unions these declarations across
-/// every folded file and binds every file that declares a variable any file made relative.
-fn cargo_env_relative_declarations(table: &toml::Table) -> Vec<String> {
-    let entries = match table.get("env") {
-        Some(toml::Value::Table(entries)) => entries,
-        _ => return Vec::new(),
-    };
-    fn relative_in(value: &toml::Value) -> bool {
-        match value {
-            toml::Value::Table(nested) => nested.iter().any(|(key, value)| {
-                key.split('.')
-                    .map(|segment| {
-                        segment
-                            .trim()
-                            .trim_matches('"')
-                            .trim_matches('\'')
-                            .to_ascii_lowercase()
-                    })
-                    .any(|segment| segment == "relative")
-                    || crate::v1_interpreter::value_depth_guarded(|| relative_in(value))
-            }),
-            toml::Value::Array(items) => items
-                .iter()
-                .any(|item| crate::v1_interpreter::value_depth_guarded(|| relative_in(item))),
-            _ => false,
+            .any(|key| CARGO_RELATIVE_SEMANTIC_KEYS.contains(&key.as_str()))
+        {
+            let root = path
+                .parent()
+                .and_then(|parent| parent.parent())
+                .ok_or_else(|| {
+                    format!(
+                        "CargoConfigUnrootable: {} has no grandparent directory to name cargo's \
+                     definition root for its relative values",
+                        path.display()
+                    )
+                })?;
+            return Ok(Some(root.display().to_string()));
         }
     }
-    entries
-        .iter()
-        .filter(|(_, value)| relative_in(value))
-        .map(|(key, _)| key.clone())
-        .collect()
+    Ok(None)
 }
 
 /// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
@@ -3088,7 +2948,7 @@ fn collect_discovered_cargo_config(
     path: &Path,
     label: &str,
     seen: &mut std::collections::BTreeSet<PathBuf>,
-    folds: &mut Vec<DiscoveredConfigFold>,
+    entries: &mut Vec<String>,
 ) -> Result<(), String> {
     match std::fs::metadata(path) {
         // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
@@ -3131,24 +2991,11 @@ fn collect_discovered_cargo_config(
                     ));
                 }
 
-                // THE ONE PARSE, upstream of every use of the bytes: the walk below and the
-                // include scan both consume THIS table, no second model of the file. A file
-                // that does not parse is a typed refusal (the verbatim refusal the include scan
-                // carried before it moved here): cargo fails the build on it, so no key may be
-                // minted over it either.
-                let table = body.parse::<toml::Table>().map_err(|e| {
-                    format!(
-                        "CargoConfigUnparseable: {label}: the TOML parser reports {e}; cargo fails                  the build on this file, so this lane refuses the key"
-                    )
-                })?;
-                folds.push(DiscoveredConfigFold {
-                    label: label.to_string(),
-                    path: path.to_path_buf(),
-                    body,
-                    other_fires: cargo_segments_hit_semantic_key(&table),
-                    env_decls: cargo_env_declarations(&table),
-                    env_relative: cargo_env_relative_declarations(&table),
-                });
+                let binding = cargo_config_relative_binding(path, &body)?;
+                match binding {
+                    Some(root) => entries.push(format!("{label}\u{1c}root={root}\u{1c}={body}")),
+                    None => entries.push(format!("{label}={body}")),
+                }
                 let base = physical.parent().ok_or_else(|| {
                     format!(
                         "CargoConfigUnrootable: {label} at {} has no parent to name its include \
@@ -3156,7 +3003,7 @@ fn collect_discovered_cargo_config(
                         path.display()
                     )
                 })?;
-                for include in cargo_config_top_level_includes(&table, label)? {
+                for include in cargo_config_top_level_includes(&body, label)? {
                     if include.path.chars().any(|c| matches!(c, '*' | '?' | '[')) {
                         return Err(format!(
                             "CargoConfigIncludeGlobUnsupported: {label} includes {} with glob                              metacharacters; this lane refuses rather than half-support cargo's                              glob matcher",
@@ -3207,7 +3054,7 @@ fn collect_discovered_cargo_config(
                                 &candidate,
                                 &include_label,
                                 seen,
-                                folds,
+                                entries,
                             )?;
                         }
                     }
@@ -3226,18 +3073,17 @@ struct CargoConfigInclude {
     optional: bool,
 }
 
-/// The top-level `include` entries of ONE ALREADY-PARSED config, as cargo's schema models them:
-/// a path plus `optional` (default false). Shapes outside this model — a non-string scalar, an
-/// unknown key in the detailed table, a table-valued `include` — are typed refusals, never a
-/// silent pass. The parse itself is upstream and singular: `collect_discovered_cargo_config`
-/// parses each admitted file exactly once (refusing `CargoConfigUnparseable` there), and this
-/// scan and the root-binding walk both consume that one table - a quoted `"include"` key equals
-/// the bare one, and the value may be a scalar string, an array of strings, or an array of
-/// detailed tables, none of which a text scan sees reliably.
+/// THE ONE PARSE: find the top-level `include` key with the TOML parser (a quoted `"include"`
+/// key equals the bare one, and the value may be a scalar string, an array of strings, or an
+/// array of detailed tables — a text scan misses exactly those). A file that does not parse is
+/// a typed refusal: cargo would fail the build on it, so no key may be minted over it either.
 fn cargo_config_top_level_includes(
-    table: &toml::Table,
+    body: &str,
     label: &str,
 ) -> Result<Vec<CargoConfigInclude>, String> {
+    let table = body.parse::<toml::Table>().map_err(|e| {
+        format!("CargoConfigUnparseable: {label}: the TOML parser reports {e}; cargo fails                  the build on this file, so this lane refuses the key")
+    })?;
     let Some(value) = table.get("include") else {
         return Ok(Vec::new());
     };
