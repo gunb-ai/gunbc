@@ -19,6 +19,7 @@ data bph_contract_base: String = "module std.primitives\n\ntype Certainty = Prov
 data bph_contract_name_disagreeing: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\",\n  work: \"n + m\",\n  output_size: \"n + m\",\n  certainty: Proven,\n  carrier_cost: CarrierSensitive { ephemeral_work: \"n + m\", persistent_work: \"log(n + m)\" }\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\",\n  work: \"1\",\n  output_size: \"1\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
 
 data bph_contract_wrong_declared_type: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: Label = {\n  name: \"concat\",\n  work: \"n + m\",\n  output_size: \"n + m\",\n  certainty: Proven,\n  carrier_cost: CarrierSensitive { ephemeral_work: \"n + m\", persistent_work: \"log(n + m)\" }\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\",\n  work: \"1\",\n  output_size: \"1\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n\ntype Label {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n"
+data bph_contract_nested_name_decoy: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype ContractIdentity {\n  name: String\n}\n\ntype PrimitiveContract {\n  identity: ContractIdentity\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: PrimitiveContract = {\n  identity: ContractIdentity { name: \"concat\" },\n  work: \"n + m\",\n  output_size: \"n + m\",\n  certainty: Proven,\n  carrier_cost: CarrierSensitive { ephemeral_work: \"n + m\", persistent_work: \"log(n + m)\" }\n}\n"
 
 data bph_subject_control: String = "module p\n\nfn inner(s: String) -> String {\n  s\n}\n\nfn join(a: String, b: String) -> String {\n  inner(a)\n}\n"
 
@@ -91,8 +92,8 @@ test fn bph_disagreeing_spelling_is_not_accepted() -> Bool {
   !bph_admits(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_name_disagreeing))
 }
 
-test fn bph_disagreeing_spelling_reason_is_unbound_symbol() -> Bool {
-  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_name_disagreeing), reason: ^resolve_reason_unbound_symbol)
+test fn bph_disagreeing_spelling_reason_is_dedicated() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_name_disagreeing), reason: ^resolve_reason_primitive_row_name_disagrees)
 }
 
 test fn bph_wrong_declared_type_is_not_accepted() -> Bool {
@@ -101,4 +102,8 @@ test fn bph_wrong_declared_type_is_not_accepted() -> Bool {
 
 test fn bph_wrong_declared_type_reason_is_unbound_symbol() -> Bool {
   bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_wrong_declared_type), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn bph_nested_name_decoy_reason_is_dedicated() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_contract_nested_name_decoy), reason: ^resolve_reason_primitive_row_name_disagrees)
 }
