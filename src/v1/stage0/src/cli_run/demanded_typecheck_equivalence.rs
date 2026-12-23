@@ -402,7 +402,9 @@ fn a_qualified_reference_does_not_demand_its_module_path_segment() {
     let census = infer::build_symbol_index_census(modules.clone(), si.clone());
     let realize = |seed: &str| {
         let seeds: Rc<im::Vector<String>> = Rc::new(im::vector![seed.to_string()]);
-        infer::realization_of(modules.clone(), seeds, census.clone(), si.clone()).realized
+        infer::realization_of(modules.clone(), seeds, census.clone(), si.clone())
+            .realized
+            .clone()
     };
 
     // spelling 1: a call through a module-path method receiver keeps the leaf, drops the segment.
