@@ -31,9 +31,10 @@ fn issue_query_row_of(raw: String) -> IssueQueryRow? {
     Absent => none
     Present { value: header } => match extdeps.languages.json.parse.parse_json_document(s: header) {
       extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
-      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string_list(obj: doc, key: "fields")) {
-        std.optional.Absent => none
-        std.optional.Present { value: fields } => issue_query_row_fields(fields: fields, html: substring(s: raw, start: string_length(s: header) + 1, end: string_length(s: raw)))
+      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field_string_list(obj: doc, key: "fields") {
+        extdeps.languages.json.parse.FieldAbsent => none
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
+        extdeps.languages.json.parse.FieldRead { value: fields } => issue_query_row_fields(fields: fields, html: substring(s: raw, start: string_length(s: header) + 1, end: string_length(s: raw)))
       }
     }
   }
