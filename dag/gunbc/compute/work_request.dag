@@ -510,7 +510,7 @@ fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) ->
   work_outcome_json_with(o: o, subject_members: work_outcome_subject_members(subject: subject), op: op)
 }
 
-fn work_outcome_subject_members(subject: WorkSubject) -> std.types.List<JsonKeyValue> {
+fn work_outcome_subject_members(subject: WorkSubject) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   let provenance = match subject.provenance {
     GitTreeProvenance { tree } => [extdeps.languages.json.emit.json_kv(key: "subject_tree", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String))]
     WorktreeProvenance { path } => [extdeps.languages.json.emit.json_kv(key: "subject_worktree", value: extdeps.languages.json.emit.json_string(s: path))]
@@ -522,14 +522,14 @@ fn work_outcome_json_unresolved(o: WorkOutcome, op: WorkOperation) -> extdeps.la
   work_outcome_json_with(o: o, subject_members: [], op: op)
 }
 
-fn work_outcome_json_with(o: WorkOutcome, subject_members: std.types.List<JsonKeyValue>, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
+fn work_outcome_json_with(o: WorkOutcome, subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, op: WorkOperation) -> extdeps.languages.json.emit.JsonValue {
   work_outcome_json_with_extra(o: o, subject_members: subject_members, extra: [], op: op)
 }
 
 fn work_outcome_json_with_extra(
   o: WorkOutcome,
-  subject_members: std.types.List<JsonKeyValue>,
-  extra: std.types.List<JsonKeyValue>,
+  subject_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
+  extra: std.types.List<extdeps.languages.json.emit.JsonKeyValue>,
   op: WorkOperation,
 ) -> extdeps.languages.json.emit.JsonValue {
   let base = concat([
