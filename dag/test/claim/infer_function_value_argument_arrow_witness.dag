@@ -456,3 +456,18 @@ test data same_owner_qualified_bare_accepted: CompileFixtureRow =
     cmp: cmp_eq(),
     k: 0,
   measure: measure_occurrences())
+
+data deep_alias_fuel_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Box<T> { v: T }\ntype B0 = Box<Int>\ntype B1 = B0\ntype B2 = B1\ntype B3 = B2\ntype B4 = B3\ntype B5 = B4\ntype B6 = B5\ntype B7 = B6\ntype B8 = B7\ntype B9 = B8\ntype B10 = B9\ntype B11 = B10\ntype B12 = B11\ntype B13 = B12\ntype B14 = B13\ntype B15 = B14\ntype B16 = B15\ntype B17 = B16\ntype B18 = B17\ntype B19 = B18\ntype B20 = B19\ntype B21 = B20\ntype B22 = B21\ntype B23 = B22\ntype D0 = Box<Int>\ntype D1 = D0\ntype D2 = D1\ntype D3 = D2\ntype D4 = D3\ntype D5 = D4\ntype D6 = D5\ntype D7 = D6\ntype D8 = D7\ntype D9 = D8\ntype D10 = D9\ntype D11 = D10\ntype D12 = D11\ntype D13 = D12\ntype D14 = D13\ntype D15 = D14\ntype D16 = D15\ntype D17 = D16\ntype D18 = D17\ntype D19 = D18\ntype D20 = D19\ntype D21 = D20\ntype D22 = D21\ntype D23 = D22\ntype Rec<T> { payload: T }\nfn apply_plain(f: fn(Rec<B23>) -> Int) -> Int { 0 }\nfn take_deep(r: Rec<D23>) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_deep) }\n"
+
+test data deep_alias_fuel_matching_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(deep_alias_fuel_matching_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
+
+data deep_alias_fuel_mismatching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Box<T> { v: T }\ntype B0 = Box<Int>\ntype B1 = B0\ntype B2 = B1\ntype B3 = B2\ntype B4 = B3\ntype B5 = B4\ntype B6 = B5\ntype B7 = B6\ntype B8 = B7\ntype B9 = B8\ntype B10 = B9\ntype B11 = B10\ntype B12 = B11\ntype B13 = B12\ntype B14 = B13\ntype B15 = B14\ntype B16 = B15\ntype B17 = B16\ntype B18 = B17\ntype B19 = B18\ntype B20 = B19\ntype B21 = B20\ntype B22 = B21\ntype B23 = B22\ntype C0 = Box<String>\ntype C1 = C0\ntype C2 = C1\ntype C3 = C2\ntype C4 = C3\ntype C5 = C4\ntype C6 = C5\ntype C7 = C6\ntype C8 = C7\ntype C9 = C8\ntype C10 = C9\ntype C11 = C10\ntype C12 = C11\ntype C13 = C12\ntype C14 = C13\ntype C15 = C14\ntype C16 = C15\ntype C17 = C16\ntype C18 = C17\ntype C19 = C18\ntype C20 = C19\ntype C21 = C20\ntype C22 = C21\ntype C23 = C22\ntype Rec<T> { payload: T }\nfn apply_plain(f: fn(Rec<B23>) -> Int) -> Int { 0 }\nfn take_deep(r: Rec<C23>) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_deep) }\n"
+
+test data deep_alias_fuel_mismatching_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: deep_alias_fuel_mismatching_source, produced: "Rec<Primitive(C23)>")
