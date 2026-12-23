@@ -3,15 +3,15 @@ module gunbc.serving.strata_parked_tier
 
 type ServingRungAdmissibility
   = RungAdmissible { admission_standings: List<extdeps.external_authority.CitedFigureStanding> }
-  | RungRefused { why: StrataRungRefusal, reason: NonEmptyStr, cites: NonEmptyStr }
+  | RungRefused { why: StrataRungRefusal, reason: std.types.NonEmptyStr, cites: std.types.NonEmptyStr }
 
 type StrataRestoreSafety
-  = SafetyEstablished { evidence: NonEmptyStr }
-  | SafetyAssumed { reason: NonEmptyStr }
-  | SafetyViolated { reason: NonEmptyStr }
-  | SafetyUnread { reason: NonEmptyStr }
+  = SafetyEstablished { evidence: std.types.NonEmptyStr }
+  | SafetyAssumed { reason: std.types.NonEmptyStr }
+  | SafetyViolated { reason: std.types.NonEmptyStr }
+  | SafetyUnread { reason: std.types.NonEmptyStr }
 
-type StrataRestoreGuard { model_immutable: StrataRestoreSafety, engine_build_matches: StrataRestoreSafety, cites: NonEmptyStr }
+type StrataRestoreGuard { model_immutable: StrataRestoreSafety, engine_build_matches: StrataRestoreSafety, cites: std.types.NonEmptyStr }
 
 fn strata_restore_violated(s: StrataRestoreSafety) -> Bool {
   match s { SafetyViolated { reason: _ } => true, _ => false }
@@ -31,15 +31,15 @@ fn strata_guard_standing(s: StrataRestoreSafety) -> List<extdeps.external_author
 
 type StrataRungRefusal
   = BatchDisablesSlotFiles { active_slots: Nat }
-  | BudgetUndeclared { detail: NonEmptyStr }
-  | FreeSpaceUnread { detail: NonEmptyStr }
+  | BudgetUndeclared { detail: std.types.NonEmptyStr }
+  | FreeSpaceUnread { detail: std.types.NonEmptyStr }
   | FreeSpaceBelowBudget { budget_bytes: std.measure.ByteSize, free_bytes: std.measure.ByteSize }
   | ModelNotImmutable
   | EngineBuildChanged
-  | LayoutRefused { detail: NonEmptyStr }
-  | RestoreSafetyUnread { which: NonEmptyStr }
+  | LayoutRefused { detail: std.types.NonEmptyStr }
+  | RestoreSafetyUnread { which: std.types.NonEmptyStr }
 
-fn strata_refusal_text(r: StrataRungRefusal) -> NonEmptyStr {
+fn strata_refusal_text(r: StrataRungRefusal) -> std.types.NonEmptyStr {
   match r {
     BatchDisablesSlotFiles { active_slots: n } => ("the replica runs " + to_string(n) + " active slots: Strata answers 501 'slot save/restore is not available with parallel requests' (serve/server.py:4091), so the router cannot park a conversation here") as NonEmptyStr
     BudgetUndeclared { detail: d } => ("the parked-conversation disk budget is not declared: " + to_string(d)) as NonEmptyStr
@@ -52,7 +52,7 @@ fn strata_refusal_text(r: StrataRungRefusal) -> NonEmptyStr {
   }
 }
 
-fn strata_refusal_cites(r: StrataRungRefusal) -> NonEmptyStr {
+fn strata_refusal_cites(r: StrataRungRefusal) -> std.types.NonEmptyStr {
   match r {
     BatchDisablesSlotFiles { active_slots: _ } => "extdeps.strata.session_file slot action save/restore; /opt/gunbc-serving/srv4-daily/engine/serve/server.py:4091" as NonEmptyStr
     BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory" as NonEmptyStr
@@ -99,7 +99,7 @@ fn strata_slot_file_admissible(active_slots: Nat, budget: gunbc.serving.serving_
 }
 
 type StrataReplicaVerdict {
-  group: NonEmptyStr
+  group: std.types.NonEmptyStr
   admissibility: ServingRungAdmissibility
 }
 
@@ -112,7 +112,7 @@ fn strata_replica_verdicts(l: gunbc.serving.serving_layout.ServingLayoutResult, 
   }
 }
 
-fn strata_replica_verdict_for(l: gunbc.serving.serving_layout.ServingLayoutResult, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard, group: NonEmptyStr) -> ServingRungAdmissibility {
+fn strata_replica_verdict_for(l: gunbc.serving.serving_layout.ServingLayoutResult, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard, group: std.types.NonEmptyStr) -> ServingRungAdmissibility {
   match filter(strata_replica_verdicts(l, budget, free, guard), v => (v.group as String) == (group as String)) |> first() {
     Present { value: v } => v.admissibility
     Absent => RungRefused {

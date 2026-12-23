@@ -302,13 +302,13 @@ fn seat_attempt_end(state: SeatAttemptState) -> SeatAcquisition {
   }
 }
 
-type SeatStandingObservation<Q: Quantity, S: Scale>
+type SeatStandingObservation<Q: std.measure.Quantity, S: std.measure.Scale>
   = SeatRoomObserved { headroom: std.measure.Measure<Q, S, std.nat.Nat>, generation: std.nat.Nat }
   | SeatFullObserved { generation: std.nat.Nat }
   | SeatStandingUnobserved { step: String, reason: String }
   | SeatStandingStoreRefused { cause: EventLogRefusal }
 
-fn fabric_seat_observe<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, at: std.types.EpochSecs, budget: std.nat.Nat) -> SeatStandingObservation<Q, S> {
+fn fabric_seat_observe<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, at: std.types.EpochSecs, budget: std.nat.Nat) -> SeatStandingObservation<Q, S> {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => SeatStandingStoreRefused { cause: c }
     PoolPartitionReadOk { head: _, base: base, walk: walk } =>
@@ -346,7 +346,7 @@ type SeatTermScan
   | OneTermForReference { acquired_at: std.types.EpochSecs }
   | MoreThanOneTermForReference { count: Int }
 
-fn seat_term_scan<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr) -> SeatTermScan {
+fn seat_term_scan<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr) -> SeatTermScan {
   fold(
     pool.leases,
     init: NoTermForReference,
@@ -370,7 +370,7 @@ fn checkpoint_retires(base: product.capacity.event_chain.ChainEnvelope<product.c
   }
 }
 
-fn fabric_seat_acquisition_of<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, budget: std.nat.Nat) -> SeatAcquisitionObservation {
+fn fabric_seat_acquisition_of<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, budget: std.nat.Nat) -> SeatAcquisitionObservation {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => SeatAcquisitionStoreRefused { cause: c }
     PoolPartitionReadOk { head: _, base: base, walk: walk } =>
@@ -402,11 +402,11 @@ fn fabric_seat_acquisition_of<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_
   }
 }
 
-fn seat_attempt<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, budget: std.nat.Nat, attempt: std.nat.Nat) -> SeatStep {
+fn seat_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, budget: std.nat.Nat, attempt: std.nat.Nat) -> SeatStep {
   seat_attempt_on(read: event_log_read_pool_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempt: attempt)
 }
 
-fn seat_attempt_on<Q: Quantity, S: Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, attempt: std.nat.Nat) -> SeatStep {
+fn seat_attempt_on<Q: std.measure.Quantity, S: std.measure.Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, attempt: std.nat.Nat) -> SeatStep {
   match read {
     PoolPartitionReadRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
@@ -439,7 +439,7 @@ fn seat_attempt_on<Q: Quantity, S: Scale>(read: PoolPartitionRead, store: gunbc.
   }
 }
 
-fn fabric_seat_acquire<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, attempts: std.nat.Nat, budget: std.nat.Nat) -> SeatAcquisition {
+fn fabric_seat_acquire<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, attempts: std.nat.Nat, budget: std.nat.Nat) -> SeatAcquisition {
   if root.release_law != policy.release_law {
     SeatAcquireRefused {
       step: "release-law",
@@ -528,7 +528,7 @@ fn pool_transition_head_word(head: product.capacity.event_chain.HeadExpectation)
   }
 }
 
-fn pool_transition_attempt<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: fn(std.types.NonEmptyStr) -> product.capacity.pool_events.PoolEvent, budget: std.nat.Nat) -> PoolTransition? {
+fn pool_transition_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: fn(std.types.NonEmptyStr) -> product.capacity.pool_events.PoolEvent, budget: std.nat.Nat) -> PoolTransition? {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => Present { value: PoolTransitionStoreRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
@@ -567,7 +567,7 @@ fn pool_transition_attempt<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_sto
   }
 }
 
-fn fabric_pool_transition<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: fn(std.types.NonEmptyStr) -> product.capacity.pool_events.PoolEvent, attempts: std.nat.Nat, budget: std.nat.Nat) -> PoolTransition {
+fn fabric_pool_transition<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: fn(std.types.NonEmptyStr) -> product.capacity.pool_events.PoolEvent, attempts: std.nat.Nat, budget: std.nat.Nat) -> PoolTransition {
   let st = fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: PoolTransitionState { done: none }, f: (acc, _i) =>
     match acc.done {
       Present { value: _ } => acc
@@ -598,7 +598,7 @@ type PoolCheckpointState {
   done: PoolCheckpointWrite?
 }
 
-fn pool_checkpoint_attempt<Q: Quantity, S: Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, due_after: std.nat.Nat) -> PoolCheckpointWrite? {
+fn pool_checkpoint_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, due_after: std.nat.Nat) -> PoolCheckpointWrite? {
   match read {
     PoolPartitionReadRefused { cause: c } => Present { value: PoolCheckpointRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
@@ -631,7 +631,7 @@ fn pool_checkpoint_attempt<Q: Quantity, S: Scale>(read: PoolPartitionRead, store
   }
 }
 
-fn fabric_pool_checkpoint<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, due_after: std.nat.Nat, attempts: std.nat.Nat, budget: std.nat.Nat) -> PoolCheckpointWrite {
+fn fabric_pool_checkpoint<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, due_after: std.nat.Nat, attempts: std.nat.Nat, budget: std.nat.Nat) -> PoolCheckpointWrite {
   if due_after == 0 {
     PoolCheckpointRefused { step: "policy", reason: "a checkpoint due after zero events would compact a chain it had just compacted" }
   } else {
@@ -694,11 +694,11 @@ fn seat_release_end(state: SeatReleaseState) -> SeatRelease {
   }
 }
 
-fn seat_release_attempt<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs, budget: std.nat.Nat) -> SeatReleaseStep {
+fn seat_release_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs, budget: std.nat.Nat) -> SeatReleaseStep {
   seat_release_attempt_on(read: event_log_read_pool_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, reference: reference, reason: reason, at: at)
 }
 
-fn seat_release_attempt_on<Q: Quantity, S: Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs) -> SeatReleaseStep {
+fn seat_release_attempt_on<Q: std.measure.Quantity, S: std.measure.Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs) -> SeatReleaseStep {
   match read {
     PoolPartitionReadRefused { cause: c } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
@@ -738,7 +738,7 @@ fn seat_release_attempt_on<Q: Quantity, S: Scale>(read: PoolPartitionRead, store
   }
 }
 
-fn fabric_seat_release<Q: Quantity, S: Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs, attempts: std.nat.Nat, budget: std.nat.Nat) -> SeatRelease {
+fn fabric_seat_release<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs, attempts: std.nat.Nat, budget: std.nat.Nat) -> SeatRelease {
   seat_release_end(state: fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: seat_release_start(), f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc

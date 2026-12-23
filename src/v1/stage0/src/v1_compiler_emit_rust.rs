@@ -92,7 +92,7 @@ pub use crate::v1_compiler_emit::{
     FileVerb, InterpPart, NativeEffectDeclSite, NativeEffectRealizationAdmission,
     ShellEmissionRefusal, ShellResultChannel, ShellResultField, TcoFrame,
 };
-pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection};
+pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
 pub use crate::v1_compiler_infer::InferScope;
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::*;
@@ -6521,10 +6521,13 @@ pub fn collect_phantom_zst_markers(
     Rc::new({ let mut __result = Vec::new(); for item in items.iter().cloned() { if ((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) && (item.connective.clone() == Connective::Disj)) && { let mut __all = true; for c in item.children.clone().iter().cloned() { if !(((c.children.clone().len() as i64) == 0)) { __all = false; break; } } __all }) { __result.push(item); } } __result }).iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<PhantomZstMarker>>>, item: Rc<Node>| item.children.clone().iter().cloned().fold(acc, |inner: Rc<Vec<Rc<PhantomZstMarker>>>, child: Rc<crate::v1_std_core::Node>| if ((child.children.clone().len() as i64) == 0) {
         {
             let vname = crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone());
-if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+if (vname.clone() == crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone())) {
                 inner.clone()
             } else {
-                match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
+                if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+                    inner.clone()
+                } else {
+                    match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerOwed { indexed: indexed, .. } => v1_rt::concat(inner.clone(), Rc::new(vec![Rc::new(PhantomZstMarker::PhantomZstMarkerOwed {
     name: vname.clone(),
     indexed: indexed.clone(),
@@ -6536,6 +6539,7 @@ if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_m
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration => inner.clone(),
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerNotDemanded => inner.clone(),
 }
+                }
             }
 }
     } else {
@@ -6562,6 +6566,55 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
         }
         __result
     })
+}
+
+pub fn emitted_carrier_bindings(
+    typed: Rc<ResolvedGraph>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>> {
+    typed.modules.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>,
+         tm: Rc<crate::v1_compiler_infer_items::TypedModule>| {
+            let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
+            let module_name = crate::v1_compiler_infer_env::authored_name(
+                scope.type_env.clone(),
+                tm.module.clone(),
+            );
+            let carriers = Rc::new({
+                let mut __result = Vec::new();
+                for name in Rc::new({
+                    let mut __result = Vec::new();
+                    for m in collect_phantom_zst_markers(
+                        tm.items.clone(),
+                        scope.type_env.clone(),
+                        emit_info.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+                    }
+                    __result
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(Rc::new(
+                        crate::v1_compiler_emit_core_support::EmittedCarrierBinding {
+                            symbol: name.clone(),
+                            identity: v1_rt::concat(
+                                "phantom zst marker ".to_string(),
+                                name.clone(),
+                            ),
+                        },
+                    ));
+                }
+                __result
+            });
+            v1_rt::rc_map_insert(acc, module_name.clone(), carriers.clone())
+        },
+    )
 }
 
 pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {
@@ -7711,6 +7764,7 @@ pub fn emit_rust_selected(
         let symbol_collisions =
             crate::v1_compiler_emit_core_support::emitted_symbol_collision_diagnostics(
                 typed.clone(),
+                emitted_carrier_bindings(typed.clone(), emit_info.clone()),
             );
         if ((symbol_collisions.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
