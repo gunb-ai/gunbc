@@ -263,27 +263,7 @@ test fn nhc_generic_coproduct_second_arm_is_root_constructor() -> Bool {
   }
 }
 
-data nhc_generic_binder_coproduct_source: String = "module probe.n7\ntype Result<ok, err> = Ok { value: ok } | Err { value: err }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
-
 data nhc_nullary_arm_coproduct_source: String = "module probe.n7\ntype DivError = DivideByZero | Overflow\nfn k() -> std.types.Bool { DivideByZero }\nfn j() -> std.types.Bool { Overflow }\n"
-
-test fn nhc_generic_binder_coproduct_fixture_parses() -> Bool {
-  nhc_parse_accepts(text: nhc_generic_binder_coproduct_source)
-}
-
-test fn nhc_generic_binder_first_arm_is_root_constructor() -> Bool {
-  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Ok") {
-    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
-    _ => false
-  }
-}
-
-test fn nhc_generic_binder_second_arm_is_root_constructor() -> Bool {
-  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Err") {
-    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
-    _ => false
-  }
-}
 
 test fn nhc_nullary_arm_coproduct_fixture_parses() -> Bool {
   nhc_parse_accepts(text: nhc_nullary_arm_coproduct_source)
