@@ -1065,22 +1065,13 @@ mod tests {
     // Deleting the publish rule makes this red: a skipped red or a pull-request run never publishes.
     #[test]
     fn only_a_completed_red_on_the_merge_queue_publishes() {
-        assert!(native_product_publication_admitted(
-            true,
-            Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
-        ));
-        assert!(!native_product_publication_admitted(
-            false,
-            Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
-        ));
-        assert!(!native_product_publication_admitted(
-            true,
-            Some("pull_request")
-        ));
-        assert!(!native_product_publication_admitted(
-            true,
-            Some("workflow_dispatch")
-        ));
+        let merge_queue = Some(NATIVE_PRODUCT_PUBLICATION_EVENT);
+        let pull_request = Some("pull_request");
+        let dispatch = Some("workflow_dispatch");
+        assert!(native_product_publication_admitted(true, merge_queue));
+        assert!(!native_product_publication_admitted(false, merge_queue));
+        assert!(!native_product_publication_admitted(true, pull_request));
+        assert!(!native_product_publication_admitted(true, dispatch));
         assert!(!native_product_publication_admitted(true, None));
     }
 
