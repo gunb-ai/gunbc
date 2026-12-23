@@ -35,13 +35,13 @@ fn measure_evidence_unreadable(module_path: String, read_from: String, cause: St
 
 fn plan_name(plan: gunbc.instruments.multi_module_compile_fixture.FixtureRoutePlan) -> String {
   match plan {
-    RouteCensus => "census"
+    RouteCensus { predicate: _ } => "census"
     RouteCompletedEmission => "completed_emission"
-    RouteModuleCount => "module_count"
-    RouteCensusPair { source_b: _ } => "census_pair"
-    RouteReadout { source: _ } => "readout"
-    RouteReadoutHermetic => "readout_hermetic"
-    RouteProjection => "projection"
+    RouteModuleCount { cmp: _, k: _ } => "module_count"
+    RouteCensusPair { source_b: _, relation: _ } => "census_pair"
+    RouteReadout { source: _, read_from: _ } => "readout"
+    RouteReadoutHermetic { emitted_file: _, includes: _, excludes: _ } => "readout_hermetic"
+    RouteProjection { subject: _ } => "projection"
     RouteRefused { refusal: _ } => "refused"
   }
 }
@@ -93,6 +93,62 @@ fn census_expectation() -> gunbc.instruments.multi_module_compile_fixture.Compil
       k: 1,
       measure: MeasureRows
     }
+  }
+}
+
+fn text_expectation() -> gunbc.instruments.multi_module_compile_fixture.CompileExpectation {
+  EmittedTextExpected {
+    emitted_file: "out.dag"
+    includes: ["a"]
+    excludes: ["b"]
+  }
+}
+
+fn refusal_expectation(rendered: String) -> gunbc.instruments.multi_module_compile_fixture.CompileExpectation {
+  RefusalExpected { rendered_path: rendered, diagnostics: [] }
+}
+
+test fn the_census_plan_carries_the_predicate_the_row_stated() -> Bool {
+  let expectation = census_expectation()
+  let plan = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+    check: manifest_of(count: 1, expectation: expectation),
+    evidence: measure_evidence(module_path: "test.dag", content: "x")
+  )
+  match expectation {
+    CensusExpected { predicate: stated } => match plan {
+      RouteCensus { predicate: carried } => carried == stated
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn the_readout_plan_carries_the_path_the_row_named() -> Bool {
+  let plan = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+    check: manifest_of(count: 1, expectation: refusal_expectation(rendered: "out.dag")),
+    evidence: measure_evidence(module_path: "test.dag", content: "x")
+  )
+  match plan {
+    RouteReadout { source: _, read_from: Present { value: read_from } } => read_from == "out.dag"
+    _ => false
+  }
+}
+
+test fn the_hermetic_readout_plan_carries_the_row_text_contract() -> Bool {
+  let plan = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+    check: manifest_of(count: 1, expectation: text_expectation()),
+    evidence: hermetic_evidence()
+  )
+  match plan {
+    RouteReadoutHermetic {
+      emitted_file: emitted_file
+      includes: includes
+      excludes: excludes
+    } =>
+      emitted_file == "out.dag"
+        && std.algebra.count(xs: includes) == 1
+        && std.algebra.count(xs: excludes) == 1
+    _ => false
   }
 }
 
