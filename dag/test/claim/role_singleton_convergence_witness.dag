@@ -1,41 +1,5 @@
 module test.claim.role_singleton_convergence_witness
 
-import std.types { Bool, NonEmptyStr, String, List }
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, cmp_at_least, inline_fixture_module, measure_occurrences, row_blocking_classes_at_least, row_blocking_classes_eq, row_count, rows_all, selector_located, severity_blocking, single_module_fixture }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.live_deploy.role_singleton_convergence {
-  FabricUnitMember, StoreMarkerMember,
-  RoleSingletonSighting, SightedDeploymentMember, SightedBroker,
-  HostRoleSingletonReading, HostRoleSingletonsRead, HostRoleSingletonsUnobservable,
-  RoleSingletonRemovalUnimplemented, RoleSingletonRealizedOnTwoHosts, RoleSingletonStaleSpec,
-  RoleSingletonHostUnobservable, RoleSingletonDesiredRealizationRefused, RoleSingletonDesiredRosterRefused,
-  RoleSingletonConvergence, RoleSingletonNoop, RoleSingletonInPlace, RoleSingletonInstall, RoleSingletonRefused,
-  RoleSingletonAdmissible, RoleSingletonInadmissible,
-  RoleSingletonReadingSource,
-  assess_over_roster, assess_spec_over_roster, assess_spec_over_roster_in, assess_spec_over_roster_over, fetch_self_report, SelfReportUnserved, SelfReportServed,
-  role_singleton_observation_of, role_singleton_convergence, classify_role_singleton_admission,
-  role_singleton_self_report_member,
-  marker_sighting_of, MarkerSightingOf, MarkerSightingAbsent, MarkerSightingUnobservable,
-  MarkerReadBack, MarkerReadRefused,
-}
-import gunbc.live_deploy.desired {
-  DesiredDeployment,
-  desired_deployment_roster, srv1_production_desired_deployment, srv1_lab_desired_deployment, srv2_deploy_desired_deployment, selected_deployment_spec,
-  prod_role_actuated_realization, prod_role_actuated_realization_in, instance_id_text, DesiredRosterDuplicateInstanceId,
-}
-import gunbc.live_deploy.spec {
-  HoldsProdRoleSingletons, HoldsNoRoleSingleton,
-  deployment_owns_the_host_approval_broker, deployment_fabric_storage_steps, deployment_spec_for,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  ProdRoleRealization, ProdRoleRealizedBy, ProdRoleRealizationRefused, ProdRoleHolderUnactuatable, srv1_live_dashboard_instance,
-}
-import gunbc.deployment_risk { NoProdRole, ProdRoleHeldBy, prod_role_selection, srv1_daily_workspace_deployment, srv2_preview_codex_feedback_deployment, DeploymentId }
-import gunbc.fabric.fabric_storage_placement {
-  fabric_storage_ownership_marker_spec, fabric_storage_marker_verdict, FabricStorageMarkerExact, FabricStorageMarkerMismatched, FabricStorageMarkerReading,
-}
-import gunbc.live_deploy.member_observe { EntryPresent, EntryAbsent, EntryPresenceIndeterminate }
-import gunbc.roadmap.roadmap_serve { dashboard_instance_served_json }
 
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
@@ -391,39 +355,39 @@ data canonical_apply_source: String = "module probe_canonical_apply\nimport gunb
 data spec_to_production_apply_source: String = "module probe_spec_to_production_apply\nimport gunbc.live_deploy.apply { live_deploy_apply_with_access }\nimport gunbc.live_deploy.desired { deployment_spec_srv1 }\nimport gunbc.live_deploy.candidate_identity { CandidateRelease }\nimport gunbc.ci.ci_deploy_access { DeployAccess }\nimport gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }\nfn hand(c: CandidateRelease, a: DeployAccess) -> Bool { let r = live_deploy_apply_with_access(spec: deployment_spec_srv1(), access: a, approval: RouteHoldsNoApproval { route: \"probe\" }, candidate: c)\n true }\n"
 
 test fn no_caller_supplied_spec_reaches_the_role_singleton_assessment() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_blocking_classes_at_least(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
-    row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: spec_to_production_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: spec_to_production_apply_source)), classes: ["CallArgumentNameUnknown"], k: 1),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: spec_to_production_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
   ])
 }
 
 test fn an_altered_spec_is_refused_at_the_assessor_seal() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)),
-    selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assess_and_admit_rostered", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "assess_and_admit_rostered", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn the_canonical_row_taking_apply_compiles_without_admission_refusal() -> CompileFixtureRow {
-  row_blocking_classes_eq(fixture: single_module_fixture(source: inline_fixture_module(content: canonical_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: canonical_apply_source)), classes: ["ConstructorCallAdmissionRefused"], k: 0)
 }
 
 test fn no_outside_module_can_mint_a_warrant() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)),
-    selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "warrant_live_deploy_apply", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "warrant_live_deploy_apply", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn no_outside_module_can_write_a_warrant_literal() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_deploy_routes_source)),
-    selector: selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedLiveDeployApply", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_deploy_routes_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedLiveDeployApply", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

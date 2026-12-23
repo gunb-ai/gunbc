@@ -1,16 +1,5 @@
 module test.claim.self_host_structural_text_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_at_least,
-  inline_fixture_module,
-  measure_rows,
-  row_count,
-  row_with_emitted_text,
-  selector_all_blocking,
-  single_module_fixture
-}
 
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
@@ -46,7 +35,7 @@ test data w_literal_at_symbol_boundary_still_emits_host_string: gunbc.instrument
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.symbol_literal_probe\nimport v2.std.node { Symbol }\nfn takes(identity: Symbol) -> Symbol { identity }\nfn probe() -> Symbol { takes(identity: \"x\") }\n")), "src/test_claim_symbol_literal_probe.rs", ["\"x\".to_string()"], ["vec![120]"])
 
 test fn w_nonliteral_kernel_string_at_text_return_boundary_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(inline_fixture_module("module test.claim.text_nonliteral_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { concat(\"x\", \"y\") }\n")), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_rows())
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_nonliteral_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { concat(\"x\", \"y\") }\n")), selector: selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: measure_rows())
 }
 
 test data w_emitted_text_module_realizes_ops_by_declared_bodies_not_host_strings: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

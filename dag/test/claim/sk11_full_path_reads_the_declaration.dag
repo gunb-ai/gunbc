@@ -1,29 +1,15 @@
 module test.claim.sk11_full_path_reads_the_declaration
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  CensusCmp,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_blocking_classes_eq,
-  row_count,
-  row_located_blocking_eq,
-  rows_all,
-  selector_all_blocking,
-  single_module_fixture
-}
 
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test data full_path_call_results_bind_their_instantiated_arms: CompileFixtureRow =
-  rows_all([
-      sk11_total(probe_r1c, cmp_eq(), 0),
-      sk11_total(probe_r1e, cmp_eq(), 0),
-      sk11_total(probe_r1_len, cmp_eq(), 0),
-      sk11_total(probe_r1_a, cmp_eq(), 0)])
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+      sk11_total(probe_r1c, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0),
+      sk11_total(probe_r1e, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0),
+      sk11_total(probe_r1_len, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0),
+      sk11_total(probe_r1_a, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)])
 
 data probe_r1_b: String = "module probe_sk11_b_pb\nimport test.fixture.sk11_regression.fx_r1_probe_b { probe_b }\nfn probe(hits: List<Int>) -> Int { probe_b(hits: hits) }\n"
 
@@ -33,31 +19,31 @@ test data a_full_path_optional_at_a_declared_int_refuses_at_the_inhabitant_wall:
 data probe_arrow: String = "module probe_sk11_b_arrow\nimport test.fixture.sk11_regression.fx_arrow_result { arrow_binds }\nfn probe(h: test.fixture.sk11_regression.fx_gen_mod.Holder) -> Int { arrow_binds(h: h) }\n"
 
 test data an_arrow_typed_full_path_result_binds_its_declared_parameter: CompileFixtureRow =
-  sk11_total(probe_arrow, cmp_eq(), 0)
+  sk11_total(probe_arrow, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)
 
 data probe_data_qualified: String = "module probe_sk11_b_data\nimport test.fixture.sk11_regression.fx_data_qualified { call_data_qualified }\nfn probe() -> List<Int> { call_data_qualified() }\n"
 
 test data a_full_path_data_value_applies_without_an_import: CompileFixtureRow =
-  sk11_total(probe_data_qualified, cmp_eq(), 0)
+  sk11_total(probe_data_qualified, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)
 
 data probe_txt_kernel: String = "module probe_sk11_b_txtk\nimport test.fixture.sk11_regression.fx_txt_kernel_use { fx_txt_kernel_ok }\nfn probe(s: String) -> Bool { fx_txt_kernel_ok(s: s) }\n"
 
 data probe_txt_qual: String = "module probe_sk11_b_txtq\nimport test.fixture.sk11_regression.fx_txt_qual_use { fx_txt_qual_ok }\nfn probe(s: v2.std.text.String) -> Bool { fx_txt_qual_ok(s: s) }\n"
 
 test data kernel_string_never_wears_the_structural_arms_and_the_full_path_does: CompileFixtureRow =
-  rows_all([
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
       sk11_at(probe_txt_kernel, "VariantNotFound", "std.algebra.Empty", 1),
       sk11_at(probe_txt_kernel, "VariantNotFound", "std.algebra.Cons", 1),
-      sk11_total(probe_txt_qual, cmp_eq(), 0)])
+      sk11_total(probe_txt_qual, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)])
 
 data probe_dotted1: String = "module probe_sk11_b_d1\nimport test.fixture.sk11_regression.fx_dotted_local { use_local_closure }\nfn probe() -> String { use_local_closure() }\n"
 
 data probe_dotted2: String = "module probe_sk11_b_d2\nimport test.fixture.sk11_regression.fx_dotted_local2 { param_shadow, lambda_shadow, match_shadow }\nfn probe(sh: fn(Int) -> String) -> Bool {\n  param_shadow(sh) == \"Int\" && lambda_shadow() == \"shadow\" && match_shadow() == \"Int\"\n}\n"
 
 test data a_dotted_full_path_binds_the_declaration_under_shadowers: CompileFixtureRow =
-  rows_all([
-      sk11_total(probe_dotted1, cmp_eq(), 0),
-      sk11_total(probe_dotted2, cmp_eq(), 0)])
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+      sk11_total(probe_dotted1, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0),
+      sk11_total(probe_dotted2, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)])
 
 data probe_gen_tv: String = "module probe_sk11_b_tv\nimport test.fixture.sk11_regression.fx_gen_tv_use { probe_tv }\nfn probe(k: Int) -> Int { probe_tv(k: k) }\n"
 
@@ -70,7 +56,7 @@ data probe_gen_field_hom: String = "module probe_sk11_b_fhom\nimport test.fixtur
 data probe_gen_fn: String = "module probe_sk11_b_fn\nimport test.fixture.sk11_regression.fx_gen_fn_use { red_match_fn }\nfn probe(h: test.fixture.sk11_regression.fx_gen_mod.Holder) -> Int { red_match_fn(h: h) }\n"
 
 test data homonym_arms_over_a_cross_module_scrutinee_keep_refusing: CompileFixtureRow =
-  rows_all([
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
       sk11_at(probe_gen_tv, "VariantNotFound", "test.fixture.sk11_regression.fx_gen_tv_mod.Leaf", 1),
       sk11_at(probe_gen_hom, "VariantNotFound", "test.fixture.sk11_regression.fx_gen_hom_mod.Accepted", 1),
       sk11_at(probe_gen_hom, "VariantNotFound", "test.fixture.sk11_regression.fx_gen_hom_mod.Rejected", 1),
@@ -78,10 +64,10 @@ test data homonym_arms_over_a_cross_module_scrutinee_keep_refusing: CompileFixtu
       sk11_at(probe_gen_field_hom, "VariantNotFound", "test.fixture.sk11_regression.fx_gen_hom_mod.Present", 1)])
 
 test data the_arrow_matching_red_and_the_own_arms_twin_keep_their_verdicts: CompileFixtureRow =
-  rows_all([
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
       sk11_at(probe_gen_fn, "VariantNotFound", "test.fixture.sk11_regression.fx_gen_mod.Accepted", 1),
       sk11_at(probe_gen_fn, "VariantNotFound", "test.fixture.sk11_regression.fx_gen_mod.Rejected", 1),
-      sk11_total(probe_gen_hom_own, cmp_eq(), 0)])
+      sk11_total(probe_gen_hom_own, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0)])
 
 data probe_rightkind: String = "module probe_sk11_b_rk\nimport test.fixture.sk11_regression.fx_redctl_rightkind { use_right }\nfn probe(hits: List<Int>) -> Int { use_right(hits: hits) }\n"
 
@@ -92,9 +78,9 @@ data probe_caller: String = "module probe_sk11_b_pc\nimport test.fixture.sk11_re
 data probe_noncallable_row: String = "module probe_sk11_b_nr\nimport test.fixture.sk11_regression.fx_redctl_noncallable_row { call_the_row }\nfn probe() -> Int { call_the_row() }\n"
 
 test data the_admission_controls_keep_their_verdicts: CompileFixtureRow =
-  rows_all([
-      sk11_total(probe_rightkind, cmp_eq(), 0),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+      sk11_total(probe_rightkind, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0),
       sk11_at(probe_wrongkind, "ArityMismatch", "std.algebra.ordering_is_less", 1),
-      sk11_total(probe_caller, cmp_eq(), 0),
+      sk11_total(probe_caller, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0),
       sk11_class(probe_noncallable_row, "DeclaredTypeNotInhabited", 1),
-      sk11_total(probe_noncallable_row, cmp_eq(), 2)])
+      sk11_total(probe_noncallable_row, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 2)])

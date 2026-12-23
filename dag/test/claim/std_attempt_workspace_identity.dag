@@ -1,62 +1,5 @@
 module test.claim.std_attempt_workspace_identity
 
-import std.types { String, Int, Bool }
-import std.optional { Present, Absent }
-import std.content_hash { content_hash_of_value }
-import std.durable_fence { fence_admits_current }
-import std.attempt_workspace_identity {
-  WorkspaceAttempt,
-  WorkspaceAttemptAdmitted,
-  WorkspaceAttemptRefused,
-  WorkspaceKey,
-  WorkspaceKeyAdmitted,
-  WorkspaceKeyRefused,
-  WorkspaceInvocationAdmitted,
-  WorkspaceInvocationRefused,
-  WorkspaceCandidateAdmitted,
-  WorkspaceCandidateRefused,
-  ReusableComputationKeyAdmitted,
-  ReusableComputationKeyRefused,
-  IdentitySpellingEmpty,
-  IdentitySpellingHostile,
-  identity_spelling_cause,
-  workspace_attempt_of,
-  workspace_attempt_subject,
-  workspace_key_of,
-  workspace_key_spelling,
-  workspace_key_split,
-  workspace_invocation_of,
-  workspace_invocation_name,
-  workspace_candidate_of,
-  workspace_candidate_eq,
-  reusable_computation_key_of,
-  reusable_computation_key_eq,
-  workspace_fence_scope,
-  workspace_fence_resource,
-  WorkspaceWriter,
-  WorkspaceWriterAdmitted,
-  WorkspaceWriterSubjectRefused,
-  WorkspaceWriterSlotRefused,
-  WorkspaceWriterGenerationRefused,
-  workspace_writer_of,
-  workspace_writer_of_spelling,
-  workspace_writer_key,
-  workspace_writer_fence,
-  workspace_writer_generation,
-  workspace_fence_admits_successor
-}
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_count,
-  row_located_blocking_eq,
-  rows_all,
-  selector_all_blocking,
-  single_module_fixture
-}
 
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
@@ -347,12 +290,12 @@ test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() 
   }
 }
 
-data confusion_source: String = "module probe_workspace_identity_confusion\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_key_of, WorkspaceKeyDerivation }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_attempt_where_key_expected(k: WorkspaceKey) -> Int = take_attempt(a: k)\nfn probe_key_where_attempt_expected(a: WorkspaceAttempt) -> Int = take_key(k: a)\nfn probe_key_of_gets_a_key(k: WorkspaceKey) -> WorkspaceKeyDerivation = workspace_key_of(attempt: k, slot: \"s\")\n"
+data confusion_source: String = "module probe_workspace_identity_confusion\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_key_of, WorkspaceKeyDerivation }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_attempt_where_key_expected(k: WorkspaceKey) -> Int = take_attempt(a: k)\nfn probe_key_where_attempt_expected(a: WorkspaceAttempt) -> Int = take_key(k: a)\nfn probe_key_of_gets_a_key(k: WorkspaceKey) -> WorkspaceKeyDerivation = std.attempt_workspace_identity.workspace_key_of(attempt: k, slot: \"s\")\n"
 
-data control_source: String = "module probe_workspace_identity_control\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_attempt_of, workspace_key_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused, WorkspaceKeyAdmitted, WorkspaceKeyRefused }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_take_both() -> Int = match workspace_attempt_of(subject: \"ops\") { WorkspaceAttemptAdmitted { attempt: a } => match workspace_key_of(attempt: a, slot: \"worker\") { WorkspaceKeyAdmitted { key: k } => take_attempt(a: a) + take_key(k: k)  WorkspaceKeyRefused { slot: _, cause: _ } => 0 }  WorkspaceAttemptRefused { subject: _, cause: _ } => 0 }\n"
+data control_source: String = "module probe_workspace_identity_control\nimport std.attempt_workspace_identity { WorkspaceAttempt, WorkspaceKey, workspace_attempt_of, workspace_key_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused, WorkspaceKeyAdmitted, WorkspaceKeyRefused }\nfn take_attempt(a: WorkspaceAttempt) -> Int = 1\nfn take_key(k: WorkspaceKey) -> Int = 1\nfn probe_take_both() -> Int = match std.attempt_workspace_identity.workspace_attempt_of(subject: \"ops\") { WorkspaceAttemptAdmitted { attempt: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: \"worker\") { WorkspaceKeyAdmitted { key: k } => take_attempt(a: a) + take_key(k: k)  WorkspaceKeyRefused { slot: _, cause: _ } => 0 }  WorkspaceAttemptRefused { subject: _, cause: _ } => 0 }\n"
 
 test data an_identity_handed_where_another_is_expected_is_refused_by_the_compiler: CompileFixtureRow =
-  rows_all([
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     attempt_blocking_total(confusion_source, 3),
     attempt_refused_at(confusion_source, "a"),
     attempt_refused_at(confusion_source, "k"),
