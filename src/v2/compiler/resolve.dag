@@ -2004,13 +2004,9 @@ fn resolve_atom_not_string_literal(ctx: ResolveContext, n: v2.std.node.Node, ide
 
 fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.DeclarationRef) -> Bool {
   let path = declaration_ref_path(r: row)
-  match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+  match v2.std.symbol_index.symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: path) {
+    std.optional.Present { value: _ } => true
     std.optional.Absent => false
-    std.optional.Present { value: leaf } =>
-      match std.algebra.map_lookup(m: ctx.namespace.imported_origins, key: leaf) {
-        std.optional.Present { value: origin } => v2.std.qualified_name.qualified_name_snoc(qn: origin, segment: leaf) == path
-        std.optional.Absent => ctx.namespace.declared_in == v2.std.qualified_name.qualified_name_init(qn: path)
-      }
   }
 }
 
