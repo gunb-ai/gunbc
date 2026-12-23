@@ -23,6 +23,10 @@ fn projections() -> List<Projection> {
     Projection { name: "NATIVE_PRODUCT_COMMITTED_MARKER", value: gunbc.native_product_shared_transfer.native_product_committed_marker_name },
     Projection { name: "NATIVE_PRODUCT_RESTORE_ENTRY_PATH", value: gunbc.native_product_shared_transfer.native_product_restore_entry_path },
     Projection { name: "NATIVE_PRODUCT_RESTORE_FUNCTION", value: gunbc.native_product_shared_transfer.native_product_restore_wet_name },
+    Projection { name: "NATIVE_PRODUCT_CLI_RUN_VERB", value: gunbc.cli_invoke.cli_run_verb },
+    Projection { name: "NATIVE_PRODUCT_CLI_SOURCE_ROOT_FLAG", value: gunbc.cli_invoke.cli_source_root_flag },
+    Projection { name: "NATIVE_PRODUCT_CLI_ENTRY_FLAG", value: gunbc.cli_invoke.cli_entry_flag },
+    Projection { name: "NATIVE_PRODUCT_CLI_FUNCTION_FLAG", value: gunbc.cli_invoke.cli_function_flag },
   ]
 }
 
@@ -31,7 +35,7 @@ fn renamed_word() -> String {
 }
 
 fn rendering_everything_as(word: String) -> String {
-  native_product_wire_generated_rust(
+  gunbc.native_product_wire_emit.native_product_wire_generated_rust(
     event: word,
     event_variable: word,
     key_variable: word,
@@ -43,11 +47,15 @@ fn rendering_everything_as(word: String) -> String {
     receipt_name: word,
     committed_marker_name: word,
     restore_entry_path: word,
-    restore_wet_name: word)
+    restore_wet_name: word,
+    run_verb: word,
+    source_root_flag: word,
+    entry_flag: word,
+    function_flag: word)
 }
 
 fn expected_rust() -> String {
-  expected_native_product_wire_generated_rs()
+  gunbc.native_product_wire_emit.expected_native_product_wire_generated_rs()
 }
 
 test fn every_projected_constant_is_the_authoritys_own_word() -> Bool {
@@ -165,4 +173,33 @@ test fn the_rustfmt_width_is_cited_to_its_documentation() -> Bool {
   let citation: extdeps.external_authority.FactCitation = extdeps.tools.rustfmt.rustfmt_max_width_documented_default
   string_contains(s: citation.fact.decl_name, pattern: "rustfmt_max_width")
     && citation.fact.module_path == "extdeps.tools.rustfmt"
+}
+
+fn cli_grammar_words() -> List<String> {
+  ["run", "--source-root", "--entry", "--function"]
+}
+
+test fn the_projection_holds_the_restore_argv() -> Bool {
+  let rendering = expected_rust()
+  string_contains(
+    s: rendering,
+    pattern: "pub(crate) fn native_product_restore_argv(source_roots: &[String]) -> Vec<String> {\n    let mut argv = vec![NATIVE_PRODUCT_CLI_RUN_VERB.to_string()];\n    for root in source_roots {\n        argv.push(NATIVE_PRODUCT_CLI_SOURCE_ROOT_FLAG.to_string());\n        argv.push(root.clone());\n    }\n    argv.push(NATIVE_PRODUCT_CLI_ENTRY_FLAG.to_string());\n    argv.push(NATIVE_PRODUCT_RESTORE_ENTRY_PATH.to_string());\n    argv.push(NATIVE_PRODUCT_CLI_FUNCTION_FLAG.to_string());\n    argv.push(NATIVE_PRODUCT_RESTORE_FUNCTION.to_string());\n    argv\n}\n")
+    && string_contains(
+      s: rendering,
+      pattern: declaration(name: "NATIVE_PRODUCT_CLI_RUN_VERB", value: gunbc.cli_invoke.cli_run_verb))
+    && string_contains(
+      s: rendering,
+      pattern: declaration(name: "NATIVE_PRODUCT_CLI_SOURCE_ROOT_FLAG", value: gunbc.cli_invoke.cli_source_root_flag))
+    && string_contains(
+      s: rendering,
+      pattern: declaration(name: "NATIVE_PRODUCT_CLI_ENTRY_FLAG", value: gunbc.cli_invoke.cli_entry_flag))
+    && string_contains(
+      s: rendering,
+      pattern: declaration(name: "NATIVE_PRODUCT_CLI_FUNCTION_FLAG", value: gunbc.cli_invoke.cli_function_flag))
+}
+
+test fn the_seed_host_does_not_spell_the_cli_grammar() -> Bool {
+  let cache = file_source(path: cache_source_path())
+  cli_grammar_words() |> all(word => !string_contains(s: cache, pattern: quoted(word: word)))
+    && string_contains(s: cache, pattern: "native_product_restore_argv(source_roots)")
 }

@@ -34,11 +34,10 @@
 //! host-global fallback: the preparation builds exactly as before.
 
 use crate::native_product_wire_generated::{
-    NATIVE_PRODUCT_COMMITTED_MARKER, NATIVE_PRODUCT_EXECUTABLE_NAME, NATIVE_PRODUCT_KEY_VARIABLE,
-    NATIVE_PRODUCT_LOCAL_EMISSION_NAME, NATIVE_PRODUCT_MANIFEST_NAME,
-    NATIVE_PRODUCT_PUBLICATION_EVENT, NATIVE_PRODUCT_RECEIPT_NAME,
-    NATIVE_PRODUCT_RESTORE_ENTRY_PATH, NATIVE_PRODUCT_RESTORE_FUNCTION,
-    NATIVE_PRODUCT_ROOT_VARIABLE, NATIVE_PRODUCT_STORE_DIRECTORY_NAME,
+    native_product_restore_argv, NATIVE_PRODUCT_COMMITTED_MARKER, NATIVE_PRODUCT_EXECUTABLE_NAME,
+    NATIVE_PRODUCT_KEY_VARIABLE, NATIVE_PRODUCT_LOCAL_EMISSION_NAME, NATIVE_PRODUCT_MANIFEST_NAME,
+    NATIVE_PRODUCT_PUBLICATION_EVENT, NATIVE_PRODUCT_RECEIPT_NAME, NATIVE_PRODUCT_ROOT_VARIABLE,
+    NATIVE_PRODUCT_STORE_DIRECTORY_NAME,
 };
 use sha2::Digest;
 use std::path::{Path, PathBuf};
@@ -668,15 +667,11 @@ pub(super) fn restore_from_shared_store(
         Err(e) => return RestoreOutcome::unavailable("current_exe", e.to_string()),
     };
     let mut cmd = std::process::Command::new(exe);
-    cmd.current_dir(workspace).arg("run");
-    for root in source_roots {
-        cmd.arg("--source-root").arg(root);
+    cmd.current_dir(workspace);
+    for word in native_product_restore_argv(source_roots) {
+        cmd.arg(word);
     }
-    cmd.arg("--entry")
-        .arg(NATIVE_PRODUCT_RESTORE_ENTRY_PATH)
-        .arg("--function")
-        .arg(NATIVE_PRODUCT_RESTORE_FUNCTION)
-        .env(NATIVE_PRODUCT_KEY_VARIABLE, &key.digest)
+    cmd.env(NATIVE_PRODUCT_KEY_VARIABLE, &key.digest)
         .stdout(std::process::Stdio::null());
     match cmd.output() {
         Ok(out) if out.status.success() => RestoreOutcome::Restored,

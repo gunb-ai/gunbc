@@ -10,8 +10,16 @@ type SourceRootShellStyle
 
 data gunbc_bin_name: String = "gunbc"
 
+data cli_run_verb: String = "run"
+
+data cli_source_root_flag: String = "--source-root"
+
+data cli_entry_flag: String = "--entry"
+
+data cli_function_flag: String = "--function"
+
 fn source_root_transport_argv(roots: List<String>) -> List<String> {
-  fold(roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))
+  fold(roots, init: [], f: (acc, r) => concat(acc, [cli_source_root_flag, r]))
 }
 
 fn release_bin_rel_path(bin_name: String) -> String {
@@ -59,7 +67,7 @@ fn source_root_invocation_words(roots: List<String>) -> List<InvocationWord> {
     roots,
     init: [],
     f: (acc, r) =>
-      concat(acc, [LiteralWord { spelling: "--source-root" }, RootRelativeWord { rel: r }])
+      concat(acc, [LiteralWord { spelling: cli_source_root_flag }, RootRelativeWord { rel: r }])
   )
 }
 
@@ -94,7 +102,7 @@ fn named_argument_invocation_words(arguments: List<NamedArgument>) -> List<Invoc
 }
 
 fn function_invocation_words(functions: List<String>) -> List<InvocationWord> {
-  fold(functions, init: [], f: (acc, f) => concat(acc, [LiteralWord { spelling: "--function" }, LiteralWord { spelling: f }]))
+  fold(functions, init: [], f: (acc, f) => concat(acc, [LiteralWord { spelling: cli_function_flag }, LiteralWord { spelling: f }]))
 }
 
 fn gunbc_run_invocation_words_with_functions(
@@ -105,8 +113,8 @@ fn gunbc_run_invocation_words_with_functions(
 ) -> List<InvocationWord> {
   concat(
     concat(
-      concat([LiteralWord { spelling: "run" }], source_root_invocation_words(roots: source_roots)),
-      concat([LiteralWord { spelling: "--entry" }, LiteralWord { spelling: entry }], function_invocation_words(functions: functions))
+      concat([LiteralWord { spelling: cli_run_verb }], source_root_invocation_words(roots: source_roots)),
+      concat([LiteralWord { spelling: cli_entry_flag }, LiteralWord { spelling: entry }], function_invocation_words(functions: functions))
     ),
     named_argument_invocation_words(arguments: arguments)
   )
