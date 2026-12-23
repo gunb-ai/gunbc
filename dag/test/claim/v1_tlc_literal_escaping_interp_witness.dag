@@ -47,3 +47,30 @@ test fn witness_the_three_rows_differ_only_where_their_pairs_reach() -> Bool {
     && go_body.contains("50%%") && !go_body.contains("\{\{")
     && rust_body.contains("\{\{h\}\}") && go_body.contains("\{h\}i")
 }
+
+test fn witness_format_entry_escapes_text_and_adds_one_placeholder_per_arg() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "/a{}/" },
+    v1.compiler.emit.FormatArg { arg_expr: "id" }
+  ]) == "format!(\"/a\{\{\}\}\{\}\", id)"
+}
+
+test fn witness_format_entry_treats_a_numbered_brace_as_text() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "a{1}b" },
+    v1.compiler.emit.FormatArg { arg_expr: "v" }
+  ]) == "format!(\"a\{\{1\}\}b\{\}\", v)"
+}
+
+test fn witness_format_entry_plain_form_without_arguments_is_a_to_string_literal() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "keep {} raw" }
+  ]) == "\"keep \{\} raw\".to_string()"
+}
+
+test fn witness_format_entry_preserves_ordinary_text_bytes() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "/items" },
+    v1.compiler.emit.FormatArg { arg_expr: "base" }
+  ]) == "format!(\"/items\", base)"
+}
