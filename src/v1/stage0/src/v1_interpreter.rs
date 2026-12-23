@@ -6369,7 +6369,7 @@ mod cross_claim_memo_tests {
         });
     }
 
-    fn share_fixture_sources() -> Rc<Vec<Rc<crate::v1_compiler_compile::SourceFile>>> {
+    fn share_fixture_sources() -> Rc<im::Vector<Rc<crate::v1_compiler_compile::SourceFile>>> {
         use crate::v1_compiler_compile::SourceFile;
         Rc::new(im_vec![
             Rc::new(SourceFile {
@@ -6569,7 +6569,10 @@ mod cross_claim_memo_tests {
                 content,
             },
         )]));
-        let graph = result.graph.expect("the real parse module resolves");
+        let graph = result
+            .graph
+            .as_ref()
+            .expect("the real parse module resolves");
         let indexes = InterpContext::build_scope_indexes(&graph, result.source_indices.clone());
         let declaration = indexes
             .prepare_grammar_declaration
@@ -34391,9 +34394,6 @@ mod allocation_keyed_memo_test {
             let ix = Rc::get_mut(&mut indexes).expect("sole owner: fresh indexes");
             for (qualified, node) in entries {
                 ix.fn_nodes.insert(qualified.to_string(), node.clone());
-                if *qualified == cross_claim_prepared_grammar_key() {
-                    ix.prepare_grammar_declaration = Some(node.clone());
-                }
             }
         }
         InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
