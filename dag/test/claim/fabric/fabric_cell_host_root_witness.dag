@@ -4,7 +4,7 @@ module test.claim.fabric.fabric_cell_host_root_witness
 test fn witness_an_undesired_host_root_refuses_teardown_rather_than_removing_it() -> Bool {
   let observed = [
     gunbc.fabric.fabric_cell_host_root.FabricCellHostMember {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       state_digest: gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_state_digest(),
     },
   ]
@@ -13,7 +13,7 @@ test fn witness_an_undesired_host_root_refuses_teardown_rather_than_removing_it(
 }
 
 test fn witness_an_absent_host_root_is_still_established() -> Bool {
-  let desired = gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let desired = gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   std.algebra.length(xs: desired) == 1
     && gunbc.fabric.fabric_cell_host_root.fabric_cell_host_write_count(desired: desired, observed: []) == 1
     && gunbc.fabric.fabric_cell_host_root.fabric_cell_host_refusal_count(desired: desired, observed: []) == 0
@@ -21,7 +21,7 @@ test fn witness_an_absent_host_root_is_still_established() -> Bool {
 }
 
 test fn witness_teardown_eligibility_is_projected_from_the_subject_both_ways() -> Bool {
-  let host_subject = gunbc.fabric.fabric_cell_subject.FabricCellHostScope { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 }
+  let host_subject = gunbc.fabric.fabric_cell_subject.FabricCellHostScope { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }
   let slots = gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities()
   let every_slot_is_owned = fold(
     slots,
@@ -34,8 +34,8 @@ test fn witness_teardown_eligibility_is_projected_from_the_subject_both_ways() -
 }
 
 test fn witness_two_hosts_have_two_distinct_base_directory_members() -> Bool {
-  let a = gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-  let b = gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let a = gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let b = gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   gunbc.fabric.fabric_cell_host_root.fabric_cell_host_member_key(member: head_member(l: a))
     != gunbc.fabric.fabric_cell_host_root.fabric_cell_host_member_key(member: head_member(l: b))
 }
@@ -44,7 +44,7 @@ fn head_member(l: std.types.List<gunbc.fabric.fabric_cell_host_root.FabricCellHo
   fold(
     l,
     init: gunbc.fabric.fabric_cell_host_root.FabricCellHostMember {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       state_digest: gunbc.fabric.fabric_cell_host_root.fabric_cell_host_desired_state_digest(),
     },
     f: (acc, m) => m
@@ -77,5 +77,5 @@ test fn witness_both_cell_families_read_ownership_from_one_projection() -> Bool 
   )
   every_slot_member_is_owned
     && std.algebra.length(xs: slots) > 0
-    && !gunbc.fabric.fabric_cell_subject.fabric_cell_subject_is_teardown_eligible(subject: gunbc.fabric.fabric_cell_subject.FabricCellHostScope { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 })
+    && !gunbc.fabric.fabric_cell_subject.fabric_cell_subject_is_teardown_eligible(subject: gunbc.fabric.fabric_cell_subject.FabricCellHostScope { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a })
 }

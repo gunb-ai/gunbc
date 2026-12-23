@@ -1187,7 +1187,7 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                 crate::cli_run::make_eval_context(graph.as_ref(), source_indices.clone(), mode);
             let run_args: Vec<(String, String)> = vec![(
                 "path".to_string(),
-                "provisioning/srv1/gunbc-ghrunner.sudoers".to_string(),
+                "provisioning/host-dc8318/gunbc-ghrunner.sudoers".to_string(),
             )];
             let bound = match crate::cli_run::bind_run_args_for_entry(
                 &ctx,
