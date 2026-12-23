@@ -2,12 +2,6 @@ module test.claim.bare_primitive_head_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-// The subjects import std.types { String } and call a bare primitive head, so the peers must
-// supply the real std closure those subjects and that head rely on. A single hand-written
-// module cannot be the only peer: the assemble refuses on the absent peer before the arm under
-// test is reached, which makes every row report the same unrelated fatal reason. The shape
-// follows src/v2/test/claim/compiler/sha256_hex_of_text_ambient_authority_retired.dag.
-
 data bph_primitives_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
   kind: v2.std.artifact.SourceFile,
   id: ^bph_primitives_artifact,
@@ -22,7 +16,6 @@ fn bph_peer(path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
   )
 }
 
-// The declared contract rows under test live in the real std.primitives population.
 fn bph_real_closure() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   [
     bph_peer(path: "dag/std/types.dag"),
@@ -36,8 +29,6 @@ fn bph_real_closure() -> std.types.List<v2.compiler.source_authority.DagSourceRe
   ]
 }
 
-// The same closure with std.primitives REPLACED by a synthetic module, so a contract-shape
-// negative varies only the contract row.
 fn bph_closure_with_primitives(contract_src: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   [
     bph_peer(path: "dag/std/types.dag"),
@@ -55,8 +46,6 @@ fn bph_closure_with_primitives(contract_src: String) -> std.types.List<v2.compil
   ]
 }
 
-// Synthetic std.primitives, carrying the full field shape of a real contract row so that only
-// the tested property (the declared name, or the declared type) differs from the population.
 data bph_concat_row_disagreeing: String = "module std.primitives\n\nimport std.types { String }\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity = CarrierInsensitive | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"join\",\n  work: \"n\",\n  output_size: \"n\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
 
 data bph_concat_row_wrong_type: String = "module std.primitives\n\nimport std.types { String }\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity = CarrierInsensitive | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype Label {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata concat_contract: Label = {\n  name: \"concat\",\n  work: \"n\",\n  output_size: \"n\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
@@ -77,8 +66,6 @@ data bph_subject_control_no_head: String = "module p\n\nimport std.types { Strin
 
 data bph_subject_no_authority: String = "module p\n\nimport std.types { String }\n\nfn join(a: String, b: String) -> String {\n  nonesuch_primitive_head(a, b)\n}\n"
 
-// Judged at RESOLVE, which is where the arm lives. Infer is not consulted here: an unrelated
-// inference refusal would sink a correct admission and say nothing about this PR.
 fn bph_resolve_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
   match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
@@ -94,13 +81,9 @@ fn bph_refused_with(subject_src: String, peers: std.types.List<v2.compiler.sourc
   bph_resolve_reason(subject_src: subject_src, peers: peers) == reason
 }
 
-// --- control: shows the fixture reaches the end of resolve without a bare head at all ---
-
 test fn bph_control_subject_without_bare_head_is_accepted() -> Bool {
   bph_admits(subject_src: bph_subject_control_no_head, peers: bph_real_closure())
 }
-
-// --- positives: a bare head is admitted by the declared contract, judged at resolve ---
 
 test fn bph_head_admitted_without_importing_its_module() -> Bool {
   bph_admits(subject_src: bph_subject_no_import, peers: bph_real_closure())
@@ -122,13 +105,9 @@ test fn bph_bare_count_in_argument_operand_admitted_by_declared_contract() -> Bo
   bph_admits(subject_src: bph_subject_count_in_operand, peers: bph_real_closure())
 }
 
-// Safety row, not evidence for this PR: a local declaration named like the primitive wins on
-// both sides, because the roster branch precedes the arm.
 test fn bph_local_declaration_named_like_the_primitive_wins() -> Bool {
   bph_admits(subject_src: bph_subject_local_concat, peers: bph_real_closure())
 }
-
-// --- negatives, split so a Fail names which property broke ---
 
 test fn bph_no_declared_authority_is_not_accepted() -> Bool {
   !bph_admits(subject_src: bph_subject_no_authority, peers: bph_real_closure())
