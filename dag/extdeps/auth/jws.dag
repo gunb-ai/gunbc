@@ -1,43 +1,33 @@
 module extdeps.auth.jws
 
-import std.types { String, NonEmptyStr, Int, List }
-import std.integer { QualifiedOctets, QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints }
-import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
-import std.encoding { base64_encode, UrlSafe }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.auth.jwt { JwtCompactSerialization }
-import extdeps.languages.json.emit { serialize_json_string }
-import std.optional { Absent, Present }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "datatracker.ietf.org/doc/html/rfc7515" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "datatracker.ietf.org/doc/html/rfc7515" }
 }
 
-data jwa_rs256_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "datatracker.ietf.org/doc/html/rfc7518#section-3.3" }
+data jwa_rs256_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "datatracker.ietf.org/doc/html/rfc7518#section-3.3" }
 }
 
-data jwa_es256_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "datatracker.ietf.org/doc/html/rfc7518#section-3.4" }
+data jwa_es256_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "datatracker.ietf.org/doc/html/rfc7518#section-3.4" }
 }
 
 type JwsAlgorithm
   = JwsRs256
   | JwsEs256
 
-fn jws_algorithm_wire(a: JwsAlgorithm) -> NonEmptyStr {
+fn jws_algorithm_wire(a: JwsAlgorithm) -> std.types.NonEmptyStr {
   match a {
-    JwsRs256 => "RS256" as NonEmptyStr
-    JwsEs256 => "ES256" as NonEmptyStr
+    JwsRs256 => "RS256" as std.types.NonEmptyStr
+    JwsEs256 => "ES256" as std.types.NonEmptyStr
   }
 }
 
 data jws_es256_coordinate_octets: Int = 32
 
-fn jws_base64url_octets(octets: QualifiedOctets) -> String {
-  join(split(s: base64_encode(octets: octets, variant: UrlSafe), delimiter: "="), "")
+fn jws_base64url_octets(octets: std.integer.QualifiedOctets) -> String {
+  join(split(s: std.encoding.base64_encode(octets: octets, variant: std.encoding.UrlSafe), delimiter: "="), "")
 }
 
 type JwsEncodeOutcome
@@ -45,25 +35,25 @@ type JwsEncodeOutcome
   | JwsEncodeNotOctets { observed: Int }
 
 fn jws_base64url_text(s: String) -> JwsEncodeOutcome {
-  match bytes_qualified_octets(b: utf8_encode_bytes(s: s)) {
-    QualifiedOctetsRefused { observed: o } => JwsEncodeNotOctets { observed: o }
-    QualifiedOctetsReady { value: sealed } =>
+  match std.bytes.bytes_qualified_octets(b: std.bytes.utf8_encode_bytes(s: s)) {
+    std.integer.QualifiedOctetsRefused { observed: o } => JwsEncodeNotOctets { observed: o }
+    std.integer.QualifiedOctetsReady { value: sealed } =>
       JwsEncoded { text: jws_base64url_octets(octets: sealed) }
   }
 }
 
-fn jws_protected_header_json(alg: JwsAlgorithm, kid: NonEmptyStr?) -> String {
+fn jws_protected_header_json(alg: JwsAlgorithm, kid: std.types.NonEmptyStr?) -> String {
   join([
     "\{\"alg\":\"", jws_algorithm_wire(a: alg) as String, "\",",
     match kid {
-      Absent => ""
-      Present { value: k } => join(["\"kid\":", serialize_json_string(s: k as String), ","], "")
+      std.optional.Absent => ""
+      std.optional.Present { value: k } => join(["\"kid\":", extdeps.languages.json.emit.serialize_json_string(s: k as String), ","], "")
     },
     "\"typ\":\"JWT\"}",
   ], "")
 }
 
-fn jws_signing_input(alg: JwsAlgorithm, kid: NonEmptyStr?, payload_json: String) -> JwsEncodeOutcome {
+fn jws_signing_input(alg: JwsAlgorithm, kid: std.types.NonEmptyStr?, payload_json: String) -> JwsEncodeOutcome {
   match jws_base64url_text(s: jws_protected_header_json(alg: alg, kid: kid)) {
     JwsEncodeNotOctets { observed: o } => JwsEncodeNotOctets { observed: o }
     JwsEncoded { text: header } =>
@@ -76,32 +66,32 @@ fn jws_signing_input(alg: JwsAlgorithm, kid: NonEmptyStr?, payload_json: String)
 }
 
 type JwsSigningKeyRef
-  = HostKeyFile { path: NonEmptyStr }
+  = HostKeyFile { path: std.types.NonEmptyStr }
 
 type JwsSignOutcome
-  = JwsSigned { signature: List<Int> }
+  = JwsSigned { signature: std.types.List<Int> }
   | JwsSignRefused { detail: String }
 
 type JwsSerializationOutcome
-  = JwsSerialized { jwt: JwtCompactSerialization }
+  = JwsSerialized { jwt: extdeps.auth.jwt.JwtCompactSerialization }
   | JwsSignatureNotOctets { observed: Int }
 
-fn jws_compact_serialization(signing_input: NonEmptyStr, signature: List<Int>) -> JwsSerializationOutcome {
-  match uint8_octets_of_ints(values: signature) {
-    QualifiedOctetsRefused { observed: o } => JwsSignatureNotOctets { observed: o }
-    QualifiedOctetsReady { value: sealed } =>
+fn jws_compact_serialization(signing_input: std.types.NonEmptyStr, signature: std.types.List<Int>) -> JwsSerializationOutcome {
+  match std.integer.uint8_octets_of_ints(values: signature) {
+    std.integer.QualifiedOctetsRefused { observed: o } => JwsSignatureNotOctets { observed: o }
+    std.integer.QualifiedOctetsReady { value: sealed } =>
       JwsSerialized {
-        jwt: join([signing_input as String, ".", jws_base64url_octets(octets: sealed)], "") as JwtCompactSerialization
+        jwt: join([signing_input as String, ".", jws_base64url_octets(octets: sealed)], "") as extdeps.auth.jwt.JwtCompactSerialization
       }
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.auth.jws",
       decl_name: "jws_signing_input",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.auth.jws.extdeps_external_authority_anchor,

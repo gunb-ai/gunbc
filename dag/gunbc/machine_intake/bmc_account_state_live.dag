@@ -1,69 +1,48 @@
 module gunbc.machine_intake.bmc_account_state_live
 
-import std.types { Bool, List, NonEmptyStr, EpochMs }
-import std.decl_ref { decl_ref }
-import std.content_hash { content_hash_of_value }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.ipmi_channel { IpmiUserId }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import gunbc.machine_intake.subject { MachineIntakeSubject }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.machine_intake.bmc_credential_policy { BmcCredentialPolicyKey, CredentialSurface }
-import gunbc.machine_intake.bmc_secure {
-  BmcAccountStateObservation, BmcSuppliedAccountStateTransport, BmcSuppliedResponse,
-  BmcSuppliedAccountStateReadOutcome, SuppliedTransportMinted, SuppliedTransportRefused,
-  BmcSuppliedReadRefusal, ManagedCredentialReference, PublishedAccountKind,
-  supplied_transport_read_bmc_account_state,
-}
-import gunbc.machine_intake.bmc_account_state_capture {
-  BmcAccountStateCaptures, BmcAccountStateCaptureOutcome, CapturedTransportAssembled,
-  CapturedTransportUndecodable, BmcAccountStateCaptureRefusal, assemble_account_state_transport,
-}
 
 type BmcAccountStateLiveReadOutcome
-  = CapturesUndecodable { cause: BmcAccountStateCaptureRefusal }
-  | LiveReadRefused { cause: BmcSuppliedReadRefusal }
-  | LiveReadMinted { observation: BmcAccountStateObservation }
+  = CapturesUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptureRefusal }
+  | LiveReadRefused { cause: gunbc.machine_intake.bmc_secure.BmcSuppliedReadRefusal }
+  | LiveReadMinted { observation: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation }
 
-fn commit_captured_response(read: NonEmptyStr, response: NonEmptyStr) -> BmcSuppliedResponse {
-  BmcSuppliedResponse {
+fn commit_captured_response(read: std.types.NonEmptyStr, response: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
+  gunbc.machine_intake.bmc_secure.BmcSuppliedResponse {
     read: read,
     response: response,
-    evidence: EvidenceRef { label: read, digest: content_hash_of_value(value: response) },
+    evidence: gunbc.machine_intake.receipt.EvidenceRef { label: read, digest: std.content_hash.content_hash_of_value(value: response) },
   }
 }
 
 fn bmc_account_state_live_read(
-  captures: BmcAccountStateCaptures,
-  subject: MachineIntakeSubject,
-  endpoint: BmcControllerEndpoint,
-  board: BoardAuthorityRef?,
-  firmware: BmcFirmwareReleaseIdentity,
-  managed: ManagedCredentialReference,
-  break_glass: ManagedCredentialReference,
-  managed_user: IpmiUserId,
-  published_user: IpmiUserId,
-  published_account: NonEmptyStr,
-  published_account_kind: PublishedAccountKind,
-  policy: BmcCredentialPolicyKey?,
+  captures: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  managed: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+  break_glass: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+  managed_user: extdeps.bmc.ipmi_channel.IpmiUserId,
+  published_user: extdeps.bmc.ipmi_channel.IpmiUserId,
+  published_account: std.types.NonEmptyStr,
+  published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountKind,
+  policy: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey?,
   published_generation_is_password: Bool,
-  served_surfaces: List<CredentialSurface>,
-  attempt: AttemptIdentity,
-  read_at_millis: EpochMs,
+  served_surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  read_at_millis: std.types.EpochMs,
 ) -> BmcAccountStateLiveReadOutcome
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_live_witness", decl_name: "the_live_read_mints_the_same_observation_the_composed_parts_produce"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_live_witness", decl_name: "an_ungrounded_policy_refuses_through_the_live_read_never_a_published_probe"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_live_witness", decl_name: "an_undecodable_capture_refuses_with_the_assembler_cause_not_a_laundered_diagnosis"),
-    decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_live_witness", decl_name: "the_live_read_mints_the_same_observation_the_composed_parts_produce"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_live_witness", decl_name: "an_ungrounded_policy_refuses_through_the_live_read_never_a_published_probe"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_live_witness", decl_name: "an_undecodable_capture_refuses_with_the_assembler_cause_not_a_laundered_diagnosis"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
   ]
 {
-  match assemble_account_state_transport(captures: captures) {
-    CapturedTransportUndecodable { cause: c } => CapturesUndecodable { cause: c }
-    CapturedTransportAssembled { transport: t } =>
-      match supplied_transport_read_bmc_account_state(
+  match gunbc.machine_intake.bmc_account_state_capture.assemble_account_state_transport(captures: captures) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: c } => CapturesUndecodable { cause: c }
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } =>
+      match gunbc.machine_intake.bmc_secure.supplied_transport_read_bmc_account_state(
         transport: t, subject: subject, endpoint: endpoint, board: board, firmware: firmware,
         managed: managed, break_glass: break_glass, managed_user: managed_user,
         published_user: published_user, published_account: published_account,
@@ -71,8 +50,8 @@ fn bmc_account_state_live_read(
         published_generation_is_password: published_generation_is_password,
         served_surfaces: served_surfaces, attempt: attempt, read_at_millis: read_at_millis,
       ) {
-        SuppliedTransportRefused { cause: r } => LiveReadRefused { cause: r }
-        SuppliedTransportMinted { observation: o } => LiveReadMinted { observation: o }
+        gunbc.machine_intake.bmc_secure.SuppliedTransportRefused { cause: r } => LiveReadRefused { cause: r }
+        gunbc.machine_intake.bmc_secure.SuppliedTransportMinted { observation: o } => LiveReadMinted { observation: o }
       }
   }
 }

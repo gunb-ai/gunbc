@@ -1,21 +1,7 @@
 module v2.test.claim.compiler.collection_callback_realization
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import v2.compiler.fold_lowering { FoldIterationDirection, IteratesLeftToRight, IteratesRightToLeft, fold_family_realization, fold_loop_step, fold_realization_declaration_path, fold_realized_iteration_direction, fold_realized_path_iteration_direction, fold_step_body_node }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer, fmi_infer_tree, fmi_no_projection_refusal, fmi_reason }
-import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
-import std.types { List }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node_query { find_named_child }
-import v2.std.qualified_name { declaration_reference_path_optional, lexical_reference_label_optional, qualified_name_to_dotted_string }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { Bool }
-import std.algebra { Cons, Empty, list_at_optional }
-import v2.std.node { ComputationNode, Found, Loop, Node, Symbol, loop_realized_declaration_target, node_subtree_nodes }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ccr_map_records: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> List<Int> {\n  map(xs, e => e.target)\n}\n"
 
@@ -33,99 +19,99 @@ data ccr_filter_named_predicate: String = "module p\n\nimport std.types { List }
 
 data ccr_map_piped: String = "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> List<Int> {\n  xs |> map(e => e.target)\n}\n"
 
-fn ccr_loops(tree: ResolvedTree) -> List<Node> {
-  fold(node_subtree_nodes(root: tree.root), init: [], f: fn(acc, n) {
+fn ccr_loops(tree: v2.compiler.resolve.ResolvedTree) -> std.types.List<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: tree.root), init: [], f: fn(acc, n) {
     match n.kind {
-      ComputationNode { behavior: Loop } => Cons { head: n, tail: acc }
+      v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => std.algebra.Cons { head: n, tail: acc }
       _ => acc
     }
   })
 }
 
-fn ccr_loop_realized_path(l: Node) -> Optional<String> {
-  match loop_realized_declaration_target(children: l.children) {
-    Found { target: realized } =>
-      match declaration_reference_path_optional(node: realized) {
-        Present { value: path } => optional_present(value: qualified_name_to_dotted_string(qn: path))
-        Absent => optional_absent()
+fn ccr_loop_realized_path(l: v2.std.node.Node) -> std.optional.Optional<String> {
+  match v2.std.node.loop_realized_declaration_target(children: l.children) {
+    v2.std.node.Found { target: realized } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: realized) {
+        std.optional.Present { value: path } => std.optional.optional_present(value: v2.std.qualified_name.qualified_name_to_dotted_string(qn: path))
+        std.optional.Absent => std.optional.optional_absent()
       }
-    _ => optional_absent()
+    _ => std.optional.optional_absent()
   }
 }
 
-fn ccr_tree_realizes(tree: ResolvedTree, row: String) -> Bool {
+fn ccr_tree_realizes(tree: v2.compiler.resolve.ResolvedTree, row: String) -> Bool {
   match ccr_loops(tree: tree) {
-    Cons { head: l, tail: Empty } =>
+    std.algebra.Cons { head: l, tail: std.algebra.Empty } =>
       match ccr_loop_realized_path(l: l) {
-        Present { value: path } => path == row
-        Absent => false
+        std.optional.Present { value: path } => path == row
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn ccr_tree_iterates_right_to_left(tree: ResolvedTree) -> Bool {
+fn ccr_tree_iterates_right_to_left(tree: v2.compiler.resolve.ResolvedTree) -> Bool {
   match ccr_loops(tree: tree) {
-    Cons { head: l, tail: Empty } => ccr_loop_iterates_right_to_left(l: l)
+    std.algebra.Cons { head: l, tail: std.algebra.Empty } => ccr_loop_iterates_right_to_left(l: l)
     _ => false
   }
 }
 
-fn ccr_loop_iterates_right_to_left(l: Node) -> Bool {
-  match loop_realized_declaration_target(children: l.children) {
-    Found { target: realized } => ccr_direction_is(d: fold_realized_iteration_direction(realized: realized), want_right: true)
+fn ccr_loop_iterates_right_to_left(l: v2.std.node.Node) -> Bool {
+  match v2.std.node.loop_realized_declaration_target(children: l.children) {
+    v2.std.node.Found { target: realized } => ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_iteration_direction(realized: realized), want_right: true)
     _ => false
   }
 }
 
-fn ccr_direction_is(d: Optional<FoldIterationDirection>, want_right: Bool) -> Bool {
+fn ccr_direction_is(d: std.optional.Optional<v2.compiler.fold_lowering.FoldIterationDirection>, want_right: Bool) -> Bool {
   match d {
-    Present { value: IteratesRightToLeft } => want_right
-    Present { value: IteratesLeftToRight } => !want_right
-    Absent => false
+    std.optional.Present { value: v2.compiler.fold_lowering.IteratesRightToLeft } => want_right
+    std.optional.Present { value: v2.compiler.fold_lowering.IteratesLeftToRight } => !want_right
+    std.optional.Absent => false
   }
 }
 
-fn ccr_head_path(head: Symbol) -> String {
-  match fold_family_realization(head: head) {
-    Present { value: r } => qualified_name_to_dotted_string(qn: fold_realization_declaration_path(r: r))
-    Absent => ""
+fn ccr_head_path(head: v2.std.node.Symbol) -> String {
+  match v2.compiler.fold_lowering.fold_family_realization(head: head) {
+    std.optional.Present { value: r } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.compiler.fold_lowering.fold_realization_declaration_path(r: r))
+    std.optional.Absent => ""
   }
 }
 
 fn ccr_assembled_realizes(src: String, row: String) -> Bool {
-  match fmi_assemble(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } => ccr_tree_realizes(tree: tree, row: row)
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => ccr_tree_realizes(tree: tree, row: row)
   }
 }
 
-fn ccr_step_accumulator_label(step: Node) -> Optional<Symbol> {
-  match arrow_declared_parameter_order(arrow: step) {
-    ArrowParameterOrderDeclared { labels: labels } => list_at_optional(xs: labels, index: 0)
-    ArrowParameterOrderAbsent => optional_absent()
-    ArrowParameterOrderMalformed => optional_absent()
+fn ccr_step_accumulator_label(step: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: step) {
+    v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: labels } => std.algebra.list_at_optional(xs: labels, index: 0)
+    v2.std.arrow_signature.ArrowParameterOrderAbsent => std.optional.optional_absent()
+    v2.std.arrow_signature.ArrowParameterOrderMalformed => std.optional.optional_absent()
   }
 }
 
-fn ccr_tree_map_step_conses(tree: ResolvedTree) -> Bool {
+fn ccr_tree_map_step_conses(tree: v2.compiler.resolve.ResolvedTree) -> Bool {
   match ccr_loops(tree: tree) {
-    Cons { head: l, tail: Empty } =>
-      match fold_loop_step(loop_node: l) {
-        Absent => false
-        Present { value: step } =>
+    std.algebra.Cons { head: l, tail: std.algebra.Empty } =>
+      match v2.compiler.fold_lowering.fold_loop_step(loop_node: l) {
+        std.optional.Absent => false
+        std.optional.Present { value: step } =>
           match ccr_step_accumulator_label(step: step) {
-            Absent => false
-            Present { value: accumulator } =>
-              match fold_step_body_node(step: step) {
-                Absent => false
-                Present { value: body } =>
-                  match find_named_child(root: body, name: ^tail) {
-                    Rejected { diagnostics: _ } => false
-                    Accepted { value: tail, diagnostics: _ } =>
-                      match lexical_reference_label_optional(node: tail) {
-                        Present { value: label } => label == accumulator
-                        Absent => false
+            std.optional.Absent => false
+            std.optional.Present { value: accumulator } =>
+              match v2.compiler.fold_lowering.fold_step_body_node(step: step) {
+                std.optional.Absent => false
+                std.optional.Present { value: body } =>
+                  match v2.std.node_query.find_named_child(root: body, name: ^tail) {
+                    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                    v2.std.diagnostic.Accepted { value: tail, diagnostics: _ } =>
+                      match v2.std.qualified_name.lexical_reference_label_optional(node: tail) {
+                        std.optional.Present { value: label } => label == accumulator
+                        std.optional.Absent => false
                       }
                   }
               }
@@ -143,11 +129,11 @@ type CcrMapRecordsReading {
 }
 
 fn ccr_map_records_reading() -> CcrMapRecordsReading {
-  match fmi_assemble(src: ccr_map_records) {
-    Rejected { diagnostics: _ } => CcrMapRecordsReading { reads_field: false, binds_row: false, step_conses: false, iterates_right_to_left: false }
-    Accepted { value: tree, diagnostics: _ } =>
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccr_map_records) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => CcrMapRecordsReading { reads_field: false, binds_row: false, step_conses: false, iterates_right_to_left: false }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       CcrMapRecordsReading {
-        reads_field: fmi_no_projection_refusal(o: fmi_infer_tree(tree: tree)),
+        reads_field: v2.test.claim.compiler.infer_fold_member_instance.fmi_no_projection_refusal(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)),
         binds_row: ccr_tree_realizes(tree: tree, row: "std.algebra.collection_map_shape"),
         step_conses: ccr_tree_map_step_conses(tree: tree),
         iterates_right_to_left: ccr_tree_iterates_right_to_left(tree: tree)
@@ -155,8 +141,8 @@ fn ccr_map_records_reading() -> CcrMapRecordsReading {
   }
 }
 
-fn ccr_map_undeclared_field_reason() -> Symbol {
-  fmi_reason(o: fmi_infer(src: ccr_map_undeclared_field))
+fn ccr_map_undeclared_field_reason() -> v2.std.node.Symbol {
+  v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer(src: ccr_map_undeclared_field))
 }
 
 fn ccr_piped_map_binds_its_row() -> Bool {
@@ -176,16 +162,16 @@ fn ccr_any_binds_its_row() -> Bool {
 }
 
 fn ccr_filter_named_predicate_refuses() -> Bool {
-  match fmi_assemble(src: ccr_filter_named_predicate) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccr_filter_named_predicate) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn ccr_declared_any_refuses() -> Bool {
-  match fmi_assemble(src: ccr_declared_any) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccr_declared_any) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
@@ -226,12 +212,12 @@ test fn ccr_filter_with_a_named_predicate_refuses() -> Bool {
 }
 
 test fn ccr_filter_and_any_directions() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_filter_shape"), want_right: true)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_any_shape"), want_right: false)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.collection_filter_shape"), want_right: true)
+    && ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.collection_any_shape"), want_right: false)
 }
 
 test fn ccr_map_direction_is_read_from_its_step_shape() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^map)), want_right: true)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: ccr_head_path(head: ^map)), want_right: true)
 }
 
 test fn ccr_map_step_conses_onto_its_accumulator() -> Bool {
@@ -243,18 +229,18 @@ test fn ccr_map_loop_iterates_right_to_left() -> Bool {
 }
 
 test fn ccr_fold_and_all_iterate_left_to_right() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_fold_shape"), want_right: false)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_all_shape"), want_right: false)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.collection_fold_shape"), want_right: false)
+    && ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.collection_all_shape"), want_right: false)
 }
 
 test fn ccr_fold_list_and_fold_list_right_are_told_apart() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list)), want_right: false)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list_right)), want_right: true)
+  ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list)), want_right: false)
+    && ccr_direction_is(d: v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: ccr_head_path(head: ^fold_list_right)), want_right: true)
 }
 
 test fn ccr_a_non_fold_path_has_no_direction() -> Bool {
-  match fold_realized_path_iteration_direction(path: "std.algebra.collection_map_shape_not") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.compiler.fold_lowering.fold_realized_path_iteration_direction(path: "std.algebra.collection_map_shape_not") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }

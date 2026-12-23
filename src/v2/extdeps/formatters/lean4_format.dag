@@ -1,31 +1,15 @@
 module v2.extdeps.formatters.lean4_format
 
-import v2.std.diagnostic {
-  Locus,
-  Outcome,
-  Accepted,
-  Rejected,
-  None,
-  Diagnostic,
-  Unavailable,
-  UserInputBoundary,
-  diagnostics_singleton,
-  invariant_port_locus,
-  port_refusal_locus
-}
-import std.nat { Nat, Succ, Zero }
-import v2.std.node { Symbol }
-import v2.std.patch { ConfigPatchRecord, config_patch_layer }
 
 type Lean4NameValue
 type Lean4SyntaxValue
 type Lean4NatValue = std.nat.Nat
-fn lean4_format_authoritative_locus() -> Locus {
-  invariant_port_locus(port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_materialization_invariant)
+fn lean4_format_authoritative_locus() -> v2.std.diagnostic.Locus {
+  v2.std.diagnostic.invariant_port_locus(port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_materialization_invariant)
 }
 
 fn lean4_nat_succ(n: std.nat.Nat) -> std.nat.Nat {
-  Succ { prev: n }
+  std.nat.Succ { prev: n }
 }
 
 fn lean4_nat_add_ten(n: std.nat.Nat) -> std.nat.Nat {
@@ -65,7 +49,7 @@ fn lean4_nat_catalog_format_width() -> std.nat.Nat {
                 n: lean4_nat_add_ten(
                   n: lean4_nat_add_ten(
                     n: lean4_nat_add_ten(
-                      n: lean4_nat_add_ten(n: lean4_nat_add_ten(n: Zero))
+                      n: lean4_nat_add_ten(n: lean4_nat_add_ten(n: std.nat.Zero))
                     )
                   )
                 )
@@ -79,77 +63,77 @@ fn lean4_nat_catalog_format_width() -> std.nat.Nat {
 }
 
 fn lean4_nat_catalog_format_indent() -> std.nat.Nat {
-  lean4_nat_succ(n: lean4_nat_succ(n: Zero))
+  lean4_nat_succ(n: lean4_nat_succ(n: std.nat.Zero))
 }
 
 fn lean4_nat_peano_from_non_negative_int(value: Int) -> std.nat.Nat {
   if value == 0 {
-    Zero
+    std.nat.Zero
   } else {
-    Succ { prev: lean4_nat_peano_from_non_negative_int(value: value - 1) }
+    std.nat.Succ { prev: lean4_nat_peano_from_non_negative_int(value: value - 1) }
   }
 }
 
-fn lean4_nat_materialize_non_negative_int(value: Int, at: Locus) -> Outcome<std.nat.Nat> {
+fn lean4_nat_materialize_non_negative_int(value: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<std.nat.Nat> {
   if value < 0 {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: Diagnostic {
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^lean4_nat_out_of_range,
-          at: port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_out_of_range),
-          correction: Unavailable { reason: UserInputBoundary }
+          at: v2.std.diagnostic.port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_out_of_range),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
         }
       )
     }
   } else if value > lean4_nat_max_materializable() {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: Diagnostic {
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^lean4_nat_exceeds_ceiling,
-          at: port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_exceeds_ceiling),
-          correction: Unavailable { reason: UserInputBoundary }
+          at: v2.std.diagnostic.port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_exceeds_ceiling),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
         }
       )
     }
   } else {
-    Accepted {
+    v2.std.diagnostic.Accepted {
       value: lean4_nat_peano_from_non_negative_int(value: value),
-      diagnostics: None
+      diagnostics: v2.std.diagnostic.None
     }
   }
 }
 
-fn make_lean4_nat_value(value: Int, at: Locus) -> Outcome<Lean4NatValue> {
+fn make_lean4_nat_value(value: Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<Lean4NatValue> {
   if value < 0 {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: Diagnostic {
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^lean4_nat_out_of_range,
-          at: port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_out_of_range),
-          correction: Unavailable { reason: UserInputBoundary }
+          at: v2.std.diagnostic.port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_out_of_range),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
         }
       )
     }
   } else if value > lean4_nat_max_materializable() {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: Diagnostic {
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.std.diagnostic.Diagnostic {
           reason: ^lean4_nat_exceeds_ceiling,
-          at: port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_exceeds_ceiling),
-          correction: Unavailable { reason: UserInputBoundary }
+          at: v2.std.diagnostic.port_refusal_locus(at: at, port: ^lean4_format_authoritative_locus_port, invariant: ^lean4_nat_exceeds_ceiling),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
         }
       )
     }
   } else if value == 2 {
-    Accepted { value: lean4_nat_catalog_format_indent(), diagnostics: None }
+    v2.std.diagnostic.Accepted { value: lean4_nat_catalog_format_indent(), diagnostics: v2.std.diagnostic.None }
   } else if value == 120 {
-    Accepted { value: lean4_nat_catalog_format_width(), diagnostics: None }
+    v2.std.diagnostic.Accepted { value: lean4_nat_catalog_format_width(), diagnostics: v2.std.diagnostic.None }
   } else {
     lean4_nat_materialize_non_negative_int(value: value, at: at)
   }
 }
 
-fn lean4_nat_authoritative_literal(value: Int) -> Outcome<Lean4NatValue> {
+fn lean4_nat_authoritative_literal(value: Int) -> v2.std.diagnostic.Outcome<Lean4NatValue> {
   make_lean4_nat_value(value: value, at: lean4_format_authoritative_locus())
 }
 
@@ -167,8 +151,8 @@ type Lean4OptionAssignment {
 }
 
 type Lean4FormatConfig {
-  format_width: Outcome<Lean4NatValue>
-  format_indent: Outcome<Lean4NatValue>
+  format_width: v2.std.diagnostic.Outcome<Lean4NatValue>
+  format_indent: v2.std.diagnostic.Outcome<Lean4NatValue>
   format_unicode: Bool
   pp_oneline: Bool
   lake_lean_options: List<Lean4OptionAssignment>
@@ -182,6 +166,6 @@ data lean4_format_defaults: Lean4FormatConfig = Lean4FormatConfig {
   lake_lean_options: [],
 }
 
-fn lean4_format_layer(base: Lean4FormatConfig, patch: ConfigPatchRecord<Lean4FormatConfig>) -> Lean4FormatConfig {
-  config_patch_layer(base: base, patch: patch)
+fn lean4_format_layer(base: Lean4FormatConfig, patch: v2.std.patch.ConfigPatchRecord<Lean4FormatConfig>) -> Lean4FormatConfig {
+  v2.std.patch.config_patch_layer(base: base, patch: patch)
 }

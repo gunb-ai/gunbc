@@ -1,0 +1,15 @@
+module gunbc.stage0.stage0_host_shell_modules
+
+
+fn stage0_host_shell_modules(
+  declared_modules: std.types.List<String>,
+  module_bearing_packages: std.types.List<std.types.List<String>>
+) -> std.types.List<String> {
+  module_bearing_packages
+    |> fold(
+      init: declared_modules,
+      f: (remaining, package_modules) =>
+        remaining
+          |> filter(module_basename => !any(xs: package_modules, predicate: fn(owned) { owned == module_basename }))
+    )
+}

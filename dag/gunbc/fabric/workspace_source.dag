@@ -1,77 +1,47 @@
 module gunbc.fabric.workspace_source
 
-import std.types { String, NonEmptyStr, Int, Bool, List, Map, FilePath }
 
-import std.optional { Present, Absent }
-import std.algebra { Cons, Empty, empty_map, map_insert, map_lookup, map_contains_key }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.measure { ByteSize, byte_size, measure_count, nanosecond, nanosecond_count, ObservationInstant, ProcessMonotonic, WallClock }
-import std.delivery { Answered, ProvenNotSent, Uncertain }
-import std.checkpointed_workspace { WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import std.fabric_blob {
-  FabricBlobAddress, FabricBlobReading, fabric_blob_object_name, fabric_blob_reading_digest, fabric_blob_reading_size,
-  FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_fault_text,
-  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected, fabric_blob_put_landed, fabric_blob_not_sent_words,
-  FabricBlobPutVerdict, FabricBlobPutStep, FabricBlobPutPreconditionRefused, fabric_blob_precondition_words, fabric_blob_put_verdict_landed,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import extdeps.shell.exec { ProcessRunOutcome, ProcessRan, ProcessNotSpawned }
-import extdeps.exec.command { CommandTransport, LocalExec }
-import extdeps.tools.tar { tar_create_from_two_lists_command, tar_list_command, tar_list_sizes_command, tar_extract_listed_command }
-import extdeps.tools.sha256sum
-import extdeps.crypto.seeded_filler { seeded_filler_write, SeededFillerWritten, SeededFillerRefused, seeded_filler_step_words }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.auth.access_token_source { AccessTokenSource, AccessTokenSourceSelected, AccessTokenSourceUnavailable, select_access_token_source }
-import gunbc.cloudflare.r2_origin { FabricWorkspace }
-import gunbc.fabric.fabric_blob_r2 { FabricBlobPutResult, put_fabric_blob }
-import gunbc.cloudflare.r2_staged_transfer { WriteCredentialShredded, WriteCredentialResidueRemains }
-import gunbc.fabric.fabric_blob_placement { fabric_workspace_object_bound }
-import gunbc.hostname_read { hostname_short_read, HostnameShortCaptured, HostnameShortCaptureRefused }
-import gunbc.hostname_allocation { observed_host_selector_join, observed_host_join_refusal_text, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused, fleet_machine_srv1, allocated_canonical_hostname }
-import gunbc.host.host_effect { LocalShell }
 
 type WorkspaceSourceRoot {
-  label: NonEmptyStr
-  path: NonEmptyStr
-  build_output: List<NonEmptyStr>
+  label: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
+  build_output: std.types.List<std.types.NonEmptyStr>
 }
 
-data workspace_source_fixed_roots: List<WorkspaceSourceRoot> = [
+data workspace_source_fixed_roots: std.types.List<WorkspaceSourceRoot> = [
   WorkspaceSourceRoot { label: "gunbc-clone", path: "/home/briansrls/gunbc", build_output: ["target/"] },
   WorkspaceSourceRoot { label: "codex-state", path: "/home/briansrls/.codex", build_output: [] },
 ]
 
-data workspace_agent_state_slot_env: NonEmptyStr = "WORKSPACE_AGENT_STATE_SLOT"
+data workspace_agent_state_slot_env: std.types.NonEmptyStr = "WORKSPACE_AGENT_STATE_SLOT"
 
-data workspace_agent_state_home: NonEmptyStr = "/home/briansrls"
+data workspace_agent_state_home: std.types.NonEmptyStr = "/home/briansrls"
 
-data workspace_agent_state_prefix: NonEmptyStr = ".claude@"
+data workspace_agent_state_prefix: std.types.NonEmptyStr = ".claude@"
 
 type WorkspaceAgentStateSlot
-  = AgentStateSlotAdmitted { slot: NonEmptyStr, root: WorkspaceSourceRoot }
-  | AgentStateSlotAbsent { observed: List<String> }
-  | AgentStateSlotUnknown { requested: String, observed: List<String> }
+  = AgentStateSlotAdmitted { slot: std.types.NonEmptyStr, root: WorkspaceSourceRoot }
+  | AgentStateSlotAbsent { observed: std.types.List<String> }
+  | AgentStateSlotUnknown { requested: String, observed: std.types.List<String> }
 
-fn workspace_observed_agent_state_slots(dirs: List<String>) -> List<String> {
+fn workspace_observed_agent_state_slots(dirs: std.types.List<String>) -> std.types.List<String> {
   flat_map(dirs, d => {
-    let last = match reverse(split(d, separator: "/")) { Cons { head: h, tail: _ } => h  Empty => "" }
+    let last = match reverse(split(d, separator: "/")) { std.algebra.Cons { head: h, tail: _ } => h  std.algebra.Empty => "" }
     let prefix = workspace_agent_state_prefix as String
     if starts_with(s: last, prefix: prefix) && length(last) > length(prefix) { [substring(s: last, start: length(prefix), end: length(last))] } else { [] }
   })
 }
 
-fn workspace_agent_state_slot_admission(requested: String?, observed: List<String>) -> WorkspaceAgentStateSlot {
+fn workspace_agent_state_slot_admission(requested: String?, observed: std.types.List<String>) -> WorkspaceAgentStateSlot {
   match requested {
-    Absent => AgentStateSlotAbsent { observed: observed }
-    Present { value: r } =>
+    std.optional.Absent => AgentStateSlotAbsent { observed: observed }
+    std.optional.Present { value: r } =>
       if r == "" {
         AgentStateSlotAbsent { observed: observed }
       } else if any(observed, o => o == r) {
         AgentStateSlotAdmitted {
-          slot: r as NonEmptyStr,
-          root: WorkspaceSourceRoot { label: concat("claude-agent-state-", r) as NonEmptyStr, path: join([workspace_agent_state_home as String, "/", workspace_agent_state_prefix as String, r], "") as NonEmptyStr, build_output: [] },
+          slot: r as std.types.NonEmptyStr,
+          root: WorkspaceSourceRoot { label: concat("claude-agent-state-", r) as std.types.NonEmptyStr, path: join([workspace_agent_state_home as String, "/", workspace_agent_state_prefix as String, r], "") as std.types.NonEmptyStr, build_output: [] },
         }
       } else {
         AgentStateSlotUnknown { requested: r, observed: observed }
@@ -88,37 +58,37 @@ fn workspace_agent_state_slot_words(admission: WorkspaceAgentStateSlot) -> Strin
 }
 
 fn workspace_agent_state_slot_observe() -> WorkspaceAgentStateSlot {
-  let requested = match shell.Env.Get(name: workspace_agent_state_slot_env).value {
-    Absent => none
-    Present { value: v } => Present { value: replace(v, "\n", "") }
+  let requested = match extdeps.shell.shell.Env.Get(name: workspace_agent_state_slot_env).value {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => std.optional.Present { value: replace(v, "\n", "") }
   }
-  let dirs = shell.Find.ListDirs(path: workspace_agent_state_home as FilePath)
+  let dirs = extdeps.shell.shell.Find.ListDirs(path: workspace_agent_state_home as std.types.FilePath)
   workspace_agent_state_slot_admission(requested: requested, observed: workspace_observed_agent_state_slots(dirs: map(dirs.dirs, d => d as String)))
 }
 
-data workspace_source_pack_host: NonEmptyStr = allocated_canonical_hostname(allocation: fleet_machine_srv1) as NonEmptyStr
+data workspace_source_pack_host: std.types.NonEmptyStr = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as std.types.NonEmptyStr
 
 type WorkspaceSegmentRule
-  = SegmentEquals { text: NonEmptyStr }
-  | SegmentPrefix { text: NonEmptyStr }
-  | SegmentSuffix { text: NonEmptyStr }
-  | SegmentPair { parent: NonEmptyStr, child: NonEmptyStr }
+  = SegmentEquals { text: std.types.NonEmptyStr }
+  | SegmentPrefix { text: std.types.NonEmptyStr }
+  | SegmentSuffix { text: std.types.NonEmptyStr }
+  | SegmentPair { parent: std.types.NonEmptyStr, child: std.types.NonEmptyStr }
 
 type WorkspaceExclusionRule
   = AnySegment { rule: WorkspaceSegmentRule }
-  | SuffixUnder { ancestor: NonEmptyStr, suffix: NonEmptyStr }
+  | SuffixUnder { ancestor: std.types.NonEmptyStr, suffix: std.types.NonEmptyStr }
 
 type WorkspaceExclusionClass
   = CredentialExclusion
   | TranscriptExclusion
 
 type WorkspaceExclusion {
-  spelling: NonEmptyStr
+  spelling: std.types.NonEmptyStr
   class: WorkspaceExclusionClass
   rule: WorkspaceExclusionRule
 }
 
-data workspace_credential_exclusions: List<WorkspaceExclusion> = [
+data workspace_credential_exclusions: std.types.List<WorkspaceExclusion> = [
   WorkspaceExclusion { class: CredentialExclusion, spelling: "~/.claude/.credentials.json", rule: AnySegment { rule: SegmentEquals { text: ".credentials.json" } } },
   WorkspaceExclusion { class: CredentialExclusion, spelling: "~/.codex/auth.json", rule: AnySegment { rule: SegmentEquals { text: "auth.json" } } },
   WorkspaceExclusion { class: CredentialExclusion, spelling: ".netrc", rule: AnySegment { rule: SegmentEquals { text: ".netrc" } } },
@@ -143,17 +113,17 @@ data workspace_credential_exclusions: List<WorkspaceExclusion> = [
   WorkspaceExclusion { class: CredentialExclusion, spelling: ".env.*", rule: AnySegment { rule: SegmentPrefix { text: ".env." } } },
 ]
 
-data workspace_transcript_exclusions: List<WorkspaceExclusion> = [
+data workspace_transcript_exclusions: std.types.List<WorkspaceExclusion> = [
   WorkspaceExclusion { class: TranscriptExclusion, spelling: "projects/**/*.jsonl", rule: SuffixUnder { ancestor: "projects", suffix: ".jsonl" } },
   WorkspaceExclusion { class: TranscriptExclusion, spelling: "history.jsonl", rule: AnySegment { rule: SegmentEquals { text: "history.jsonl" } } },
   WorkspaceExclusion { class: TranscriptExclusion, spelling: ".codex/sessions", rule: AnySegment { rule: SegmentPair { parent: ".codex", child: "sessions" } } },
 ]
 
-fn workspace_exclusions() -> List<WorkspaceExclusion> {
+fn workspace_exclusions() -> std.types.List<WorkspaceExclusion> {
   concat(workspace_credential_exclusions, workspace_transcript_exclusions)
 }
 
-fn workspace_exclusion_spellings(exclusions: List<WorkspaceExclusion>) -> String {
+fn workspace_exclusion_spellings(exclusions: std.types.List<WorkspaceExclusion>) -> String {
   join(map(exclusions, x => x.spelling as String), " ")
 }
 
@@ -164,38 +134,38 @@ fn workspace_rule_matches_segment(rule: WorkspaceSegmentRule, segment: String, p
     SegmentSuffix { text: t } => ends_with(s: segment, suffix: t as String)
     SegmentPair { parent: p, child: c } =>
       match parent {
-        Absent => false
-        Present { value: up } => up == (p as String) && segment == (c as String)
+        std.optional.Absent => false
+        std.optional.Present { value: up } => up == (p as String) && segment == (c as String)
       }
   }
 }
 
-fn workspace_suffix_under_matches(ancestor: String, suffix: String, segments: List<String>, seen_ancestor: Bool) -> Bool {
+fn workspace_suffix_under_matches(ancestor: String, suffix: String, segments: std.types.List<String>, seen_ancestor: Bool) -> Bool {
   match segments {
-    Empty => false
-    Cons { head: s, tail: Empty } => seen_ancestor && ends_with(s: s, suffix: suffix)
-    Cons { head: s, tail: rest } => workspace_suffix_under_matches(ancestor: ancestor, suffix: suffix, segments: rest, seen_ancestor: seen_ancestor || s == ancestor)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: s, tail: std.algebra.Empty } => seen_ancestor && ends_with(s: s, suffix: suffix)
+    std.algebra.Cons { head: s, tail: rest } => workspace_suffix_under_matches(ancestor: ancestor, suffix: suffix, segments: rest, seen_ancestor: seen_ancestor || s == ancestor)
   }
 }
 
-fn workspace_segments_match(rule: WorkspaceSegmentRule, segments: List<String>, parent: String?) -> Bool {
+fn workspace_segments_match(rule: WorkspaceSegmentRule, segments: std.types.List<String>, parent: String?) -> Bool {
   match segments {
-    Empty => false
-    Cons { head: s, tail: rest } =>
-      workspace_rule_matches_segment(rule: rule, segment: s, parent: parent) || workspace_segments_match(rule: rule, segments: rest, parent: Present { value: s })
+    std.algebra.Empty => false
+    std.algebra.Cons { head: s, tail: rest } =>
+      workspace_rule_matches_segment(rule: rule, segment: s, parent: parent) || workspace_segments_match(rule: rule, segments: rest, parent: std.optional.Present { value: s })
   }
 }
 
-fn workspace_path_exclusion(exclusions: List<WorkspaceExclusion>, path: String) -> WorkspaceExclusion? {
+fn workspace_path_exclusion(exclusions: std.types.List<WorkspaceExclusion>, path: String) -> WorkspaceExclusion? {
   let segments = filter(split(path, separator: "/"), s => s != "")
   match exclusions {
-    Empty => none
-    Cons { head: x, tail: rest } =>
-      if workspace_rule_matches_path(rule: x.rule, segments: segments) { Present { value: x } } else { workspace_path_exclusion(exclusions: rest, path: path) }
+    std.algebra.Empty => none
+    std.algebra.Cons { head: x, tail: rest } =>
+      if workspace_rule_matches_path(rule: x.rule, segments: segments) { std.optional.Present { value: x } } else { workspace_path_exclusion(exclusions: rest, path: path) }
   }
 }
 
-fn workspace_rule_matches_path(rule: WorkspaceExclusionRule, segments: List<String>) -> Bool {
+fn workspace_rule_matches_path(rule: WorkspaceExclusionRule, segments: std.types.List<String>) -> Bool {
   match rule {
     SuffixUnder { ancestor: a, suffix: x } => workspace_suffix_under_matches(ancestor: a as String, suffix: x as String, segments: segments, seen_ancestor: false)
     AnySegment { rule: r } => workspace_segments_match(rule: r, segments: segments, parent: none)
@@ -209,9 +179,9 @@ fn workspace_path_is_build_output(root: WorkspaceSourceRoot, relative: String) -
 type WorkspaceSourceMemberKind = SourceFile | SourceSymlink
 
 type WorkspaceSourceLine
-  = WorkspaceSourceMember { member: NonEmptyStr, kind: WorkspaceSourceMemberKind }
-  | WorkspaceSourceExcluded { member: NonEmptyStr, kind: WorkspaceSourceMemberKind, by: WorkspaceExclusion, bytes: ByteSize }
-  | WorkspaceSourceBuildOutput { member: NonEmptyStr }
+  = WorkspaceSourceMember { member: std.types.NonEmptyStr, kind: WorkspaceSourceMemberKind }
+  | WorkspaceSourceExcluded { member: std.types.NonEmptyStr, kind: WorkspaceSourceMemberKind, by: WorkspaceExclusion, bytes: std.measure.ByteSize }
+  | WorkspaceSourceBuildOutput { member: std.types.NonEmptyStr }
   | WorkspaceSourceUnparsed { line: String }
 
 fn workspace_root_member(root: WorkspaceSourceRoot, relative: String) -> String {
@@ -220,35 +190,35 @@ fn workspace_root_member(root: WorkspaceSourceRoot, relative: String) -> String 
   join([trimmed, "/", relative], "")
 }
 
-fn workspace_source_line(root: WorkspaceSourceRoot, exclusions: List<WorkspaceExclusion>, line: String) -> WorkspaceSourceLine {
+fn workspace_source_line(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, line: String) -> WorkspaceSourceLine {
   match split(line, separator: "\t") {
-    Cons { head: kind, tail: Cons { head: _, tail: Cons { head: relative, tail: Cons { head: _, tail: Cons { head: size_text, tail: Empty } } } } } =>
+    std.algebra.Cons { head: kind, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: relative, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: size_text, tail: std.algebra.Empty } } } } } =>
       match parse_int(s: size_text) {
-        Absent => WorkspaceSourceUnparsed { line: line }
-        Present { value: n } =>
+        std.optional.Absent => WorkspaceSourceUnparsed { line: line }
+        std.optional.Present { value: n } =>
           if relative == "" || n < 0 {
             WorkspaceSourceUnparsed { line: line }
           } else {
-            workspace_source_line_sized(root: root, exclusions: exclusions, kind: kind, relative: relative, size: byte_size(count: n), line: line)
+            workspace_source_line_sized(root: root, exclusions: exclusions, kind: kind, relative: relative, size: std.measure.byte_size(count: n), line: line)
           }
       }
-    Empty => WorkspaceSourceUnparsed { line: line }
-    Cons { head: _, tail: _ } => WorkspaceSourceUnparsed { line: line }
+    std.algebra.Empty => WorkspaceSourceUnparsed { line: line }
+    std.algebra.Cons { head: _, tail: _ } => WorkspaceSourceUnparsed { line: line }
   }
 }
 
 fn workspace_source_member_kind(kind: String) -> WorkspaceSourceMemberKind? {
-  if kind == "f" { Present { value: SourceFile } } else if kind == "l" { Present { value: SourceSymlink } } else { none }
+  if kind == "f" { std.optional.Present { value: SourceFile } } else if kind == "l" { std.optional.Present { value: SourceSymlink } } else { none }
 }
 
-fn workspace_source_line_sized(root: WorkspaceSourceRoot, exclusions: List<WorkspaceExclusion>, kind: String, relative: String, size: ByteSize, line: String) -> WorkspaceSourceLine {
-  let member = workspace_root_member(root: root, relative: relative) as NonEmptyStr
+fn workspace_source_line_sized(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, kind: String, relative: String, size: std.measure.ByteSize, line: String) -> WorkspaceSourceLine {
+  let member = workspace_root_member(root: root, relative: relative) as std.types.NonEmptyStr
   match workspace_source_member_kind(kind: kind) {
-    Absent => WorkspaceSourceUnparsed { line: line }
-    Present { value: k } =>
+    std.optional.Absent => WorkspaceSourceUnparsed { line: line }
+    std.optional.Present { value: k } =>
       match workspace_path_exclusion(exclusions: exclusions, path: member as String) {
-        Present { value: x } => WorkspaceSourceExcluded { member: member, kind: k, by: x, bytes: size }
-        Absent =>
+        std.optional.Present { value: x } => WorkspaceSourceExcluded { member: member, kind: k, by: x, bytes: size }
+        std.optional.Absent =>
           if workspace_path_is_build_output(root: root, relative: relative) {
             WorkspaceSourceBuildOutput { member: member }
           } else {
@@ -259,21 +229,21 @@ fn workspace_source_line_sized(root: WorkspaceSourceRoot, exclusions: List<Works
 }
 
 type WorkspaceSourceTally {
-  members: List<NonEmptyStr>
+  members: std.types.List<std.types.NonEmptyStr>
   files: Int
   symlinks: Int
   excluded: Int
   excluded_credentials: Int
-  excluded_credential_members: List<NonEmptyStr>
-  excluded_credential_bytes: ByteSize
+  excluded_credential_members: std.types.List<std.types.NonEmptyStr>
+  excluded_credential_bytes: std.measure.ByteSize
   excluded_transcripts: Int
-  excluded_transcript_bytes: ByteSize
-  transcript_placeholders: List<WorkspaceTranscriptPlaceholder>
+  excluded_transcript_bytes: std.measure.ByteSize
+  transcript_placeholders: std.types.List<WorkspaceTranscriptPlaceholder>
   build_output: Int
-  unparsed: List<String>
+  unparsed: std.types.List<String>
 }
 
-fn workspace_excluded_sizes(lines: List<WorkspaceSourceLine>, class: WorkspaceExclusionClass) -> List<ByteSize> {
+fn workspace_excluded_sizes(lines: std.types.List<WorkspaceSourceLine>, class: WorkspaceExclusionClass) -> std.types.List<std.measure.ByteSize> {
   flat_map(lines, l => match l {
     WorkspaceSourceExcluded { member: _, kind: _, by: x, bytes: b } =>
       match class {
@@ -287,11 +257,11 @@ fn workspace_excluded_sizes(lines: List<WorkspaceSourceLine>, class: WorkspaceEx
 }
 
 type WorkspaceTranscriptPlaceholder {
-  member: NonEmptyStr
-  size: ByteSize
+  member: std.types.NonEmptyStr
+  size: std.measure.ByteSize
 }
 
-fn workspace_transcript_placeholders(lines: List<WorkspaceSourceLine>) -> List<WorkspaceTranscriptPlaceholder> {
+fn workspace_transcript_placeholders(lines: std.types.List<WorkspaceSourceLine>) -> std.types.List<WorkspaceTranscriptPlaceholder> {
   flat_map(lines, l => match l {
     WorkspaceSourceExcluded { member: m, kind: k, by: x, bytes: b } =>
       match x.class {
@@ -304,13 +274,13 @@ fn workspace_transcript_placeholders(lines: List<WorkspaceSourceLine>) -> List<W
   })
 }
 
-data workspace_transcript_caveat: NonEmptyStr = "transcript content synthetic, sizes preserved, static tree; NOT a 10 s / 60 s verdict"
+data workspace_transcript_caveat: std.types.NonEmptyStr = "transcript content synthetic, sizes preserved, static tree; NOT a 10 s / 60 s verdict"
 
-fn workspace_bytes_total(sizes: List<ByteSize>) -> ByteSize {
-  byte_size(count: fold(sizes, init: 0, f: (acc, b) => acc + measure_count(m: b)))
+fn workspace_bytes_total(sizes: std.types.List<std.measure.ByteSize>) -> std.measure.ByteSize {
+  std.measure.byte_size(count: fold(sizes, init: 0, f: (acc, b) => acc + std.measure.measure_count(m: b)))
 }
 
-fn workspace_source_tally(root: WorkspaceSourceRoot, exclusions: List<WorkspaceExclusion>, listing: String) -> WorkspaceSourceTally {
+fn workspace_source_tally(root: WorkspaceSourceRoot, exclusions: std.types.List<WorkspaceExclusion>, listing: String) -> WorkspaceSourceTally {
   let lines = map(filter(split(listing, separator: "\n"), l => l != ""), l => workspace_source_line(root: root, exclusions: exclusions, line: l))
   WorkspaceSourceTally {
     members: flat_map(lines, l => match l {
@@ -344,25 +314,25 @@ fn workspace_source_tally(root: WorkspaceSourceRoot, exclusions: List<WorkspaceE
 }
 
 type WorkspaceStagedPlaceholder {
-  member: NonEmptyStr
-  size: ByteSize
-  expected_digest: Sha256Digest
+  member: std.types.NonEmptyStr
+  size: std.measure.ByteSize
+  expected_digest: std.content_hash.Sha256Digest
 }
 
 type WorkspacePackReadback
   = WorkspacePackClean { members: Int }
-  | WorkspacePackCarriesExcluded { member: NonEmptyStr, by: WorkspaceExclusion }
-  | WorkspacePackPlaceholderAbsent { member: NonEmptyStr }
-  | WorkspacePackPlaceholderNotRegular { member: NonEmptyStr, type_letter: String }
-  | WorkspacePackPlaceholderSizeDiffers { member: NonEmptyStr, planned: ByteSize, archived: ByteSize }
-  | WorkspacePackPlaceholderUnread { member: NonEmptyStr }
-  | WorkspacePackPlaceholderDigestDiffers { member: NonEmptyStr, expected: Sha256Digest, archived: String }
+  | WorkspacePackCarriesExcluded { member: std.types.NonEmptyStr, by: WorkspaceExclusion }
+  | WorkspacePackPlaceholderAbsent { member: std.types.NonEmptyStr }
+  | WorkspacePackPlaceholderNotRegular { member: std.types.NonEmptyStr, type_letter: String }
+  | WorkspacePackPlaceholderSizeDiffers { member: std.types.NonEmptyStr, planned: std.measure.ByteSize, archived: std.measure.ByteSize }
+  | WorkspacePackPlaceholderUnread { member: std.types.NonEmptyStr }
+  | WorkspacePackPlaceholderDigestDiffers { member: std.types.NonEmptyStr, expected: std.content_hash.Sha256Digest, archived: String }
 
-fn workspace_pack_readback(exclusions: List<WorkspaceExclusion>, placeholders: List<WorkspaceStagedPlaceholder>, archive_listing: String, size_listing: String, archived_digests: Map<String, String>) -> WorkspacePackReadback {
-  let planned = fold(placeholders, init: empty_map(), f: (m, p) => map_insert(m: m, key: p.member as String, value: p.size))
+fn workspace_pack_readback(exclusions: std.types.List<WorkspaceExclusion>, placeholders: std.types.List<WorkspaceStagedPlaceholder>, archive_listing: String, size_listing: String, archived_digests: std.types.Map<String, String>) -> WorkspacePackReadback {
+  let planned = fold(placeholders, init: std.algebra.empty_map(), f: (m, p) => std.algebra.map_insert(m: m, key: p.member as String, value: p.size))
   match workspace_pack_readback_lines(exclusions: exclusions, planned: planned, lines: filter(split(archive_listing, separator: "\n"), l => l != ""), seen: 0) {
     WorkspacePackClean { members: n } => {
-      let archived = fold(flat_map(filter(split(size_listing, separator: "\n"), l => l != ""), l => workspace_archived_entry(line: l)), init: empty_map(), f: (m, a) => map_insert(m: m, key: a.member, value: a))
+      let archived = fold(flat_map(filter(split(size_listing, separator: "\n"), l => l != ""), l => workspace_archived_entry(line: l)), init: std.algebra.empty_map(), f: (m, a) => std.algebra.map_insert(m: m, key: a.member, value: a))
       workspace_pack_placeholder_checks(placeholders: placeholders, archived: archived, digests: archived_digests, members: n)
     }
     WorkspacePackCarriesExcluded { member: m, by: x } => WorkspacePackCarriesExcluded { member: m, by: x }
@@ -374,20 +344,20 @@ fn workspace_pack_readback(exclusions: List<WorkspaceExclusion>, placeholders: L
   }
 }
 
-fn workspace_pack_readback_lines(exclusions: List<WorkspaceExclusion>, planned: Map<String, ByteSize>, lines: List<String>, seen: Int) -> WorkspacePackReadback {
+fn workspace_pack_readback_lines(exclusions: std.types.List<WorkspaceExclusion>, planned: std.types.Map<String, std.measure.ByteSize>, lines: std.types.List<String>, seen: Int) -> WorkspacePackReadback {
   match lines {
-    Empty => WorkspacePackClean { members: seen }
-    Cons { head: l, tail: rest } =>
+    std.algebra.Empty => WorkspacePackClean { members: seen }
+    std.algebra.Cons { head: l, tail: rest } =>
       match workspace_path_exclusion(exclusions: exclusions, path: l) {
-        Absent => workspace_pack_readback_lines(exclusions: exclusions, planned: planned, lines: rest, seen: seen + 1)
-        Present { value: x } =>
+        std.optional.Absent => workspace_pack_readback_lines(exclusions: exclusions, planned: planned, lines: rest, seen: seen + 1)
+        std.optional.Present { value: x } =>
           match x.class {
-            CredentialExclusion => WorkspacePackCarriesExcluded { member: l as NonEmptyStr, by: x }
+            CredentialExclusion => WorkspacePackCarriesExcluded { member: l as std.types.NonEmptyStr, by: x }
             TranscriptExclusion =>
-              if map_contains_key(m: planned, key: l) {
+              if std.algebra.map_contains_key(m: planned, key: l) {
                 workspace_pack_readback_lines(exclusions: exclusions, planned: planned, lines: rest, seen: seen + 1)
               } else {
-                WorkspacePackCarriesExcluded { member: l as NonEmptyStr, by: x }
+                WorkspacePackCarriesExcluded { member: l as std.types.NonEmptyStr, by: x }
               }
           }
       }
@@ -397,38 +367,38 @@ fn workspace_pack_readback_lines(exclusions: List<WorkspaceExclusion>, planned: 
 type WorkspaceArchivedEntry {
   member: String
   type_letter: String
-  size: ByteSize
+  size: std.measure.ByteSize
 }
 
-fn workspace_archived_entry(line: String) -> List<WorkspaceArchivedEntry> {
+fn workspace_archived_entry(line: String) -> std.types.List<WorkspaceArchivedEntry> {
   match workspace_verbose_fields(words: split(line, separator: " "), fields: [], wanted: 5) {
-    Absent => []
-    Present { value: parsed } =>
+    std.optional.Absent => []
+    std.optional.Present { value: parsed } =>
       match parsed.fields {
-        Cons { head: mode, tail: Cons { head: _, tail: Cons { head: size_text, tail: _ } } } =>
+        std.algebra.Cons { head: mode, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: size_text, tail: _ } } } =>
           match parse_int(s: size_text) {
-            Absent => []
-            Present { value: n } => if n < 0 || parsed.rest == "" { [] } else { [WorkspaceArchivedEntry { member: parsed.rest, type_letter: substring(s: mode, start: 0, end: 1), size: byte_size(count: n) }] }
+            std.optional.Absent => []
+            std.optional.Present { value: n } => if n < 0 || parsed.rest == "" { [] } else { [WorkspaceArchivedEntry { member: parsed.rest, type_letter: substring(s: mode, start: 0, end: 1), size: std.measure.byte_size(count: n) }] }
           }
-        Cons { head: _, tail: Cons { head: _, tail: Empty } } => []
-        Cons { head: _, tail: Empty } => []
-        Empty => []
+        std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Empty } } => []
+        std.algebra.Cons { head: _, tail: std.algebra.Empty } => []
+        std.algebra.Empty => []
       }
   }
 }
 
 type WorkspaceVerboseFields {
-  fields: List<String>
+  fields: std.types.List<String>
   rest: String
 }
 
-fn workspace_verbose_fields(words: List<String>, fields: List<String>, wanted: Int) -> WorkspaceVerboseFields? {
+fn workspace_verbose_fields(words: std.types.List<String>, fields: std.types.List<String>, wanted: Int) -> WorkspaceVerboseFields? {
   if wanted == 0 {
-    Present { value: WorkspaceVerboseFields { fields: fields, rest: join(words, " ") } }
+    std.optional.Present { value: WorkspaceVerboseFields { fields: fields, rest: join(words, " ") } }
   } else {
     match words {
-      Empty => none
-      Cons { head: w, tail: rest } =>
+      std.algebra.Empty => none
+      std.algebra.Cons { head: w, tail: rest } =>
         if w == "" {
           workspace_verbose_fields(words: rest, fields: fields, wanted: wanted)
         } else {
@@ -438,21 +408,21 @@ fn workspace_verbose_fields(words: List<String>, fields: List<String>, wanted: I
   }
 }
 
-fn workspace_pack_placeholder_checks(placeholders: List<WorkspaceStagedPlaceholder>, archived: Map<String, WorkspaceArchivedEntry>, digests: Map<String, String>, members: Int) -> WorkspacePackReadback {
+fn workspace_pack_placeholder_checks(placeholders: std.types.List<WorkspaceStagedPlaceholder>, archived: std.types.Map<String, WorkspaceArchivedEntry>, digests: std.types.Map<String, String>, members: Int) -> WorkspacePackReadback {
   match placeholders {
-    Empty => WorkspacePackClean { members: members }
-    Cons { head: p, tail: rest } =>
-      match map_lookup(m: archived, key: p.member as String) {
-        Absent => WorkspacePackPlaceholderAbsent { member: p.member }
-        Present { value: a } =>
+    std.algebra.Empty => WorkspacePackClean { members: members }
+    std.algebra.Cons { head: p, tail: rest } =>
+      match std.algebra.map_lookup(m: archived, key: p.member as String) {
+        std.optional.Absent => WorkspacePackPlaceholderAbsent { member: p.member }
+        std.optional.Present { value: a } =>
           if a.type_letter != "-" {
             WorkspacePackPlaceholderNotRegular { member: p.member, type_letter: a.type_letter }
-          } else if measure_count(m: a.size) != measure_count(m: p.size) {
+          } else if std.measure.measure_count(m: a.size) != std.measure.measure_count(m: p.size) {
             WorkspacePackPlaceholderSizeDiffers { member: p.member, planned: p.size, archived: a.size }
           } else {
-            match map_lookup(m: digests, key: p.member as String) {
-              Absent => WorkspacePackPlaceholderUnread { member: p.member }
-              Present { value: d } =>
+            match std.algebra.map_lookup(m: digests, key: p.member as String) {
+              std.optional.Absent => WorkspacePackPlaceholderUnread { member: p.member }
+              std.optional.Present { value: d } =>
                 if d != (p.expected_digest.hex as String) {
                   WorkspacePackPlaceholderDigestDiffers { member: p.member, expected: p.expected_digest, archived: d }
                 } else {
@@ -464,22 +434,22 @@ fn workspace_pack_placeholder_checks(placeholders: List<WorkspaceStagedPlacehold
   }
 }
 
-data fabric_workspace_source_prefix: NonEmptyStr = "sources/"
+data fabric_workspace_source_prefix: std.types.NonEmptyStr = "sources/"
 
-fn fabric_workspace_source_key(address: FabricBlobAddress) -> NonEmptyStr {
-  concat(fabric_workspace_source_prefix as String, fabric_blob_object_name(address: address) as String) as NonEmptyStr
+fn fabric_workspace_source_key(address: std.fabric_blob.FabricBlobAddress) -> std.types.NonEmptyStr {
+  concat(fabric_workspace_source_prefix as String, std.fabric_blob.fabric_blob_object_name(address: address) as String) as std.types.NonEmptyStr
 }
 
 data workspace_source_receipt_path: String = "target/workspace-source-pack-receipt.txt"
 
-fn workspace_source_instant(label: String) -> ObservationInstant {
-  ObservationInstant { domain: ProcessMonotonic { process: "workspace-source-pack" }, basis: WallClock, since_origin: nanosecond(count: observed_monotonic_nanos(label)) }
+fn workspace_source_instant(label: String) -> std.measure.ObservationInstant {
+  std.measure.ObservationInstant { domain: std.measure.ProcessMonotonic { process: "workspace-source-pack" }, basis: std.measure.WallClock, since_origin: std.measure.nanosecond(count: observed_monotonic_nanos(label)) }
 }
 
-fn workspace_source_span_words(start: ObservationInstant, end_label: String) -> String {
-  match workspace_age_between(from: start, to: workspace_source_instant(label: end_label)) {
-    WorkspaceAgeOf { age: a } => join([to_string(nanosecond_count(n: a) / 1000000), "ms"], "")
-    WorkspaceAgeUndefined { order: _ } => "unmeasured(instants did not order in one clock domain)"
+fn workspace_source_span_words(start: std.measure.ObservationInstant, end_label: String) -> String {
+  match std.checkpointed_workspace.workspace_age_between(from: start, to: workspace_source_instant(label: end_label)) {
+    std.checkpointed_workspace.WorkspaceAgeOf { age: a } => join([to_string(std.measure.nanosecond_count(n: a) / 1000000), "ms"], "")
+    std.checkpointed_workspace.WorkspaceAgeUndefined { order: _ } => "unmeasured(instants did not order in one clock domain)"
   }
 }
 
@@ -488,7 +458,7 @@ type WorkspaceSourceEnumeration
   | WorkspaceSourceUnreadable { root: WorkspaceSourceRoot, detail: String }
 
 fn workspace_runner_principal() -> String {
-  let id = shell.Id.UserName()
+  let id = extdeps.shell.shell.Id.UserName()
   if id.success { trim_newline(s: id.stdout) } else { join(["unnamed (id -un failed: ", id.stderr, ")"], "") }
 }
 
@@ -497,10 +467,10 @@ fn trim_newline(s: String) -> String {
 }
 
 fn workspace_source_enumerate(root: WorkspaceSourceRoot) -> WorkspaceSourceEnumeration {
-  let listing = shell.Find.FilesAndSymlinksWithMode(root: root.path as FilePath)
+  let listing = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root.path as std.types.FilePath)
   if listing.success == false {
-    let owner = shell.Stat.OwnerOf(path: root.path as FilePath)
-    let mode = shell.Stat.ModeOf(path: root.path as FilePath)
+    let owner = extdeps.shell.shell.Stat.OwnerOf(path: root.path as std.types.FilePath)
+    let mode = extdeps.shell.shell.Stat.ModeOf(path: root.path as std.types.FilePath)
     WorkspaceSourceUnreadable {
       root: root,
       detail: join([
@@ -511,24 +481,24 @@ fn workspace_source_enumerate(root: WorkspaceSourceRoot) -> WorkspaceSourceEnume
   } else {
     let tally = workspace_source_tally(root: root, exclusions: workspace_exclusions(), listing: listing.stdout)
     match tally.unparsed {
-      Empty => WorkspaceSourceEnumerated { root: root, tally: tally }
-      Cons { head: first_line, tail: _ } => WorkspaceSourceUnreadable { root: root, detail: join(["the enumeration printed a line that is not a file or symlink record: ", first_line], "") }
+      std.algebra.Empty => WorkspaceSourceEnumerated { root: root, tally: tally }
+      std.algebra.Cons { head: first_line, tail: _ } => WorkspaceSourceUnreadable { root: root, detail: join(["the enumeration printed a line that is not a file or symlink record: ", first_line], "") }
     }
   }
 }
 
-fn workspace_source_enumerate_all(roots: List<WorkspaceSourceRoot>) -> List<WorkspaceSourceEnumeration> {
+fn workspace_source_enumerate_all(roots: std.types.List<WorkspaceSourceRoot>) -> std.types.List<WorkspaceSourceEnumeration> {
   map(roots, r => workspace_source_enumerate(root: r))
 }
 
-fn workspace_source_refusals(enumerations: List<WorkspaceSourceEnumeration>) -> List<String> {
+fn workspace_source_refusals(enumerations: std.types.List<WorkspaceSourceEnumeration>) -> std.types.List<String> {
   flat_map(enumerations, e => match e {
     WorkspaceSourceUnreadable { root: r, detail: d } => [join([r.label as String, ": ", d], "")]
     WorkspaceSourceEnumerated { root: _, tally: _ } => []
   })
 }
 
-fn workspace_source_tallies(enumerations: List<WorkspaceSourceEnumeration>) -> List<WorkspaceSourceTally> {
+fn workspace_source_tallies(enumerations: std.types.List<WorkspaceSourceEnumeration>) -> std.types.List<WorkspaceSourceTally> {
   flat_map(enumerations, e => match e {
     WorkspaceSourceEnumerated { root: _, tally: t } => [t]
     WorkspaceSourceUnreadable { root: _, detail: _ } => []
@@ -538,29 +508,29 @@ fn workspace_source_tallies(enumerations: List<WorkspaceSourceEnumeration>) -> L
 fn workspace_tally_line(e: WorkspaceSourceEnumeration) -> String {
   match e {
     WorkspaceSourceEnumerated { root: r, tally: t } =>
-      join(["root ", r.label as String, " path=", r.path as String, " files=", to_string(t.files), " symlinks=", to_string(t.symlinks), " excluded=", to_string(t.excluded), " excluded_credentials=", to_string(t.excluded_credentials), " excluded_credential_bytes=", to_string(measure_count(m: t.excluded_credential_bytes)), " excluded_credential_paths=", join(map(t.excluded_credential_members, m => m as String), ","), " excluded_transcripts=", to_string(t.excluded_transcripts), " excluded_transcript_bytes=", to_string(measure_count(m: t.excluded_transcript_bytes)), " transcript_placeholders=", to_string(length(t.transcript_placeholders)), " build_output=", to_string(t.build_output)], "")
+      join(["root ", r.label as String, " path=", r.path as String, " files=", to_string(t.files), " symlinks=", to_string(t.symlinks), " excluded=", to_string(t.excluded), " excluded_credentials=", to_string(t.excluded_credentials), " excluded_credential_bytes=", to_string(std.measure.measure_count(m: t.excluded_credential_bytes)), " excluded_credential_paths=", join(map(t.excluded_credential_members, m => m as String), ","), " excluded_transcripts=", to_string(t.excluded_transcripts), " excluded_transcript_bytes=", to_string(std.measure.measure_count(m: t.excluded_transcript_bytes)), " transcript_placeholders=", to_string(length(t.transcript_placeholders)), " build_output=", to_string(t.build_output)], "")
     WorkspaceSourceUnreadable { root: r, detail: _ } => join(["root ", r.label as String, " path=", r.path as String, " UNREADABLE"], "")
   }
 }
 
-fn workspace_put_words(put: FabricBlobPutVerdict) -> String {
+fn workspace_put_words(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
   match put {
-    FabricBlobPutPreconditionRefused { precondition: p } => fabric_blob_precondition_words(p: p)
-    FabricBlobPutStep { delivery: delivery } => match delivery {
-      Answered { answer: FabricBlobStored { address: _ }, running: _ } => "stored"
-      Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => "already-present"
-      Answered { answer: FabricBlobRejected { address: _, fault: f }, running: _ } => join(["refused: ", fabric_blob_fault_text(fault: f)], "")
-      ProvenNotSent { cause: u } => fabric_blob_not_sent_words(u: u)
-      Uncertain { cause: u } => fabric_blob_not_sent_words(u: u)
+    std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } => std.fabric_blob.fabric_blob_precondition_words(p: p)
+    std.fabric_blob.FabricBlobPutStep { delivery: delivery } => match delivery {
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: _ }, running: _ } => "stored"
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: _ }, running: _ } => "already-present"
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: f }, running: _ } => join(["refused: ", std.fabric_blob.fabric_blob_fault_text(fault: f)], "")
+      std.delivery.ProvenNotSent { cause: u } => std.fabric_blob.fabric_blob_not_sent_words(u: u)
+      std.delivery.Uncertain { cause: u } => std.fabric_blob.fabric_blob_not_sent_words(u: u)
     }
   }
 }
 
-fn workspace_put_landed(put: FabricBlobPutVerdict) -> Bool {
-  fabric_blob_put_verdict_landed(verdict: put)
+fn workspace_put_landed(put: std.fabric_blob.FabricBlobPutVerdict) -> Bool {
+  std.fabric_blob.fabric_blob_put_verdict_landed(verdict: put)
 }
 
-fn workspace_source_receipt_head(enumerations: List<WorkspaceSourceEnumeration>) -> String {
+fn workspace_source_receipt_head(enumerations: std.types.List<WorkspaceSourceEnumeration>) -> String {
   join([
     "workspace_source_pack host=", workspace_source_pack_host as String, "\n",
     "credential_exclusions=", workspace_exclusion_spellings(exclusions: workspace_credential_exclusions), "\n",
@@ -569,65 +539,65 @@ fn workspace_source_receipt_head(enumerations: List<WorkspaceSourceEnumeration>)
   ], "")
 }
 
-fn workspace_source_finish(receipt: String, outcome: ProcessExit) -> ProcessExit {
-  let w = Filesystem.Write(path: workspace_source_receipt_path, content: receipt)
+fn workspace_source_finish(receipt: String, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: workspace_source_receipt_path, content: receipt)
   if w.success == false {
-    exit_failure(reason: join(["workspace_source_pack: receipt write failed: ", w.error, "\n", receipt], ""))
+    std.process.exit_failure(reason: join(["workspace_source_pack: receipt write failed: ", w.error, "\n", receipt], ""))
   } else {
     outcome
   }
 }
 
-fn workspace_run_ok(run: ProcessRunOutcome) -> String? {
+fn workspace_run_ok(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
   match run {
-    ProcessNotSpawned { program: p, cause: c } => Present { value: join([p as String, " did not run: ", c as String], "") }
-    ProcessRan { observation: o } => if o.exit_code == 0 { none } else { Present { value: join(["exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => std.optional.Present { value: join([p as String, " did not run: ", c as String], "") }
+    extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: join(["exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
   }
 }
 
-fn workspace_source_pack_wet() -> ProcessExit {
-  let host = match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptured { value: v } => v
-    HostnameShortCaptureRefused { reason: _ } => ""
+fn workspace_source_pack_wet() -> std.process.ProcessExit {
+  let host = match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptured { value: v } => v
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: _ } => ""
   }
-  match observed_host_selector_join(expected: workspace_source_pack_host as String, observed: host) {
-    ObservedHostSelectorJoinRefused { cause: c } =>
-      exit_failure(reason: join(["workspace_source_pack: ", observed_host_join_refusal_text(cause: c),
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: workspace_source_pack_host as String, observed: host) {
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
+      std.process.exit_failure(reason: join(["workspace_source_pack: ", gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c),
                                  "; dispatch it with host=", workspace_source_pack_host as String], ""))
-    ObservedHostSelectorAgreed { host: identity } => workspace_source_pack_on(host: identity as String)
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: identity } => workspace_source_pack_on(host: identity as String)
   }
 }
 
-fn workspace_source_pack_on(host: String) -> ProcessExit {
+fn workspace_source_pack_on(host: String) -> std.process.ProcessExit {
   let slot = workspace_agent_state_slot_observe()
   let slot_line = concat(workspace_agent_state_slot_words(admission: slot), "\n")
   match slot {
-    AgentStateSlotAbsent { observed: _ } => workspace_source_finish(receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
-    AgentStateSlotUnknown { requested: _, observed: _ } => workspace_source_finish(receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
+    AgentStateSlotAbsent { observed: _ } => workspace_source_finish(receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
+    AgentStateSlotUnknown { requested: _, observed: _ } => workspace_source_finish(receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
     AgentStateSlotAdmitted { slot: _, root: agent } => {
       let enumerations = workspace_source_enumerate_all(roots: concat(workspace_source_fixed_roots, [agent]))
       let head = concat(workspace_source_receipt_head(enumerations: enumerations), slot_line)
       match workspace_source_refusals(enumerations: enumerations) {
-        Cons { head: _, tail: _ } =>
-          workspace_source_finish(receipt: concat(head, "verdict=refused-source-unreadable\n"), outcome: exit_failure(reason: join(concat(["workspace_source_pack: a source root is unreadable by the runner; no permission is widened here:"], workspace_source_refusals(enumerations: enumerations)), "\n")))
-        Empty => workspace_source_pack_readable(head: head, tallies: workspace_source_tallies(enumerations: enumerations))
+        std.algebra.Cons { head: _, tail: _ } =>
+          workspace_source_finish(receipt: concat(head, "verdict=refused-source-unreadable\n"), outcome: std.process.exit_failure(reason: join(concat(["workspace_source_pack: a source root is unreadable by the runner; no permission is widened here:"], workspace_source_refusals(enumerations: enumerations)), "\n")))
+        std.algebra.Empty => workspace_source_pack_readable(head: head, tallies: workspace_source_tallies(enumerations: enumerations))
       }
     }
   }
 }
 
-fn workspace_source_pack_readable(head: String, tallies: List<WorkspaceSourceTally>) -> ProcessExit {
-  let staging = shell.Mktemp.Dir()
+fn workspace_source_pack_readable(head: String, tallies: std.types.List<WorkspaceSourceTally>) -> std.process.ProcessExit {
+  let staging = extdeps.shell.shell.Mktemp.Dir()
   if staging.success == false {
-    workspace_source_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: exit_failure(reason: "workspace_source_pack: no private staging directory could be minted"))
+    workspace_source_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: no private staging directory could be minted"))
   } else {
     let placeholders = flat_map(tallies, t => t.transcript_placeholders)
     let placeholder_root = join([staging.path as String, "/placeholders"], "")
     let head2 = concat(head, workspace_placeholder_words(placeholders: placeholders))
     match workspace_stage_placeholders(root: placeholder_root, placeholders: placeholders, staged: []) {
       WorkspacePlaceholdersRefused { why: why } => {
-        let removed = shell.Remove.RecursiveForce(path: staging.path)
-        workspace_source_finish(receipt: join([head2, "verdict=refused-placeholder-unstaged staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: exit_failure(reason: concat("workspace_source_pack: a transcript placeholder could not be staged: ", why)))
+        let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
+        workspace_source_finish(receipt: join([head2, "verdict=refused-placeholder-unstaged staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: a transcript placeholder could not be staged: ", why)))
       }
       WorkspacePlaceholdersStaged { placeholders: staged } => {
         let pack_start = workspace_source_instant(label: "workspace-source-pack-start")
@@ -637,8 +607,8 @@ fn workspace_source_pack_readable(head: String, tallies: List<WorkspaceSourceTal
           WorkspacePackRefused { refusal: v, why: why } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: v, why: why)
           WorkspacePackBuilt { archive: archive, readback: r } =>
             match workspace_pack_readback_refusal(readback: r) {
-              Present { value: refusal } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: refusal.refusal, why: refusal.why)
-              Absent => workspace_source_publish(head: concat(head2, join(["archive_members=", to_string(workspace_pack_clean_members(readback: r)), " placeholders_digest_checked=", to_string(length(staged)), " pack=", pack_span, "\n"], "")), archive: archive, staging: staging.path as String)
+              std.optional.Present { value: refusal } => workspace_source_refuse_archive(head: head2, staging: staging.path as String, refusal: refusal.refusal, why: refusal.why)
+              std.optional.Absent => workspace_source_publish(head: concat(head2, join(["archive_members=", to_string(workspace_pack_clean_members(readback: r)), " placeholders_digest_checked=", to_string(length(staged)), " pack=", pack_span, "\n"], "")), archive: archive, staging: staging.path as String)
             }
         }
       }
@@ -646,35 +616,35 @@ fn workspace_source_pack_readable(head: String, tallies: List<WorkspaceSourceTal
   }
 }
 
-fn workspace_placeholder_words(placeholders: List<WorkspaceTranscriptPlaceholder>) -> String {
+fn workspace_placeholder_words(placeholders: std.types.List<WorkspaceTranscriptPlaceholder>) -> String {
   join([
     "transcript_placeholders files=", to_string(length(placeholders)),
-    " bytes=", to_string(measure_count(m: workspace_bytes_total(sizes: map(placeholders, p => p.size)))),
+    " bytes=", to_string(std.measure.measure_count(m: workspace_bytes_total(sizes: map(placeholders, p => p.size)))),
     " filler=extdeps.crypto.seeded_filler seed=member-path\n",
     workspace_transcript_caveat as String, "\n",
   ], "")
 }
 
 type WorkspacePlaceholderStaging
-  = WorkspacePlaceholdersStaged { placeholders: List<WorkspaceStagedPlaceholder> }
+  = WorkspacePlaceholdersStaged { placeholders: std.types.List<WorkspaceStagedPlaceholder> }
   | WorkspacePlaceholdersRefused { why: String }
 
-fn workspace_stage_placeholders(root: String, placeholders: List<WorkspaceTranscriptPlaceholder>, staged: List<WorkspaceStagedPlaceholder>) -> WorkspacePlaceholderStaging {
+fn workspace_stage_placeholders(root: String, placeholders: std.types.List<WorkspaceTranscriptPlaceholder>, staged: std.types.List<WorkspaceStagedPlaceholder>) -> WorkspacePlaceholderStaging {
   match placeholders {
-    Empty => WorkspacePlaceholdersStaged { placeholders: staged }
-    Cons { head: p, tail: rest } => {
+    std.algebra.Empty => WorkspacePlaceholdersStaged { placeholders: staged }
+    std.algebra.Cons { head: p, tail: rest } => {
       let path = join([root, "/", p.member as String], "")
       let parent = join(workspace_all_but_last(xs: split(path, separator: "/")), "/")
-      let made = shell.Mkdir.Parents(path: parent as FilePath)
+      let made = extdeps.shell.shell.Mkdir.Parents(path: parent as std.types.FilePath)
       if made.success == false {
         WorkspacePlaceholdersRefused { why: concat("mkdir -p failed: ", parent) }
       } else {
-        match seeded_filler_write(seed: p.member, size: p.size, path: path as NonEmptyStr) {
-          SeededFillerRefused { path: _, step: st, detail: d } => WorkspacePlaceholdersRefused { why: join([p.member as String, ": ", seeded_filler_step_words(step: st), ": ", d], "") }
-          SeededFillerWritten { path: _, size: _ } =>
+        match extdeps.crypto.seeded_filler.seeded_filler_write(seed: p.member, size: p.size, path: path as std.types.NonEmptyStr) {
+          extdeps.crypto.seeded_filler.SeededFillerRefused { path: _, step: st, detail: d } => WorkspacePlaceholdersRefused { why: join([p.member as String, ": ", extdeps.crypto.seeded_filler.seeded_filler_step_words(step: st), ": ", d], "") }
+          extdeps.crypto.seeded_filler.SeededFillerWritten { path: _, size: _ } =>
             match workspace_file_digest(path: path) {
-              Absent => WorkspacePlaceholdersRefused { why: concat("the staged placeholder could not be hashed: ", p.member as String) }
-              Present { value: d } => workspace_stage_placeholders(root: root, placeholders: rest, staged: concat(staged, [WorkspaceStagedPlaceholder { member: p.member, size: p.size, expected_digest: d }]))
+              std.optional.Absent => WorkspacePlaceholdersRefused { why: concat("the staged placeholder could not be hashed: ", p.member as String) }
+              std.optional.Present { value: d } => workspace_stage_placeholders(root: root, placeholders: rest, staged: concat(staged, [WorkspaceStagedPlaceholder { member: p.member, size: p.size, expected_digest: d }]))
             }
         }
       }
@@ -682,16 +652,16 @@ fn workspace_stage_placeholders(root: String, placeholders: List<WorkspaceTransc
   }
 }
 
-fn workspace_file_digest(path: String) -> Sha256Digest? {
-  let d = sha256sum.Sha256.DigestFile(path: path as NonEmptyStr)
-  if d.success == false { none } else { sha256_hex_digest(hex: substring(s: d.line, start: 0, end: 64)) }
+fn workspace_file_digest(path: String) -> std.content_hash.Sha256Digest? {
+  let d = extdeps.tools.sha256sum.sha256sum.Sha256.DigestFile(path: path as std.types.NonEmptyStr)
+  if d.success == false { none } else { std.content_hash.sha256_hex_digest(hex: substring(s: d.line, start: 0, end: 64)) }
 }
 
-fn workspace_all_but_last(xs: List<String>) -> List<String> {
+fn workspace_all_but_last(xs: std.types.List<String>) -> std.types.List<String> {
   match xs {
-    Empty => []
-    Cons { head: _, tail: Empty } => []
-    Cons { head: x, tail: rest } => concat([x], workspace_all_but_last(xs: rest))
+    std.algebra.Empty => []
+    std.algebra.Cons { head: _, tail: std.algebra.Empty } => []
+    std.algebra.Cons { head: x, tail: rest } => concat([x], workspace_all_but_last(xs: rest))
   }
 }
 
@@ -702,12 +672,12 @@ type WorkspacePackRefusal
   | PackRefusedReadbackFailed
   | PackRefusedPlaceholderExtractFailed
   | PackRefusedMemberCountMismatch
-  | PackRefusedExcludedMember { member: NonEmptyStr, rule: String }
-  | PackRefusedPlaceholderAbsent { member: NonEmptyStr }
-  | PackRefusedPlaceholderNotRegular { member: NonEmptyStr, type_letter: String }
-  | PackRefusedPlaceholderSize { member: NonEmptyStr, planned: ByteSize, archived: ByteSize }
-  | PackRefusedPlaceholderUnread { member: NonEmptyStr }
-  | PackRefusedPlaceholderDigest { member: NonEmptyStr, expected: String, archived: String }
+  | PackRefusedExcludedMember { member: std.types.NonEmptyStr, rule: String }
+  | PackRefusedPlaceholderAbsent { member: std.types.NonEmptyStr }
+  | PackRefusedPlaceholderNotRegular { member: std.types.NonEmptyStr, type_letter: String }
+  | PackRefusedPlaceholderSize { member: std.types.NonEmptyStr, planned: std.measure.ByteSize, archived: std.measure.ByteSize }
+  | PackRefusedPlaceholderUnread { member: std.types.NonEmptyStr }
+  | PackRefusedPlaceholderDigest { member: std.types.NonEmptyStr, expected: String, archived: String }
 
 fn workspace_pack_refusal_words(refusal: WorkspacePackRefusal) -> String {
   match refusal {
@@ -720,7 +690,7 @@ fn workspace_pack_refusal_words(refusal: WorkspacePackRefusal) -> String {
     PackRefusedExcludedMember { member: m, rule: x } => join(["refused-excluded-member member=", m as String, " rule=", x], "")
     PackRefusedPlaceholderAbsent { member: m } => concat("refused-placeholder-absent member=", m as String)
     PackRefusedPlaceholderNotRegular { member: m, type_letter: t } => join(["refused-placeholder-not-regular member=", m as String, " type=", t], "")
-    PackRefusedPlaceholderSize { member: m, planned: p, archived: a } => join(["refused-placeholder-size member=", m as String, " planned=", to_string(measure_count(m: p)), " archived=", to_string(measure_count(m: a))], "")
+    PackRefusedPlaceholderSize { member: m, planned: p, archived: a } => join(["refused-placeholder-size member=", m as String, " planned=", to_string(std.measure.measure_count(m: p)), " archived=", to_string(std.measure.measure_count(m: a))], "")
     PackRefusedPlaceholderUnread { member: m } => concat("refused-placeholder-unread member=", m as String)
     PackRefusedPlaceholderDigest { member: m, expected: e, archived: a } => join(["refused-placeholder-digest member=", m as String, " expected=", e, " archived=", a], "")
   }
@@ -730,32 +700,32 @@ type WorkspacePackArchive
   = WorkspacePackBuilt { archive: String, readback: WorkspacePackReadback }
   | WorkspacePackRefused { refusal: WorkspacePackRefusal, why: String }
 
-fn workspace_pack_archive(staging: String, members: List<NonEmptyStr>, placeholders: List<WorkspaceStagedPlaceholder>, placeholder_root: String) -> WorkspacePackArchive {
+fn workspace_pack_archive(staging: String, members: std.types.List<std.types.NonEmptyStr>, placeholders: std.types.List<WorkspaceStagedPlaceholder>, placeholder_root: String) -> WorkspacePackArchive {
   let list_path = join([staging, "/members"], "")
   let placeholder_list_path = join([staging, "/placeholder-members"], "")
   let archive = join([staging, "/workspace-source.tar"], "")
-  let root_made = shell.Mkdir.Parents(path: placeholder_root as FilePath)
+  let root_made = extdeps.shell.shell.Mkdir.Parents(path: placeholder_root as std.types.FilePath)
   if root_made.success == false {
     WorkspacePackRefused { refusal: PackRefusedPlaceholderRootUnmade, why: concat("the placeholder staging root could not be made: ", placeholder_root) }
   } else {
-    let listed = Filesystem.Write(path: list_path, content: concat(join(map(members, m => m as String), "\n"), "\n"))
-    let placeholder_listed = Filesystem.Write(path: placeholder_list_path, content: join(map(placeholders, p => concat(p.member as String, "\n")), ""))
+    let listed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: list_path, content: concat(join(map(members, m => m as String), "\n"), "\n"))
+    let placeholder_listed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: placeholder_list_path, content: join(map(placeholders, p => concat(p.member as String, "\n")), ""))
     if listed.success == false || placeholder_listed.success == false {
       WorkspacePackRefused { refusal: PackRefusedMemberListUnwritten, why: join(["a member list could not be written: ", listed.error, placeholder_listed.error], "") }
     } else {
-      match workspace_run_ok(run: run_shell_command_observe_outcome(command: tar_create_from_two_lists_command(archive: archive, first_directory: "/", first_list: list_path, second_directory: placeholder_root, second_list: placeholder_list_path), transport: LocalExec)) {
-        Present { value: why } => WorkspacePackRefused { refusal: PackRefusedTarFailed, why: concat("tar refused: ", why) }
-        Absent =>
+      match workspace_run_ok(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_from_two_lists_command(archive: archive, first_directory: "/", first_list: list_path, second_directory: placeholder_root, second_list: placeholder_list_path), transport: extdeps.exec.command.LocalExec)) {
+        std.optional.Present { value: why } => WorkspacePackRefused { refusal: PackRefusedTarFailed, why: concat("tar refused: ", why) }
+        std.optional.Absent =>
           match workspace_archive_listings(archive: archive) {
-            Absent => WorkspacePackRefused { refusal: PackRefusedReadbackFailed, why: "the archive could not be listed back" }
-            Present { value: listings } => {
-              let structural = workspace_pack_readback(exclusions: workspace_exclusions(), placeholders: placeholders, archive_listing: listings.names, size_listing: listings.sizes, archived_digests: fold(placeholders, init: empty_map(), f: (m, p) => map_insert(m: m, key: p.member as String, value: p.expected_digest.hex as String)))
+            std.optional.Absent => WorkspacePackRefused { refusal: PackRefusedReadbackFailed, why: "the archive could not be listed back" }
+            std.optional.Present { value: listings } => {
+              let structural = workspace_pack_readback(exclusions: workspace_exclusions(), placeholders: placeholders, archive_listing: listings.names, size_listing: listings.sizes, archived_digests: fold(placeholders, init: std.algebra.empty_map(), f: (m, p) => std.algebra.map_insert(m: m, key: p.member as String, value: p.expected_digest.hex as String)))
               match workspace_pack_readback_refusal(readback: structural) {
-                Present { value: _ } => WorkspacePackBuilt { archive: archive, readback: structural }
-                Absent =>
+                std.optional.Present { value: _ } => WorkspacePackBuilt { archive: archive, readback: structural }
+                std.optional.Absent =>
               match workspace_archived_placeholder_digests(staging: staging, archive: archive, placeholder_list: placeholder_list_path, placeholders: placeholders) {
-                Absent => WorkspacePackRefused { refusal: PackRefusedPlaceholderExtractFailed, why: "the placeholder members could not be extracted back out of the archive" }
-                Present { value: digests } => {
+                std.optional.Absent => WorkspacePackRefused { refusal: PackRefusedPlaceholderExtractFailed, why: "the placeholder members could not be extracted back out of the archive" }
+                std.optional.Present { value: digests } => {
                   let r = workspace_pack_readback(exclusions: workspace_exclusions(), placeholders: placeholders, archive_listing: listings.names, size_listing: listings.sizes, archived_digests: digests)
                   let expected = length(members) + length(placeholders)
                   match r {
@@ -782,20 +752,20 @@ fn workspace_pack_archive(staging: String, members: List<NonEmptyStr>, placehold
   }
 }
 
-fn workspace_archived_placeholder_digests(staging: String, archive: String, placeholder_list: String, placeholders: List<WorkspaceStagedPlaceholder>) -> Map<String, String>? {
+fn workspace_archived_placeholder_digests(staging: String, archive: String, placeholder_list: String, placeholders: std.types.List<WorkspaceStagedPlaceholder>) -> std.types.Map<String, String>? {
   match placeholders {
-    Empty => Present { value: empty_map() }
-    Cons { head: _, tail: _ } => {
+    std.algebra.Empty => std.optional.Present { value: std.algebra.empty_map() }
+    std.algebra.Cons { head: _, tail: _ } => {
       let into = join([staging, "/readback"], "")
-      let made = shell.Mkdir.Parents(path: into as FilePath)
+      let made = extdeps.shell.shell.Mkdir.Parents(path: into as std.types.FilePath)
       if made.success == false {
         none
       } else {
-        match workspace_run_ok(run: run_shell_command_observe_outcome(command: tar_extract_listed_command(archive: archive, into_directory: into, member_list: placeholder_list), transport: LocalExec)) {
-          Present { value: _ } => none
-          Absent => Present { value: fold(placeholders, init: empty_map(), f: (m, p) => match workspace_file_digest(path: join([into, "/", p.member as String], "")) {
-            Present { value: d } => map_insert(m: m, key: p.member as String, value: d.hex as String)
-            Absent => m
+        match workspace_run_ok(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_extract_listed_command(archive: archive, into_directory: into, member_list: placeholder_list), transport: extdeps.exec.command.LocalExec)) {
+          std.optional.Present { value: _ } => none
+          std.optional.Absent => std.optional.Present { value: fold(placeholders, init: std.algebra.empty_map(), f: (m, p) => match workspace_file_digest(path: join([into, "/", p.member as String], "")) {
+            std.optional.Present { value: d } => std.algebra.map_insert(m: m, key: p.member as String, value: d.hex as String)
+            std.optional.Absent => m
           }) }
         }
       }
@@ -824,23 +794,23 @@ fn workspace_pack_readback_refusal(readback: WorkspacePackReadback) -> Workspace
   match readback {
     WorkspacePackClean { members: _ } => none
     WorkspacePackCarriesExcluded { member: m, by: x } =>
-      Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedExcludedMember { member: m, rule: x.spelling as String }, why: join(["the archive carries ", m as String, ", which the workspace exclusion ", x.spelling as String, " names and no placeholder stands for"], "") } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedExcludedMember { member: m, rule: x.spelling as String }, why: join(["the archive carries ", m as String, ", which the workspace exclusion ", x.spelling as String, " names and no placeholder stands for"], "") } }
     WorkspacePackPlaceholderAbsent { member: m } =>
-      Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderAbsent { member: m }, why: concat("the archive holds no member for the transcript placeholder ", m as String) } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderAbsent { member: m }, why: concat("the archive holds no member for the transcript placeholder ", m as String) } }
     WorkspacePackPlaceholderNotRegular { member: m, type_letter: t } =>
-      Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderNotRegular { member: m, type_letter: t }, why: join(["the transcript placeholder ", m as String, " is archived as type '", t, "', not a regular file"], "") } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderNotRegular { member: m, type_letter: t }, why: join(["the transcript placeholder ", m as String, " is archived as type '", t, "', not a regular file"], "") } }
     WorkspacePackPlaceholderSizeDiffers { member: m, planned: p, archived: a } =>
-      Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderSize { member: m, planned: p, archived: a }, why: join(["the transcript placeholder ", m as String, " is archived at ", to_string(measure_count(m: a)), " bytes, not its planned ", to_string(measure_count(m: p))], "") } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderSize { member: m, planned: p, archived: a }, why: join(["the transcript placeholder ", m as String, " is archived at ", to_string(std.measure.measure_count(m: a)), " bytes, not its planned ", to_string(std.measure.measure_count(m: p))], "") } }
     WorkspacePackPlaceholderUnread { member: m } =>
-      Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderUnread { member: m }, why: concat("the archived bytes of the transcript placeholder could not be extracted and hashed: ", m as String) } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderUnread { member: m }, why: concat("the archived bytes of the transcript placeholder could not be extracted and hashed: ", m as String) } }
     WorkspacePackPlaceholderDigestDiffers { member: m, expected: e, archived: a } =>
-      Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderDigest { member: m, expected: e.hex as String, archived: a }, why: join(["the archived bytes of ", m as String, " are not its staged placeholder (sha256 ", a, ", expected ", e.hex as String, "); the archive may carry real transcript content"], "") } }
+      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderDigest { member: m, expected: e.hex as String, archived: a }, why: join(["the archived bytes of ", m as String, " are not its staged placeholder (sha256 ", a, ", expected ", e.hex as String, "); the archive may carry real transcript content"], "") } }
   }
 }
 
-fn workspace_source_refuse_archive(head: String, staging: String, refusal: WorkspacePackRefusal, why: String) -> ProcessExit {
-  let removed = shell.Remove.RecursiveForce(path: staging as FilePath)
-  workspace_source_finish(receipt: join([head, "verdict=", workspace_pack_refusal_words(refusal: refusal), " archive_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
+fn workspace_source_refuse_archive(head: String, staging: String, refusal: WorkspacePackRefusal, why: String) -> std.process.ProcessExit {
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
+  workspace_source_finish(receipt: join([head, "verdict=", workspace_pack_refusal_words(refusal: refusal), " archive_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
 }
 
 type WorkspaceArchiveListings {
@@ -849,42 +819,42 @@ type WorkspaceArchiveListings {
 }
 
 fn workspace_archive_listings(archive: String) -> WorkspaceArchiveListings? {
-  match run_shell_command_observe_outcome(command: tar_list_command(archive: archive), transport: LocalExec) {
-    ProcessNotSpawned { program: _, cause: _ } => none
-    ProcessRan { observation: names } =>
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
+    extdeps.shell.exec.ProcessRan { observation: names } =>
       if names.exit_code != 0 {
         none
       } else {
-        match run_shell_command_observe_outcome(command: tar_list_sizes_command(archive: archive), transport: LocalExec) {
-          ProcessNotSpawned { program: _, cause: _ } => none
-          ProcessRan { observation: sizes } => if sizes.exit_code != 0 { none } else { Present { value: WorkspaceArchiveListings { names: names.stdout, sizes: sizes.stdout } } }
+        match gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_list_sizes_command(archive: archive), transport: extdeps.exec.command.LocalExec) {
+          extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => none
+          extdeps.shell.exec.ProcessRan { observation: sizes } => if sizes.exit_code != 0 { none } else { std.optional.Present { value: WorkspaceArchiveListings { names: names.stdout, sizes: sizes.stdout } } }
         }
       }
   }
 }
 
-fn workspace_source_publish(head: String, archive: String, staging: String) -> ProcessExit {
-  match read_staged_fabric_blob(path: archive as NonEmptyStr) {
-    FabricBlobReadRefused { fault: f } => workspace_source_finish(receipt: concat(head, "verdict=refused-archive-unread\n"), outcome: exit_failure(reason: concat("workspace_source_pack: ", fabric_blob_fault_text(fault: f))))
-    FabricBlobRead { reading: r } => {
-      let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: r) }
-      let head2 = join([head, "address=", fabric_blob_object_name(address: address) as String, " bytes=", to_string(measure_count(m: fabric_blob_reading_size(reading: r))), "\n"], "")
-      match select_access_token_source() {
-        AccessTokenSourceUnavailable { cause: c } => workspace_source_finish(receipt: concat(head2, "verdict=refused-no-token-source\n"), outcome: exit_failure(reason: concat("workspace_source_pack: ", c as String)))
-        AccessTokenSourceSelected { source: s } => {
+fn workspace_source_publish(head: String, archive: String, staging: String) -> std.process.ProcessExit {
+  match std.fabric_blob.read_staged_fabric_blob(path: archive as std.types.NonEmptyStr) {
+    std.fabric_blob.FabricBlobReadRefused { fault: f } => workspace_source_finish(receipt: concat(head, "verdict=refused-archive-unread\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", std.fabric_blob.fabric_blob_fault_text(fault: f))))
+    std.fabric_blob.FabricBlobRead { reading: r } => {
+      let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
+      let head2 = join([head, "address=", std.fabric_blob.fabric_blob_object_name(address: address) as String, " bytes=", to_string(std.measure.measure_count(m: std.fabric_blob.fabric_blob_reading_size(reading: r))), "\n"], "")
+      match gunbc.auth.access_token_source.select_access_token_source() {
+        gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => workspace_source_finish(receipt: concat(head2, "verdict=refused-no-token-source\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", c as String)))
+        gunbc.auth.access_token_source.AccessTokenSourceSelected { source: s } => {
           let up_start = workspace_source_instant(label: "workspace-source-upload-start")
-          let put = put_fabric_blob(address: address, reading: r, key: fabric_workspace_source_key(address: address), bound: fabric_workspace_object_bound(), purpose: FabricWorkspace {}, token_source: s)
+          let put = gunbc.fabric.fabric_blob_r2.put_fabric_blob(address: address, reading: r, key: fabric_workspace_source_key(address: address), bound: gunbc.fabric.fabric_blob_placement.fabric_workspace_object_bound(), purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}, token_source: s)
           let up_span = workspace_source_span_words(start: up_start, end_label: "workspace-source-upload-end")
-          let removed = shell.Remove.RecursiveForce(path: staging as FilePath)
+          let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
           let receipt = join([head2, "upload=", workspace_put_words(put: put.verdict), " upload_span=", up_span, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], "")
           match put.credential {
-            WriteCredentialResidueRemains { cause: why } =>
-              workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", why as String, "\nverdict=", if workspace_put_landed(put: put.verdict) { "published-with-residue" } else { "refused-upload-with-residue" }, "\n"], ""), outcome: exit_failure(reason: join(["workspace_source_pack: the write credential was left behind and requires cleanup: ", why as String, " (upload=", workspace_put_words(put: put.verdict), ")"], "")))
-            WriteCredentialShredded =>
+            gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: why } =>
+              workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", why as String, "\nverdict=", if workspace_put_landed(put: put.verdict) { "published-with-residue" } else { "refused-upload-with-residue" }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: the write credential was left behind and requires cleanup: ", why as String, " (upload=", workspace_put_words(put: put.verdict), ")"], "")))
+            gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded =>
           if workspace_put_landed(put: put.verdict) {
-            workspace_source_finish(receipt: concat(receipt, "verdict=published\n"), outcome: ExitSuccess)
+            workspace_source_finish(receipt: concat(receipt, "verdict=published\n"), outcome: std.process.ExitSuccess)
           } else {
-            workspace_source_finish(receipt: concat(receipt, "verdict=refused-upload\n"), outcome: exit_failure(reason: concat("workspace_source_pack: the archive was not published: ", workspace_put_words(put: put.verdict))))
+            workspace_source_finish(receipt: concat(receipt, "verdict=refused-upload\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: the archive was not published: ", workspace_put_words(put: put.verdict))))
           }
           }
         }

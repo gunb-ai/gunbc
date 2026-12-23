@@ -1,158 +1,106 @@
 module v2.test.claim.manual.program_assembly_multi_file
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.normalized_tree {
-  NormalizedTree,
-  admit_normalized_tree,
-  admit_unmarked_normalized_roots,
-  no_type_declaration_kinds, no_type_declaration_modifiers
-}
-import v2.std.declaration_marker { test_marker_channel_empty }
-import v2.std.namespace_alias { AliasBindingRow, CapturedImportTarget }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve {
-  Admission,
-  Import,
-  ImportVisible,
-  ResolutionSubject
-}
-import v2.compiler.program_assembly {
-  assemble_program_from_ingest,
-  assemble_program_from_module_roots
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag {
-  dag_grammar_atom,
-  dag_language_model_surface_empty_prelude,
-  dag_named_edge,
-  dag_surface_edge,
-}
-import std.algebra { Cons, Empty, FreeMonoid }
-import v2.std.artifact { Artifact, SourceFile, TestClaimArtifact }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  Textual,
-  WholeFile
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.namespace_graft { module_header_containment_graft }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  fold_list_node,
-  NotADeclaration
-}
-import v2.std.qualified_name { QualifiedName }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pa_graft_module_root(root: Node) -> Node {
-  match module_header_containment_graft(root: root) {
-    Accepted { value: grafted, diagnostics: _ } => grafted
-    Rejected { diagnostics: _ } => root
+fn pa_graft_module_root(root: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.compiler.namespace_graft.module_header_containment_graft(root: root) {
+    v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } => grafted
+    v2.std.diagnostic.Rejected { diagnostics: _ } => root
   }
 }
 
-fn pa_qn_node(seg: Symbol) -> Node {
-  fold_list_node(
-    xs: Cons { head: seg, tail: Empty },
+fn pa_qn_node(seg: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
+    xs: std.algebra.Cons { head: seg, tail: std.algebra.Empty },
     item_node: fn(sym) {
-      Node {
-        kind: TypeNode { connective: Atom { identity: sym } },
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
     }
   )
 }
 
-fn pa_module_root(seg: Symbol, export_sym: Symbol, export_atom: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn pa_module_root(seg: v2.std.node.Symbol, export_sym: v2.std.node.Symbol, export_atom: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: pa_qn_node(seg: seg)
       ),
-      Edge {
-        label: Authored { name: export_sym },
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: export_atom } },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: export_sym },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: export_atom } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn pa_subject_with_import_use() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn pa_subject_with_import_use() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: pa_qn_node(seg: ^pa_subject_seg)
       ),
-      Edge {
-        label: Authored { name: ^pa_import_use_sym },
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: ^pa_imported_decl } },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^pa_import_use_sym },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^pa_imported_decl } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn pa_subject_import_bindings() -> FreeMonoid<AliasBindingRow> {
-  Cons {
-    head: AliasBindingRow {
+fn pa_subject_import_bindings() -> std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow> {
+  std.algebra.Cons {
+    head: v2.std.namespace_alias.AliasBindingRow {
       binding: ^pa_imported_decl,
-      target: Cons { head: ^pa_imported_seg, tail: Cons { head: ^pa_imported_decl, tail: Empty } }
+      target: std.algebra.Cons { head: ^pa_imported_seg, tail: std.algebra.Cons { head: ^pa_imported_decl, tail: std.algebra.Empty } }
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-fn pa_cross_file_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
-  match admit_normalized_tree(
+fn pa_cross_file_roots() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  match v2.compiler.normalized_tree.admit_normalized_tree(
     root: pa_graft_module_root(root: pa_subject_with_import_use()),
-    test_markers: test_marker_channel_empty(),
+    test_markers: v2.std.declaration_marker.test_marker_channel_empty(),
     import_bindings: pa_subject_import_bindings(),
-    imported_modules: Cons {
-      head: CapturedImportTarget {
-        target: Cons { head: ^pa_imported_seg, tail: Empty },
-        at: Textual { file: ^pa_imported_seg, extent: WholeFile }
-      },
-      tail: Empty
-    },
-    type_declaration_kinds: no_type_declaration_kinds(),
-    type_declaration_modifiers: no_type_declaration_modifiers(),
-    diagnostics: None
+    imported_modules: (std.algebra.Cons {
+      head: (v2.std.namespace_alias.CapturedImportTarget {
+        target: (std.algebra.Cons { head: ^pa_imported_seg, tail: std.algebra.Empty }),
+        at: (v2.std.diagnostic.Textual { file: ^pa_imported_seg, extent: v2.std.diagnostic.WholeFile })
+      }),
+      tail: std.algebra.Empty
+    }),
+    type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(),
+    diagnostics: v2.std.diagnostic.None
   ) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: subject, diagnostics: _ } =>
-      match admit_unmarked_normalized_roots(
-        roots: Cons {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: subject, diagnostics: _ } =>
+      match v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
+        roots: (std.algebra.Cons {
           head: pa_graft_module_root(
             root: pa_module_root(
               seg: ^pa_imported_seg,
@@ -160,20 +108,20 @@ fn pa_cross_file_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
               export_atom: ^dag_token_ident
             )
           ),
-          tail: Empty
-        },
-        diagnostics: None
+          tail: std.algebra.Empty
+        }),
+        diagnostics: v2.std.diagnostic.None
       ) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: imported, diagnostics: _ } =>
-          Accepted { value: Cons { head: subject, tail: imported }, diagnostics: None }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: imported, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted { value: std.algebra.Cons { head: subject, tail: imported }, diagnostics: v2.std.diagnostic.None }
       }
   }
 }
 
-fn pa_duplicate_module_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
-  admit_unmarked_normalized_roots(
-    roots: Cons {
+fn pa_duplicate_module_roots() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
+    roots: std.algebra.Cons {
     head: pa_graft_module_root(
       root: pa_module_root(
         seg: ^pa_subject_seg,
@@ -181,7 +129,7 @@ fn pa_duplicate_module_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
         export_atom: ^dag_token_ident
       )
     ),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: pa_graft_module_root(
         root: pa_module_root(
           seg: ^pa_subject_seg,
@@ -189,103 +137,103 @@ fn pa_duplicate_module_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
           export_atom: ^dag_token_colon
         )
       ),
-      tail: Empty
+      tail: std.algebra.Empty
     }
   },
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   )
 }
 
-fn pa_cross_file_admission() -> Admission {
-  Admission {
-    subject: ResolutionSubject {
-      name: Cons { head: ^pa_subject_seg, tail: Empty }
+fn pa_cross_file_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject {
+      name: std.algebra.Cons { head: ^pa_subject_seg, tail: std.algebra.Empty }
     },
-    imports: Cons {
-      head: Import {
-        target: Cons { head: ^pa_imported_seg, tail: Empty },
-        visibility: ImportVisible
+    imports: std.algebra.Cons {
+      head: v2.compiler.name_resolve.Import {
+        target: std.algebra.Cons { head: ^pa_imported_seg, tail: std.algebra.Empty },
+        visibility: v2.compiler.name_resolve.ImportVisible
       },
-      tail: Empty
+      tail: std.algebra.Empty
     }
   }
 }
 
 test fn program_assembly_cross_file_import_assembles_holds() -> Bool {
   match pa_cross_file_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted_roots, diagnostics: _ } =>
-    match assemble_program_from_module_roots(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_roots, diagnostics: _ } =>
+    match v2.compiler.program_assembly.assemble_program_from_module_roots(
       roots: admitted_roots,
       admission: pa_cross_file_admission(),
-      lm: dag_language_model_surface_empty_prelude()
+      lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude()
     ) {
-      Accepted { value: _, diagnostics: _ } => true
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
   }
 }
 
 test fn program_assembly_duplicate_module_roots_rejects() -> Bool {
   match pa_duplicate_module_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted_roots, diagnostics: _ } =>
-    match assemble_program_from_module_roots(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_roots, diagnostics: _ } =>
+    match v2.compiler.program_assembly.assemble_program_from_module_roots(
       roots: admitted_roots,
       admission: pa_cross_file_admission(),
-      lm: dag_language_model_surface_empty_prelude()
+      lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude()
     ) {
-      Accepted { value: _, diagnostics: _ } => false
-      Rejected { diagnostics: _ } => true
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: _ } => true
     }
   }
 }
 
-data pa_ingest_stub_source: Medium<String> = Medium { carried: "module pa_subject_seg", fidelity: Lossless }
-data pa_ingest_source_file_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data pa_ingest_stub_source: extdeps.communication.medium.Medium<String> = extdeps.communication.medium.Medium { carried: "module pa_subject_seg", fidelity: extdeps.communication.medium.Lossless }
+data pa_ingest_source_file_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^pa_ingest_source_file_artifact,
   file_path: "src/v2/test/fixture/program_assembly/pa_ingest_peer.dag"
 }
 
-data pa_ingest_test_claim_artifact: Artifact = Artifact {
-  kind: TestClaimArtifact,
+data pa_ingest_test_claim_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.TestClaimArtifact,
   id: ^pa_ingest_test_claim_artifact,
   file_path: "src/v2/test/fixture/pa_ingest_claim.dag"
 }
 
-data pa_ingest_source_file_read: DagSourceReadWitness = DagSourceReadWitness {
+data pa_ingest_source_file_read: v2.compiler.source_authority.DagSourceReadWitness = v2.compiler.source_authority.DagSourceReadWitness {
   source: pa_ingest_stub_source,
   artifact: pa_ingest_source_file_artifact,
   compilation_unit: ^pa_ingest_peer_cu,
-  source_root: V2Tree
+  source_root: v2.std.cross_tree.import_model.V2Tree
 }
 
-data pa_ingest_non_source_read: DagSourceReadWitness = DagSourceReadWitness {
+data pa_ingest_non_source_read: v2.compiler.source_authority.DagSourceReadWitness = v2.compiler.source_authority.DagSourceReadWitness {
   source: pa_ingest_stub_source,
   artifact: pa_ingest_test_claim_artifact,
   compilation_unit: ^pa_ingest_peer_cu,
-  source_root: V2Tree
+  source_root: v2.std.cross_tree.import_model.V2Tree
 }
 
-data pa_ingest_non_source_ingest: SourceRootIngest = Cons {
+data pa_ingest_non_source_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: pa_ingest_non_source_read,
-  tail: Empty
+  tail: std.algebra.Empty
 }
 
 test fn program_assembly_ingest_non_source_file_rejects() -> Bool {
-  match assemble_program_from_ingest(
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: pa_ingest_non_source_ingest,
-    admission: Admission {
-      subject: ResolutionSubject {
-        name: Cons { head: ^pa_subject_seg, tail: Empty }
-      },
-      imports: Empty
-    },
-    lm: dag_language_model_surface_empty_prelude()
+    admission: (v2.compiler.name_resolve.Admission {
+      subject: (v2.compiler.name_resolve.ResolutionSubject {
+        name: (std.algebra.Cons { head: ^pa_subject_seg, tail: std.algebra.Empty })
+      }),
+      imports: std.algebra.Empty
+    }),
+    lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       d.head.reason == ^source_authority_read_artifact_not_source_file
   }
 }

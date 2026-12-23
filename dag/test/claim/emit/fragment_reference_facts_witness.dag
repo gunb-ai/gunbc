@@ -1,45 +1,20 @@
 module test.claim.emit.fragment_reference_facts_witness
 
-import std.types { Bool, Int, List, Map, String }
-import std.algebra { empty_map, map_insert }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v1.std.core { TextFile, divergent_type, callable_identity, DeclaredCallableIdentity }
-import v1.compiler.emit_rust {
-  emitted_fragment_crate_targets,
-  fragment_crate_targets_for,
-  inline_path_edges_from_targets,
-  emitted_fragment_edges,
-  reference_derived_use_line_plan,
-  build_module_index,
-  ItemTypeSurfaceRow,
-  ModuleEmission
-}
-import v1.compiler.infer { build_emit_graph_info }
-import v1.compiler.infer_items { ItemInfo, OtherItem }
-import v1.compiler.infer_emit_info { empty_shared_types }
-import gunbc.namespace_cut.reference_derived_candidate { CandidateSurvived }
-import gunbc.rust_emitted_edge {
-  EmittedEdge,
-  emitted_edge_target_module,
-  inline_path_reference_edge
-}
-import gunbc.planning.piece.ci_emit_fragment_facts { ci_emit_fragment_facts }
-import gunbc.planning.piece { Check, Tests, CheckSubject, TestsThatExist }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn edge_pairs(edges: List<EmittedEdge>) -> List<String> {
+fn edge_pairs(edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>) -> std.types.List<String> {
   edges |> flat_map(e =>
-    emitted_edge_target_module(edge: e) |> map(t => concat(e.from, "->", t)))
+    gunbc.rust_emitted_edge.emitted_edge_target_module(edge: e) |> map(t => concat(e.from, "->", t)))
 }
 
-fn basename_set(names: List<String>) -> Map<String, Bool> {
-  names |> fold(init: empty_map(), f: (acc, n) => map_insert(acc, n, true))
+fn basename_set(names: std.types.List<String>) -> std.types.Map<String, Bool> {
+  names |> fold(init: std.algebra.empty_map(), f: (acc, n) => std.algebra.map_insert(acc, n, true))
 }
 
-fn emission(basename: String, targets: List<String>) -> ModuleEmission {
-  ModuleEmission {
-    file: TextFile { path: concat("src/", basename, ".rs"), content: "" },
+fn emission(basename: String, targets: std.types.List<String>) -> v1.compiler.emit_rust.ModuleEmission {
+  v1.compiler.emit_rust.ModuleEmission {
+    file: v1.std.core.TextFile { path: concat("src/", basename, ".rs"), content: "" },
     reference_rows: [],
     fragment_crate_targets: targets,
     emitted_edges: [],
@@ -50,49 +25,49 @@ fn emission(basename: String, targets: List<String>) -> ModuleEmission {
 data crate_path_subject: String = "// Generated header naming crate::comment_target::X\nuse crate::use_line_target::Foo;\nfn body() -> Int {\n  let s = \"prefix.crate::string_target::Bar\";\n  let a = crate::real_target::f();\n  let c = crate::other_target::h();\n  a + c\n}\n"
 
 test fn fragment_carries_crate_targets_read_from_code_only() -> Bool {
-  let targets = emitted_fragment_crate_targets(content: crate_path_subject)
+  let targets = v1.compiler.emit_rust.emitted_fragment_crate_targets(content: crate_path_subject)
   targets == ["real_target", "other_target"]
 }
 
 test fn fragment_crate_targets_are_deduplicated_in_first_use_order() -> Bool {
-  let targets = fragment_crate_targets_for(fragments: ["// crate::dup_target::A\nfn k() -> Int { crate::dup_target::f() }", "fn k2() -> Int { crate::dup_target::g() + crate::last_target::h() }\n"])
+  let targets = v1.compiler.emit_rust.fragment_crate_targets_for(fragments: ["// crate::dup_target::A\nfn k() -> Int { crate::dup_target::f() }", "fn k2() -> Int { crate::dup_target::g() + crate::last_target::h() }\n"])
   targets == ["dup_target", "last_target"]
 }
 
 test fn inline_edges_keep_only_real_sibling_modules() -> Bool {
-  let edges = inline_path_edges_from_targets(targets: ["fx_a", "fx_b", "self_mod", "absent"], from: "self_mod", module_basenames: basename_set(["fx_a", "fx_b", "self_mod"]))
+  let edges = v1.compiler.emit_rust.inline_path_edges_from_targets(targets: ["fx_a", "fx_b", "self_mod", "absent"], from: "self_mod", module_basenames: basename_set(["fx_a", "fx_b", "self_mod"]))
   edge_pairs(edges: edges) == ["self_mod->fx_a", "self_mod->fx_b"]
 }
 
 test fn inline_edges_emit_the_inline_path_reference_provenance() -> Bool {
-  let edges = inline_path_edges_from_targets(targets: ["fx_a"], from: "self_mod", module_basenames: basename_set(["fx_a"]))
-  edges == [inline_path_reference_edge(from: "self_mod", to_module: "fx_a")]
+  let edges = v1.compiler.emit_rust.inline_path_edges_from_targets(targets: ["fx_a"], from: "self_mod", module_basenames: basename_set(["fx_a"]))
+  edges == [gunbc.rust_emitted_edge.inline_path_reference_edge(from: "self_mod", to_module: "fx_a")]
 }
 
 test fn the_consumer_reads_the_carried_facts_from_the_emission() -> Bool {
-  let edges = emitted_fragment_edges(emissions: [emission("fx_a", ["fx_b", "fx_a", "absent_target"])], generated_files: [], module_basenames: basename_set(["fx_a", "fx_b"]))
-  edges == [inline_path_reference_edge(from: "fx_a", to_module: "fx_b")]
+  let edges = v1.compiler.emit_rust.emitted_fragment_edges(emissions: [emission("fx_a", ["fx_b", "fx_a", "absent_target"])], generated_files: [], module_basenames: basename_set(["fx_a", "fx_b"]))
+  edges == [gunbc.rust_emitted_edge.inline_path_reference_edge(from: "fx_a", to_module: "fx_b")]
 }
 
 test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> Bool {
-  let edges = emitted_fragment_edges(
+  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
     emissions: [emission("fx_a", ["fx_b"])],
-    generated_files: [TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" }, TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" }],
+    generated_files: [v1.compiler.emit_rust.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" } }, v1.compiler.emit_rust.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" } }],
     module_basenames: basename_set(["fx_a", "fx_b", "gen_one", "gen_two"]))
   edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
 }
 
 test fn the_plan_candidate_survives_only_through_the_rows_names() -> Bool {
-  let item = divergent_type()
-  let empty_registry: Map<String, ItemInfo> = empty_map()
-  let registry = map_insert(m: empty_registry, key: callable_identity(id: DeclaredCallableIdentity { owner_module_path: "vendor.mod", decl_name: "Glimmerpax" }), value: ItemInfo { name: "Glimmerpax", module_name: "vendor.mod", kind: OtherItem, service_names: [], resource_requirements: [], params: [], is_self_recursive: false, has_non_tail_self_call: false })
-  let emit_info = build_emit_graph_info(modules: [], registry: registry)
-  let empty_exports: Map<String, Map<String, Bool>> = empty_map()
-  let vendor_exports: Map<String, Bool> = empty_map()
-  let export_sets = map_insert(m: empty_exports, key: "vendor.mod", value: map_insert(m: vendor_exports, key: "Glimmerpax", value: true))
-  let plan = reference_derived_use_line_plan(
+  let item = v1.std.core.divergent_type()
+  let empty_registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo> = std.algebra.empty_map()
+  let registry = std.algebra.map_insert(m: empty_registry, key: v1.std.core.callable_identity(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: "vendor.mod", decl_name: "Glimmerpax" }), value: v1.compiler.infer_items.ItemInfo { name: "Glimmerpax", module_name: "vendor.mod", kind: v1.compiler.infer_items.OtherItem, service_names: [], resource_requirements: [], params: [], is_self_recursive: false, has_non_tail_self_call: false })
+  let emit_info = v1.compiler.infer.build_emit_graph_info(modules: [], registry: registry)
+  let empty_exports: std.types.Map<String, std.types.Map<String, Bool>> = std.algebra.empty_map()
+  let vendor_exports: std.types.Map<String, Bool> = std.algebra.empty_map()
+  let export_sets = std.algebra.map_insert(m: empty_exports, key: "vendor.mod", value: std.algebra.map_insert(m: vendor_exports, key: "Glimmerpax", value: true))
+  let plan = v1.compiler.emit_rust.reference_derived_use_line_plan(
     items: [item],
-    item_type_surface_rows: [ItemTypeSurfaceRow { item: item, names: ["Glimmerpax"], occurrences: [] }],
+    item_type_surface_rows: [v1.compiler.emit_rust.ItemTypeSurfaceRow { item: item, names: ["Glimmerpax"], occurrences: [] }],
     unlisted_type_names: [],
     this_module_name: "consumer.mod",
     emit_info: emit_info,
@@ -101,22 +76,22 @@ test fn the_plan_candidate_survives_only_through_the_rows_names() -> Bool {
     already_imported_names: [],
     export_sets: export_sets,
     typed_modules: [],
-    source_indices: empty_map(),
-    module_index: build_module_index(modules: [], leaf_owner_modules: empty_map()),
-    shared_types: empty_shared_types(),
+    source_indices: std.algebra.empty_map(),
+    module_index: v1.compiler.emit_rust.build_module_index(modules: [], leaf_owner_modules: std.algebra.empty_map()),
+    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
     emitted_source: "fn take_it(x: Glimmerpax) -> Int {\n  0\n}\n",
     applied_type_argument_names: [])
   let survivors = plan.rows |> filter(r =>
     r.name == "Glimmerpax" && match r.disposition {
-      CandidateSurvived { provider_module: p } => p == "vendor.mod"
+      gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: p } => p == "vendor.mod"
       _ => false
     })
   count(survivors) == 1
 }
 
 test fn the_plan_projection_points_at_this_witness() -> Bool {
-  let anchored = filter(ci_emit_fragment_facts.checks, c => match c {
-    Tests { route: _, subject: TestsThatExist { anchor: a } } =>
+  let anchored = filter(gunbc.planning.piece.ci_emit_fragment_facts.ci_emit_fragment_facts.checks, c => match c {
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsThatExist { anchor: a } } =>
       (a.module_path as String) == "test.claim.emit.fragment_reference_facts_witness"
     _ => false
   })

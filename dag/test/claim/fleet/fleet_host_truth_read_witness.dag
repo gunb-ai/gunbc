@@ -1,476 +1,413 @@
 module test.claim.fleet.fleet_host_truth_read_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.nat { Nat }
-import std.algebra { string_contains }
-import std.list { distinct_by_key, first_where }
-import std.measure { byte_size, byte_size_count, gibibyte, gibibyte_to_byte_size }
-import gunbc.fleet.fleet_host_truth_read {
-  HostTruthAxis,
-  TruthDeclaredHardwareEnumerates,
-  TruthEnabledUnitHasItsHardware,
-  TruthIdentityAnchoredNotAddressed,
-  TruthCapBindsDeclaredWorkingSet,
-  TruthSlotSwapBackingDeclared,
-  host_truth_axis_rule,
-  host_truth_axes,
-  HostTruthRead,
-  HostTruthReadCause,
-  HostTruthObserved,
-  HostTruthReadBlank,
-  HostTruthReadRefused,
-  HostTruthProbeAbsent,
-  HostTruthProbeThrew,
-  HostTruthHostUnreachable,
-  HostTruthOutputUnparseable,
-  HostTruthExpectation,
-  HostTruthDeclared,
-  HostTruthNothingDeclared,
-  HostTruthComparison,
-  HostTruthValue,
-  TruthSize,
-  TruthUnbounded,
-  TruthCount,
-  TruthMarking,
-  HostTruthClass,
-  TruthClassAgreement,
-  TruthClassDivergence,
-  TruthClassRefusal,
-  TruthClassUndeclared,
-  host_truth_class,
-  TruthAgrees,
-  TruthDivergent,
-  TruthUnread,
-  TruthReadBlank,
-  TruthNoReadSupplied,
-  TruthNoExpectationForRead,
-  TruthOutsideTheModel,
-  TruthDuplicateRead,
-  TruthDuplicateExpectation,
-  TruthValueShapeRefused,
-  TruthPairingRefused,
-  host_truth_compare,
-  host_truth_compare_roster,
-  host_truth_divergence_locator,
-  HostTruthVerdict,
-  HostTruthFollowsDesiredState,
-  HostTruthDiverges,
-  HostTruthRefused,
-  HostTruthNothingRead,
-  fleet_host_truth_verdict_for_host,
-  fleet_truth_admits_host,
-  fleet_truth_roster_hosts,
-  fleet_truth_roster_refusals,
-  host_truth_host_text,
+
+fn declared(host: std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis, expected: gunbc.fleet.fleet_host_truth_read.HostTruthValue, by: String) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  gunbc.fleet.fleet_host_truth_read.HostTruthDeclared { host: host, axis: axis, expected: expected, declared_by: by }
 }
 
-fn declared(host: NonEmptyStr, axis: HostTruthAxis, expected: HostTruthValue, by: String) -> HostTruthExpectation {
-  HostTruthDeclared { host: host, axis: axis, expected: expected, declared_by: by }
+fn nothing_declared(host: std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis, because: String) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  gunbc.fleet.fleet_host_truth_read.HostTruthNothingDeclared { host: host, axis: axis, because: because }
 }
 
-fn nothing_declared(host: NonEmptyStr, axis: HostTruthAxis, because: String) -> HostTruthExpectation {
-  HostTruthNothingDeclared { host: host, axis: axis, because: because }
+fn truth_size(gib: std.nat.Nat) -> gunbc.fleet.fleet_host_truth_read.HostTruthValue { gunbc.fleet.fleet_host_truth_read.TruthSize { size: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: gib)) } }
+fn truth_bytes(count: std.nat.Nat) -> gunbc.fleet.fleet_host_truth_read.HostTruthValue { gunbc.fleet.fleet_host_truth_read.TruthSize { size: std.measure.byte_size(count: count) } }
+fn truth_unbounded() -> gunbc.fleet.fleet_host_truth_read.HostTruthValue { gunbc.fleet.fleet_host_truth_read.TruthUnbounded }
+fn truth_count(n: std.nat.Nat) -> gunbc.fleet.fleet_host_truth_read.HostTruthValue { gunbc.fleet.fleet_host_truth_read.TruthCount { count: n } }
+fn truth_marking(text: String) -> gunbc.fleet.fleet_host_truth_read.HostTruthValue { gunbc.fleet.fleet_host_truth_read.TruthMarking { text: text } }
+
+fn observed(host: std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis, value: gunbc.fleet.fleet_host_truth_read.HostTruthValue) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
+  gunbc.fleet.fleet_host_truth_read.HostTruthObserved { host: host, axis: axis, observed: value, at_run: "44962462283" as std.types.NonEmptyStr, receipt: "supplied by the caller" }
 }
 
-fn truth_size(gib: Nat) -> HostTruthValue { TruthSize { size: gibibyte_to_byte_size(g: gibibyte(count: gib)) } }
-fn truth_bytes(count: Nat) -> HostTruthValue { TruthSize { size: byte_size(count: count) } }
-fn truth_unbounded() -> HostTruthValue { TruthUnbounded }
-fn truth_count(n: Nat) -> HostTruthValue { TruthCount { count: n } }
-fn truth_marking(text: String) -> HostTruthValue { TruthMarking { text: text } }
-
-fn observed(host: NonEmptyStr, axis: HostTruthAxis, value: HostTruthValue) -> HostTruthRead {
-  HostTruthObserved { host: host, axis: axis, observed: value, at_run: "44962462283" as NonEmptyStr, receipt: "supplied by the caller" }
+fn refused(host: std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis, cause: gunbc.fleet.fleet_host_truth_read.HostTruthReadCause) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
+  gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { host: host, axis: axis, cause: cause }
 }
 
-fn refused(host: NonEmptyStr, axis: HostTruthAxis, cause: HostTruthReadCause) -> HostTruthRead {
-  HostTruthReadRefused { host: host, axis: axis, cause: cause }
-}
-
-fn diverges(read: HostTruthRead, expectation: HostTruthExpectation) -> Bool {
-  match host_truth_compare(read: read, expectation: expectation) {
-    TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => true
-    TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
-    TruthUnread { host: _, axis: _, cause: _ } => false
-    TruthReadBlank { host: _, axis: _ } => false
-    TruthNoReadSupplied { host: _, axis: _ } => false
-    TruthNoExpectationForRead { host: _, axis: _ } => false
-    TruthOutsideTheModel { host: _, axis: _, because: _ } => false
-    TruthValueShapeRefused { host: _, axis: _, why: _ } => false
-    TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
-    TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
-    TruthValueShapeRefused { host: _, axis: _, why: _ } => false
-    TruthPairingRefused { why: _, pairing: _ } => false
+fn diverges(read: gunbc.fleet.fleet_host_truth_read.HostTruthRead, expectation: gunbc.fleet.fleet_host_truth_read.HostTruthExpectation) -> Bool {
+  match gunbc.fleet.fleet_host_truth_read.host_truth_compare(read: read, expectation: expectation) {
+    gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => true
+    gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthUnread { host: _, axis: _, cause: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthReadBlank { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthNoExpectationForRead { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthOutsideTheModel { host: _, axis: _, because: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthPairingRefused { why: _, pairing: _ } => false
   }
 }
 
-fn refuses(comparison: HostTruthComparison) -> Bool {
-  host_truth_class(comparison: comparison) == TruthClassRefusal
+fn refuses(comparison: gunbc.fleet.fleet_host_truth_read.HostTruthComparison) -> Bool {
+  gunbc.fleet.fleet_host_truth_read.host_truth_class(comparison: comparison) == gunbc.fleet.fleet_host_truth_read.TruthClassRefusal
 }
 
-fn class_of(comparison: HostTruthComparison) -> HostTruthClass {
-  host_truth_class(comparison: comparison)
+fn class_of(comparison: gunbc.fleet.fleet_host_truth_read.HostTruthComparison) -> gunbc.fleet.fleet_host_truth_read.HostTruthClass {
+  gunbc.fleet.fleet_host_truth_read.host_truth_class(comparison: comparison)
 }
 
-fn agrees(read: HostTruthRead, expectation: HostTruthExpectation) -> Bool {
-  class_of(comparison: host_truth_compare(read: read, expectation: expectation)) == TruthClassAgreement
+fn agrees(read: gunbc.fleet.fleet_host_truth_read.HostTruthRead, expectation: gunbc.fleet.fleet_host_truth_read.HostTruthExpectation) -> Bool {
+  class_of(comparison: gunbc.fleet.fleet_host_truth_read.host_truth_compare(read: read, expectation: expectation)) == gunbc.fleet.fleet_host_truth_read.TruthClassAgreement
 }
 
 test fn the_axes_carry_five_distinct_recognition_rules() -> Bool {
-  host_truth_axes().length() == 5
-    && host_truth_axes().all(axis => host_truth_axis_rule(axis: axis) != "")
-    && distinct_by_key(xs: host_truth_axes().map(axis => host_truth_axis_rule(axis: axis)), key: fn(rule) { rule }).length() == 5
+  gunbc.fleet.fleet_host_truth_read.host_truth_axes().length() == 5
+    && gunbc.fleet.fleet_host_truth_read.host_truth_axes().all(axis => gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: axis) != "")
+    && std.list.distinct_by_key(xs: gunbc.fleet.fleet_host_truth_read.host_truth_axes().map(axis => gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: axis)), key: fn(rule) { rule }).length() == 5
 }
 
 test fn RED_a_declared_device_count_that_no_longer_enumerates_diverges() -> Bool {
   diverges(
-    read: observed(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, value: truth_count(0)),
-    expectation: declared(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row"),
+    read: observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, value: truth_count(0)),
+    expectation: declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row"),
   )
 }
 
 test fn RED_an_enabled_unit_over_hardware_that_does_not_enumerate_diverges() -> Bool {
   diverges(
-    read: observed(host: "dan" as NonEmptyStr, axis: TruthEnabledUnitHasItsHardware, value: truth_marking("strata-expert-lock=enabled,gpu=a16-count=0")),
-    expectation: declared(host: "dan" as NonEmptyStr, axis: TruthEnabledUnitHasItsHardware, expected: truth_marking("strata-expert-lock=enabled,gpu=a16-count=2"), by: "serving/host memory"),
+    read: observed(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthEnabledUnitHasItsHardware, value: truth_marking("strata-expert-lock=enabled,gpu=a16-count=0")),
+    expectation: declared(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthEnabledUnitHasItsHardware, expected: truth_marking("strata-expert-lock=enabled,gpu=a16-count=2"), by: "serving/host memory"),
   )
 }
 
 test fn RED_a_presented_key_that_does_not_match_the_enrolled_anchor_diverges() -> Bool {
   diverges(
-    read: observed(host: "butch" as NonEmptyStr, axis: TruthIdentityAnchoredNotAddressed, value: truth_marking("ed25519 SHA256:9kQ2...")),
-    expectation: declared(host: "butch" as NonEmptyStr, axis: TruthIdentityAnchoredNotAddressed, expected: truth_marking("ed25519 SHA256:4fB7..."), by: "fleet/host key enrollment"),
+    read: observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed, value: truth_marking("ed25519 SHA256:9kQ2...")),
+    expectation: declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed, expected: truth_marking("ed25519 SHA256:4fB7..."), by: "fleet/host key enrollment"),
   )
 }
 
 test fn RED_a_binding_cap_below_the_declared_working_set_diverges() -> Bool {
   diverges(
-    read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot"),
+    read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot"),
   )
 }
 
 test fn RED_a_slot_swap_backing_that_does_not_match_the_envelope_diverges() -> Bool {
   diverges(
-    read: observed(host: "butch" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, value: truth_unbounded()),
-    expectation: declared(host: "butch" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, expected: truth_size(0), by: "the runner slot's desired shape"),
+    read: observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, value: truth_unbounded()),
+    expectation: declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, expected: truth_size(0), by: "the runner slot's desired shape"),
   )
 }
 
 test fn a_question_the_model_does_not_ask_answers_as_outside_the_model_not_as_a_fault() -> Bool {
-  match host_truth_compare(
-    read: observed(host: "butch" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, value: truth_unbounded()),
-    expectation: nothing_declared(host: "butch" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, because: "no slot is placed on this host while its serving engines are retired"),
+  match gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, value: truth_unbounded()),
+    expectation: nothing_declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, because: "no slot is placed on this host while its serving engines are retired"),
   ) {
-    TruthOutsideTheModel { host: _, axis: _, because: _ } => true
-    TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false
-    TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
-    TruthUnread { host: _, axis: _, cause: _ } => false
-    TruthReadBlank { host: _, axis: _ } => false
-    TruthNoReadSupplied { host: _, axis: _ } => false
-    TruthNoExpectationForRead { host: _, axis: _ } => false
-    TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
-    TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
-    TruthValueShapeRefused { host: _, axis: _, why: _ } => false
-    TruthPairingRefused { why: _, pairing: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthOutsideTheModel { host: _, axis: _, because: _ } => true
+    gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthUnread { host: _, axis: _, cause: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthReadBlank { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthNoExpectationForRead { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthPairingRefused { why: _, pairing: _ } => false
   }
 }
 
 test fn RED_a_missing_probe_refuses_and_never_becomes_agreement() -> Bool {
-  refuses(host_truth_compare(
-    read: refused(host: "ken" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, cause: HostTruthProbeAbsent { probe: "nvidia-smi" }),
-    expectation: declared(host: "ken" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(1), by: "the build roster's slot row"),
+  refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: refused(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, cause: gunbc.fleet.fleet_host_truth_read.HostTruthProbeAbsent { probe: "nvidia-smi" }),
+    expectation: declared(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(1), by: "the build roster's slot row"),
   ))
-    && refuses(host_truth_compare(
-      read: refused(host: "ken" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, cause: HostTruthProbeThrew { where: "background sample thread" }),
-      expectation: declared(host: "ken" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(1), by: "the build roster's slot row"),
+    && refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+      read: refused(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, cause: gunbc.fleet.fleet_host_truth_read.HostTruthProbeThrew { where: "background sample thread" }),
+      expectation: declared(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(1), by: "the build roster's slot row"),
     ))
-    && refuses(host_truth_compare(
-      read: refused(host: "ken" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, cause: HostTruthOutputUnparseable { raw: "" }),
-      expectation: declared(host: "ken" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(1), by: "the build roster's slot row"),
+    && refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+      read: refused(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, cause: gunbc.fleet.fleet_host_truth_read.HostTruthOutputUnparseable { raw: "" }),
+      expectation: declared(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(1), by: "the build roster's slot row"),
     ))
 }
 
 test fn RED_a_host_that_refuses_connections_refuses_on_the_identity_axis() -> Bool {
-  refuses(host_truth_compare(
-    read: refused(host: "butch" as NonEmptyStr, axis: TruthIdentityAnchoredNotAddressed, cause: HostTruthHostUnreachable { route: "192.168.1.238" }),
-    expectation: declared(host: "butch" as NonEmptyStr, axis: TruthIdentityAnchoredNotAddressed, expected: truth_marking("ed25519 SHA256:4fB7..."), by: "fleet/host key enrollment"),
+  refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: refused(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed, cause: gunbc.fleet.fleet_host_truth_read.HostTruthHostUnreachable { route: "192.168.1.238" }),
+    expectation: declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed, expected: truth_marking("ed25519 SHA256:4fB7..."), by: "fleet/host key enrollment"),
   ))
 }
 
 test fn RED_a_blank_read_refuses_and_is_not_read_as_zero() -> Bool {
-  refuses(host_truth_compare(
-    read: HostTruthReadBlank { host: "srv3" as NonEmptyStr as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet },
-    expectation: declared(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
+  refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: gunbc.fleet.fleet_host_truth_read.HostTruthReadBlank { host: "srv3" as std.types.NonEmptyStr as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet },
+    expectation: declared(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
   ))
 }
 
 test fn RED_a_mispaired_read_and_declaration_refuse_though_the_values_match() -> Bool {
-  match host_truth_compare(
-    read: observed(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
+  match gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: observed(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
   ) {
-    TruthDuplicateRead { host: _, axis: _, read_count: _ } => true
-    TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => true
-    TruthValueShapeRefused { host: _, axis: _, why: _ } => false
-    TruthPairingRefused { why: _, pairing: _ } => true
-    TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
-    TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false
-    TruthUnread { host: _, axis: _, cause: _ } => false
-    TruthReadBlank { host: _, axis: _ } => false
-    TruthNoReadSupplied { host: _, axis: _ } => false
-    TruthNoExpectationForRead { host: _, axis: _ } => false
-    TruthOutsideTheModel { host: _, axis: _, because: _ } => false
-    TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => true
+    gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => true
+    gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthPairingRefused { why: _, pairing: _ } => true
+    gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthUnread { host: _, axis: _, cause: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthReadBlank { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthNoExpectationForRead { host: _, axis: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthOutsideTheModel { host: _, axis: _, because: _ } => false
+    gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
   }
-    && match host_truth_compare(
-      read: observed(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
-      expectation: declared(host: "srv3" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, expected: truth_size(48), by: "the build roster's slot row"),
+    && match gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+      read: observed(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
+      expectation: declared(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, expected: truth_size(48), by: "the build roster's slot row"),
     ) {
-      TruthDuplicateRead { host: _, axis: _, read_count: _ } => true
-      TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => true
-      TruthPairingRefused { why: _, pairing: _ } => true
-      TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
-      TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false
-      TruthUnread { host: _, axis: _, cause: _ } => false
-      TruthReadBlank { host: _, axis: _ } => false
-      TruthNoReadSupplied { host: _, axis: _ } => false
-      TruthNoExpectationForRead { host: _, axis: _ } => false
-      TruthOutsideTheModel { host: _, axis: _, because: _ } => false
-      TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => true
+      gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => true
+      gunbc.fleet.fleet_host_truth_read.TruthPairingRefused { why: _, pairing: _ } => true
+      gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthUnread { host: _, axis: _, cause: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthReadBlank { host: _, axis: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthNoExpectationForRead { host: _, axis: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthOutsideTheModel { host: _, axis: _, because: _ } => false
+      gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
     }
 }
 
 test fn RED_an_expectation_with_no_read_supplied_refuses() -> Bool {
-  let verdict = fleet_host_truth_verdict_for_host(
-    host: "srv4" as NonEmptyStr,
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
+    host: "srv4" as std.types.NonEmptyStr,
     reads: [],
-    expectations: [declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot")],
+    expectations: [declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot")],
   )
   match verdict {
-    HostTruthRefused { host: h, refusals: r } => host_truth_host_text(host: h) == "srv4"
-      && r.all(comparison => match comparison { TruthNoReadSupplied { host: _, axis: _ } => true TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false TruthUnread { host: _, axis: _, cause: _ } => false TruthReadBlank { host: _, axis: _ } => false TruthNoExpectationForRead { host: _, axis: _ } => false TruthOutsideTheModel { host: _, axis: _, because: _ } => false
- TruthValueShapeRefused { host: _, axis: _, why: _ } => false TruthDuplicateRead { host: _, axis: _, read_count: _ } => false TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
- TruthValueShapeRefused { host: _, axis: _, why: _ } => false TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
- TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
- TruthValueShapeRefused { host: _, axis: _, why: _ } => false
- TruthPairingRefused { why: _, pairing: _ } => false })
-    HostTruthNothingRead { host: _, why: _ } => false
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
-    HostTruthDiverges { host: _, divergences: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: h, refusals: r } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "srv4"
+      && r.all(comparison => match comparison { gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => true gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false gunbc.fleet.fleet_host_truth_read.TruthUnread { host: _, axis: _, cause: _ } => false gunbc.fleet.fleet_host_truth_read.TruthReadBlank { host: _, axis: _ } => false gunbc.fleet.fleet_host_truth_read.TruthNoExpectationForRead { host: _, axis: _ } => false gunbc.fleet.fleet_host_truth_read.TruthOutsideTheModel { host: _, axis: _, because: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthPairingRefused { why: _, pairing: _ } => false })
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } => false
   }
-    && fleet_truth_admits_host(verdict: verdict) == false
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
 }
 
 test fn RED_a_host_neither_read_nor_declared_is_not_admitted() -> Bool {
-  let verdict = fleet_host_truth_verdict_for_host(host: "ken" as NonEmptyStr, reads: [], expectations: [])
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: "ken" as std.types.NonEmptyStr, reads: [], expectations: [])
   match verdict {
-    HostTruthNothingRead { host: h, why: _ } => host_truth_host_text(host: h) == "ken"
-    HostTruthRefused { host: _, refusals: _ } => false
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
-    HostTruthDiverges { host: _, divergences: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: h, why: _ } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "ken"
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } => false
   }
-    && fleet_truth_admits_host(verdict: verdict) == false
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
 }
 
 test fn RED_a_read_with_nothing_declared_against_it_refuses_the_roster() -> Bool {
-  let verdict = fleet_host_truth_verdict_for_host(
-    host: "dan" as NonEmptyStr,
-    reads: [observed(host: "dan" as NonEmptyStr, axis: TruthEnabledUnitHasItsHardware, value: truth_marking("strata-expert-lock=enabled,gpu=a16-count=0"))],
-    expectations: [declared(host: "dan" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row")],
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
+    host: "dan" as std.types.NonEmptyStr,
+    reads: [observed(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthEnabledUnitHasItsHardware, value: truth_marking("strata-expert-lock=enabled,gpu=a16-count=0"))],
+    expectations: [declared(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row")],
   )
   match verdict {
-    HostTruthRefused { host: h, refusals: r } => host_truth_host_text(host: h) == "dan"
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: h, refusals: r } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "dan"
       && r.length() == 2
-      && r.all(comparison => match comparison { TruthNoExpectationForRead { host: _, axis: _ } => true TruthNoReadSupplied { host: _, axis: _ } => true TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false TruthUnread { host: _, axis: _, cause: _ } => false TruthReadBlank { host: _, axis: _ } => false TruthOutsideTheModel { host: _, axis: _, because: _ } => false
- TruthValueShapeRefused { host: _, axis: _, why: _ } => false TruthDuplicateRead { host: _, axis: _, read_count: _ } => false TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
- TruthValueShapeRefused { host: _, axis: _, why: _ } => false TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
- TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
- TruthValueShapeRefused { host: _, axis: _, why: _ } => false
- TruthPairingRefused { why: _, pairing: _ } => false })
-    HostTruthNothingRead { host: _, why: _ } => false
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
-    HostTruthDiverges { host: _, divergences: _ } => false
+      && r.all(comparison => match comparison { gunbc.fleet.fleet_host_truth_read.TruthNoExpectationForRead { host: _, axis: _ } => true gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => true gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: _, expected: _, declared_by: _ } => false gunbc.fleet.fleet_host_truth_read.TruthUnread { host: _, axis: _, cause: _ } => false gunbc.fleet.fleet_host_truth_read.TruthReadBlank { host: _, axis: _ } => false gunbc.fleet.fleet_host_truth_read.TruthOutsideTheModel { host: _, axis: _, because: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false gunbc.fleet.fleet_host_truth_read.TruthDuplicateRead { host: _, axis: _, read_count: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthDuplicateExpectation { host: _, axis: _, declaration_count: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthValueShapeRefused { host: _, axis: _, why: _ } => false
+ gunbc.fleet.fleet_host_truth_read.TruthPairingRefused { why: _, pairing: _ } => false })
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } => false
   }
-    && fleet_truth_admits_host(verdict: verdict) == false
-    && fleet_truth_roster_hosts(
-      reads: [observed(host: "dan" as NonEmptyStr, axis: TruthEnabledUnitHasItsHardware, value: truth_marking("strata-expert-lock=enabled,gpu=a16-count=0"))],
-      expectations: [declared(host: "dan" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row")],
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_roster_hosts(
+      reads: [observed(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthEnabledUnitHasItsHardware, value: truth_marking("strata-expert-lock=enabled,gpu=a16-count=0"))],
+      expectations: [declared(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row")],
     ).length() == 1
 }
 
 test fn RED_a_host_whose_every_axis_is_undeclared_is_not_admitted() -> Bool {
-  let verdict = fleet_host_truth_verdict_for_host(
-    host: "butch" as NonEmptyStr,
-    reads: [observed(host: "butch" as NonEmptyStr, axis: TruthEnabledUnitHasItsHardware, value: truth_marking("strata-pool@a=enabled,gpu=nvidia-functions=0"))],
-    expectations: [nothing_declared(host: "butch" as NonEmptyStr, axis: TruthEnabledUnitHasItsHardware, because: "its serving engines are retired and nothing is declared about the units")],
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
+    host: "butch" as std.types.NonEmptyStr,
+    reads: [observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthEnabledUnitHasItsHardware, value: truth_marking("strata-pool@a=enabled,gpu=nvidia-functions=0"))],
+    expectations: [nothing_declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthEnabledUnitHasItsHardware, because: "its serving engines are retired and nothing is declared about the units")],
   )
   match verdict {
-    HostTruthNothingRead { host: h, why: _ } => host_truth_host_text(host: h) == "butch"
-    HostTruthRefused { host: _, refusals: _ } => false
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
-    HostTruthDiverges { host: _, divergences: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: h, why: _ } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "butch"
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } => false
   }
-    && fleet_truth_admits_host(verdict: verdict) == false
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
 }
 
 test fn a_host_admits_and_counts_what_the_model_leaves_undeclared() -> Bool {
-  let verdict = fleet_host_truth_verdict_for_host(
-    host: "srv3" as NonEmptyStr,
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
+    host: "srv3" as std.types.NonEmptyStr,
     reads: [
-      observed(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
-      observed(host: "srv3" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, value: truth_count(1)),
+      observed(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
+      observed(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, value: truth_count(1)),
     ],
     expectations: [
-      declared(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
-      nothing_declared(host: "srv3" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, because: "srv3's devices are catalogued only as a build slot's demand"),
+      declared(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
+      nothing_declared(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, because: "srv3's devices are catalogued only as a build slot's demand"),
     ],
   )
   match verdict {
-    HostTruthFollowsDesiredState { host: h, compared: c, undeclared: u } => host_truth_host_text(host: h) == "srv3" && c == 2 && u == 1
-    HostTruthNothingRead { host: _, why: _ } => false
-    HostTruthRefused { host: _, refusals: _ } => false
-    HostTruthDiverges { host: _, divergences: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: h, compared: c, undeclared: u } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "srv3" && c == 2 && u == 1
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } => false
   }
-    && fleet_truth_admits_host(verdict: verdict)
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict)
 }
 
 test fn a_host_that_drifted_and_could_not_be_read_reports_the_drift() -> Bool {
-  let verdict = fleet_host_truth_verdict_for_host(
-    host: "butch" as NonEmptyStr,
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
+    host: "butch" as std.types.NonEmptyStr,
     reads: [
-      observed(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, value: truth_count(0)),
-      refused(host: "butch" as NonEmptyStr, axis: TruthIdentityAnchoredNotAddressed, cause: HostTruthHostUnreachable { route: "butch.tailnet" }),
+      observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, value: truth_count(0)),
+      refused(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed, cause: gunbc.fleet.fleet_host_truth_read.HostTruthHostUnreachable { route: "butch.tailnet" }),
     ],
     expectations: [
-      declared(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row"),
-      declared(host: "butch" as NonEmptyStr, axis: TruthIdentityAnchoredNotAddressed, expected: truth_marking("ed25519 SHA256:4fB7..."), by: "fleet/host key enrollment"),
+      declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row"),
+      declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthIdentityAnchoredNotAddressed, expected: truth_marking("ed25519 SHA256:4fB7..."), by: "fleet/host key enrollment"),
     ],
   )
   match verdict {
-    HostTruthDiverges { host: h, divergences: d } => host_truth_host_text(host: h) == "butch" && d.length() == 1 && d.all(comparison => class_of(comparison: comparison) == TruthClassDivergence)
-    HostTruthNothingRead { host: _, why: _ } => false
-    HostTruthRefused { host: _, refusals: _ } => false
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: h, divergences: d } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "butch" && d.length() == 1 && d.all(comparison => class_of(comparison: comparison) == gunbc.fleet.fleet_host_truth_read.TruthClassDivergence)
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
   }
-    && fleet_truth_admits_host(verdict: verdict) == false
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
 }
 
 test fn RED_a_clean_host_does_not_carry_a_drifted_one_onto_the_roster() -> Bool {
   let reads = [
-    observed(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
-    observed(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, value: truth_count(0)),
+    observed(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(48)),
+    observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, value: truth_count(0)),
   ]
   let expectations = [
-    declared(host: "srv3" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
-    declared(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row"),
+    declared(host: "srv3" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(48), by: "the build roster's slot row"),
+    declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row"),
   ]
-  fleet_truth_roster_hosts(reads: reads, expectations: expectations).length() == 2
-    && fleet_truth_roster_refusals(reads: reads, expectations: expectations).length() == 1
-    && fleet_truth_roster_refusals(reads: reads, expectations: expectations).all(verdict =>
+  gunbc.fleet.fleet_host_truth_read.fleet_truth_roster_hosts(reads: reads, expectations: expectations).length() == 2
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_roster_refusals(reads: reads, expectations: expectations).length() == 1
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_roster_refusals(reads: reads, expectations: expectations).all(verdict =>
       match verdict {
-        HostTruthDiverges { host: h, divergences: _ } => host_truth_host_text(host: h) == "butch"
-        HostTruthNothingRead { host: _, why: _ } => false
-        HostTruthRefused { host: _, refusals: _ } => false
-        HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+        gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: h, divergences: _ } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "butch"
+        gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _, why: _ } => false
+        gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: _ } => false
+        gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
       }
     )
 }
 
 test fn a_divergence_says_which_rule_it_broke_on_which_host() -> Bool {
-  let comparison = host_truth_compare(
-    read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot"),
+  let comparison = gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot"),
   )
-  let text = host_truth_divergence_locator(comparison: comparison)
-  text == host_truth_axis_rule(axis: TruthCapBindsDeclaredWorkingSet) + " -- host srv4 carries a cap below the working set the serving grant's slot declares for the role it runs"
-    && string_contains(s: text, pattern: "srv4")
-    && string_contains(s: text, pattern: "the serving grant's slot")
+  let text = gunbc.fleet.fleet_host_truth_read.host_truth_divergence_locator(comparison: comparison)
+  text == gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet) + " -- host srv4 carries a cap below the working set the serving grant's slot declares for the role it runs"
+    && std.algebra.string_contains(s: text, pattern: "srv4")
+    && std.algebra.string_contains(s: text, pattern: "the serving grant's slot")
     && match comparison {
-      TruthDivergent { host: _, axis: _, observed: TruthSize { size: got }, expected: TruthSize { size: wants }, declared_by: _ } =>
-        byte_size_count(b: got) < byte_size_count(b: wants)
+      gunbc.fleet.fleet_host_truth_read.TruthDivergent { host: _, axis: _, observed: gunbc.fleet.fleet_host_truth_read.TruthSize { size: got }, expected: gunbc.fleet.fleet_host_truth_read.TruthSize { size: wants }, declared_by: _ } =>
+        std.measure.byte_size_count(b: got) < std.measure.byte_size_count(b: wants)
       _ => false
     }
 }
 
 test fn the_roster_compares_every_pair_and_keeps_the_refusals_visible() -> Bool {
-  let compared = host_truth_compare_roster(
-    reads: [observed(host: "ken" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, value: truth_size(0))],
+  let compared = gunbc.fleet.fleet_host_truth_read.host_truth_compare_roster(
+    reads: [observed(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, value: truth_size(0))],
     expectations: [
-      declared(host: "ken" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, expected: truth_size(0), by: "the runner slot's desired shape"),
-      declared(host: "ken" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(64), by: "the build roster's slot row"),
+      declared(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, expected: truth_size(0), by: "the runner slot's desired shape"),
+      declared(host: "ken" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(64), by: "the build roster's slot row"),
     ],
   )
   compared.length() == 2
-    && compared.any(comparison => match comparison { TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => true  _ => false })
-    && compared.any(comparison => match comparison { TruthNoReadSupplied { host: _, axis: _ } => true  _ => false })
+    && compared.any(comparison => match comparison { gunbc.fleet.fleet_host_truth_read.TruthAgrees { host: _, axis: _, at_run: _, receipt: _ } => true  _ => false })
+    && compared.any(comparison => match comparison { gunbc.fleet.fleet_host_truth_read.TruthNoReadSupplied { host: _, axis: _ } => true  _ => false })
 }
 
 test fn RED_two_reads_answering_one_host_and_axis_refuse_the_host() -> Bool {
   let reads = [
-    observed(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, value: truth_count(4)),
-    observed(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, value: truth_count(0)),
+    observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, value: truth_count(4)),
+    observed(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, value: truth_count(0)),
   ]
-  let expectations = [declared(host: "butch" as NonEmptyStr, axis: TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row")]
-  let verdict = fleet_host_truth_verdict_for_host(host: "butch" as NonEmptyStr, reads: reads, expectations: expectations)
+  let expectations = [declared(host: "butch" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthDeclaredHardwareEnumerates, expected: truth_count(4), by: "the serving layout's pool row")]
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: "butch" as std.types.NonEmptyStr, reads: reads, expectations: expectations)
   match verdict {
-    HostTruthRefused { host: h, refusals: r } => host_truth_host_text(host: h) == "butch"
-      && fleet_truth_admits_host(verdict: verdict) == false
-      && r.any(comparison => string_contains(s: host_truth_divergence_locator(comparison: comparison), pattern: "read more than once"))
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
-    HostTruthDiverges { host: _, divergences: _ } => false
-    HostTruthNothingRead { host: _, why: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: h, refusals: r } => gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: h) == "butch"
+      && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
+      && r.any(comparison => std.algebra.string_contains(s: gunbc.fleet.fleet_host_truth_read.host_truth_divergence_locator(comparison: comparison), pattern: "read more than once"))
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } => false
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _, why: _ } => false
   }
 }
 
 test fn RED_two_declarations_covering_one_host_and_axis_are_named_and_refuse() -> Bool {
-  let reads = [observed(host: "dan" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, value: truth_size(0))]
+  let reads = [observed(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, value: truth_size(0))]
   let expectations = [
-    declared(host: "dan" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, expected: truth_size(0), by: "gunbc.host.memory_envelope"),
-    declared(host: "dan" as NonEmptyStr, axis: TruthSlotSwapBackingDeclared, expected: truth_size(8), by: "an older slot row"),
+    declared(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, expected: truth_size(0), by: "gunbc.host.memory_envelope"),
+    declared(host: "dan" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, expected: truth_size(8), by: "an older slot row"),
   ]
-  let compared = host_truth_compare_roster(reads: reads, expectations: expectations)
-  let verdict = fleet_host_truth_verdict_for_host(host: "dan" as NonEmptyStr, reads: reads, expectations: expectations)
+  let compared = gunbc.fleet.fleet_host_truth_read.host_truth_compare_roster(reads: reads, expectations: expectations)
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: "dan" as std.types.NonEmptyStr, reads: reads, expectations: expectations)
   compared.length() == 3
-    && compared.any(comparison => string_contains(s: host_truth_divergence_locator(comparison: comparison), pattern: "declared more than once"))
-    && fleet_truth_admits_host(verdict: verdict) == false
+    && compared.any(comparison => std.algebra.string_contains(s: gunbc.fleet.fleet_host_truth_read.host_truth_divergence_locator(comparison: comparison), pattern: "declared more than once"))
+    && gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict) == false
 }
 
 test fn RED_a_cap_at_or_above_the_working_set_declared_agrees_and_a_smaller_one_diverges() -> Bool {
   agrees(
-    read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(64)),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
+    read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(64)),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
   )
     && diverges(
-      read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
-      expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot"),
+      read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
+      expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(56), by: "the serving grant's slot"),
     )
 }
 
 test fn RED_one_size_written_in_bytes_and_one_written_in_gibibytes_is_the_same_size() -> Bool {
   agrees(
-    read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_bytes(42949672960)),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
+    read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_bytes(42949672960)),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
   )
 }
 
 test fn a_cap_the_machine_does_not_set_is_at_or_above_any_working_set_the_role_declares() -> Bool {
   agrees(
-    read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_unbounded()),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
+    read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_unbounded()),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
   )
 }
 
 test fn RED_a_value_that_is_not_the_shape_its_axis_relates_refuses_instead_of_guessing() -> Bool {
-  refuses(host_truth_compare(
-    read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_count(4)),
-    expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
+  refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+    read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_count(4)),
+    expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
   ))
-    && refuses(host_truth_compare(
-      read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
-      expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_marking("memory.high=40G"), by: "a row that spelled its size as text"),
+    && refuses(gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+      read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_size(40)),
+      expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_marking("memory.high=40G"), by: "a row that spelled its size as text"),
     ))
-    && string_contains(s: host_truth_divergence_locator(comparison: host_truth_compare(
-      read: observed(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, value: truth_count(4)),
-      expectation: declared(host: "srv4" as NonEmptyStr, axis: TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
+    && std.algebra.string_contains(s: gunbc.fleet.fleet_host_truth_read.host_truth_divergence_locator(comparison: gunbc.fleet.fleet_host_truth_read.host_truth_compare(
+      read: observed(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, value: truth_count(4)),
+      expectation: declared(host: "srv4" as std.types.NonEmptyStr, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, expected: truth_size(40), by: "the serving grant's slot"),
     )), pattern: "the read did not supply one")
 }

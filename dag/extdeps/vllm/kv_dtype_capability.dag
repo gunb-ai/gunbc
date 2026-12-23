@@ -1,45 +1,35 @@
 module extdeps.vllm.kv_dtype_capability
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_read, vllm_source_revision }
-import extdeps.vllm.source_build { vllm_deepseek_v4_1_sm12_revision }
-import extdeps.vllm.engine_args {
-  VllmKvCacheDtypeRequest, KvAuto, KvFp8, KvFp8E4m3, KvBf16, KvFp8DsMla, vllm_kv_cache_dtype_wire,
-  VllmIndexerKvDtype, VllmIndexerKvDtypeRequest, IndexerKvDtypeOmitted, IndexerKvDtypeExplicit,
-  IndexerKvAuto, IndexerKvBf16, IndexerKvFp8, IndexerKvMxfp4, IndexerKvNvfp4, vllm_indexer_kv_dtype_wire,
-}
 
 type VllmKvBackend
   = DeepseekV4FlashInferMlaSparse
   | FlashInferMlaSparseSm120
   | Qwen4ExpNvidiaQsa
 
-fn vllm_kv_backend_wire(b: VllmKvBackend) -> NonEmptyStr {
+fn vllm_kv_backend_wire(b: VllmKvBackend) -> std.types.NonEmptyStr {
   match b {
-    DeepseekV4FlashInferMlaSparse => "vllm.models.deepseek_v4_1.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend" as NonEmptyStr
-    FlashInferMlaSparseSm120 => "FLASHINFER_MLA_SPARSE_SM120" as NonEmptyStr
-    Qwen4ExpNvidiaQsa => "vllm.models.qwen4_exp.nvidia.qsa" as NonEmptyStr
+    DeepseekV4FlashInferMlaSparse => "vllm.models.deepseek_v4_1.nvidia.flashinfer_sparse.DeepseekV4FlashInferMLASparseBackend" as std.types.NonEmptyStr
+    FlashInferMlaSparseSm120 => "FLASHINFER_MLA_SPARSE_SM120" as std.types.NonEmptyStr
+    Qwen4ExpNvidiaQsa => "vllm.models.qwen4_exp.nvidia.qsa" as std.types.NonEmptyStr
   }
 }
 
 type VllmIndexerKind = | DsaSparseIndexer
 
 type KvRuntime sole_constructor {
-  image: NonEmptyStr?
-  source: VllmSourceRevision
+  image: std.types.NonEmptyStr?
+  source: extdeps.vllm.server.VllmSourceRevision
 }
 
-fn kv_runtime(image: NonEmptyStr?, source: VllmSourceRevision) -> KvRuntime {
+fn kv_runtime(image: std.types.NonEmptyStr?, source: extdeps.vllm.server.VllmSourceRevision) -> KvRuntime {
   KvRuntime { image: image, source: source }
 }
 
 type KvRowRuntime
-  = RowAtSourceRevision { revision: VllmSourceRevision }
-  | RowOnBuild { image: NonEmptyStr }
+  = RowAtSourceRevision { revision: extdeps.vllm.server.VllmSourceRevision }
+  | RowOnBuild { image: std.types.NonEmptyStr }
 
-fn kv_same_revision(a: VllmSourceRevision, b: VllmSourceRevision) -> Bool {
+fn kv_same_revision(a: extdeps.vllm.server.VllmSourceRevision, b: extdeps.vllm.server.VllmSourceRevision) -> Bool {
   (a.repository as String) == (b.repository as String) && (a.full_revision as String) == (b.full_revision as String)
 }
 
@@ -47,169 +37,169 @@ fn kv_row_applies(row: KvRowRuntime, runtime: KvRuntime) -> Bool {
   match row {
     RowAtSourceRevision { revision: r } => kv_same_revision(a: r, b: runtime.source)
     RowOnBuild { image: i } => match runtime.image {
-      Absent => false
-      Present { value: mine } => (mine as String) == (i as String)
+      std.optional.Absent => false
+      std.optional.Present { value: mine } => (mine as String) == (i as String)
     }
   }
 }
 
 type KvCapabilityBasis
-  = KvBasisUpstreamSource { revision: VllmSourceRevision, locator: NonEmptyStr }
-  | KvBasisObservedOnBuild { build: NonEmptyStr, observation: NonEmptyStr }
+  = KvBasisUpstreamSource { revision: extdeps.vllm.server.VllmSourceRevision, locator: std.types.NonEmptyStr }
+  | KvBasisObservedOnBuild { build: std.types.NonEmptyStr, observation: std.types.NonEmptyStr }
 
 type KvMainDtypeRow sole_constructor {
   backend: VllmKvBackend
   runtime: KvRowRuntime
-  device_major: Nat
-  admitted: List<VllmKvCacheDtypeRequest>
+  device_major: std.nat.Nat
+  admitted: std.types.List<extdeps.vllm.engine_args.VllmKvCacheDtypeRequest>
   basis: KvCapabilityBasis
 }
 
-fn kv_main_dtype_row(backend: VllmKvBackend, runtime: KvRowRuntime, device_major: Nat, admitted: List<VllmKvCacheDtypeRequest>, basis: KvCapabilityBasis) -> KvMainDtypeRow {
+fn kv_main_dtype_row(backend: VllmKvBackend, runtime: KvRowRuntime, device_major: std.nat.Nat, admitted: std.types.List<extdeps.vllm.engine_args.VllmKvCacheDtypeRequest>, basis: KvCapabilityBasis) -> KvMainDtypeRow {
   KvMainDtypeRow { backend: backend, runtime: runtime, device_major: device_major, admitted: admitted, basis: basis }
 }
 
-data v41_flashinfer_sparse_locator: NonEmptyStr = "vllm/models/deepseek_v4_1/nvidia/flashinfer_sparse.py DeepseekV4FlashInferMLASparseBackend.supports_combination" as NonEmptyStr
+data v41_flashinfer_sparse_locator: std.types.NonEmptyStr = "vllm/models/deepseek_v4_1/nvidia/flashinfer_sparse.py DeepseekV4FlashInferMLASparseBackend.supports_combination" as std.types.NonEmptyStr
 
 data deepseek_v4_sparse_mla_sm12_row: KvMainDtypeRow = kv_main_dtype_row(
   backend: DeepseekV4FlashInferMlaSparse,
-  runtime: RowAtSourceRevision { revision: vllm_deepseek_v4_1_sm12_revision },
+  runtime: RowAtSourceRevision { revision: extdeps.vllm.source_build.vllm_deepseek_v4_1_sm12_revision },
   device_major: 12,
-  admitted: [KvFp8, KvFp8E4m3, KvFp8DsMla],
-  basis: KvBasisUpstreamSource { revision: vllm_deepseek_v4_1_sm12_revision, locator: v41_flashinfer_sparse_locator },
+  admitted: [extdeps.vllm.engine_args.KvFp8, extdeps.vllm.engine_args.KvFp8E4m3, extdeps.vllm.engine_args.KvFp8DsMla],
+  basis: KvBasisUpstreamSource { revision: extdeps.vllm.source_build.vllm_deepseek_v4_1_sm12_revision, locator: v41_flashinfer_sparse_locator },
 )
 
 data deepseek_v4_sparse_mla_sm10_row: KvMainDtypeRow = kv_main_dtype_row(
   backend: DeepseekV4FlashInferMlaSparse,
-  runtime: RowAtSourceRevision { revision: vllm_deepseek_v4_1_sm12_revision },
+  runtime: RowAtSourceRevision { revision: extdeps.vllm.source_build.vllm_deepseek_v4_1_sm12_revision },
   device_major: 10,
-  admitted: [KvAuto, KvBf16, KvFp8, KvFp8E4m3],
-  basis: KvBasisUpstreamSource { revision: vllm_deepseek_v4_1_sm12_revision, locator: v41_flashinfer_sparse_locator },
+  admitted: [extdeps.vllm.engine_args.KvAuto, extdeps.vllm.engine_args.KvBf16, extdeps.vllm.engine_args.KvFp8, extdeps.vllm.engine_args.KvFp8E4m3],
+  basis: KvBasisUpstreamSource { revision: extdeps.vllm.source_build.vllm_deepseek_v4_1_sm12_revision, locator: v41_flashinfer_sparse_locator },
 )
 
-data vllm_0_30_0_qwen4_exp_qsa_revision: VllmSourceRevision = vllm_source_revision(
-  repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-  full_revision: "ced6857afa0ea7b2e3f0846a62e1394e90f15607" as NonEmptyStr,
+data vllm_0_30_0_qwen4_exp_qsa_revision: extdeps.vllm.server.VllmSourceRevision = extdeps.vllm.server.vllm_source_revision(
+  repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+  full_revision: "ced6857afa0ea7b2e3f0846a62e1394e90f15607" as std.types.NonEmptyStr,
 )
 
-data qwen4_exp_qsa_locator: NonEmptyStr = "vllm/models/qwen4_exp/nvidia/qsa.py" as NonEmptyStr
+data qwen4_exp_qsa_locator: std.types.NonEmptyStr = "vllm/models/qwen4_exp/nvidia/qsa.py" as std.types.NonEmptyStr
 
 data qwen4_exp_nvidia_qsa_sm12_row: KvMainDtypeRow = kv_main_dtype_row(
   backend: Qwen4ExpNvidiaQsa,
   runtime: RowAtSourceRevision { revision: vllm_0_30_0_qwen4_exp_qsa_revision },
   device_major: 12,
-  admitted: [KvAuto, KvBf16],
+  admitted: [extdeps.vllm.engine_args.KvAuto, extdeps.vllm.engine_args.KvBf16],
   basis: KvBasisUpstreamSource { revision: vllm_0_30_0_qwen4_exp_qsa_revision, locator: qwen4_exp_qsa_locator },
 )
 
-data upstream_kv_main_dtype_rows: List<KvMainDtypeRow> = [
+data upstream_kv_main_dtype_rows: std.types.List<KvMainDtypeRow> = [
   deepseek_v4_sparse_mla_sm12_row,
   deepseek_v4_sparse_mla_sm10_row,
   qwen4_exp_nvidia_qsa_sm12_row,
 ]
 
 data dsa_indexer_basis: KvCapabilityBasis = KvBasisUpstreamSource {
-  revision: vllm_source_revision_read,
-  locator: "vllm/v1/attention/backends/mla/indexer.py dsa_indexer_uses_fp4" as NonEmptyStr,
+  revision: extdeps.vllm.server.vllm_source_revision_read,
+  locator: "vllm/v1/attention/backends/mla/indexer.py dsa_indexer_uses_fp4" as std.types.NonEmptyStr,
 }
 
 type KvCapabilitySubject {
   backend: VllmKvBackend
   runtime: KvRuntime
-  device_major: Nat
-  main: VllmKvCacheDtypeRequest
+  device_major: std.nat.Nat
+  main: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest
   indexer_kind: VllmIndexerKind?
-  indexer: VllmIndexerKvDtypeRequest
+  indexer: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest
 }
 
 type KvCapabilityVerdict
-  = KvCombinationAdmitted { bases: List<KvCapabilityBasis> }
-  | KvCombinationRefused { cause: NonEmptyStr, basis: KvCapabilityBasis }
-  | KvCombinationUnanswered { obligation: NonEmptyStr }
+  = KvCombinationAdmitted { bases: std.types.List<KvCapabilityBasis> }
+  | KvCombinationRefused { cause: std.types.NonEmptyStr, basis: KvCapabilityBasis }
+  | KvCombinationUnanswered { obligation: std.types.NonEmptyStr }
 
-fn kv_request_in(admitted: List<VllmKvCacheDtypeRequest>, r: VllmKvCacheDtypeRequest) -> Bool {
-  fold(admitted, init: false, f: (acc, a) => acc || (vllm_kv_cache_dtype_wire(request: a) as String) == (vllm_kv_cache_dtype_wire(request: r) as String))
+fn kv_request_in(admitted: std.types.List<extdeps.vllm.engine_args.VllmKvCacheDtypeRequest>, r: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest) -> Bool {
+  fold(admitted, init: false, f: (acc, a) => acc || (extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: a) as String) == (extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: r) as String))
 }
 
-fn main_dtype_rows_for(rows: List<KvMainDtypeRow>, backend: VllmKvBackend, runtime: KvRuntime, device_major: Nat) -> List<KvMainDtypeRow> {
-  fold(rows, init: [] as List<KvMainDtypeRow>, f: (acc, r) =>
+fn main_dtype_rows_for(rows: std.types.List<KvMainDtypeRow>, backend: VllmKvBackend, runtime: KvRuntime, device_major: std.nat.Nat) -> std.types.List<KvMainDtypeRow> {
+  fold(rows, init: [] as std.types.List<KvMainDtypeRow>, f: (acc, r) =>
     if (vllm_kv_backend_wire(b: r.backend) as String) == (vllm_kv_backend_wire(b: backend) as String) && r.device_major == device_major && kv_row_applies(row: r.runtime, runtime: runtime) { append(acc, r) } else { acc })
 }
 
-fn indexer_verdict(kind: VllmIndexerKind?, indexer: VllmIndexerKvDtypeRequest, runtime: KvRuntime, device_major: Nat) -> KvCapabilityVerdict {
+fn indexer_verdict(kind: VllmIndexerKind?, indexer: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest, runtime: KvRuntime, device_major: std.nat.Nat) -> KvCapabilityVerdict {
   match kind {
-    Absent =>
+    std.optional.Absent =>
       match indexer {
-        IndexerKvDtypeOmitted => KvCombinationAdmitted { bases: [] }
-        IndexerKvDtypeExplicit { dtype: d } => KvCombinationRefused {
-          cause: join(["an indexer KV dtype (", vllm_indexer_kv_dtype_wire(d: d) as String, ") is requested for a backend with no sparse indexer"], "") as NonEmptyStr,
+        extdeps.vllm.engine_args.IndexerKvDtypeOmitted => KvCombinationAdmitted { bases: [] }
+        extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: d } => KvCombinationRefused {
+          cause: join(["an indexer KV dtype (", extdeps.vllm.engine_args.vllm_indexer_kv_dtype_wire(d: d) as String, ") is requested for a backend with no sparse indexer"], "") as std.types.NonEmptyStr,
           basis: dsa_indexer_basis,
         }
       }
-    Present { value: k } =>
+    std.optional.Present { value: k } =>
       match k {
         DsaSparseIndexer =>
-          if !kv_same_revision(a: vllm_source_revision_read, b: runtime.source) {
-            KvCombinationUnanswered { obligation: join(["the DSA indexer rule was read at ", vllm_source_revision_read.full_revision as String, " and this runtime is built from ", runtime.source.full_revision as String, ": read dsa_indexer_uses_fp4 at that revision"], "") as NonEmptyStr }
+          if !kv_same_revision(a: extdeps.vllm.server.vllm_source_revision_read, b: runtime.source) {
+            KvCombinationUnanswered { obligation: join(["the DSA indexer rule was read at ", extdeps.vllm.server.vllm_source_revision_read.full_revision as String, " and this runtime is built from ", runtime.source.full_revision as String, ": read dsa_indexer_uses_fp4 at that revision"], "") as std.types.NonEmptyStr }
           } else {
             match indexer {
-              IndexerKvDtypeOmitted => KvCombinationAdmitted { bases: [dsa_indexer_basis] }
-              IndexerKvDtypeExplicit { dtype: d } => dsa_indexer_dtype_verdict(d: d, device_major: device_major)
+              extdeps.vllm.engine_args.IndexerKvDtypeOmitted => KvCombinationAdmitted { bases: [dsa_indexer_basis] }
+              extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: d } => dsa_indexer_dtype_verdict(d: d, device_major: device_major)
             }
           }
       }
   }
 }
 
-fn dsa_indexer_dtype_verdict(d: VllmIndexerKvDtype, device_major: Nat) -> KvCapabilityVerdict {
+fn dsa_indexer_dtype_verdict(d: extdeps.vllm.engine_args.VllmIndexerKvDtype, device_major: std.nat.Nat) -> KvCapabilityVerdict {
   match d {
-    IndexerKvAuto => KvCombinationAdmitted { bases: [dsa_indexer_basis] }
-    IndexerKvFp8 => KvCombinationAdmitted { bases: [dsa_indexer_basis] }
-    IndexerKvMxfp4 =>
+    extdeps.vllm.engine_args.IndexerKvAuto => KvCombinationAdmitted { bases: [dsa_indexer_basis] }
+    extdeps.vllm.engine_args.IndexerKvFp8 => KvCombinationAdmitted { bases: [dsa_indexer_basis] }
+    extdeps.vllm.engine_args.IndexerKvMxfp4 =>
       if device_major == 10 {
         KvCombinationAdmitted { bases: [dsa_indexer_basis] }
       } else {
         KvCombinationRefused {
-          cause: join(["indexer_kv_dtype='mxfp4' requires device capability family 100; this device is major ", to_string(device_major)], "") as NonEmptyStr,
+          cause: join(["indexer_kv_dtype='mxfp4' requires device capability family 100; this device is major ", to_string(device_major)], "") as std.types.NonEmptyStr,
           basis: dsa_indexer_basis,
         }
       }
-    IndexerKvBf16 => dsa_indexer_outside_set(d: d)
-    IndexerKvNvfp4 => dsa_indexer_outside_set(d: d)
+    extdeps.vllm.engine_args.IndexerKvBf16 => dsa_indexer_outside_set(d: d)
+    extdeps.vllm.engine_args.IndexerKvNvfp4 => dsa_indexer_outside_set(d: d)
   }
 }
 
-fn dsa_indexer_outside_set(d: VllmIndexerKvDtype) -> KvCapabilityVerdict {
+fn dsa_indexer_outside_set(d: extdeps.vllm.engine_args.VllmIndexerKvDtype) -> KvCapabilityVerdict {
   KvCombinationRefused {
-    cause: join(["indexer_kv_dtype=", vllm_indexer_kv_dtype_wire(d: d) as String, " is not among the DeepSeek sparse indexer's (fp8, mxfp4)"], "") as NonEmptyStr,
+    cause: join(["indexer_kv_dtype=", extdeps.vllm.engine_args.vllm_indexer_kv_dtype_wire(d: d) as String, " is not among the DeepSeek sparse indexer's (fp8, mxfp4)"], "") as std.types.NonEmptyStr,
     basis: dsa_indexer_basis,
   }
 }
 
-fn kv_capability_verdict(subject: KvCapabilitySubject, rows: List<KvMainDtypeRow>) -> KvCapabilityVerdict {
+fn kv_capability_verdict(subject: KvCapabilitySubject, rows: std.types.List<KvMainDtypeRow>) -> KvCapabilityVerdict {
   let matches = main_dtype_rows_for(rows: rows, backend: subject.backend, runtime: subject.runtime, device_major: subject.device_major)
   if count(matches) == 0 {
     KvCombinationUnanswered { obligation: join([
       "no row states which KV dtypes ", vllm_kv_backend_wire(b: subject.backend) as String,
       " admits on device major ", to_string(subject.device_major), " for runtime ", subject.runtime.source.full_revision as String,
       ": read the backend's supports_combination at that revision, or observe a launch on that build",
-    ], "") as NonEmptyStr }
+    ], "") as std.types.NonEmptyStr }
   } else if count(matches) > 1 {
     KvCombinationUnanswered { obligation: join([
       to_string(count(matches)), " rows answer for ", vllm_kv_backend_wire(b: subject.backend) as String,
       " on device major ", to_string(subject.device_major), ": one fact has one row, so the roster must be reconciled before it answers",
-    ], "") as NonEmptyStr }
+    ], "") as std.types.NonEmptyStr }
   } else {
     match matches.first() {
-      Absent => KvCombinationUnanswered { obligation: "the single matching row could not be read back" as NonEmptyStr }
-      Present { value: row } =>
+      std.optional.Absent => KvCombinationUnanswered { obligation: "the single matching row could not be read back" as std.types.NonEmptyStr }
+      std.optional.Present { value: row } =>
         if !kv_request_in(admitted: row.admitted, r: subject.main) {
           KvCombinationRefused {
             cause: join([
-              "kv_cache_dtype ", vllm_kv_cache_dtype_wire(request: subject.main) as String, " is not admitted by ",
+              "kv_cache_dtype ", extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: subject.main) as String, " is not admitted by ",
               vllm_kv_backend_wire(b: subject.backend) as String, " on device major ", to_string(subject.device_major),
-              " (admitted: ", join(map(row.admitted, a => vllm_kv_cache_dtype_wire(request: a) as String), ", "), ")",
-            ], "") as NonEmptyStr,
+              " (admitted: ", join(map(row.admitted, a => extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: a) as String), ", "), ")",
+            ], "") as std.types.NonEmptyStr,
             basis: row.basis,
           }
         } else {
@@ -223,6 +213,6 @@ fn kv_capability_verdict(subject: KvCapabilitySubject, rows: List<KvMainDtypeRow
   }
 }
 
-fn kv_main_row_admitted_wires(row: KvMainDtypeRow) -> List<NonEmptyStr> {
-  map(row.admitted, a => vllm_kv_cache_dtype_wire(request: a))
+fn kv_main_row_admitted_wires(row: KvMainDtypeRow) -> std.types.List<std.types.NonEmptyStr> {
+  map(row.admitted, a => extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: a))
 }

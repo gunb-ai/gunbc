@@ -1,23 +1,5 @@
 module extdeps.safetensors.format
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.nat { Nat, nat_max }
-import std.keyed_row { KeyedRow }
-import std.keyed_roster {
-  KeyedRosterBuild,
-  KeyedRosterBuilt,
-  KeyedRosterBuildDuplicateKey,
-  keyed_roster_build,
-}
-import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_sub, MeasureSubtraction, MeasureDifference, MeasureSubtrahendExceedsMinuend }
-import extdeps.external_authority {
-  ExternalAuthority,
-  CitedFigureStanding,
-  CitedToAuthority,
-  TranscribedUncited,
-  cited_figure_read_obligation,
-}
-import extdeps.uri { Uri, Https }
 
 type SafetensorsDtype
   = SafeBool
@@ -38,62 +20,62 @@ type SafetensorsDtype
   | SafeF64
 
 
-fn safetensors_dtype_token(d: SafetensorsDtype) -> NonEmptyStr {
+fn safetensors_dtype_token(d: SafetensorsDtype) -> std.types.NonEmptyStr {
   match d {
-    SafeBool => "BOOL" as NonEmptyStr
-    SafeU8 => "U8" as NonEmptyStr
-    SafeI8 => "I8" as NonEmptyStr
-    SafeF8E5M2 => "F8_E5M2" as NonEmptyStr
-    SafeF8E4M3 => "F8_E4M3" as NonEmptyStr
-    SafeF8E8M0 => "F8_E8M0" as NonEmptyStr
-    SafeI16 => "I16" as NonEmptyStr
-    SafeU16 => "U16" as NonEmptyStr
-    SafeF16 => "F16" as NonEmptyStr
-    SafeBf16 => "BF16" as NonEmptyStr
-    SafeI32 => "I32" as NonEmptyStr
-    SafeU32 => "U32" as NonEmptyStr
-    SafeF32 => "F32" as NonEmptyStr
-    SafeI64 => "I64" as NonEmptyStr
-    SafeU64 => "U64" as NonEmptyStr
-    SafeF64 => "F64" as NonEmptyStr
+    SafeBool => "BOOL" as std.types.NonEmptyStr
+    SafeU8 => "U8" as std.types.NonEmptyStr
+    SafeI8 => "I8" as std.types.NonEmptyStr
+    SafeF8E5M2 => "F8_E5M2" as std.types.NonEmptyStr
+    SafeF8E4M3 => "F8_E4M3" as std.types.NonEmptyStr
+    SafeF8E8M0 => "F8_E8M0" as std.types.NonEmptyStr
+    SafeI16 => "I16" as std.types.NonEmptyStr
+    SafeU16 => "U16" as std.types.NonEmptyStr
+    SafeF16 => "F16" as std.types.NonEmptyStr
+    SafeBf16 => "BF16" as std.types.NonEmptyStr
+    SafeI32 => "I32" as std.types.NonEmptyStr
+    SafeU32 => "U32" as std.types.NonEmptyStr
+    SafeF32 => "F32" as std.types.NonEmptyStr
+    SafeI64 => "I64" as std.types.NonEmptyStr
+    SafeU64 => "U64" as std.types.NonEmptyStr
+    SafeF64 => "F64" as std.types.NonEmptyStr
   }
 }
 
-fn safetensors_dtype_byte_width(d: SafetensorsDtype) -> ByteSize {
+fn safetensors_dtype_byte_width(d: SafetensorsDtype) -> std.measure.ByteSize {
   match d {
-    SafeBool => byte_size(count: 1)
-    SafeU8 => byte_size(count: 1)
-    SafeI8 => byte_size(count: 1)
-    SafeF8E5M2 => byte_size(count: 1)
-    SafeF8E4M3 => byte_size(count: 1)
-    SafeF8E8M0 => byte_size(count: 1)
-    SafeI16 => byte_size(count: 2)
-    SafeU16 => byte_size(count: 2)
-    SafeF16 => byte_size(count: 2)
-    SafeBf16 => byte_size(count: 2)
-    SafeI32 => byte_size(count: 4)
-    SafeU32 => byte_size(count: 4)
-    SafeF32 => byte_size(count: 4)
-    SafeI64 => byte_size(count: 8)
-    SafeU64 => byte_size(count: 8)
-    SafeF64 => byte_size(count: 8)
+    SafeBool => std.measure.byte_size(count: 1)
+    SafeU8 => std.measure.byte_size(count: 1)
+    SafeI8 => std.measure.byte_size(count: 1)
+    SafeF8E5M2 => std.measure.byte_size(count: 1)
+    SafeF8E4M3 => std.measure.byte_size(count: 1)
+    SafeF8E8M0 => std.measure.byte_size(count: 1)
+    SafeI16 => std.measure.byte_size(count: 2)
+    SafeU16 => std.measure.byte_size(count: 2)
+    SafeF16 => std.measure.byte_size(count: 2)
+    SafeBf16 => std.measure.byte_size(count: 2)
+    SafeI32 => std.measure.byte_size(count: 4)
+    SafeU32 => std.measure.byte_size(count: 4)
+    SafeF32 => std.measure.byte_size(count: 4)
+    SafeI64 => std.measure.byte_size(count: 8)
+    SafeU64 => std.measure.byte_size(count: 8)
+    SafeF64 => std.measure.byte_size(count: 8)
   }
 }
 
 type SafetensorsEntry sole_constructor {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   dtype: SafetensorsDtype
-  shape: List<Nat>
-  begin_offset: Nat
-  end_offset: Nat
+  shape: std.types.List<std.nat.Nat>
+  begin_offset: std.nat.Nat
+  end_offset: std.nat.Nat
 }
 
 fn safetensors_entry(
-  name: NonEmptyStr,
+  name: std.types.NonEmptyStr,
   dtype: SafetensorsDtype,
-  shape: List<Nat>,
-  begin_offset: Nat,
-  end_offset: Nat,
+  shape: std.types.List<std.nat.Nat>,
+  begin_offset: std.nat.Nat,
+  end_offset: std.nat.Nat,
 ) -> SafetensorsEntry {
   SafetensorsEntry {
     name: name,
@@ -104,53 +86,53 @@ fn safetensors_entry(
   }
 }
 
-data safetensors_no_bytes: ByteSize = byte_size(count: 0)
+data safetensors_no_bytes: std.measure.ByteSize = std.measure.byte_size(count: 0)
 
-fn safetensors_entry_span(e: SafetensorsEntry) -> ByteSize {
-  if e.end_offset >= e.begin_offset { byte_size(count: e.end_offset - e.begin_offset) } else { safetensors_no_bytes }
+fn safetensors_entry_span(e: SafetensorsEntry) -> std.measure.ByteSize {
+  if e.end_offset >= e.begin_offset { std.measure.byte_size(count: e.end_offset - e.begin_offset) } else { safetensors_no_bytes }
 }
 
-fn safetensors_shape_elements(shape: List<Nat>) -> Nat {
+fn safetensors_shape_elements(shape: std.types.List<std.nat.Nat>) -> std.nat.Nat {
   fold(shape, init: 1, f: (acc, d) => acc * d)
 }
 
-fn safetensors_entry_declared_bytes(e: SafetensorsEntry) -> ByteSize {
-  byte_size(count: safetensors_shape_elements(shape: e.shape) * byte_size_count(b: safetensors_dtype_byte_width(d: e.dtype)))
+fn safetensors_entry_declared_bytes(e: SafetensorsEntry) -> std.measure.ByteSize {
+  std.measure.byte_size(count: safetensors_shape_elements(shape: e.shape) * std.measure.byte_size_count(b: safetensors_dtype_byte_width(d: e.dtype)))
 }
 
 type SafetensorsEntryDefect
-  = EntrySpanNotAscending { name: NonEmptyStr }
-  | EntryShapeEmpty { name: NonEmptyStr }
-  | EntryShapeHasZeroDimension { name: NonEmptyStr }
-  | EntrySpanDisagreesWithShape { name: NonEmptyStr, span: ByteSize, declared: ByteSize }
-  | EntryNameDuplicated { name: NonEmptyStr }
+  = EntrySpanNotAscending { name: std.types.NonEmptyStr }
+  | EntryShapeEmpty { name: std.types.NonEmptyStr }
+  | EntryShapeHasZeroDimension { name: std.types.NonEmptyStr }
+  | EntrySpanDisagreesWithShape { name: std.types.NonEmptyStr, span: std.measure.ByteSize, declared: std.measure.ByteSize }
+  | EntryNameDuplicated { name: std.types.NonEmptyStr }
 
-fn safetensors_entry_defect_display(d: SafetensorsEntryDefect) -> NonEmptyStr {
+fn safetensors_entry_defect_display(d: SafetensorsEntryDefect) -> std.types.NonEmptyStr {
   match d {
     EntrySpanNotAscending { name: n } =>
-      join(["safetensors entry ", n as String, " declares end_offset <= begin_offset"], "") as NonEmptyStr
+      join(["safetensors entry ", n as String, " declares end_offset <= begin_offset"], "") as std.types.NonEmptyStr
     EntryShapeEmpty { name: n } =>
-      join(["safetensors entry ", n as String, " declares an empty shape"], "") as NonEmptyStr
+      join(["safetensors entry ", n as String, " declares an empty shape"], "") as std.types.NonEmptyStr
     EntryShapeHasZeroDimension { name: n } =>
-      join(["safetensors entry ", n as String, " declares a zero-length dimension"], "") as NonEmptyStr
+      join(["safetensors entry ", n as String, " declares a zero-length dimension"], "") as std.types.NonEmptyStr
     EntrySpanDisagreesWithShape { name: n, span: s, declared: dd } =>
       join([
-        "safetensors entry ", n as String, " spans ", to_string(byte_size_count(b: s)),
-        " bytes but its shape and dtype declare ", to_string(byte_size_count(b: dd)),
-      ], "") as NonEmptyStr
+        "safetensors entry ", n as String, " spans ", to_string(std.measure.byte_size_count(b: s)),
+        " bytes but its shape and dtype declare ", to_string(std.measure.byte_size_count(b: dd)),
+      ], "") as std.types.NonEmptyStr
     EntryNameDuplicated { name: n } =>
       join([
         "safetensors tensor name ", n as String,
         " occurs more than once in one population; a tensor subject must be unique",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
-fn safetensors_shape_is_well_formed(shape: List<Nat>) -> Bool {
+fn safetensors_shape_is_well_formed(shape: std.types.List<std.nat.Nat>) -> Bool {
   count(shape) > 0 && all(shape, d => d > 0)
 }
 
-fn safetensors_entry_defects(e: SafetensorsEntry) -> List<SafetensorsEntryDefect> {
+fn safetensors_entry_defects(e: SafetensorsEntry) -> std.types.List<SafetensorsEntryDefect> {
   concat(
     concat(
       if e.end_offset > e.begin_offset { [] } else { [EntrySpanNotAscending { name: e.name }] },
@@ -159,7 +141,7 @@ fn safetensors_entry_defects(e: SafetensorsEntry) -> List<SafetensorsEntryDefect
       if all(e.shape, d => d > 0) { [] } else { [EntryShapeHasZeroDimension { name: e.name }] },
       if safetensors_shape_is_well_formed(shape: e.shape)
         && e.end_offset > e.begin_offset
-        && byte_size_count(b: safetensors_entry_span(e: e)) == byte_size_count(b: safetensors_entry_declared_bytes(e: e)) {
+        && std.measure.byte_size_count(b: safetensors_entry_span(e: e)) == std.measure.byte_size_count(b: safetensors_entry_declared_bytes(e: e)) {
         []
       } else {
         if safetensors_shape_is_well_formed(shape: e.shape) && e.end_offset > e.begin_offset {
@@ -172,106 +154,106 @@ fn safetensors_entry_defects(e: SafetensorsEntry) -> List<SafetensorsEntryDefect
       }))
 }
 
-fn safetensors_entry_name_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn safetensors_entry_name_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   (a as String) == (b as String)
 }
 
-fn safetensors_entry_keyed_rows(entries: List<SafetensorsEntry>) -> List<KeyedRow<NonEmptyStr, SafetensorsEntry>> {
-  map(entries, e => KeyedRow { row_key: e.name, value: e })
+fn safetensors_entry_keyed_rows(entries: std.types.List<SafetensorsEntry>) -> std.types.List<std.keyed_row.KeyedRow<std.types.NonEmptyStr, SafetensorsEntry>> {
+  map(entries, e => std.keyed_row.KeyedRow { row_key: e.name, value: e })
 }
 
-fn safetensors_duplicate_defects(entries: List<SafetensorsEntry>) -> List<SafetensorsEntryDefect> {
-  match keyed_roster_build(
+fn safetensors_duplicate_defects(entries: std.types.List<SafetensorsEntry>) -> std.types.List<SafetensorsEntryDefect> {
+  match std.keyed_roster.keyed_roster_build(
     incomings: safetensors_entry_keyed_rows(entries: entries),
     key_eq: safetensors_entry_name_eq,
   ) {
-    KeyedRosterBuilt { rows: _ } => []
-    KeyedRosterBuildDuplicateKey { key: k, first: _, duplicate: _ } => [EntryNameDuplicated { name: k }]
+    std.keyed_roster.KeyedRosterBuilt { rows: _ } => []
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: _, duplicate: _ } => [EntryNameDuplicated { name: k }]
   }
 }
 
 type SafetensorsIndexMember sole_constructor {
-  name: NonEmptyStr
-  shard: NonEmptyStr
+  name: std.types.NonEmptyStr
+  shard: std.types.NonEmptyStr
 }
 
-fn safetensors_index_member(name: NonEmptyStr, shard: NonEmptyStr) -> SafetensorsIndexMember {
+fn safetensors_index_member(name: std.types.NonEmptyStr, shard: std.types.NonEmptyStr) -> SafetensorsIndexMember {
   SafetensorsIndexMember { name: name, shard: shard }
 }
 
 type SafetensorsShardedEntry sole_constructor {
-  shard: NonEmptyStr
+  shard: std.types.NonEmptyStr
   entry: SafetensorsEntry
 }
 
-fn safetensors_sharded_entry(shard: NonEmptyStr, entry: SafetensorsEntry) -> SafetensorsShardedEntry {
+fn safetensors_sharded_entry(shard: std.types.NonEmptyStr, entry: SafetensorsEntry) -> SafetensorsShardedEntry {
   SafetensorsShardedEntry { shard: shard, entry: entry }
 }
 
-fn safetensors_sharded_entries(shard: NonEmptyStr, entries: List<SafetensorsEntry>) -> List<SafetensorsShardedEntry> {
+fn safetensors_sharded_entries(shard: std.types.NonEmptyStr, entries: std.types.List<SafetensorsEntry>) -> std.types.List<SafetensorsShardedEntry> {
   map(entries, e => safetensors_sharded_entry(shard: shard, entry: e))
 }
 
 type SafetensorsMembershipDefect
-  = MemberMissingFromHeaders { name: NonEmptyStr, shard: NonEmptyStr }
-  | EntryAbsentFromIndex { name: NonEmptyStr, shard: NonEmptyStr }
-  | MemberInWrongShard { name: NonEmptyStr, index_shard: NonEmptyStr, header_shard: NonEmptyStr }
-  | MemberDuplicatedInIndex { name: NonEmptyStr }
-  | EntrySpansOverlapWithinShard { shard: NonEmptyStr, left: NonEmptyStr, right: NonEmptyStr }
+  = MemberMissingFromHeaders { name: std.types.NonEmptyStr, shard: std.types.NonEmptyStr }
+  | EntryAbsentFromIndex { name: std.types.NonEmptyStr, shard: std.types.NonEmptyStr }
+  | MemberInWrongShard { name: std.types.NonEmptyStr, index_shard: std.types.NonEmptyStr, header_shard: std.types.NonEmptyStr }
+  | MemberDuplicatedInIndex { name: std.types.NonEmptyStr }
+  | EntrySpansOverlapWithinShard { shard: std.types.NonEmptyStr, left: std.types.NonEmptyStr, right: std.types.NonEmptyStr }
 
-fn safetensors_membership_defect_display(d: SafetensorsMembershipDefect) -> NonEmptyStr {
+fn safetensors_membership_defect_display(d: SafetensorsMembershipDefect) -> std.types.NonEmptyStr {
   match d {
     MemberMissingFromHeaders { name: n, shard: sh } =>
       join([
         "the index at this revision names ", n as String, " in ", sh as String,
         " and no header entry was read for it; a member the headers do not carry is an unfinished scan, not a smaller component",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     EntryAbsentFromIndex { name: n, shard: sh } =>
       join([
         "a header entry in ", sh as String, " declares ", n as String,
         ", which the index at this revision does not name; equal counts and equal byte totals do not establish membership",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     MemberInWrongShard { name: n, index_shard: i, header_shard: h } =>
       join([
         "the index places ", n as String, " in ", i as String,
         " and its header entry was read from ", h as String, "; the two sources disagree about where it lives",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     MemberDuplicatedInIndex { name: n } =>
       join([
         "the index rows name ", n as String, " more than once; a member must be unique",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     EntrySpansOverlapWithinShard { shard: sh, left: l, right: r } =>
       join([
         "within ", sh as String, ", ", l as String, " and ", r as String,
         " claim overlapping byte spans, so they cannot both be what their header says",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
-fn safetensors_entry_for_name(entries: List<SafetensorsShardedEntry>, name: NonEmptyStr) -> SafetensorsShardedEntry? {
+fn safetensors_entry_for_name(entries: std.types.List<SafetensorsShardedEntry>, name: std.types.NonEmptyStr) -> SafetensorsShardedEntry? {
   (filter(entries, se => (se.entry.name as String) == (name as String))).first()
 }
 
-fn safetensors_index_keyed_rows(members: List<SafetensorsIndexMember>) -> List<KeyedRow<NonEmptyStr, SafetensorsIndexMember>> {
-  map(members, m => KeyedRow { row_key: m.name, value: m })
+fn safetensors_index_keyed_rows(members: std.types.List<SafetensorsIndexMember>) -> std.types.List<std.keyed_row.KeyedRow<std.types.NonEmptyStr, SafetensorsIndexMember>> {
+  map(members, m => std.keyed_row.KeyedRow { row_key: m.name, value: m })
 }
 
-fn safetensors_index_duplicate_defects(members: List<SafetensorsIndexMember>) -> List<SafetensorsMembershipDefect> {
-  match keyed_roster_build(
+fn safetensors_index_duplicate_defects(members: std.types.List<SafetensorsIndexMember>) -> std.types.List<SafetensorsMembershipDefect> {
+  match std.keyed_roster.keyed_roster_build(
     incomings: safetensors_index_keyed_rows(members: members),
     key_eq: safetensors_entry_name_eq,
   ) {
-    KeyedRosterBuilt { rows: _ } => []
-    KeyedRosterBuildDuplicateKey { key: k, first: _, duplicate: _ } => [MemberDuplicatedInIndex { name: k }]
+    std.keyed_roster.KeyedRosterBuilt { rows: _ } => []
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: _, duplicate: _ } => [MemberDuplicatedInIndex { name: k }]
   }
 }
 
-fn safetensors_index_has_name(members: List<SafetensorsIndexMember>, name: NonEmptyStr) -> Bool {
+fn safetensors_index_has_name(members: std.types.List<SafetensorsIndexMember>, name: std.types.NonEmptyStr) -> Bool {
   any(members, m => safetensors_entry_name_eq(a: m.name, b: name))
 }
 
 
-fn safetensors_overlap_defects(entries: List<SafetensorsShardedEntry>) -> List<SafetensorsMembershipDefect> {
+fn safetensors_overlap_defects(entries: std.types.List<SafetensorsShardedEntry>) -> std.types.List<SafetensorsMembershipDefect> {
   flat_map(
     safetensors_shard_names(entries: entries),
     sh => safetensors_overlap_defects_within(
@@ -285,9 +267,9 @@ type SafetensorsOverlapScan sole_constructor {
 }
 
 fn safetensors_overlap_defects_within(
-  shard: NonEmptyStr,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<SafetensorsMembershipDefect> {
+  shard: std.types.NonEmptyStr,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<SafetensorsMembershipDefect> {
   match safetensors_overlap_sweep(shard: shard, ordered: entries.sort_by(se => se.entry.begin_offset)).found {
     Present { value: d } => [d]
     Absent => []
@@ -295,8 +277,8 @@ fn safetensors_overlap_defects_within(
 }
 
 fn safetensors_overlap_sweep(
-  shard: NonEmptyStr,
-  ordered: List<SafetensorsShardedEntry>,
+  shard: std.types.NonEmptyStr,
+  ordered: std.types.List<SafetensorsShardedEntry>,
 ) -> SafetensorsOverlapScan {
   fold(ordered, init: SafetensorsOverlapScan { widest: none, found: none }, f: (acc, se) =>
     match acc.widest {
@@ -322,9 +304,9 @@ fn safetensors_wider_end(a: SafetensorsShardedEntry, b: SafetensorsShardedEntry)
 }
 
 fn safetensors_membership_defects(
-  members: List<SafetensorsIndexMember>,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<SafetensorsMembershipDefect> {
+  members: std.types.List<SafetensorsIndexMember>,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<SafetensorsMembershipDefect> {
   concat(
     concat(
       flat_map(members, m =>
@@ -347,44 +329,44 @@ fn safetensors_membership_defects(
 }
 
 type MembershipClosure
-  = MembershipClosedAgainstFullIndex { index_population_count: Nat, how: NonEmptyStr }
-  | MembershipScopedToReadRows { read_rows: Nat, unenumerated: NonEmptyStr }
+  = MembershipClosedAgainstFullIndex { index_population_count: std.nat.Nat, how: std.types.NonEmptyStr }
+  | MembershipScopedToReadRows { read_rows: std.nat.Nat, unenumerated: std.types.NonEmptyStr }
 
-fn membership_closure_obligations(c: MembershipClosure) -> List<NonEmptyStr> {
+fn membership_closure_obligations(c: MembershipClosure) -> std.types.List<std.types.NonEmptyStr> {
   match c {
     MembershipClosedAgainstFullIndex { index_population_count: _, how: _ } => []
     MembershipScopedToReadRows { read_rows: k, unenumerated: u } =>
       [join([
         "membership is reconciled against ", to_string(k),
         " index rows that were read, not against the revision's full index population: ", u as String,
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
   }
 }
 
 type SafetensorsPopulationReading
-  = PopulationScanned { entries: List<SafetensorsShardedEntry> }
-  | PopulationPartiallyScanned { entries: List<SafetensorsShardedEntry>, unread: NonEmptyStr }
-  | PopulationUnscanned { obligation: NonEmptyStr }
+  = PopulationScanned { entries: std.types.List<SafetensorsShardedEntry> }
+  | PopulationPartiallyScanned { entries: std.types.List<SafetensorsShardedEntry>, unread: std.types.NonEmptyStr }
+  | PopulationUnscanned { obligation: std.types.NonEmptyStr }
 
 type SafetensorsPopulation sole_constructor {
-  members: List<SafetensorsShardedEntry>
-  declared_bytes: ByteSize
+  members: std.types.List<SafetensorsShardedEntry>
+  declared_bytes: std.measure.ByteSize
   closure: MembershipClosure
 }
 
 type SafetensorsPopulationStanding
   = PopulationEstablished { population: SafetensorsPopulation }
-  | PopulationIncomplete { obligation: NonEmptyStr, partial_entries: List<SafetensorsShardedEntry> }
-  | PopulationRefused { defects: List<NonEmptyStr> }
+  | PopulationIncomplete { obligation: std.types.NonEmptyStr, partial_entries: std.types.List<SafetensorsShardedEntry> }
+  | PopulationRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
 type ShardBoundsResolution
-  = ShardBoundsResolved { shard: NonEmptyStr, file: SafetensorsShardFile }
-  | ShardBoundsDuplicated { shard: NonEmptyStr, rows: Nat }
-  | ShardBoundsAbsent { shard: NonEmptyStr }
+  = ShardBoundsResolved { shard: std.types.NonEmptyStr, file: SafetensorsShardFile }
+  | ShardBoundsDuplicated { shard: std.types.NonEmptyStr, rows: std.nat.Nat }
+  | ShardBoundsAbsent { shard: std.types.NonEmptyStr }
 
 fn safetensors_shard_bounds_resolution(
-  shards: List<SafetensorsShardFile>,
-  shard: NonEmptyStr,
+  shards: std.types.List<SafetensorsShardFile>,
+  shard: std.types.NonEmptyStr,
 ) -> ShardBoundsResolution {
   let rows = filter(shards, sh => (sh.path as String) == (shard as String))
   if count(rows) == 1 {
@@ -402,48 +384,48 @@ fn safetensors_shard_bounds_resolution(
 }
 
 fn safetensors_shard_bounds_resolutions(
-  shards: List<SafetensorsShardFile>,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<ShardBoundsResolution> {
+  shards: std.types.List<SafetensorsShardFile>,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<ShardBoundsResolution> {
   map(
     safetensors_shard_names(entries: entries),
     n => safetensors_shard_bounds_resolution(shards: shards, shard: n))
 }
 
 fn safetensors_shard_bounds_defects(
-  shards: List<SafetensorsShardFile>,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<NonEmptyStr> {
+  shards: std.types.List<SafetensorsShardFile>,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(safetensors_shard_bounds_resolutions(shards: shards, entries: entries), r => match r {
     ShardBoundsDuplicated { shard: sd, rows: n } =>
       [join([
         "safetensors shard ", sd as String, " has ", to_string(n),
         " bound rows, so it carries that many payload figures and none of them is the shard's payload",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
     ShardBoundsResolved { shard: _, file: _ } => []
     ShardBoundsAbsent { shard: _ } => []
   })
 }
 
 fn safetensors_shard_bounds_obligations(
-  shards: List<SafetensorsShardFile>,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<NonEmptyStr> {
+  shards: std.types.List<SafetensorsShardFile>,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(safetensors_shard_bounds_resolutions(shards: shards, entries: entries), r => match r {
     ShardBoundsAbsent { shard: sd } =>
       [join([
         "the admitted entries occupy safetensors shard ", sd as String,
         ", and no bound row states that shard's header and file size, so nothing bounds where those tensors end",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
     ShardBoundsResolved { shard: _, file: _ } => []
     ShardBoundsDuplicated { shard: _, rows: _ } => []
   })
 }
 
 fn safetensors_shard_extent_defects(
-  shards: List<SafetensorsShardFile>,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<NonEmptyStr> {
+  shards: std.types.List<SafetensorsShardFile>,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(safetensors_shard_bounds_resolutions(shards: shards, entries: entries), r => match r {
     ShardBoundsResolved { shard: sd, file: f } => safetensors_extent_within_payload(shard: sd, file: f, entries: entries)
     ShardBoundsDuplicated { shard: _, rows: _ } => []
@@ -452,51 +434,51 @@ fn safetensors_shard_extent_defects(
 }
 
 fn safetensors_extent_within_payload(
-  shard: NonEmptyStr,
+  shard: std.types.NonEmptyStr,
   file: SafetensorsShardFile,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<NonEmptyStr> {
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<std.types.NonEmptyStr> {
   match safetensors_shard_payload(shard: file) {
     ShardHeaderExceedsFile { path: _, declared_overhead: _, file_bytes: _ } =>
       safetensors_shard_payload_defects(shard: file)
     ShardPayloadDeclared { bytes: payload } =>
-      if safetensors_shard_extent(entries: entries, shard: shard) > byte_size_count(b: payload) {
+      if safetensors_shard_extent(entries: entries, shard: shard) > std.measure.byte_size_count(b: payload) {
         [join([
           "safetensors shard ", shard as String, " carries tensors reaching byte ",
           to_string(safetensors_shard_extent(entries: entries, shard: shard)),
           " while the shard's own header declares a payload of only ",
-          to_string(byte_size_count(b: payload)),
+          to_string(std.measure.byte_size_count(b: payload)),
           " bytes; names, lengths and non-overlap all reconcile and the population still does not fit the file",
-        ], "") as NonEmptyStr]
+        ], "") as std.types.NonEmptyStr]
       } else {
         []
       }
   }
 }
 
-fn safetensors_shard_extent(entries: List<SafetensorsShardedEntry>, shard: NonEmptyStr) -> Nat {
+fn safetensors_shard_extent(entries: std.types.List<SafetensorsShardedEntry>, shard: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(
     filter(entries, se => (se.shard as String) == (shard as String)),
     init: 0,
-    f: (acc, se) => nat_max(a: acc, b: se.entry.end_offset))
+    f: (acc, se) => std.nat.nat_max(a: acc, b: se.entry.end_offset))
 }
 
 fn safetensors_population_defects(
-  members: List<SafetensorsIndexMember>,
-  shards: List<SafetensorsShardFile>,
-  entries: List<SafetensorsShardedEntry>,
-) -> List<NonEmptyStr> {
+  members: std.types.List<SafetensorsIndexMember>,
+  shards: std.types.List<SafetensorsShardFile>,
+  entries: std.types.List<SafetensorsShardedEntry>,
+) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     concat(
       if count(members) > 0 {
         []
       } else {
-        ["a population reconciled against no index rows is not reconciled; an empty expectation admits anything, which is the shape a dropped read takes" as NonEmptyStr]
+        ["a population reconciled against no index rows is not reconciled; an empty expectation admits anything, which is the shape a dropped read takes" as std.types.NonEmptyStr]
       },
       if count(entries) > 0 {
         []
       } else {
-        ["a safetensors population with no entries is not a component; an empty list is the shape a failed scan takes when its failure was discarded" as NonEmptyStr]
+        ["a safetensors population with no entries is not a component; an empty list is the shape a failed scan takes when its failure was discarded" as std.types.NonEmptyStr]
       }),
     concat(
       map(
@@ -513,21 +495,21 @@ fn safetensors_population_defects(
           safetensors_shard_bounds_defects(shards: shards, entries: entries)))))
 }
 
-fn safetensors_population_total(entries: List<SafetensorsShardedEntry>) -> ByteSize {
+fn safetensors_population_total(entries: std.types.List<SafetensorsShardedEntry>) -> std.measure.ByteSize {
   fold(
     entries,
-    init: byte_size(count: 0),
-    f: (acc, se) => measure_add(a: acc, b: safetensors_entry_span(e: se.entry)))
+    init: std.measure.byte_size(count: 0),
+    f: (acc, se) => std.measure.measure_add(a: acc, b: safetensors_entry_span(e: se.entry)))
 }
 
-fn safetensors_shard_names(entries: List<SafetensorsShardedEntry>) -> List<NonEmptyStr> {
+fn safetensors_shard_names(entries: std.types.List<SafetensorsShardedEntry>) -> std.types.List<std.types.NonEmptyStr> {
   fold(entries, init: [], f: (acc, se) =>
     if any(acc, n => (n as String) == (se.shard as String)) { acc } else { concat(acc, [se.shard]) })
 }
 
 fn safetensors_population_standing(
-  members: List<SafetensorsIndexMember>,
-  shards: List<SafetensorsShardFile>,
+  members: std.types.List<SafetensorsIndexMember>,
+  shards: std.types.List<SafetensorsShardFile>,
   closure: MembershipClosure,
   reading: SafetensorsPopulationReading,
 ) -> SafetensorsPopulationStanding {
@@ -543,7 +525,7 @@ fn safetensors_population_standing(
         let bounds_open = safetensors_shard_bounds_obligations(shards: shards, entries: es)
         if count(bounds_open) > 0 {
           PopulationIncomplete {
-            obligation: join(map(bounds_open, o => o as String), "; ") as NonEmptyStr,
+            obligation: join(map(bounds_open, o => o as String), "; ") as std.types.NonEmptyStr,
             partial_entries: es,
           }
         } else {
@@ -560,7 +542,7 @@ fn safetensors_population_standing(
   }
 }
 
-fn safetensors_population_members(s: SafetensorsPopulationStanding) -> List<SafetensorsShardedEntry> {
+fn safetensors_population_members(s: SafetensorsPopulationStanding) -> std.types.List<SafetensorsShardedEntry> {
   match s {
     PopulationEstablished { population: p } => p.members
     PopulationIncomplete { obligation: _, partial_entries: _ } => []
@@ -568,11 +550,11 @@ fn safetensors_population_members(s: SafetensorsPopulationStanding) -> List<Safe
   }
 }
 
-fn safetensors_population_entries(s: SafetensorsPopulationStanding) -> List<SafetensorsEntry> {
+fn safetensors_population_entries(s: SafetensorsPopulationStanding) -> std.types.List<SafetensorsEntry> {
   map(safetensors_population_members(s: s), se => se.entry)
 }
 
-fn safetensors_population_closure_obligations(s: SafetensorsPopulationStanding) -> List<NonEmptyStr> {
+fn safetensors_population_closure_obligations(s: SafetensorsPopulationStanding) -> std.types.List<std.types.NonEmptyStr> {
   match s {
     PopulationEstablished { population: p } => membership_closure_obligations(c: p.closure)
     PopulationIncomplete { obligation: _, partial_entries: _ } => []
@@ -580,7 +562,7 @@ fn safetensors_population_closure_obligations(s: SafetensorsPopulationStanding) 
   }
 }
 
-fn safetensors_population_declared_bytes(s: SafetensorsPopulationStanding) -> ByteSize? {
+fn safetensors_population_declared_bytes(s: SafetensorsPopulationStanding) -> std.measure.ByteSize? {
   match s {
     PopulationEstablished { population: p } => Present { value: p.declared_bytes }
     PopulationIncomplete { obligation: _, partial_entries: _ } => none
@@ -589,57 +571,57 @@ fn safetensors_population_declared_bytes(s: SafetensorsPopulationStanding) -> By
 }
 
 type SafetensorsShardFile sole_constructor {
-  path: NonEmptyStr
-  header_bytes: ByteSize
-  file_bytes: ByteSize
+  path: std.types.NonEmptyStr
+  header_bytes: std.measure.ByteSize
+  file_bytes: std.measure.ByteSize
 }
 
-fn safetensors_shard_file(path: NonEmptyStr, header_bytes: ByteSize, file_bytes: ByteSize) -> SafetensorsShardFile {
+fn safetensors_shard_file(path: std.types.NonEmptyStr, header_bytes: std.measure.ByteSize, file_bytes: std.measure.ByteSize) -> SafetensorsShardFile {
   SafetensorsShardFile { path: path, header_bytes: header_bytes, file_bytes: file_bytes }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/huggingface/safetensors"
   }
 }
 
-data safetensors_specification_version_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "this module was written against the safetensors format as documented at the cited repository, with NO pinned spec revision recorded. A commit or release tag of huggingface/safetensors read at a known date, against which the dtype wire names, the 8-byte little-endian header-length prefix and the data_offsets semantics were checked, would replace this with CitedToAuthority and make a later divergence in the upstream format detectable rather than silent" as NonEmptyStr,
+data safetensors_specification_version_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "this module was written against the safetensors format as documented at the cited repository, with NO pinned spec revision recorded. A commit or release tag of huggingface/safetensors read at a known date, against which the dtype wire names, the 8-byte little-endian header-length prefix and the data_offsets semantics were checked, would replace this with CitedToAuthority and make a later divergence in the upstream format detectable rather than silent" as std.types.NonEmptyStr,
 }
 
-data safetensors_specification_standing: CitedFigureStanding = CitedToAuthority {
+data safetensors_specification_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor,
 }
 
-data safetensors_header_length_prefix_bytes: ByteSize = byte_size(count: 8)
+data safetensors_header_length_prefix_bytes: std.measure.ByteSize = std.measure.byte_size(count: 8)
 
-fn safetensors_specification_obligations() -> List<NonEmptyStr> {
+fn safetensors_specification_obligations() -> std.types.List<std.types.NonEmptyStr> {
   concat(
-    match cited_figure_read_obligation(standing: safetensors_specification_standing) {
+    match extdeps.external_authority.cited_figure_read_obligation(standing: safetensors_specification_standing) {
       Present { value: o } => [o]
       Absent => []
     },
-    match cited_figure_read_obligation(standing: safetensors_specification_version_standing) {
+    match extdeps.external_authority.cited_figure_read_obligation(standing: safetensors_specification_version_standing) {
       Present { value: o } => [o]
       Absent => []
     })
 }
 
-fn safetensors_shard_declared_overhead(header_bytes: ByteSize) -> ByteSize {
-  measure_add(a: safetensors_header_length_prefix_bytes, b: header_bytes)
+fn safetensors_shard_declared_overhead(header_bytes: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.measure_add(a: safetensors_header_length_prefix_bytes, b: header_bytes)
 }
 
 type SafetensorsShardPayload
-  = ShardPayloadDeclared { bytes: ByteSize }
-  | ShardHeaderExceedsFile { path: NonEmptyStr, declared_overhead: ByteSize, file_bytes: ByteSize }
+  = ShardPayloadDeclared { bytes: std.measure.ByteSize }
+  | ShardHeaderExceedsFile { path: std.types.NonEmptyStr, declared_overhead: std.measure.ByteSize, file_bytes: std.measure.ByteSize }
 
 fn safetensors_shard_payload(shard: SafetensorsShardFile) -> SafetensorsShardPayload {
   let overhead = safetensors_shard_declared_overhead(header_bytes: shard.header_bytes)
-  match measure_sub(a: shard.file_bytes, b: overhead) {
-    MeasureDifference { value: payload } => ShardPayloadDeclared { bytes: payload }
-    MeasureSubtrahendExceedsMinuend => ShardHeaderExceedsFile {
+  match std.measure.measure_sub(a: shard.file_bytes, b: overhead) {
+    std.measure.MeasureDifference { value: payload } => ShardPayloadDeclared { bytes: payload }
+    std.measure.MeasureSubtrahendExceedsMinuend => ShardHeaderExceedsFile {
       path: shard.path,
       declared_overhead: overhead,
       file_bytes: shard.file_bytes,
@@ -647,35 +629,35 @@ fn safetensors_shard_payload(shard: SafetensorsShardFile) -> SafetensorsShardPay
   }
 }
 
-fn safetensors_shard_payload_defects(shard: SafetensorsShardFile) -> List<NonEmptyStr> {
+fn safetensors_shard_payload_defects(shard: SafetensorsShardFile) -> std.types.List<std.types.NonEmptyStr> {
   match safetensors_shard_payload(shard: shard) {
     ShardPayloadDeclared { bytes: _ } => []
     ShardHeaderExceedsFile { path: pth, declared_overhead: o, file_bytes: fb } =>
       [join([
         "safetensors shard ", pth as String, " declares an 8-byte prefix plus a header totalling ",
-        to_string(byte_size_count(b: o)), " bytes inside a file of ", to_string(byte_size_count(b: fb)),
+        to_string(std.measure.byte_size_count(b: o)), " bytes inside a file of ", to_string(std.measure.byte_size_count(b: fb)),
         " bytes; the two figures contradict each other and no payload size follows from them",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
   }
 }
 
 type SafetensorsShardAgreement
-  = ShardPayloadMatchesPopulation { bytes: ByteSize }
-  | ShardPayloadDisagreesWithPopulation { path: NonEmptyStr, payload_bytes: ByteSize, declared: ByteSize }
-  | ShardPayloadUnderivable { path: NonEmptyStr, because: NonEmptyStr }
+  = ShardPayloadMatchesPopulation { bytes: std.measure.ByteSize }
+  | ShardPayloadDisagreesWithPopulation { path: std.types.NonEmptyStr, payload_bytes: std.measure.ByteSize, declared: std.measure.ByteSize }
+  | ShardPayloadUnderivable { path: std.types.NonEmptyStr, because: std.types.NonEmptyStr }
 
-fn safetensors_shard_payload_agreement(shard: SafetensorsShardFile, declared: ByteSize) -> SafetensorsShardAgreement {
+fn safetensors_shard_payload_agreement(shard: SafetensorsShardFile, declared: std.measure.ByteSize) -> SafetensorsShardAgreement {
   match safetensors_shard_payload(shard: shard) {
     ShardHeaderExceedsFile { path: pth, declared_overhead: o, file_bytes: fb } =>
       ShardPayloadUnderivable {
         path: pth,
         because: join([
-          "the declared prefix plus header is ", to_string(byte_size_count(b: o)),
-          " bytes against a file of ", to_string(byte_size_count(b: fb)), " bytes",
-        ], "") as NonEmptyStr,
+          "the declared prefix plus header is ", to_string(std.measure.byte_size_count(b: o)),
+          " bytes against a file of ", to_string(std.measure.byte_size_count(b: fb)), " bytes",
+        ], "") as std.types.NonEmptyStr,
       }
     ShardPayloadDeclared { bytes: b } =>
-      if byte_size_count(b: b) == byte_size_count(b: declared) {
+      if std.measure.byte_size_count(b: b) == std.measure.byte_size_count(b: declared) {
         ShardPayloadMatchesPopulation { bytes: b }
       } else {
         ShardPayloadDisagreesWithPopulation { path: shard.path, payload_bytes: b, declared: declared }

@@ -1,55 +1,47 @@
 module test.claim.self_host_structural_text_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data w_string_literal_at_text_return_boundary_emits_scalar_sequence: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_return_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { \"hi\" }\n")), "src/test_claim_text_return_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
+test data w_string_literal_at_text_return_boundary_emits_scalar_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_return_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { \"hi\" }\n")), "src/test_claim_text_return_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
 
-test data w_string_literal_at_text_argument_boundary_emits_scalar_sequence: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_arg_probe\nimport v2.std.text { string_is_empty }\nfn takes(s: v2.std.text.String) -> v2.std.text.String { s }\nfn probe() -> v2.std.text.String { takes(s: \"hi\") }\n")), "src/test_claim_text_arg_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
+test data w_string_literal_at_text_argument_boundary_emits_scalar_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_arg_probe\nimport v2.std.text { string_is_empty }\nfn takes(s: v2.std.text.String) -> v2.std.text.String { s }\nfn probe() -> v2.std.text.String { takes(s: \"hi\") }\n")), "src/test_claim_text_arg_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
 
-test data w_string_literal_at_text_record_field_emits_scalar_sequence: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_field_probe\nimport v2.std.text { string_is_empty }\ntype Carrier { t: v2.std.text.String }\nfn probe() -> Carrier { Carrier { t: \"hi\" } }\n")), "src/test_claim_text_field_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
+test data w_string_literal_at_text_record_field_emits_scalar_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_field_probe\nimport v2.std.text { string_is_empty }\ntype Carrier { t: v2.std.text.String }\nfn probe() -> Carrier { Carrier { t: \"hi\" } }\n")), "src/test_claim_text_field_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
 
-test data w_string_literal_at_text_data_initializer_emits_scalar_sequence: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_data_probe\nimport v2.std.text { string_is_empty }\ndata anchor: v2.std.text.String = \"hi\"\n")), "src/test_claim_text_data_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
+test data w_string_literal_at_text_data_initializer_emits_scalar_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_data_probe\nimport v2.std.text { string_is_empty }\ndata anchor: v2.std.text.String = \"hi\"\n")), "src/test_claim_text_data_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
 
-test data w_string_literal_at_annotated_let_emits_scalar_sequence: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_let_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { let x: v2.std.text.String = \"hi\"\n  x }\n")), "src/test_claim_text_let_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
+test data w_string_literal_at_annotated_let_emits_scalar_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_let_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { let x: v2.std.text.String = \"hi\"\n  x }\n")), "src/test_claim_text_let_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
 
-test data w_non_ascii_literal_elements_are_unicode_scalars_not_utf8_bytes: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_scalar_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { \"aé😀\" }\n")), "src/test_claim_text_scalar_probe.rs", ["vec![97, 233, 128512]"], ["195, 169", "55357", "\".to_string()"])
+test data w_non_ascii_literal_elements_are_unicode_scalars_not_utf8_bytes: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_scalar_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { \"aé😀\" }\n")), "src/test_claim_text_scalar_probe.rs", ["vec![97, 233, 128512]"], ["195, 169", "55357", "\".to_string()"])
 
-test data w_empty_string_literal_at_text_boundary_emits_the_empty_carrier: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_empty_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { \"\" }\n")), "src/test_claim_text_empty_probe.rs", ["Rc::new(vec![])"], ["\"\".to_string()"])
+test data w_empty_string_literal_at_text_boundary_emits_the_empty_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_empty_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { \"\" }\n")), "src/test_claim_text_empty_probe.rs", ["Rc::new(vec![])"], ["\"\".to_string()"])
 
-test data w_bare_string_with_text_import_stays_host_deterministically: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_bare_probe\nimport v2.std.text { String }\nfn probe() -> String { \"hi\" }\n")), "src/test_claim_text_bare_probe.rs", ["\"hi\".to_string()"], ["vec![104, 105]"])
+test data w_bare_string_with_text_import_stays_host_deterministically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_bare_probe\nimport v2.std.text { String }\nfn probe() -> String { \"hi\" }\n")), "src/test_claim_text_bare_probe.rs", ["\"hi\".to_string()"], ["vec![104, 105]"])
 
-test data w_literal_at_kernel_string_boundary_still_emits_host_string: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.kernel_string_probe\nimport std.types { String }\nfn probe() -> String { \"hi\" }\n")), "src/test_claim_kernel_string_probe.rs", ["\"hi\".to_string()"], ["vec![104, 105]"])
+test data w_literal_at_kernel_string_boundary_still_emits_host_string: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.kernel_string_probe\nimport std.types { String }\nfn probe() -> String { \"hi\" }\n")), "src/test_claim_kernel_string_probe.rs", ["\"hi\".to_string()"], ["vec![104, 105]"])
 
-test data w_literal_at_symbol_boundary_still_emits_host_string: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.symbol_literal_probe\nimport v2.std.node { Symbol }\nfn takes(identity: Symbol) -> Symbol { identity }\nfn probe() -> Symbol { takes(identity: \"x\") }\n")), "src/test_claim_symbol_literal_probe.rs", ["\"x\".to_string()"], ["vec![120]"])
+test data w_literal_at_symbol_boundary_still_emits_host_string: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.symbol_literal_probe\nimport v2.std.node { Symbol }\nfn takes(identity: Symbol) -> Symbol { identity }\nfn probe() -> Symbol { takes(identity: \"x\") }\n")), "src/test_claim_symbol_literal_probe.rs", ["\"x\".to_string()"], ["vec![120]"])
 
 test fn w_nonliteral_kernel_string_at_text_return_boundary_refuses() -> Bool {
   match compile_dag_diagnostic_census("module test.claim.text_nonliteral_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> v2.std.text.String { concat(\"x\", \"y\") }\n") {
-    CensusObserved { rows: rows } => {
-      let rs: List<CompileDiagnosticCensusRow> = rows
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => {
+      let rs: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> = rows
       rs |> any(r => r.blocking)
     }
-    CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
   }
 }
 
-test data w_emitted_text_module_realizes_ops_by_declared_bodies_not_host_strings: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_ops_probe\nimport v2.std.text { string_is_empty }\nimport std.types { Bool }\nfn probe(s: v2.std.text.String) -> Bool { string_is_empty(s: s) }\n")), "src/v2_std_text.rs", ["pub fn string_is_empty", "crate::v2_std_algebra::is_empty"], ["s.chars()", "s.is_empty()"])
+test data w_emitted_text_module_realizes_ops_by_declared_bodies_not_host_strings: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.text_ops_probe\nimport v2.std.text { string_is_empty }\nimport std.types { Bool }\nfn probe(s: v2.std.text.String) -> Bool { string_is_empty(s: s) }\n")), "src/v2_std_text.rs", ["pub fn string_is_empty", "crate::v2_std_algebra::is_empty"], ["s.chars()", "s.is_empty()"])

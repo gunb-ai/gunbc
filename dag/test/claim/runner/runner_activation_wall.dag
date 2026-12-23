@@ -1,56 +1,15 @@
 module test.claim.runner.runner_activation_wall
 
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance,
-  DesiredRunnerSlot,
-  EndpointAbsent,
-  EndpointObservationUnavailable,
-  EndpointOwnershipAmbiguous,
-  ProcessIdentity,
-  ReachRefused,
-  RetiredRunnerSlot,
-  RunnerSlotIdentity,
-  ServerPlacementUnknown,
-  ServerRunnerOwned,
-  ServerUnsupervised,
-  ci_cache_instance,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.host.host_layout { CompilePoolSliceDeclared, gunbc_managed_compile_pool_slice }
-import gunbc.runner.runner_activation {
-  BuildCacheInstanceReady,
-  HostCompilePoolReady,
-  admit_runner_activation,
-  observation_admits_activation,
-  placement_admits_activation,
-  runner_activate_command,
-  runner_activation_gate_accepts,
-  runner_activation_readiness_blind_widen_sketch,
-}
-import gunbc.runner.runner_host_deploy {
-  RunnerCommandOrRefusal,
-  RunnerCommandReady,
-  RunnerCommandRefused,
-  RunnerHostDeploy,
-  admit_runner_host,
-  admitted_deploy_for,
-  gunbc_ci_github_app,
-  runner_host_installer_command,
-}
-import product.host_identity { HostIdentity }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import std.optional { Absent, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn srv1_deploy_fixture() -> RunnerHostDeploy {
+fn srv1_deploy_fixture() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
   wt_srv4_deploy()
 }
 
-fn pool_declared_instance_fixture(host: HostIdentity) -> BuildCacheInstance {
-  let base = ci_cache_instance(host: host)
-  BuildCacheInstance {
+fn pool_declared_instance_fixture(host: product.host_identity.HostIdentity) -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+  let base = gunbc.build_cache.build_cache_instance.ci_cache_instance(host: host)
+  gunbc.build_cache.build_cache_instance.BuildCacheInstance {
     identity: base.identity,
     implementation: base.implementation,
     endpoint: base.endpoint,
@@ -58,19 +17,19 @@ fn pool_declared_instance_fixture(host: HostIdentity) -> BuildCacheInstance {
     intended_principal: base.intended_principal,
     intended_storage: base.intended_storage,
     intended_capacity: base.intended_capacity,
-    intended_compile_pool: CompilePoolSliceDeclared {
-      slice_unit: gunbc_managed_compile_pool_slice as String,
+    intended_compile_pool: gunbc.host.host_layout.CompilePoolSliceDeclared {
+      slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String,
     },
   }
 }
 
-fn ready_instance_fixture(host: HostIdentity) -> BuildCacheInstance {
+fn ready_instance_fixture(host: product.host_identity.HostIdentity) -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
   pool_declared_instance_fixture(host: host)
 }
 
 test fn witness_live_topology_refuses_activation_fleet_wide() -> Bool {
   let d = srv1_deploy_fixture()
-  let live = ci_cache_instance(host: d.host)
+  let live = gunbc.build_cache.build_cache_instance.ci_cache_instance(host: d.host)
   yields_command(
     outcome: activation_for(
       cache_ready: fully_verified_ready_for(instance: live, unit: live.intended_unit),
@@ -81,45 +40,45 @@ test fn witness_live_topology_refuses_activation_fleet_wide() -> Bool {
 
 fn owner_fixture() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
   gunbc.build_cache.build_cache_instance.ProcessIdentity {
-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
+    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
     pid: 4242,
-    start_time: "80000000" as NonEmptyStr,
+    start_time: "80000000" as std.types.NonEmptyStr,
   }
 }
 
-fn fully_verified_ready(host: HostIdentity, unit: NonEmptyStr) -> BuildCacheInstanceReady {
+fn fully_verified_ready(host: product.host_identity.HostIdentity, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_activation.BuildCacheInstanceReady {
   fully_verified_ready_for(instance: ready_instance_fixture(host: host), unit: unit)
 }
 
-fn fully_verified_ready_for(instance: BuildCacheInstance, unit: NonEmptyStr) -> BuildCacheInstanceReady {
-  BuildCacheInstanceReady {
+fn fully_verified_ready_for(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_activation.BuildCacheInstanceReady {
+  gunbc.runner.runner_activation.BuildCacheInstanceReady {
     instance: instance,
     owner: owner_fixture(),
     managed_unit: unit,
   }
 }
 
-fn ready_pool_fixture() -> HostCompilePoolReady {
-  HostCompilePoolReady {
+fn ready_pool_fixture() -> gunbc.runner.runner_activation.HostCompilePoolReady {
+  gunbc.runner.runner_activation.HostCompilePoolReady {
     host: "srv4",
-    slice_unit: gunbc_managed_compile_pool_slice,
+    slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
     pool_declared: true,
     pool_observed: true,
   }
 }
 
-fn yields_command(outcome: RunnerCommandOrRefusal) -> Bool {
+fn yields_command(outcome: gunbc.runner.runner_host_deploy.RunnerCommandOrRefusal) -> Bool {
   match outcome {
-    RunnerCommandReady { command: _ } => true
-    RunnerCommandRefused { host_label: _, reason: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerCommandReady { command: _ } => true
+    gunbc.runner.runner_host_deploy.RunnerCommandRefused { host_label: _, reason: _ } => false
   }
 }
 
-fn activation_for(cache_ready: BuildCacheInstanceReady, pool_ready: HostCompilePoolReady) -> RunnerCommandOrRefusal {
+fn activation_for(cache_ready: gunbc.runner.runner_activation.BuildCacheInstanceReady, pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady) -> gunbc.runner.runner_host_deploy.RunnerCommandOrRefusal {
   let d = srv1_deploy_fixture()
-  runner_activate_command(
-    admission: admit_runner_activation(
-      host_admission: admit_runner_host(deploy: d),
+  gunbc.runner.runner_activation.runner_activate_command(
+    admission: gunbc.runner.runner_activation.admit_runner_activation(
+      host_admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: d),
       cache_ready: cache_ready,
       pool_ready: pool_ready,
     ),
@@ -138,62 +97,62 @@ test fn witness_exact_desired_instance_with_managed_owner_activates() -> Bool {
 }
 
 test fn witness_bare_host_admission_cannot_yield_an_enable_command() -> Bool {
-  let blind = runner_activation_readiness_blind_widen_sketch(
-    host_admission: admit_runner_host(deploy: srv1_deploy_fixture()),
+  let blind = gunbc.runner.runner_activation.runner_activation_readiness_blind_widen_sketch(
+    host_admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: srv1_deploy_fixture()),
   )
   let d = srv1_deploy_fixture()
-  let unready = admit_runner_activation(
-    host_admission: admit_runner_host(deploy: d),
-    cache_ready: fully_verified_ready(host: d.host, unit: "wrong.service" as NonEmptyStr),
-    pool_ready: HostCompilePoolReady {
+  let unready = gunbc.runner.runner_activation.admit_runner_activation(
+    host_admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: d),
+    cache_ready: fully_verified_ready(host: d.host, unit: "wrong.service" as std.types.NonEmptyStr),
+    pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady {
       host: "srv4",
-      slice_unit: gunbc_managed_compile_pool_slice,
+      slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
       pool_declared: false,
       pool_observed: false,
     },
   )
-  yields_command(outcome: blind) && !runner_activation_gate_accepts(outcome: blind, admission: unready)
+  yields_command(outcome: blind) && !gunbc.runner.runner_activation.runner_activation_gate_accepts(outcome: blind, admission: unready)
 }
 
 test fn witness_absent_endpoint_cannot_admit_activation() -> Bool {
-  observation_admits_activation(
-    observed: EndpointAbsent { instance: ready_instance_fixture(host: "srv4") },
+  gunbc.runner.runner_activation.observation_admits_activation(
+    observed: gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: ready_instance_fixture(host: "srv4") },
   ) == false
 }
 
 test fn witness_runner_owned_cannot_admit_activation_either_lifecycle() -> Bool {
-  let retired = placement_admits_activation(
-    placement: ServerRunnerOwned {
-      slot: RunnerSlotIdentity { host: "srv1", slot_index: 10 },
-      lifecycle: RetiredRunnerSlot,
+  let retired = gunbc.runner.runner_activation.placement_admits_activation(
+    placement: gunbc.build_cache.build_cache_instance.ServerRunnerOwned {
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 10 },
+      lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot,
     },
   )
-  let desired = placement_admits_activation(
-    placement: ServerRunnerOwned {
-      slot: RunnerSlotIdentity { host: "srv2", slot_index: 5 },
-      lifecycle: DesiredRunnerSlot,
+  let desired = gunbc.runner.runner_activation.placement_admits_activation(
+    placement: gunbc.build_cache.build_cache_instance.ServerRunnerOwned {
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv2", slot_index: 5 },
+      lifecycle: gunbc.build_cache.build_cache_instance.DesiredRunnerSlot,
     },
   )
   (retired == false) && (desired == false)
 }
 
 test fn witness_unknown_unsupervised_and_ambiguous_cannot_admit_activation() -> Bool {
-  let unknown = placement_admits_activation(
-    placement: ServerPlacementUnknown { detail: "unreadable" as NonEmptyStr },
+  let unknown = gunbc.runner.runner_activation.placement_admits_activation(
+    placement: gunbc.build_cache.build_cache_instance.ServerPlacementUnknown { detail: "unreadable" as std.types.NonEmptyStr },
   )
-  let unsupervised = placement_admits_activation(
-    placement: ServerUnsupervised { cgroup: "/system.slice/other.service" as NonEmptyStr },
+  let unsupervised = gunbc.runner.runner_activation.placement_admits_activation(
+    placement: gunbc.build_cache.build_cache_instance.ServerUnsupervised { cgroup: "/system.slice/other.service" as std.types.NonEmptyStr },
   )
-  let ambiguous = observation_admits_activation(
-    observed: EndpointOwnershipAmbiguous {
+  let ambiguous = gunbc.runner.runner_activation.observation_admits_activation(
+    observed: gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous {
       instance: ready_instance_fixture(host: "srv1"),
       candidate_count: 2,
     },
   )
-  let unreachable = observation_admits_activation(
-    observed: EndpointObservationUnavailable {
+  let unreachable = gunbc.runner.runner_activation.observation_admits_activation(
+    observed: gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable {
       instance: ready_instance_fixture(host: "srv4"),
-      reason: ReachRefused { detail: "Permission denied (publickey)" as NonEmptyStr },
+      reason: gunbc.build_cache.build_cache_instance.ReachRefused { detail: "Permission denied (publickey)" as std.types.NonEmptyStr },
     },
   )
   (unknown == false) && (unsupervised == false) && (ambiguous == false) && (unreachable == false)
@@ -215,9 +174,9 @@ test fn witness_unready_compile_pool_refuses_even_with_a_managed_owner() -> Bool
   let intended = ready_instance_fixture(host: d.host).intended_unit
   let declared_not_observed = activation_for(
     cache_ready: fully_verified_ready(host: d.host, unit: intended),
-    pool_ready: HostCompilePoolReady {
+    pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady {
       host: "srv4",
-      slice_unit: gunbc_managed_compile_pool_slice,
+      slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
       pool_declared: true,
       pool_observed: false,
     },
@@ -227,13 +186,13 @@ test fn witness_unready_compile_pool_refuses_even_with_a_managed_owner() -> Bool
 
 test fn witness_materializing_a_slot_does_not_activate_it() -> Bool {
   let d = srv1_deploy_fixture()
-  let install = runner_host_installer_command(
-    admission: admit_runner_host(deploy: d),
-    installer_path: "/opt/actions-runner/install.sh" as NonEmptyStr,
-    pem_src_path: "/etc/gunbc/app.pem" as NonEmptyStr,
+  let install = gunbc.runner.runner_host_deploy.runner_host_installer_command(
+    admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: d),
+    installer_path: "/opt/actions-runner/install.sh" as std.types.NonEmptyStr,
+    pem_src_path: "/etc/gunbc/app.pem" as std.types.NonEmptyStr,
   )
   let activate = activation_for(
-    cache_ready: fully_verified_ready(host: d.host, unit: "not-the-intended.service" as NonEmptyStr),
+    cache_ready: fully_verified_ready(host: d.host, unit: "not-the-intended.service" as std.types.NonEmptyStr),
     pool_ready: ready_pool_fixture(),
   )
   yields_command(outcome: install) && (yields_command(outcome: activate) == false)
@@ -245,9 +204,9 @@ test fn witness_a_pool_receipt_from_another_host_is_refused() -> Bool {
   yields_command(
     outcome: activation_for(
       cache_ready: fully_verified_ready(host: d.host, unit: intended),
-      pool_ready: HostCompilePoolReady {
+      pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady {
         host: "srv2",
-        slice_unit: gunbc_managed_compile_pool_slice,
+        slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
         pool_declared: true,
         pool_observed: true,
       },
@@ -261,9 +220,9 @@ test fn witness_a_pool_receipt_naming_another_slice_is_refused() -> Bool {
   yields_command(
     outcome: activation_for(
       cache_ready: fully_verified_ready(host: d.host, unit: intended),
-      pool_ready: HostCompilePoolReady {
+      pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady {
         host: d.host,
-        slice_unit: "some-other.slice" as NonEmptyStr,
+        slice_unit: "some-other.slice" as std.types.NonEmptyStr,
         pool_declared: true,
         pool_observed: true,
       },
@@ -271,21 +230,21 @@ test fn witness_a_pool_receipt_naming_another_slice_is_refused() -> Bool {
   ) == false
 }
 
-fn wt_missing_deploy() -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
     unit_user: "unadmitted",
     job_user: "unadmitted",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 1,
   }
 }
 
-fn wt_srv4_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv4) {
-    Present { value: d } => d
-    Absent => wt_missing_deploy()
+fn wt_srv4_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => wt_missing_deploy()
   }
 }

@@ -1,19 +1,16 @@
 module gunbc.reference_closure_binder_seed_growth
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth { SeedGrowthJustification }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data reference_closure_binder_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+data reference_closure_binder_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExprVarClass", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExprVarClassification", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "binder_names_of", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "pattern_binder_names", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "reference_collector_binder_fixtures", field: WholeDeclaration }
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExprVarClass", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExprVarClassification", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "binder_names_of", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "pattern_binder_names", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "reference_collector_binder_fixtures", field: std.decl_ref.WholeDeclaration }
   ],
   reason: "The reference-closure collector runs inside the v1 seed's own resolve path, building the index that any .dag authority would itself need in order to evaluate. A .dag realization of it would require the closure it computes, so the ordering constraint is real rather than a preference. The repair replaces a predicate that matched nothing on the prepared tree -- binding_kind is stamped only on inference's tree -- with a lexical binder walk and a closed classification whose unsupported-binder arm refuses rather than guessing.",
-  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete when the reference closure is derived from a v2 carrier that does not itself require the closure to evaluate -- i.e. when index construction stops being the seed's own bootstrap step. Until that ordering is broken the items above cannot move, and no partial migration of them is admissible: a split between a .dag classifier and a seed walk would be two authorities for one decision.",
   current_boundary: "Confined to reference-edge collection for bare ExprVar occurrences in v1_compiler.cli_run. The classification is closed (ExprVarClass) and its unsupported-binder arm refuses; it decides no other question and no other caller consumes ExprVarClassification. Three existing items -- collect_node_refs, collect_node_refs_inner, reference_resolution_facts -- were modified rather than added and are ExistingSeedItemModified, not netted against these additions."
 }

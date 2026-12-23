@@ -1,16 +1,14 @@
 module gunbc.devboot.program
 
-import std.types { String, Bool, List }
-import extdeps.rust.cargo { CargoTarget, Bin }
 
 data devboot_program_package: String = "v1-compiler"
 
-fn offered_programs() -> List<String> {
+fn offered_programs() -> std.types.List<String> {
   ["gunbc"]
 }
 
 type ProgramSelection
-  = ProgramSelected { package: String, cargo_target: CargoTarget, bin_name: String }
+  = ProgramSelected { package: String, cargo_target: extdeps.rust.cargo.CargoTarget, bin_name: String }
   | ProgramNotOffered { program: String }
 
 fn program_is_offered(program: String) -> Bool {
@@ -21,7 +19,7 @@ fn select_program(program: String) -> ProgramSelection {
   if program_is_offered(program: program) {
     ProgramSelected {
       package: devboot_program_package,
-      cargo_target: Bin { name: program },
+      cargo_target: extdeps.rust.cargo.Bin { name: program },
       bin_name: program,
     }
   } else {

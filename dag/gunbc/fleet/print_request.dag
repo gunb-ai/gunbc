@@ -1,22 +1,11 @@
 module gunbc.fleet.print_request
-import std.types { String, NonEmptyStr, Bool, List }
-import std.algebra { FreeSemigroup, non_empty_to_list, Cons, Empty }
-import std.host_text { string_split_on }
-import std.content_hash { Sha256Digest }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, FieldRead, FieldAbsent, FieldMalformed }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity }
-import product.printed_chassis.print_workflow { RequestedPlate }
-import gunbc.fleet.printer_job_monitor { observe_job, JobObservation, JobRunning, JobCompletedAwaitingInspection, JobPaused, JobFailed, JobUnresolved }
 
 type PrintRequest {
-  request_id: NonEmptyStr
-  root: NonEmptyStr
-  plates: FreeSemigroup<NonEmptyStr>
-  recipe: NonEmptyStr
-  printer: PhysicalAssetIdentity
+  request_id: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
+  plates: std.algebra.FreeSemigroup<std.types.NonEmptyStr>
+  recipe: std.types.NonEmptyStr
+  printer: product.placement_supply.PhysicalAssetIdentity
 }
 
 fn plate_name_char(ch: String) -> Bool {
@@ -30,46 +19,46 @@ fn plate_name_admitted(plate: String) -> Bool {
   string_length(s: plate) > 0 && char_at(s: plate, pos: 0) != "-" && plate_name_from(s: plate, i: 0)
 }
 
-fn plate_plan_files(request: PrintRequest) -> List<RequestedPlate>? {
-  let plates = non_empty_to_list(xs: request.plates)
+fn plate_plan_files(request: PrintRequest) -> std.types.List<product.printed_chassis.print_workflow.RequestedPlate>? {
+  let plates = std.algebra.non_empty_to_list(xs: request.plates)
   if all(plates, p => plate_name_admitted(plate: p as String)) {
-    Present { value: map(plates, p => RequestedPlate { name: p, plan_file: join(["artifacts/printing/", request.root as String, "/", p as String, ".json"], "") }) }
+    Present { value: map(plates, p => product.printed_chassis.print_workflow.RequestedPlate { name: p, plan_file: join(["artifacts/printing/", request.root as String, "/", p as String, ".json"], "") }) }
   } else { none }
 }
 
-fn plates_wire(plates: FreeSemigroup<NonEmptyStr>) -> String { join(map(non_empty_to_list(xs: plates), p => p as String), ",") }
+fn plates_wire(plates: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> String { join(map(std.algebra.non_empty_to_list(xs: plates), p => p as String), ",") }
 
-fn plates_from_wire(s: String) -> FreeSemigroup<NonEmptyStr>? { plates_from_names(names: string_split_on(s: s, delimiter: ",")) }
+fn plates_from_wire(s: String) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr>? { plates_from_names(names: std.host_text.string_split_on(s: s, delimiter: ",")) }
 
-fn plates_from_names(names: List<String>) -> FreeSemigroup<NonEmptyStr>? {
+fn plates_from_names(names: std.types.List<String>) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr>? {
   if !all(names, n => plate_name_admitted(plate: n)) { return none }
   if !all(names, n => count(filter(names, m => m == n)) == 1) { return none }
   match names {
-    Empty => none
-    Cons { head: h, tail: t } => Present { value: FreeSemigroup { head: h as NonEmptyStr, tail: map(t, n => n as NonEmptyStr) } }
+    std.algebra.Empty => none
+    std.algebra.Cons { head: h, tail: t } => Present { value: std.algebra.FreeSemigroup { head: h as std.types.NonEmptyStr, tail: map(t, n => n as std.types.NonEmptyStr) } }
   }
 }
 
 type PrintRequestRecord {
   request: PrintRequest
-  source_revision: NonEmptyStr
-  artifact_sha256: Sha256Digest
-  artifact_location: NonEmptyStr
-  attempt_id: NonEmptyStr
+  source_revision: std.types.NonEmptyStr
+  artifact_sha256: std.content_hash.Sha256Digest
+  artifact_location: std.types.NonEmptyStr
+  attempt_id: std.types.NonEmptyStr
 }
 
-fn text_sha256(s: String) -> String { sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: s))) }
+fn text_sha256(s: String) -> String { extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: s))) }
 
-fn print_attempt_id(request: PrintRequest, artifact_sha256: Sha256Digest) -> NonEmptyStr {
-  concat("print-attempt-", text_sha256(s: serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "gunbc.print-attempt.v1")),
-    json_kv(key: "request_id", value: json_string(s: request.request_id as String)),
-    json_kv(key: "printer", value: json_string(s: request.printer as String)),
-    json_kv(key: "artifact_sha256", value: json_string(s: artifact_sha256.hex as String)),
-  ])))) as NonEmptyStr
+fn print_attempt_id(request: PrintRequest, artifact_sha256: std.content_hash.Sha256Digest) -> std.types.NonEmptyStr {
+  concat("print-attempt-", text_sha256(s: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "gunbc.print-attempt.v1")),
+    extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: request.request_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "printer", value: extdeps.languages.json.emit.json_string(s: request.printer as String)),
+    extdeps.languages.json.emit.json_kv(key: "artifact_sha256", value: extdeps.languages.json.emit.json_string(s: artifact_sha256.hex as String)),
+  ])))) as std.types.NonEmptyStr
 }
 
-fn request_record_name(request_id: NonEmptyStr) -> String { concat(text_sha256(s: request_id as String), ".request.json") }
+fn request_record_name(request_id: std.types.NonEmptyStr) -> String { concat(text_sha256(s: request_id as String), ".request.json") }
 
 fn record_matches(record: PrintRequestRecord, request: PrintRequest) -> Bool {
   record.request.request_id == request.request_id && record.request.root == request.root &&
@@ -80,7 +69,7 @@ fn record_matches(record: PrintRequestRecord, request: PrintRequest) -> Bool {
 type PrintEvidence
   = NoRequestRecord
   | RecordedNotClaimed { printer_ready: Bool }
-  | ClaimedObserved { job: JobObservation }
+  | ClaimedObserved { job: gunbc.fleet.printer_job_monitor.JobObservation }
   | CompletionRecorded
   | CompletionRecordMismatched
 
@@ -101,11 +90,11 @@ fn print_standing(evidence: PrintEvidence) -> PrintStanding {
     CompletionRecorded => Completed
     CompletionRecordMismatched => NeedsAttention
     ClaimedObserved { job: j } => match j {
-      JobRunning => Printing
-      JobCompletedAwaitingInspection => CompletedAwaitingRecord
-      JobPaused => NeedsAttention
-      JobFailed => NeedsAttention
-      JobUnresolved => StartOutcomeUnknown
+      gunbc.fleet.printer_job_monitor.JobRunning => Printing
+      gunbc.fleet.printer_job_monitor.JobCompletedAwaitingInspection => CompletedAwaitingRecord
+      gunbc.fleet.printer_job_monitor.JobPaused => NeedsAttention
+      gunbc.fleet.printer_job_monitor.JobFailed => NeedsAttention
+      gunbc.fleet.printer_job_monitor.JobUnresolved => StartOutcomeUnknown
     }
   }
 }
@@ -133,36 +122,36 @@ fn print_action(s: PrintStanding) -> PrintAction {
   }
 }
 
-fn field(v: JsonValue, key: String) -> NonEmptyStr? {
-  match json_field_string(obj: v, key: key) { FieldRead { value: s } => if s == "" { none } else { Present { value: s as NonEmptyStr } } FieldAbsent => none FieldMalformed { cause: _ } => none }
+fn field(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
+  match extdeps.languages.json.parse.json_field_string(obj: v, key: key) { extdeps.languages.json.parse.FieldRead { value: s } => if s == "" { none } else { Present { value: s as std.types.NonEmptyStr } } extdeps.languages.json.parse.FieldAbsent => none extdeps.languages.json.parse.FieldMalformed { cause: _ } => none }
 }
-fn field_is(v: JsonValue, key: String, expected: String) -> Bool {
+fn field_is(v: extdeps.languages.json.emit.JsonValue, key: String, expected: String) -> Bool {
   match field(v: v, key: key) { Present { value: s } => (s as String) == expected Absent => false }
 }
-fn completion_text(record: PrintRequestRecord, remote: NonEmptyStr, run_id: String, report: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "gunbc.print-completion.v2")),
-    json_kv(key: "request_id", value: json_string(s: record.request.request_id as String)),
-    json_kv(key: "printer", value: json_string(s: record.request.printer as String)),
-    json_kv(key: "attempt_id", value: json_string(s: record.attempt_id as String)),
-    json_kv(key: "artifact_sha256", value: json_string(s: record.artifact_sha256.hex as String)),
-    json_kv(key: "remote_name", value: json_string(s: remote as String)),
-    json_kv(key: "run_id", value: json_string(s: run_id)),
-    json_kv(key: "printer_report", value: json_string(s: report)),
-    json_kv(key: "meaning", value: json_string(s: "the printer finished this attempt; fit and visual acceptance are separate observations")),
+fn completion_text(record: PrintRequestRecord, remote: std.types.NonEmptyStr, run_id: String, report: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "gunbc.print-completion.v2")),
+    extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: record.request.request_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "printer", value: extdeps.languages.json.emit.json_string(s: record.request.printer as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_id", value: extdeps.languages.json.emit.json_string(s: record.attempt_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "artifact_sha256", value: extdeps.languages.json.emit.json_string(s: record.artifact_sha256.hex as String)),
+    extdeps.languages.json.emit.json_kv(key: "remote_name", value: extdeps.languages.json.emit.json_string(s: remote as String)),
+    extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: run_id)),
+    extdeps.languages.json.emit.json_kv(key: "printer_report", value: extdeps.languages.json.emit.json_string(s: report)),
+    extdeps.languages.json.emit.json_kv(key: "meaning", value: extdeps.languages.json.emit.json_string(s: "the printer finished this attempt; fit and visual acceptance are separate observations")),
   ]))
 }
 
-fn retained_report_proves_completion(v: JsonValue, remote: NonEmptyStr) -> Bool {
+fn retained_report_proves_completion(v: extdeps.languages.json.emit.JsonValue, remote: std.types.NonEmptyStr) -> Bool {
   match field(v: v, key: "printer_report") {
     Absent => false
-    Present { value: report } => match observe_job(text: report as String, remote: remote as String) { JobCompletedAwaitingInspection => true _ => false }
+    Present { value: report } => match gunbc.fleet.printer_job_monitor.observe_job(text: report as String, remote: remote as String) { gunbc.fleet.printer_job_monitor.JobCompletedAwaitingInspection => true _ => false }
   }
 }
-fn completion_matches(text: String, record: PrintRequestRecord, remote: NonEmptyStr) -> Bool {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => false
-    JsonDocumentParsed { value: v } =>
+fn completion_matches(text: String, record: PrintRequestRecord, remote: std.types.NonEmptyStr) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       field_is(v: v, key: "schema", expected: "gunbc.print-completion.v2") &&
       field_is(v: v, key: "request_id", expected: record.request.request_id as String) &&
       field_is(v: v, key: "printer", expected: record.request.printer as String) &&

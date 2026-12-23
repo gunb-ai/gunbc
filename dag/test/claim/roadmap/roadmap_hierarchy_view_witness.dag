@@ -1,119 +1,66 @@
 module test.claim.roadmap.roadmap_hierarchy_view_witness
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
-import gunbc.harness.harness_throughput { RoundsUnobserved }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge, MemberOf, AdmittedRoot, section_group }
-import gunbc.roadmap.roadmap_status { AuthoredLine }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_authority { roadmap_node, edge, nid, declared_roadmap_nodes, declared_roadmap_edges }
-import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_lineage {
-  LineageRooted, LineageNoParent, LineageUndeclared, LineageCyclic,
-}
-import gunbc.roadmap.roadmap_issue_location { issue_page_path }
-import gunbc.roadmap.roadmap_presentation {
-  WorkRowView, OpenLifecycle, SchedulingReady, NoActiveWork, ActionView, NoDisclosure, ObservationsNominal, row_graph,
-}
-import gunbc.roadmap.roadmap_issue_status { DisplayReady, DisplayDone, DisplayBlocked, DisplayUnknown }
-import gunbc.roadmap.roadmap_hierarchy_view {
-  IssueHierarchyView, issue_hierarchy_view,
-  NodeStatus, NodeStatusDerived, NodeStatusAccepted, NodeStatusWithheld, NodeStatusUnavailable, node_status_derived, node_status_is_closed,
-  NodeChainRooted, NodeChainRefused,
-  NodeRelation, RowChildrenNotCarried, RowChildrenExpandable,
-  relation_summary, relation_count_text,
-}
-import gunbc.roadmap.roadmap_page { issue_detail_page, issue_detail_hierarchy_for, RowObservations, page_launch_context }
 
-fn hv_node(id: String, title: String, project: String) -> RoadmapNode {
-  roadmap_node(identity: concat("rnfx_", id), id: id, owner: "", carriers: [], line: AuthoredLine { content: title },
-    parent: if project == "" { Present { value: AdmittedRoot } } else { Present { value: MemberOf { project: project, contribution: "fixture contribution" as NonEmptyStr } } })
+
+fn hv_node(id: String, title: String, closes: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: concat("rnfx_", id), id: id, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.AuthoredLine { content: title },
+    parent: if closes == "" { Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot } } else { Present { value: gunbc.roadmap.roadmap_model.Closes { target: closes } } })
 }
 
-fn hv_orphan(id: String, title: String) -> RoadmapNode {
-  roadmap_node(identity: concat("rnfx_", id), id: id, owner: "", carriers: [], line: AuthoredLine { content: title })
+fn hv_orphan(id: String, title: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: concat("rnfx_", id), id: id, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.AuthoredLine { content: title })
 }
 
-fn hv_nodes() -> List<RoadmapNode> {
+fn hv_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   [
-    hv_node(id: "hv-root", title: "Root title", project: ""),
-    hv_node(id: "hv-proj", title: "Project title", project: "hv-root"),
-    hv_node(id: "hv-mid", title: "Mid title", project: "hv-proj"),
-    hv_node(id: "hv-leaf", title: "Leaf title", project: "hv-mid"),
-    hv_node(id: "hv-sib", title: "Sibling title", project: "hv-mid"),
-    hv_node(id: "hv-ext", title: "External title", project: "hv-root"),
+    hv_node(id: "hv-root", title: "Root title", closes: ""),
+    hv_node(id: "hv-proj", title: "Project title", closes: "hv-root"),
+    hv_node(id: "hv-mid", title: "Mid title", closes: "hv-proj"),
+    hv_node(id: "hv-leaf", title: "Leaf title", closes: "hv-mid"),
+    hv_node(id: "hv-sib", title: "Sibling title", closes: "hv-mid"),
+    hv_node(id: "hv-ext", title: "External title", closes: ""),
   ]
 }
 
-fn hv_edges() -> List<RoadmapEdge> {
+fn hv_edges() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
   [
-    edge(child: "hv-mid", parent: "hv-leaf"),
-    edge(child: "hv-mid", parent: "hv-ext"),
-    edge(child: "hv-proj", parent: "hv-mid"),
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-mid", parent: "hv-leaf"),
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-mid", parent: "hv-ext"),
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-proj", parent: "hv-mid"),
   ]
 }
 
-fn hv_status(rn: RoadmapNode) -> NodeStatus {
-  if (rn.node as String) == "hv-leaf" { node_status_derived(status: DisplayDone) }
-  else if (rn.node as String) == "hv-ext" { node_status_derived(status: DisplayBlocked) }
-  else { node_status_derived(status: DisplayReady) }
+fn hv_status(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_hierarchy_view.NodeStatus {
+  if (rn.node as String) == "hv-leaf" { gunbc.roadmap.roadmap_hierarchy_view.node_status_derived(status: gunbc.roadmap.roadmap_issue_status.DisplayDone) }
+  else if (rn.node as String) == "hv-ext" { gunbc.roadmap.roadmap_hierarchy_view.node_status_derived(status: gunbc.roadmap.roadmap_issue_status.DisplayBlocked) }
+  else { gunbc.roadmap.roadmap_hierarchy_view.node_status_derived(status: gunbc.roadmap.roadmap_issue_status.DisplayReady) }
 }
 
-fn hv_view(id: String) -> IssueHierarchyView {
-  issue_hierarchy_view(node: nid(s: id), nodes: hv_nodes(), edges: hv_edges(), status_of: hv_status)
+fn hv_view(id: String) -> gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView {
+  gunbc.roadmap.roadmap_hierarchy_view.issue_hierarchy_view(node: gunbc.roadmap.roadmap_authority.nid(s: id), nodes: hv_nodes(), edges: hv_edges(), status_of: hv_status)
 }
 
-fn hv_slugs(relation: NodeRelation) -> List<String> {
+fn hv_slugs(relation: gunbc.roadmap.roadmap_hierarchy_view.NodeRelation) -> std.types.List<String> {
   map(relation.rows, row => row.node.slug)
 }
 
-test fn witness_deep_chain_yields_every_ancestor_in_order() -> Bool {
+test fn witness_deep_chain_yields_every_ancestor_past_the_closed_target_in_order() -> Bool {
   match hv_view(id: "hv-leaf").chain {
-    NodeChainRefused { refusal: _ } => false
-    NodeChainRooted { ancestors, self_node } =>
-      map(ancestors, a => a.slug) == ["hv-root", "hv-proj", "hv-mid"]
-        && map(ancestors, a => a.title) == ["Root title", "Project title", "Mid title"]
+    gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal: _ } => false
+    gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors, self_node } =>
+      map(ancestors, a => a.slug) == ["hv-root", "hv-proj"]
+        && map(ancestors, a => a.title) == ["Root title", "Project title"]
         && self_node.slug == "hv-leaf"
-        && self_node.route == issue_page_path(node_id: "hv-leaf")
+        && self_node.route == gunbc.roadmap.roadmap_issue_location.issue_page_path(node_id: "hv-leaf")
   }
 }
 
-test fn witness_sub_issue_that_blocks_has_one_presentation_in_both_relations() -> Bool {
-  let view = hv_view(id: "hv-mid")
-  let as_sub_issue = filter(view.membership.sub_issues.rows, row => row.node.slug == "hv-leaf").first()
-  let as_blocker = filter(view.dependency.blocked_by.rows, row => row.node.slug == "hv-leaf").first()
-  hv_slugs(relation: view.membership.sub_issues) == ["hv-leaf", "hv-sib"]
-    && hv_slugs(relation: view.dependency.blocked_by) == ["hv-leaf", "hv-ext"]
-    && hv_slugs(relation: view.membership.parent) == ["hv-proj"]
-    && hv_slugs(relation: view.dependency.blocking) == ["hv-proj"]
-    && (match as_sub_issue {
-      Absent => false
-      Present { value: sub } => match as_blocker {
-        Absent => false
-        Present { value: blocker } =>
-          sub.node == blocker.node
-            && (match sub.children { RowChildrenExpandable { count: n } => n == 0  RowChildrenNotCarried => false })
-            && (match blocker.children { RowChildrenNotCarried => true  RowChildrenExpandable { count: _ } => false })
-      }
-    })
-}
-
-test fn witness_sub_issue_row_counts_its_own_sub_issues_without_loading_them() -> Bool {
-  match hv_view(id: "hv-proj").membership.sub_issues.rows.first() {
-    Absent => false
-    Present { value: row } =>
-      row.node.slug == "hv-mid"
-        && (match row.children { RowChildrenExpandable { count: n } => n == 2  RowChildrenNotCarried => false })
-  }
-}
-
-fn hv_diamond(id: String) -> IssueHierarchyView {
-  issue_hierarchy_view(node: nid(s: id), nodes: hv_nodes(), edges: [
-    edge(child: "hv-proj", parent: "hv-mid"),
-    edge(child: "hv-proj", parent: "hv-ext"),
-    edge(child: "hv-mid", parent: "hv-leaf"),
-    edge(child: "hv-ext", parent: "hv-leaf"),
+fn hv_diamond(id: String) -> gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView {
+  gunbc.roadmap.roadmap_hierarchy_view.issue_hierarchy_view(node: gunbc.roadmap.roadmap_authority.nid(s: id), nodes: hv_nodes(), edges: [
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-proj", parent: "hv-mid"),
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-proj", parent: "hv-ext"),
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-mid", parent: "hv-leaf"),
+    gunbc.roadmap.roadmap_authority.edge(child: "hv-ext", parent: "hv-leaf"),
   ], status_of: hv_status)
 }
 
@@ -133,99 +80,85 @@ test fn witness_dependency_diamond_lists_each_edge_once() -> Bool {
 test fn witness_chain_keeps_each_lineage_refusal_arm() -> Bool {
   let nodes = concat(hv_nodes(), [
     hv_orphan(id: "hv-orphan", title: "Orphan"),
-    hv_node(id: "hv-ghosted", title: "Ghosted", project: "hv-ghost"),
-    hv_node(id: "hv-loop-a", title: "Loop a", project: "hv-loop-b"),
-    hv_node(id: "hv-loop-b", title: "Loop b", project: "hv-loop-a"),
+    hv_node(id: "hv-ghosted", title: "Ghosted", closes: "hv-ghost"),
+    hv_node(id: "hv-loop-a", title: "Loop a", closes: "hv-loop-b"),
+    hv_node(id: "hv-loop-b", title: "Loop b", closes: "hv-loop-a"),
   ])
-  let chain_of = fn(id) { issue_hierarchy_view(node: nid(s: id), nodes: nodes, edges: [], status_of: hv_status).chain }
-  (match chain_of("hv-sib") { NodeChainRooted { ancestors, self_node: _ } => count(ancestors) == 3  NodeChainRefused { refusal: _ } => false })
+  let chain_of = fn(id) { gunbc.roadmap.roadmap_hierarchy_view.issue_hierarchy_view(node: gunbc.roadmap.roadmap_authority.nid(s: id), nodes: nodes, edges: [], status_of: hv_status).chain }
+  (match chain_of("hv-sib") { gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors, self_node: _ } => count(ancestors) == 2  gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal: _ } => false })
     && (match chain_of("hv-orphan") {
-      NodeChainRooted { ancestors: _, self_node: _ } => false
-      NodeChainRefused { refusal } => match refusal {
-        LineageNoParent { walked: _, at } => at == "hv-orphan"
-        LineageRooted { ids: _ } => false
-        LineageUndeclared { walked: _, node_id: _ } => false
-        LineageCyclic { node_id: _ } => false
+      gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors: _, self_node: _ } => false
+      gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal } => match refusal {
+        gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at } => at == "hv-orphan"
+        gunbc.roadmap.roadmap_lineage.LineageRooted { ids: _ } => false
+        gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => false
+        gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => false
       }
     })
     && (match chain_of("hv-ghosted") {
-      NodeChainRooted { ancestors: _, self_node: _ } => false
-      NodeChainRefused { refusal } => match refusal {
-        LineageUndeclared { walked: _, node_id } => node_id == "hv-ghost"
-        LineageRooted { ids: _ } => false
-        LineageNoParent { walked: _, at: _ } => false
-        LineageCyclic { node_id: _ } => false
+      gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors: _, self_node: _ } => false
+      gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal } => match refusal {
+        gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id } => node_id == "hv-ghost"
+        gunbc.roadmap.roadmap_lineage.LineageRooted { ids: _ } => false
+        gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => false
+        gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => false
       }
     })
     && (match chain_of("hv-loop-a") {
-      NodeChainRooted { ancestors: _, self_node: _ } => false
-      NodeChainRefused { refusal } => match refusal {
-        LineageCyclic { node_id: _ } => true
-        LineageRooted { ids: _ } => false
-        LineageNoParent { walked: _, at: _ } => false
-        LineageUndeclared { walked: _, node_id: _ } => false
+      gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors: _, self_node: _ } => false
+      gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal } => match refusal {
+        gunbc.roadmap.roadmap_lineage.LineageCyclic { node_id: _ } => true
+        gunbc.roadmap.roadmap_lineage.LineageRooted { ids: _ } => false
+        gunbc.roadmap.roadmap_lineage.LineageNoParent { walked: _, at: _ } => false
+        gunbc.roadmap.roadmap_lineage.LineageUndeclared { walked: _, node_id: _ } => false
       }
     })
-}
-
-test fn witness_undeclared_parent_is_named_not_shown() -> Bool {
-  let nodes = concat(hv_nodes(), [hv_node(id: "hv-ghosted", title: "Ghosted", project: "hv-ghost")])
-  let parent = issue_hierarchy_view(node: nid(s: "hv-ghosted"), nodes: nodes, edges: [], status_of: hv_status).membership.parent
-  count(parent.rows) == 0 && parent.undeclared == ["hv-ghost"]
 }
 
 test fn witness_relation_counts_equal_the_rows() -> Bool {
   let view = hv_view(id: "hv-mid")
-  let sub = relation_summary(relation: view.membership.sub_issues)
-  let blocked = relation_summary(relation: view.dependency.blocked_by)
-  let partial = issue_hierarchy_view(node: nid(s: "hv-mid"), nodes: hv_nodes(), edges: hv_edges(), status_of: fn(rn) {
-    if (rn.node as String) == "hv-sib" { NodeStatusUnavailable { reason: "planted" } } else { hv_status(rn: rn) }
-  }).membership.sub_issues
-  sub.total == count(view.membership.sub_issues.rows)
-    && sub.total == 2 && sub.closed == 1 && sub.status_unavailable == 0
-    && relation_count_text(relation: view.membership.sub_issues) == "1/2"
-    && blocked.total == count(view.dependency.blocked_by.rows)
-    && blocked.total == 2 && blocked.closed == 1
-    && relation_count_text(relation: view.dependency.blocked_by) == "2"
-    && relation_summary(relation: partial).status_unavailable == 1
-    && relation_count_text(relation: partial) == "2"
+  let blocked = gunbc.roadmap.roadmap_hierarchy_view.relation_summary(relation: view.dependency.blocked_by)
+  let partial = gunbc.roadmap.roadmap_hierarchy_view.issue_hierarchy_view(node: gunbc.roadmap.roadmap_authority.nid(s: "hv-mid"), nodes: hv_nodes(), edges: hv_edges(), status_of: fn(rn) {
+    if (rn.node as String) == "hv-ext" { gunbc.roadmap.roadmap_hierarchy_view.NodeStatusUnavailable { reason: "planted" } } else { hv_status(rn: rn) }
+  }).dependency.blocked_by
+  blocked.total == count(view.dependency.blocked_by.rows)
+    && blocked.total == 2 && blocked.closed == 1 && blocked.status_unavailable == 0
+    && gunbc.roadmap.roadmap_hierarchy_view.relation_summary(relation: partial).status_unavailable == 1
 }
 
 test fn witness_closed_count_reads_the_closure_fact_not_the_status_word() -> Bool {
   let counted = fn(status_of) {
-    issue_hierarchy_view(node: nid(s: "hv-mid"), nodes: hv_nodes(), edges: hv_edges(), status_of: status_of).membership.sub_issues
+    gunbc.roadmap.roadmap_hierarchy_view.issue_hierarchy_view(node: gunbc.roadmap.roadmap_authority.nid(s: "hv-mid"), nodes: hv_nodes(), edges: hv_edges(), status_of: status_of).dependency.blocked_by
   }
   let unknown_but_closed = counted(fn(rn) {
-    if (rn.node as String) == "hv-sib" { NodeStatusDerived { status: DisplayUnknown, closed: true } } else { hv_status(rn: rn) }
+    if (rn.node as String) == "hv-ext" { gunbc.roadmap.roadmap_hierarchy_view.NodeStatusDerived { status: gunbc.roadmap.roadmap_issue_status.DisplayUnknown, closed: true } } else { hv_status(rn: rn) }
   })
   let done_word_not_closed = counted(fn(rn) {
-    if (rn.node as String) == "hv-sib" { NodeStatusDerived { status: DisplayDone, closed: false } } else { hv_status(rn: rn) }
+    if (rn.node as String) == "hv-ext" { gunbc.roadmap.roadmap_hierarchy_view.NodeStatusDerived { status: gunbc.roadmap.roadmap_issue_status.DisplayDone, closed: false } } else { hv_status(rn: rn) }
   })
-  relation_summary(relation: unknown_but_closed).closed == 2
-    && relation_summary(relation: unknown_but_closed).status_unavailable == 0
-    && relation_count_text(relation: unknown_but_closed) == "2/2"
-    && relation_summary(relation: done_word_not_closed).closed == 1
-    && relation_count_text(relation: done_word_not_closed) == "1/2"
+  gunbc.roadmap.roadmap_hierarchy_view.relation_summary(relation: unknown_but_closed).closed == 2
+    && gunbc.roadmap.roadmap_hierarchy_view.relation_summary(relation: unknown_but_closed).status_unavailable == 0
+    && gunbc.roadmap.roadmap_hierarchy_view.relation_summary(relation: done_word_not_closed).closed == 1
 }
 
-fn hv_row(id: String, title: String) -> WorkRowView {
-  WorkRowView {
-    node_id: id,
+fn hv_row(id: String, title: String) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
+  gunbc.roadmap.roadmap_presentation.WorkRowView {
+    node_id: id, identity: join(["rnfx_", id], "") as gunbc.planning.piece.MintedIdentity,
     headline: title,
     summary: none,
-    lifecycle: OpenLifecycle,
-    scheduling: SchedulingReady,
-    activity: NoActiveWork,
-    action: ActionView { primary_action: none, secondary_actions: [] },
+    lifecycle: gunbc.roadmap.roadmap_presentation.OpenLifecycle,
+    scheduling: gunbc.roadmap.roadmap_presentation.SchedulingReady,
+    activity: gunbc.roadmap.roadmap_presentation.NoActiveWork,
+    action: gunbc.roadmap.roadmap_presentation.ActionView { primary_action: none, secondary_actions: [] },
     supporting_facts: [],
-    disclosure: NoDisclosure,
-    rounds: RoundsUnobserved { reason: "fixture models no provider event stream" as NonEmptyStr },
+    disclosure: gunbc.roadmap.roadmap_presentation.NoDisclosure,
+    rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "fixture models no provider event stream" as std.types.NonEmptyStr },
     worker_alive: false,
     standing: none,
     assignment: none,
     attempt_stale: false,
     profiles: [],
-      retired_blockers: [] as List<String>,
+      retired_blockers: [] as std.types.List<String>,
   }
 }
 
@@ -234,20 +167,17 @@ fn hv_occurrences(s: String, pattern: String) -> Int {
 }
 
 test fn witness_rendered_issue_page_links_only_canonical_routes() -> Bool {
-  let page = issue_detail_page(view: hv_row(id: "hv-mid", title: "Mid title"), hierarchy: hv_view(id: "hv-mid"), observation: ObservationsNominal, attempts: [], events: [], viewer: "", recents: [], expected_revision: "")
-  match try_serialize_html_source(node: page) {
-    EmitRejected { reason: _ } => false
-    EmitOk { html: h } => {
-      let linked = ["hv-root", "hv-proj", "hv-leaf", "hv-sib", "hv-ext"]
-      let canonical = fold(linked, init: 0, f: (acc, id) => acc + hv_occurrences(s: h, pattern: join(["href=\"", issue_page_path(node_id: id), "\""], "")))
-      all(linked, id => string_contains(s: h, pattern: join(["href=\"", issue_page_path(node_id: id), "\""], "")))
+  let page = gunbc.roadmap.roadmap_page.issue_detail_page(view: hv_row(id: "hv-mid", title: "Mid title"), hierarchy: hv_view(id: "hv-mid"), observation: gunbc.roadmap.roadmap_presentation.ObservationsNominal, attempts: [], events: [], viewer: "", recents: [], expected_revision: "")
+  match extdeps.languages.html.try_serialize_html_source(node: page) {
+    extdeps.languages.html.EmitRejected { reason: _ } => false
+    extdeps.languages.html.EmitOk { html: h } => {
+      let linked = ["hv-root", "hv-proj", "hv-leaf", "hv-ext"]
+      let canonical = fold(linked, init: 0, f: (acc, id) => acc + hv_occurrences(s: h, pattern: join(["href=\"", gunbc.roadmap.roadmap_issue_location.issue_page_path(node_id: id), "\""], "")))
+      all(linked, id => string_contains(s: h, pattern: join(["href=\"", gunbc.roadmap.roadmap_issue_location.issue_page_path(node_id: id), "\""], "")))
         && hv_occurrences(s: h, pattern: "href=\"") == canonical
         && !string_contains(s: h, pattern: "/project/")
-        && !string_contains(s: h, pattern: join(["href=\"", issue_page_path(node_id: "hv-mid"), "\""], ""))
-        && string_contains(s: h, pattern: "<small class=\"issue-graph-state\">Done</small>")
-        && string_contains(s: h, pattern: "<small class=\"issue-graph-state\">Ready</small>")
-        && !string_contains(s: h, pattern: "<small class=\"issue-graph-state\">open</small>")
-        && string_contains(s: h, pattern: "<span class=\"issue-membership-count\" aria-hidden=\"true\">1/2</span>")
+        && !string_contains(s: h, pattern: join(["href=\"", gunbc.roadmap.roadmap_issue_location.issue_page_path(node_id: "hv-mid"), "\""], ""))
+        && !string_contains(s: h, pattern: "issue-membership")
     }
   }
 }
@@ -256,19 +186,19 @@ fn hv_real_node_id() -> String { "ci-parse-publication-guard" }
 
 fn hv_real_prerequisite_id() -> String { "ci-parse-publication-proof" }
 
-fn real_hierarchy(accepted: List<String>, withheld: List<String>) -> IssueHierarchyView? {
-  let declared = declared_roadmap_nodes()
+fn real_hierarchy(accepted: std.types.List<String>, withheld: std.types.List<String>) -> gunbc.roadmap.roadmap_hierarchy_view.IssueHierarchyView? {
+  let declared = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
   let plan = filter(declared, n => (n.node as String) == hv_real_node_id())
-  let edges = filter(declared_roadmap_edges(), e => (e.child as String) == hv_real_node_id())
-  let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection { title: "", elements: [section_group(label: "", nodes: plan, edges: [])] }] }
-  let obs = RowObservations {
-    graph: row_graph(nodes: plan, edges: [], accepted: [], withheld: [], receipt_mismatched: []), merged: [], attempts: [], attempts_refused: none,
-    standings: StandingsUnobserved { reason: "witness supplies no standings" },
-    launch: page_launch_context(doc: doc, merged: [], launch: launch_host_unobserved_static_render(), accepted: [], withheld: [], receipt_mismatched: []),
+  let edges = filter(gunbc.roadmap.roadmap_authority.declared_roadmap_edges(), e => (e.child as String) == hv_real_node_id())
+  let doc = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [gunbc.roadmap.roadmap_document.RoadmapSection { title: "", elements: [gunbc.roadmap.roadmap_model.section_group(label: "", nodes: plan, edges: [])] }] }
+  let obs = gunbc.roadmap.roadmap_page.RowObservations {
+    graph: gunbc.roadmap.roadmap_presentation.row_graph(nodes: plan, edges: [], accepted: [], withheld: [], receipt_mismatched: []), merged: [], attempts: [], attempts_refused: none,
+    standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "witness supplies no standings" },
+    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: doc, merged: [], launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), accepted: [], withheld: [], receipt_mismatched: []),
     stale_nodes: [], profiles: [] }
   match plan.first() {
     Absent => none
-    Present { value: rn } => Present { value: issue_detail_hierarchy_for(rn: rn, plan: plan, declared: declared, edges: edges, obs: obs, accepted: map(accepted, id => nid(s: id)), withheld: map(withheld, id => nid(s: id))) }
+    Present { value: rn } => Present { value: gunbc.roadmap.roadmap_page.issue_detail_hierarchy_for(rn: rn, plan: plan, declared: declared, edges: edges, obs: obs, accepted: map(accepted, id => gunbc.roadmap.roadmap_authority.nid(s: id)), withheld: map(withheld, id => gunbc.roadmap.roadmap_authority.nid(s: id))) }
   }
 }
 
@@ -277,17 +207,14 @@ test fn witness_real_issue_page_lists_a_real_prerequisite_as_blocked_by_and_neve
     Absent => false
     Present { value: hierarchy } =>
       hv_slugs(relation: hierarchy.dependency.blocked_by) == [hv_real_prerequisite_id()]
-        && count(hierarchy.membership.parent.rows) == 0
-        && count(hierarchy.membership.parent.undeclared) == 0
-        && count(hierarchy.membership.sub_issues.rows) == 0
         && (match hierarchy.chain {
-          NodeChainRefused { refusal: _ } => false
-          NodeChainRooted { ancestors, self_node } => count(ancestors) == 0 && self_node.slug == hv_real_node_id()
+          gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal: _ } => false
+          gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors, self_node } => count(ancestors) == 0 && self_node.slug == hv_real_node_id()
         })
   }
 }
 
-fn real_prerequisite_statuses(listed_accepted: Bool) -> List<NodeStatus> {
+fn real_prerequisite_statuses(listed_accepted: Bool) -> std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodeStatus> {
   let listed = [hv_real_prerequisite_id()]
   match real_hierarchy(accepted: if listed_accepted { listed } else { [] }, withheld: if listed_accepted { [] } else { listed }) {
     Absent => []
@@ -297,20 +224,20 @@ fn real_prerequisite_statuses(listed_accepted: Bool) -> List<NodeStatus> {
 
 test fn witness_real_issue_page_shows_an_accepted_omitted_prerequisite_as_accepted() -> Bool {
   let statuses = real_prerequisite_statuses(listed_accepted: true)
-  count(statuses) > 0 && all(statuses, st => node_status_is_closed(status: st) && match st {
-    NodeStatusAccepted => true
-    NodeStatusWithheld => false
-    NodeStatusUnavailable { reason: _ } => false
-    NodeStatusDerived { status: _, closed: _ } => false
+  count(statuses) > 0 && all(statuses, st => gunbc.roadmap.roadmap_hierarchy_view.node_status_is_closed(status: st) && match st {
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusAccepted => true
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusWithheld => false
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusUnavailable { reason: _ } => false
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusDerived { status: _, closed: _ } => false
   })
 }
 
 test fn witness_real_issue_page_shows_a_withheld_omitted_prerequisite_as_withheld() -> Bool {
   let statuses = real_prerequisite_statuses(listed_accepted: false)
-  count(statuses) > 0 && all(statuses, st => !node_status_is_closed(status: st) && match st {
-    NodeStatusWithheld => true
-    NodeStatusAccepted => false
-    NodeStatusUnavailable { reason: _ } => false
-    NodeStatusDerived { status: _, closed: _ } => false
+  count(statuses) > 0 && all(statuses, st => !gunbc.roadmap.roadmap_hierarchy_view.node_status_is_closed(status: st) && match st {
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusWithheld => true
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusAccepted => false
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusUnavailable { reason: _ } => false
+    gunbc.roadmap.roadmap_hierarchy_view.NodeStatusDerived { status: _, closed: _ } => false
   })
 }

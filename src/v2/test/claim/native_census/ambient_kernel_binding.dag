@@ -1,36 +1,5 @@
 module v2.test.claim.native_census.ambient_kernel_binding
 
-import std.types { Bool, List, String }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, empty_map, fold_list, length }
-import v2.std.text { string_split }
-import v2.compiler.module_acquisition {
-  AcquiredModule,
-  AcquisitionComplete,
-  AcquisitionRefused,
-  SourceRootBinding,
-  acquire_closure_of,
-  census_acquisition_ingest
-}
-import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
-import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
-import v2.compiler.source_root_eval {
-  NativeInferCensusInferred,
-  NativeInferCensusInferRefused,
-  NativeInferCensusResolveRefused,
-  NativeInferCensusFileRefused,
-  NativeTestContext,
-  native_census_module_inference,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.occurrence_resolution_census {
-  OccurrenceResolutionCensusRow,
-  occurrence_resolution_contribution,
-  occurrence_resolution_census_line
-}
-import v2.std.diagnostic { Accepted, None, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data fixture_module: String = "test.claim.ambient_binding_kernel_fixture"
 
@@ -38,33 +7,33 @@ data red_module: String = "test.claim.ambient_binding_kernel_red"
 
 data eighth_module: String = "test.claim.ambient_binding_eighth_roster_probe"
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data census_field_delimiter: Char = 9
 
-fn reading_bindings() -> List<SourceRootBinding> {
+fn reading_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
-    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree) },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree) }
   ]
 }
 
-fn label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
-  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: label, tail: _ } } } } } => label
-    _ => Empty
+fn label_of(row: v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow) -> std.algebra.FreeMonoid<Char> {
+  match v2.std.text.string_split(source: v2.compiler.occurrence_resolution_census.occurrence_resolution_census_line(row: row), delimiter: (std.algebra.FreeSemigroup { head: census_field_delimiter, tail: std.algebra.Empty })) {
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: label, tail: _ } } } } } => label
+    _ => std.algebra.Empty
   }
 }
 
-fn label_is_lm_minted(label: FreeMonoid<Char>) -> Bool {
+fn label_is_lm_minted(label: std.algebra.FreeMonoid<Char>) -> Bool {
   label == "lm_minted_atom"
 }
 
-fn label_is_grammar_token_class(label: FreeMonoid<Char>) -> Bool {
+fn label_is_grammar_token_class(label: std.algebra.FreeMonoid<Char>) -> Bool {
   label == "grammar_token_class"
 }
 
-fn label_is_ambient(label: FreeMonoid<Char>) -> Bool {
+fn label_is_ambient(label: std.algebra.FreeMonoid<Char>) -> Bool {
   label == "ambient:kernel_type_spelling" ||
     label == "ambient:kernel_canonical_symbol" ||
     label == "ambient:primitive_authority" ||
@@ -83,7 +52,7 @@ type KernelFold {
 }
 
 type KernelStep {
-  context: NativeTestContext
+  context: v2.compiler.source_root_eval.NativeTestContext
   fixture_inferred: Bool
   fixture_rows: Int
   ambient_rows: Int
@@ -94,31 +63,31 @@ type KernelStep {
   probe_refused_unbound: Bool
 }
 
-fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
-  let ingest = census_acquisition_ingest(modules: modules, blocks: [])
-  match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, mint_rows: 0, red_refused_unbound: false, probe_ambient_rows: 0, probe_refused_unbound: false }
-    Accepted { value: context, diagnostics: _ } =>
-      let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-      let targets = fold_list(
-        xs: native_census_modules(ingest: ingest),
-        empty: Empty,
+fn kernel_reading(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> KernelFold {
+  let ingest = v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: [])
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, mint_rows: 0, red_refused_unbound: false, probe_ambient_rows: 0, probe_refused_unbound: false }
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+      let refusal_index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
+      let targets = std.algebra.fold_list(
+        xs: v2.compiler.source_root_eval.native_census_modules(ingest: ingest),
+        empty: std.algebra.Empty,
         cons: fn(acc, entry) {
           if entry.module == fixture_module || entry.module == red_module || entry.module == eighth_module {
-            Cons { head: entry, tail: acc }
+            std.algebra.Cons { head: entry, tail: acc }
           } else {
             acc
           }
         }
       )
-      let fold = fold_list(
+      let fold = std.algebra.fold_list(
         xs: targets,
         empty: KernelStep { context: context, fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, mint_rows: 0, red_refused_unbound: false, probe_ambient_rows: 0, probe_refused_unbound: false },
         cons: fn(acc, entry) {
-          let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
+          let step = v2.compiler.source_root_eval.native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
           if entry.module == red_module {
             match step.outcome {
-              NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
                 KernelStep {
                   context: step.context,
                   fixture_inferred: acc.fixture_inferred,
@@ -144,13 +113,13 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
             }
           } else if entry.module == eighth_module {
             match step.outcome {
-              NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
                 count_probe_rows(acc: acc, contribution_rows: probe_contribution_rows(tree: r), refused_unbound: false)
-              NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
                 count_probe_rows(acc: acc, contribution_rows: probe_contribution_rows(tree: r), refused_unbound: false)
-              NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
                 count_probe_rows(acc: acc, contribution_rows: [], refused_unbound: f.head.reason == ^resolve_reason_unbound_symbol)
-              NativeInferCensusFileRefused =>
+              v2.compiler.source_root_eval.NativeInferCensusFileRefused =>
                 KernelStep {
                   context: step.context,
                   fixture_inferred: acc.fixture_inferred,
@@ -165,11 +134,11 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
             }
           } else {
             match step.outcome {
-              NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
                 count_rows(acc: acc, tree: r)
-              NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
                 count_rows(acc: acc, tree: r)
-              NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
+              v2.compiler.source_root_eval.NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
                 KernelStep {
                   context: step.context,
                   fixture_inferred: false,
@@ -181,7 +150,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
                   probe_ambient_rows: acc.probe_ambient_rows,
                   probe_refused_unbound: acc.probe_refused_unbound
                 }
-              NativeInferCensusFileRefused =>
+              v2.compiler.source_root_eval.NativeInferCensusFileRefused =>
                 KernelStep {
                   context: step.context,
                   fixture_inferred: false,
@@ -210,12 +179,12 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
   }
 }
 
-fn probe_contribution_rows(tree: v2.compiler.resolve.ResolvedTree) -> List<OccurrenceResolutionCensusRow> {
-  let contribution = occurrence_resolution_contribution(module: eighth_module, tree: tree, loci: empty_map())
+fn probe_contribution_rows(tree: v2.compiler.resolve.ResolvedTree) -> std.types.List<v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow> {
+  let contribution = v2.compiler.occurrence_resolution_census.occurrence_resolution_contribution(module: eighth_module, tree: tree, loci: std.algebra.empty_map())
   contribution.rows
 }
 
-fn count_probe_rows(acc: KernelStep, contribution_rows: List<OccurrenceResolutionCensusRow>, refused_unbound: Bool) -> KernelStep {
+fn count_probe_rows(acc: KernelStep, contribution_rows: std.types.List<v2.compiler.occurrence_resolution_census.OccurrenceResolutionCensusRow>, refused_unbound: Bool) -> KernelStep {
   KernelStep {
     context: acc.context,
     fixture_inferred: acc.fixture_inferred,
@@ -224,7 +193,7 @@ fn count_probe_rows(acc: KernelStep, contribution_rows: List<OccurrenceResolutio
     grammar_rows: acc.grammar_rows,
     mint_rows: acc.mint_rows,
     red_refused_unbound: acc.red_refused_unbound,
-    probe_ambient_rows: acc.probe_ambient_rows + fold_list(
+    probe_ambient_rows: acc.probe_ambient_rows + std.algebra.fold_list(
       xs: contribution_rows,
       empty: 0,
       cons: fn(n, row) { if label_is_ambient(label: label_of(row: row)) { n + 1 } else { n } }
@@ -234,22 +203,22 @@ fn count_probe_rows(acc: KernelStep, contribution_rows: List<OccurrenceResolutio
 }
 
 fn count_rows(acc: KernelStep, tree: v2.compiler.resolve.ResolvedTree) -> KernelStep {
-  let contribution = occurrence_resolution_contribution(module: fixture_module, tree: tree, loci: empty_map())
+  let contribution = v2.compiler.occurrence_resolution_census.occurrence_resolution_contribution(module: fixture_module, tree: tree, loci: std.algebra.empty_map())
   KernelStep {
     context: acc.context,
     fixture_inferred: true,
-    fixture_rows: acc.fixture_rows + length(xs: contribution.rows),
-    ambient_rows: acc.ambient_rows + fold_list(
+    fixture_rows: acc.fixture_rows + std.algebra.length(xs: contribution.rows),
+    ambient_rows: acc.ambient_rows + std.algebra.fold_list(
       xs: contribution.rows,
       empty: 0,
       cons: fn(n, row) { if label_is_ambient(label: label_of(row: row)) { n + 1 } else { n } }
     ),
-    grammar_rows: acc.grammar_rows + fold_list(
+    grammar_rows: acc.grammar_rows + std.algebra.fold_list(
       xs: contribution.rows,
       empty: 0,
       cons: fn(n, row) { if label_is_grammar_token_class(label: label_of(row: row)) { n + 1 } else { n } }
     ),
-    mint_rows: acc.mint_rows + fold_list(
+    mint_rows: acc.mint_rows + std.algebra.fold_list(
       xs: contribution.rows,
       empty: 0,
       cons: fn(n, row) { if label_is_lm_minted(label: label_of(row: row)) { n + 1 } else { n } }
@@ -261,27 +230,27 @@ fn count_rows(acc: KernelStep, tree: v2.compiler.resolve.ResolvedTree) -> Kernel
 }
 
 test fn kernel_fixture_binds_no_site_through_a_table() -> Bool {
-  match acquire_closure_of(
-    layout: repository_storage_layout(),
+  match v2.compiler.module_acquisition.acquire_closure_of(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
     bindings: reading_bindings(),
     entries: [fixture_module, red_module]
   ) {
-    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
       let reading = kernel_reading(modules: modules)
       reading.fixture_inferred && reading.fixture_rows >= 4 && reading.ambient_rows == 0 && reading.grammar_rows >= 1 && reading.mint_rows >= 1 && reading.red_refused_unbound
-    AcquisitionRefused { refusal: _, reads: _ } => false
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => false
   }
 }
 
 test fn eighth_roster_head_refuses_without_an_arm() -> Bool {
-  match acquire_closure_of(
-    layout: repository_storage_layout(),
+  match v2.compiler.module_acquisition.acquire_closure_of(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
     bindings: reading_bindings(),
     entries: [fixture_module, red_module, eighth_module]
   ) {
-    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
       let reading = kernel_reading(modules: modules)
       reading.probe_ambient_rows == 0 && reading.probe_refused_unbound
-    AcquisitionRefused { refusal: _, reads: _ } => false
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => false
   }
 }

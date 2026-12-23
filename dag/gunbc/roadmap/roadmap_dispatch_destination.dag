@@ -1,34 +1,6 @@
 module gunbc.roadmap.roadmap_dispatch_destination
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.algebra { trim }
-import extdeps.github.github { Repository }
-import gunbc.dispatch_attempt_launch { DispatchExecutorOrigin, RealExecutorOrigin, ReplayExecutorOrigin }
-import gunbc.dispatch_replay_recording { recording_id_text, recording_id_decode, RecordingIdDecoded, RecordingIdMalformed }
-import extdeps.languages.json.parse { json_field_string, FieldRead, FieldAbsent, FieldMalformed }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonKeyValue,
-  json_kv,
-  json_string,
-  json_bool,
-  json_object,
-  json_array,
-  serialize_json,
-}
-import gunbc.repository { gunbc_repository }
-import gunbc.roadmap.roadmap_model { RoadmapNode, WorkItemDispatch, Dispatchable, NotDispatchable }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
-import extdeps.git.object_store { GitObjectId }
-import gunbc.merge_admission_subject { render_git_object_id_wire, parse_git_object_id_wire }
-import gunbc.roadmap.roadmap_execution_contract {
-  ClaimSourceRootLayout, claim_source_root_args, WorkItemExecutionContract,
-  ExecutionContract, ExecutionContractUnspecified, NotAgentWork,
-  ValidationOperation, ExecutionCapability, AttemptPathScope,
-  validation_operation_identity_json, execution_capability_identity_json,
-  attempt_path_scope_identity_json,
-}
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
+
 
 type DestinationPrivacyStanding
   = DestinationPrivacyObserved { private: Bool }
@@ -48,19 +20,19 @@ type DestinationIdentity {
 
 type DispatchDestination
   = DispatchDestinationResolved { identity: DestinationIdentity }
-  | DispatchDestinationMissing { reason: NonEmptyStr }
+  | DispatchDestinationMissing { reason: std.types.NonEmptyStr }
 
 fn gunbc_destination_slug_matches(repo: String) -> Bool {
-  repo == gunbc_repository.name || repo == gunbc_repository.full_name
+  repo == gunbc.repository.gunbc_repository.name || repo == gunbc.repository.gunbc_repository.full_name
 }
 
 fn gunbc_destination_identity() -> DestinationIdentity {
   DestinationIdentity {
-    owner: gunbc_repository.owner,
-    name: gunbc_repository.name,
-    full_name: gunbc_repository.full_name,
-    privacy: DestinationPrivacyObserved { private: gunbc_repository.private },
-    default_branch: DestinationDefaultBranchObserved { branch: gunbc_repository.default_branch },
+    owner: gunbc.repository.gunbc_repository.owner,
+    name: gunbc.repository.gunbc_repository.name,
+    full_name: gunbc.repository.gunbc_repository.full_name,
+    privacy: DestinationPrivacyObserved { private: gunbc.repository.gunbc_repository.private },
+    default_branch: DestinationDefaultBranchObserved { branch: gunbc.repository.gunbc_repository.default_branch },
   }
 }
 
@@ -82,8 +54,8 @@ fn destination_is_known_public(identity: DestinationIdentity) -> Bool {
 }
 
 type DestinationGithubRepository
-  = DestinationGithubRepositoryObserved { repository: Repository }
-  | DestinationGithubRepositoryUnobserved { reason: NonEmptyStr }
+  = DestinationGithubRepositoryObserved { repository: extdeps.github.github.Repository }
+  | DestinationGithubRepositoryUnobserved { reason: std.types.NonEmptyStr }
 
 fn destination_github_repository(identity: DestinationIdentity) -> DestinationGithubRepository {
   match identity.privacy {
@@ -93,7 +65,7 @@ fn destination_github_repository(identity: DestinationIdentity) -> DestinationGi
           "destination ",
           identity.full_name,
           " has no observed privacy standing, so a publication subject cannot encode GitHub Repository.private",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     DestinationPrivacyObserved { private } =>
       match identity.default_branch {
@@ -103,11 +75,11 @@ fn destination_github_repository(identity: DestinationIdentity) -> DestinationGi
               "destination ",
               identity.full_name,
               " has no observed default branch, so a publication subject cannot encode GitHub Repository.default_branch",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         DestinationDefaultBranchObserved { branch } =>
           DestinationGithubRepositoryObserved {
-            repository: Repository {
+            repository: extdeps.github.github.Repository {
               owner: identity.owner,
               name: identity.name,
               full_name: identity.full_name,
@@ -125,20 +97,20 @@ fn destination_slug_not_owner_name(slug: String) -> DispatchDestination {
       "destination slug ",
       slug,
       " is not owner/name, so it cannot become a publication repository",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
 fn repository_from_repo_slug(repo: String) -> DispatchDestination {
-  let slug = trim(repo)
+  let slug = std.algebra.trim(repo)
   if slug == "" {
     DispatchDestinationMissing {
-      reason: "the node declares an empty destination slug, so there is no repository to publish to" as NonEmptyStr,
+      reason: "the node declares an empty destination slug, so there is no repository to publish to" as std.types.NonEmptyStr,
     }
   } else if gunbc_destination_slug_matches(repo: slug) {
     DispatchDestinationResolved { identity: gunbc_destination_identity() }
   } else {
-    let segments = split(s: slug, delimiter: "/") |> map(p => trim(p)) |> filter(p => p != "")
+    let segments = split(s: slug, delimiter: "/") |> map(p => std.algebra.trim(p)) |> filter(p => p != "")
     if count(segments) != 2 {
       destination_slug_not_owner_name(slug: slug)
     } else {
@@ -156,45 +128,45 @@ fn repository_from_repo_slug(repo: String) -> DispatchDestination {
   }
 }
 
-fn destination_from_dispatch(dispatch: WorkItemDispatch) -> DispatchDestination {
+fn destination_from_dispatch(dispatch: gunbc.roadmap.roadmap_model.WorkItemDispatch) -> DispatchDestination {
   match dispatch {
-    NotDispatchable =>
+    gunbc.roadmap.roadmap_model.NotDispatchable =>
       DispatchDestinationMissing {
-        reason: "the node carries no dispatch binding, so it has no destination repository" as NonEmptyStr,
+        reason: "the node carries no dispatch binding, so it has no destination repository" as std.types.NonEmptyStr,
       }
-    Dispatchable { repo, acceptance: _ } =>
+    gunbc.roadmap.roadmap_model.Dispatchable { repo, acceptance: _ } =>
       repository_from_repo_slug(repo: repo)
   }
 }
 
-fn node_dispatch_destination(node: RoadmapNode) -> DispatchDestination {
+fn node_dispatch_destination(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> DispatchDestination {
   destination_from_dispatch(dispatch: node.dispatch)
 }
 
 fn destination_is_this_spawn_tree(identity: DestinationIdentity) -> Bool {
-  identity.full_name == gunbc_repository.full_name
+  identity.full_name == gunbc.repository.gunbc_repository.full_name
     && destination_is_known_public(identity: identity)
 }
 
-fn destination_not_this_spawn_tree_reason(identity: DestinationIdentity) -> NonEmptyStr {
+fn destination_not_this_spawn_tree_reason(identity: DestinationIdentity) -> std.types.NonEmptyStr {
   join(
     [
       "this instance creates attempts in the public gunbc tree at ",
-      gunbc_repository.full_name,
+      gunbc.repository.gunbc_repository.full_name,
       "; destination ",
       identity.full_name,
       " is not that tree, so dispatch refuses rather than working in gunbc and publishing to ",
       identity.full_name,
     ],
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 type DispatchSpawnOrigin {
   identity: DestinationIdentity
-  base_ref: NonEmptyStr
-  base_sha: NonEmptyStr
-  executor: DispatchExecutorOrigin
+  base_ref: std.types.NonEmptyStr
+  base_sha: std.types.NonEmptyStr
+  executor: gunbc.dispatch_attempt_launch.DispatchExecutorOrigin
 }
 
 data dispatch_executor_origin_key: String = "executor"
@@ -205,42 +177,42 @@ data dispatch_executor_origin_real_word: String = "real"
 
 data dispatch_executor_origin_replay_word: String = "replay"
 
-fn dispatch_executor_origin_json_members(origin: DispatchExecutorOrigin) -> List<JsonKeyValue> {
+fn dispatch_executor_origin_json_members(origin: gunbc.dispatch_attempt_launch.DispatchExecutorOrigin) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match origin {
-    RealExecutorOrigin =>
-      [json_kv(key: dispatch_executor_origin_key, value: json_string(s: dispatch_executor_origin_real_word))]
-    ReplayExecutorOrigin { recording_id } =>
+    gunbc.dispatch_attempt_launch.RealExecutorOrigin =>
+      [extdeps.languages.json.emit.json_kv(key: dispatch_executor_origin_key, value: extdeps.languages.json.emit.json_string(s: dispatch_executor_origin_real_word))]
+    gunbc.dispatch_attempt_launch.ReplayExecutorOrigin { recording_id } =>
       [
-        json_kv(key: dispatch_executor_origin_key, value: json_string(s: dispatch_executor_origin_replay_word)),
-        json_kv(key: dispatch_executor_origin_recording_key, value: json_string(s: recording_id_text(id: recording_id))),
+        extdeps.languages.json.emit.json_kv(key: dispatch_executor_origin_key, value: extdeps.languages.json.emit.json_string(s: dispatch_executor_origin_replay_word)),
+        extdeps.languages.json.emit.json_kv(key: dispatch_executor_origin_recording_key, value: extdeps.languages.json.emit.json_string(s: gunbc.dispatch_replay_recording.recording_id_text(id: recording_id))),
       ]
   }
 }
 
 type DispatchExecutorOriginRead
-  = DispatchExecutorOriginObserved { origin: DispatchExecutorOrigin }
+  = DispatchExecutorOriginObserved { origin: gunbc.dispatch_attempt_launch.DispatchExecutorOrigin }
   | DispatchExecutorOriginUnreadable { reason: String }
 
-fn dispatch_executor_origin_of_document(doc: JsonValue) -> DispatchExecutorOriginRead {
-  match json_field_string(obj: doc, key: dispatch_executor_origin_key) {
-    FieldAbsent =>
+fn dispatch_executor_origin_of_document(doc: extdeps.languages.json.emit.JsonValue) -> DispatchExecutorOriginRead {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: dispatch_executor_origin_key) {
+    extdeps.languages.json.parse.FieldAbsent =>
       DispatchExecutorOriginUnreadable { reason: "the spawn origin has no executor member, so what executed the attempt is not established" }
-    FieldMalformed { cause } =>
+    extdeps.languages.json.parse.FieldMalformed { cause } =>
       DispatchExecutorOriginUnreadable { reason: cause }
-    FieldRead { value: word } =>
+    extdeps.languages.json.parse.FieldRead { value: word } =>
       if word == dispatch_executor_origin_real_word {
-        DispatchExecutorOriginObserved { origin: RealExecutorOrigin }
+        DispatchExecutorOriginObserved { origin: gunbc.dispatch_attempt_launch.RealExecutorOrigin }
       } else if word == dispatch_executor_origin_replay_word {
-        match json_field_string(obj: doc, key: dispatch_executor_origin_recording_key) {
-          FieldRead { value: text } =>
-            match recording_id_decode(text: text) {
-              RecordingIdDecoded { id } => DispatchExecutorOriginObserved { origin: ReplayExecutorOrigin { recording_id: id } }
-              RecordingIdMalformed { text: _, reason } =>
+        match extdeps.languages.json.parse.json_field_string(obj: doc, key: dispatch_executor_origin_recording_key) {
+          extdeps.languages.json.parse.FieldRead { value: text } =>
+            match gunbc.dispatch_replay_recording.recording_id_decode(text: text) {
+              gunbc.dispatch_replay_recording.RecordingIdDecoded { id } => DispatchExecutorOriginObserved { origin: gunbc.dispatch_attempt_launch.ReplayExecutorOrigin { recording_id: id } }
+              gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason } =>
                 DispatchExecutorOriginUnreadable { reason: join(["the spawn origin names a replay whose recording id does not decode: ", reason], "") }
             }
-          FieldAbsent =>
+          extdeps.languages.json.parse.FieldAbsent =>
             DispatchExecutorOriginUnreadable { reason: "the spawn origin names a replay without its recording id" }
-          FieldMalformed { cause } =>
+          extdeps.languages.json.parse.FieldMalformed { cause } =>
             DispatchExecutorOriginUnreadable { reason: cause }
         }
       } else {
@@ -253,36 +225,36 @@ fn spawn_origin_is_public_gunbc(origin: DispatchSpawnOrigin) -> Bool {
   destination_is_this_spawn_tree(identity: origin.identity)
 }
 
-fn destination_privacy_json_members(privacy: DestinationPrivacyStanding) -> List<JsonKeyValue> {
+fn destination_privacy_json_members(privacy: DestinationPrivacyStanding) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match privacy {
     DestinationPrivacyObserved { private } =>
       [
-        json_kv(key: "privacy", value: json_string(s: "observed")),
-        json_kv(key: "private", value: json_bool(b: private)),
+        extdeps.languages.json.emit.json_kv(key: "privacy", value: extdeps.languages.json.emit.json_string(s: "observed")),
+        extdeps.languages.json.emit.json_kv(key: "private", value: extdeps.languages.json.emit.json_bool(b: private)),
       ]
     DestinationPrivacyUnobserved =>
-      [json_kv(key: "privacy", value: json_string(s: "unobserved"))]
+      [extdeps.languages.json.emit.json_kv(key: "privacy", value: extdeps.languages.json.emit.json_string(s: "unobserved"))]
   }
 }
 
 fn destination_default_branch_json_members(
   standing: DestinationDefaultBranchStanding,
-) -> List<JsonKeyValue> {
+) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match standing {
     DestinationDefaultBranchObserved { branch } =>
       [
-        json_kv(key: "default_branch_standing", value: json_string(s: "observed")),
-        json_kv(key: "default_branch", value: json_string(s: branch)),
+        extdeps.languages.json.emit.json_kv(key: "default_branch_standing", value: extdeps.languages.json.emit.json_string(s: "observed")),
+        extdeps.languages.json.emit.json_kv(key: "default_branch", value: extdeps.languages.json.emit.json_string(s: branch)),
       ]
     DestinationDefaultBranchUnobserved =>
-      [json_kv(key: "default_branch_standing", value: json_string(s: "unobserved"))]
+      [extdeps.languages.json.emit.json_kv(key: "default_branch_standing", value: extdeps.languages.json.emit.json_string(s: "unobserved"))]
   }
 }
 
-fn dispatch_spawn_origin_json_value(origin: DispatchSpawnOrigin) -> JsonValue {
-  json_object(
+fn dispatch_spawn_origin_json_value(origin: DispatchSpawnOrigin) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: concat(
-      [json_kv(key: "repository", value: json_string(s: origin.identity.full_name))],
+      [extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: origin.identity.full_name))],
       concat(
         destination_privacy_json_members(privacy: origin.identity.privacy),
         concat(
@@ -290,12 +262,12 @@ fn dispatch_spawn_origin_json_value(origin: DispatchSpawnOrigin) -> JsonValue {
           concat(
             dispatch_executor_origin_json_members(origin: origin.executor),
           [
-            json_kv(
+            extdeps.languages.json.emit.json_kv(
               key: "known_public_gunbc",
-              value: json_bool(b: spawn_origin_is_public_gunbc(origin: origin)),
+              value: extdeps.languages.json.emit.json_bool(b: spawn_origin_is_public_gunbc(origin: origin)),
             ),
-            json_kv(key: "base_ref", value: json_string(s: origin.base_ref as String)),
-            json_kv(key: "base_sha", value: json_string(s: origin.base_sha as String)),
+            extdeps.languages.json.emit.json_kv(key: "base_ref", value: extdeps.languages.json.emit.json_string(s: origin.base_ref as String)),
+            extdeps.languages.json.emit.json_kv(key: "base_sha", value: extdeps.languages.json.emit.json_string(s: origin.base_sha as String)),
           ],
           ),
         ),
@@ -305,14 +277,14 @@ fn dispatch_spawn_origin_json_value(origin: DispatchSpawnOrigin) -> JsonValue {
 }
 
 fn dispatch_spawn_origin_json(origin: DispatchSpawnOrigin) -> String {
-  serialize_json(v: dispatch_spawn_origin_json_value(origin: origin))
+  extdeps.languages.json.emit.serialize_json(v: dispatch_spawn_origin_json_value(origin: origin))
 }
 
 data dispatch_spawn_origin_basename: String = "spawn-destination.json"
 
 type PublicRevisionStanding
-  = AdmittedGreen { witnesses_run: NonEmptyStr, observed_on: NonEmptyStr }
-  | AdmittedDespiteRed { witnesses_run: NonEmptyStr, observed_on: NonEmptyStr, red_cause: NonEmptyStr, why_unreachable: NonEmptyStr, revisit_when: NonEmptyStr }
+  = AdmittedGreen { witnesses_run: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr }
+  | AdmittedDespiteRed { witnesses_run: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr, red_cause: std.types.NonEmptyStr, why_unreachable: std.types.NonEmptyStr, revisit_when: std.types.NonEmptyStr }
 
 fn public_revision_standing_text(s: PublicRevisionStanding) -> String {
   match s {
@@ -323,44 +295,44 @@ fn public_revision_standing_text(s: PublicRevisionStanding) -> String {
 }
 
 type AdmittedBaseRevision {
-  revision: GitObjectId
-  admitted_by: NonEmptyStr
-  admitted_on: NonEmptyStr
+  revision: extdeps.git.object_store.GitObjectId
+  admitted_by: std.types.NonEmptyStr
+  admitted_on: std.types.NonEmptyStr
 }
 
 type AdmittedPublicRevision {
-  revision: GitObjectId
+  revision: extdeps.git.object_store.GitObjectId
   standing: PublicRevisionStanding
 }
 
 type AttemptAdmissionSubject {
-  node: RoadmapNodeIdentity
+  node: gunbc.planning.piece.MintedIdentity
   destination: DestinationIdentity
   base: AdmittedBaseRevision
   public_revision: AdmittedPublicRevision
-  sealed_validations: List<ValidationOperation>
-  sealed_extra_capabilities: List<ExecutionCapability>
-  sealed_path_scope: AttemptPathScope
-  sealed_source_roots: ClaimSourceRootLayout
+  sealed_validations: std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation>
+  sealed_extra_capabilities: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>
+  sealed_path_scope: gunbc.roadmap.roadmap_execution_contract.AttemptPathScope
+  sealed_source_roots: gunbc.roadmap.roadmap_execution_contract.ClaimSourceRootLayout
 }
 
 type AttemptSubjectRefusal
-  = AttemptSubjectInputMissing { field: NonEmptyStr }
-  | AttemptSubjectRevisionInvalid { field: NonEmptyStr }
-  | AttemptSubjectDestinationUnobserved { reason: NonEmptyStr }
-  | AttemptSubjectSealStale { field: NonEmptyStr, sealed: String, current: String }
+  = AttemptSubjectInputMissing { field: std.types.NonEmptyStr }
+  | AttemptSubjectRevisionInvalid { field: std.types.NonEmptyStr }
+  | AttemptSubjectDestinationUnobserved { reason: std.types.NonEmptyStr }
+  | AttemptSubjectSealStale { field: std.types.NonEmptyStr, sealed: String, current: String }
 
 type AttemptSubjectAdmission
   = AttemptSubjectAdmitted { subject: AttemptAdmissionSubject }
-  | AttemptSubjectRefused { node: RoadmapNodeIdentity, cause: AttemptSubjectRefusal }
+  | AttemptSubjectRefused { node: gunbc.planning.piece.MintedIdentity, cause: AttemptSubjectRefusal }
 
 fn admit_attempt_subject(
-  node: RoadmapNodeIdentity,
+  node: gunbc.planning.piece.MintedIdentity,
   destination: DispatchDestination,
   base: AdmittedBaseRevision?,
-  public_revision: GitObjectId?,
+  public_revision: extdeps.git.object_store.GitObjectId?,
   public_standing: PublicRevisionStanding?,
-  execution: WorkItemExecutionContract,
+  execution: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract,
 ) -> AttemptSubjectAdmission {
   match destination {
     DispatchDestinationMissing { reason } =>
@@ -376,9 +348,9 @@ fn admit_attempt_subject(
                 Absent => AttemptSubjectRefused { node: node, cause: AttemptSubjectInputMissing { field: "public_revision_standing" } }
                 Present { value: standing } =>
                   match execution {
-                    ExecutionContractUnspecified => AttemptSubjectRefused { node: node, cause: AttemptSubjectInputMissing { field: "execution_contract" } }
-                    NotAgentWork { mode: _ } => AttemptSubjectRefused { node: node, cause: AttemptSubjectInputMissing { field: "agent_execution_contract" } }
-                    ExecutionContract { validations, extra_capabilities, path_scope, source_roots } =>
+                    gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified => AttemptSubjectRefused { node: node, cause: AttemptSubjectInputMissing { field: "execution_contract" } }
+                    gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: _ } => AttemptSubjectRefused { node: node, cause: AttemptSubjectInputMissing { field: "agent_execution_contract" } }
+                    gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations, extra_capabilities, path_scope, source_roots } =>
                       validate_attempt_subject(subject: AttemptAdmissionSubject {
                         node: node,
                         destination: identity,
@@ -401,16 +373,16 @@ fn validate_attempt_subject(subject: AttemptAdmissionSubject) -> AttemptSubjectA
     DestinationGithubRepositoryUnobserved { reason } =>
       AttemptSubjectRefused { node: subject.node, cause: AttemptSubjectDestinationUnobserved { reason: reason } }
     DestinationGithubRepositoryObserved { repository } =>
-      if trim(repository.owner) == "" || trim(repository.name) == ""
-        || trim(repository.full_name) == "" || trim(repository.default_branch) == "" {
+      if std.algebra.trim(repository.owner) == "" || std.algebra.trim(repository.name) == ""
+        || std.algebra.trim(repository.full_name) == "" || std.algebra.trim(repository.default_branch) == "" {
         AttemptSubjectRefused {
           node: subject.node,
           cause: AttemptSubjectDestinationUnobserved { reason: "the destination carries empty repository or default-branch text" },
         }
-      } else { match parse_git_object_id_wire(raw: render_git_object_id_wire(oid: subject.base.revision)) {
+      } else { match gunbc.merge_admission_subject.parse_git_object_id_wire(raw: gunbc.merge_admission_subject.render_git_object_id_wire(oid: subject.base.revision)) {
         Absent => AttemptSubjectRefused { node: subject.node, cause: AttemptSubjectRevisionInvalid { field: "base_revision" } }
         Present { value: base } =>
-          match parse_git_object_id_wire(raw: render_git_object_id_wire(oid: subject.public_revision.revision)) {
+          match gunbc.merge_admission_subject.parse_git_object_id_wire(raw: gunbc.merge_admission_subject.render_git_object_id_wire(oid: subject.public_revision.revision)) {
             Absent => AttemptSubjectRefused { node: subject.node, cause: AttemptSubjectRevisionInvalid { field: "public_revision" } }
             Present { value: revision } =>
               AttemptSubjectAdmitted { subject: AttemptAdmissionSubject {
@@ -428,34 +400,34 @@ fn validate_attempt_subject(subject: AttemptAdmissionSubject) -> AttemptSubjectA
   }
 }
 
-fn attempt_admission_subject_fields(subject: AttemptAdmissionSubject) -> List<JsonKeyValue> {
+fn attempt_admission_subject_fields(subject: AttemptAdmissionSubject) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "node", value: json_string(s: subject.node as String)),
-    json_kv(key: "destination", value: json_object(members: concat(
+    extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: subject.node as String)),
+    extdeps.languages.json.emit.json_kv(key: "destination", value: extdeps.languages.json.emit.json_object(members: concat(
       [
-        json_kv(key: "owner", value: json_string(s: subject.destination.owner)),
-        json_kv(key: "name", value: json_string(s: subject.destination.name)),
-        json_kv(key: "full_name", value: json_string(s: subject.destination.full_name)),
+        extdeps.languages.json.emit.json_kv(key: "owner", value: extdeps.languages.json.emit.json_string(s: subject.destination.owner)),
+        extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: subject.destination.name)),
+        extdeps.languages.json.emit.json_kv(key: "full_name", value: extdeps.languages.json.emit.json_string(s: subject.destination.full_name)),
       ],
       concat(
         destination_privacy_json_members(privacy: subject.destination.privacy),
         destination_default_branch_json_members(standing: subject.destination.default_branch),
       ),
     ))),
-    json_kv(key: "base_revision", value: json_string(s: render_git_object_id_wire(oid: subject.base.revision))),
-    json_kv(key: "admitted_by", value: json_string(s: subject.base.admitted_by as String)),
-    json_kv(key: "admitted_on", value: json_string(s: subject.base.admitted_on as String)),
-    json_kv(key: "public_revision", value: json_string(s: render_git_object_id_wire(oid: subject.public_revision.revision))),
-    json_kv(key: "public_revision_standing", value: json_string(s: public_revision_standing_text(s: subject.public_revision.standing))),
-    json_kv(key: "validations", value: json_array(elements: subject.sealed_validations |> map(v => validation_operation_identity_json(validation: v)))),
-    json_kv(key: "extra_capabilities", value: json_array(elements: subject.sealed_extra_capabilities |> map(c => execution_capability_identity_json(capability: c)))),
-    json_kv(key: "path_scope", value: attempt_path_scope_identity_json(scope: subject.sealed_path_scope)),
-    json_kv(key: "source_roots", value: json_array(elements: claim_source_root_args(layout: subject.sealed_source_roots) |> map(arg => json_string(s: arg)))),
+    extdeps.languages.json.emit.json_kv(key: "base_revision", value: extdeps.languages.json.emit.json_string(s: gunbc.merge_admission_subject.render_git_object_id_wire(oid: subject.base.revision))),
+    extdeps.languages.json.emit.json_kv(key: "admitted_by", value: extdeps.languages.json.emit.json_string(s: subject.base.admitted_by as String)),
+    extdeps.languages.json.emit.json_kv(key: "admitted_on", value: extdeps.languages.json.emit.json_string(s: subject.base.admitted_on as String)),
+    extdeps.languages.json.emit.json_kv(key: "public_revision", value: extdeps.languages.json.emit.json_string(s: gunbc.merge_admission_subject.render_git_object_id_wire(oid: subject.public_revision.revision))),
+    extdeps.languages.json.emit.json_kv(key: "public_revision_standing", value: extdeps.languages.json.emit.json_string(s: public_revision_standing_text(s: subject.public_revision.standing))),
+    extdeps.languages.json.emit.json_kv(key: "validations", value: extdeps.languages.json.emit.json_array(elements: subject.sealed_validations |> map(v => gunbc.roadmap.roadmap_execution_contract.validation_operation_identity_json(validation: v)))),
+    extdeps.languages.json.emit.json_kv(key: "extra_capabilities", value: extdeps.languages.json.emit.json_array(elements: subject.sealed_extra_capabilities |> map(c => gunbc.roadmap.roadmap_execution_contract.execution_capability_identity_json(capability: c)))),
+    extdeps.languages.json.emit.json_kv(key: "path_scope", value: gunbc.roadmap.roadmap_execution_contract.attempt_path_scope_identity_json(scope: subject.sealed_path_scope)),
+    extdeps.languages.json.emit.json_kv(key: "source_roots", value: extdeps.languages.json.emit.json_array(elements: gunbc.roadmap.roadmap_execution_contract.claim_source_root_args(layout: subject.sealed_source_roots) |> map(arg => extdeps.languages.json.emit.json_string(s: arg)))),
   ]
 }
 
-fn attempt_admission_subject_identity(subject: AttemptAdmissionSubject) -> Fnv1a64Structural {
-  content_hash_atom(value: serialize_json(v: json_object(members: attempt_admission_subject_fields(subject: subject))) as NonEmptyStr)
+fn attempt_admission_subject_identity(subject: AttemptAdmissionSubject) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: attempt_admission_subject_fields(subject: subject))) as std.types.NonEmptyStr)
 }
 
 fn compare_attempt_subject_fields(
@@ -468,16 +440,16 @@ fn compare_attempt_subject_fields(
       let sealed_fields = attempt_admission_subject_fields(subject: sealed)
       let current_fields = attempt_admission_subject_fields(subject: subject)
       let differences = current_fields |> filter(field => !any(sealed_fields, prior =>
-        prior.key == field.key && serialize_json(v: prior.value) == serialize_json(v: field.value)))
+        prior.key == field.key && extdeps.languages.json.emit.serialize_json(v: prior.value) == extdeps.languages.json.emit.serialize_json(v: field.value)))
       match differences.first() {
         Absent => AttemptSubjectAdmitted { subject: sealed }
         Present { value: field } =>
           AttemptSubjectRefused {
             node: sealed.node,
             cause: AttemptSubjectSealStale {
-              field: field.key as NonEmptyStr,
-              sealed: serialize_json(v: json_object(members: sealed_fields |> filter(prior => prior.key == field.key))),
-              current: serialize_json(v: json_object(members: [field])),
+              field: field.key as std.types.NonEmptyStr,
+              sealed: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: sealed_fields |> filter(prior => prior.key == field.key))),
+              current: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [field])),
             },
           }
       }

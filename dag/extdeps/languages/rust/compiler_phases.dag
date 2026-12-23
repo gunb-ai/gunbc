@@ -1,25 +1,20 @@
 module extdeps.languages.rust.compiler_phases
 
-import std.types { Int, String, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "rustc-dev-guide.rust-lang.org/overview.html" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "rustc-dev-guide.rust-lang.org/overview.html" }
 }
 
-data rustc_error_index_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "doc.rust-lang.org/1.93.0/error_codes/index.html" }
+data rustc_error_index_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "doc.rust-lang.org/1.93.0/error_codes/index.html" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.rust.compiler_phases",
       decl_name: "rustc_phases",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.languages.rust.compiler_phases.extdeps_external_authority_anchor,
@@ -74,19 +69,19 @@ fn rustc_phase_name(phase: RustcPhase) -> String {
 }
 
 type RustcErrorCodePhase
-  = ErrorCodePlaced { phase: RustcPhase, authority: ExternalAuthority }
-  | ErrorCodeUnplaced { code: String, index: ExternalAuthority }
+  = ErrorCodePlaced { phase: RustcPhase, authority: extdeps.external_authority.ExternalAuthority }
+  | ErrorCodeUnplaced { code: String, index: extdeps.external_authority.ExternalAuthority }
 
 type RustcErrorCodePhaseRow {
   code: String
   phase: RustcPhase
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
-fn rustc_error_code_authority(code: String) -> ExternalAuthority {
-  ExternalAuthority {
-    uri: Uri {
-      scheme: Https,
+fn rustc_error_code_authority(code: String) -> extdeps.external_authority.ExternalAuthority {
+  extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: concat(concat("doc.rust-lang.org/1.93.0/error_codes/", code), ".html")
     }
   }
@@ -117,13 +112,13 @@ data rustc_error_code_phase_rows: List<RustcErrorCodePhaseRow> = [
   RustcErrorCodePhaseRow { code: "E0382", phase: Borrowck, authority: rustc_error_code_authority(code: "E0382") }
 ]
 
-data rustc_phase_classification_policy_digest: Fnv1a64Structural = content_hash_atom(
+data rustc_phase_classification_policy_digest: std.content_hash.Fnv1a64Structural = std.content_hash.content_hash_atom(
   value: concat(
     "rustc-1.93-error-index-phase-policy-v1\n",
     rustc_error_code_phase_rows
       |> map(row => join([row.code, rustc_phase_name(phase: row.phase), row.authority.uri.locator], "\t"))
       |> join(separator: "\n")
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 )
 
 fn rustc_error_code_phase(code: String) -> RustcErrorCodePhase {

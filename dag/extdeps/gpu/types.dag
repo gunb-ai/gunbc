@@ -1,53 +1,38 @@
 module extdeps.gpu.types
 
-import std.types { Int, NonEmptyStr, String, List, Bool }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure { ByteSize, byte_size, byte_size_count, HardwareThreadCount, Hertz, Watt, watt_count, Bandwidth, bandwidth_count, Micrometer, GigaTensorOperationsPerSecond }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.memory.types { MemoryFacts }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.vendor.amd { amd }
-import extdeps.storage.types { PcieLink }
-import extdeps.pci.identity { PciDeviceId }
 
-import extdeps.external_authority { ExternalAuthority, FactCitation, CitedFigureStanding, CitedToAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { NamedField, decl_field_eq, DeclarationRef, WholeDeclaration }
-import std.measure { Measure }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#compute-capabilities"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gpu.types",
       decl_name: "GpuBoardCatalogFacts",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data cuda_compute_capabilities_authority: ExternalAuthority = extdeps_external_authority_anchor
+data cuda_compute_capabilities_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data cuda_gpus_page_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cuda_gpus_page_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.nvidia.com/cuda-gpus"
   }
 }
 
-data cuda_legacy_gpus_page_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cuda_legacy_gpus_page_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.nvidia.com/cuda-legacy-gpus"
   }
 }
@@ -68,24 +53,24 @@ fn gpu_runtime_eq(a: GpuRuntime, b: GpuRuntime) -> Bool {
 }
 
 type GpuComputeCapability {
-  vendor: Vendor<Hardware>
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   major: Int
   minor: Int
 }
 
-type UnsubstantiatedGpuCapabilityLabel { vendor: Vendor<Hardware> }
+type UnsubstantiatedGpuCapabilityLabel { vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware> }
 
 type GpuCapabilityLabelOutcome
   = GpuCapabilityLabelOk { label: String }
   | GpuCapabilityLabelRejected { reason: UnsubstantiatedGpuCapabilityLabel }
 
 fn gpu_compute_capability_sm_label(cap: GpuComputeCapability) -> GpuCapabilityLabelOutcome {
-  if cap.vendor == nvidia {
+  if cap.vendor == extdeps.vendor.nvidia.nvidia {
     GpuCapabilityLabelOk {
       label: concat("sm_", concat(to_string(cap.major), concat("_", to_string(cap.minor))))
     }
   } else {
-    if cap.vendor == amd {
+    if cap.vendor == extdeps.vendor.amd.amd {
       GpuCapabilityLabelOk {
         label: concat("gfx", concat(to_string(cap.major), to_string(cap.minor)))
       }
@@ -98,29 +83,29 @@ fn gpu_compute_capability_sm_label(cap: GpuComputeCapability) -> GpuCapabilityLa
 }
 
 type GpuFacts {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
   compute_capability: GpuComputeCapability?
-  memory: MemoryFacts
-  supported_runtimes: List<GpuRuntime>
+  memory: extdeps.memory.types.MemoryFacts
+  supported_runtimes: std.types.List<GpuRuntime>
 }
 
 type AcceleratorFacts {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
 }
 
 type GpuSmCacheGeometry {
-  shared_memory_per_sm: ByteSize
-  register_file_per_sm: ByteSize
+  shared_memory_per_sm: std.measure.ByteSize
+  register_file_per_sm: std.measure.ByteSize
 }
 
 type TensorDatatype = TensorFp4 | TensorFp8 | TensorInt8 | TensorBf16
 
 type DenseTensorThroughput {
   datatype: TensorDatatype
-  rate: GigaTensorOperationsPerSecond
-  standing: CitedFigureStanding
+  rate: std.measure.GigaTensorOperationsPerSecond
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 fn tensor_datatype_wire(d: TensorDatatype) -> String {
@@ -135,26 +120,26 @@ fn tensor_datatype_wire(d: TensorDatatype) -> String {
 fn gpu_dense_tensor_throughput(row: GpuDeviceCatalogRow, datatype: TensorDatatype) -> DenseTensorThroughput? {
   let hits = row.dense_tensor_throughput |> filter(t => tensor_datatype_wire(d: t.datatype) == tensor_datatype_wire(d: datatype))
   if count(hits) == 1 {
-    fold(hits, init: none, f: (_acc, t) => Present { value: t })
+    fold(hits, init: none, f: (_acc, t) => std.optional.Present { value: t })
   } else {
     none
   }
 }
 
 type GpuDeviceCatalogRow {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
-  microarchitecture: NonEmptyStr
-  execution_lane_count: HardwareThreadCount?
-  memory: MemoryFacts
-  memory_bandwidth: Bandwidth?
-  boost_clock: Hertz?
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  microarchitecture: std.types.NonEmptyStr
+  execution_lane_count: std.measure.HardwareThreadCount?
+  memory: extdeps.memory.types.MemoryFacts
+  memory_bandwidth: std.measure.Bandwidth?
+  boost_clock: std.measure.Hertz?
   compute_capability: GpuComputeCapability?
-  supported_runtimes: List<GpuRuntime>
+  supported_runtimes: std.types.List<GpuRuntime>
   sm_cache: GpuSmCacheGeometry?
-  sm_cache_citations: List<FactCitation>
-  figure_citations: List<FactCitation>
-  dense_tensor_throughput: List<DenseTensorThroughput>
+  sm_cache_citations: std.types.List<extdeps.external_authority.FactCitation>
+  figure_citations: std.types.List<extdeps.external_authority.FactCitation>
+  dense_tensor_throughput: std.types.List<DenseTensorThroughput>
 }
 
 fn gpu_catalog_row_eq(a: GpuDeviceCatalogRow, b: GpuDeviceCatalogRow) -> Bool {
@@ -162,58 +147,58 @@ fn gpu_catalog_row_eq(a: GpuDeviceCatalogRow, b: GpuDeviceCatalogRow) -> Bool {
     && (a.model as String) == (b.model as String)
 }
 
-fn gpu_catalog_bandwidth_count(row: GpuDeviceCatalogRow) -> Nat? {
+fn gpu_catalog_bandwidth_count(row: GpuDeviceCatalogRow) -> std.nat.Nat? {
   match row.memory_bandwidth {
-    Present { value: b } => Present { value: bandwidth_count(b: b) }
-    Absent => none
+    std.optional.Present { value: b } => std.optional.Present { value: std.measure.bandwidth_count(b: b) }
+    std.optional.Absent => none
   }
 }
 
 type GpuBandwidthFigure {
-  rate: Bandwidth
-  standing: CitedFigureStanding
+  rate: std.measure.Bandwidth
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 fn gpu_catalog_bandwidth(row: GpuDeviceCatalogRow) -> GpuBandwidthFigure? {
   match row.memory_bandwidth {
-    Present { value: b } => {
-      let hits = row.figure_citations |> filter(c => decl_field_eq(a: c.fact.field, b: NamedField { field_name: "memory_bandwidth" as NonEmptyStr }))
+    std.optional.Present { value: b } => {
+      let hits = row.figure_citations |> filter(c => std.decl_ref.decl_field_eq(a: c.fact.field, b: std.decl_ref.NamedField { field_name: "memory_bandwidth" as std.types.NonEmptyStr }))
       if count(hits) == 1 {
-        fold(hits, init: none, f: (_acc, c) => Present { value: GpuBandwidthFigure { rate: b, standing: CitedToAuthority { authority: c.authority } } })
+        fold(hits, init: none, f: (_acc, c) => std.optional.Present { value: GpuBandwidthFigure { rate: b, standing: extdeps.external_authority.CitedToAuthority { authority: c.authority } } })
       } else {
         none
       }
     }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
 type PcieCardSideOutline {
-  length_without_bracket: Micrometer
-  length_with_bracket: Micrometer
-  height: Micrometer
+  length_without_bracket: std.measure.Micrometer
+  length_with_bracket: std.measure.Micrometer
+  height: std.measure.Micrometer
 }
 
 type GpuAttachmentForm
-  = PcieAddInBoard { link: PcieLink? }
+  = PcieAddInBoard { link: extdeps.storage.types.PcieLink? }
   | SxmModule
-  | MxmModule { variant: MxmVariant, link: PcieLink? }
+  | MxmModule { variant: MxmVariant, link: extdeps.storage.types.PcieLink? }
   | SolderedBga
 
-type MxmVariant { revision: NonEmptyStr, module_type: NonEmptyStr }
+type MxmVariant { revision: std.types.NonEmptyStr, module_type: std.types.NonEmptyStr }
 
 type GpuBoardInterconnect
-  = OnBoardPcieSwitch { downstream_link: PcieLink? }
+  = OnBoardPcieSwitch { downstream_link: extdeps.storage.types.PcieLink? }
 
 type GpuBoardInterconnectReading
-  = InterconnectRead { interconnect: GpuBoardInterconnect, standing: CitedFigureStanding }
-  | InterconnectUnread { read_obligation: NonEmptyStr }
+  = InterconnectRead { interconnect: GpuBoardInterconnect, standing: extdeps.external_authority.CitedFigureStanding }
+  | InterconnectUnread { read_obligation: std.types.NonEmptyStr }
 
 type GpuBoardComposition
   = SingleGpu
-  | SeveralGpus { count: Nat, interconnect: GpuBoardInterconnectReading }
+  | SeveralGpus { count: std.nat.Nat, interconnect: GpuBoardInterconnectReading }
 
-fn gpu_board_gpu_count(composition: GpuBoardComposition) -> Nat {
+fn gpu_board_gpu_count(composition: GpuBoardComposition) -> std.nat.Nat {
   match composition {
     SingleGpu => 1
     SeveralGpus { count: n, interconnect: _ } => n
@@ -223,13 +208,13 @@ fn gpu_board_gpu_count(composition: GpuBoardComposition) -> Nat {
 type GpuThermalSolution = PassiveThermalSolution | ActiveThermalSolution
 
 type GpuBoardPowerSpecification
-  = RatedBoardPower { rated: Watt }
-  | ConfigurableBoardPower { default: Watt?, minimum: Watt, maximum: Watt, named_points: List<GpuNamedPowerPoint> }
-  | SystemDependentTgp { minimum: Watt, maximum: Watt }
+  = RatedBoardPower { rated: std.measure.Watt }
+  | ConfigurableBoardPower { default: std.measure.Watt?, minimum: std.measure.Watt, maximum: std.measure.Watt, named_points: std.types.List<GpuNamedPowerPoint> }
+  | SystemDependentTgp { minimum: std.measure.Watt, maximum: std.measure.Watt }
 
-type GpuNamedPowerPoint { name: NonEmptyStr, power: Watt }
+type GpuNamedPowerPoint { name: std.types.NonEmptyStr, power: std.measure.Watt }
 
-fn gpu_board_power_ceiling(spec: GpuBoardPowerSpecification) -> Watt {
+fn gpu_board_power_ceiling(spec: GpuBoardPowerSpecification) -> std.measure.Watt {
   match spec {
     RatedBoardPower { rated: r } => r
     ConfigurableBoardPower { default: _, minimum: _, maximum: m, named_points: _ } => m
@@ -240,46 +225,46 @@ fn gpu_board_power_ceiling(spec: GpuBoardPowerSpecification) -> Watt {
 type GpuZeroPowerSupport = ZeroPowerSupported | ZeroPowerNotSupported
 
 type GpuBoardCatalogFacts {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
   gpu: GpuDeviceCatalogRow
   composition: GpuBoardComposition
   attachment: GpuAttachmentForm
   board_power: GpuBoardPowerSpecification?
   zero_power: GpuZeroPowerSupport?
   thermal: GpuThermalSolution?
-  pci_device_id: PciDeviceId?
-  driver_listed_name: NonEmptyStr?
-  figure_citations: List<FactCitation>
+  pci_device_id: extdeps.pci.identity.PciDeviceId?
+  driver_listed_name: std.types.NonEmptyStr?
+  figure_citations: std.types.List<extdeps.external_authority.FactCitation>
 }
 
 type GpuBoardCatalogRow sole_constructor { facts: GpuBoardCatalogFacts }
 
 type GpuBoardRefusal
-  = SeveralGpusCountBelowTwo { count: Nat }
+  = SeveralGpusCountBelowTwo { count: std.nat.Nat }
   | BoardPowerRangeInverted
   | BoardPowerDefaultOutsideRange
-  | BoardNamedPointOutsideRange { name: NonEmptyStr }
+  | BoardNamedPointOutsideRange { name: std.types.NonEmptyStr }
 
 type GpuBoardAdmission
   = GpuBoardAdmitted { row: GpuBoardCatalogRow }
   | GpuBoardRefused { facts: GpuBoardCatalogFacts, refusal: GpuBoardRefusal }
 
-fn gpu_board_power_within(minimum: Watt, maximum: Watt, w: Watt) -> Bool {
-  watt_count(w) >= watt_count(minimum) && watt_count(w) <= watt_count(maximum)
+fn gpu_board_power_within(minimum: std.measure.Watt, maximum: std.measure.Watt, w: std.measure.Watt) -> Bool {
+  std.measure.watt_count(w) >= std.measure.watt_count(minimum) && std.measure.watt_count(w) <= std.measure.watt_count(maximum)
 }
 
 fn gpu_board_power_refusal(spec: GpuBoardPowerSpecification) -> GpuBoardRefusal? {
   match spec {
     RatedBoardPower { rated: _ } => none
-    SystemDependentTgp { minimum: lo, maximum: hi } => if watt_count(lo) > watt_count(hi) { Present { value: BoardPowerRangeInverted } } else { none }
+    SystemDependentTgp { minimum: lo, maximum: hi } => if std.measure.watt_count(lo) > std.measure.watt_count(hi) { std.optional.Present { value: BoardPowerRangeInverted } } else { none }
     ConfigurableBoardPower { default: d, minimum: lo, maximum: hi, named_points: points } =>
-      if watt_count(lo) > watt_count(hi) { Present { value: BoardPowerRangeInverted } }
-      else if (match d { Present { value: dv } => !gpu_board_power_within(minimum: lo, maximum: hi, w: dv)  Absent => false }) { Present { value: BoardPowerDefaultOutsideRange } }
+      if std.measure.watt_count(lo) > std.measure.watt_count(hi) { std.optional.Present { value: BoardPowerRangeInverted } }
+      else if (match d { std.optional.Present { value: dv } => !gpu_board_power_within(minimum: lo, maximum: hi, w: dv)  std.optional.Absent => false }) { std.optional.Present { value: BoardPowerDefaultOutsideRange } }
       else {
         match first(filter(points, n => !gpu_board_power_within(minimum: lo, maximum: hi, w: n.power))) {
-          Present { value: n } => Present { value: BoardNamedPointOutsideRange { name: n.name } }
-          Absent => none
+          std.optional.Present { value: n } => std.optional.Present { value: BoardNamedPointOutsideRange { name: n.name } }
+          std.optional.Absent => none
         }
       }
   }
@@ -288,32 +273,32 @@ fn gpu_board_power_refusal(spec: GpuBoardPowerSpecification) -> GpuBoardRefusal?
 fn gpu_board_composition_refusal(composition: GpuBoardComposition) -> GpuBoardRefusal? {
   match composition {
     SingleGpu => none
-    SeveralGpus { count: n, interconnect: _ } => if n < 2 { Present { value: SeveralGpusCountBelowTwo { count: n } } } else { none }
+    SeveralGpus { count: n, interconnect: _ } => if n < 2 { std.optional.Present { value: SeveralGpusCountBelowTwo { count: n } } } else { none }
   }
 }
 
 fn admit_gpu_board(facts: GpuBoardCatalogFacts) -> GpuBoardAdmission {
   match gpu_board_composition_refusal(composition: facts.composition) {
-    Present { value: r } => GpuBoardRefused { facts: facts, refusal: r }
-    Absent => {
+    std.optional.Present { value: r } => GpuBoardRefused { facts: facts, refusal: r }
+    std.optional.Absent => {
     let power_refusal: GpuBoardRefusal? = match facts.board_power {
-      Present { value: spec } => gpu_board_power_refusal(spec: spec)
-      Absent => none
+      std.optional.Present { value: spec } => gpu_board_power_refusal(spec: spec)
+      std.optional.Absent => none
     }
     match power_refusal {
-      Present { value: r } => GpuBoardRefused { facts: facts, refusal: r }
-      Absent => GpuBoardAdmitted { row: GpuBoardCatalogRow { facts: facts } }
+      std.optional.Present { value: r } => GpuBoardRefused { facts: facts, refusal: r }
+      std.optional.Absent => GpuBoardAdmitted { row: GpuBoardCatalogRow { facts: facts } }
     }
     }
   }
 }
 
-fn gpu_board_single_model_memory(facts: GpuBoardCatalogFacts) -> ByteSize {
+fn gpu_board_single_model_memory(facts: GpuBoardCatalogFacts) -> std.measure.ByteSize {
   facts.gpu.memory.capacity
 }
 
-fn gpu_board_aggregate_memory(facts: GpuBoardCatalogFacts) -> ByteSize {
-  byte_size(count: gpu_board_gpu_count(composition: facts.composition) * byte_size_count(b: facts.gpu.memory.capacity))
+fn gpu_board_aggregate_memory(facts: GpuBoardCatalogFacts) -> std.measure.ByteSize {
+  std.measure.byte_size(count: gpu_board_gpu_count(composition: facts.composition) * std.measure.byte_size_count(b: facts.gpu.memory.capacity))
 }
 
 fn gpu_board_admission_facts(admission: GpuBoardAdmission) -> GpuBoardCatalogFacts {

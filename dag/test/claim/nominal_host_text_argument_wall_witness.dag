@@ -1,60 +1,53 @@
 module test.claim.nominal_host_text_argument_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, cmp_at_least, cmp_eq, class_any, inline_fixture_module, measure_occurrences,
-  row_count, rows_all, selector_all_blocking, selector_filtered, selector_located, severity_blocking,
-  single_module_fixture, subject_contains
-}
-import std.types { String, Bool, Int, bool_text }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn refusal_row(source: String, subject: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: severity_blocking()),
-    cmp: cmp_eq(),
+fn refusal_row(source: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-fn blocking_containing_row(source: String, fragment: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_filtered(
-      class_filter: class_any(),
-      subject_filter: subject_contains(subject_substring: fragment),
-      severity: severity_blocking()
+fn blocking_containing_row(source: String, fragment: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: fragment),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: cmp_eq(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-fn blocking_containing_at_least_row(source: String, fragment: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_filtered(
-      class_filter: class_any(),
-      subject_filter: subject_contains(subject_substring: fragment),
-      severity: severity_blocking()
+fn blocking_containing_at_least_row(source: String, fragment: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: fragment),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-fn blocking_zero_row(source: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+fn blocking_zero_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
@@ -102,97 +95,97 @@ data list_concat_unsolved_source: String = "module probe_host_text_list_concat\n
 
 data concat_two_records_source: String = "module probe_host_text_concat_two_records\nimport std.types { String, Int }\ntype P { value: Int }\nfn text(p: P, q: P) -> String { concat(p, q) }\n"
 
-test fn a_record_at_concat_is_refused() -> CompileFixtureRow {
+test fn a_record_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: concat_record_source, subject: "nominal P at host text String formal of concat: no declared conversion")
 }
 
-test fn a_unit_arm_coproduct_at_concat_is_refused() -> CompileFixtureRow {
+test fn a_unit_arm_coproduct_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: concat_coproduct_unit_source, subject: "nominal U at host text String formal of concat: no declared conversion")
 }
 
-test fn a_record_arm_coproduct_at_concat_is_refused() -> CompileFixtureRow {
+test fn a_record_arm_coproduct_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: concat_coproduct_record_arm_source, subject: "nominal C at host text String formal of concat: no declared conversion")
 }
 
-test fn record_elements_at_join_are_refused() -> CompileFixtureRow {
+test fn record_elements_at_join_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: join_record_elements_source, subject: "nominal P at host text elements of join: no declared conversion")
 }
 
-test fn coproduct_elements_at_join_are_refused() -> CompileFixtureRow {
+test fn coproduct_elements_at_join_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: join_coproduct_elements_source, subject: "nominal C at host text elements of join: no declared conversion")
 }
 
-test fn a_record_separator_at_join_is_refused() -> CompileFixtureRow {
+test fn a_record_separator_at_join_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: join_record_separator_source, subject: "nominal P at host text String formal of join: no declared conversion")
 }
 
-test fn a_coproduct_separator_at_join_is_refused() -> CompileFixtureRow {
+test fn a_coproduct_separator_at_join_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: join_coproduct_separator_source, subject: "nominal U at host text String formal of join: no declared conversion")
 }
 
-test fn a_record_at_string_length_is_refused() -> CompileFixtureRow {
+test fn a_record_at_string_length_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_row(source: string_length_record_source, subject: "nominal P at host text 's' of string_length: no declared conversion")
 }
 
-test fn control_string_is_accepted() -> CompileFixtureRow {
+test fn control_string_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: control_string_source)
 }
 
-test fn control_non_empty_str_is_accepted() -> CompileFixtureRow {
+test fn control_non_empty_str_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: control_non_empty_source)
 }
 
-test fn control_declared_conversion_is_accepted() -> CompileFixtureRow {
+test fn control_declared_conversion_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: control_declared_conversion_source)
 }
 
-test fn control_kernel_int_is_accepted() -> CompileFixtureRow {
+test fn control_kernel_int_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: control_int_source)
 }
 
-test fn control_kernel_nat_is_accepted() -> CompileFixtureRow {
+test fn control_kernel_nat_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: control_nat_source)
 }
 
-test fn a_kernel_bool_at_concat_and_join_is_refused() -> CompileFixtureRow {
-  rows_all(rows: [
+test fn a_kernel_bool_at_concat_and_join_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     refusal_row(source: kernel_bool_source, subject: "nominal Bool at host text String formal of concat: no declared conversion"),
     refusal_row(source: kernel_bool_source, subject: "nominal Bool at host text elements of join: no declared conversion")
   ])
 }
 
-test fn control_a_local_parameter_spelled_join_is_not_the_builtin() -> CompileFixtureRow {
+test fn control_a_local_parameter_spelled_join_is_not_the_builtin() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: control_local_join_parameter_source)
 }
 
-test fn an_optional_at_concat_is_refused() -> CompileFixtureRow {
+test fn an_optional_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_containing_row(source: concat_optional_source, fragment: "? at host text String formal of concat")
 }
 
-test fn an_optional_carrier_written_out_at_concat_is_refused() -> CompileFixtureRow {
+test fn an_optional_carrier_written_out_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_containing_row(source: concat_optional_carrier_source, fragment: "? at host text String formal of concat")
 }
 
-test fn optional_elements_at_join_are_refused() -> CompileFixtureRow {
+test fn optional_elements_at_join_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_containing_row(source: join_optional_elements_source, fragment: "? at host text elements of join")
 }
 
-test fn an_imported_coproduct_at_concat_is_refused() -> CompileFixtureRow {
+test fn an_imported_coproduct_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_containing_row(source: concat_imported_coproduct_source, fragment: "nominal JsonDocumentGap at host text String formal of concat")
 }
 
 test fn bool_text_writes_true_and_false() -> Bool {
-  bool_text(b: true) == "true" && bool_text(b: false) == "false"
+  std.types.bool_text(b: true) == "true" && std.types.bool_text(b: false) == "false"
 }
 
-test fn residual_a_record_at_to_string_is_admitted() -> CompileFixtureRow {
+test fn residual_a_record_at_to_string_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: to_string_record_source)
 }
 
-test fn control_a_list_concat_through_an_unsolved_accumulator_is_accepted() -> CompileFixtureRow {
+test fn control_a_list_concat_through_an_unsolved_accumulator_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_zero_row(source: list_concat_unsolved_source)
 }
 
-test fn two_records_at_concat_are_refused() -> CompileFixtureRow {
+test fn two_records_at_concat_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_containing_at_least_row(source: concat_two_records_source, fragment: "nominal P at host text")
 }

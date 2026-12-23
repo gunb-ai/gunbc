@@ -1,28 +1,5 @@
 module test.claim.enrollment_witness_home_resolution_witness
 
-import std.types { Bool, List, String }
-import std.algebra { Cons, for_all }
-import std.optional { Absent, Optional, Present }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
-import v2.std.decl_index { DeclFact, DataItem, FnItem, ItemKind, decl_facts_is_fn_like, qualified_name_from_module }
-import v2.lens.enforcement.vocab {
-  ConsumerWitnessBinding, EnrolledInFloorRoster, EnrollmentWitnessUnresolved,
-  BoundConsumerWitness, NoConsumerWitness,
-  consumer_kind_eq, consumer_is_live
-}
-import v2.lens.enforcement.contract {
-  LensContract,
-  lens_contract_cost,
-  lens_contract_emitted_binary_effect_confinement
-}
-import v2.lens.enforcement.receipts { consumer_enrolled_for }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, declaration_authored_kind, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.workflow.enforcement_live { enforcement_ci_witness_entries }
 
 data cost_witness_home: String = "v2.test.claim.complexity_gate.budget_roster_completeness"
 
@@ -30,39 +7,39 @@ data effect_confinement_witness_home: String = "v2.test.claim.emitted_binary_eff
 
 type EnrollmentHomeObservation {
   home: String
-  file: Optional<String>
+  file: std.optional.Optional<String>
   read: Bool
-  promised_declaration: List<Node>
+  promised_declaration: std.types.List<v2.std.node.Node>
   kind_evidence: EnrollmentDeclarationKind
 }
 
-type EnrollmentDeclarationKind = KindEstablished(ItemKind) | KindNotEstablished { cause: String }
+type EnrollmentDeclarationKind = KindEstablished(v2.std.decl_index.ItemKind) | KindNotEstablished { cause: String }
 
-fn enrollment_matched_path(observation: EnrollmentHomeObservation, promised_entry: String) -> Optional<String> {
+fn enrollment_matched_path(observation: EnrollmentHomeObservation, promised_entry: String) -> std.optional.Optional<String> {
   match observation.file {
-    Absent => Absent
-    Present { value: derived } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: derived } =>
       if observation.read && derived == promised_entry {
-        Present { value: derived }
+        std.optional.Present { value: derived }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
-fn enrollment_binding_is_promised(binding: ModuleRootBinding, wanted: String) -> Bool {
-  symbol_lexeme(sym: binding.name) == wanted
-    && declaration_names_value(declaration: binding.declaration)
+fn enrollment_binding_is_promised(binding: v2.compiler.lexical_scope.ModuleRootBinding, wanted: String) -> Bool {
+  v2.std.node.symbol_lexeme(sym: binding.name) == wanted
+    && v2.compiler.lexical_scope.declaration_names_value(declaration: binding.declaration)
 }
 
 fn enrollment_observe_home(
   home: String,
   promised_function: String,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> EnrollmentHomeObservation {
-  match home_module_read(home: home, prepared: prepared, lex: lex) {
-    HomeModuleUnread { home: h, file: f, cause: _ } =>
+  match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: _ } =>
       EnrollmentHomeObservation {
         home: h,
         file: f,
@@ -70,11 +47,11 @@ fn enrollment_observe_home(
         promised_declaration: [],
         kind_evidence: KindNotEstablished { cause: "the home was never read" }
       }
-    HomeModuleParsed { home: h, file: f, root: _, imported: _, bindings: bindings } => {
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, root: _, imported: _, bindings: bindings } => {
       let promised = enrollment_promised_declarations(bindings: bindings, wanted: promised_function)
       EnrollmentHomeObservation {
         home: h,
-        file: Present { value: f },
+        file: std.optional.Present { value: f },
         read: true,
         kind_evidence: enrollment_kind_from_read(home: h, promised: promised),
         promised_declaration: promised
@@ -83,21 +60,21 @@ fn enrollment_observe_home(
   }
 }
 
-fn enrollment_promised_declarations(bindings: List<ModuleRootBinding>, wanted: String) -> List<Node> {
+fn enrollment_promised_declarations(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, wanted: String) -> std.types.List<v2.std.node.Node> {
   fold(bindings, init: [], f: fn(acc, binding) {
     if enrollment_binding_is_promised(binding: binding, wanted: wanted) {
-      Cons { head: binding.declaration, tail: acc }
+      std.algebra.Cons { head: binding.declaration, tail: acc }
     } else {
       acc
     }
   })
 }
 
-fn enrollment_kind_from_read(home: String, promised: List<Node>) -> EnrollmentDeclarationKind {
+fn enrollment_kind_from_read(home: String, promised: std.types.List<v2.std.node.Node>) -> EnrollmentDeclarationKind {
   match promised {
-    Cons { head: node, tail: rest } =>
+    std.algebra.Cons { head: node, tail: rest } =>
       if length(xs: rest) == 0 {
-        KindEstablished(declaration_authored_kind(declaration: node))
+        KindEstablished(v2.compiler.module_file_read.declaration_authored_kind(declaration: node))
       } else {
         KindNotEstablished {
           cause: concat("the keyed read of ", home, " matched more than one declaration of the promised name as a value")
@@ -113,17 +90,17 @@ fn enrollment_row_facts(
   observation: EnrollmentHomeObservation,
   promised_entry: String,
   promised_function: String
-) -> List<DeclFact> {
+) -> std.types.List<v2.std.decl_index.DeclFact> {
   match enrollment_matched_path(observation: observation, promised_entry: promised_entry) {
-    Absent => []
-    Present { value: derived } =>
+    std.optional.Absent => []
+    std.optional.Present { value: derived } =>
       match observation.kind_evidence {
         KindNotEstablished { cause: _ } => []
         KindEstablished(kind) =>
           fold(observation.promised_declaration, init: [], f: fn(acc, node) {
-            Cons {
-              head: DeclFact {
-                qualified_name: qualified_name_from_module(module_name: observation.home, name: promised_function),
+            std.algebra.Cons {
+              head: v2.std.decl_index.DeclFact {
+                qualified_name: v2.std.decl_index.qualified_name_from_module(module_name: observation.home, name: promised_function),
                 name: promised_function,
                 kind: kind,
                 node: node,
@@ -138,30 +115,30 @@ fn enrollment_row_facts(
 
 fn enrollment_home_establishes_the_promised_declaration(
   observation: EnrollmentHomeObservation,
-  contract: LensContract
+  contract: v2.lens.enforcement.contract.LensContract
 ) -> Bool {
   match contract.consumer_witness {
-    NoConsumerWitness => false
-    BoundConsumerWitness { witness } =>
+    v2.lens.enforcement.vocab.NoConsumerWitness => false
+    v2.lens.enforcement.vocab.BoundConsumerWitness { witness } =>
       observation.read
         && (match enrollment_matched_path(observation: observation, promised_entry: witness.entry) {
-             Present { value: _ } => true
-             Absent => false
+             std.optional.Present { value: _ } => true
+             std.optional.Absent => false
            })
         && length(xs: observation.promised_declaration) == 1
-        && for_all(xs: observation.promised_declaration, predicate: fn(node) {
-             declaration_names_value(declaration: node)
+        && std.algebra.for_all(xs: observation.promised_declaration, predicate: fn(node) {
+             v2.compiler.lexical_scope.declaration_names_value(declaration: node)
            })
   }
 }
 
 fn enrollment_kind_is_withheld(
   observation: EnrollmentHomeObservation,
-  contract: LensContract
+  contract: v2.lens.enforcement.contract.LensContract
 ) -> Bool {
   match contract.consumer_witness {
-    NoConsumerWitness => false
-    BoundConsumerWitness { witness } => {
+    v2.lens.enforcement.vocab.NoConsumerWitness => false
+    v2.lens.enforcement.vocab.BoundConsumerWitness { witness } => {
       match observation.kind_evidence {
         KindEstablished(_) => false
         KindNotEstablished { cause: _ } =>
@@ -170,52 +147,52 @@ fn enrollment_kind_is_withheld(
             promised_entry: witness.entry,
             promised_function: witness.function
           )) == 0
-            && consumer_kind_eq(
-              a: consumer_enrolled_for(
+            && v2.lens.enforcement.vocab.consumer_kind_eq(
+              a: v2.lens.enforcement.receipts.consumer_enrolled_for(
                 binding: contract.consumer_witness,
-                ci_entries: enforcement_ci_witness_entries(),
+                ci_entries: v2.workflow.enforcement_live.enforcement_ci_witness_entries(),
                 prepush_entries: [],
                 facts: []
               ),
-              b: EnrollmentWitnessUnresolved
+              b: v2.lens.enforcement.vocab.EnrollmentWitnessUnresolved
             )
-            && consumer_is_live(k: EnrollmentWitnessUnresolved) == false
+            && v2.lens.enforcement.vocab.consumer_is_live(k: v2.lens.enforcement.vocab.EnrollmentWitnessUnresolved) == false
       }
     }
   }
 }
 
-fn enrollment_contract_row(observation: EnrollmentHomeObservation, contract: LensContract) -> Bool {
+fn enrollment_contract_row(observation: EnrollmentHomeObservation, contract: v2.lens.enforcement.contract.LensContract) -> Bool {
   match contract.consumer_witness {
-    NoConsumerWitness => false
-    BoundConsumerWitness { witness } => {
+    v2.lens.enforcement.vocab.NoConsumerWitness => false
+    v2.lens.enforcement.vocab.BoundConsumerWitness { witness } => {
       let facts = enrollment_row_facts(
         observation: observation,
         promised_entry: witness.entry,
         promised_function: witness.function
       )
       length(xs: facts) == 1
-        && for_all(xs: facts, predicate: fn(fact) { decl_facts_is_fn_like(kind: fact.kind) })
-        && consumer_kind_eq(
-          a: consumer_enrolled_for(
+        && std.algebra.for_all(xs: facts, predicate: fn(fact) { v2.std.decl_index.decl_facts_is_fn_like(kind: fact.kind) })
+        && v2.lens.enforcement.vocab.consumer_kind_eq(
+          a: v2.lens.enforcement.receipts.consumer_enrolled_for(
             binding: contract.consumer_witness,
-            ci_entries: enforcement_ci_witness_entries(),
+            ci_entries: v2.workflow.enforcement_live.enforcement_ci_witness_entries(),
             prepush_entries: [],
             facts: facts
           ),
-          b: EnrolledInFloorRoster
+          b: v2.lens.enforcement.vocab.EnrolledInFloorRoster
         )
     }
   }
 }
 
 test fn the_two_named_enrollments_resolve_against_their_real_homes() -> Bool {
-  match dag_prepared_grammar() {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
     Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      let cost = lens_contract_cost
-      let confinement = lens_contract_emitted_binary_effect_confinement
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      let cost = v2.lens.enforcement.contract.lens_contract_cost
+      let confinement = v2.lens.enforcement.contract.lens_contract_emitted_binary_effect_confinement
       let cost_home = enrollment_observe_home(
         home: cost_witness_home,
         promised_function: enrollment_promised_function(binding: cost.consumer_witness),
@@ -239,86 +216,86 @@ test fn the_two_named_enrollments_resolve_against_their_real_homes() -> Bool {
   }
 }
 
-fn enrollment_promised_function(binding: ConsumerWitnessBinding) -> String {
+fn enrollment_promised_function(binding: v2.lens.enforcement.vocab.ConsumerWitnessBinding) -> String {
   match binding {
-    NoConsumerWitness => ""
-    BoundConsumerWitness { witness } => witness.function
+    v2.lens.enforcement.vocab.NoConsumerWitness => ""
+    v2.lens.enforcement.vocab.BoundConsumerWitness { witness } => witness.function
   }
 }
 
 test fn an_unread_home_withholds_the_enrollment() -> Bool {
   let withheld = EnrollmentHomeObservation {
     home: cost_witness_home,
-    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    file: std.optional.Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
     read: false,
     promised_declaration: [],
-    kind_evidence: KindEstablished(FnItem)
+    kind_evidence: KindEstablished(v2.std.decl_index.FnItem)
   }
-  !enrollment_contract_row(observation: withheld, contract: lens_contract_cost)
+  !enrollment_contract_row(observation: withheld, contract: v2.lens.enforcement.contract.lens_contract_cost)
 }
 
 test fn a_read_that_established_no_kind_still_withholds_the_fn_like_conjunct() -> Bool {
   let no_kind = EnrollmentHomeObservation {
     home: cost_witness_home,
-    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    file: std.optional.Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
     read: true,
     promised_declaration: [],
     kind_evidence: KindNotEstablished {
       cause: "the keyed read of v2.test.claim.complexity_gate.budget_roster_completeness declares the promised name as no value declaration"
     }
   }
-  enrollment_kind_is_withheld(observation: no_kind, contract: lens_contract_cost)
-    && !enrollment_contract_row(observation: no_kind, contract: lens_contract_cost)
+  enrollment_kind_is_withheld(observation: no_kind, contract: v2.lens.enforcement.contract.lens_contract_cost)
+    && !enrollment_contract_row(observation: no_kind, contract: v2.lens.enforcement.contract.lens_contract_cost)
 }
 
 test fn a_home_whose_derived_path_is_not_the_promised_entry_is_not_credited() -> Bool {
-  let witness_function = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let witness_function = enrollment_promised_function(binding: v2.lens.enforcement.contract.lens_contract_cost.consumer_witness)
   let misplaced = EnrollmentHomeObservation {
     home: cost_witness_home,
-    file: Present { value: "src/v2/test/claim/complexity_gate/some_other_file.dag" },
+    file: std.optional.Present { value: "src/v2/test/claim/complexity_gate/some_other_file.dag" },
     read: true,
     promised_declaration: [phantom_promised_declaration_node()],
-    kind_evidence: KindEstablished(FnItem)
+    kind_evidence: KindEstablished(v2.std.decl_index.FnItem)
   }
   length(xs: enrollment_row_facts(
     observation: misplaced,
     promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
     promised_function: witness_function
   )) == 0
-    && !enrollment_contract_row(observation: misplaced, contract: lens_contract_cost)
+    && !enrollment_contract_row(observation: misplaced, contract: v2.lens.enforcement.contract.lens_contract_cost)
 }
 
 test fn a_home_without_the_promised_value_declaration_is_not_credited() -> Bool {
-  let witness_function = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let witness_function = enrollment_promised_function(binding: v2.lens.enforcement.contract.lens_contract_cost.consumer_witness)
   let missing = EnrollmentHomeObservation {
     home: cost_witness_home,
-    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    file: std.optional.Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
     read: true,
     promised_declaration: [],
-    kind_evidence: KindEstablished(FnItem)
+    kind_evidence: KindEstablished(v2.std.decl_index.FnItem)
   }
   length(xs: enrollment_row_facts(
     observation: missing,
     promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
     promised_function: witness_function
   )) == 0
-    && !enrollment_contract_row(observation: missing, contract: lens_contract_cost)
-    && consumer_kind_eq(
-      a: consumer_enrolled_for(
-        binding: lens_contract_cost.consumer_witness,
-        ci_entries: enforcement_ci_witness_entries(),
+    && !enrollment_contract_row(observation: missing, contract: v2.lens.enforcement.contract.lens_contract_cost)
+    && v2.lens.enforcement.vocab.consumer_kind_eq(
+      a: v2.lens.enforcement.receipts.consumer_enrolled_for(
+        binding: v2.lens.enforcement.contract.lens_contract_cost.consumer_witness,
+        ci_entries: v2.workflow.enforcement_live.enforcement_ci_witness_entries(),
         prepush_entries: [],
         facts: []
       ),
-      b: EnrollmentWitnessUnresolved
+      b: v2.lens.enforcement.vocab.EnrollmentWitnessUnresolved
     )
-    && consumer_is_live(k: EnrollmentWitnessUnresolved) == false
+    && v2.lens.enforcement.vocab.consumer_is_live(k: v2.lens.enforcement.vocab.EnrollmentWitnessUnresolved) == false
 }
 
-fn enrollment_supplied_cost_home(kind: ItemKind) -> EnrollmentHomeObservation {
+fn enrollment_supplied_cost_home(kind: v2.std.decl_index.ItemKind) -> EnrollmentHomeObservation {
   EnrollmentHomeObservation {
     home: cost_witness_home,
-    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    file: std.optional.Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
     read: true,
     promised_declaration: [phantom_promised_declaration_node()],
     kind_evidence: KindEstablished(kind)
@@ -326,42 +303,42 @@ fn enrollment_supplied_cost_home(kind: ItemKind) -> EnrollmentHomeObservation {
 }
 
 test fn an_established_fn_kind_of_the_promised_name_is_credited() -> Bool {
-  let observation = enrollment_supplied_cost_home(kind: FnItem)
-  let witness = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let observation = enrollment_supplied_cost_home(kind: v2.std.decl_index.FnItem)
+  let witness = enrollment_promised_function(binding: v2.lens.enforcement.contract.lens_contract_cost.consumer_witness)
   length(xs: enrollment_row_facts(
     observation: observation,
     promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
     promised_function: witness
   )) == 1
-    && enrollment_contract_row(observation: observation, contract: lens_contract_cost)
+    && enrollment_contract_row(observation: observation, contract: v2.lens.enforcement.contract.lens_contract_cost)
 }
 
 test fn a_data_declaration_of_the_promised_name_is_not_credited() -> Bool {
-  let observation = enrollment_supplied_cost_home(kind: DataItem)
-  let witness = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let observation = enrollment_supplied_cost_home(kind: v2.std.decl_index.DataItem)
+  let witness = enrollment_promised_function(binding: v2.lens.enforcement.contract.lens_contract_cost.consumer_witness)
   let facts = enrollment_row_facts(
     observation: observation,
     promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
     promised_function: witness
   )
   length(xs: facts) == 1
-    && for_all(xs: facts, predicate: fn(fact) { decl_facts_is_fn_like(kind: fact.kind) == false })
-    && !enrollment_contract_row(observation: observation, contract: lens_contract_cost)
-    && consumer_kind_eq(
-      a: consumer_enrolled_for(
-        binding: lens_contract_cost.consumer_witness,
-        ci_entries: enforcement_ci_witness_entries(),
+    && std.algebra.for_all(xs: facts, predicate: fn(fact) { v2.std.decl_index.decl_facts_is_fn_like(kind: fact.kind) == false })
+    && !enrollment_contract_row(observation: observation, contract: v2.lens.enforcement.contract.lens_contract_cost)
+    && v2.lens.enforcement.vocab.consumer_kind_eq(
+      a: v2.lens.enforcement.receipts.consumer_enrolled_for(
+        binding: v2.lens.enforcement.contract.lens_contract_cost.consumer_witness,
+        ci_entries: v2.workflow.enforcement_live.enforcement_ci_witness_entries(),
         prepush_entries: [],
         facts: facts
       ),
-      b: EnrollmentWitnessUnresolved
+      b: v2.lens.enforcement.vocab.EnrollmentWitnessUnresolved
     )
 }
 
-fn phantom_promised_declaration_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^phantom_enrollment_promised_declaration } },
+fn phantom_promised_declaration_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^phantom_enrollment_promised_declaration } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }

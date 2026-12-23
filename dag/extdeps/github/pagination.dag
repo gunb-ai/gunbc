@@ -1,79 +1,62 @@
 module extdeps.github.pagination
 
-import std.types { NonEmptyStr, String, Int, Bool }
-import std.page_fold {
-  PageSize, PageCursor, OffsetPage, OpaqueToken, LinkNext,
-  PageContinuation, ContinuationClosed, ContinuationNext,
-  PageBound, PageFoldSubject,
-  page_cursor_shape_key
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.github.github { default_per_page, max_per_page }
-import extdeps.standards.rfc_8288 {
-  LinkFieldValueParse, LinkFieldValueParsed,
-  LinkValueMissingAngleBrackets, LinkValueMissingRelParameter, LinkValueParameterNotModelled,
-  LinkValueTargetNotAbsoluteHttp,
-  LinkRelation, RelNext,
-  parse_link_field_value, link_with_relation
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api"
   }
 }
 
-data github_page_query_parameter: NonEmptyStr = "page"
+data github_page_query_parameter: std.types.NonEmptyStr = "page"
 
-data github_default_page_size: PageSize = PageSize { count: default_per_page }
+data github_default_page_size: std.page_fold.PageSize = std.page_fold.PageSize { count: extdeps.github.github.default_per_page }
 
-data github_max_page_size: PageSize = PageSize { count: max_per_page }
+data github_max_page_size: std.page_fold.PageSize = std.page_fold.PageSize { count: extdeps.github.github.max_per_page }
 
-data github_first_page_cursor: PageCursor = OffsetPage { page: 1 }
+data github_first_page_cursor: std.page_fold.PageCursor = std.page_fold.OffsetPage { page: 1 }
 
 type GitHubLinkHeader
   = LinkHeaderPresent { field_value: String }
   | LinkHeaderAbsent
 
 type GitHubContinuationRead
-  = ContinuationRead { continuation: PageContinuation }
-  | LinkHeaderUnreadable { parse: LinkFieldValueParse }
+  = ContinuationRead { continuation: std.page_fold.PageContinuation }
+  | LinkHeaderUnreadable { parse: extdeps.standards.rfc_8288.LinkFieldValueParse }
 
 fn github_continuation_from_link_header(header: GitHubLinkHeader) -> GitHubContinuationRead {
   match header {
-    LinkHeaderAbsent => ContinuationRead { continuation: ContinuationClosed }
+    LinkHeaderAbsent => ContinuationRead { continuation: std.page_fold.ContinuationClosed }
     LinkHeaderPresent { field_value: raw } =>
-      let parsed = parse_link_field_value(field_value: raw)
+      let parsed = extdeps.standards.rfc_8288.parse_link_field_value(field_value: raw)
       match parsed {
-        LinkFieldValueParsed { links: links } =>
-          match link_with_relation(links: links, relation: RelNext) {
+        extdeps.standards.rfc_8288.LinkFieldValueParsed { links: links } =>
+          match extdeps.standards.rfc_8288.link_with_relation(links: links, relation: extdeps.standards.rfc_8288.RelNext) {
             Present { value: target } => ContinuationRead {
-              continuation: ContinuationNext { cursor: LinkNext { target: target } }
+              continuation: std.page_fold.ContinuationNext { cursor: std.page_fold.LinkNext { target: target } }
             }
-            Absent => ContinuationRead { continuation: ContinuationClosed }
+            Absent => ContinuationRead { continuation: std.page_fold.ContinuationClosed }
           }
-        LinkValueMissingAngleBrackets { field_value: f, segment: sg } => LinkHeaderUnreadable { parse: parsed }
-        LinkValueMissingRelParameter { field_value: f, segment: sg } => LinkHeaderUnreadable { parse: parsed }
-        LinkValueParameterNotModelled { field_value: f, segment: sg, parameter: pm } => LinkHeaderUnreadable { parse: parsed }
-        LinkValueTargetNotAbsoluteHttp { field_value: f, segment: sg, target: tg } => LinkHeaderUnreadable { parse: parsed }
+        extdeps.standards.rfc_8288.LinkValueMissingAngleBrackets { field_value: f, segment: sg } => LinkHeaderUnreadable { parse: parsed }
+        extdeps.standards.rfc_8288.LinkValueMissingRelParameter { field_value: f, segment: sg } => LinkHeaderUnreadable { parse: parsed }
+        extdeps.standards.rfc_8288.LinkValueParameterNotModelled { field_value: f, segment: sg, parameter: pm } => LinkHeaderUnreadable { parse: parsed }
+        extdeps.standards.rfc_8288.LinkValueTargetNotAbsoluteHttp { field_value: f, segment: sg, target: tg } => LinkHeaderUnreadable { parse: parsed }
       }
   }
 }
 
 type GitHubOffsetAdvance
-  = OffsetAdvanced { cursor: PageCursor }
-  | OffsetAdvanceOnNonOffsetCursor { shape: NonEmptyStr }
+  = OffsetAdvanced { cursor: std.page_fold.PageCursor }
+  | OffsetAdvanceOnNonOffsetCursor { shape: std.types.NonEmptyStr }
 
-fn github_next_offset_cursor(current: PageCursor) -> GitHubOffsetAdvance {
+fn github_next_offset_cursor(current: std.page_fold.PageCursor) -> GitHubOffsetAdvance {
   match current {
-    OffsetPage { page: n } => OffsetAdvanced { cursor: OffsetPage { page: n + 1 } }
-    OpaqueToken { token: t } => OffsetAdvanceOnNonOffsetCursor { shape: page_cursor_shape_key(c: current) }
-    LinkNext { target: u } => OffsetAdvanceOnNonOffsetCursor { shape: page_cursor_shape_key(c: current) }
+    std.page_fold.OffsetPage { page: n } => OffsetAdvanced { cursor: std.page_fold.OffsetPage { page: n + 1 } }
+    std.page_fold.OpaqueToken { token: t } => OffsetAdvanceOnNonOffsetCursor { shape: std.page_fold.page_cursor_shape_key(c: current) }
+    std.page_fold.LinkNext { target: u } => OffsetAdvanceOnNonOffsetCursor { shape: std.page_fold.page_cursor_shape_key(c: current) }
   }
 }
 
-fn github_listing_subject(operation: NonEmptyStr) -> PageFoldSubject {
-  PageFoldSubject { operation: operation }
+fn github_listing_subject(operation: std.types.NonEmptyStr) -> std.page_fold.PageFoldSubject {
+  std.page_fold.PageFoldSubject { operation: operation }
 }

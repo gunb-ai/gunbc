@@ -1,123 +1,107 @@
 module test.claim.network_host_text_witness
 
-import std.types { String, Bool, Int, NonEmptyStr, Port }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.network.ipv4 { ipv4_address, Ipv4WrongOctetCount, Ipv4OctetOutOfRange }
-import extdeps.network.ipv6 { ipv6_address }
-import extdeps.network.address { ip_v6 }
-import extdeps.network.endpoint {
-  NetworkHost, HostByName, HostByAddress, SocketAddress, socket_address, host_by_ipv4,
-  render_network_host, render_uri_host,
-  NetworkHostParse, NetworkHostParsed, NetworkHostRefused,
-  NetworkHostIpv6LiteralUnparsed, NetworkHostIpv4Malformed, NetworkHostNameMalformed,
-  parse_network_host,
-}
-import extdeps.dns.domain_name { BadLabelChar }
-import extdeps.ssh.known_hosts { known_hosts_host_field }
-import extdeps.ssh.openssh_port_forwarding { PortForwardSpec, LocalForward, render_forward_argument }
-import extdeps.ssh.client_options { RemotePort, serialize_ssh_client_option }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn h_card() -> NetworkHost {
-  host_by_ipv4(addr: ipv4_address(octet1: 221, octet2: 181, octet3: 169, octet4: 114))
+fn h_card() -> extdeps.network.endpoint.NetworkHost {
+  extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 221, octet2: 181, octet3: 169, octet4: 114))
 }
 
-fn h_v6_loopback() -> NetworkHost {
-  HostByAddress { address: ip_v6(addr: ipv6_address(group1: 0, group2: 0, group3: 0, group4: 0, group5: 0, group6: 0, group7: 0, group8: 1)) }
+fn h_v6_loopback() -> extdeps.network.endpoint.NetworkHost {
+  extdeps.network.endpoint.HostByAddress { address: extdeps.network.address.ip_v6(addr: extdeps.network.ipv6.ipv6_address(group1: 0, group2: 0, group3: 0, group4: 0, group5: 0, group6: 0, group7: 0, group8: 1)) }
 }
 
-fn parsed_text(p: NetworkHostParse) -> String {
+fn parsed_text(p: extdeps.network.endpoint.NetworkHostParse) -> String {
   match p {
-    NetworkHostParsed { host: h } => render_network_host(host: h) as String
-    NetworkHostRefused { refusal: _ } => "refused"
+    extdeps.network.endpoint.NetworkHostParsed { host: h } => extdeps.network.endpoint.render_network_host(host: h) as String
+    extdeps.network.endpoint.NetworkHostRefused { refusal: _ } => "refused"
   }
 }
 
-fn parsed_as_name(p: NetworkHostParse) -> Bool {
+fn parsed_as_name(p: extdeps.network.endpoint.NetworkHostParse) -> Bool {
   match p {
-    NetworkHostParsed { host: h } => match h { HostByName { name: _ } => true  HostByAddress { address: _ } => false }
-    NetworkHostRefused { refusal: _ } => false
+    extdeps.network.endpoint.NetworkHostParsed { host: h } => match h { extdeps.network.endpoint.HostByName { name: _ } => true  extdeps.network.endpoint.HostByAddress { address: _ } => false }
+    extdeps.network.endpoint.NetworkHostRefused { refusal: _ } => false
   }
 }
 
-fn parsed_as_address(p: NetworkHostParse) -> Bool {
+fn parsed_as_address(p: extdeps.network.endpoint.NetworkHostParse) -> Bool {
   match p {
-    NetworkHostParsed { host: h } => match h { HostByName { name: _ } => false  HostByAddress { address: _ } => true }
-    NetworkHostRefused { refusal: _ } => false
+    extdeps.network.endpoint.NetworkHostParsed { host: h } => match h { extdeps.network.endpoint.HostByName { name: _ } => false  extdeps.network.endpoint.HostByAddress { address: _ } => true }
+    extdeps.network.endpoint.NetworkHostRefused { refusal: _ } => false
   }
 }
 
 test fn dotted_decimal_text_parses_as_an_address() -> Bool {
-  let p = parse_network_host(raw: "221.181.169.114")
+  let p = extdeps.network.endpoint.parse_network_host(raw: "221.181.169.114")
   parsed_as_address(p: p) && parsed_text(p: p) == "221.181.169.114"
 }
 
 test fn a_host_name_parses_as_a_name() -> Bool {
-  let p = parse_network_host(raw: "srv1.tail0e1f2a.ts.net")
+  let p = extdeps.network.endpoint.parse_network_host(raw: "srv1.tail0e1f2a.ts.net")
   parsed_as_name(p: p) && parsed_text(p: p) == "srv1.tail0e1f2a.ts.net"
 }
 
 test fn an_out_of_range_dotted_quad_is_an_ipv4_refusal_not_a_name() -> Bool {
-  match parse_network_host(raw: "10.0.0.256") {
-    NetworkHostRefused { refusal: r } => match r {
-      NetworkHostIpv4Malformed { raw: _, error: e } => match e { Ipv4OctetOutOfRange { position: _, value: v } => v == 256  _ => false }
+  match extdeps.network.endpoint.parse_network_host(raw: "10.0.0.256") {
+    extdeps.network.endpoint.NetworkHostRefused { refusal: r } => match r {
+      extdeps.network.endpoint.NetworkHostIpv4Malformed { raw: _, error: e } => match e { extdeps.network.ipv4.Ipv4OctetOutOfRange { position: _, value: v } => v == 256  _ => false }
       _ => false
     }
-    NetworkHostParsed { host: _ } => false
+    extdeps.network.endpoint.NetworkHostParsed { host: _ } => false
   }
 }
 
 test fn a_three_field_dotted_quad_is_an_ipv4_refusal() -> Bool {
-  match parse_network_host(raw: "10.0.1") {
-    NetworkHostRefused { refusal: r } => match r {
-      NetworkHostIpv4Malformed { raw: _, error: e } => match e { Ipv4WrongOctetCount { observed_count: n } => n == 3  _ => false }
+  match extdeps.network.endpoint.parse_network_host(raw: "10.0.1") {
+    extdeps.network.endpoint.NetworkHostRefused { refusal: r } => match r {
+      extdeps.network.endpoint.NetworkHostIpv4Malformed { raw: _, error: e } => match e { extdeps.network.ipv4.Ipv4WrongOctetCount { observed_count: n } => n == 3  _ => false }
       _ => false
     }
-    NetworkHostParsed { host: _ } => false
+    extdeps.network.endpoint.NetworkHostParsed { host: _ } => false
   }
 }
 
 test fn v6_literal_text_refuses_as_unparsed() -> Bool {
-  match parse_network_host(raw: "fe80::1") {
-    NetworkHostRefused { refusal: r } => match r { NetworkHostIpv6LiteralUnparsed { raw: t } => t == "fe80::1"  _ => false }
-    NetworkHostParsed { host: _ } => false
+  match extdeps.network.endpoint.parse_network_host(raw: "fe80::1") {
+    extdeps.network.endpoint.NetworkHostRefused { refusal: r } => match r { extdeps.network.endpoint.NetworkHostIpv6LiteralUnparsed { raw: t } => t == "fe80::1"  _ => false }
+    extdeps.network.endpoint.NetworkHostParsed { host: _ } => false
   }
 }
 
 test fn a_name_with_a_bad_character_is_a_name_refusal() -> Bool {
-  match parse_network_host(raw: "srv_1") {
-    NetworkHostRefused { refusal: r } => match r { NetworkHostNameMalformed { raw: _, error: e } => e == BadLabelChar  _ => false }
-    NetworkHostParsed { host: _ } => false
+  match extdeps.network.endpoint.parse_network_host(raw: "srv_1") {
+    extdeps.network.endpoint.NetworkHostRefused { refusal: r } => match r { extdeps.network.endpoint.NetworkHostNameMalformed { raw: _, error: e } => e == extdeps.dns.domain_name.BadLabelChar  _ => false }
+    extdeps.network.endpoint.NetworkHostParsed { host: _ } => false
   }
 }
 
 test fn known_hosts_field_is_bare_at_the_standard_port() -> Bool {
-  known_hosts_host_field(address: socket_address(host: h_card(), port: 22)) as String == "221.181.169.114"
+  extdeps.ssh.known_hosts.known_hosts_host_field(address: extdeps.network.endpoint.socket_address(host: h_card(), port: 22)) as String == "221.181.169.114"
 }
 
 test fn known_hosts_field_brackets_a_non_standard_port() -> Bool {
-  let f = known_hosts_host_field(address: socket_address(host: h_card(), port: 11055)) as String
+  let f = extdeps.ssh.known_hosts.known_hosts_host_field(address: extdeps.network.endpoint.socket_address(host: h_card(), port: 11055)) as String
   f == "[221.181.169.114]:11055" && f != "221.181.169.114"
 }
 
 test fn the_same_host_at_two_ports_is_two_known_hosts_fields() -> Bool {
-  (known_hosts_host_field(address: socket_address(host: h_card(), port: 22)) as String)
-    != (known_hosts_host_field(address: socket_address(host: h_card(), port: 11055)) as String)
+  (extdeps.ssh.known_hosts.known_hosts_host_field(address: extdeps.network.endpoint.socket_address(host: h_card(), port: 22)) as String)
+    != (extdeps.ssh.known_hosts.known_hosts_host_field(address: extdeps.network.endpoint.socket_address(host: h_card(), port: 11055)) as String)
 }
 
 test fn a_v6_host_is_bracketed_in_a_uri_authority_only() -> Bool {
-  (render_uri_host(host: h_v6_loopback()) as String) == "[::1]"
-    && (render_network_host(host: h_v6_loopback()) as String) == "::1"
-    && (render_uri_host(host: h_card()) as String) == "221.181.169.114"
+  (extdeps.network.endpoint.render_uri_host(host: h_v6_loopback()) as String) == "[::1]"
+    && (extdeps.network.endpoint.render_network_host(host: h_v6_loopback()) as String) == "::1"
+    && (extdeps.network.endpoint.render_uri_host(host: h_card()) as String) == "221.181.169.114"
 }
 
 test fn an_ssh_forward_brackets_a_v6_listener() -> Bool {
-  let spec = PortForwardSpec { direction: LocalForward, listener: socket_address(host: h_v6_loopback(), port: 18090), target: socket_address(host: h_card(), port: 8000) }
-  (render_forward_argument(spec: spec) as String) == "[::1]:18090:221.181.169.114:8000"
+  let spec = extdeps.ssh.openssh_port_forwarding.PortForwardSpec { direction: extdeps.ssh.openssh_port_forwarding.LocalForward, listener: extdeps.network.endpoint.socket_address(host: h_v6_loopback(), port: 18090), target: extdeps.network.endpoint.socket_address(host: h_card(), port: 8000) }
+  (extdeps.ssh.openssh_port_forwarding.render_forward_argument(spec: spec) as String) == "[::1]:18090:221.181.169.114:8000"
 }
 
 test fn the_port_option_serializes_as_the_port_keyword() -> Bool {
-  let words = serialize_ssh_client_option(option: RemotePort { port: 11055 })
+  let words = extdeps.ssh.client_options.serialize_ssh_client_option(option: extdeps.ssh.client_options.RemotePort { port: 11055 })
   join(words, " ") == "-o Port=11055"
 }

@@ -1,26 +1,21 @@
 module test.claim.hetzner_cost_quote_witness
 
-import std.live_tree { LiveTreeDisposition }
-import std.measure { money_amount_micro_count }
-import gunbc.ci.ci_fleet { per_second_billed_cost_quote, cost_estimate_unit_price_micros }
-import extdeps.cloud.hetzner { cax41_catalog, cax41_catalog_superseded, tariff_is_current }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn hetzner_cax41_hourly_micros() -> std.nat.Nat {
-  cost_estimate_unit_price_micros(
-    quote: per_second_billed_cost_quote(
-      unit_price: cax41_catalog.hourly,
-      currency: cax41_catalog.currency,
+  gunbc.ci.ci_fleet.cost_estimate_unit_price_micros(
+    quote: gunbc.ci.ci_fleet.per_second_billed_cost_quote(
+      unit_price: extdeps.cloud.hetzner.cax41_catalog.hourly,
+      currency: extdeps.cloud.hetzner.cax41_catalog.currency,
     ),
   )
 }
 
 test fn hetzner_cax41_cost_class_is_per_second_billed() -> Bool {
-  let quote = per_second_billed_cost_quote(
-    unit_price: cax41_catalog.hourly,
-    currency: cax41_catalog.currency,
+  let quote = gunbc.ci.ci_fleet.per_second_billed_cost_quote(
+    unit_price: extdeps.cloud.hetzner.cax41_catalog.hourly,
+    currency: extdeps.cloud.hetzner.cax41_catalog.currency,
   )
   match quote.model.cost_class {
     PerSecondBilled => true
@@ -31,7 +26,7 @@ test fn hetzner_cax41_cost_class_is_per_second_billed() -> Bool {
 }
 
 test fn hetzner_cax41_currency_is_eur() -> Bool {
-  match cax41_catalog.currency {
+  match extdeps.cloud.hetzner.cax41_catalog.currency {
     Eur => true
     _ => false
   }
@@ -39,7 +34,7 @@ test fn hetzner_cax41_currency_is_eur() -> Bool {
 
 test fn hetzner_cax41_unit_price_matches_catalog() -> Bool {
   hetzner_cax41_hourly_micros() == 65700
-    && money_amount_micro_count(m: cax41_catalog_superseded.hourly) == 50500
-    && tariff_is_current(t: cax41_catalog.tariff)
-    && tariff_is_current(t: cax41_catalog_superseded.tariff) == false
+    && std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_catalog_superseded.hourly) == 50500
+    && extdeps.cloud.hetzner.tariff_is_current(t: extdeps.cloud.hetzner.cax41_catalog.tariff)
+    && extdeps.cloud.hetzner.tariff_is_current(t: extdeps.cloud.hetzner.cax41_catalog_superseded.tariff) == false
 }

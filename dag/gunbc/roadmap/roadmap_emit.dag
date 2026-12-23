@@ -1,41 +1,29 @@
 module gunbc.roadmap.roadmap_emit
 
-import std.markdown {
-  MarkdownDocument, MarkdownBlock, MarkdownInline, HeadingBlock, ParagraphBlock, TaskListBlock,
-  UnorderedListBlock, MarkdownListItem,
-  MarkdownTaskItem, StrongInline, TextInline, LinkInline, H2, Checked, Unchecked,
-}
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, Pointer, RoadmapNodeId,
-  roadmap_parent_index, roadmap_parent_ids_in, roadmap_primary_children_index, roadmap_primary_children_in,
-  SectionElement, Prose, Group, SectionProse, SectionGroup,
-}
 
-import std.types { Map }
-import gunbc.roadmap.roadmap_status { ticket_outputs, ticket_needs, ticket_checks, RoadmapItem, DerivableLine, AuthoredLine, PlainLine, TicketFields, item_is_done }
 
 fn roadmap_max_depth() -> Int { 12 }
 
-fn node_evidence_present(rn: RoadmapNode, merged: List<Int>) -> Bool {
-  item_is_done(item: rn.line, merged: merged)
+fn node_evidence_present(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> Bool {
+  gunbc.roadmap.roadmap_status.item_is_done(item: rn.line, merged: merged)
 }
 
-fn acceptance_pending_suffix_inlines(rn: RoadmapNode, merged: List<Int>) -> List<MarkdownInline> {
+fn acceptance_pending_suffix_inlines(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> List<std.markdown.MarkdownInline> {
   if node_evidence_present(rn: rn, merged: merged) {
-    [TextInline { text: " — ⏳ awaiting an acceptance receipt" }]
+    [std.markdown.TextInline { text: " — ⏳ awaiting an acceptance receipt" }]
   } else {
     []
   }
 }
 
-fn pointer_inlines(p: Pointer) -> List<MarkdownInline> {
+fn pointer_inlines(p: gunbc.roadmap.roadmap_model.Pointer) -> List<std.markdown.MarkdownInline> {
   [
-    TextInline { text: " " },
-    LinkInline { inlines: [TextInline { text: p.label }], url: p.path },
+    std.markdown.TextInline { text: " " },
+    std.markdown.LinkInline { inlines: [std.markdown.TextInline { text: p.label }], url: p.path },
   ]
 }
 
-fn carriers_inlines(carriers: List<Pointer>) -> List<MarkdownInline> {
+fn carriers_inlines(carriers: List<gunbc.roadmap.roadmap_model.Pointer>) -> List<std.markdown.MarkdownInline> {
   fold(carriers, init: [], f: (acc, p) => concat(acc, pointer_inlines(p: p)))
 }
 
@@ -43,42 +31,42 @@ fn refs_text(prs: List<Int>) -> String {
   fold(prs, init: "", f: (acc, p) =>
     if acc == "" { concat("#", to_string(p)) } else { concat(acc, concat("/#", to_string(p))) })
 }
-fn refs_inlines(prs: List<Int>) -> List<MarkdownInline> {
-  if count(prs) == 0 { [] } else { [TextInline { text: concat(" (", concat(refs_text(prs: prs), ")")) }] }
+fn refs_inlines(prs: List<Int>) -> List<std.markdown.MarkdownInline> {
+  if count(prs) == 0 { [] } else { [std.markdown.TextInline { text: concat(" (", concat(refs_text(prs: prs), ")")) }] }
 }
 
-fn desc_inlines(description: String) -> List<MarkdownInline> {
-  if description == "" { [] } else { [TextInline { text: concat(" ", description) }] }
+fn desc_inlines(description: String) -> List<std.markdown.MarkdownInline> {
+  if description == "" { [] } else { [std.markdown.TextInline { text: concat(" ", description) }] }
 }
 
-fn line_inlines(line: RoadmapItem) -> List<MarkdownInline> {
+fn line_inlines(line: gunbc.roadmap.roadmap_status.RoadmapItem) -> List<std.markdown.MarkdownInline> {
   match line {
-    DerivableLine { prs, title, description } =>
+    gunbc.roadmap.roadmap_status.DerivableLine { prs, title, description } =>
       concat(
-        concat([TextInline { text: title }], refs_inlines(prs: prs)),
+        concat([std.markdown.TextInline { text: title }], refs_inlines(prs: prs)),
         desc_inlines(description: description),
       )
-    AuthoredLine { content } => [TextInline { text: content }]
-    PlainLine { content } => [TextInline { text: content }]
+    gunbc.roadmap.roadmap_status.AuthoredLine { content } => [std.markdown.TextInline { text: content }]
+    gunbc.roadmap.roadmap_status.PlainLine { content } => [std.markdown.TextInline { text: content }]
     TicketLine { ticket } =>
-      [TextInline { text: join(filter([concat("**", ticket.headline, "**"), ticket_outputs(t: ticket), ticket_needs(t: ticket), ticket_checks(t: ticket)], part => part != ""), " · ") }]
+      [std.markdown.TextInline { text: join(filter([concat("**", ticket.headline, "**"), gunbc.roadmap.roadmap_status.ticket_outputs(t: ticket), gunbc.roadmap.roadmap_status.ticket_needs(t: ticket), gunbc.roadmap.roadmap_status.ticket_checks(t: ticket)], part => part != ""), " · ") }]
   }
 }
 
-fn node_is_plain(rn: RoadmapNode) -> Bool {
+fn node_is_plain(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> Bool {
   match rn.line {
-    PlainLine { content: _ } => true
-    DerivableLine { prs: _, title: _, description: _ } => false
-    AuthoredLine { content: _ } => false
+    gunbc.roadmap.roadmap_status.PlainLine { content: _ } => true
+    gunbc.roadmap.roadmap_status.DerivableLine { prs: _, title: _, description: _ } => false
+    gunbc.roadmap.roadmap_status.AuthoredLine { content: _ } => false
     TicketLine { ticket: _ } => false
   }
 }
 
-fn dependency_inlines(rn: RoadmapNode, graph: MarkdownTreeGraph) -> List<MarkdownInline> {
-  let parents = roadmap_parent_ids_in(parents: graph.parents, node: rn.node)
+fn dependency_inlines(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: MarkdownTreeGraph) -> List<std.markdown.MarkdownInline> {
+  let parents = gunbc.roadmap.roadmap_model.roadmap_parent_ids_in(parents: graph.parents, node: rn.node)
   if count(parents) > 1 {
     [
-      TextInline {
+      std.markdown.TextInline {
         text: concat(
           " — requires all: ",
           join(map(parents, p => p as String), ", "),
@@ -90,7 +78,7 @@ fn dependency_inlines(rn: RoadmapNode, graph: MarkdownTreeGraph) -> List<Markdow
   }
 }
 
-fn node_inlines(rn: RoadmapNode, graph: MarkdownTreeGraph) -> List<MarkdownInline> {
+fn node_inlines(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: MarkdownTreeGraph) -> List<std.markdown.MarkdownInline> {
   concat(
     concat(
       line_inlines(line: rn.line),
@@ -101,32 +89,32 @@ fn node_inlines(rn: RoadmapNode, graph: MarkdownTreeGraph) -> List<MarkdownInlin
 }
 
 type MarkdownTreeGraph {
-  parents: Map<String, List<RoadmapNodeId>>
-  children: Map<String, List<RoadmapNode>>
+  parents: std.types.Map<String, List<gunbc.roadmap.roadmap_model.RoadmapNodeId>>
+  children: std.types.Map<String, List<gunbc.roadmap.roadmap_model.RoadmapNode>>
 }
 
-fn markdown_tree_graph(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> MarkdownTreeGraph {
+fn markdown_tree_graph(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> MarkdownTreeGraph {
   MarkdownTreeGraph {
-    parents: roadmap_parent_index(edges: edges),
-    children: roadmap_primary_children_index(nodes: nodes, edges: edges),
+    parents: gunbc.roadmap.roadmap_model.roadmap_parent_index(edges: edges),
+    children: gunbc.roadmap.roadmap_model.roadmap_primary_children_index(nodes: nodes, edges: edges),
   }
 }
 
-fn task_item_with(done: Bool, blocks: List<MarkdownBlock>) -> MarkdownTaskItem {
+fn task_item_with(done: Bool, blocks: List<std.markdown.MarkdownBlock>) -> std.markdown.MarkdownTaskItem {
   if done {
-    MarkdownTaskItem { state: Checked, blocks: blocks }
+    std.markdown.MarkdownTaskItem { state: std.markdown.Checked, blocks: blocks }
   } else {
-    MarkdownTaskItem { state: Unchecked, blocks: blocks }
+    std.markdown.MarkdownTaskItem { state: std.markdown.Unchecked, blocks: blocks }
   }
 }
 
-fn plain_item_for(rn: RoadmapNode, graph: MarkdownTreeGraph) -> MarkdownListItem {
-  MarkdownListItem { blocks: [ParagraphBlock { inlines: node_inlines(rn: rn, graph: graph) }] }
+fn plain_item_for(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: MarkdownTreeGraph) -> std.markdown.MarkdownListItem {
+  std.markdown.MarkdownListItem { blocks: [std.markdown.ParagraphBlock { inlines: node_inlines(rn: rn, graph: graph) }] }
 }
 
-fn task_item_for(rn: RoadmapNode, graph: MarkdownTreeGraph, merged: List<Int>, fuel: Int) -> MarkdownTaskItem {
-  let para = ParagraphBlock { inlines: concat(node_inlines(rn: rn, graph: graph), acceptance_pending_suffix_inlines(rn: rn, merged: merged)) }
-  let kids = if fuel > 0 { roadmap_primary_children_in(index: graph.children, parent: rn.node) } else { [] }
+fn task_item_for(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: MarkdownTreeGraph, merged: List<Int>, fuel: Int) -> std.markdown.MarkdownTaskItem {
+  let para = std.markdown.ParagraphBlock { inlines: concat(node_inlines(rn: rn, graph: graph), acceptance_pending_suffix_inlines(rn: rn, merged: merged)) }
+  let kids = if fuel > 0 { gunbc.roadmap.roadmap_model.roadmap_primary_children_in(index: graph.children, parent: rn.node) } else { [] }
   let blocks = if count(kids) > 0 {
     concat([para], nodes_to_blocks(items: kids, graph: graph, merged: merged, fuel: fuel - 1))
   } else {
@@ -135,56 +123,56 @@ fn task_item_for(rn: RoadmapNode, graph: MarkdownTreeGraph, merged: List<Int>, f
   task_item_with(done: false, blocks: blocks)
 }
 
-fn flush_run(acc: { blocks: List<MarkdownBlock>, mode: Int, tbuf: List<MarkdownTaskItem>, pbuf: List<MarkdownListItem> }) -> List<MarkdownBlock> {
+fn flush_run(acc: { blocks: List<std.markdown.MarkdownBlock>, mode: Int, tbuf: List<std.markdown.MarkdownTaskItem>, pbuf: List<std.markdown.MarkdownListItem> }) -> List<std.markdown.MarkdownBlock> {
   if acc.mode == 1 {
-    concat(acc.blocks, [TaskListBlock { items: acc.tbuf }])
+    concat(acc.blocks, [std.markdown.TaskListBlock { items: acc.tbuf }])
   } else {
     if acc.mode == 2 {
-      concat(acc.blocks, [UnorderedListBlock { items: acc.pbuf }])
+      concat(acc.blocks, [std.markdown.UnorderedListBlock { items: acc.pbuf }])
     } else {
       acc.blocks
     }
   }
 }
 
-fn nodes_to_blocks(items: List<RoadmapNode>, graph: MarkdownTreeGraph, merged: List<Int>, fuel: Int) -> List<MarkdownBlock> {
+fn nodes_to_blocks(items: List<gunbc.roadmap.roadmap_model.RoadmapNode>, graph: MarkdownTreeGraph, merged: List<Int>, fuel: Int) -> List<std.markdown.MarkdownBlock> {
   let acc = fold(items, init: { blocks: [], mode: 0, tbuf: [], pbuf: [] }, f: (a, rn) => {
     if node_is_plain(rn: rn) {
-      let flushed = if a.mode == 1 { concat(a.blocks, [TaskListBlock { items: a.tbuf }]) } else { a.blocks }
+      let flushed = if a.mode == 1 { concat(a.blocks, [std.markdown.TaskListBlock { items: a.tbuf }]) } else { a.blocks }
       { blocks: flushed, mode: 2, tbuf: [], pbuf: concat(a.pbuf, [plain_item_for(rn: rn, graph: graph)]) }
     } else {
-      let flushed = if a.mode == 2 { concat(a.blocks, [UnorderedListBlock { items: a.pbuf }]) } else { a.blocks }
+      let flushed = if a.mode == 2 { concat(a.blocks, [std.markdown.UnorderedListBlock { items: a.pbuf }]) } else { a.blocks }
       { blocks: flushed, mode: 1, tbuf: concat(a.tbuf, [task_item_for(rn: rn, graph: graph, merged: merged, fuel: fuel)]), pbuf: [] }
     }
   })
   flush_run(acc: acc)
 }
 
-fn group_blocks(g: SectionGroup, merged: List<Int>) -> List<MarkdownBlock> {
+fn group_blocks(g: gunbc.roadmap.roadmap_model.SectionGroup, merged: List<Int>) -> List<std.markdown.MarkdownBlock> {
   let graph = markdown_tree_graph(nodes: g.nodes, edges: g.edges)
-  let tops = g.nodes |> filter(n => count(roadmap_parent_ids_in(parents: graph.parents, node: n.node)) == 0)
+  let tops = g.nodes |> filter(n => count(gunbc.roadmap.roadmap_model.roadmap_parent_ids_in(parents: graph.parents, node: n.node)) == 0)
   let list_blocks = nodes_to_blocks(items: tops, graph: graph, merged: merged, fuel: roadmap_max_depth())
   if g.label == "" {
     list_blocks
   } else {
     concat(
-      [ParagraphBlock { inlines: [StrongInline { inlines: [TextInline { text: concat(g.label, ":") }] }] }],
+      [std.markdown.ParagraphBlock { inlines: [std.markdown.StrongInline { inlines: [std.markdown.TextInline { text: concat(g.label, ":") }] }] }],
       list_blocks,
     )
   }
 }
 
-fn element_blocks(e: SectionElement, merged: List<Int>) -> List<MarkdownBlock> {
+fn element_blocks(e: gunbc.roadmap.roadmap_model.SectionElement, merged: List<Int>) -> List<std.markdown.MarkdownBlock> {
   match e {
-    Prose { prose } => [ParagraphBlock { inlines: [TextInline { text: prose.content }] }]
-    Group { group } => group_blocks(g: group, merged: merged)
+    gunbc.roadmap.roadmap_model.Prose { prose } => [std.markdown.ParagraphBlock { inlines: [std.markdown.TextInline { text: prose.content }] }]
+    gunbc.roadmap.roadmap_model.Group { group } => group_blocks(g: group, merged: merged)
   }
 }
 
-fn project_roadmap_section(title: String, elements: List<SectionElement>, merged: List<Int>) -> MarkdownDocument {
-  MarkdownDocument {
+fn project_roadmap_section(title: String, elements: List<gunbc.roadmap.roadmap_model.SectionElement>, merged: List<Int>) -> std.markdown.MarkdownDocument {
+  std.markdown.MarkdownDocument {
     blocks: fold(elements,
-      init: [HeadingBlock { level: H2, inlines: [TextInline { text: title }] }],
+      init: [std.markdown.HeadingBlock { level: std.markdown.H2, inlines: [std.markdown.TextInline { text: title }] }],
       f: fn(acc, e) { concat(acc, element_blocks(e: e, merged: merged)) })
   }
 }

@@ -1,41 +1,33 @@
 module gunbc.rust_declaration_realization
 
-import std.types { List }
-import std.algebra { Cons, Empty }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef }
-import std.target_representation { SourceTypeTargetBinding }
-import std.kernel_type_denotation { KernelTypeDenotationAdmission, BinaryInterchangeFormatMeaning, DeclarationDenoted, DeclarationDenotationAmbiguous, DeclarationUndenoted, kernel_type_denotation_for_declaration }
-import extdeps.languages.rust.representation { RustRepresentation }
-import extdeps.languages.rust.primitives { rust_float_binding_for_representation, rust_float_binding_matches_format }
 
 type RustDeclarationFloatVerdict
   = RustDeclarationFloatHolds
-  | RustDeclarationFloatUnbound { declaration: DeclarationRef }
-  | RustDeclarationFloatAmbiguous { declaration: DeclarationRef }
-  | RustDeclarationFloatNotAFloatRepresentation { declaration: DeclarationRef }
-  | RustDeclarationFloatUndenoted { declaration: DeclarationRef }
-  | RustDeclarationFloatDenotationAmbiguous { declaration: DeclarationRef }
-  | RustDeclarationFloatDisagrees { declaration: DeclarationRef }
+  | RustDeclarationFloatUnbound { declaration: std.decl_ref.DeclarationRef }
+  | RustDeclarationFloatAmbiguous { declaration: std.decl_ref.DeclarationRef }
+  | RustDeclarationFloatNotAFloatRepresentation { declaration: std.decl_ref.DeclarationRef }
+  | RustDeclarationFloatUndenoted { declaration: std.decl_ref.DeclarationRef }
+  | RustDeclarationFloatDenotationAmbiguous { declaration: std.decl_ref.DeclarationRef }
+  | RustDeclarationFloatDisagrees { declaration: std.decl_ref.DeclarationRef }
 
-fn rust_declaration_float_verdict(declaration: DeclarationRef, rows: List<SourceTypeTargetBinding<RustRepresentation>>, denotations: List<KernelTypeDenotationAdmission>) -> RustDeclarationFloatVerdict {
+fn rust_declaration_float_verdict(declaration: std.decl_ref.DeclarationRef, rows: std.types.List<std.target_representation.SourceTypeTargetBinding<extdeps.languages.rust.representation.RustRepresentation>>, denotations: std.types.List<std.kernel_type_denotation.KernelTypeDenotationAdmission>) -> RustDeclarationFloatVerdict {
   let bound = rows |> filter(r => (r.source.module_path as String) == (declaration.module_path as String) && (r.source.decl_name as String) == (declaration.decl_name as String))
   match bound {
-    Empty => RustDeclarationFloatUnbound { declaration: declaration }
-    Cons { head: row, tail: Empty } => rust_declaration_float_against_meaning(declaration: declaration, representation: row.representation, denotations: denotations)
-    Cons { head: _, tail: Cons { head: _, tail: _ } } => RustDeclarationFloatAmbiguous { declaration: declaration }
+    std.algebra.Empty => RustDeclarationFloatUnbound { declaration: declaration }
+    std.algebra.Cons { head: row, tail: std.algebra.Empty } => rust_declaration_float_against_meaning(declaration: declaration, representation: row.representation, denotations: denotations)
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => RustDeclarationFloatAmbiguous { declaration: declaration }
   }
 }
 
-fn rust_declaration_float_against_meaning(declaration: DeclarationRef, representation: RustRepresentation, denotations: List<KernelTypeDenotationAdmission>) -> RustDeclarationFloatVerdict {
-  match rust_float_binding_for_representation(representation: representation) {
-    Absent => RustDeclarationFloatNotAFloatRepresentation { declaration: declaration }
-    Present { value: b } =>
-      match kernel_type_denotation_for_declaration(declaration: declaration, rows: denotations) {
-        DeclarationUndenoted { declaration: _ } => RustDeclarationFloatUndenoted { declaration: declaration }
-        DeclarationDenotationAmbiguous { declaration: _ } => RustDeclarationFloatDenotationAmbiguous { declaration: declaration }
-        DeclarationDenoted { meaning: BinaryInterchangeFormatMeaning { format: f } } =>
-          if rust_float_binding_matches_format(b: b, f: f) { RustDeclarationFloatHolds } else { RustDeclarationFloatDisagrees { declaration: declaration } }
+fn rust_declaration_float_against_meaning(declaration: std.decl_ref.DeclarationRef, representation: extdeps.languages.rust.representation.RustRepresentation, denotations: std.types.List<std.kernel_type_denotation.KernelTypeDenotationAdmission>) -> RustDeclarationFloatVerdict {
+  match extdeps.languages.rust.primitives.rust_float_binding_for_representation(representation: representation) {
+    std.optional.Absent => RustDeclarationFloatNotAFloatRepresentation { declaration: declaration }
+    std.optional.Present { value: b } =>
+      match std.kernel_type_denotation.kernel_type_denotation_for_declaration(declaration: declaration, rows: denotations) {
+        std.kernel_type_denotation.DeclarationUndenoted { declaration: _ } => RustDeclarationFloatUndenoted { declaration: declaration }
+        std.kernel_type_denotation.DeclarationDenotationAmbiguous { declaration: _ } => RustDeclarationFloatDenotationAmbiguous { declaration: declaration }
+        std.kernel_type_denotation.DeclarationDenoted { meaning: std.kernel_type_denotation.BinaryInterchangeFormatMeaning { format: f } } =>
+          if extdeps.languages.rust.primitives.rust_float_binding_matches_format(b: b, f: f) { RustDeclarationFloatHolds } else { RustDeclarationFloatDisagrees { declaration: declaration } }
       }
   }
 }

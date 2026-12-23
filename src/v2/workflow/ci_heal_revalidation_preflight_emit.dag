@@ -1,31 +1,14 @@
 module v2.workflow.ci_heal_revalidation_preflight_emit
 
-import v2.workflow.orchestration_bash_emit_support { orch_bash_emit_pipeline }
-import v2.std.orchestration {
-  Do,
-  Exit,
-  ExprCmdSubst,
-  ExprLit,
-  FailFast,
-  If,
-  Let,
-  Not,
-  Pipeline,
-  PipelineStep,
-  Run,
-  StrEq,
-  StrNonempty
-}
-import extdeps.git { shape_git_rev_parse_head_args }
 
 data ci_heal_expected_head_input_expr: String = "\"${{ inputs.expected_healed_sha }}\""
 data ci_heal_run_subject_head_expr: String = "\"${{ github.sha }}\""
 
 data ci_heal_revalidation_preflight_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ heal revalidation exact-head preflight emission was rejected; this marker is not valid workflow shell, so generated CI drift refuses rather than widening\n"
 
-fn ci_heal_revalidation_diag(text: String) -> PipelineStep {
-  Do {
-    run: Run {
+fn ci_heal_revalidation_diag(text: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do {
+    run: v2.std.orchestration.Run {
       command: concat("echo \"", concat(text, "\"")),
       env: Empty,
       redirect: Absent,
@@ -34,39 +17,39 @@ fn ci_heal_revalidation_diag(text: String) -> PipelineStep {
   }
 }
 
-fn ci_heal_revalidation_checkout_mismatch_arm() -> Pipeline {
-  Pipeline {
+fn ci_heal_revalidation_checkout_mismatch_arm() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: [
       ci_heal_revalidation_diag(text: "::error::heal revalidation refused: checkout head $ACTUAL_HEAD does not equal expected healed head $EXPECTED_HEALED_SHA"),
-      Exit { status: "1" }
+      v2.std.orchestration.Exit { status: "1" }
     ],
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_heal_revalidation_run_subject_mismatch_arm() -> Pipeline {
-  Pipeline {
+fn ci_heal_revalidation_run_subject_mismatch_arm() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: [
       ci_heal_revalidation_diag(text: "::error::heal revalidation refused: workflow run subject $RUN_SUBJECT_HEAD does not equal expected healed head $EXPECTED_HEALED_SHA"),
-      Exit { status: "1" }
+      v2.std.orchestration.Exit { status: "1" }
     ],
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_heal_revalidation_expected_arm() -> Pipeline {
-  Pipeline {
+fn ci_heal_revalidation_expected_arm() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: [
-      Let {
+      v2.std.orchestration.Let {
         name: "ACTUAL_HEAD",
-        value: ExprCmdSubst {
+        value: v2.std.orchestration.ExprCmdSubst {
           callee: "git",
-          args: shape_git_rev_parse_head_args()
+          args: extdeps.git.shape_git_rev_parse_head_args()
         }
       },
-      If {
-        cond: Not {
-          inner: StrEq {
+      v2.std.orchestration.If {
+        cond: v2.std.orchestration.Not {
+          inner: v2.std.orchestration.StrEq {
             lhs: "\"$RUN_SUBJECT_HEAD\"",
             rhs: "\"$EXPECTED_HEALED_SHA\""
           }
@@ -74,9 +57,9 @@ fn ci_heal_revalidation_expected_arm() -> Pipeline {
         then_: ci_heal_revalidation_run_subject_mismatch_arm(),
         else_: Absent
       },
-      If {
-        cond: Not {
-          inner: StrEq {
+      v2.std.orchestration.If {
+        cond: v2.std.orchestration.Not {
+          inner: v2.std.orchestration.StrEq {
             lhs: "\"$ACTUAL_HEAD\"",
             rhs: "\"$EXPECTED_HEALED_SHA\""
           }
@@ -86,33 +69,33 @@ fn ci_heal_revalidation_expected_arm() -> Pipeline {
       },
       ci_heal_revalidation_diag(text: "heal revalidation preflight: checkout names expected healed head $EXPECTED_HEALED_SHA")
     ],
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_heal_revalidation_preflight_intent() -> Pipeline {
-  Pipeline {
+fn ci_heal_revalidation_preflight_intent() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: [
-      Let {
+      v2.std.orchestration.Let {
         name: "EXPECTED_HEALED_SHA",
-        value: ExprLit { spelling: ci_heal_expected_head_input_expr }
+        value: v2.std.orchestration.ExprLit { spelling: ci_heal_expected_head_input_expr }
       },
-      Let {
+      v2.std.orchestration.Let {
         name: "RUN_SUBJECT_HEAD",
-        value: ExprLit { spelling: ci_heal_run_subject_head_expr }
+        value: v2.std.orchestration.ExprLit { spelling: ci_heal_run_subject_head_expr }
       },
-      If {
-        cond: StrNonempty { operand: "\"$EXPECTED_HEALED_SHA\"" },
+      v2.std.orchestration.If {
+        cond: v2.std.orchestration.StrNonempty { operand: "\"$EXPECTED_HEALED_SHA\"" },
         then_: ci_heal_revalidation_expected_arm(),
         else_: Absent
       }
     ],
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
 fn ci_heal_revalidation_preflight_script() -> String {
-  orch_bash_emit_pipeline(
+  v2.workflow.orchestration_bash_emit_support.orch_bash_emit_pipeline(
     p: ci_heal_revalidation_preflight_intent(),
     refused_poison: ci_heal_revalidation_preflight_refused_poison
   )

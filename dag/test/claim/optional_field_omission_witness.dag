@@ -1,10 +1,7 @@
 module test.claim.optional_field_omission_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { String, Bool, Int }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data sugar_omitted_source: String = "module ofo.sugar_omitted\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Int? }\nfn f() -> Row { Row { label: \"a\" } }\n"
 data nominal_omitted_source: String = "module ofo.nominal_omitted\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Optional<Int> }\nfn f() -> Row { Row { label: \"a\" } }\n"
@@ -14,23 +11,23 @@ data nominal_absent_source: String = "module ofo.nominal_absent\nimport std.opti
 data nominal_present_source: String = "module ofo.nominal_present\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Optional<Int> }\nfn f() -> Row { Row { label: \"a\", width: Present { value: 1 } } }\n"
 data defaulted_omitted_source: String = "module ofo.defaulted_omitted\nimport std.optional { Optional, Absent, Present }\ntype Row { label: String, width: Int? = none }\nfn f() -> Row { Row { label: \"a\" } }\n"
 
-test fn an_omitted_sugar_optional_field_owes_a_missing_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+test fn an_omitted_sugar_optional_field_owes_a_missing_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sugar_omitted_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["MissingField"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn an_omitted_nominal_optional_field_owes_a_missing_field() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_omitted_source)), selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+test fn an_omitted_nominal_optional_field_owes_a_missing_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nominal_omitted_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["MissingField"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn explicit_absent_and_present_are_accepted_for_both_spellings() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: sugar_present_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_absent_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_present_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn explicit_absent_and_present_are_accepted_for_both_spellings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sugar_absent_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sugar_present_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nominal_absent_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nominal_present_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn an_omitted_optional_field_with_a_declared_default_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: defaulted_omitted_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn an_omitted_optional_field_with_a_declared_default_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: defaulted_omitted_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

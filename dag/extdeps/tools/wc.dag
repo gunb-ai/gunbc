@@ -1,37 +1,29 @@
 module extdeps.tools.wc
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.algebra { trim }
 
-import std.types { FilePath, String, NonEmptyStr }
-import std.measure { ByteSize, byte_size_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceCoreutils }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/coreutils/manual/html_node/wc-invocation.html"
   }
 }
 
-fn wc_program() -> ProgramIdentity = cataloged_program(invocation: "wc")
+fn wc_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "wc")
 
-data wc_cli_tool: CliTool = CliTool {
+data wc_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: wc_program(),
   min_version: none,
-  installable_via: [SourceCoreutils],
+  installable_via: [extdeps.tools.SourceCoreutils],
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.wc",
       decl_name: "wc_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.wc.extdeps_external_authority_anchor,
@@ -41,7 +33,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 service wc.ByteCount {
   operation File {
     requires none
-    input { path: FilePath }
+    input { path: std.types.FilePath }
     output {
       stdout: String from "stdout"
       success: Bool from "exit_success"
@@ -53,38 +45,38 @@ service wc.ByteCount {
 
 type FileByteCountRead
   = FileByteCountObserved { count: Int }
-  | FileByteCountUnavailable { reason: NonEmptyStr }
+  | FileByteCountUnavailable { reason: std.types.NonEmptyStr }
 
 type FileByteCountVerification
   = FileByteCountMatches
   | FileByteCountDiffers {
       observed_count: Int,
-      expected: ByteSize,
+      expected: std.measure.ByteSize,
     }
-  | FileByteCountVerificationUnavailable { reason: NonEmptyStr }
+  | FileByteCountVerificationUnavailable { reason: std.types.NonEmptyStr }
 
-fn file_byte_count_via_wc(path: FilePath) -> FileByteCountRead {
+fn file_byte_count_via_wc(path: std.types.FilePath) -> FileByteCountRead {
   let read = wc.ByteCount.File(path: path)
   if !read.success {
-    FileByteCountUnavailable { reason: "wc --bytes failed" as NonEmptyStr }
+    FileByteCountUnavailable { reason: "wc --bytes failed" as std.types.NonEmptyStr }
   } else {
-    match split(s: trim(read.stdout), delimiter: " ").first() {
-      Absent => FileByteCountUnavailable { reason: "wc printed no byte count field" as NonEmptyStr }
+    match split(s: std.algebra.trim(read.stdout), delimiter: " ").first() {
+      Absent => FileByteCountUnavailable { reason: "wc printed no byte count field" as std.types.NonEmptyStr }
       Present { value: count_wire } => match parse_int(s: count_wire) {
         Present { value: n } => if n < 0 {
-          FileByteCountUnavailable { reason: "wc returned a negative byte count" as NonEmptyStr }
+          FileByteCountUnavailable { reason: "wc returned a negative byte count" as std.types.NonEmptyStr }
         } else {
           FileByteCountObserved { count: n }
         }
-        Absent => FileByteCountUnavailable { reason: "wc byte count was not an integer" as NonEmptyStr }
+        Absent => FileByteCountUnavailable { reason: "wc byte count was not an integer" as std.types.NonEmptyStr }
       }
     }
   }
 }
 
-fn verify_file_byte_count(read: FileByteCountRead, expected: ByteSize) -> FileByteCountVerification {
+fn verify_file_byte_count(read: FileByteCountRead, expected: std.measure.ByteSize) -> FileByteCountVerification {
   match read {
-    FileByteCountObserved { count } => if count == byte_size_count(expected) {
+    FileByteCountObserved { count } => if count == std.measure.byte_size_count(expected) {
       FileByteCountMatches
     } else {
       FileByteCountDiffers { observed_count: count, expected: expected }

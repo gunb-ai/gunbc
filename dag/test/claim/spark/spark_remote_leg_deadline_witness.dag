@@ -1,36 +1,8 @@
 module test.claim.spark.spark_remote_leg_deadline_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.measure { second, second_count }
-import extdeps.ssh.client_options { serialize_ssh_client_options }
-import gunbc.spark.remote_leg_began { remote_leg_began_word }
-import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun, ArgvLegMayHaveRun }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetSshLegDeadline,
-  ProbeLeg,
-  fleet_leg_wall_deadline,
-  fleet_ssh_leg_deadline,
-  fleet_ssh_leg_deadline_options,
-  fleet_ssh_password_client_options,
-}
-import gunbc.typed_argv_exec { typed_argv_exec_overran_reason }
-import gunbc.spark.rendezvous_participation {
-  DeclaredRankHostConnected,
-  DeclaredRankHostReachUnread,
-  DeclaredRankRendezvousReach,
-  declared_rank_host_is_connected,
-  declared_rank_reach_host,
-  declared_rank_reach_line,
-}
-import product.host_identity { HostIdentity }
-import gunbc.spark.model_snapshot_materialize {
-  SparkRemoteRun, RemoteRan, RemoteUnreachable,
-  LegNotAttempted, LegBeginUnobserved, LegOverran,
-  spark_remote_run_of_session, spark_argv_run_of_unreachable, spark_remote_unreachable,
-}
 
 test fn w_fleet_deadline_serializes_connect_and_liveness_words() -> Bool {
-  serialize_ssh_client_options(options: fleet_ssh_leg_deadline_options(deadline: fleet_ssh_leg_deadline)) == [
+  extdeps.ssh.client_options.serialize_ssh_client_options(options: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_leg_deadline_options(deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_leg_deadline)) == [
     "-o", "ConnectTimeout=10",
     "-o", "ServerAliveInterval=15",
     "-o", "ServerAliveCountMax=4",
@@ -38,41 +10,41 @@ test fn w_fleet_deadline_serializes_connect_and_liveness_words() -> Bool {
 }
 
 test fn w_password_session_options_carry_the_liveness_bound() -> Bool {
-  let line = join(serialize_ssh_client_options(options: fleet_ssh_password_client_options(trust: [], principal: "briansrls" as NonEmptyStr)), " ")
+  let line = join(extdeps.ssh.client_options.serialize_ssh_client_options(options: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_password_client_options(trust: [], principal: "briansrls" as std.types.NonEmptyStr)), " ")
   contains(line, "-o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4")
 }
 
-fn deadline_bounds_a_dark_session(d: FleetSshLegDeadline) -> Bool {
-  second_count(s: d.connect) > 0 && second_count(s: d.alive_interval) > 0 && d.alive_count_max > 0
+fn deadline_bounds_a_dark_session(d: gunbc.fleet.fleet_known_hosts_anchor.FleetSshLegDeadline) -> Bool {
+  std.measure.second_count(s: d.connect) > 0 && std.measure.second_count(s: d.alive_interval) > 0 && d.alive_count_max > 0
 }
 
 test fn w_live_deadline_bounds_a_dark_session() -> Bool {
-  deadline_bounds_a_dark_session(d: fleet_ssh_leg_deadline)
+  deadline_bounds_a_dark_session(d: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_leg_deadline)
 }
 
 test fn red_control_zeroed_keepalive_is_not_a_bound() -> Bool {
-  !deadline_bounds_a_dark_session(d: FleetSshLegDeadline {
-    connect: second(count: 10),
-    alive_interval: second(count: 0),
+  !deadline_bounds_a_dark_session(d: gunbc.fleet.fleet_known_hosts_anchor.FleetSshLegDeadline {
+    connect: std.measure.second(count: 10),
+    alive_interval: std.measure.second(count: 0),
     alive_count_max: 4,
-    wall_probe: second(count: 15),
-    wall_actuation: second(count: 60),
-    wall_repository_convergence: second(count: 300),
-    wall_provisioning: second(count: 900),
+    wall_probe: std.measure.second(count: 15),
+    wall_actuation: std.measure.second(count: 60),
+    wall_repository_convergence: std.measure.second(count: 300),
+    wall_provisioning: std.measure.second(count: 900),
   })
 }
 
-fn is_begin_unobserved(r: SparkRemoteRun) -> Bool {
+fn is_begin_unobserved(r: gunbc.spark.model_snapshot_materialize.SparkRemoteRun) -> Bool {
   match r {
-    RemoteUnreachable { cause: _, reach: LegBeginUnobserved { endpoint: _, stderr: _ } } => true
-    RemoteUnreachable { cause: _, reach: LegNotAttempted { cause: _ } } => false
-    RemoteUnreachable { cause: _, reach: LegOverran { endpoint: _, deadline: _ } } => false
-    RemoteRan { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: gunbc.spark.model_snapshot_materialize.LegBeginUnobserved { endpoint: _, stderr: _ } } => true
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: gunbc.spark.model_snapshot_materialize.LegNotAttempted { cause: _ } } => false
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: gunbc.spark.model_snapshot_materialize.LegOverran { endpoint: _, deadline: _ } } => false
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
 test fn w_dark_connect_reads_as_begin_unobserved_not_as_a_command_exit() -> Bool {
-  is_begin_unobserved(r: spark_remote_run_of_session(
+  is_begin_unobserved(r: gunbc.spark.model_snapshot_materialize.spark_remote_run_of_session(
     endpoint: "192.168.1.232",
     exit_code: 255,
     stdout: "",
@@ -81,68 +53,68 @@ test fn w_dark_connect_reads_as_begin_unobserved_not_as_a_command_exit() -> Bool
 }
 
 test fn w_begin_unobserved_text_says_may_have_run_and_dark_or_down_undecided() -> Bool {
-  match spark_remote_run_of_session(endpoint: "192.168.1.232", exit_code: 255, stdout: "", stderr: "Timeout, server 192.168.1.232 not responding.") {
-    RemoteUnreachable { cause: c, reach: _ } => contains(c, "the command MAY HAVE RUN") && contains(c, "LAN leg dark or host down, UNDECIDED") && contains(c, "fabric-rail address")
-    RemoteRan { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run_of_session(endpoint: "192.168.1.232", exit_code: 255, stdout: "", stderr: "Timeout, server 192.168.1.232 not responding.") {
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: c, reach: _ } => contains(c, "the command MAY HAVE RUN") && contains(c, "LAN leg dark or host down, UNDECIDED") && contains(c, "fabric-rail address")
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
 test fn w_session_lost_after_begin_stays_ran() -> Bool {
-  match spark_remote_run_of_session(endpoint: "h", exit_code: 255, stdout: join([remote_leg_began_word, "partial"], "\n"), stderr: "Timeout, server h not responding.") {
-    RemoteRan { exit_code: c, stdout: o, stderr: _ } => c == 255 && o == "partial"
-    RemoteUnreachable { cause: _, reach: _ } => false
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run_of_session(endpoint: "h", exit_code: 255, stdout: join([gunbc.spark.remote_leg_began.remote_leg_began_word, "partial"], "\n"), stderr: "Timeout, server h not responding.") {
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: c, stdout: o, stderr: _ } => c == 255 && o == "partial"
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: _ } => false
   }
 }
 
 test fn w_began_line_never_reaches_a_consumer() -> Bool {
-  match spark_remote_run_of_session(endpoint: "h", exit_code: 0, stdout: join([remote_leg_began_word, "active"], "\n"), stderr: "") {
-    RemoteRan { exit_code: c, stdout: o, stderr: _ } => c == 0 && o == "active"
-    RemoteUnreachable { cause: _, reach: _ } => false
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run_of_session(endpoint: "h", exit_code: 0, stdout: join([gunbc.spark.remote_leg_began.remote_leg_began_word, "active"], "\n"), stderr: "") {
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: c, stdout: o, stderr: _ } => c == 0 && o == "active"
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: _ } => false
   }
 }
 
-fn is_may_have_run(r: ArgvRun) -> Bool {
+fn is_may_have_run(r: gunbc.spark.host_effect_quiescence.ArgvRun) -> Bool {
   match r {
-    ArgvLegMayHaveRun { cause: _ } => true
-    ArgvLegDidNotRun { cause: _ } => false
-    ArgvRan { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: _ } => true
+    gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: _ } => false
+    gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
-fn is_did_not_run(r: ArgvRun) -> Bool {
+fn is_did_not_run(r: gunbc.spark.host_effect_quiescence.ArgvRun) -> Bool {
   match r {
-    ArgvLegDidNotRun { cause: _ } => true
-    ArgvLegMayHaveRun { cause: _ } => false
-    ArgvRan { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: _ } => true
+    gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: _ } => false
+    gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
 test fn w_begin_unobserved_projects_to_may_have_run_never_did_not_run() -> Bool {
-  is_may_have_run(r: spark_argv_run_of_unreachable(cause: "c", reach: LegBeginUnobserved { endpoint: "h", stderr: "Timeout, server h not responding." }))
+  is_may_have_run(r: gunbc.spark.model_snapshot_materialize.spark_argv_run_of_unreachable(cause: "c", reach: gunbc.spark.model_snapshot_materialize.LegBeginUnobserved { endpoint: "h", stderr: "Timeout, server h not responding." }))
 }
 
 test fn w_not_attempted_projects_to_did_not_run() -> Bool {
-  is_did_not_run(r: spark_argv_run_of_unreachable(cause: "no endpoint", reach: LegNotAttempted { cause: "no endpoint" }))
+  is_did_not_run(r: gunbc.spark.model_snapshot_materialize.spark_argv_run_of_unreachable(cause: "no endpoint", reach: gunbc.spark.model_snapshot_materialize.LegNotAttempted { cause: "no endpoint" }))
 }
 
 test fn w_an_overran_projects_to_may_have_run_and_never_to_did_not_run() -> Bool {
-  let overran = spark_argv_run_of_unreachable(
+  let overran = gunbc.spark.model_snapshot_materialize.spark_argv_run_of_unreachable(
     cause: "killed at ceiling",
-    reach: LegOverran { endpoint: "h", deadline: second(count: 900) },
+    reach: gunbc.spark.model_snapshot_materialize.LegOverran { endpoint: "h", deadline: std.measure.second(count: 900) },
   )
   is_may_have_run(r: overran) && !is_did_not_run(r: overran)
-    && !is_begin_unobserved(r: spark_remote_unreachable(u: LegOverran { endpoint: "h", deadline: second(count: 900) }))
+    && !is_begin_unobserved(r: gunbc.spark.model_snapshot_materialize.spark_remote_unreachable(u: gunbc.spark.model_snapshot_materialize.LegOverran { endpoint: "h", deadline: std.measure.second(count: 900) }))
 }
 
 test fn w_rendezvous_ss_leg_overran_is_unread_and_names_its_ceiling() -> Bool {
-  let h = "host-183527" as NonEmptyStr
-  let cause = join(["the ss leg did not run: ", typed_argv_exec_overran_reason(leg_hint: "spark rendezvous", deadline: fleet_leg_wall_deadline(kind: ProbeLeg))], "")
-  let unread = DeclaredRankHostReachUnread { host: h as HostIdentity, declared_rank: 2, cause: cause }
-  let connected = DeclaredRankHostConnected { host: h as HostIdentity, declared_rank: 2, connections: 3 }
-  !declared_rank_host_is_connected(unread)
-    && declared_rank_host_is_connected(connected)
-    && declared_rank_reach_host(unread) == (h as HostIdentity)
-    && string_contains(s: declared_rank_reach_line(unread), pattern: "connectivity unread")
-    && string_contains(s: declared_rank_reach_line(unread), pattern: "15s wall-clock deadline")
-    && string_contains(s: declared_rank_reach_line(unread), pattern: "process group was killed")
+  let h = "host-183527" as std.types.NonEmptyStr
+  let cause = join(["the ss leg did not run: ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark rendezvous", deadline: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg))], "")
+  let unread = gunbc.spark.rendezvous_participation.DeclaredRankHostReachUnread { host: h as product.host_identity.HostIdentity, declared_rank: 2, cause: cause }
+  let connected = gunbc.spark.rendezvous_participation.DeclaredRankHostConnected { host: h as product.host_identity.HostIdentity, declared_rank: 2, connections: 3 }
+  !gunbc.spark.rendezvous_participation.declared_rank_host_is_connected(unread)
+    && gunbc.spark.rendezvous_participation.declared_rank_host_is_connected(connected)
+    && gunbc.spark.rendezvous_participation.declared_rank_reach_host(unread) == (h as product.host_identity.HostIdentity)
+    && string_contains(s: gunbc.spark.rendezvous_participation.declared_rank_reach_line(unread), pattern: "connectivity unread")
+    && string_contains(s: gunbc.spark.rendezvous_participation.declared_rank_reach_line(unread), pattern: "15s wall-clock deadline")
+    && string_contains(s: gunbc.spark.rendezvous_participation.declared_rank_reach_line(unread), pattern: "process group was killed")
 }

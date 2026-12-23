@@ -1,25 +1,6 @@
 module v2.std.native_agreement
 
-import std.types { List }
 
-import std.optional {
-  Optional,
-  Present,
-  Absent
-}
-import v2.std.integer { integer_u8_from_byte }
-import std.integer { int_to_decimal_string }
-import v2.std.runtime {
-  RuntimeAggregate,
-  RuntimeClosure,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeReference,
-  RuntimeUnit,
-  RuntimeValue
-}
-import v2.std.text { String }
-import std.algebra { Cons, Empty, list_at_optional }
 
 type NativeAgreementDivergence {
   member_id: String
@@ -28,29 +9,29 @@ type NativeAgreementDivergence {
 }
 
 fn octet_display(octet: Int) -> String {
-  int_to_decimal_string(value: octet)
+  std.integer.int_to_decimal_string(value: octet)
 }
 
-fn runtime_value_discriminant_octet(value: RuntimeValue) -> Optional<Int> {
+fn runtime_value_discriminant_octet(value: v2.std.runtime.RuntimeValue) -> std.optional.Optional<Int> {
   match value {
-    RuntimePrimitive {
-      value: RuntimePrimitiveValue { bytes: bytes, primitive_type: _ }
+    v2.std.runtime.RuntimePrimitive {
+      value: v2.std.runtime.RuntimePrimitiveValue { bytes: bytes, primitive_type: _ }
     } =>
-      match list_at_optional(xs: bytes, index: 1) {
-        Present { value: octet_byte } => Present { value: integer_u8_from_byte(b: octet_byte) }
-        Absent => Absent
+      match std.algebra.list_at_optional(xs: bytes, index: 1) {
+        std.optional.Present { value: octet_byte } => std.optional.Present { value: v2.std.integer.integer_u8_from_byte(b: octet_byte) }
+        std.optional.Absent => std.optional.Absent
       }
-    RuntimeAggregate { value: _ } => Absent
-    RuntimeReference { value: _ } => Absent
-    RuntimeClosure { value: _ } => Absent
-    RuntimeUnit { value: _ } => Absent
+    v2.std.runtime.RuntimeAggregate { value: _ } => std.optional.Absent
+    v2.std.runtime.RuntimeReference { value: _ } => std.optional.Absent
+    v2.std.runtime.RuntimeClosure { value: _ } => std.optional.Absent
+    v2.std.runtime.RuntimeUnit { value: _ } => std.optional.Absent
   }
 }
 
-fn runtime_value_octet_label(value: RuntimeValue) -> String {
+fn runtime_value_octet_label(value: v2.std.runtime.RuntimeValue) -> String {
   match runtime_value_discriminant_octet(value: value) {
-    Present { value: octet } => octet_display(octet: octet)
-    Absent => "?"
+    std.optional.Present { value: octet } => octet_display(octet: octet)
+    std.optional.Absent => "?"
   }
 }
 
@@ -68,19 +49,19 @@ fn format_native_agreement_divergence(d: NativeAgreementDivergence) -> String {
 }
 
 fn first_native_agreement_divergence(
-  divergences: List<NativeAgreementDivergence>
-) -> Optional<NativeAgreementDivergence> {
+  divergences: std.types.List<NativeAgreementDivergence>
+) -> std.optional.Optional<NativeAgreementDivergence> {
   match divergences {
-    Empty => Absent
-    Cons { head: d, tail: _ } => Present { value: d }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: d, tail: _ } => std.optional.Present { value: d }
   }
 }
 
 fn native_agreement_failure_receipt(
-  divergences: List<NativeAgreementDivergence>
+  divergences: std.types.List<NativeAgreementDivergence>
 ) -> String {
   match first_native_agreement_divergence(divergences: divergences) {
-    Present { value: d } => format_native_agreement_divergence(d: d)
-    Absent => ""
+    std.optional.Present { value: d } => format_native_agreement_divergence(d: d)
+    std.optional.Absent => ""
   }
 }

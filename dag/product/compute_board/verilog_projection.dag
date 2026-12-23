@@ -1,67 +1,15 @@
 module product.compute_board.verilog_projection
 
-import std.types { String, NonEmptyStr, List, Map }
-import v2.std.node { Node, Symbol }
 
-import v2.extdeps.languages.verilog {
-  VerilogEmission,
-  VerilogEmitted,
-  VerilogEmissionRefused,
-  verilog_ansi_port,
-  verilog_assign_list_cons,
-  verilog_assign_list_one,
-  verilog_base_spellings,
-  verilog_binary_application,
-  verilog_conj,
-  verilog_continuous_assign,
-  verilog_emit_module,
-  verilog_identifier_is_admissible,
-  verilog_module_declaration,
-  verilog_port_list_cons,
-  verilog_port_list_one,
-  verilog_signal_reference,
-  verilog_unary_application,
-}
-import std.nat { Nat }
-import product.compute_board.digital_control {
-  board_power_interlock_intent,
-  conditioned_good_signal,
-  fault_signal,
-  power_permit_signal,
-  reset_release_signal,
-  Conjunction,
-  DigitalControlIntent,
-  DigitalEquation,
-  DigitalExpr,
-  DigitalInput,
-  DigitalOutput,
-  DigitalSignal,
-  Disjunction,
-  Negation,
-  SignalName,
-  SignalRef,
-  expr_references_undeclared,
-  intent_declares_signal,
-  signal_direction_is_output,
-}
-import product.compute_board.admission {
-  AdmittedBoardPowerInterfaceArticle,
-  admitted_article,
-}
-import product.compute_board.article {
-  BoardArticleIdentity,
-  BoardPowerInterfaceArticle,
-}
-import std.algebra { Cons, Empty, map_insert }
 
 type VerilogProjectionRefusal
-  = SignalSpellingUnbound { signal: NonEmptyStr }
-  | SignalSpellingNotAdmissible { signal: NonEmptyStr, spelling: String }
-  | DuplicateSignalBinding { signal: NonEmptyStr }
-  | TargetEmissionRefused { reason: Symbol }
+  = SignalSpellingUnbound { signal: std.types.NonEmptyStr }
+  | SignalSpellingNotAdmissible { signal: std.types.NonEmptyStr, spelling: String }
+  | DuplicateSignalBinding { signal: std.types.NonEmptyStr }
+  | TargetEmissionRefused { reason: v2.std.node.Symbol }
 
 type VerilogEmissionReceipt {
-  source_article: BoardArticleIdentity
+  source_article: product.compute_board.article.BoardArticleIdentity
   source: String
 }
 
@@ -70,18 +18,18 @@ type VerilogProjection
   | VerilogProjectionRefused { cause: VerilogProjectionRefusal }
 
 type VerilogBinding {
-  signal: SignalName
-  symbol: Symbol
+  signal: product.compute_board.digital_control.SignalName
+  symbol: v2.std.node.Symbol
   spelling: String
 }
 
-fn spelling_count(bindings: List<VerilogBinding>, name: SignalName) -> Nat {
+fn spelling_count(bindings: std.types.List<VerilogBinding>, name: product.compute_board.digital_control.SignalName) -> std.nat.Nat {
   fold(bindings, init: 0, f: fn(acc, b) {
     if (b.signal as String) == (name as String) { acc + 1 } else { acc }
   })
 }
 
-fn spelling_for(bindings: List<VerilogBinding>, name: SignalName) -> String? {
+fn spelling_for(bindings: std.types.List<VerilogBinding>, name: product.compute_board.digital_control.SignalName) -> String? {
   fold(bindings, init: none, f: fn(acc, b) {
     match acc {
       Present { value: v } => Present { value: v }
@@ -90,31 +38,31 @@ fn spelling_for(bindings: List<VerilogBinding>, name: SignalName) -> String? {
   })
 }
 
-fn signal_is_declared_output(intent: DigitalControlIntent, name: SignalName) -> Bool {
+fn signal_is_declared_output(intent: product.compute_board.digital_control.DigitalControlIntent, name: product.compute_board.digital_control.SignalName) -> Bool {
   fold(intent.signals, init: false, f: fn(acc, s) {
-    acc || (signal_direction_is_output(s: s) && (s.name as String) == (name as String))
+    acc || (product.compute_board.digital_control.signal_direction_is_output(s: s) && (s.name as String) == (name as String))
   })
 }
 
-fn signal_admission_refusal(bindings: List<VerilogBinding>, name: SignalName) -> VerilogProjectionRefusal? {
+fn signal_admission_refusal(bindings: std.types.List<VerilogBinding>, name: product.compute_board.digital_control.SignalName) -> VerilogProjectionRefusal? {
   if spelling_count(bindings: bindings, name: name) > 1 {
-    Present { value: DuplicateSignalBinding { signal: name as NonEmptyStr } }
+    Present { value: DuplicateSignalBinding { signal: name as std.types.NonEmptyStr } }
   } else {
   match spelling_for(bindings: bindings, name: name) {
-    Absent => Present { value: SignalSpellingUnbound { signal: name as NonEmptyStr } }
+    Absent => Present { value: SignalSpellingUnbound { signal: name as std.types.NonEmptyStr } }
     Present { value: sp } =>
-      if verilog_identifier_is_admissible(spelling: sp) {
+      if v2.extdeps.languages.verilog.verilog_identifier_is_admissible(spelling: sp) {
         none
       } else {
-        Present { value: SignalSpellingNotAdmissible { signal: name as NonEmptyStr, spelling: sp } }
+        Present { value: SignalSpellingNotAdmissible { signal: name as std.types.NonEmptyStr, spelling: sp } }
       }
   }
   }
 }
 
 fn first_admission_refusal(
-  bindings: List<VerilogBinding>,
-  intent: DigitalControlIntent
+  bindings: std.types.List<VerilogBinding>,
+  intent: product.compute_board.digital_control.DigitalControlIntent
 ) -> VerilogProjectionRefusal? {
   match signal_admission_refusal(bindings: bindings, name: intent.block_name) {
     Present { value: r } => Present { value: r }
@@ -128,7 +76,7 @@ fn first_admission_refusal(
   }
 }
 
-fn symbol_for(bindings: List<VerilogBinding>, name: SignalName) -> Symbol? {
+fn symbol_for(bindings: std.types.List<VerilogBinding>, name: product.compute_board.digital_control.SignalName) -> v2.std.node.Symbol? {
   fold(bindings, init: none, f: fn(acc, b) {
     match acc {
       Present { value: v } => Present { value: v }
@@ -137,33 +85,33 @@ fn symbol_for(bindings: List<VerilogBinding>, name: SignalName) -> Symbol? {
   })
 }
 
-fn binding_spellings_for(bindings: List<VerilogBinding>) -> Map<Symbol, String> {
-  fold(bindings, init: verilog_base_spellings(), f: fn(acc, b) {
-    map_insert(acc, b.symbol, b.spelling)
+fn binding_spellings_for(bindings: std.types.List<VerilogBinding>) -> std.types.Map<v2.std.node.Symbol, String> {
+  fold(bindings, init: v2.extdeps.languages.verilog.verilog_base_spellings(), f: fn(acc, b) {
+    std.algebra.map_insert(acc, b.symbol, b.spelling)
   })
 }
 
-fn direction_symbol(s: DigitalSignal) -> Symbol {
+fn direction_symbol(s: product.compute_board.digital_control.DigitalSignal) -> v2.std.node.Symbol {
   match s.direction {
-    DigitalInput => ^verilog_dir_input
-    DigitalOutput => ^verilog_dir_output
+    product.compute_board.digital_control.DigitalInput => ^verilog_dir_input
+    product.compute_board.digital_control.DigitalOutput => ^verilog_dir_output
   }
 }
 
-fn expr_node(bindings: List<VerilogBinding>, e: DigitalExpr) -> Node {
+fn expr_node(bindings: std.types.List<VerilogBinding>, e: product.compute_board.digital_control.DigitalExpr) -> v2.std.node.Node {
   match e {
-    SignalRef { signal: n } =>
-      verilog_signal_reference(name: symbol_or_unbound(bindings: bindings, name: n))
-    Negation { operand: inner } =>
-      verilog_unary_application(operator: ^verilog_op_not, operand: expr_node(bindings: bindings, e: inner))
-    Conjunction { left: l, right: r } =>
-      verilog_binary_application(
+    product.compute_board.digital_control.SignalRef { signal: n } =>
+      v2.extdeps.languages.verilog.verilog_signal_reference(name: symbol_or_unbound(bindings: bindings, name: n))
+    product.compute_board.digital_control.Negation { operand: inner } =>
+      v2.extdeps.languages.verilog.verilog_unary_application(operator: ^verilog_op_not, operand: expr_node(bindings: bindings, e: inner))
+    product.compute_board.digital_control.Conjunction { left: l, right: r } =>
+      v2.extdeps.languages.verilog.verilog_binary_application(
         left: expr_node(bindings: bindings, e: l),
         operator: ^verilog_op_and,
         right: expr_node(bindings: bindings, e: r)
       )
-    Disjunction { left: l, right: r } =>
-      verilog_binary_application(
+    product.compute_board.digital_control.Disjunction { left: l, right: r } =>
+      v2.extdeps.languages.verilog.verilog_binary_application(
         left: expr_node(bindings: bindings, e: l),
         operator: ^verilog_op_or,
         right: expr_node(bindings: bindings, e: r)
@@ -171,28 +119,28 @@ fn expr_node(bindings: List<VerilogBinding>, e: DigitalExpr) -> Node {
   }
 }
 
-fn symbol_or_unbound(bindings: List<VerilogBinding>, name: SignalName) -> Symbol {
+fn symbol_or_unbound(bindings: std.types.List<VerilogBinding>, name: product.compute_board.digital_control.SignalName) -> v2.std.node.Symbol {
   match symbol_for(bindings: bindings, name: name) {
     Present { value: sym } => sym
     Absent => ^verilog_unbound_signal
   }
 }
 
-fn port_list_node(bindings: List<VerilogBinding>, signals: List<DigitalSignal>) -> Node {
+fn port_list_node(bindings: std.types.List<VerilogBinding>, signals: std.types.List<product.compute_board.digital_control.DigitalSignal>) -> v2.std.node.Node {
   match signals {
-    Empty => verilog_conj(children: [])
-    Cons { head: s, tail: rest } =>
+    std.algebra.Empty => v2.extdeps.languages.verilog.verilog_conj(children: [])
+    std.algebra.Cons { head: s, tail: rest } =>
       match rest {
-        Empty =>
-          verilog_port_list_one(
-            port: verilog_ansi_port(
+        std.algebra.Empty =>
+          v2.extdeps.languages.verilog.verilog_port_list_one(
+            port: v2.extdeps.languages.verilog.verilog_ansi_port(
               direction: direction_symbol(s: s),
               name: symbol_or_unbound(bindings: bindings, name: s.name)
             )
           )
-        Cons { head: _, tail: _ } =>
-          verilog_port_list_cons(
-            port: verilog_ansi_port(
+        std.algebra.Cons { head: _, tail: _ } =>
+          v2.extdeps.languages.verilog.verilog_port_list_cons(
+            port: v2.extdeps.languages.verilog.verilog_ansi_port(
               direction: direction_symbol(s: s),
               name: symbol_or_unbound(bindings: bindings, name: s.name)
             ),
@@ -202,21 +150,21 @@ fn port_list_node(bindings: List<VerilogBinding>, signals: List<DigitalSignal>) 
   }
 }
 
-fn assign_list_node(bindings: List<VerilogBinding>, equations: List<DigitalEquation>) -> Node {
+fn assign_list_node(bindings: std.types.List<VerilogBinding>, equations: std.types.List<product.compute_board.digital_control.DigitalEquation>) -> v2.std.node.Node {
   match equations {
-    Empty => verilog_conj(children: [])
-    Cons { head: eq, tail: rest } =>
+    std.algebra.Empty => v2.extdeps.languages.verilog.verilog_conj(children: [])
+    std.algebra.Cons { head: eq, tail: rest } =>
       match rest {
-        Empty =>
-          verilog_assign_list_one(
-            assignment: verilog_continuous_assign(
+        std.algebra.Empty =>
+          v2.extdeps.languages.verilog.verilog_assign_list_one(
+            assignment: v2.extdeps.languages.verilog.verilog_continuous_assign(
               lhs: symbol_or_unbound(bindings: bindings, name: eq.driven),
               value: expr_node(bindings: bindings, e: eq.expression)
             )
           )
-        Cons { head: _, tail: _ } =>
-          verilog_assign_list_cons(
-            assignment: verilog_continuous_assign(
+        std.algebra.Cons { head: _, tail: _ } =>
+          v2.extdeps.languages.verilog.verilog_assign_list_cons(
+            assignment: v2.extdeps.languages.verilog.verilog_continuous_assign(
               lhs: symbol_or_unbound(bindings: bindings, name: eq.driven),
               value: expr_node(bindings: bindings, e: eq.expression)
             ),
@@ -226,8 +174,8 @@ fn assign_list_node(bindings: List<VerilogBinding>, equations: List<DigitalEquat
   }
 }
 
-fn intent_module_node(bindings: List<VerilogBinding>, intent: DigitalControlIntent) -> Node {
-  verilog_module_declaration(
+fn intent_module_node(bindings: std.types.List<VerilogBinding>, intent: product.compute_board.digital_control.DigitalControlIntent) -> v2.std.node.Node {
+  v2.extdeps.languages.verilog.verilog_module_declaration(
     name: symbol_or_unbound(bindings: bindings, name: intent.block_name),
     ports: port_list_node(bindings: bindings, signals: intent.signals),
     assignments: assign_list_node(bindings: bindings, equations: intent.equations)
@@ -235,43 +183,43 @@ fn intent_module_node(bindings: List<VerilogBinding>, intent: DigitalControlInte
 }
 
 fn project_intent_to_verilog(
-  article_identity: BoardArticleIdentity,
-  intent: DigitalControlIntent,
-  bindings: List<VerilogBinding>
+  article_identity: product.compute_board.article.BoardArticleIdentity,
+  intent: product.compute_board.digital_control.DigitalControlIntent,
+  bindings: std.types.List<VerilogBinding>
 ) -> VerilogProjection {
   match first_admission_refusal(bindings: bindings, intent: intent) {
     Present { value: r } => VerilogProjectionRefused { cause: r }
     Absent =>
-      match verilog_emit_module(
+      match v2.extdeps.languages.verilog.verilog_emit_module(
         module_node: intent_module_node(bindings: bindings, intent: intent),
         spellings: binding_spellings_for(bindings: bindings)
       ) {
-        VerilogEmitted { source: src } =>
+        v2.extdeps.languages.verilog.VerilogEmitted { source: src } =>
           VerilogModuleEmitted {
             receipt: VerilogEmissionReceipt {
               source_article: article_identity,
               source: src,
             },
           }
-        VerilogEmissionRefused { reason: why } =>
+        v2.extdeps.languages.verilog.VerilogEmissionRefused { reason: why } =>
           VerilogProjectionRefused { cause: TargetEmissionRefused { reason: why } }
       }
   }
 }
 
-data power_interlock_verilog_bindings: List<VerilogBinding> = [
-  VerilogBinding { signal: "board_power_interlock" as SignalName, symbol: ^interlock_module_name, spelling: "board_power_interlock" },
-  VerilogBinding { signal: conditioned_good_signal, symbol: ^interlock_conditioned_good, spelling: "conditioned_good" },
-  VerilogBinding { signal: fault_signal, symbol: ^interlock_fault, spelling: "fault" },
-  VerilogBinding { signal: power_permit_signal, symbol: ^interlock_power_permit, spelling: "power_permit" },
-  VerilogBinding { signal: reset_release_signal, symbol: ^interlock_reset_release, spelling: "reset_release" },
+data power_interlock_verilog_bindings: std.types.List<VerilogBinding> = [
+  VerilogBinding { signal: "board_power_interlock" as product.compute_board.digital_control.SignalName, symbol: ^interlock_module_name, spelling: "board_power_interlock" },
+  VerilogBinding { signal: product.compute_board.digital_control.conditioned_good_signal, symbol: ^interlock_conditioned_good, spelling: "conditioned_good" },
+  VerilogBinding { signal: product.compute_board.digital_control.fault_signal, symbol: ^interlock_fault, spelling: "fault" },
+  VerilogBinding { signal: product.compute_board.digital_control.power_permit_signal, symbol: ^interlock_power_permit, spelling: "power_permit" },
+  VerilogBinding { signal: product.compute_board.digital_control.reset_release_signal, symbol: ^interlock_reset_release, spelling: "reset_release" },
 ]
 
 fn project_article_to_verilog(
-  admitted: AdmittedBoardPowerInterfaceArticle,
-  bindings: List<VerilogBinding>
+  admitted: product.compute_board.admission.AdmittedBoardPowerInterfaceArticle,
+  bindings: std.types.List<VerilogBinding>
 ) -> VerilogProjection {
-  let article = admitted_article(a: admitted)
+  let article = product.compute_board.admission.admitted_article(a: admitted)
   project_intent_to_verilog(
     article_identity: article.identity,
     intent: article.digital_control,

@@ -1,221 +1,208 @@
 module test.claim.roadmap.roadmap_work_item_projection_witness
 
-import test.claim.roadmap.roadmap_silent_claim_witness { deadline_fixtures }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Optional }
-import std.algebra { string_contains }
-import std.decl_ref { decl_ref }
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_decomposition { Declared, WorkDecomposition, leaf, decomposition }
-import gunbc.roadmap.roadmap_schedule_calendar { DatedLeaf }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath }
-import gunbc.roadmap.roadmap_authority { nid }
-import std.checked_arithmetic { checked_int_to_nat }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, RoadmapStandings, StandingsObserved, StandingsUnobserved,
-  LeafInFlightEntry, Claimed, Released, Retired, Progress, ResultReturned, ResultPublished, Pathless,
-  EventPrincipal, LegacyEmailPrincipal, EventPrincipalAuthenticated, ClaimGrain, AtPath,
-  roadmap_event_envelope, roadmap_event_id, roadmap_leaf_in_flight_from_envs, LeafInFlightRead, InFlightLeaves, InFlightRefused,
-}
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.planning.positions { PlanPosition }
-import gunbc.roadmap.roadmap_work_item_projection {
-  ProjectionLeaf, ProjectionInFlight, ProjectionEvent, ProjectionInputs, ProjectionRow, ProjectionRefusal,
-  ProjectionRowResult, ProjectionRowBuilt, ProjectionRowRefused, RowScheduleRefused, InFlightUnordered,
-  projection_build_row, projection_in_flight_entries, projection_leaf_from_dated, projection_leaves_for_item,
-  ProjectionClaimStanding, ProjectionItemClaims,
-  roadmap_work_item_projection_document_json, projection_row_json,
-  roadmap_projection_row_read, roadmap_projection_document_for_read, roadmap_projection_document_for_read_in, projection_refusal_step,
-}
-import gunbc.roadmap.roadmap_served_observation {
-  ProjectionJson, ServedObservationKindDecoded, served_observation_kind_url_path,
-  served_observation_kind_key, served_observation_kind_of_key,
+
+fn principal(email: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: email as std.types.NonEmptyStr, authentication_unestablished: true }
 }
 
-fn principal(email: String) -> EventPrincipal {
-  LegacyEmailPrincipal { email: email as NonEmptyStr, authentication_unestablished: true }
-}
-
-fn auth(subject: String) -> EventPrincipal {
-  EventPrincipalAuthenticated {
-    ref: PrincipalRef {
-      authority: "google-oidc" as NonEmptyStr,
-      namespace: "accounts" as NonEmptyStr,
-      subject: subject as NonEmptyStr,
+fn auth(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+    ref: gunbc.principal_projection.PrincipalRef {
+      authority: "google-oidc" as std.types.NonEmptyStr,
+      namespace: "accounts" as std.types.NonEmptyStr,
+      subject: subject as std.types.NonEmptyStr,
     }
   }
 }
 
-fn envelope(node: String, kind: RoadmapEventKind, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: nid(s: node), author: principal("system@roadmap"), parent: Absent, kind: kind, recorded_at: at,
+fn fid(node: String) -> gunbc.planning.piece.MintedIdentity {
+  if node == "item-a" { "rn_FIXTURE_ITEM_A" as gunbc.planning.piece.MintedIdentity }
+  else if node == "item-b" { "rn_FIXTURE_ITEM_B" as gunbc.planning.piece.MintedIdentity }
+  else if node == "item-z" { "rn_FIXTURE_ITEM_Z" as gunbc.planning.piece.MintedIdentity }
+  else if node == "never-bound" { "rn_FIXTURE_NEVER_BOUND" as gunbc.planning.piece.MintedIdentity }
+  else if node == "roadmap-silent-claim-fork-item" { "rn_FIXTURE_ROADMAP_SILENT_CLAIM_FORK_ITEM" as gunbc.planning.piece.MintedIdentity }
+  else if node == "roadmap-silent-claim-result-item" { "rn_FIXTURE_ROADMAP_SILENT_CLAIM_RESULT_ITEM" as gunbc.planning.piece.MintedIdentity }
+  else if node == "roadmap-silent-claim-retire-item" { "rn_FIXTURE_ROADMAP_SILENT_CLAIM_RETIRE_ITEM" as gunbc.planning.piece.MintedIdentity }
+  else if node == "roadmap-silent-claim-release-item" { "rn_FIXTURE_ROADMAP_SILENT_CLAIM_RELEASE_ITEM" as gunbc.planning.piece.MintedIdentity }
+  else if node == "roadmap-silent-claim-duplicated-plan-item" { "rn_FIXTURE_ROADMAP_SILENT_CLAIM_DUPLICATED_PLAN_ITEM" as gunbc.planning.piece.MintedIdentity }
+  else { "rn_FIXTURE_UNLISTED" as gunbc.planning.piece.MintedIdentity }
+}
+
+fn real_identity(node: String) -> gunbc.planning.piece.MintedIdentity {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: gunbc.roadmap.roadmap_authority.nid(s: node)) {
+    Present { value: identity } => identity
+    Absent => "rn_FIXTURE_NOT_A_PLAN_PIECE" as gunbc.planning.piece.MintedIdentity
+  }
+}
+
+fn envelope(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: identity, author: principal("system@roadmap"), parent: Absent, kind: kind, recorded_at: at,
   })
 }
 
-fn claim_event(node: String, at: String) -> RoadmapEvent {
-  RoadmapEvent {
-    node: nid(s: node), author: auth("alice"), parent: Absent, recorded_at: at,
-    kind: Claimed {
+fn claim_event(identity: gunbc.planning.piece.MintedIdentity, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: identity, author: auth("alice"), parent: Absent, recorded_at: at,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed {
       assignee: auth("alice"), return_to: auth("bob"),
-      grain: AtPath { path: LeafPath { item: nid(s: node), stage: 0, piece: 0, member: 0 } },
+      grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: identity, stage: 0, piece: 0, member: 0 } },
     },
   }
 }
 
-fn release_event(linked_to: RoadmapEvent, at: String) -> RoadmapEvent {
-  RoadmapEvent {
-    node: linked_to.node, author: auth("alice"), parent: Present { value: roadmap_event_id(e: linked_to) },
-    recorded_at: at, kind: Released,
+fn release_event(linked_to: gunbc.roadmap.roadmap_event_log.RoadmapEvent, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: linked_to.identity, author: auth("alice"), parent: Present { value: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: linked_to) },
+    recorded_at: at, kind: gunbc.roadmap.roadmap_event_log.Released,
   }
 }
 
-fn derived_in_flight_count(node: String, envs: List<RoadmapEventEnvelope>) -> Int {
-  match roadmap_leaf_in_flight_from_envs(node: nid(s: node), envs: envs) {
-    InFlightLeaves { leaves: entries, closed: _, pathless_claims: _, absorbed_claims: _ } => count(entries)
-    InFlightRefused { cause: _ } => -1
+fn derived_in_flight_count(identity: gunbc.planning.piece.MintedIdentity, envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Int {
+  match gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_from_envs(identity: identity, envs: envs) {
+    gunbc.roadmap.roadmap_event_log.InFlightLeaves { leaves: entries, closed: _, pathless_claims: _, absorbed_claims: _ } => count(entries)
+    gunbc.roadmap.roadmap_event_log.InFlightRefused { cause: _ } => -1
   }
 }
 
-fn claimed(node: String) -> RoadmapEventKind {
-  Claimed {
+fn claimed(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.Claimed {
     assignee: principal("alice@roadmap"), return_to: principal("bob@roadmap"),
-    grain: AtPath { path: LeafPath { item: nid(s: node), stage: 0, piece: 0, member: 0 } },
+    grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: identity, stage: 0, piece: 0, member: 0 } },
   }
 }
 
-fn bound_node(node: String) -> PlanPosition {
-  PlanPosition { node: nid(s: node), goal: "planning_consolidation", depth: 2 }
+fn bound_node(node: String) -> gunbc.planning.positions.PlanPosition {
+  gunbc.planning.positions.PlanPosition { node: gunbc.roadmap.roadmap_authority.nid(s: node), goal: "planning_consolidation", depth: 2 }
 }
 
-fn open_standings() -> RoadmapStandings { StandingsObserved { rows: [] } }
+fn open_standings() -> gunbc.roadmap.roadmap_event_log.RoadmapStandings { gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] } }
 
-fn unobserved_standings() -> RoadmapStandings {
-  StandingsUnobserved { reason: "the carrier's standings read was refused at this tick" }
+fn unobserved_standings() -> gunbc.roadmap.roadmap_event_log.RoadmapStandings {
+  gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "the carrier's standings read was refused at this tick" }
 }
 
-fn read_inputs() -> ProjectionInputs {
-  ProjectionInputs { worker_count: 1, day_priors: [2, 3], assumed_findings_counts: [0] }
+fn read_inputs() -> gunbc.roadmap.roadmap_work_item_projection.ProjectionInputs {
+  gunbc.roadmap.roadmap_work_item_projection.ProjectionInputs { worker_count: 1, day_priors: [2, 3], assumed_findings_counts: [0] }
 }
 
-fn doc_of(rows: List<ProjectionRow>) -> String {
-  serialize_json(v: roadmap_work_item_projection_document_json(
-    rows: rows, refused: [] as List<ProjectionRefusal>, read_on: "2026-11-24", inputs: read_inputs(),
-    claims: [] as List<ProjectionItemClaims>))
+fn doc_of(rows: std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionRow>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_work_item_projection_document_json(
+    rows: rows, refused: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionRefusal>, read_on: "2026-11-24", inputs: read_inputs(),
+    claims: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionItemClaims>))
 }
 
 test fn first_slice_item_with_leaves_in_flight_shows_every_declared_field() -> Bool {
   let derived = [
-    LeafInFlightEntry {
-      leaf: LeafPath { item: nid(s: "item-a"), stage: 0, piece: 0, member: 0 }, claim: "e-claim-1" as RoadmapEventId,
+    gunbc.roadmap.roadmap_event_log.LeafInFlightEntry {
+      leaf: gunbc.roadmap.roadmap_model.LeafPath { identity: fid("item-a"), stage: 0, piece: 0, member: 0 }, claim: "e-claim-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId,
       assignee: principal("alice@roadmap"), return_to: principal("bob@roadmap"), since: "2026-11-01",
     },
-    LeafInFlightEntry {
-      leaf: LeafPath { item: nid(s: "item-b"), stage: 0, piece: 0, member: 0 }, claim: "e-claim-2" as RoadmapEventId,
+    gunbc.roadmap.roadmap_event_log.LeafInFlightEntry {
+      leaf: gunbc.roadmap.roadmap_model.LeafPath { identity: fid("item-b"), stage: 0, piece: 0, member: 0 }, claim: "e-claim-2" as gunbc.roadmap.roadmap_event_log.RoadmapEventId,
       assignee: principal("carol@roadmap"), return_to: principal("dan@roadmap"), since: "2026-11-01",
     },
   ]
-  let envs = [ envelope("item-a", claimed("item-a"), "2026-11-01"), envelope("item-b", claimed("item-b"), "2099-01-01") ]
+  let envs = [ envelope(fid("item-a"), claimed(fid("item-a")), "2026-11-01"), envelope(fid("item-b"), claimed(fid("item-b")), "2099-01-01") ]
   let leaves = [
-    ProjectionLeaf { path: "item-a#0#0#0", start_day: "2026-11-02", finish_day: "2026-11-04", on_critical_path: true },
-    ProjectionLeaf { path: "item-a#1#0#0", start_day: "2026-11-05", finish_day: "2026-11-09", on_critical_path: false },
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf { path: "item-a#0#0#0", start_day: "2026-11-02", finish_day: "2026-11-04", on_critical_path: true },
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf { path: "item-a#1#0#0", start_day: "2026-11-05", finish_day: "2026-11-09", on_critical_path: false },
   ]
-  match projection_build_row(
-    node: "item-a", bindings: [bound_node("item-a")], standings: open_standings(),
-    leaves: leaves, in_flight: projection_in_flight_entries(entries: derived, item: "item-a"),
+  match gunbc.roadmap.roadmap_work_item_projection.projection_build_row(
+    node: "item-a", identity: fid("item-a"), bindings: [bound_node("item-a")], standings: open_standings(),
+    leaves: leaves, in_flight: gunbc.roadmap.roadmap_work_item_projection.projection_in_flight_entries(entries: derived, item: "item-a", identity: fid("item-a")),
     envs: envs,
-    day_priors: [] as List<Int>,
+    day_priors: [] as std.types.List<Int>,
   ) {
-    ProjectionRowBuilt { row: r, day_priors: _ } =>
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: r, day_priors: _ } =>
       let d = doc_of([r])
-      string_contains(s: d, pattern: "\"node\"")
-      && string_contains(s: d, pattern: "item-a")
-      && string_contains(s: d, pattern: "\"intention\"")
-      && string_contains(s: d, pattern: "planning_consolidation")
-      && string_contains(s: d, pattern: "\"layer\"")
-      && string_contains(s: d, pattern: "\"item_state\"")
-      && string_contains(s: d, pattern: "open")
-      && string_contains(s: d, pattern: "item-a#0#0#0")
-      && string_contains(s: d, pattern: "item-a#1#0#0")
-      && string_contains(s: d, pattern: "\"on_critical_path\"")
-      && string_contains(s: d, pattern: "\"start_day\"")
-      && string_contains(s: d, pattern: "\"finish_day\"")
-      && string_contains(s: d, pattern: "\"in_flight\"")
-      && string_contains(s: d, pattern: "\"assignee\"")
-      && string_contains(s: d, pattern: "\"return_to\"")
-      && string_contains(s: d, pattern: "alice@roadmap")
-      && string_contains(s: d, pattern: "bob@roadmap")
-      && string_contains(s: d, pattern: "\"latest_event\"")
-      && string_contains(s: d, pattern: "claimed")
-      && string_contains(s: d, pattern: "\"acceptance_evidence\"")
-      && string_contains(s: d, pattern: "\"events\"")
-      && string_contains(s: d, pattern: "2026-11-01")
-      && string_contains(s: d, pattern: "\"read_on\"")
-      && string_contains(s: d, pattern: "2026-11-24")
-      && string_contains(s: d, pattern: "\"worker_count\"")
-      && string_contains(s: d, pattern: "\"day_priors\"")
-      && string_contains(s: d, pattern: "\"assumed_findings_counts\"")
-      && string_contains(s: d, pattern: "\"rows\"")
-      && !string_contains(s: d, pattern: "carol@roadmap")
-      && !string_contains(s: d, pattern: "2099-01-01")
-    ProjectionRowRefused { refusal: _ } => false
+      std.algebra.string_contains(s: d, pattern: "\"node\"")
+      && std.algebra.string_contains(s: d, pattern: "item-a")
+      && std.algebra.string_contains(s: d, pattern: "\"intention\"")
+      && std.algebra.string_contains(s: d, pattern: "planning_consolidation")
+      && std.algebra.string_contains(s: d, pattern: "\"layer\"")
+      && std.algebra.string_contains(s: d, pattern: "\"item_state\"")
+      && std.algebra.string_contains(s: d, pattern: "open")
+      && std.algebra.string_contains(s: d, pattern: "item-a#0#0#0")
+      && std.algebra.string_contains(s: d, pattern: "item-a#1#0#0")
+      && std.algebra.string_contains(s: d, pattern: "\"on_critical_path\"")
+      && std.algebra.string_contains(s: d, pattern: "\"start_day\"")
+      && std.algebra.string_contains(s: d, pattern: "\"finish_day\"")
+      && std.algebra.string_contains(s: d, pattern: "\"in_flight\"")
+      && std.algebra.string_contains(s: d, pattern: "\"assignee\"")
+      && std.algebra.string_contains(s: d, pattern: "\"return_to\"")
+      && std.algebra.string_contains(s: d, pattern: "alice@roadmap")
+      && std.algebra.string_contains(s: d, pattern: "bob@roadmap")
+      && std.algebra.string_contains(s: d, pattern: "\"latest_event\"")
+      && std.algebra.string_contains(s: d, pattern: "claimed")
+      && std.algebra.string_contains(s: d, pattern: "\"acceptance_evidence\"")
+      && std.algebra.string_contains(s: d, pattern: "\"events\"")
+      && std.algebra.string_contains(s: d, pattern: "2026-11-01")
+      && std.algebra.string_contains(s: d, pattern: "\"read_on\"")
+      && std.algebra.string_contains(s: d, pattern: "2026-11-24")
+      && std.algebra.string_contains(s: d, pattern: "\"worker_count\"")
+      && std.algebra.string_contains(s: d, pattern: "\"day_priors\"")
+      && std.algebra.string_contains(s: d, pattern: "\"assumed_findings_counts\"")
+      && std.algebra.string_contains(s: d, pattern: "\"rows\"")
+      && !std.algebra.string_contains(s: d, pattern: "carol@roadmap")
+      && !std.algebra.string_contains(s: d, pattern: "2099-01-01")
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
   }
 }
 
 test fn in_flight_and_latest_are_derived_through_the_production_reader_across_a_release() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } => {
-      let c = claim_event("namespace-reference-derived-closure", "2026-11-17T09:00:00Z")
-      let c_env = roadmap_event_envelope(e: c)
+      let c = claim_event(real_identity("namespace-reference-derived-closure"), "2026-11-17T09:00:00Z")
+      let c_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: c)
       let r = release_event(linked_to: c, at: "2026-11-18T09:00:00Z")
-      let r_env = roadmap_event_envelope(e: r)
-      match roadmap_projection_row_read(
-        node: nid(s: "namespace-reference-derived-closure"), read_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
-        workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+      let r_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: r)
+      match gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+        node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"), read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 }),
+        workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }), findings_count: findings,
         standings: open_standings(), envs: [c_env]) {
-        ProjectionRowBuilt { row: b, day_priors: _ } =>
-          match roadmap_projection_row_read(
-            node: nid(s: "namespace-reference-derived-closure"), read_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
-            workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+        gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: b, day_priors: _ } =>
+          match gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+            node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"), read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 }),
+            workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }), findings_count: findings,
             standings: open_standings(), envs: [c_env, r_env]) {
-            ProjectionRowBuilt { row: a, day_priors: _ } =>
+            gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: a, day_priors: _ } =>
               count(b.in_flight) == 1
               && match b.in_flight.first() { Present { value: h } => h.assignee == "principal:google-oidc/accounts/alice" Absent => false }
               && match b.latest_event { Present { value: w } => w == "claimed" Absent => false }
               && count(a.in_flight) == 0
               && match a.latest_event { Present { value: w } => w == "released" Absent => false }
-              && string_contains(s: doc_of([a]), pattern: "released")
-              && string_contains(s: doc_of([a]), pattern: "claimed")
-              && string_contains(s: doc_of([a]), pattern: "2026-11-18")
-              && string_contains(s: doc_of([a]), pattern: "\"in_flight\": []")
-            ProjectionRowRefused { refusal: _ } => false
+              && std.algebra.string_contains(s: doc_of([a]), pattern: "released")
+              && std.algebra.string_contains(s: doc_of([a]), pattern: "claimed")
+              && std.algebra.string_contains(s: doc_of([a]), pattern: "2026-11-18")
+              && std.algebra.string_contains(s: doc_of([a]), pattern: "\"in_flight\": []")
+            gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
           }
-        ProjectionRowRefused { refusal: _ } => false
+        gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
       }
     }
   }
 }
 
 test fn permuting_the_log_order_leaves_the_row_unchanged() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } => {
-      let c = claim_event("namespace-reference-derived-closure", "2026-11-17T09:00:00Z")
-      let c_env = roadmap_event_envelope(e: c)
+      let c = claim_event(real_identity("namespace-reference-derived-closure"), "2026-11-17T09:00:00Z")
+      let c_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: c)
       let r = release_event(linked_to: c, at: "2026-11-18T09:00:00Z")
-      let r_env = roadmap_event_envelope(e: r)
-      match roadmap_projection_row_read(
-        node: nid(s: "namespace-reference-derived-closure"), read_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
-        workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+      let r_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: r)
+      match gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+        node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"), read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 }),
+        workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }), findings_count: findings,
         standings: open_standings(), envs: [c_env, r_env]) {
-        ProjectionRowBuilt { row: ordered, day_priors: _ } =>
-          match roadmap_projection_row_read(
-            node: nid(s: "namespace-reference-derived-closure"), read_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
-            workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+        gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: ordered, day_priors: _ } =>
+          match gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+            node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"), read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 }),
+            workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }), findings_count: findings,
             standings: open_standings(), envs: [r_env, c_env]) {
-            ProjectionRowBuilt { row: shuffled, day_priors: _ } =>
+            gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: shuffled, day_priors: _ } =>
               match ordered.latest_event {
                 Present { value: lo } => match shuffled.latest_event {
                   Present { value: ls } => lo == "released" && ls == lo && count(shuffled.in_flight) == count(ordered.in_flight)
@@ -223,83 +210,83 @@ test fn permuting_the_log_order_leaves_the_row_unchanged() -> Bool {
                 }
                 Absent => false
               }
-            ProjectionRowRefused { refusal: _ } => false
+            gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
           }
-        ProjectionRowRefused { refusal: _ } => false
+        gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
       }
     }
   }
 }
 
 test fn unbound_node_refuses_the_whole_document_not_drops_the_row() -> Bool {
-  let built = projection_build_row(
-    node: "never-bound", bindings: [bound_node("item-a")], standings: open_standings(),
-    leaves: [] as List<ProjectionLeaf>, in_flight: [] as List<ProjectionInFlight>,
-    envs: [] as List<RoadmapEventEnvelope>,
-    day_priors: [] as List<Int>,
+  let built = gunbc.roadmap.roadmap_work_item_projection.projection_build_row(
+    node: "never-bound", identity: fid("never-bound"), bindings: [bound_node("item-a")], standings: open_standings(),
+    leaves: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionInFlight>,
+    envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+    day_priors: [] as std.types.List<Int>,
   )
   match built {
-    ProjectionRowBuilt { row: _, day_priors: _ } => false
-    ProjectionRowRefused { refusal: r } =>
-      let claim_report = [ ProjectionItemClaims {
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: _, day_priors: _ } => false
+    gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: r } =>
+      let claim_report = [ gunbc.roadmap.roadmap_work_item_projection.ProjectionItemClaims {
         item: "never-bound",
-        entries: [ ProjectionClaimStanding {
+        entries: [ gunbc.roadmap.roadmap_work_item_projection.ProjectionClaimStanding {
           claim: "evt-claim-never-bound", standing_key: "silent_past_declared_deadline",
           declared_working_days: Present { value: 1 }, elapsed_working_days: Present { value: 3 },
           replan_criterion: "meets_replan_criterion",
           cause: Absent, cause_item: Absent, cause_leaf: Absent, cause_rows: Absent,
-          cause_ids: [] as List<String>,
+          cause_ids: [] as std.types.List<String>,
         } ],
       } ]
-      let refusal_doc = serialize_json(v: roadmap_work_item_projection_document_json(
-        rows: [] as List<ProjectionRow>, refused: [r], read_on: "2026-11-24", inputs: read_inputs(),
+      let refusal_doc = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_work_item_projection_document_json(
+        rows: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionRow>, refused: [r], read_on: "2026-11-24", inputs: read_inputs(),
         claims: claim_report))
-      string_contains(s: refusal_doc, pattern: "\"refused\"")
-        && string_contains(s: refusal_doc, pattern: "never-bound")
-        && !string_contains(s: refusal_doc, pattern: "\"rows\"")
-        && string_contains(s: refusal_doc, pattern: "\"claims\": [{\"item\": \"never-bound\"")
-        && string_contains(s: refusal_doc, pattern: "\"standing\": \"silent_past_declared_deadline\"")
-        && string_contains(s: refusal_doc, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+      std.algebra.string_contains(s: refusal_doc, pattern: "\"refused\"")
+        && std.algebra.string_contains(s: refusal_doc, pattern: "never-bound")
+        && !std.algebra.string_contains(s: refusal_doc, pattern: "\"rows\"")
+        && std.algebra.string_contains(s: refusal_doc, pattern: "\"claims\": [{\"item\": \"never-bound\"")
+        && std.algebra.string_contains(s: refusal_doc, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+        && std.algebra.string_contains(s: refusal_doc, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
   }
 }
 
 test fn in_flight_leaves_are_the_derived_set_read_off_the_log() -> Bool {
-  let derived = [ LeafInFlightEntry {
-    leaf: LeafPath { item: nid(s: "item-a"), stage: 1, piece: 0, member: 2 }, claim: "e-1" as RoadmapEventId,
+  let derived = [ gunbc.roadmap.roadmap_event_log.LeafInFlightEntry {
+    leaf: gunbc.roadmap.roadmap_model.LeafPath { identity: fid("item-a"), stage: 1, piece: 0, member: 2 }, claim: "e-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId,
     assignee: principal("erin@roadmap"), return_to: principal("fred@roadmap"), since: "2026-11-05",
   } ]
-  let entries = projection_in_flight_entries(entries: derived, item: "item-a")
-  let row_json = serialize_json(v: projection_row_json(row: ProjectionRow {
+  let entries = gunbc.roadmap.roadmap_work_item_projection.projection_in_flight_entries(entries: derived, item: "item-a", identity: fid("item-a"))
+  let row_json = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.projection_row_json(row: gunbc.roadmap.roadmap_work_item_projection.ProjectionRow {
     node: "item-a", intention: "gunbc.plans.planning_consolidation/planning_consolidation_plan",
-    layer: 2, item_state: "claimed", leaves: [] as List<ProjectionLeaf>, in_flight: entries,
-    latest_event: Present { value: "claimed" }, acceptance_evidence: Absent, events: [] as List<ProjectionEvent>,
+    layer: 2, item_state: "claimed", leaves: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionLeaf>, in_flight: entries,
+    latest_event: Present { value: "claimed" }, acceptance_evidence: Absent, events: [] as std.types.List<gunbc.roadmap.roadmap_work_item_projection.ProjectionEvent>,
   }))
   count(entries) == 1
-    && string_contains(s: row_json, pattern: "item-a#1#0#2")
-    && string_contains(s: row_json, pattern: "erin@roadmap")
-    && string_contains(s: row_json, pattern: "fred@roadmap")
-    && string_contains(s: row_json, pattern: "\"latest_event\": \"claimed\"")
-    && string_contains(s: row_json, pattern: "\"acceptance_evidence\": null")
+    && std.algebra.string_contains(s: row_json, pattern: "item-a#1#0#2")
+    && std.algebra.string_contains(s: row_json, pattern: "erin@roadmap")
+    && std.algebra.string_contains(s: row_json, pattern: "fred@roadmap")
+    && std.algebra.string_contains(s: row_json, pattern: "\"latest_event\": \"claimed\"")
+    && std.algebra.string_contains(s: row_json, pattern: "\"acceptance_evidence\": null")
 }
 
 test fn projection_is_a_served_surface_at_its_path() -> Bool {
-  served_observation_kind_url_path(kind: ProjectionJson) == "/projection.json"
-    && served_observation_kind_of_key(key: served_observation_kind_key(kind: ProjectionJson))
-       == ServedObservationKindDecoded { kind: ProjectionJson }
+  gunbc.roadmap.roadmap_served_observation.served_observation_kind_url_path(kind: gunbc.roadmap.roadmap_served_observation.ProjectionJson) == "/projection.json"
+    && gunbc.roadmap.roadmap_served_observation.served_observation_kind_of_key(key: gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: gunbc.roadmap.roadmap_served_observation.ProjectionJson))
+       == gunbc.roadmap.roadmap_served_observation.ServedObservationKindDecoded { kind: gunbc.roadmap.roadmap_served_observation.ProjectionJson }
 }
 
 test fn leaves_are_bound_to_iso_days_through_the_calendar() -> Bool {
-  let path_a = LeafPath { item: nid(s: "item-a"), stage: 0, piece: 0, member: 0 }
-  let dated = DatedLeaf {
+  let path_a = gunbc.roadmap.roadmap_model.LeafPath { identity: fid("item-a"), stage: 0, piece: 0, member: 0 }
+  let dated = gunbc.roadmap.roadmap_schedule_calendar.DatedLeaf {
     path: path_a, start_day: 0, finish_day: 2,
-    start_date: Iso8601CivilDate { year: 2026, month: 11, day: 2 },
-    finish_date: Iso8601CivilDate { year: 2026, month: 11, day: 4 },
-    count_source: Declared,
+    start_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 2 },
+    finish_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 4 },
+    count_source: gunbc.roadmap.roadmap_decomposition.Declared,
   }
-  let on_path = projection_leaf_from_dated(d: dated, critical_path: [path_a])
-  let off_path = projection_leaf_from_dated(d: dated, critical_path: [] as List<LeafPath>)
-  let item_only = projection_leaves_for_item(dated: [dated], critical_path: [path_a], item: "item-a")
-  let other = projection_leaves_for_item(dated: [dated], critical_path: [path_a], item: "item-z")
+  let on_path = gunbc.roadmap.roadmap_work_item_projection.projection_leaf_from_dated(item: "item-a", d: dated, critical_path: [path_a])
+  let off_path = gunbc.roadmap.roadmap_work_item_projection.projection_leaf_from_dated(item: "item-a", d: dated, critical_path: [] as std.types.List<gunbc.roadmap.roadmap_model.LeafPath>)
+  let item_only = gunbc.roadmap.roadmap_work_item_projection.projection_leaves_for_item(dated: [dated], critical_path: [path_a], item: "item-a", identity: fid("item-a"))
+  let other = gunbc.roadmap.roadmap_work_item_projection.projection_leaves_for_item(dated: [dated], critical_path: [path_a], item: "item-z", identity: fid("item-z"))
   on_path.start_day == "2026-11-02"
     && on_path.finish_day == "2026-11-04"
     && on_path.on_critical_path == true
@@ -309,17 +296,17 @@ test fn leaves_are_bound_to_iso_days_through_the_calendar() -> Bool {
 }
 
 test fn row_read_builds_a_dated_row_for_a_real_bound_item() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
-    Present { value: findings } => match roadmap_projection_row_read(
-      node: nid(s: "namespace-reference-derived-closure"),
-      read_date: Iso8601CivilDate { year: 2026, month: 11, day: 24 },
-      workers: BeltCapacity { max_concurrent: 4 },
+    Present { value: findings } => match gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+      node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"),
+      read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 24 }),
+      workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }),
       findings_count: findings,
       standings: open_standings(),
-      envs: [] as List<RoadmapEventEnvelope>,
+      envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
     ) {
-      ProjectionRowBuilt { row: r, day_priors: p } =>
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: r, day_priors: p } =>
         r.node == "namespace-reference-derived-closure"
         && r.item_state == "open"
         && string_length(s: r.intention) > 0
@@ -328,134 +315,145 @@ test fn row_read_builds_a_dated_row_for_a_real_bound_item() -> Bool {
         && count(filter(r.leaves, l =>
              string_length(s: l.start_day) == 10
              && string_length(s: l.finish_day) == 10
-             && string_contains(s: l.start_day, pattern: "-")
-             && string_contains(s: l.finish_day, pattern: "-"))) == count(r.leaves)
-      ProjectionRowRefused { refusal: RowScheduleRefused { node: n, cause: _ } } => n == "namespace-reference-derived-closure"
-      ProjectionRowRefused { refusal: _ } => false
+             && std.algebra.string_contains(s: l.start_day, pattern: "-")
+             && std.algebra.string_contains(s: l.finish_day, pattern: "-"))) == count(r.leaves)
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: gunbc.roadmap.roadmap_work_item_projection.RowScheduleRefused { node: n, cause: _ } } => n == "namespace-reference-derived-closure"
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
     }
   }
 }
 
 test fn document_for_read_refuses_the_whole_document_on_a_planted_unbound_node() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } =>
-      let d = serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: "namespace-reference-derived-closure"), nid(s: "no-such-bound-node-xyz")],
-        read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 24 },
-        workers: BeltCapacity { max_concurrent: 4 },
+      let d = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read(
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"), gunbc.roadmap.roadmap_authority.nid(s: "no-such-bound-node-xyz")],
+        read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 24 },
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
         standings: open_standings(),
-        envs: [] as List<RoadmapEventEnvelope>,
+        envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
       ))
-      string_contains(s: d, pattern: "\"refused\"")
-      && string_contains(s: d, pattern: "no-such-bound-node-xyz")
-      && !string_contains(s: d, pattern: "\"rows\"")
+      std.algebra.string_contains(s: d, pattern: "\"refused\"")
+      && std.algebra.string_contains(s: d, pattern: "no-such-bound-node-xyz")
+      && !std.algebra.string_contains(s: d, pattern: "\"rows\"")
   }
 }
 
 test fn document_for_read_serves_built_rows_with_inputs_for_bound_items() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } =>
-      let d = serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: "namespace-reference-derived-closure")],
-        read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 24 },
-        workers: BeltCapacity { max_concurrent: 4 },
+      let d = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read(
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure")],
+        read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 24 },
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
         standings: open_standings(),
-        envs: [] as List<RoadmapEventEnvelope>,
+        envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
       ))
-      string_contains(s: d, pattern: "\"rows\"")
-      && string_contains(s: d, pattern: "namespace-reference-derived-closure")
-      && string_contains(s: d, pattern: "\"read_on\"")
-      && string_contains(s: d, pattern: "2026-11-24")
-      && string_contains(s: d, pattern: "\"worker_count\"")
-      && string_contains(s: d, pattern: "\"day_priors\"")
-      && string_contains(s: d, pattern: "\"assumed_findings_counts\"")
+      std.algebra.string_contains(s: d, pattern: "\"rows\"")
+      && std.algebra.string_contains(s: d, pattern: "namespace-reference-derived-closure")
+      && std.algebra.string_contains(s: d, pattern: "\"read_on\"")
+      && std.algebra.string_contains(s: d, pattern: "2026-11-24")
+      && std.algebra.string_contains(s: d, pattern: "\"worker_count\"")
+      && std.algebra.string_contains(s: d, pattern: "\"day_priors\"")
+      && std.algebra.string_contains(s: d, pattern: "\"assumed_findings_counts\"")
   }
 }
 
 test fn projection_refusal_is_the_projections_own_document_not_a_standings_body() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } =>
-      let d = serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: "no-such-bound-node-xyz")],
-        read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 24 },
-        workers: BeltCapacity { max_concurrent: 4 },
+      let d = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read(
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: "no-such-bound-node-xyz")],
+        read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 24 },
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
         standings: open_standings(),
-        envs: [] as List<RoadmapEventEnvelope>,
+        envs: [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
       ))
-      string_contains(s: d, pattern: "roadmap-work-item-projection/v1")
-      && string_contains(s: d, pattern: "\"refused\"")
-      && !string_contains(s: d, pattern: "log_head")
-      && !string_contains(s: d, pattern: "release_identity")
-      && !string_contains(s: d, pattern: "source_head")
-      && !string_contains(s: d, pattern: "\"standings\"")
+      std.algebra.string_contains(s: d, pattern: "roadmap-work-item-projection/v1")
+      && std.algebra.string_contains(s: d, pattern: "\"refused\"")
+      && !std.algebra.string_contains(s: d, pattern: "log_head")
+      && !std.algebra.string_contains(s: d, pattern: "release_identity")
+      && !std.algebra.string_contains(s: d, pattern: "source_head")
+      && !std.algebra.string_contains(s: d, pattern: "\"standings\"")
   }
 }
 
 test fn row_read_refuses_on_unorderable_in_flight_history() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
-    Present { value: findings } => match roadmap_projection_row_read(
-      node: nid(s: "namespace-reference-derived-closure"),
-      read_date: Iso8601CivilDate { year: 2026, month: 11, day: 24 },
-      workers: BeltCapacity { max_concurrent: 4 },
+    Present { value: findings } => match gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_row_read(
+      node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure"),
+      read_date: (extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 24 }),
+      workers: (gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }),
       findings_count: findings,
       standings: open_standings(),
       envs: [
-        envelope("namespace-reference-derived-closure", claimed("namespace-reference-derived-closure"), "2026-11-24T09:00:00Z"),
-        envelope("namespace-reference-derived-closure", claimed("namespace-reference-derived-closure"), "2026-11-24T10:00:00Z"),
+        envelope(real_identity("namespace-reference-derived-closure"), claimed(real_identity("namespace-reference-derived-closure")), "2026-11-24T09:00:00Z"),
+        envelope(real_identity("namespace-reference-derived-closure"), claimed(real_identity("namespace-reference-derived-closure")), "2026-11-24T10:00:00Z"),
       ],
     ) {
-      ProjectionRowBuilt { row: _, day_priors: _ } => false
-      ProjectionRowRefused { refusal: InFlightUnordered { node: n } } => n == "namespace-reference-derived-closure"
-      ProjectionRowRefused { refusal: _ } => false
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowBuilt { row: _, day_priors: _ } => false
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: gunbc.roadmap.roadmap_work_item_projection.InFlightUnordered { node: n } } => n == "namespace-reference-derived-closure"
+      gunbc.roadmap.roadmap_work_item_projection.ProjectionRowRefused { refusal: _ } => false
     }
   }
 }
 
 test fn document_for_read_refuses_whole_document_on_an_unorderable_item() -> Bool {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } =>
-      let d = serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: "namespace-reference-derived-closure")],
-        read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 24 },
-        workers: BeltCapacity { max_concurrent: 4 },
+      let d = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read(
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure")],
+        read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 24 },
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
         standings: open_standings(),
         envs: [
-          envelope("namespace-reference-derived-closure", claimed("namespace-reference-derived-closure"), "2026-11-24T09:00:00Z"),
-          envelope("namespace-reference-derived-closure", claimed("namespace-reference-derived-closure"), "2026-11-24T10:00:00Z"),
+          envelope(real_identity("namespace-reference-derived-closure"), claimed(real_identity("namespace-reference-derived-closure")), "2026-11-24T09:00:00Z"),
+          envelope(real_identity("namespace-reference-derived-closure"), claimed(real_identity("namespace-reference-derived-closure")), "2026-11-24T10:00:00Z"),
         ],
       ))
-      string_contains(s: d, pattern: "\"refused\"")
-      && string_contains(s: d, pattern: "in_flight")
-      && string_contains(s: d, pattern: "namespace-reference-derived-closure")
-      && !string_contains(s: d, pattern: "\"rows\"")
+      std.algebra.string_contains(s: d, pattern: "\"refused\"")
+      && std.algebra.string_contains(s: d, pattern: "in_flight")
+      && std.algebra.string_contains(s: d, pattern: "namespace-reference-derived-closure")
+      && !std.algebra.string_contains(s: d, pattern: "\"rows\"")
   }
 }
 
-fn dated_fixture() -> List<WorkDecomposition> {
-  [decomposition(node: "roadmap-prerequisite-index-has-one-producer",
-    waits_on: [], stages: [[leaf(label: "fixture", days: 1)]])]
+fn dated_fixture() -> std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition> {
+  [
+    gunbc.roadmap.roadmap_decomposition.decomposition(node: "roadmap-prerequisite-index-has-one-producer",
+      identity: real_identity("roadmap-prerequisite-index-has-one-producer"),
+      waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "fixture", days: 1)]]),
+    fixture_piece("roadmap-silent-claim-fork-item"),
+    fixture_piece("roadmap-silent-claim-result-item"),
+    fixture_piece("roadmap-silent-claim-retire-item"),
+    fixture_piece("roadmap-silent-claim-release-item"),
+  ]
+}
+
+fn fixture_piece(node: String) -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: node, identity: fid(node), waits_on: [], stages: [[gunbc.roadmap.roadmap_decomposition.leaf(label: "fixture", days: 1)]])
 }
 
 fn hb_claimed() -> String {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => ""
     Present { value: findings } => {
-      let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
-      let c_env = roadmap_event_envelope(e: c)
-      serialize_json(v: roadmap_projection_document_for_read_in(
+      let c = claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")
+      let c_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: c)
+      extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read_in(
       pieces: dated_fixture(),
-        nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")],
-        read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
-        workers: BeltCapacity { max_concurrent: 4 },
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: "roadmap-prerequisite-index-has-one-producer")],
+        read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 },
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
         standings: open_standings(),
         envs: [c_env],
@@ -465,18 +463,18 @@ fn hb_claimed() -> String {
 }
 
 fn hb_released() -> String {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => ""
     Present { value: findings } => {
-      let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
-      let c_env = roadmap_event_envelope(e: c)
+      let c = claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")
+      let c_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: c)
       let r = release_event(linked_to: c, at: "2026-11-20T10:00:00Z")
-      let r_env = roadmap_event_envelope(e: r)
-      serialize_json(v: roadmap_projection_document_for_read_in(
+      let r_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: r)
+      extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read_in(
       pieces: dated_fixture(),
-        nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")],
-        read_on_date: Iso8601CivilDate { year: 2026, month: 11, day: 20 },
-        workers: BeltCapacity { max_concurrent: 4 },
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: "roadmap-prerequisite-index-has-one-producer")],
+        read_on_date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 20 },
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
         findings_count: findings,
         standings: open_standings(),
         envs: [c_env, r_env],
@@ -489,7 +487,7 @@ fn hb_claimed_json_head() -> String { "{\"schema\": \"roadmap-work-item-projecti
 
 fn hb_claimed_json_tail() -> String { "\", \"standing\": \"open_within_declared_deadline\", \"declared_working_days\": 1, \"elapsed_working_days\": 0, \"replan_criterion\": \"does_not_meet_replan_criterion\", \"cause\": null, \"cause_item\": null, \"cause_leaf\": null, \"cause_rows\": null, \"cause_ids\": []}]}]}" }
 
-fn hb_claimed_json() -> String { concat(hb_claimed_json_head(), concat(roadmap_event_id(e: claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")), hb_claimed_json_tail())) }
+fn hb_claimed_json() -> String { concat(hb_claimed_json_head(), concat(gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")), hb_claimed_json_tail())) }
 
 fn hb_released_json_head() -> String { "{\"schema\": \"roadmap-work-item-projection/v1\", \"read_on\": \"2026-11-20\", \"inputs\": {\"worker_count\": 4, \"day_priors\": [1], \"assumed_findings_counts\": [1]}, \"rows\": [{\"node\": \"roadmap-prerequisite-index-has-one-producer\", \"intention\": \"roadmap-prerequisite-index-has-one-producer\", \"layer\": 0, \"item_state\": \"open\", \"leaves\": [{\"path\": \"roadmap-prerequisite-index-has-one-producer#0#0#0\", \"start_day\": \"2026-11-20\", \"finish_day\": \"2026-11-23\", \"on_critical_path\": true}], \"in_flight\": [], \"latest_event\": \"released\", \"acceptance_evidence\": null, \"events\": [{\"kind\": \"claimed\", \"recorded_at\": \"2026-11-20T09:00:00Z\"}, {\"kind\": \"released\", \"recorded_at\": \"2026-11-20T10:00:00Z\"}]}], \"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"" }
 
@@ -498,10 +496,10 @@ fn hb_released_json_mid() -> String { "\", \"standing\": \"not_open\", \"declare
 fn hb_released_json_tail() -> String { "\"]}]}]}" }
 
 fn hb_released_json() -> String {
-  let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
+  let c = claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")
   let r = release_event(linked_to: c, at: "2026-11-20T10:00:00Z")
-  concat(hb_released_json_head(), concat(roadmap_event_id(e: c),
-    concat(hb_released_json_mid(), concat(roadmap_event_id(e: r), hb_released_json_tail()))))
+  concat(hb_released_json_head(), concat(gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: c),
+    concat(hb_released_json_mid(), concat(gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: r), hb_released_json_tail()))))
 }
 
 test fn handback_served_projection_claimed_is_the_pinned_document() -> Bool {
@@ -512,21 +510,21 @@ test fn handback_served_projection_released_is_the_pinned_document() -> Bool {
   hb_released() == hb_released_json()
 }
 
-fn pday(y: Int, m: Int, d: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: y, month: m, day: d } }
+fn pday(y: Int, m: Int, d: Int) -> extdeps.units.iso8601_calendar.Iso8601CivilDate { extdeps.units.iso8601_calendar.Iso8601CivilDate { year: y, month: m, day: d } }
 
 fn served_doc_with(
-  nodes: List<RoadmapNodeId>,
-  read_on: Iso8601CivilDate,
-  standings: RoadmapStandings,
-  envs: List<RoadmapEventEnvelope>,
+  nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
 ) -> String {
-  match checked_int_to_nat(n: 1) {
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => ""
-    Present { value: findings } => serialize_json(v: roadmap_projection_document_for_read_in(
+    Present { value: findings } => extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read_in(
       pieces: dated_fixture(),
       nodes: nodes,
       read_on_date: read_on,
-      workers: BeltCapacity { max_concurrent: 4 },
+      workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 },
       findings_count: findings,
       standings: standings,
       envs: envs,
@@ -534,153 +532,155 @@ fn served_doc_with(
   }
 }
 
-fn served_doc(nodes: List<RoadmapNodeId>, read_on: Iso8601CivilDate, envs: List<RoadmapEventEnvelope>) -> String {
+fn served_doc(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate, envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
   served_doc_with(nodes: nodes, read_on: read_on, standings: open_standings(), envs: envs)
 }
 
-fn leaf_grain(node: RoadmapNodeId) -> ClaimGrain {
-  AtPath { path: LeafPath { item: node, stage: 0, piece: 0, member: 0 } }
+fn leaf_grain(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_model.ClaimGrain {
+  gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: identity, stage: 0, piece: 0, member: 0 } }
 }
 
-fn claim_env_full(node: RoadmapNodeId, grain: ClaimGrain, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: node, author: auth("alice"), parent: Absent, recorded_at: at,
-    kind: Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
+fn claim_env_full(identity: gunbc.planning.piece.MintedIdentity, grain: gunbc.roadmap.roadmap_model.ClaimGrain, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: identity, author: auth("alice"), parent: Absent, recorded_at: at,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: auth("alice"), return_to: auth("bob"), grain: grain },
   })
 }
 
-fn ev_full(node: RoadmapNodeId, kind: RoadmapEventKind, parent: RoadmapEventId, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: node, author: auth("alice"), parent: Present { value: parent }, recorded_at: at, kind: kind,
+fn ev_full(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: identity, author: auth("alice"), parent: Present { value: parent }, recorded_at: at, kind: kind,
   })
 }
 
 test fn the_overdue_claim_is_served_with_its_own_days_and_the_criterion() -> Bool {
-  let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
-  let d = served_doc(nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")], read_on: pday(2026, 11, 24), envs: [roadmap_event_envelope(e: c)])
-  string_contains(s: d, pattern: "\"rows\"")
-    && !string_contains(s: d, pattern: "\"refused\"")
-    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"")
-    && string_contains(s: d, pattern: roadmap_event_id(e: c))
-    && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
-    && string_contains(s: d, pattern: "\"declared_working_days\": 1")
-    && string_contains(s: d, pattern: "\"elapsed_working_days\": 2")
-    && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
-    && string_contains(s: d, pattern: "\"cause\": null")
-    && string_contains(s: d, pattern: "\"cause_ids\": []")
+  let c = claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")
+  let d = served_doc(nodes: [gunbc.roadmap.roadmap_authority.nid(s: "roadmap-prerequisite-index-has-one-producer")], read_on: pday(2026, 11, 24), envs: [gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: c)])
+  std.algebra.string_contains(s: d, pattern: "\"rows\"")
+    && !std.algebra.string_contains(s: d, pattern: "\"refused\"")
+    && std.algebra.string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"")
+    && std.algebra.string_contains(s: d, pattern: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: c))
+    && std.algebra.string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+    && std.algebra.string_contains(s: d, pattern: "\"declared_working_days\": 1")
+    && std.algebra.string_contains(s: d, pattern: "\"elapsed_working_days\": 2")
+    && std.algebra.string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+    && std.algebra.string_contains(s: d, pattern: "\"cause\": null")
+    && std.algebra.string_contains(s: d, pattern: "\"cause_ids\": []")
 }
 
 test fn the_overdue_claim_is_served_when_every_timeline_row_refuses() -> Bool {
-  let c = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
+  let c = claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")
   let d = served_doc_with(
-    nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer")],
+    nodes: [gunbc.roadmap.roadmap_authority.nid(s: "roadmap-prerequisite-index-has-one-producer")],
     read_on: pday(2026, 11, 24),
     standings: unobserved_standings(),
-    envs: [roadmap_event_envelope(e: c)],
+    envs: [gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: c)],
   )
-  string_contains(s: d, pattern: "\"refused\"")
-    && string_contains(s: d, pattern: "\"step\": \"standing\"")
-    && !string_contains(s: d, pattern: "\"rows\"")
-    && string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"")
-    && string_contains(s: d, pattern: roadmap_event_id(e: c))
-    && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
-    && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+  std.algebra.string_contains(s: d, pattern: "\"refused\"")
+    && std.algebra.string_contains(s: d, pattern: "\"step\": \"standing\"")
+    && !std.algebra.string_contains(s: d, pattern: "\"rows\"")
+    && std.algebra.string_contains(s: d, pattern: "\"claims\": [{\"item\": \"roadmap-prerequisite-index-has-one-producer\", \"claims\": [{\"claim\": \"")
+    && std.algebra.string_contains(s: d, pattern: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: c))
+    && std.algebra.string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+    && std.algebra.string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
 }
 
 test fn an_overdue_claim_is_served_through_another_items_forked_history() -> Bool {
-  let a = claim_event("roadmap-prerequisite-index-has-one-producer", "2026-11-20T09:00:00Z")
-  let b = nid(s: "roadmap-silent-claim-fork-item")
-  let b_claim = claim_env_full(node: b, grain: AtPath { path: LeafPath { item: b, stage: 0, piece: 0, member: 0 } }, at: "2026-12-07T09:00:00Z")
-  let b_release = ev_full(node: b, kind: Released, parent: b_claim.id, at: "2026-12-10T09:00:00Z")
-  let b_progress = ev_full(node: b, kind: Progress { note: "a second branch of the same claim" as NonEmptyStr }, parent: b_claim.id, at: "2026-12-10T09:30:00Z")
+  let a = claim_event(real_identity("roadmap-prerequisite-index-has-one-producer"), "2026-11-20T09:00:00Z")
+  let b = gunbc.roadmap.roadmap_authority.nid(s: "roadmap-silent-claim-fork-item")
+  let b_identity = fid("roadmap-silent-claim-fork-item")
+  let b_claim = claim_env_full(identity: b_identity, grain: leaf_grain(b_identity), at: "2026-12-07T09:00:00Z")
+  let b_release = ev_full(identity: b_identity, kind: gunbc.roadmap.roadmap_event_log.Released, parent: b_claim.id, at: "2026-12-10T09:00:00Z")
+  let b_progress = ev_full(identity: b_identity, kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a second branch of the same claim" as std.types.NonEmptyStr }, parent: b_claim.id, at: "2026-12-10T09:30:00Z")
   let d = served_doc(
-    nodes: [nid(s: "roadmap-prerequisite-index-has-one-producer"), b],
+    nodes: [gunbc.roadmap.roadmap_authority.nid(s: "roadmap-prerequisite-index-has-one-producer"), b],
     read_on: pday(2026, 12, 14),
-    envs: [roadmap_event_envelope(e: a), b_claim, b_release, b_progress],
+    envs: [gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: a), b_claim, b_release, b_progress],
   )
-  string_contains(s: d, pattern: "\"refused\"")
-    && string_contains(s: d, pattern: "\"step\": \"in_flight\"")
-    && !string_contains(s: d, pattern: "\"rows\"")
-    && string_contains(s: d, pattern: "\"item\": \"roadmap-prerequisite-index-has-one-producer\"")
-    && string_contains(s: d, pattern: roadmap_event_id(e: a))
-    && string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
-    && string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
-    && string_contains(s: d, pattern: "\"item\": \"roadmap-silent-claim-fork-item\"")
-    && string_contains(s: d, pattern: "\"standing\": \"history_unestablished\"")
-    && string_contains(s: d, pattern: "\"cause\": \"history_forked\"")
-    && string_contains(s: d, pattern: b_release.id)
-    && string_contains(s: d, pattern: b_progress.id)
+  std.algebra.string_contains(s: d, pattern: "\"refused\"")
+    && std.algebra.string_contains(s: d, pattern: "\"step\": \"in_flight\"")
+    && !std.algebra.string_contains(s: d, pattern: "\"rows\"")
+    && std.algebra.string_contains(s: d, pattern: "\"item\": \"roadmap-prerequisite-index-has-one-producer\"")
+    && std.algebra.string_contains(s: d, pattern: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: a))
+    && std.algebra.string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+    && std.algebra.string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+    && std.algebra.string_contains(s: d, pattern: "\"item\": \"roadmap-silent-claim-fork-item\"")
+    && std.algebra.string_contains(s: d, pattern: "\"standing\": \"history_unestablished\"")
+    && std.algebra.string_contains(s: d, pattern: "\"cause\": \"history_forked\"")
+    && std.algebra.string_contains(s: d, pattern: b_release.id)
+    && std.algebra.string_contains(s: d, pattern: b_progress.id)
 }
 
 test fn the_served_wire_names_which_plan_declared_no_deadline() -> Bool {
-  let unplanned = nid(s: "no-such-silent-claim-node")
-  let unpriced = nid(s: "namespace-reference-derived-closure")
-  let c_unplanned = claim_env_full(node: unplanned, grain: AtPath { path: LeafPath { item: unplanned, stage: 0, piece: 0, member: 0 } }, at: "2026-12-07T09:00:00Z")
-  let c_unpriced = claim_env_full(node: unpriced, grain: Pathless, at: "2026-12-07T09:00:00Z")
-  let d = match checked_int_to_nat(n: 1) {
+  let duplicated = "roadmap-silent-claim-duplicated-plan-item"
+  let unpriced = gunbc.roadmap.roadmap_authority.nid(s: "namespace-reference-derived-closure")
+  let c_duplicated = claim_env_full(identity: fid(duplicated), grain: leaf_grain(fid(duplicated)), at: "2026-12-07T09:00:00Z")
+  let c_unpriced = claim_env_full(identity: test.claim.roadmap.roadmap_silent_claim_witness.fixture_identity(node: unpriced), grain: gunbc.roadmap.roadmap_model.Pathless, at: "2026-12-07T09:00:00Z")
+  let d = match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => ""
-    Present { value: findings } => serialize_json(v: roadmap_projection_document_for_read_in(
-      pieces: deadline_fixtures(), nodes: [unplanned, unpriced], read_on_date: pday(2026, 12, 21),
-      workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
-      standings: open_standings(), envs: [c_unplanned, c_unpriced]))
+    Present { value: findings } => extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read_in(
+      pieces: concat(test.claim.roadmap.roadmap_silent_claim_witness.deadline_fixtures(), [fixture_piece(duplicated), fixture_piece(duplicated)]),
+      nodes: [gunbc.roadmap.roadmap_authority.nid(s: duplicated), unpriced], read_on_date: pday(2026, 12, 21),
+      workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+      standings: open_standings(), envs: [c_duplicated, c_unpriced]))
   }
-  string_contains(s: d, pattern: "\"cause\": \"no_item_plan_declared\"")
-    && string_contains(s: d, pattern: "\"cause_item\": \"no-such-silent-claim-node\"")
-    && string_contains(s: d, pattern: "\"cause_rows\": 0")
-    && string_contains(s: d, pattern: "\"cause\": \"item_prices_no_days\"")
-    && string_contains(s: d, pattern: "\"cause_item\": \"namespace-reference-derived-closure\"")
-    && string_contains(s: d, pattern: "\"standing\": \"declared_deadline_undeclared\"")
-    && string_contains(s: d, pattern: c_unplanned.id)
-    && string_contains(s: d, pattern: c_unpriced.id)
-    && !string_contains(s: d, pattern: "\"standing\": \"open_within_declared_deadline\"")
-    && !string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
+  std.algebra.string_contains(s: d, pattern: "\"cause\": \"no_item_plan_declared\"")
+    && std.algebra.string_contains(s: d, pattern: "\"cause_item\": \"roadmap-silent-claim-duplicated-plan-item\"")
+    && std.algebra.string_contains(s: d, pattern: "\"cause_rows\": 2")
+    && std.algebra.string_contains(s: d, pattern: "\"cause\": \"item_prices_no_days\"")
+    && std.algebra.string_contains(s: d, pattern: "\"cause_item\": \"namespace-reference-derived-closure\"")
+    && std.algebra.string_contains(s: d, pattern: "\"standing\": \"declared_deadline_undeclared\"")
+    && std.algebra.string_contains(s: d, pattern: c_duplicated.id)
+    && std.algebra.string_contains(s: d, pattern: c_unpriced.id)
+    && !std.algebra.string_contains(s: d, pattern: "\"standing\": \"open_within_declared_deadline\"")
+    && !std.algebra.string_contains(s: d, pattern: "\"standing\": \"silent_past_declared_deadline\"")
 }
 
 test fn the_served_wire_names_which_closer_closed_a_claim() -> Bool {
-  let by_result = nid(s: "roadmap-silent-claim-result-item")
-  let by_retire = nid(s: "roadmap-silent-claim-retire-item")
-  let by_release = nid(s: "roadmap-silent-claim-release-item")
-  let c_result = claim_env_full(node: by_result, grain: leaf_grain(by_result), at: "2026-12-07T09:00:00Z")
+  let by_result = gunbc.roadmap.roadmap_authority.nid(s: "roadmap-silent-claim-result-item")
+  let by_retire = gunbc.roadmap.roadmap_authority.nid(s: "roadmap-silent-claim-retire-item")
+  let by_release = gunbc.roadmap.roadmap_authority.nid(s: "roadmap-silent-claim-release-item")
+  let c_result = claim_env_full(identity: fid(by_result as String), grain: leaf_grain(fid(by_result as String)), at: "2026-12-07T09:00:00Z")
   let result = ev_full(
-    node: by_result,
-    kind: ResultReturned {
-      attempt: "attempt-silent-1" as NonEmptyStr, claim: c_result.id,
-      outcome: ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/18001" as NonEmptyStr, head: "abcdef1234567890" as NonEmptyStr },
+    identity: fid(by_result as String),
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned {
+      attempt: "attempt-silent-1" as std.types.NonEmptyStr, claim: c_result.id,
+      outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/18001" as std.types.NonEmptyStr, head: "abcdef1234567890" as std.types.NonEmptyStr },
     },
     parent: c_result.id, at: "2026-12-09T09:00:00Z")
-  let c_retire = claim_env_full(node: by_retire, grain: leaf_grain(by_retire), at: "2026-12-07T09:00:00Z")
-  let retired = ev_full(node: by_retire, kind: Retired { reason: "retired by the operator" as NonEmptyStr }, parent: c_retire.id, at: "2026-12-09T09:00:00Z")
-  let c_release = claim_env_full(node: by_release, grain: leaf_grain(by_release), at: "2026-12-07T09:00:00Z")
-  let released = ev_full(node: by_release, kind: Released, parent: c_release.id, at: "2026-12-09T09:00:00Z")
+  let c_retire = claim_env_full(identity: fid(by_retire as String), grain: leaf_grain(fid(by_retire as String)), at: "2026-12-07T09:00:00Z")
+  let retired = ev_full(identity: fid(by_retire as String), kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "retired by the operator" as std.types.NonEmptyStr }, parent: c_retire.id, at: "2026-12-09T09:00:00Z")
+  let c_release = claim_env_full(identity: fid(by_release as String), grain: leaf_grain(fid(by_release as String)), at: "2026-12-07T09:00:00Z")
+  let released = ev_full(identity: fid(by_release as String), kind: gunbc.roadmap.roadmap_event_log.Released, parent: c_release.id, at: "2026-12-09T09:00:00Z")
   let d = served_doc(
     nodes: [by_result, by_retire, by_release],
     read_on: pday(2026, 12, 21),
     envs: [c_result, result, c_retire, retired, c_release, released],
   )
-  string_contains(s: d, pattern: "\"standing\": \"not_open\"")
-    && string_contains(s: d, pattern: "\"cause\": \"settled_by_result\"")
-    && string_contains(s: d, pattern: result.id)
-    && string_contains(s: d, pattern: "\"cause\": \"closed_by_retirement\"")
-    && string_contains(s: d, pattern: retired.id)
-    && string_contains(s: d, pattern: "\"cause\": \"closed_by_release\"")
-    && string_contains(s: d, pattern: released.id)
-    && !string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
+  std.algebra.string_contains(s: d, pattern: "\"standing\": \"not_open\"")
+    && std.algebra.string_contains(s: d, pattern: "\"cause\": \"settled_by_result\"")
+    && std.algebra.string_contains(s: d, pattern: result.id)
+    && std.algebra.string_contains(s: d, pattern: "\"cause\": \"closed_by_retirement\"")
+    && std.algebra.string_contains(s: d, pattern: retired.id)
+    && std.algebra.string_contains(s: d, pattern: "\"cause\": \"closed_by_release\"")
+    && std.algebra.string_contains(s: d, pattern: released.id)
+    && !std.algebra.string_contains(s: d, pattern: "\"replan_criterion\": \"meets_replan_criterion\"")
 }
 
 test fn a_live_piece_without_a_day_estimate_never_creates_a_deadline() -> Bool {
   let item = "roadmap-prerequisite-index-has-one-producer"
-  let claim = claim_event(item, "2026-11-20T09:00:00Z")
-  match checked_int_to_nat(n: 1) {
+  let claim = claim_event(real_identity(item), "2026-11-20T09:00:00Z")
+  match std.checked_arithmetic.checked_int_to_nat(n: 1) {
     Absent => false
     Present { value: findings } => {
-      let doc = serialize_json(v: roadmap_projection_document_for_read(
-        nodes: [nid(s: item)], read_on_date: pday(2026, 11, 24),
-        workers: BeltCapacity { max_concurrent: 4 }, findings_count: findings,
-        standings: open_standings(), envs: [roadmap_event_envelope(e: claim)]))
-      string_contains(s: doc, pattern: "\"day_priors\": []")
-        && string_contains(s: doc, pattern: "\"standing\": \"declared_deadline_undeclared\"")
-        && string_contains(s: doc, pattern: "\"declared_working_days\": null")
-        && !string_contains(s: doc, pattern: "silent_past_declared_deadline")
+      let doc = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_work_item_projection.roadmap_projection_document_for_read(
+        nodes: [gunbc.roadmap.roadmap_authority.nid(s: item)], read_on_date: pday(2026, 11, 24),
+        workers: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: 4 }, findings_count: findings,
+        standings: open_standings(), envs: [gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: claim)]))
+      std.algebra.string_contains(s: doc, pattern: "\"day_priors\": []")
+        && std.algebra.string_contains(s: doc, pattern: "\"standing\": \"declared_deadline_undeclared\"")
+        && std.algebra.string_contains(s: doc, pattern: "\"declared_working_days\": null")
+        && !std.algebra.string_contains(s: doc, pattern: "silent_past_declared_deadline")
     }
   }
 }

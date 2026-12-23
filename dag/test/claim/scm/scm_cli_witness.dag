@@ -1,175 +1,109 @@
 module test.claim.scm.scm_cli_witness
 
-import std.types { String }
-import std.symbols { Ascii }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
-import std.process { ExitSuccess, ExitFailure }
-import std.render { RenderCapability }
-import gunbc.scm.read_command { ScmReadAnswered, ScmReadRepositoryUnavailable }
-import gunbc.scm.repository_load { RepositoryFileUnreadable }
-import gunbc.scm.repository_envelope { empty_repository }
-import gunbc.scm.log { repository_log }
-import gunbc.scm.status { repository_status }
-import gunbc.scm.authoring { empty_proposal }
-import gunbc.scm.cli { scm_log_response, scm_status_response, scm_init_response, plain_terminal_capability }
-import gunbc.scm.repository_envelope {
-  RepositoryProtocolRetiredFormat,
-  RepositoryProtocolUnrecognizedFormat,
-}
-import gunbc.scm.init {
-  ScmInitRefused,
-  ScmInitRepositoryPresent,
-  ScmInitForeignFilePresent,
-  ScmInitUnsupportedDocumentPresent,
-  init_present_refusal,
-  ScmInitPathUnobserved,
-  ScmInitNameNotAnEntry,
-  ScmInitDecision,
-  ScmInitMayCreate,
-  ScmInitDecided,
-  ScmInitialized,
-  ScmInitWriteRefused,
-  scm_init_decision,
-  init_outcome_of_save,
-  initialize_repository
-}
-import gunbc.scm.repository_save {
-  RepositorySave,
-  RepositorySaved,
-  RepositoryFileUnwritable,
-  RepositoryWriteByteCountUnrepresentable,
-}
-import gunbc.scm.repository_envelope {
-  RepositoryEncodeOutcome,
-  RepositoryEncoded,
-  RepositoryEncodeRefused,
-  encode_repository_checked,
-  repository_generation_of_content,
-}
-import extdeps.languages.json.emit { serialize_json }
-import std.measure { byte_size }
-import extdeps.filesystem.filesystem_io {
-  FilesystemDirectoryListed,
-  FilesystemDirectoryListingRefused,
-  FilesystemDirectoryListing,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  FilesystemFileObservation,
-  filesystem_listing_observation,
-  filesystem_read_outcome,
-  filesystem_file_observation,
-  admit_filesystem_entry_name,
-  FilesystemEntryNameAdmitted,
-  FilesystemEntryNameRefused,
-  filesystem_established_absence_path
-}
 
 test fn cli_log_renders_the_plain_terminal_bytes_for_an_unavailable_repository() -> Bool {
-  match scm_log_response(
-    result: ScmReadRepositoryUnavailable {
-      cause: RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
-    }
+  match gunbc.scm.cli.scm_log_response(
+    result: (gunbc.scm.read_command.ScmReadRepositoryUnavailable {
+      cause: (gunbc.scm.repository_load.RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" }),
+    })
   ) {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: b, exit: _ } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } =>
       b == "cannot read repository at repo.json\n  No such file or directory\n"
   }
 }
 
 test fn cli_log_exits_failure_for_an_unavailable_repository() -> Bool {
-  match scm_log_response(
-    result: ScmReadRepositoryUnavailable {
-      cause: RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
-    }
+  match gunbc.scm.cli.scm_log_response(
+    result: (gunbc.scm.read_command.ScmReadRepositoryUnavailable {
+      cause: (gunbc.scm.repository_load.RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" }),
+    })
   ) {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: _, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: e } =>
       match e {
-        ExitSuccess => false
-        ExitFailure { code: _, reason: _ } => true
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: _ } => true
       }
   }
 }
 
 test fn cli_log_answers_and_succeeds_for_an_empty_repository() -> Bool {
-  match scm_log_response(
-    result: ScmReadAnswered { path: "repo.json", answer: repository_log(envelope: empty_repository()) }
+  match gunbc.scm.cli.scm_log_response(
+    result: (gunbc.scm.read_command.ScmReadAnswered { path: "repo.json", answer: gunbc.scm.log.repository_log(envelope: gunbc.scm.repository_envelope.empty_repository()) })
   ) {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: b, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: e } =>
       b == "no commits yet\n"
         && match e {
-             ExitSuccess => true
-             ExitFailure { code: _, reason: _ } => false
+             std.process.ExitSuccess => true
+             std.process.ExitFailure { code: _, reason: _ } => false
            }
   }
 }
 
 test fn cli_status_answers_and_succeeds_for_an_empty_repository() -> Bool {
-  match scm_status_response(
-    result: ScmReadAnswered {
+  match gunbc.scm.cli.scm_status_response(
+    result: (gunbc.scm.read_command.ScmReadAnswered {
       path: "repo.json",
-      answer: repository_status(envelope: empty_repository(), pending: empty_proposal()),
-    }
+      answer: gunbc.scm.status.repository_status(envelope: gunbc.scm.repository_envelope.empty_repository(), pending: gunbc.scm.authoring.empty_proposal()),
+    })
   ) {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: _, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: e } =>
       match e {
-        ExitSuccess => true
-        ExitFailure { code: _, reason: _ } => false
+        std.process.ExitSuccess => true
+        std.process.ExitFailure { code: _, reason: _ } => false
       }
   }
 }
 
 test fn the_declared_terminal_capability_is_ascii_without_colour_or_cursor_addressing() -> Bool {
-  plain_terminal_capability.color == false
-    && plain_terminal_capability.cursor_addressable == false
-    && match plain_terminal_capability.tier {
-         Ascii => true
+  gunbc.scm.cli.plain_terminal_capability.color == false
+    && gunbc.scm.cli.plain_terminal_capability.cursor_addressable == false
+    && match gunbc.scm.cli.plain_terminal_capability.tier {
+         std.symbols.Ascii => true
          _ => false
        }
 }
 
-fn wire_refuses(r: CliWireResponse) -> Bool {
+fn wire_refuses(r: gunbc.cli_wire.CliWireResponse) -> Bool {
   match r {
-    CliWireUnprintable { cause: _ } => true
-    CliWirePrintable { bytes: _, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => true
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: e } =>
       match e {
-        ExitSuccess => false
-        ExitFailure { code: _, reason: _ } => true
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: _ } => true
       }
   }
 }
 
-fn wire_bytes(r: CliWireResponse) -> String {
+fn wire_bytes(r: gunbc.cli_wire.CliWireResponse) -> String {
   match r {
-    CliWireUnprintable { cause: _ } => ""
-    CliWirePrintable { bytes: b, exit: _ } => b
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => ""
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } => b
   }
 }
 
 test fn an_init_refusal_never_exits_success() -> Bool {
-  wire_refuses(r: scm_init_response(outcome: ScmInitRefused { cause: ScmInitRepositoryPresent { path: "repo.json" } }))
-    && wire_refuses(r: scm_init_response(outcome: ScmInitRefused { cause: ScmInitForeignFilePresent { path: "repo.json" } }))
-    && wire_refuses(r: scm_init_response(
-      outcome: ScmInitRefused { cause: ScmInitPathUnobserved { path: "repo.json", cause: "the directory could not be listed" } }
+  wire_refuses(r: gunbc.scm.cli.scm_init_response(outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitRepositoryPresent { path: "repo.json" } }))
+    && wire_refuses(r: gunbc.scm.cli.scm_init_response(outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitForeignFilePresent { path: "repo.json" } }))
+    && wire_refuses(r: gunbc.scm.cli.scm_init_response(
+      outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitPathUnobserved { path: "repo.json", cause: "the directory could not be listed" } }
     ))
-    && wire_refuses(r: scm_init_response(
-      outcome: ScmInitRefused { cause: ScmInitNameNotAnEntry { name: "../victim", cause: "it is a path, not one child" } }
+    && wire_refuses(r: gunbc.scm.cli.scm_init_response(
+      outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitNameNotAnEntry { name: "../victim", cause: "it is a path, not one child" } }
     ))
 }
 
 test fn the_four_init_refusals_render_differently() -> Bool {
-  let present = wire_bytes(r: scm_init_response(outcome: ScmInitRefused { cause: ScmInitRepositoryPresent { path: "repo.json" } }))
-  let foreign = wire_bytes(r: scm_init_response(outcome: ScmInitRefused { cause: ScmInitForeignFilePresent { path: "repo.json" } }))
-  let unobserved = wire_bytes(r: scm_init_response(
-    outcome: ScmInitRefused { cause: ScmInitPathUnobserved { path: "repo.json", cause: "the directory could not be listed" } }
+  let present = wire_bytes(r: gunbc.scm.cli.scm_init_response(outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitRepositoryPresent { path: "repo.json" } }))
+  let foreign = wire_bytes(r: gunbc.scm.cli.scm_init_response(outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitForeignFilePresent { path: "repo.json" } }))
+  let unobserved = wire_bytes(r: gunbc.scm.cli.scm_init_response(
+    outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitPathUnobserved { path: "repo.json", cause: "the directory could not be listed" } }
   ))
-  let not_an_entry = wire_bytes(r: scm_init_response(
-    outcome: ScmInitRefused { cause: ScmInitNameNotAnEntry { name: "../victim", cause: "it is a path, not one child" } }
+  let not_an_entry = wire_bytes(r: gunbc.scm.cli.scm_init_response(
+    outcome: gunbc.scm.init.ScmInitRefused { cause: gunbc.scm.init.ScmInitNameNotAnEntry { name: "../victim", cause: "it is a path, not one child" } }
   ))
   present != foreign && foreign != unobserved && present != unobserved && present != ""
     && not_an_entry != present && not_an_entry != foreign && not_an_entry != unobserved
@@ -177,35 +111,35 @@ test fn the_four_init_refusals_render_differently() -> Bool {
 }
 
 test fn the_unobserved_refusal_names_what_could_not_be_observed() -> Bool {
-  match scm_init_response(
-    outcome: ScmInitRefused { cause: ScmInitPathUnobserved { path: "repo.json", cause: "Permission denied" } }
+  match gunbc.scm.cli.scm_init_response(
+    outcome: (gunbc.scm.init.ScmInitRefused { cause: (gunbc.scm.init.ScmInitPathUnobserved { path: "repo.json", cause: "Permission denied" }) })
   ) {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: b, exit: _ } => b.contains("Permission denied") && b.contains("repo.json")
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: _ } => b.contains("Permission denied") && b.contains("repo.json")
   }
 }
 
-fn decision_arm(d: ScmInitDecision) -> String {
+fn decision_arm(d: gunbc.scm.init.ScmInitDecision) -> String {
   match d {
-    ScmInitMayCreate(_) => "may_create"
-    ScmInitDecided { cause: c } =>
+    gunbc.scm.init.ScmInitMayCreate(_) => "may_create"
+    gunbc.scm.init.ScmInitDecided { cause: c } =>
       match c {
-        ScmInitRepositoryPresent { path: _ } => "repository_present"
-        ScmInitForeignFilePresent { path: _ } => "foreign_present"
-        ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } => "unsupported_present"
-        ScmInitPathUnobserved { path: _, cause: _ } => "unobserved"
-        ScmInitNameNotAnEntry { name: _, cause: _ } => "name_not_an_entry"
+        gunbc.scm.init.ScmInitRepositoryPresent { path: _ } => "repository_present"
+        gunbc.scm.init.ScmInitForeignFilePresent { path: _ } => "foreign_present"
+        gunbc.scm.init.ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } => "unsupported_present"
+        gunbc.scm.init.ScmInitPathUnobserved { path: _, cause: _ } => "unobserved"
+        gunbc.scm.init.ScmInitNameNotAnEntry { name: _, cause: _ } => "name_not_an_entry"
       }
   }
 }
 
-fn decide(o: FilesystemFileObservation) -> String {
-  decision_arm(d: scm_init_decision(observation: o, path: "d/repo.json"))
+fn decide(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> String {
+  decision_arm(d: gunbc.scm.init.scm_init_decision(observation: o, path: "d/repo.json"))
 }
 
-fn observe(listed: Bool, entries: String, read_ok: Bool, content: String) -> FilesystemFileObservation {
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(
+fn observe(listed: Bool, entries: String, read_ok: Bool, content: String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: "d",
       success: listed,
       entries: entries,
@@ -213,7 +147,7 @@ fn observe(listed: Bool, entries: String, read_ok: Bool, content: String) -> Fil
     ),
     name: "repo.json",
     path: "d/repo.json",
-    read: filesystem_read_outcome(
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(
       content: content,
       success: read_ok,
       error: if read_ok { "" } else { "No such file or directory" },
@@ -235,9 +169,9 @@ test fn two_disagreeing_observations_do_not_authorize_a_write() -> Bool {
 }
 
 fn saved_repository_bytes() -> String {
-  match encode_repository_checked(repo: empty_repository()) {
-    RepositoryEncodeRefused { cause: _ } => ""
-    RepositoryEncoded { value: v } => serialize_json(v: v)
+  match gunbc.scm.repository_envelope.encode_repository_checked(repo: gunbc.scm.repository_envelope.empty_repository()) {
+    gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => ""
+    gunbc.scm.repository_envelope.RepositoryEncoded { value: v } => extdeps.languages.json.emit.serialize_json(v: v)
   }
 }
 
@@ -253,9 +187,9 @@ test fn present_bytes_do_not_authorize_a_write_and_are_classified() -> Bool {
 }
 
 fn name_admits(n: String) -> Bool {
-  match admit_filesystem_entry_name(name: n) {
-    FilesystemEntryNameAdmitted(_) => true
-    FilesystemEntryNameRefused { name: _, cause: _ } => false
+  match extdeps.filesystem.filesystem_io.admit_filesystem_entry_name(name: n) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryNameAdmitted(_) => true
+    extdeps.filesystem.filesystem_io.FilesystemEntryNameRefused { name: _, cause: _ } => false
   }
 }
 
@@ -283,59 +217,59 @@ test fn a_name_carrying_the_listing_delimiter_is_refused() -> Bool {
 }
 
 test fn a_refused_name_refuses_before_any_filesystem_operation() -> Bool {
-  match initialize_repository(directory: "d", name: "../victim") {
-    ScmInitialized { path: _, written: _ } => false
-    ScmInitWriteRefused { save: _ } => false
-    ScmInitRefused { cause: c } =>
+  match gunbc.scm.init.initialize_repository(directory: "d", name: "../victim") {
+    gunbc.scm.init.ScmInitialized { path: _, written: _ } => false
+    gunbc.scm.init.ScmInitWriteRefused { save: _ } => false
+    gunbc.scm.init.ScmInitRefused { cause: c } =>
       match c {
-        ScmInitNameNotAnEntry { name: _, cause: _ } => true
-        ScmInitRepositoryPresent { path: _ } => false
-        ScmInitForeignFilePresent { path: _ } => false
-        ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } => false
-        ScmInitPathUnobserved { path: _, cause: _ } => false
+        gunbc.scm.init.ScmInitNameNotAnEntry { name: _, cause: _ } => true
+        gunbc.scm.init.ScmInitRepositoryPresent { path: _ } => false
+        gunbc.scm.init.ScmInitForeignFilePresent { path: _ } => false
+        gunbc.scm.init.ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } => false
+        gunbc.scm.init.ScmInitPathUnobserved { path: _, cause: _ } => false
       }
   }
 }
 
-fn init_outcome_claims_success(save: RepositorySave) -> Bool {
-  match init_outcome_of_save(save: save) {
-    ScmInitialized { path: _, written: _ } => true
-    ScmInitWriteRefused { save: _ } => false
-    ScmInitRefused { cause: _ } => false
+fn init_outcome_claims_success(save: gunbc.scm.repository_save.RepositorySave) -> Bool {
+  match gunbc.scm.init.init_outcome_of_save(save: save) {
+    gunbc.scm.init.ScmInitialized { path: _, written: _ } => true
+    gunbc.scm.init.ScmInitWriteRefused { save: _ } => false
+    gunbc.scm.init.ScmInitRefused { cause: _ } => false
   }
 }
 
 test fn a_saved_repository_is_the_only_initialized_outcome() -> Bool {
   init_outcome_claims_success(
-    save: RepositorySaved { path: "/d/repo.json", written: byte_size(count: 12), generation: repository_generation_of_content(content: "fixture") }
+    save: gunbc.scm.repository_save.RepositorySaved { path: "/d/repo.json", written: std.measure.byte_size(count: 12), generation: gunbc.scm.repository_envelope.repository_generation_of_content(content: "fixture") }
   )
 }
 
 test fn no_failed_save_arm_reaches_the_initialized_outcome() -> Bool {
   !init_outcome_claims_success(
-    save: RepositoryFileUnwritable { path: "/d/repo.json", error: "Permission denied" }
+    save: gunbc.scm.repository_save.RepositoryFileUnwritable { path: "/d/repo.json", error: "Permission denied" }
   )
     && !init_outcome_claims_success(
-      save: RepositoryWriteByteCountUnrepresentable { path: "/d/repo.json", reported: 0 - 1 }
+      save: gunbc.scm.repository_save.RepositoryWriteByteCountUnrepresentable { path: "/d/repo.json", reported: 0 - 1 }
     )
 }
 
 test fn an_established_absence_derives_the_only_path_it_authorizes() -> Bool {
-  let listed = filesystem_listing_observation(
+  let listed = extdeps.filesystem.filesystem_io.filesystem_listing_observation(
     directory: "/d", success: true, entries: "other.json", error: ""
   )
-  match filesystem_file_observation(
+  match extdeps.filesystem.filesystem_io.filesystem_file_observation(
     listing: listed,
     name: "repo.json",
     path: "/d/repo.json",
-    read: filesystem_read_outcome(content: "", success: false, error: "No such file")
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: "", success: false, error: "No such file")
   ) {
-    FilesystemFileAbsent(absence) =>
-      filesystem_established_absence_path(absence: absence) == "/d/repo.json"
-    FilesystemFileRead { path: _, content: _ } => false
-    FilesystemFileIndeterminate { cause: _ } => false
-    FilesystemFileObservationsDisagree { path: _, cause: _ } => false
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) =>
+      extdeps.filesystem.filesystem_io.filesystem_established_absence_path(absence: absence) == "/d/repo.json"
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => false
   }
 }
 
@@ -344,36 +278,36 @@ data scm_cli_retired_v3_document: String = "{\"format\": \"gunbc-scm-repository-
 data scm_cli_foreign_document: String = "{\"unrelated\": true}"
 
 test fn init_names_a_retired_repository_rather_than_calling_it_foreign() -> Bool {
-  match init_present_refusal(path: "repo.json", content: scm_cli_retired_v3_document) {
-    ScmInitUnsupportedDocumentPresent { path: p, protocol: protocol } =>
+  match gunbc.scm.init.init_present_refusal(path: "repo.json", content: scm_cli_retired_v3_document) {
+    gunbc.scm.init.ScmInitUnsupportedDocumentPresent { path: p, protocol: protocol } =>
       p == "repo.json"
         && match protocol {
-             RepositoryProtocolRetiredFormat { found: f } => f == "gunbc-scm-repository-v3"
+             gunbc.scm.repository_envelope.RepositoryProtocolRetiredFormat { found: f } => f == "gunbc-scm-repository-v3"
              _ => false
            }
-    ScmInitForeignFilePresent { path: _ } => false
-    ScmInitRepositoryPresent { path: _ } => false
-    ScmInitPathUnobserved { path: _, cause: _ } => false
-    ScmInitNameNotAnEntry { name: _, cause: _ } => false
+    gunbc.scm.init.ScmInitForeignFilePresent { path: _ } => false
+    gunbc.scm.init.ScmInitRepositoryPresent { path: _ } => false
+    gunbc.scm.init.ScmInitPathUnobserved { path: _, cause: _ } => false
+    gunbc.scm.init.ScmInitNameNotAnEntry { name: _, cause: _ } => false
   }
 }
 
 test fn init_still_calls_genuinely_foreign_bytes_foreign() -> Bool {
-  match init_present_refusal(path: "repo.json", content: scm_cli_foreign_document) {
-    ScmInitForeignFilePresent { path: p } => p == "repo.json"
-    ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } => false
-    ScmInitRepositoryPresent { path: _ } => false
-    ScmInitPathUnobserved { path: _, cause: _ } => false
-    ScmInitNameNotAnEntry { name: _, cause: _ } => false
+  match gunbc.scm.init.init_present_refusal(path: "repo.json", content: scm_cli_foreign_document) {
+    gunbc.scm.init.ScmInitForeignFilePresent { path: p } => p == "repo.json"
+    gunbc.scm.init.ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } => false
+    gunbc.scm.init.ScmInitRepositoryPresent { path: _ } => false
+    gunbc.scm.init.ScmInitPathUnobserved { path: _, cause: _ } => false
+    gunbc.scm.init.ScmInitNameNotAnEntry { name: _, cause: _ } => false
   }
 }
 
 test fn a_retired_repository_renders_its_format_and_still_refuses_to_initialize() -> Bool {
-  let response = scm_init_response(
-    outcome: ScmInitRefused {
-      cause: ScmInitUnsupportedDocumentPresent {
+  let response = gunbc.scm.cli.scm_init_response(
+    outcome: gunbc.scm.init.ScmInitRefused {
+      cause: gunbc.scm.init.ScmInitUnsupportedDocumentPresent {
         path: "repo.json",
-        protocol: RepositoryProtocolRetiredFormat { found: "gunbc-scm-repository-v3" },
+        protocol: gunbc.scm.repository_envelope.RepositoryProtocolRetiredFormat { found: "gunbc-scm-repository-v3" },
       }
     }
   )

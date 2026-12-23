@@ -1,34 +1,23 @@
 module test.claim.xorriso_path_list_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present }
-import extdeps.exec.command { argv_words }
-import extdeps.tools.xorriso {
-  XorrisoPathListCommand, XorrisoChownRecursive, XorrisoChgrpRecursive, XorrisoChmod,
-  xorriso_path_list_words, xorriso_replay_build_pinned_dates_command, xorriso_list_long_command,
-}
-import extdeps.provisioning.ubuntu_seeded_install_media_remaster { install_media_remaster_attribute_pins, install_media_remaster_seed_directory_levels }
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuildInput }
-import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_image, CensusImageDerived, CensusImageRefused }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn last_word(words: List<String>) -> String {
+fn last_word(words: std.types.List<String>) -> String {
   match first(words.skip(n: count(words) - 1)) {
     Absent => ""
-    Present { value: w } => w
+    std.optional.Present { value: w } => w
   }
 }
 
-fn count_word(words: List<String>, w: String) -> Int {
+fn count_word(words: std.types.List<String>, w: String) -> Int {
   count(flat_map(words, x => if x == w { [x] } else { [] }))
 }
 
 test fn every_path_list_verb_ends_with_the_terminator() -> Bool {
-  let chown = xorriso_path_list_words(command: XorrisoPathListCommand { verb: XorrisoChownRecursive { uid: 0 }, first_path: "/a", more_paths: ["/b"] })
-  let chgrp = xorriso_path_list_words(command: XorrisoPathListCommand { verb: XorrisoChgrpRecursive { gid: 0 }, first_path: "/a", more_paths: [] })
-  let chmod = xorriso_path_list_words(command: XorrisoPathListCommand { verb: XorrisoChmod { octal_mode: "0644" }, first_path: "/a", more_paths: ["/b", "/c"] })
+  let chown = extdeps.tools.xorriso.xorriso_path_list_words(command: extdeps.tools.xorriso.XorrisoPathListCommand { verb: extdeps.tools.xorriso.XorrisoChownRecursive { uid: 0 }, first_path: "/a", more_paths: ["/b"] })
+  let chgrp = extdeps.tools.xorriso.xorriso_path_list_words(command: extdeps.tools.xorriso.XorrisoPathListCommand { verb: extdeps.tools.xorriso.XorrisoChgrpRecursive { gid: 0 }, first_path: "/a", more_paths: [] })
+  let chmod = extdeps.tools.xorriso.xorriso_path_list_words(command: extdeps.tools.xorriso.XorrisoPathListCommand { verb: extdeps.tools.xorriso.XorrisoChmod { octal_mode: "0644" }, first_path: "/a", more_paths: ["/b", "/c"] })
   chown == ["-chown_r", "0", "/a", "/b", "--"]
     && chgrp == ["-chgrp_r", "0", "/a", "--"]
     && chmod == ["-chmod", "0644", "/a", "/b", "/c", "--"]
@@ -36,10 +25,10 @@ test fn every_path_list_verb_ends_with_the_terminator() -> Bool {
 
 test fn the_replay_with_pins_keeps_commit_last_and_closes_every_pin() -> Bool {
   let pins = [
-    XorrisoPathListCommand { verb: XorrisoChownRecursive { uid: 0 }, first_path: "/seed", more_paths: ["/boot/grub/grub.cfg"] },
-    XorrisoPathListCommand { verb: XorrisoChmod { octal_mode: "0755" }, first_path: "/seed", more_paths: [] },
+    extdeps.tools.xorriso.XorrisoPathListCommand { verb: extdeps.tools.xorriso.XorrisoChownRecursive { uid: 0 }, first_path: "/seed", more_paths: ["/boot/grub/grub.cfg"] },
+    extdeps.tools.xorriso.XorrisoPathListCommand { verb: extdeps.tools.xorriso.XorrisoChmod { octal_mode: "0755" }, first_path: "/seed", more_paths: [] },
   ]
-  let words = argv_words(command: xorriso_replay_build_pinned_dates_command(
+  let words = extdeps.exec.command.argv_words(command: extdeps.tools.xorriso.xorriso_replay_build_pinned_dates_command(
     stock_iso_path: "/s.iso", output_path: "/o.iso", volume_id: "V", volume_uuid: "2025080615525000", file_date: "2025.08.06.155250",
     map_one_source: "/w/seed", map_one_iso_path: "/seed", map_two_source: "/w/grub.cfg", map_two_iso_path: "/boot/grub/grub.cfg",
     attribute_pins: pins,
@@ -51,14 +40,14 @@ test fn the_replay_with_pins_keeps_commit_last_and_closes_every_pin() -> Bool {
 }
 
 test fn the_long_listing_is_closed_too() -> Bool {
-  last_word(words: argv_words(command: xorriso_list_long_command(iso_path: "/s.iso", first_path: "/gunbc-census", more_paths: ["/boot/grub/grub.cfg"]))) == "--"
+  last_word(words: extdeps.exec.command.argv_words(command: extdeps.tools.xorriso.xorriso_list_long_command(iso_path: "/s.iso", first_path: "/gunbc-census", more_paths: ["/boot/grub/grub.cfg"]))) == "--"
 }
 
 test fn the_census_pins_cover_every_mapped_member() -> Bool {
-  match mtcollins1_census_image {
-    CensusImageRefused { reason: _ } => false
-    CensusImageDerived { input: i } => {
-      let words = flat_map(install_media_remaster_attribute_pins(input: i), p => xorriso_path_list_words(command: p))
+  match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => false
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => {
+      let words = flat_map(extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_attribute_pins(input: i), p => extdeps.tools.xorriso.xorriso_path_list_words(command: p))
       words == [
         "-chown_r", "0", "/gunbc-census", "/boot/grub/grub.cfg", "--",
         "-chgrp_r", "0", "/gunbc-census", "/boot/grub/grub.cfg", "--",
@@ -70,16 +59,16 @@ test fn the_census_pins_cover_every_mapped_member() -> Bool {
 }
 
 test fn nested_seed_directories_pin_owner_from_the_top_and_mode_on_every_level() -> Bool {
-  match mtcollins1_census_image {
-    CensusImageRefused { reason: _ } => false
-    CensusImageDerived { input: i } => {
-      let nested = UbuntuSeededInstallMediaBuildInput {
+  match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => false
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => {
+      let nested = extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
         stock_artifact: i.stock_artifact, nocloud_dir_on_iso: "nocloud/srv3", user_data_body: i.user_data_body, seed_files: [],
         seed_artifacts: [],
         grub_kernel_cmdline: i.grub_kernel_cmdline, volume_id: i.volume_id, pinned_dates: i.pinned_dates, image_stem: i.image_stem, builder_revision: i.builder_revision,
       }
-      install_media_remaster_seed_directory_levels(nocloud_dir_on_iso: "nocloud/srv3") == ["/nocloud", "/nocloud/srv3"]
-        && flat_map(install_media_remaster_attribute_pins(input: nested), p => xorriso_path_list_words(command: p)) == [
+      extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_seed_directory_levels(nocloud_dir_on_iso: "nocloud/srv3") == ["/nocloud", "/nocloud/srv3"]
+        && flat_map(extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_attribute_pins(input: nested), p => extdeps.tools.xorriso.xorriso_path_list_words(command: p)) == [
           "-chown_r", "0", "/nocloud", "/boot/grub/grub.cfg", "--",
           "-chgrp_r", "0", "/nocloud", "/boot/grub/grub.cfg", "--",
           "-chmod", "0644", "/boot/grub/grub.cfg", "/nocloud/srv3/user-data", "/nocloud/srv3/meta-data", "--",

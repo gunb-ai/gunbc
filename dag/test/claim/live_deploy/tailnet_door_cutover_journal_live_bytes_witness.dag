@@ -1,96 +1,72 @@
 module test.claim.live_deploy.tailnet_door_cutover_journal_live_bytes_witness
 
-import std.types { Bool, String, NonEmptyStr, Int }
-import std.optional { Absent, Present }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
-import std.durable_compare_and_set { cas_generation_first, cas_generation_count }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, fabric_storage_slots, fabric_storage_state_slots,
-  fabric_storage_object_create, fabric_storage_object_path,
-}
-import gunbc.fabric.durable_cas_fabric_storage { cas_slot_head }
-import gunbc.durable_cas_file_store { cas_file_slot_path }
-import std.fabric_storage { fabric_object_ref_of_wire }
-import gunbc.live_deploy.tailnet_door_cutover {
-  CutoverBinding, CutoverJournalRecord, CutoverJournalPresent, CutoverJournalAbsent, CutoverJournalUnreadable,
-  CutoverPrepared, CapturedRestorableBackend, CapturedNoRoute,
-}
-import gunbc.live_deploy.tailnet_door_cutover_host {
-  tailnet_door_cutover_store, tailnet_door_cutover_journal_key, tailnet_door_cutover_journal_read,
-}
-import extdeps.tailscale.serve { tailscale_serve_backend_of_proxy_target }
-import test.claim.fabric.fabric_storage_fixture {
-  FabricWetStore, FabricWetStoreReady, FabricWetStoreUnready,
-  FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_scenario, fabric_wet_run, fabric_wet_store, fabric_wet_store_unprovisioned,
-}
 
-data live_journal_head_name: NonEmptyStr = "cas-slot-tailnet-door-cutover-fcbf6c38a060697b"
-data live_journal_object_wire: NonEmptyStr = "cbfd159bd6abaf7d"
+data live_journal_head_name: std.types.NonEmptyStr = "cas-slot-tailnet-door-cutover-fcbf6c38a060697b"
+data live_journal_object_wire: std.types.NonEmptyStr = "cbfd159bd6abaf7d"
 data live_journal_object_bytes: String = "fabric_storage.object;B278:{\"value\": \"{\\\"route\\\": \\\"srv1 443:/\\\", \\\"door_target\\\": \\\"unix:/opt/gunbc/tailnet-door/door.sock\\\", \\\"release\\\": \\\"c22acb768176d52c6b431cdf309cdd6cb06a409d\\\", \\\"prior_target\\\": \\\"http://127.0.0.1:8080\\\", \\\"phase\\\": \\\"prepared\\\"}\", \"content\": \"40ce90d58539ca97\", \"generation\": 1}"
 
-fn live_journal_binding() -> CutoverBinding {
-  CutoverBinding {
-    route: "srv1 443:/" as NonEmptyStr,
-    door_target: "unix:/opt/gunbc/tailnet-door/door.sock" as NonEmptyStr,
-    release_revision: "c22acb768176d52c6b431cdf309cdd6cb06a409d" as NonEmptyStr,
+fn live_journal_binding() -> gunbc.live_deploy.tailnet_door_cutover.CutoverBinding {
+  gunbc.live_deploy.tailnet_door_cutover.CutoverBinding {
+    route: "srv1 443:/" as std.types.NonEmptyStr,
+    door_target: "unix:/opt/gunbc/tailnet-door/door.sock" as std.types.NonEmptyStr,
+    release_revision: "c22acb768176d52c6b431cdf309cdd6cb06a409d" as std.types.NonEmptyStr,
   }
 }
 
 test fn the_live_host_slot_name_is_the_name_this_stores_key_gives() -> Bool {
-  let scenario = fabric_wet_scenario(template: "/tmp/gunbc_journal_slot.XXXXXX" as NonEmptyStr)
+  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_journal_slot.XXXXXX" as std.types.NonEmptyStr)
   match scenario {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: instance, root: _ } =>
-      fabric_wet_run(members: fabric_storage_state_slots, instance: instance, body: ops =>
-        cas_slot_head(key: tailnet_door_cutover_journal_key(
-          store: tailnet_door_cutover_store(binding: FabricStorageLocalFiles { operations: ops }),
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: _ } =>
+      test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, instance: instance, body: ops =>
+        gunbc.fabric.durable_cas_fabric_storage.cas_slot_head(key: gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_journal_key(
+          store: gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_store(binding: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }),
           binding: live_journal_binding())) == live_journal_head_name)
   }
 }
 
 test fn the_live_host_journal_bytes_read_through_the_sealed_state_store() -> Bool {
-  let scenario = fabric_wet_scenario(template: "/tmp/gunbc_journal_live.XXXXXX" as NonEmptyStr)
+  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_journal_live.XXXXXX" as std.types.NonEmptyStr)
   match scenario {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: instance, root: _ } =>
-      match fabric_wet_store(members: fabric_storage_state_slots, instance: instance) {
-        FabricWetStoreUnready { area: _, detail: _ } => false
-        FabricWetStoreReady { store: ops } =>
-          let journal = tailnet_door_cutover_store(binding: FabricStorageLocalFiles { operations: ops })
-          let key = tailnet_door_cutover_journal_key(store: journal, binding: live_journal_binding())
-          match fabric_object_ref_of_wire(wire: live_journal_object_wire) {
-            Absent => false
-            Present { value: reference } =>
-              let planted_object = fabric_storage_object_create(
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: _ } =>
+      match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, instance: instance) {
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => false
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } =>
+          let journal = gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_store(binding: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops })
+          let key = gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_journal_key(store: journal, binding: live_journal_binding())
+          match std.fabric_storage.fabric_object_ref_of_wire(wire: live_journal_object_wire) {
+            std.optional.Absent => false
+            std.optional.Present { value: reference } =>
+              let planted_object = gunbc.fabric.fabric_storage_file_store.fabric_storage_object_create(
                 root: ops,
-                path: fabric_storage_object_path(root: ops, object: reference),
+                path: gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(root: ops, object: reference),
                 content: live_journal_object_bytes)
-              let planted_head = Filesystem.WriteCreateNew(
-                path: cas_file_slot_path(root: ops.heads, key: cas_slot_head(key: key), generation: cas_generation_first()),
+              let planted_head = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(
+                path: gunbc.durable_cas_file_store.cas_file_slot_path(root: ops.heads, key: gunbc.fabric.durable_cas_fabric_storage.cas_slot_head(key: key), generation: std.durable_compare_and_set.cas_generation_first()),
                 content: live_journal_object_wire as String)
               (match planted_object {
-                FilesystemCreated { path: _ } => true
-                FilesystemCreateTargetOccupied { path: _ } => false
-                FilesystemCreateRefused { path: _, kind: _, error: _ } => false
-                FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } => false
+                extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => true
+                extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => false
+                extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: _ } => false
+                extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } => false
               }) && planted_head.success
-                && match tailnet_door_cutover_journal_read(store: journal, binding: live_journal_binding()) {
-                  CutoverJournalAbsent => false
-                  CutoverJournalUnreadable { detail: _ } => false
-                  CutoverJournalPresent { record: record, generation: generation } =>
+                && match gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_journal_read(store: journal, binding: live_journal_binding()) {
+                  gunbc.live_deploy.tailnet_door_cutover.CutoverJournalAbsent => false
+                  gunbc.live_deploy.tailnet_door_cutover.CutoverJournalUnreadable { detail: _ } => false
+                  gunbc.live_deploy.tailnet_door_cutover.CutoverJournalPresent { record: record, generation: generation } =>
                     record.route == "srv1 443:/"
                       && record.door_target == "unix:/opt/gunbc/tailnet-door/door.sock"
                       && record.release_revision == "c22acb768176d52c6b431cdf309cdd6cb06a409d"
-                      && record.phase == CutoverPrepared
-                      && cas_generation_count(g: generation) == 1
+                      && record.phase == gunbc.live_deploy.tailnet_door_cutover.CutoverPrepared
+                      && std.durable_compare_and_set.cas_generation_count(g: generation) == 1
                       && (match record.prior {
-                           CapturedNoRoute => false
-                           CapturedRestorableBackend { target: target, backend: backend } =>
+                           gunbc.live_deploy.tailnet_door_cutover.CapturedNoRoute => false
+                           gunbc.live_deploy.tailnet_door_cutover.CapturedRestorableBackend { target: target, backend: backend } =>
                              target == "http://127.0.0.1:8080"
-                               && (match tailscale_serve_backend_of_proxy_target(target: "http://127.0.0.1:8080") {
-                                    Absent => false
-                                    Present { value: expected } => backend == expected
+                               && (match extdeps.tailscale.serve.tailscale_serve_backend_of_proxy_target(target: "http://127.0.0.1:8080") {
+                                    std.optional.Absent => false
+                                    std.optional.Present { value: expected } => backend == expected
                                   })
                          })
                 }
@@ -100,13 +76,13 @@ test fn the_live_host_journal_bytes_read_through_the_sealed_state_store() -> Boo
 }
 
 test fn the_journal_refuses_where_the_declared_member_is_never_stood_up() -> Bool {
-  let scenario = fabric_wet_scenario(template: "/tmp/gunbc_journal_broken.XXXXXX" as NonEmptyStr)
+  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_journal_broken.XXXXXX" as std.types.NonEmptyStr)
   match scenario {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: instance, root: _ } =>
-      match fabric_wet_store_unprovisioned(members: fabric_storage_state_slots, instance: instance) {
-        FabricWetStoreReady { store: _ } => false
-        FabricWetStoreUnready { area: _, detail: _ } => true
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: _ } =>
+      match test.claim.fabric.fabric_storage_fixture.fabric_wet_store_unprovisioned(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_state_slots, instance: instance) {
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: _ } => false
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => true
       }
   }
 }

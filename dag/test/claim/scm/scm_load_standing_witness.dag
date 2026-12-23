@@ -1,116 +1,67 @@
 module test.claim.scm.scm_load_standing_witness
 
-import std.types { Bool, Int, List }
-import v2.std.node { Node, Edge, Authored, Conj, Atom, TypeNode, node_synthetic, NotADeclaration }
-import gunbc.scm.object_store {
-  ObjectId, ObjectStore, StoreOutcome, Stored, LocatorCollision,
-  SemanticNodeTarget, node_target_locator,
-  CopyOutcome, Copied, CopySourceAbsent, CopyLocatorCollision,
-  empty_store, copy_object, store_node,
-  store_authored_source, SourceStoreOutcome, SourceStored, SourceLocatorCollision,
-  insert_from_structure, StoredEdge, node_target_of,
-}
-import gunbc.scm.load_standing {
-  LoadStanding, LoadComplete, LoadPartial, LoadUnsupportedProtocol,
-  LoadDocumentMalformed, LoadIdentityCollision, LoadRequirementAtWrongKind,
-  standing_loaded,
-}
-import std.decl_ref { DeclarationRef }
-import gunbc.scm.supersession {
-  HeadSlot, SupersessionApplied, SupersessionRefused,
-  observe_generation, supersede_head_slot, supersession_applied,
-}
-import gunbc.scm.json_member {
-  MemberReadRefusal, MemberReadSubjectNotObject, MemberReadMissing,
-  MemberReadDuplicated, MemberReadWrongShape,
-}
-import gunbc.scm.target_reference { TargetReferenceNotOneArm, TargetReferenceMemberReadRefused }
-import gunbc.scm.object_table_json {
-  NodeEntryUnknownKindTag,
-  NodeTableEntryRefused,
-  NodeTableEdgeTargetUnresolved,
-  NodeTableObjectCollision,
-  node_table_load_standing,
-}
-import gunbc.scm.repository_envelope {
-  RepositoryFormatUnrecognized,
-  RepositoryTargetReferenceRefused,
-  RepositoryMemberReadRefused,
-  RepositoryIdentityRuleUnrecognized,
-  RepositoryUnexpectedMember,
-  RepositoryEnvelopeMembers,
-  RepositoryCommitRootReferenceUnresolved,
-  repository_envelope_load_standing,
-}
-import gunbc.scm.commit_closure_json_v2 {
-  ClosureDocRefusal, ClosureDocFormatUnrecognized, ClosureDocNodeTableRefused,
-  ClosureDocMemberReadRefused,
-  ClosureDocUnexpectedMember,
-  ClosureDocTargetReferenceRefused,
-  closure_document_load_standing, loaded_closure_standing,
+
+fn ls_child() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^load_standing_child } }, children: [])
 }
 
-fn ls_child() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^load_standing_child } }, children: [])
-}
-
-fn ls_parent() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^only_child }, target: ls_child(), declaration: NotADeclaration }],
+fn ls_parent() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^only_child }, target: ls_child(), declaration: v2.std.node.NotADeclaration }],
   )
 }
 
-type LsBuilt { store: ObjectStore, root: SemanticNodeTarget }
+type LsBuilt { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget }
 
 fn ls_full() -> LsBuilt {
-  match store_node(store: empty_store(), n: ls_child()) {
-    LocatorCollision { identity: i, existing: _, incoming: _ } =>
-      LsBuilt { store: empty_store(), root: SemanticNodeTarget { locator: i } }
-    Stored { store: s1, node: _ } =>
-      match store_node(store: s1, n: ls_parent()) {
-        LocatorCollision { identity: i, existing: _, incoming: _ } =>
-          LsBuilt { store: empty_store(), root: SemanticNodeTarget { locator: i } }
-        Stored { store: s2, node: p } => LsBuilt { store: s2, root: node_target_of(reference: p) }
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: ls_child()) {
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
+      LsBuilt { store: gunbc.scm.object_store.empty_store(), root: gunbc.scm.object_store.SemanticNodeTarget { locator: i } }
+    gunbc.scm.object_store.Stored { store: s1, node: _ } =>
+      match gunbc.scm.object_store.store_node(store: s1, n: ls_parent()) {
+        gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
+          LsBuilt { store: gunbc.scm.object_store.empty_store(), root: gunbc.scm.object_store.SemanticNodeTarget { locator: i } }
+        gunbc.scm.object_store.Stored { store: s2, node: p } => LsBuilt { store: s2, root: gunbc.scm.object_store.node_target_of(reference: p) }
       }
   }
 }
 
-fn ls_grafted() -> ObjectStore {
+fn ls_grafted() -> gunbc.scm.object_store.ObjectStore {
   let full = ls_full()
-  match copy_object(
+  match gunbc.scm.object_store.copy_object(
     from: full.store,
-    to: empty_store(),
-    identity: node_target_locator(target: full.root),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: full.root),
   ) {
-    Copied { store: s, reference: _ } => s
-    CopySourceAbsent { identity: _ } => empty_store()
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
+    gunbc.scm.object_store.Copied { store: s, reference: _ } => s
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
   }
 }
 
 
-fn ls_slot() -> HeadSlot {
-  HeadSlot { slot: "head", generation: node_target_locator(target: ls_full().root) }
+fn ls_slot() -> gunbc.scm.supersession.HeadSlot {
+  gunbc.scm.supersession.HeadSlot { slot: "head", generation: gunbc.scm.object_store.node_target_locator(target: ls_full().root) }
 }
 
-fn ls_other_generation() -> ObjectId {
+fn ls_other_generation() -> gunbc.scm.object_store.ObjectId {
   ls_child_identity()
 }
 
-fn ls_child_identity() -> ObjectId {
-  match store_node(store: empty_store(), n: ls_child()) {
-    Stored { store: _, node: n } => n.locator
-    LocatorCollision { identity: i, existing: _, incoming: _ } => i
+fn ls_child_identity() -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: ls_child()) {
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } => i
   }
 }
 
-fn ls_permits(standing: LoadStanding) -> Bool {
+fn ls_permits(standing: gunbc.scm.load_standing.LoadStanding) -> Bool {
   let slot = ls_slot()
-  supersession_applied(
-    outcome: supersede_head_slot(
+  gunbc.scm.supersession.supersession_applied(
+    outcome: gunbc.scm.supersession.supersede_head_slot(
       slot: slot,
-      evidence: observe_generation(
+      evidence: gunbc.scm.supersession.observe_generation(
         slot: slot,
         examined_root: slot.generation,
         schema_identity: "gunbc-scm-commit-closure-v3",
@@ -125,144 +76,144 @@ fn ls_permits(standing: LoadStanding) -> Bool {
   )
 }
 
-fn standing_eq(a: LoadStanding, b: LoadStanding) -> Bool {
+fn standing_eq(a: gunbc.scm.load_standing.LoadStanding, b: gunbc.scm.load_standing.LoadStanding) -> Bool {
   standing_tag(s: a) == standing_tag(s: b)
 }
 
-fn standing_tag(s: LoadStanding) -> Int {
+fn standing_tag(s: gunbc.scm.load_standing.LoadStanding) -> Int {
   match s {
-    LoadComplete => 0
-    LoadPartial => 1
-    LoadUnsupportedProtocol => 2
-    LoadDocumentMalformed => 3
-    LoadIdentityCollision => 4
-    LoadRequirementAtWrongKind => 5
+    gunbc.scm.load_standing.LoadComplete => 0
+    gunbc.scm.load_standing.LoadPartial => 1
+    gunbc.scm.load_standing.LoadUnsupportedProtocol => 2
+    gunbc.scm.load_standing.LoadDocumentMalformed => 3
+    gunbc.scm.load_standing.LoadIdentityCollision => 4
+    gunbc.scm.load_standing.LoadRequirementAtWrongKind => 5
   }
 }
 
 test fn an_incomplete_closure_loads_partial_and_a_complete_one_does_not() -> Bool {
   let full = ls_full()
-  let partial = loaded_closure_standing(store: ls_grafted(), root: full.root)
-  let complete = loaded_closure_standing(store: full.store, root: full.root)
-  standing_eq(a: partial, b: LoadPartial)
-    && standing_eq(a: complete, b: LoadComplete)
-    && standing_loaded(standing: partial)
-    && standing_loaded(standing: complete)
+  let partial = gunbc.scm.commit_closure_json_v2.loaded_closure_standing(store: ls_grafted(), root: full.root)
+  let complete = gunbc.scm.commit_closure_json_v2.loaded_closure_standing(store: full.store, root: full.root)
+  standing_eq(a: partial, b: gunbc.scm.load_standing.LoadPartial)
+    && standing_eq(a: complete, b: gunbc.scm.load_standing.LoadComplete)
+    && gunbc.scm.load_standing.standing_loaded(standing: partial)
+    && gunbc.scm.load_standing.standing_loaded(standing: complete)
 }
 
 test fn a_partial_load_is_never_supersedable() -> Bool {
-  !ls_permits(standing: LoadPartial)
-    && !ls_permits(standing: LoadComplete)
+  !ls_permits(standing: gunbc.scm.load_standing.LoadPartial)
+    && !ls_permits(standing: gunbc.scm.load_standing.LoadComplete)
 }
 
 test fn malformed_is_the_only_standing_that_permits_replacement() -> Bool {
-  ls_permits(standing: LoadDocumentMalformed)
-    && !ls_permits(standing: LoadUnsupportedProtocol)
-    && !ls_permits(standing: LoadIdentityCollision)
-    && !ls_permits(standing: LoadRequirementAtWrongKind)
-    && !standing_loaded(standing: LoadDocumentMalformed)
+  ls_permits(standing: gunbc.scm.load_standing.LoadDocumentMalformed)
+    && !ls_permits(standing: gunbc.scm.load_standing.LoadUnsupportedProtocol)
+    && !ls_permits(standing: gunbc.scm.load_standing.LoadIdentityCollision)
+    && !ls_permits(standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind)
+    && !gunbc.scm.load_standing.standing_loaded(standing: gunbc.scm.load_standing.LoadDocumentMalformed)
 }
 
 test fn only_an_unrecognized_format_is_a_protocol_gap() -> Bool {
-  let protocol = closure_document_load_standing(cause: ClosureDocFormatUnrecognized { found: "v9" })
-  let member = closure_document_load_standing(
-    cause: ClosureDocUnexpectedMember { key: "provenance" }
+  let protocol = gunbc.scm.commit_closure_json_v2.closure_document_load_standing(cause: gunbc.scm.commit_closure_json_v2.ClosureDocFormatUnrecognized { found: "v9" })
+  let member = gunbc.scm.commit_closure_json_v2.closure_document_load_standing(
+    cause: gunbc.scm.commit_closure_json_v2.ClosureDocUnexpectedMember { key: "provenance" }
   )
-  let tag = node_table_load_standing(
-    cause: NodeTableEntryRefused { cause: NodeEntryUnknownKindTag { found: "quantum" } }
+  let tag = gunbc.scm.object_table_json.node_table_load_standing(
+    cause: gunbc.scm.object_table_json.NodeTableEntryRefused { cause: gunbc.scm.object_table_json.NodeEntryUnknownKindTag { found: "quantum" } }
   )
-  standing_eq(a: protocol, b: LoadUnsupportedProtocol)
-    && standing_eq(a: member, b: LoadDocumentMalformed)
-    && standing_eq(a: tag, b: LoadDocumentMalformed)
+  standing_eq(a: protocol, b: gunbc.scm.load_standing.LoadUnsupportedProtocol)
+    && standing_eq(a: member, b: gunbc.scm.load_standing.LoadDocumentMalformed)
+    && standing_eq(a: tag, b: gunbc.scm.load_standing.LoadDocumentMalformed)
 }
 
 test fn an_unresolved_position_is_malformed_not_fetchable() -> Bool {
   standing_eq(
-    a: node_table_load_standing(cause: NodeTableEdgeTargetUnresolved { reference: "7" }),
-    b: LoadDocumentMalformed
+    a: gunbc.scm.object_table_json.node_table_load_standing(cause: gunbc.scm.object_table_json.NodeTableEdgeTargetUnresolved { reference: "7" }),
+    b: gunbc.scm.load_standing.LoadDocumentMalformed
   )
     && standing_eq(
-      a: closure_document_load_standing(
-        cause: ClosureDocTargetReferenceRefused { cause: TargetReferenceNotOneArm { found: 2 } }
+      a: gunbc.scm.commit_closure_json_v2.closure_document_load_standing(
+        cause: gunbc.scm.commit_closure_json_v2.ClosureDocTargetReferenceRefused { cause: gunbc.scm.target_reference.TargetReferenceNotOneArm { found: 2 } }
       ),
-      b: LoadDocumentMalformed
+      b: gunbc.scm.load_standing.LoadDocumentMalformed
     )
 }
 
 test fn an_honest_collision_is_its_own_standing_and_never_supersedes() -> Bool {
-  let collision = closure_document_load_standing(
-    cause: ClosureDocNodeTableRefused {
-      cause: NodeTableObjectCollision { identity: node_target_locator(target: ls_full().root) }
+  let collision = gunbc.scm.commit_closure_json_v2.closure_document_load_standing(
+    cause: gunbc.scm.commit_closure_json_v2.ClosureDocNodeTableRefused {
+      cause: gunbc.scm.object_table_json.NodeTableObjectCollision { identity: gunbc.scm.object_store.node_target_locator(target: ls_full().root) }
     }
   )
-  let malformed = closure_document_load_standing(
-    cause: ClosureDocMemberReadRefused { cause: MemberReadSubjectNotObject }
+  let malformed = gunbc.scm.commit_closure_json_v2.closure_document_load_standing(
+    cause: gunbc.scm.commit_closure_json_v2.ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadSubjectNotObject }
   )
-  standing_eq(a: collision, b: LoadIdentityCollision)
-    && standing_eq(a: malformed, b: LoadDocumentMalformed)
+  standing_eq(a: collision, b: gunbc.scm.load_standing.LoadIdentityCollision)
+    && standing_eq(a: malformed, b: gunbc.scm.load_standing.LoadDocumentMalformed)
     && !ls_permits(standing: collision)
     && ls_permits(standing: malformed)
 }
 
 test fn an_unimplemented_identity_rule_is_a_protocol_gap_not_damage() -> Bool {
-  let rule = repository_envelope_load_standing(
-    cause: RepositoryIdentityRuleUnrecognized { found: "blake3-structural-v2" }
+  let rule = gunbc.scm.repository_envelope.repository_envelope_load_standing(
+    cause: gunbc.scm.repository_envelope.RepositoryIdentityRuleUnrecognized { found: "blake3-structural-v2" }
   )
-  let format = repository_envelope_load_standing(
-    cause: RepositoryFormatUnrecognized { found: "gunbc-scm-repository-v99" }
+  let format = gunbc.scm.repository_envelope.repository_envelope_load_standing(
+    cause: gunbc.scm.repository_envelope.RepositoryFormatUnrecognized { found: "gunbc-scm-repository-v99" }
   )
-  let member = repository_envelope_load_standing(
-    cause: RepositoryUnexpectedMember { context: RepositoryEnvelopeMembers, key: "provenance" }
+  let member = gunbc.scm.repository_envelope.repository_envelope_load_standing(
+    cause: gunbc.scm.repository_envelope.RepositoryUnexpectedMember { context: gunbc.scm.repository_envelope.RepositoryEnvelopeMembers, key: "provenance" }
   )
-  let unresolved = repository_envelope_load_standing(
-    cause: RepositoryCommitRootReferenceUnresolved { reference: "11" }
+  let unresolved = gunbc.scm.repository_envelope.repository_envelope_load_standing(
+    cause: gunbc.scm.repository_envelope.RepositoryCommitRootReferenceUnresolved { reference: "11" }
   )
-  standing_eq(a: rule, b: LoadUnsupportedProtocol)
-    && standing_eq(a: format, b: LoadUnsupportedProtocol)
-    && standing_eq(a: member, b: LoadDocumentMalformed)
-    && standing_eq(a: unresolved, b: LoadDocumentMalformed)
+  standing_eq(a: rule, b: gunbc.scm.load_standing.LoadUnsupportedProtocol)
+    && standing_eq(a: format, b: gunbc.scm.load_standing.LoadUnsupportedProtocol)
+    && standing_eq(a: member, b: gunbc.scm.load_standing.LoadDocumentMalformed)
+    && standing_eq(a: unresolved, b: gunbc.scm.load_standing.LoadDocumentMalformed)
     && !ls_permits(standing: rule)
     && ls_permits(standing: member)
 }
 
 
-fn ls_member_cause_is_malformed_everywhere(cause: MemberReadRefusal) -> Bool {
+fn ls_member_cause_is_malformed_everywhere(cause: gunbc.scm.json_member.MemberReadRefusal) -> Bool {
   standing_eq(
-    a: closure_document_load_standing(cause: ClosureDocMemberReadRefused { cause: cause }),
-    b: LoadDocumentMalformed
+    a: gunbc.scm.commit_closure_json_v2.closure_document_load_standing(cause: gunbc.scm.commit_closure_json_v2.ClosureDocMemberReadRefused { cause: cause }),
+    b: gunbc.scm.load_standing.LoadDocumentMalformed
   )
     && standing_eq(
-      a: closure_document_load_standing(
-        cause: ClosureDocTargetReferenceRefused {
-          cause: TargetReferenceMemberReadRefused { cause: cause }
+      a: gunbc.scm.commit_closure_json_v2.closure_document_load_standing(
+        cause: gunbc.scm.commit_closure_json_v2.ClosureDocTargetReferenceRefused {
+          cause: gunbc.scm.target_reference.TargetReferenceMemberReadRefused { cause: cause }
         }
       ),
-      b: LoadDocumentMalformed
+      b: gunbc.scm.load_standing.LoadDocumentMalformed
     )
     && standing_eq(
-      a: repository_envelope_load_standing(cause: RepositoryMemberReadRefused { cause: cause }),
-      b: LoadDocumentMalformed
+      a: gunbc.scm.repository_envelope.repository_envelope_load_standing(cause: gunbc.scm.repository_envelope.RepositoryMemberReadRefused { cause: cause }),
+      b: gunbc.scm.load_standing.LoadDocumentMalformed
     )
     && standing_eq(
-      a: repository_envelope_load_standing(
-        cause: RepositoryTargetReferenceRefused {
-          cause: TargetReferenceMemberReadRefused { cause: cause }
+      a: gunbc.scm.repository_envelope.repository_envelope_load_standing(
+        cause: gunbc.scm.repository_envelope.RepositoryTargetReferenceRefused {
+          cause: gunbc.scm.target_reference.TargetReferenceMemberReadRefused { cause: cause }
         }
       ),
-      b: LoadDocumentMalformed
+      b: gunbc.scm.load_standing.LoadDocumentMalformed
     )
 }
 
 test fn a_member_read_cause_is_malformed_by_either_route_at_both_classifiers() -> Bool {
-  ls_member_cause_is_malformed_everywhere(cause: MemberReadSubjectNotObject)
-    && ls_member_cause_is_malformed_everywhere(cause: MemberReadMissing { key: "at" })
-    && ls_member_cause_is_malformed_everywhere(cause: MemberReadDuplicated { key: "at" })
-    && ls_member_cause_is_malformed_everywhere(cause: MemberReadWrongShape { key: "at" })
+  ls_member_cause_is_malformed_everywhere(cause: gunbc.scm.json_member.MemberReadSubjectNotObject)
+    && ls_member_cause_is_malformed_everywhere(cause: gunbc.scm.json_member.MemberReadMissing { key: "at" })
+    && ls_member_cause_is_malformed_everywhere(cause: gunbc.scm.json_member.MemberReadDuplicated { key: "at" })
+    && ls_member_cause_is_malformed_everywhere(cause: gunbc.scm.json_member.MemberReadWrongShape { key: "at" })
     && !standing_eq(
-      a: repository_envelope_load_standing(
-        cause: RepositoryIdentityRuleUnrecognized { found: "blake3-structural-v2" }
+      a: gunbc.scm.repository_envelope.repository_envelope_load_standing(
+        cause: gunbc.scm.repository_envelope.RepositoryIdentityRuleUnrecognized { found: "blake3-structural-v2" }
       ),
-      b: LoadDocumentMalformed
+      b: gunbc.scm.load_standing.LoadDocumentMalformed
     )
 }
 
@@ -270,27 +221,27 @@ fn ls_file_text() -> String {
   "a carried file\n"
 }
 
-type LsOccupied { store: ObjectStore, root: SemanticNodeTarget, ok: Bool }
+type LsOccupied { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget, ok: Bool }
 
 fn ls_requirement_over_a_file() -> LsOccupied {
-  match store_authored_source(store: empty_store(), text: ls_file_text()) {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
-      LsOccupied { store: empty_store(), root: ls_full().root, ok: false }
-    SourceStored { store: with_file, source: file } =>
-      match insert_from_structure(
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: ls_file_text()) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+      LsOccupied { store: gunbc.scm.object_store.empty_store(), root: ls_full().root, ok: false }
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
+      match gunbc.scm.object_store.insert_from_structure(
         store: with_file,
-        kind: TypeNode { connective: Conj },
+        kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
         children: [
-          StoredEdge {
-            label: Authored { name: ^ls_only_child },
-            target: SemanticNodeTarget { locator: file.locator },
-          },
+          (gunbc.scm.object_store.StoredEdge {
+            label: (v2.std.node.Authored { name: ^ls_only_child }),
+            target: (gunbc.scm.object_store.SemanticNodeTarget { locator: file.locator }),
+          }),
         ],
       ) {
-        LocatorCollision { identity: _, existing: _, incoming: _ } =>
-          LsOccupied { store: empty_store(), root: ls_full().root, ok: false }
-        Stored { store: s, node: parent } =>
-          LsOccupied { store: s, root: node_target_of(reference: parent), ok: true }
+        gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
+          LsOccupied { store: gunbc.scm.object_store.empty_store(), root: ls_full().root, ok: false }
+        gunbc.scm.object_store.Stored { store: s, node: parent } =>
+          LsOccupied { store: s, root: gunbc.scm.object_store.node_target_of(reference: parent), ok: true }
       }
   }
 }
@@ -299,13 +250,13 @@ test fn a_requirement_over_a_carried_file_is_not_partial() -> Bool {
   let fx = ls_requirement_over_a_file()
   fx.ok
     && standing_eq(
-      a: loaded_closure_standing(store: fx.store, root: fx.root),
-      b: LoadRequirementAtWrongKind,
+      a: gunbc.scm.commit_closure_json_v2.loaded_closure_standing(store: fx.store, root: fx.root),
+      b: gunbc.scm.load_standing.LoadRequirementAtWrongKind,
     )
-    && !standing_loaded(standing: LoadRequirementAtWrongKind)
+    && !gunbc.scm.load_standing.standing_loaded(standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind)
 }
 
 test fn a_wrong_kind_requirement_cannot_supersede_a_head_slot() -> Bool {
   let fx = ls_requirement_over_a_file()
-  fx.ok && !ls_permits(standing: loaded_closure_standing(store: fx.store, root: fx.root))
+  fx.ok && !ls_permits(standing: gunbc.scm.commit_closure_json_v2.loaded_closure_standing(store: fx.store, root: fx.root))
 }

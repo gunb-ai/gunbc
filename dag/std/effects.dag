@@ -1,13 +1,5 @@
 module std.effects
-import std.optional { Absent, Present }
 
-import std.types { String, List }
-import extdeps.uri_path {
-  PathTemplate,
-  has_path_params, last_path_param
-}
-import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
-import std.algebra { collection_map_shape }
 type EffectShape<K>
   = ReadEffect
   | UpsertEffect { key_source: K }
@@ -19,12 +11,12 @@ type EffectShape<K>
 type CreateCause<K>
   = PostAlways
   | CreateIfAbsent { key_source: K }
-  | KeylessFallback { method: HttpMethod }
+  | KeylessFallback { method: extdeps.ietf.http_semantics.HttpMethod }
 
 type KeySource
   = PathParam { param: String }
   | InputField { field: String }
-  | CompositeKey { fields: List<String> }
+  | CompositeKey { fields: std.types.List<String> }
 
 type IdempotencyEvidence
   = LatticeEffect { shape: EffectShape<KeySource> }
@@ -102,7 +94,7 @@ type CompositionVerdict
   = IdempotentComposition
   | BrokenBy { first_breaker: OperationEffect }
 
-fn compose_effects(effects: List<OperationEffect>) -> CompositionVerdict {
+fn compose_effects(effects: std.types.List<OperationEffect>) -> CompositionVerdict {
   fold(effects, init: IdempotentComposition, f: (acc, e) =>
     match acc {
       BrokenBy { first_breaker: breaker } => acc
@@ -118,17 +110,17 @@ fn compose_effects(effects: List<OperationEffect>) -> CompositionVerdict {
 
 type DerivedOpEffect {
   operation_name: String
-  method: HttpMethod
-  path_template: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod
+  path_template: extdeps.uri_path.PathTemplate
   shape: EffectShape<KeySource>
 }
 
 type DeriveOpEffectResult
   = DerivedEffect { effect: DerivedOpEffect }
-  | MethodHasNoOperationEffect { operation_name: String, method: HttpMethod }
+  | MethodHasNoOperationEffect { operation_name: String, method: extdeps.ietf.http_semantics.HttpMethod }
   | MalformedPathInput {
       operation_name: String,
-      method: HttpMethod,
+      method: extdeps.ietf.http_semantics.HttpMethod,
       raw_path: String,
       segment: String,
       reason: String
@@ -139,38 +131,38 @@ type MethodEffectShape
   | MethodHasNoEffectShape
 
 fn derive_effect_shape(
-  method: HttpMethod,
-  path: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: extdeps.uri_path.PathTemplate
 ) -> MethodEffectShape {
   match method {
-    GET     => MethodShaped { shape: ReadEffect }
-    HEAD    => MethodShaped { shape: ReadEffect }
-    OPTIONS => MethodShaped { shape: ReadEffect }
-    TRACE   => MethodShaped { shape: ReadEffect }
-    CONNECT => MethodHasNoEffectShape
-    POST    => MethodShaped { shape: CreateEffect { cause: PostAlways } }
-    DELETE =>
-      match last_path_param(template: path) {
-        Present { value: p } => MethodShaped { shape: DeleteEffect { key_source: PathParam { param: p } } }
-        Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: DELETE } } }
+    extdeps.ietf.http_semantics.GET     => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.HEAD    => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.OPTIONS => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.TRACE   => MethodShaped { shape: ReadEffect }
+    extdeps.ietf.http_semantics.CONNECT => MethodHasNoEffectShape
+    extdeps.ietf.http_semantics.POST    => MethodShaped { shape: CreateEffect { cause: PostAlways } }
+    extdeps.ietf.http_semantics.DELETE =>
+      match extdeps.uri_path.last_path_param(template: path) {
+        std.optional.Present { value: p } => MethodShaped { shape: DeleteEffect { key_source: PathParam { param: p } } }
+        std.optional.Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: extdeps.ietf.http_semantics.DELETE } } }
       }
-    PUT =>
-      match last_path_param(template: path) {
-        Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
-        Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: PUT } } }
+    extdeps.ietf.http_semantics.PUT =>
+      match extdeps.uri_path.last_path_param(template: path) {
+        std.optional.Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
+        std.optional.Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: extdeps.ietf.http_semantics.PUT } } }
       }
-    PATCH =>
-      match last_path_param(template: path) {
-        Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
-        Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: PATCH } } }
+    extdeps.ietf.http_semantics.PATCH =>
+      match extdeps.uri_path.last_path_param(template: path) {
+        std.optional.Present { value: p } => MethodShaped { shape: UpsertEffect { key_source: PathParam { param: p } } }
+        std.optional.Absent => MethodShaped { shape: CreateEffect { cause: KeylessFallback { method: extdeps.ietf.http_semantics.PATCH } } }
       }
   }
 }
 
 fn derive_op_effect(
   operation_name: String,
-  method: HttpMethod,
-  path: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: extdeps.uri_path.PathTemplate
 ) -> DeriveOpEffectResult {
   match derive_effect_shape(method: method, path: path) {
     MethodShaped { shape: shape } =>
@@ -249,15 +241,15 @@ fn check_modifier_vs_derivation(
     }
   } else if !declared_idempotent && declared_readonly {
     match op.method {
-      GET => Agrees
-      HEAD => Agrees
-      OPTIONS => Agrees
-      TRACE => Agrees
-      POST => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      PUT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      DELETE => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      CONNECT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
-      PATCH => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.GET => Agrees
+      extdeps.ietf.http_semantics.HEAD => Agrees
+      extdeps.ietf.http_semantics.OPTIONS => Agrees
+      extdeps.ietf.http_semantics.TRACE => Agrees
+      extdeps.ietf.http_semantics.POST => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.PUT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.DELETE => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.CONNECT => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
+      extdeps.ietf.http_semantics.PATCH => Disagrees { reason: "readonly declared but method is not GET/HEAD/OPTIONS/TRACE" }
     }
   } else {
     Agrees
@@ -279,8 +271,8 @@ type IdempotencyTestObligation {
 }
 
 fn generate_idempotency_obligations(
-  ops: List<DerivedOpEffect>
-) -> List<IdempotencyTestObligation> {
+  ops: std.types.List<DerivedOpEffect>
+) -> std.types.List<IdempotencyTestObligation> {
   ops |> filter(o => is_idempotent_effect(shape: o.shape))
       |> map(o => IdempotencyTestObligation {
            operation_name: o.operation_name,

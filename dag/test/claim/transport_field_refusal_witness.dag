@@ -1,25 +1,6 @@
 module test.claim.transport_field_refusal_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  ExpectedBlockingDiagnostic,
-  expected_blocking_diagnostic,
-  inline_fixture_module,
-  row_refused,
-  row_refused_named,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data file_ok_source: String = "module tfr_file_ok\nservice Fs \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n\}\n"
 
@@ -37,73 +18,84 @@ data rest_unknown_source: String = "module tfr_rest_unknown\nimport extdeps.tran
 
 data config_unknown_source: String = "module tfr_config_unknown\nimport extdeps.transports.rest \{ RestResult \}\nservice test.Svc \{\n  config \{\n    endpoint: \"https://api.example.com\"\n    timeout: 5\n  \}\n  operation GetItems \{\n    output \{ items: List<String> \}\n    transport rest \{ method: GET, path: \"/items\" \}\n    response \{\n      200 => List<String>\n    \}\n    mock_response \{\n      200 => [\"a\"] \"items\"\n    \}\n  \}\n\}\n"
 
-fn compiles(source: String, out_path: String) -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), out_path, [], [])
+fn compiles(source: String, out_path: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), out_path, [], [])
 }
 
-fn compiles_refused(source: String, out_path: String, rows: List<ExpectedBlockingDiagnostic>) -> CompileFixtureRow {
-  row_refused_named(single_module_fixture(inline_fixture_module(source)), out_path, rows)
+fn compiles_refused(source: String, out_path: String, rows: List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), out_path, rows)
 }
 
-fn parse_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "ParseError")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-fn not_modeled_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TransportEmissionNotModeled")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-test data w_control_file_transport_with_path_compiles: CompileFixtureRow =
+test data w_control_file_transport_with_path_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   compiles(source: file_ok_source, out_path: "src/tfr_file_ok.rs")
 
-test data w_control_shell_transport_compiles: CompileFixtureRow =
+test data w_control_shell_transport_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   compiles(source: shell_ok_source, out_path: "src/tfr_shell_ok.rs")
 
-test data w_control_rest_transport_compiles: CompileFixtureRow =
+test data w_control_rest_transport_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   compiles(source: rest_ok_source, out_path: "src/tfr_rest_ok.rs")
 
-test data w_red_file_transport_without_path_refuses: CompileFixtureRow =
-  compiles_refused(source: file_no_path_source, out_path: "src/tfr_file_no_path.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport file declares no `path:` field; a file transport must name the path…")])
+test data w_red_file_transport_without_path_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  compiles_refused(source: file_no_path_source, out_path: "src/tfr_file_no_path.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "transport file declares no `path:` field; a file transport must name the path…")])
 
-test data w_red_file_transport_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: file_unknown_source, out_path: "src/tfr_file_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport file has no field `op`; the declared fields are `path` and `verb`")])
+test data w_red_file_transport_unknown_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  compiles_refused(source: file_unknown_source, out_path: "src/tfr_file_unknown.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "transport file has no field `op`; the declared fields are `path` and `verb`")])
 
-test data w_red_shell_transport_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: shell_unknown_source, out_path: "src/tfr_shell_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport shell has no field `env`; the declared fields are `argv`, `stdin`, …")])
+test data w_red_shell_transport_unknown_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  compiles_refused(source: shell_unknown_source, out_path: "src/tfr_shell_unknown.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "transport shell has no field `env`; the declared fields are `argv`, `stdin`, …")])
 
-test data w_red_rest_transport_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: rest_unknown_source, out_path: "src/tfr_rest_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport rest has no field `timeout`; the declared fields are `base_url`, `m…")])
+test data w_red_rest_transport_unknown_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  compiles_refused(source: rest_unknown_source, out_path: "src/tfr_rest_unknown.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "transport rest has no field `timeout`; the declared fields are `base_url`, `m…")])
 
-test data w_red_service_config_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: config_unknown_source, out_path: "src/tfr_config_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "service config has no field `timeout`; the declared fields are `endpoint`, `a…")])
+test data w_red_service_config_unknown_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  compiles_refused(source: config_unknown_source, out_path: "src/tfr_config_unknown.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "service config has no field `timeout`; the declared fields are `endpoint`, `a…")])
 
 data emit_refuse_source: String = "module tfr_emit_refuse\nservice Fv \{\n  operation Chmod \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"chmod\" \}\n  \}\n\}\n"
 
-test fn w_red_pathless_file_transport_refuses_at_parse_not_emission() -> Bool {
-  parse_blocking_count(source: file_no_path_source) >= 1
-    && not_modeled_blocking_count(source: file_no_path_source) == 0
-}
+test data w_red_pathless_file_transport_refuses_at_parse_not_emission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: file_no_path_source)),
+      classes: ["ParseError"],
+      k: 1,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: file_no_path_source)),
+      classes: ["TransportEmissionNotModeled"],
+      k: 0,
+    ),
+  ])
 
-test fn w_control_unmodeled_verb_refuses_at_emission_not_parse() -> Bool {
-  not_modeled_blocking_count(source: emit_refuse_source) >= 1
-    && parse_blocking_count(source: emit_refuse_source) == 0
-}
+test data w_control_unmodeled_verb_refuses_at_emission_not_parse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: emit_refuse_source)),
+      classes: ["TransportEmissionNotModeled"],
+      k: 1,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: emit_refuse_source)),
+      classes: ["ParseError"],
+      k: 0,
+    ),
+  ])
 
-test fn w_control_valid_file_transport_is_clean_at_both_stages() -> Bool {
-  parse_blocking_count(source: file_ok_source) == 0
-    && not_modeled_blocking_count(source: file_ok_source) == 0
-}
+test data w_control_valid_file_transport_is_clean_at_both_stages: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: file_ok_source)),
+      classes: ["ParseError"],
+      k: 0,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: file_ok_source)),
+      classes: ["TransportEmissionNotModeled"],
+      k: 0,
+    ),
+  ])
 
-test data w_red_rest_transport_classifies_as_rest_not_local: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(rest_ok_source)), "src/tfr_rest_ok.rs", ["self.base_url"], [])
+test data w_red_rest_transport_classifies_as_rest_not_local: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rest_ok_source)), "src/tfr_rest_ok.rs", ["self.base_url"], [])
 
-test data w_control_shell_transport_emits_no_rest_client: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(shell_ok_source)), "src/tfr_shell_ok.rs", ["Command::new"], ["self.base_url"])
+test data w_control_shell_transport_emits_no_rest_client: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(shell_ok_source)), "src/tfr_shell_ok.rs", ["Command::new"], ["self.base_url"])

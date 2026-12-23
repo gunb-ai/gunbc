@@ -1,155 +1,62 @@
 module v2.test.claim.dag_acceptance
 
-import std.types { List }
-import std.algebra { FreeSemigroup, length }
-import std.content_hash { content_hash_atom }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { millisecond }
-import v2.std.node { Symbol, symbol_type_node }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import v2.extdeps.languages.rust { rust_target_model }
-import v2.extdeps.languages.rust_emit_small { rust_emit_small_translation_claim }
-import v2.std.leaf_model_verification { TargetCompileAccepted, TargetCompileRejected }
-import v2.std.diagnostic {
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  None,
-  Some,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus
-}
-import v2.workflow.dag_acceptance {
-  InferReceiptRow,
-  passed_row,
-  TargetCompileClaim,
-  TargetCompileStage,
-  TranslateStage,
-  TranslationClaim,
-  obligation_eq,
-  target_compile_row,
-  AcceptanceContractIncomplete,
-  AcceptanceContractRejected,
-  AcceptanceContractSatisfied,
-  AcceptanceEnvironment,
-  AcceptanceRunState,
-  BlockedByPrerequisite,
-  DagAcceptanceContract,
-  DagAcceptanceReceipt,
-  DagCandidate,
-  DagStageObligation,
-  EvalClaim,
-  EvalStage,
-  EvaluatesWithoutRefusal,
-  ExecutorUnavailable,
-  FullLedger,
-  InferStage,
-  NoDeclaredCandidateBudget,
-  NormalizeStage,
-  ParseStage,
-  InteractiveFailFast,
-  NotRequiredByContract,
-  OutcomeNotRequired,
-  OutcomePassed,
-  OutcomePassedWithFrontier,
-  OutcomeRejected,
-  OutcomeUnfinished,
-  ResolveStage,
-  SkippedAfterDecisiveRejection,
-  StageCostRow,
-  StageExecution,
-  StageNotRun,
-  StagePassed,
-  StagePassedWithFrontier,
-  StageRejected,
-  StageDiagnosticRefusal,
-  StageUndecided,
-  TargetCompileDecided,
-  TargetCompileExecutor,
-  TargetCompileFailedUnparsed,
-  TargetCompileFailureUnparsed,
-  TargetCompileObservation,
-  TargetCompilerUnavailable,
-  TokenizeStage,
-  VerifierBudgetTotal,
-  VerifierBudgetUnavailable,
-  VerifierBudgetUnbounded,
-  acceptance_first_rejection,
-  acceptance_verdict,
-  collect_labels,
-  execute_obligation,
-  fail_fast_skip_reason,
-  is_front_end_obligation,
-  obligation_front_end_depth,
-  obligation_label,
-  obligation_prerequisites,
-  row_frontier_label,
-  row_obligation,
-  row_rejection_label,
-  row_unfinished_label,
-  run_acceptance,
-  stage_execution_outcome
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data candidate_dies_at_resolve_source: String = "module m\n\nfn add(x: Int, y: Int) -> Int { undefined_name }\n"
 data candidate_reaches_resolve_source: String = "module m\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
 
-fn candidate(source: String) -> DagCandidate {
-  DagCandidate { file: ^candidate_module, source: source }
+fn candidate(source: String) -> v2.workflow.dag_acceptance.DagCandidate {
+  v2.workflow.dag_acceptance.DagCandidate { file: ^candidate_module, source: source }
 }
 
-fn fixture_executor(observation: TargetCompileObservation) -> TargetCompileExecutor {
-  TargetCompileExecutor { compile_target_source: fn(_source) { observation } }
+fn fixture_executor(observation: v2.workflow.dag_acceptance.TargetCompileObservation) -> v2.workflow.dag_acceptance.TargetCompileExecutor {
+  v2.workflow.dag_acceptance.TargetCompileExecutor { compile_target_source: fn(_source) { observation } }
 }
 
-fn unbounded_env() -> AcceptanceEnvironment {
-  AcceptanceEnvironment {
-    target_compile: fixture_executor(observation: TargetCompileDecided { verdict: TargetCompileAccepted }),
-    budget: VerifierBudgetUnbounded
+fn unbounded_env() -> v2.workflow.dag_acceptance.AcceptanceEnvironment {
+  v2.workflow.dag_acceptance.AcceptanceEnvironment {
+    target_compile: fixture_executor(observation: v2.workflow.dag_acceptance.TargetCompileDecided { verdict: v2.std.leaf_model_verification.TargetCompileAccepted }),
+    budget: v2.workflow.dag_acceptance.VerifierBudgetUnbounded
   }
 }
 
 fn contract(
-  name: Symbol,
-  head: DagStageObligation,
-  tail: List<DagStageObligation>,
-  costs: List<StageCostRow>
-) -> DagAcceptanceContract {
-  DagAcceptanceContract {
+  name: v2.std.node.Symbol,
+  head: v2.workflow.dag_acceptance.DagStageObligation,
+  tail: std.types.List<v2.workflow.dag_acceptance.DagStageObligation>,
+  costs: std.types.List<v2.workflow.dag_acceptance.StageCostRow>
+) -> v2.workflow.dag_acceptance.DagAcceptanceContract {
+  v2.workflow.dag_acceptance.DagAcceptanceContract {
     name: name,
-    obligations: FreeSemigroup { head: head, tail: tail },
-    policy: InteractiveFailFast,
+    obligations: std.algebra.FreeSemigroup { head: head, tail: tail },
+    policy: v2.workflow.dag_acceptance.InteractiveFailFast,
     stage_costs: costs
   }
 }
 
-fn row_for(receipt: DagAcceptanceReceipt, label: Symbol) -> Optional<StageExecution> {
-  fold(receipt.rows, init: optional_absent(), f: fn(acc, row) {
+fn row_for(receipt: v2.workflow.dag_acceptance.DagAcceptanceReceipt, label: v2.std.node.Symbol) -> std.optional.Optional<v2.workflow.dag_acceptance.StageExecution> {
+  fold(receipt.rows, init: std.optional.optional_absent(), f: fn(acc, row) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        if obligation_label(obligation: row_obligation(row: row)) == label {
-          optional_present(value: row)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if v2.workflow.dag_acceptance.obligation_label(obligation: v2.workflow.dag_acceptance.row_obligation(row: row)) == label {
+          std.optional.optional_present(value: row)
         } else {
-          optional_absent()
+          std.optional.optional_absent()
         }
     }
   })
 }
 
-fn row_is_blocked_by(receipt: DagAcceptanceReceipt, label: Symbol, prerequisite: Symbol) -> Bool {
+fn row_is_blocked_by(receipt: v2.workflow.dag_acceptance.DagAcceptanceReceipt, label: v2.std.node.Symbol, prerequisite: v2.std.node.Symbol) -> Bool {
   match row_for(receipt: receipt, label: label) {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       match row {
-        StageNotRun { obligation: _, reason: reason } =>
+        v2.workflow.dag_acceptance.StageNotRun { obligation: _, reason: reason } =>
           match reason {
-            BlockedByPrerequisite { prerequisite: p } => p == prerequisite
+            v2.workflow.dag_acceptance.BlockedByPrerequisite { prerequisite: p } => p == prerequisite
             _ => false
           }
         _ => false
@@ -157,14 +64,14 @@ fn row_is_blocked_by(receipt: DagAcceptanceReceipt, label: Symbol, prerequisite:
   }
 }
 
-fn row_is_budget_unavailable(receipt: DagAcceptanceReceipt, label: Symbol) -> Bool {
+fn row_is_budget_unavailable(receipt: v2.workflow.dag_acceptance.DagAcceptanceReceipt, label: v2.std.node.Symbol) -> Bool {
   match row_for(receipt: receipt, label: label) {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       match row {
-        StageNotRun { obligation: _, reason: reason } =>
+        v2.workflow.dag_acceptance.StageNotRun { obligation: _, reason: reason } =>
           match reason {
-            VerifierBudgetUnavailable { required: _, budget_total: _, already_spent: _ } => true
+            v2.workflow.dag_acceptance.VerifierBudgetUnavailable { required: _, budget_total: _, already_spent: _ } => true
             _ => false
           }
         _ => false
@@ -172,31 +79,31 @@ fn row_is_budget_unavailable(receipt: DagAcceptanceReceipt, label: Symbol) -> Bo
   }
 }
 
-fn verdict_is_rejected_at(receipt: DagAcceptanceReceipt, label: Symbol) -> Bool {
-  match acceptance_verdict(receipt: receipt) {
-    AcceptanceContractRejected { first_rejection: first, further_rejections: _ } => first == label
+fn verdict_is_rejected_at(receipt: v2.workflow.dag_acceptance.DagAcceptanceReceipt, label: v2.std.node.Symbol) -> Bool {
+  match v2.workflow.dag_acceptance.acceptance_verdict(receipt: receipt) {
+    v2.workflow.dag_acceptance.AcceptanceContractRejected { first_rejection: first, further_rejections: _ } => first == label
     _ => false
   }
 }
 
-fn verdict_is_incomplete(receipt: DagAcceptanceReceipt) -> Bool {
-  match acceptance_verdict(receipt: receipt) {
-    AcceptanceContractIncomplete { first_unfinished: _, further_unfinished: _ } => true
+fn verdict_is_incomplete(receipt: v2.workflow.dag_acceptance.DagAcceptanceReceipt) -> Bool {
+  match v2.workflow.dag_acceptance.acceptance_verdict(receipt: receipt) {
+    v2.workflow.dag_acceptance.AcceptanceContractIncomplete { first_unfinished: _, further_unfinished: _ } => true
     _ => false
   }
 }
 
-fn verdict_is_satisfied(receipt: DagAcceptanceReceipt) -> Bool {
-  match acceptance_verdict(receipt: receipt) {
-    AcceptanceContractSatisfied { frontier_stages: _ } => true
+fn verdict_is_satisfied(receipt: v2.workflow.dag_acceptance.DagAcceptanceReceipt) -> Bool {
+  match v2.workflow.dag_acceptance.acceptance_verdict(receipt: receipt) {
+    v2.workflow.dag_acceptance.AcceptanceContractSatisfied { frontier_stages: _ } => true
     _ => false
   }
 }
 
 test fn acceptance_resolve_contract_accepts_a_resolvable_candidate() -> Bool {
   verdict_is_satisfied(
-    receipt: run_acceptance(
-      contract: contract(name: ^resolve_only, head: ResolveStage, tail: [], costs: []),
+    receipt: v2.workflow.dag_acceptance.run_acceptance(
+      contract: contract(name: ^resolve_only, head: v2.workflow.dag_acceptance.ResolveStage, tail: [], costs: []),
       candidate: candidate(source: candidate_reaches_resolve_source),
       env: unbounded_env()
     )
@@ -205,8 +112,8 @@ test fn acceptance_resolve_contract_accepts_a_resolvable_candidate() -> Bool {
 
 test fn acceptance_locates_a_resolve_death_at_resolve() -> Bool {
   verdict_is_rejected_at(
-    receipt: run_acceptance(
-      contract: contract(name: ^resolve_only, head: ResolveStage, tail: [], costs: []),
+    receipt: v2.workflow.dag_acceptance.run_acceptance(
+      contract: contract(name: ^resolve_only, head: v2.workflow.dag_acceptance.ResolveStage, tail: [], costs: []),
       candidate: candidate(source: candidate_dies_at_resolve_source),
       env: unbounded_env()
     ),
@@ -215,8 +122,8 @@ test fn acceptance_locates_a_resolve_death_at_resolve() -> Bool {
 }
 
 test fn acceptance_blocks_infer_behind_a_failed_resolve() -> Bool {
-  let receipt = run_acceptance(
-    contract: contract(name: ^through_infer, head: InferStage, tail: [], costs: []),
+  let receipt = v2.workflow.dag_acceptance.run_acceptance(
+    contract: contract(name: ^through_infer, head: v2.workflow.dag_acceptance.InferStage, tail: [], costs: []),
     candidate: candidate(source: candidate_dies_at_resolve_source),
     env: unbounded_env()
   )
@@ -226,19 +133,19 @@ test fn acceptance_blocks_infer_behind_a_failed_resolve() -> Bool {
 
 test fn acceptance_accounts_for_a_stage_the_contract_never_asked_for() -> Bool {
   match row_for(
-    receipt: run_acceptance(
-      contract: contract(name: ^tokenize_only, head: TokenizeStage, tail: [], costs: []),
+    receipt: v2.workflow.dag_acceptance.run_acceptance(
+      contract: contract(name: ^tokenize_only, head: v2.workflow.dag_acceptance.TokenizeStage, tail: [], costs: []),
       candidate: candidate(source: candidate_reaches_resolve_source),
       env: unbounded_env()
     ),
     label: ^obligation_infer
   ) {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       match row {
-        StageNotRun { obligation: _, reason: reason } =>
+        v2.workflow.dag_acceptance.StageNotRun { obligation: _, reason: reason } =>
           match reason {
-            NotRequiredByContract => true
+            v2.workflow.dag_acceptance.NotRequiredByContract => true
             _ => false
           }
         _ => false
@@ -247,93 +154,93 @@ test fn acceptance_accounts_for_a_stage_the_contract_never_asked_for() -> Bool {
 }
 
 test fn acceptance_budget_exhaustion_is_incomplete_never_rejected() -> Bool {
-  let receipt = run_acceptance(
+  let receipt = v2.workflow.dag_acceptance.run_acceptance(
     contract: contract(
       name: ^expensive_resolve,
-      head: ResolveStage,
+      head: v2.workflow.dag_acceptance.ResolveStage,
       tail: [],
-      costs: [StageCostRow { obligation: ResolveStage, required: millisecond(count: 1000) }]
+      costs: [v2.workflow.dag_acceptance.StageCostRow { obligation: v2.workflow.dag_acceptance.ResolveStage, required: std.measure.millisecond(count: 1000) }]
     ),
     candidate: candidate(source: candidate_dies_at_resolve_source),
-    env: AcceptanceEnvironment {
-      target_compile: fixture_executor(observation: TargetCompileDecided { verdict: TargetCompileAccepted }),
-      budget: VerifierBudgetTotal { total: millisecond(count: 1) }
+    env: v2.workflow.dag_acceptance.AcceptanceEnvironment {
+      target_compile: fixture_executor(observation: v2.workflow.dag_acceptance.TargetCompileDecided { verdict: v2.std.leaf_model_verification.TargetCompileAccepted }),
+      budget: v2.workflow.dag_acceptance.VerifierBudgetTotal { total: std.measure.millisecond(count: 1) }
     }
   )
   row_is_budget_unavailable(receipt: receipt, label: ^obligation_resolve)
     && verdict_is_incomplete(receipt: receipt)
 }
 
-fn rust_translation_claim() -> TranslationClaim {
-  TranslationClaim {
-    target: rust_target_model(),
+fn rust_translation_claim() -> v2.workflow.dag_acceptance.TranslationClaim {
+  v2.workflow.dag_acceptance.TranslationClaim {
+    target: v2.extdeps.languages.rust.rust_target_model(),
     target_identity: ^target_rust,
     emitter_identity: ^emitter_v2_emit
   }
 }
 
-fn rustc_target_compile_claim() -> TargetCompileClaim {
-  TargetCompileClaim {
-    translation: rust_emit_small_translation_claim(),
+fn rustc_target_compile_claim() -> v2.workflow.dag_acceptance.TargetCompileClaim {
+  v2.workflow.dag_acceptance.TargetCompileClaim {
+    translation: v2.extdeps.languages.rust_emit_small.rust_emit_small_translation_claim(),
     toolchain_identity: ^toolchain_rustc
   }
 }
 
 test fn acceptance_target_compile_prerequisite_is_its_own_translation() -> Bool {
   fold(
-    obligation_prerequisites(
-      obligation: TargetCompileStage { claim: rustc_target_compile_claim() }
+    v2.workflow.dag_acceptance.obligation_prerequisites(
+      obligation: v2.workflow.dag_acceptance.TargetCompileStage { claim: rustc_target_compile_claim() }
     ),
     init: false,
     f: fn(acc, p) {
-      acc || obligation_eq(
+      acc || v2.workflow.dag_acceptance.obligation_eq(
         a: p,
-        b: TranslateStage { claim: rust_emit_small_translation_claim() }
+        b: v2.workflow.dag_acceptance.TranslateStage { claim: v2.extdeps.languages.rust_emit_small.rust_emit_small_translation_claim() }
       )
     }
   )
 }
 
-fn row_kind(row: StageExecution) -> Symbol {
+fn row_kind(row: v2.workflow.dag_acceptance.StageExecution) -> v2.std.node.Symbol {
   match row {
-    StagePassed { obligation: _, receipt: _ } => ^row_passed
-    StagePassedWithFrontier { obligation: _, receipt: _, diagnostics: _ } => ^row_passed_with_frontier
-    StageRejected { obligation: _, refusal: _ } => ^row_rejected
-    StageNotRun { obligation: _, reason: _ } => ^row_not_run
-    StageUndecided { obligation: _, cause: _ } => ^row_undecided
+    v2.workflow.dag_acceptance.StagePassed { obligation: _, receipt: _ } => ^row_passed
+    v2.workflow.dag_acceptance.StagePassedWithFrontier { obligation: _, receipt: _, diagnostics: _ } => ^row_passed_with_frontier
+    v2.workflow.dag_acceptance.StageRejected { obligation: _, refusal: _ } => ^row_rejected
+    v2.workflow.dag_acceptance.StageNotRun { obligation: _, reason: _ } => ^row_not_run
+    v2.workflow.dag_acceptance.StageUndecided { obligation: _, cause: _ } => ^row_undecided
   }
 }
 
-fn observation_row_kind(observation: TargetCompileObservation) -> Symbol {
-  row_kind(row: target_compile_row(claim: rustc_target_compile_claim(), observation: observation))
+fn observation_row_kind(observation: v2.workflow.dag_acceptance.TargetCompileObservation) -> v2.std.node.Symbol {
+  row_kind(row: v2.workflow.dag_acceptance.target_compile_row(claim: rustc_target_compile_claim(), observation: observation))
 }
 
 test fn acceptance_target_compile_observations_partition_by_subject() -> Bool {
-  (observation_row_kind(observation: TargetCompileDecided { verdict: TargetCompileAccepted }) == ^row_passed)
+  (observation_row_kind(observation: v2.workflow.dag_acceptance.TargetCompileDecided { verdict: v2.std.leaf_model_verification.TargetCompileAccepted }) == ^row_passed)
     && (observation_row_kind(
-          observation: TargetCompileDecided {
-            verdict: TargetCompileRejected { diagnostic_code: ^some_target_diagnostic }
+          observation: v2.workflow.dag_acceptance.TargetCompileDecided {
+            verdict: v2.std.leaf_model_verification.TargetCompileRejected { diagnostic_code: ^some_target_diagnostic }
           }
         ) == ^row_rejected)
     && (observation_row_kind(
-          observation: TargetCompileFailedUnparsed { exit_code: 4, stderr_length: 0 }
+          observation: v2.workflow.dag_acceptance.TargetCompileFailedUnparsed { exit_code: 4, stderr_length: 0 }
         ) == ^row_undecided)
     && (observation_row_kind(
-          observation: TargetCompilerUnavailable { cause: "absent" }
+          observation: v2.workflow.dag_acceptance.TargetCompilerUnavailable { cause: "absent" }
         ) == ^row_not_run)
 }
 
 test fn acceptance_infer_row_for_a_resolvable_candidate_is_determinate() -> Bool {
   match row_for(
-    receipt: run_acceptance(
-      contract: contract(name: ^through_infer, head: InferStage, tail: [], costs: []),
+    receipt: v2.workflow.dag_acceptance.run_acceptance(
+      contract: contract(name: ^through_infer, head: v2.workflow.dag_acceptance.InferStage, tail: [], costs: []),
       candidate: candidate(source: candidate_reaches_resolve_source),
       env: unbounded_env()
     ),
     label: ^obligation_infer
   ) {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       (row_kind(row: row) == ^row_passed)
         || (row_kind(row: row) == ^row_passed_with_frontier)
         || (row_kind(row: row) == ^row_rejected)
@@ -341,31 +248,31 @@ test fn acceptance_infer_row_for_a_resolvable_candidate_is_determinate() -> Bool
 }
 
 test fn acceptance_fail_fast_skip_is_not_a_block() -> Bool {
-  let rejected_state = AcceptanceRunState {
+  let rejected_state = v2.workflow.dag_acceptance.AcceptanceRunState {
     rows: [],
-    resolved: optional_absent(),
-    inferred: optional_absent(),
+    resolved: std.optional.optional_absent(),
+    inferred: std.optional.optional_absent(),
     translations: [],
-    spent: millisecond(count: 0),
-    first_rejection: optional_present(value: ^obligation_eval)
+    spent: std.measure.millisecond(count: 0),
+    first_rejection: std.optional.optional_present(value: ^obligation_eval)
   }
-  let fail_fast = contract(name: ^ff, head: InferStage, tail: [], costs: [])
-  let full_ledger = DagAcceptanceContract {
+  let fail_fast = contract(name: ^ff, head: v2.workflow.dag_acceptance.InferStage, tail: [], costs: [])
+  let full_ledger = v2.workflow.dag_acceptance.DagAcceptanceContract {
     name: ^fl,
-    obligations: FreeSemigroup { head: InferStage, tail: [] },
-    policy: FullLedger,
+    obligations: std.algebra.FreeSemigroup { head: v2.workflow.dag_acceptance.InferStage, tail: [] },
+    policy: v2.workflow.dag_acceptance.FullLedger,
     stage_costs: []
   }
   skip_reason_is_decisive(contract: fail_fast, state: rejected_state)
     && !skip_reason_is_decisive(contract: full_ledger, state: rejected_state)
 }
 
-fn skip_reason_is_decisive(contract: DagAcceptanceContract, state: AcceptanceRunState) -> Bool {
-  match fail_fast_skip_reason(contract: contract, state: state) {
-    Absent => false
-    Present { value: reason } =>
+fn skip_reason_is_decisive(contract: v2.workflow.dag_acceptance.DagAcceptanceContract, state: v2.workflow.dag_acceptance.AcceptanceRunState) -> Bool {
+  match v2.workflow.dag_acceptance.fail_fast_skip_reason(contract: contract, state: state) {
+    std.optional.Absent => false
+    std.optional.Present { value: reason } =>
       match reason {
-        SkippedAfterDecisiveRejection { rejected_obligation: _ } => true
+        v2.workflow.dag_acceptance.SkippedAfterDecisiveRejection { rejected_obligation: _ } => true
         _ => false
       }
   }
@@ -373,10 +280,10 @@ fn skip_reason_is_decisive(contract: DagAcceptanceContract, state: AcceptanceRun
 
 test fn acceptance_translate_row_is_determinate() -> Bool {
   match row_for(
-    receipt: run_acceptance(
+    receipt: v2.workflow.dag_acceptance.run_acceptance(
       contract: contract(
         name: ^through_translate,
-        head: TranslateStage { claim: rust_translation_claim() },
+        head: (v2.workflow.dag_acceptance.TranslateStage { claim: rust_translation_claim() }),
         tail: [],
         costs: []
       ),
@@ -385,8 +292,8 @@ test fn acceptance_translate_row_is_determinate() -> Bool {
     ),
     label: ^target_rust
   ) {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       (row_kind(row: row) == ^row_passed)
         || (row_kind(row: row) == ^row_passed_with_frontier)
         || (row_kind(row: row) == ^row_rejected)
@@ -395,242 +302,242 @@ test fn acceptance_translate_row_is_determinate() -> Bool {
 
 data frontier_arm_note: String = "MEASURED PER PATH, 2026-08-21, ON THE HARNESS'S FIRST REAL SUBJECT. Subject: a call to a name no declaration provides — `fn caller() -> Int { undefined_callee_zzz(a: 1) }` and its .dag-source twin inside this file. Reported per path because gunbc.design_argument::guarantee_ladder requires it: source-to-v1-acceptance and source-to-v2-acceptance are different paths with independently different rungs, and a class's rung is the MINIMUM across them. Citing the strong path while the other stays quiet is the inflation that section names.\n\nV1 SEED PATH — REFUSES, typed and located: `resolve failed ... error: function 'undefined_callee_zzz' not found in scope`. The floor property holds there. CONTROL, because a refusal alone proves nothing: the same file shape with the callee DEFINED resolves, infers and EVALUATES to 1 through the same runner in the same session, refused only at the host return-type boundary. So the refusal is the treatment, not the setup.\n\nV2 PATH — the same property is answered two different ways depending on POSITION. An undeclared BARE VALUE name refuses at resolve carrying `resolve_reason_unbound_symbol`, so the vocabulary exists and fires. An undeclared CALLEE passes resolve with no diagnostic of any severity. STAGE CORRECTION (2026-09-12): the asymmetry is NOT inside resolve -- the callee is erased before resolve runs (gunbc.recurring_failure_mode.call_expression_erased_at_v2_body_lowering). The module then passes infer carrying `infer_grounding_not_derived` — a true statement about GROUNDING, which is a different property than the one that failed. Nothing on the v2 path reports the missing declaration itself.\n\nSO THE CLASS RUNG IS THE V2 PATH'S, and the grounding half is the declared FrontierAccepted state — a typed, located, counted diagnostic on an Accepted path, whose own carrier says so. The same reason symbol also drives outright REJECTIONS elsewhere, which is by design rather than a contradiction: infer emits it as a counted frontier row while every consumer demanding the derived fact turns it into a Violates witness. Severity is the consumer's, not the symbol's.\n\nWHAT IS NOT CONCLUDED HERE, deliberately: whether v2's resolve SHOULD refuse an undeclared callee, or whether deferring callee resolution past resolve is a considered design — method existence can be genuinely undecidable before types are known. This file files the MEASUREMENT, not a defect. What it establishes is that the question is now COUNTABLE per candidate, which is what a frontier row being its own constructor buys: a receipt that folded it into StagePassed would have reported this candidate as a clean pass through the entire chain."
 
-fn frontier_diagnostics() -> Diagnostics {
-  Some {
-    diagnostics: diagnostics_singleton(
-      d: Diagnostic {
+fn frontier_diagnostics() -> v2.std.diagnostic.Diagnostics {
+  v2.std.diagnostic.Some {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.std.diagnostic.Diagnostic {
         reason: ^some_advisory,
-        at: invariant_port_locus(port: ^acceptance_test_locus_port, invariant: ^some_advisory),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.invariant_port_locus(port: ^acceptance_test_locus_port, invariant: ^some_advisory),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     )
   }
 }
 
 test fn acceptance_frontier_pass_is_not_a_clean_pass() -> Bool {
-  let receipt = InferReceiptRow { node_count: 1 }
-  (row_kind(row: passed_row(obligation: InferStage, receipt: receipt, diagnostics: None)) == ^row_passed)
+  let receipt = v2.workflow.dag_acceptance.InferReceiptRow { node_count: 1 }
+  (row_kind(row: v2.workflow.dag_acceptance.passed_row(obligation: v2.workflow.dag_acceptance.InferStage, receipt: receipt, diagnostics: v2.std.diagnostic.None)) == ^row_passed)
     && (row_kind(
-          row: passed_row(obligation: InferStage, receipt: receipt, diagnostics: frontier_diagnostics())
+          row: v2.workflow.dag_acceptance.passed_row(obligation: v2.workflow.dag_acceptance.InferStage, receipt: receipt, diagnostics: frontier_diagnostics())
         ) == ^row_passed_with_frontier)
 }
 
 
-fn advisory_nonempty() -> NonEmptyDiagnostics {
-  diagnostics_singleton(
-    d: Diagnostic {
+fn advisory_nonempty() -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^some_advisory,
-      at: invariant_port_locus(port: ^acceptance_test_locus_port, invariant: ^some_advisory),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.invariant_port_locus(port: ^acceptance_test_locus_port, invariant: ^some_advisory),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
-fn passed_row_class() -> StageExecution {
-  passed_row(obligation: InferStage, receipt: InferReceiptRow { node_count: 1 }, diagnostics: None)
+fn passed_row_class() -> v2.workflow.dag_acceptance.StageExecution {
+  v2.workflow.dag_acceptance.passed_row(obligation: v2.workflow.dag_acceptance.InferStage, receipt: v2.workflow.dag_acceptance.InferReceiptRow { node_count: 1 }, diagnostics: v2.std.diagnostic.None)
 }
 
-fn frontier_row_class() -> StageExecution {
-  passed_row(obligation: InferStage, receipt: InferReceiptRow { node_count: 1 }, diagnostics: frontier_diagnostics())
+fn frontier_row_class() -> v2.workflow.dag_acceptance.StageExecution {
+  v2.workflow.dag_acceptance.passed_row(obligation: v2.workflow.dag_acceptance.InferStage, receipt: v2.workflow.dag_acceptance.InferReceiptRow { node_count: 1 }, diagnostics: frontier_diagnostics())
 }
 
-fn rejected_row_class() -> StageExecution {
-  StageRejected {
-    obligation: ResolveStage,
-    refusal: StageDiagnosticRefusal { diagnostics: advisory_nonempty() }
+fn rejected_row_class() -> v2.workflow.dag_acceptance.StageExecution {
+  v2.workflow.dag_acceptance.StageRejected {
+    obligation: v2.workflow.dag_acceptance.ResolveStage,
+    refusal: v2.workflow.dag_acceptance.StageDiagnosticRefusal { diagnostics: advisory_nonempty() }
   }
 }
 
-fn not_required_row_class() -> StageExecution {
-  StageNotRun { obligation: InferStage, reason: NotRequiredByContract }
+fn not_required_row_class() -> v2.workflow.dag_acceptance.StageExecution {
+  v2.workflow.dag_acceptance.StageNotRun { obligation: v2.workflow.dag_acceptance.InferStage, reason: v2.workflow.dag_acceptance.NotRequiredByContract }
 }
 
-fn budget_row_class() -> StageExecution {
-  StageNotRun {
-    obligation: ResolveStage,
-    reason: VerifierBudgetUnavailable {
-      required: millisecond(40000),
-      budget_total: millisecond(1000),
-      already_spent: millisecond(0)
+fn budget_row_class() -> v2.workflow.dag_acceptance.StageExecution {
+  v2.workflow.dag_acceptance.StageNotRun {
+    obligation: v2.workflow.dag_acceptance.ResolveStage,
+    reason: v2.workflow.dag_acceptance.VerifierBudgetUnavailable {
+      required: std.measure.millisecond(40000),
+      budget_total: std.measure.millisecond(1000),
+      already_spent: std.measure.millisecond(0)
     }
   }
 }
 
-fn undecided_row_class() -> StageExecution {
-  StageUndecided {
-    obligation: TargetCompileStage { claim: rustc_target_compile_claim() },
-    cause: TargetCompileFailureUnparsed { exit_code: 131, stderr_length: 9000 }
+fn undecided_row_class() -> v2.workflow.dag_acceptance.StageExecution {
+  v2.workflow.dag_acceptance.StageUndecided {
+    obligation: v2.workflow.dag_acceptance.TargetCompileStage { claim: rustc_target_compile_claim() },
+    cause: v2.workflow.dag_acceptance.TargetCompileFailureUnparsed { exit_code: 131, stderr_length: 9000 }
   }
 }
 
 test fn acceptance_partition_pins_each_outcome_class() -> Bool {
-  (stage_execution_outcome(row: passed_row_class()) == OutcomePassed)
-    && (stage_execution_outcome(row: frontier_row_class()) == OutcomePassedWithFrontier)
-    && (stage_execution_outcome(row: rejected_row_class()) == OutcomeRejected)
-    && (stage_execution_outcome(row: not_required_row_class()) == OutcomeNotRequired)
-    && (stage_execution_outcome(row: budget_row_class()) == OutcomeUnfinished)
-    && (stage_execution_outcome(row: undecided_row_class()) == OutcomeUnfinished)
+  (v2.workflow.dag_acceptance.stage_execution_outcome(row: passed_row_class()) == v2.workflow.dag_acceptance.OutcomePassed)
+    && (v2.workflow.dag_acceptance.stage_execution_outcome(row: frontier_row_class()) == v2.workflow.dag_acceptance.OutcomePassedWithFrontier)
+    && (v2.workflow.dag_acceptance.stage_execution_outcome(row: rejected_row_class()) == v2.workflow.dag_acceptance.OutcomeRejected)
+    && (v2.workflow.dag_acceptance.stage_execution_outcome(row: not_required_row_class()) == v2.workflow.dag_acceptance.OutcomeNotRequired)
+    && (v2.workflow.dag_acceptance.stage_execution_outcome(row: budget_row_class()) == v2.workflow.dag_acceptance.OutcomeUnfinished)
+    && (v2.workflow.dag_acceptance.stage_execution_outcome(row: undecided_row_class()) == v2.workflow.dag_acceptance.OutcomeUnfinished)
 }
 
 test fn acceptance_projections_fold_over_the_partition() -> Bool {
-  (row_rejection_label(row: passed_row_class()) == optional_absent())
-    && (row_unfinished_label(row: passed_row_class()) == optional_absent())
-    && (row_frontier_label(row: passed_row_class()) == optional_absent())
-    && (row_frontier_label(row: frontier_row_class()) == optional_present(value: ^obligation_infer))
-    && (row_rejection_label(row: frontier_row_class()) == optional_absent())
-    && (row_unfinished_label(row: frontier_row_class()) == optional_absent())
-    && (row_rejection_label(row: rejected_row_class()) == optional_present(value: ^obligation_resolve))
-    && (row_unfinished_label(row: rejected_row_class()) == optional_absent())
-    && (row_frontier_label(row: rejected_row_class()) == optional_absent())
-    && (row_rejection_label(row: not_required_row_class()) == optional_absent())
-    && (row_unfinished_label(row: not_required_row_class()) == optional_absent())
-    && (row_frontier_label(row: not_required_row_class()) == optional_absent())
-    && (row_unfinished_label(row: budget_row_class()) == optional_present(value: ^obligation_resolve))
-    && (row_rejection_label(row: budget_row_class()) == optional_absent())
-    && (row_frontier_label(row: budget_row_class()) == optional_absent())
-    && (row_unfinished_label(row: undecided_row_class()) == optional_present(value: ^toolchain_rustc))
-    && (row_rejection_label(row: undecided_row_class()) == optional_absent())
-    && (row_frontier_label(row: undecided_row_class()) == optional_absent())
+  (v2.workflow.dag_acceptance.row_rejection_label(row: passed_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_unfinished_label(row: passed_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_frontier_label(row: passed_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_frontier_label(row: frontier_row_class()) == std.optional.optional_present(value: ^obligation_infer))
+    && (v2.workflow.dag_acceptance.row_rejection_label(row: frontier_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_unfinished_label(row: frontier_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_rejection_label(row: rejected_row_class()) == std.optional.optional_present(value: ^obligation_resolve))
+    && (v2.workflow.dag_acceptance.row_unfinished_label(row: rejected_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_frontier_label(row: rejected_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_rejection_label(row: not_required_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_unfinished_label(row: not_required_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_frontier_label(row: not_required_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_unfinished_label(row: budget_row_class()) == std.optional.optional_present(value: ^obligation_resolve))
+    && (v2.workflow.dag_acceptance.row_rejection_label(row: budget_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_frontier_label(row: budget_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_unfinished_label(row: undecided_row_class()) == std.optional.optional_present(value: ^toolchain_rustc))
+    && (v2.workflow.dag_acceptance.row_rejection_label(row: undecided_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.row_frontier_label(row: undecided_row_class()) == std.optional.optional_absent())
 }
 
 test fn acceptance_first_rejection_folds_over_the_partition() -> Bool {
-  (acceptance_first_rejection(prior: optional_present(value: ^obligation_parse), row: rejected_row_class())
-      == optional_present(value: ^obligation_parse))
-    && (acceptance_first_rejection(prior: optional_absent(), row: rejected_row_class())
-      == optional_present(value: ^obligation_resolve))
-    && (acceptance_first_rejection(prior: optional_absent(), row: passed_row_class()) == optional_absent())
-    && (acceptance_first_rejection(prior: optional_absent(), row: frontier_row_class()) == optional_absent())
-    && (acceptance_first_rejection(prior: optional_absent(), row: not_required_row_class()) == optional_absent())
-    && (acceptance_first_rejection(prior: optional_absent(), row: budget_row_class()) == optional_absent())
-    && (acceptance_first_rejection(prior: optional_absent(), row: undecided_row_class()) == optional_absent())
+  (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_present(value: ^obligation_parse), row: rejected_row_class())
+      == std.optional.optional_present(value: ^obligation_parse))
+    && (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_absent(), row: rejected_row_class())
+      == std.optional.optional_present(value: ^obligation_resolve))
+    && (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_absent(), row: passed_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_absent(), row: frontier_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_absent(), row: not_required_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_absent(), row: budget_row_class()) == std.optional.optional_absent())
+    && (v2.workflow.dag_acceptance.acceptance_first_rejection(prior: std.optional.optional_absent(), row: undecided_row_class()) == std.optional.optional_absent())
 }
 
-fn partition_receipt(rows: List<StageExecution>) -> DagAcceptanceReceipt {
-  DagAcceptanceReceipt {
+fn partition_receipt(rows: std.types.List<v2.workflow.dag_acceptance.StageExecution>) -> v2.workflow.dag_acceptance.DagAcceptanceReceipt {
+  v2.workflow.dag_acceptance.DagAcceptanceReceipt {
     contract_name: ^acceptance_partition_control,
-    candidate_identity: content_hash_atom(value: ^acceptance_partition_control),
+    candidate_identity: std.content_hash.content_hash_atom(value: ^acceptance_partition_control),
     rows: rows
   }
 }
 
 test fn acceptance_verdict_folds_over_the_partition() -> Bool {
-  (match acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), rejected_row_class(), frontier_row_class()])) {
-     AcceptanceContractRejected { first_rejection: f, further_rejections: rest } =>
-       (f == ^obligation_resolve) && (length(xs: rest) == 0)
+  (match v2.workflow.dag_acceptance.acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), rejected_row_class(), frontier_row_class()])) {
+     v2.workflow.dag_acceptance.AcceptanceContractRejected { first_rejection: f, further_rejections: rest } =>
+       (f == ^obligation_resolve) && (std.algebra.length(xs: rest) == 0)
      _ => false
    })
-    && (match acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), not_required_row_class(), budget_row_class()])) {
-         AcceptanceContractIncomplete { first_unfinished: f, further_unfinished: rest } =>
-           (f == ^obligation_resolve) && (length(xs: rest) == 0)
+    && (match v2.workflow.dag_acceptance.acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), not_required_row_class(), budget_row_class()])) {
+         v2.workflow.dag_acceptance.AcceptanceContractIncomplete { first_unfinished: f, further_unfinished: rest } =>
+           (f == ^obligation_resolve) && (std.algebra.length(xs: rest) == 0)
          _ => false
        })
-    && (match acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), not_required_row_class()])) {
-         AcceptanceContractSatisfied { frontier_stages: f } => length(xs: f) == 0
+    && (match v2.workflow.dag_acceptance.acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), not_required_row_class()])) {
+         v2.workflow.dag_acceptance.AcceptanceContractSatisfied { frontier_stages: f } => std.algebra.length(xs: f) == 0
          _ => false
        })
-    && (match acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), frontier_row_class(), not_required_row_class()])) {
-         AcceptanceContractSatisfied { frontier_stages: f } =>
-           (length(xs: f) == 1) && (collect_labels(rows: [frontier_row_class()], select: row_frontier_label) == [^obligation_infer])
+    && (match v2.workflow.dag_acceptance.acceptance_verdict(receipt: partition_receipt(rows: [passed_row_class(), frontier_row_class(), not_required_row_class()])) {
+         v2.workflow.dag_acceptance.AcceptanceContractSatisfied { frontier_stages: f } =>
+           (std.algebra.length(xs: f) == 1) && (v2.workflow.dag_acceptance.collect_labels(rows: [frontier_row_class()], select: v2.workflow.dag_acceptance.row_frontier_label) == [^obligation_infer])
          _ => false
        })
 }
 
 test fn acceptance_collect_labels_folds_over_the_partition() -> Bool {
-  (collect_labels(rows: [passed_row_class(), rejected_row_class(), not_required_row_class()], select: row_rejection_label)
+  (v2.workflow.dag_acceptance.collect_labels(rows: [passed_row_class(), rejected_row_class(), not_required_row_class()], select: v2.workflow.dag_acceptance.row_rejection_label)
       == [^obligation_resolve])
-    && (collect_labels(rows: [passed_row_class(), not_required_row_class(), frontier_row_class()], select: row_rejection_label)
+    && (v2.workflow.dag_acceptance.collect_labels(rows: [passed_row_class(), not_required_row_class(), frontier_row_class()], select: v2.workflow.dag_acceptance.row_rejection_label)
       == [])
-    && (collect_labels(rows: [not_required_row_class(), budget_row_class(), undecided_row_class()], select: row_unfinished_label)
+    && (v2.workflow.dag_acceptance.collect_labels(rows: [not_required_row_class(), budget_row_class(), undecided_row_class()], select: v2.workflow.dag_acceptance.row_unfinished_label)
       == [^obligation_resolve, ^toolchain_rustc])
-    && (collect_labels(rows: [not_required_row_class(), passed_row_class(), rejected_row_class()], select: row_unfinished_label)
+    && (v2.workflow.dag_acceptance.collect_labels(rows: [not_required_row_class(), passed_row_class(), rejected_row_class()], select: v2.workflow.dag_acceptance.row_unfinished_label)
       == [])
-    && (collect_labels(rows: [frontier_row_class(), rejected_row_class(), undecided_row_class()], select: row_frontier_label)
+    && (v2.workflow.dag_acceptance.collect_labels(rows: [frontier_row_class(), rejected_row_class(), undecided_row_class()], select: v2.workflow.dag_acceptance.row_frontier_label)
       == [^obligation_infer])
-    && (collect_labels(rows: [passed_row_class(), rejected_row_class(), not_required_row_class()], select: row_frontier_label)
+    && (v2.workflow.dag_acceptance.collect_labels(rows: [passed_row_class(), rejected_row_class(), not_required_row_class()], select: v2.workflow.dag_acceptance.row_frontier_label)
       == [])
 }
 
 
-fn a7_fresh_state() -> AcceptanceRunState {
-  AcceptanceRunState {
+fn a7_fresh_state() -> v2.workflow.dag_acceptance.AcceptanceRunState {
+  v2.workflow.dag_acceptance.AcceptanceRunState {
     rows: [],
-    resolved: optional_absent(),
-    inferred: optional_absent(),
+    resolved: std.optional.optional_absent(),
+    inferred: std.optional.optional_absent(),
     translations: [],
-    spent: millisecond(count: 0),
-    first_rejection: optional_absent()
+    spent: std.measure.millisecond(count: 0),
+    first_rejection: std.optional.optional_absent()
   }
 }
 
-fn a7_eval_claim() -> EvalClaim {
-  EvalClaim {
+fn a7_eval_claim() -> v2.workflow.dag_acceptance.EvalClaim {
+  v2.workflow.dag_acceptance.EvalClaim {
     identity: ^a7_eval,
     evaluated_function: ^a7_eval,
-    runtime: symbol_type_node(),
-    budget: NoDeclaredCandidateBudget,
-    expectation: EvaluatesWithoutRefusal
+    runtime: v2.std.node.symbol_type_node(),
+    budget: v2.workflow.dag_acceptance.NoDeclaredCandidateBudget,
+    expectation: v2.workflow.dag_acceptance.EvaluatesWithoutRefusal
   }
 }
 
-fn a7_execute_pins_cause(obligation: DagStageObligation) -> String {
-  match execute_obligation(state: a7_fresh_state(), env: unbounded_env(), obligation: obligation) {
-    AcceptanceRunState { rows: rows } =>
-      match fold(rows, init: optional_absent(), f: fn(acc, row) {
+fn a7_execute_pins_cause(obligation: v2.workflow.dag_acceptance.DagStageObligation) -> String {
+  match v2.workflow.dag_acceptance.execute_obligation(state: a7_fresh_state(), env: unbounded_env(), obligation: obligation) {
+    v2.workflow.dag_acceptance.AcceptanceRunState { rows: rows } =>
+      match fold(rows, init: std.optional.optional_absent(), f: fn(acc, row) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match row {
-              StageNotRun { reason: ExecutorUnavailable { cause: cause } } => optional_present(value: cause)
-              _ => optional_absent()
+              v2.workflow.dag_acceptance.StageNotRun { reason: v2.workflow.dag_acceptance.ExecutorUnavailable { cause: cause } } => std.optional.optional_present(value: cause)
+              _ => std.optional.optional_absent()
             }
         }
       }) {
-        Present { value: cause } => cause
-        Absent => "a7:no-executor-unavailable-not-run-row-produced"
+        std.optional.Present { value: cause } => cause
+        std.optional.Absent => "a7:no-executor-unavailable-not-run-row-produced"
       }
   }
 }
 
 test fn a7_obligation_front_end_depth_pins_main_values() -> Bool {
-  (obligation_front_end_depth(obligation: TokenizeStage) == 1)
-    && (obligation_front_end_depth(obligation: ParseStage) == 2)
-    && (obligation_front_end_depth(obligation: NormalizeStage) == 3)
-    && (obligation_front_end_depth(obligation: ResolveStage) == 4)
-    && (obligation_front_end_depth(obligation: InferStage) == 4)
-    && (obligation_front_end_depth(obligation: EvalStage { claim: a7_eval_claim() }) == 4)
-    && (obligation_front_end_depth(obligation: TranslateStage { claim: rust_translation_claim() }) == 4)
-    && (obligation_front_end_depth(obligation: TargetCompileStage { claim: rustc_target_compile_claim() }) == 4)
+  (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.TokenizeStage) == 1)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.ParseStage) == 2)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.NormalizeStage) == 3)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.ResolveStage) == 4)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.InferStage) == 4)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.EvalStage { claim: a7_eval_claim() }) == 4)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.TranslateStage { claim: rust_translation_claim() }) == 4)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: v2.workflow.dag_acceptance.TargetCompileStage { claim: rustc_target_compile_claim() }) == 4)
 }
 
 test fn a7_is_front_end_obligation_pins_main_values() -> Bool {
-  (is_front_end_obligation(obligation: TokenizeStage))
-    && (is_front_end_obligation(obligation: ParseStage))
-    && (is_front_end_obligation(obligation: NormalizeStage))
-    && (is_front_end_obligation(obligation: ResolveStage))
-    && (!is_front_end_obligation(obligation: InferStage))
-    && (!is_front_end_obligation(obligation: EvalStage { claim: a7_eval_claim() }))
-    && (!is_front_end_obligation(obligation: TranslateStage { claim: rust_translation_claim() }))
-    && (!is_front_end_obligation(obligation: TargetCompileStage { claim: rustc_target_compile_claim() }))
+  (v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.TokenizeStage))
+    && (v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.ParseStage))
+    && (v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.NormalizeStage))
+    && (v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.ResolveStage))
+    && (!v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.InferStage))
+    && (!v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.EvalStage { claim: a7_eval_claim() }))
+    && (!v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.TranslateStage { claim: rust_translation_claim() }))
+    && (!v2.workflow.dag_acceptance.is_front_end_obligation(obligation: v2.workflow.dag_acceptance.TargetCompileStage { claim: rustc_target_compile_claim() }))
 }
 
 test fn a7_execute_obligation_pins_fresh_state_causes() -> Bool {
-  (a7_execute_pins_cause(TokenizeStage) == "front-end obligations execute inside the staged front-end fold")
-    && (a7_execute_pins_cause(ParseStage) == "front-end obligations execute inside the staged front-end fold")
-    && (a7_execute_pins_cause(NormalizeStage) == "front-end obligations execute inside the staged front-end fold")
-    && (a7_execute_pins_cause(ResolveStage) == "front-end obligations execute inside the staged front-end fold")
-    && (a7_execute_pins_cause(InferStage) == "resolve passed but the staged front end carried no resolved module")
-    && (a7_execute_pins_cause(EvalStage { claim: a7_eval_claim() }) == "infer passed but no inferred tree was carried")
-    && (a7_execute_pins_cause(TranslateStage { claim: rust_translation_claim() }) == "infer passed but no inferred tree was carried")
-    && (a7_execute_pins_cause(TargetCompileStage { claim: rustc_target_compile_claim() }) == "no emitted target source was recorded for the declared translation")
+  (a7_execute_pins_cause(v2.workflow.dag_acceptance.TokenizeStage) == "front-end obligations execute inside the staged front-end fold")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.ParseStage) == "front-end obligations execute inside the staged front-end fold")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.NormalizeStage) == "front-end obligations execute inside the staged front-end fold")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.ResolveStage) == "front-end obligations execute inside the staged front-end fold")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.InferStage) == "resolve passed but the staged front end carried no resolved module")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.EvalStage { claim: a7_eval_claim() }) == "infer passed but no inferred tree was carried")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.TranslateStage { claim: rust_translation_claim() }) == "infer passed but no inferred tree was carried")
+    && (a7_execute_pins_cause(v2.workflow.dag_acceptance.TargetCompileStage { claim: rustc_target_compile_claim() }) == "no emitted target source was recorded for the declared translation")
 }
 
 test fn a7_partition_keeps_front_end_and_back_end_apart() -> Bool {
-  let front = ResolveStage
-  let back = TargetCompileStage { claim: rustc_target_compile_claim() }
-  (is_front_end_obligation(obligation: front))
-    && (!is_front_end_obligation(obligation: back))
-    && (obligation_front_end_depth(obligation: front) == 4)
-    && (obligation_front_end_depth(obligation: back) == 4)
+  let front = v2.workflow.dag_acceptance.ResolveStage
+  let back = v2.workflow.dag_acceptance.TargetCompileStage { claim: rustc_target_compile_claim() }
+  (v2.workflow.dag_acceptance.is_front_end_obligation(obligation: front))
+    && (!v2.workflow.dag_acceptance.is_front_end_obligation(obligation: back))
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: front) == 4)
+    && (v2.workflow.dag_acceptance.obligation_front_end_depth(obligation: back) == 4)
     && (a7_execute_pins_cause(front) == "front-end obligations execute inside the staged front-end fold")
     && (a7_execute_pins_cause(back) == "no emitted target source was recorded for the declared translation")
 }

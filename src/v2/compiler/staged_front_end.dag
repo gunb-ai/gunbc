@@ -1,35 +1,5 @@
 module v2.compiler.staged_front_end
 
-import std.types { List }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { authored_parse_annotations, authored_parse_semantic, parse_module_authored }
-import v2.compiler.resolve { ResolvedTree, resolve }
-import v2.compiler.tokenize { tokenize_artifact }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.languages.dag.syntax { strip_line_comment_delimiter }
-import std.algebra { list_snoc_item, length }
-import std.source_annotation { source_annotation_graph_rows }
-import v2.std.compilers.lexing { LexArtifact, lex_artifact_semantic_tokens, token_stream_remaining_count }
-import v2.std.language_model { LanguageModel }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus,
-  Diagnostics,
-  None,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  diagnostics_merge,
-  rejected_with_pending,
-}
-import v2.std.node { Node, Symbol, node_subtree_count }
 
 type FrontEndStage
   = FrontEndTokenize
@@ -47,20 +17,20 @@ type FrontEndStageStep
   = FrontEndStagePassed {
       stage: FrontEndStage,
       receipt: FrontEndStageReceipt,
-      diagnostics: Diagnostics
+      diagnostics: v2.std.diagnostic.Diagnostics
     }
   | FrontEndStageRejected {
       stage: FrontEndStage,
-      diagnostics: NonEmptyDiagnostics
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
     }
 
 type FrontEndCompletion
-  = FrontEndResolvedModule { resolved: ResolvedTree }
+  = FrontEndResolvedModule { resolved: v2.compiler.resolve.ResolvedTree }
   | FrontEndRefused
   | FrontEndBoundReached { last: FrontEndStage }
 
 type FrontEndRun {
-  steps: List<FrontEndStageStep>,
+  steps: std.types.List<FrontEndStageStep>,
   completion: FrontEndCompletion
 }
 
@@ -76,24 +46,24 @@ fn front_end_stage_index(stage: FrontEndStage) -> Int {
 data front_end_full_depth: Int = 4
 
 fn front_end_passed(
-  steps: List<FrontEndStageStep>,
+  steps: std.types.List<FrontEndStageStep>,
   stage: FrontEndStage,
   receipt: FrontEndStageReceipt,
-  diagnostics: Diagnostics
-) -> List<FrontEndStageStep> {
-  list_snoc_item(
+  diagnostics: v2.std.diagnostic.Diagnostics
+) -> std.types.List<FrontEndStageStep> {
+  std.algebra.list_snoc_item(
     xs: steps,
     item: FrontEndStagePassed { stage: stage, receipt: receipt, diagnostics: diagnostics }
   )
 }
 
 fn front_end_stopped(
-  steps: List<FrontEndStageStep>,
+  steps: std.types.List<FrontEndStageStep>,
   stage: FrontEndStage,
-  diagnostics: NonEmptyDiagnostics
+  diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
 ) -> FrontEndRun {
   FrontEndRun {
-    steps: list_snoc_item(
+    steps: std.algebra.list_snoc_item(
       xs: steps,
       item: FrontEndStageRejected { stage: stage, diagnostics: diagnostics }
     ),
@@ -101,32 +71,32 @@ fn front_end_stopped(
   }
 }
 
-fn run_front_end(source: String, file: Symbol) -> FrontEndRun {
+fn run_front_end(source: String, file: v2.std.node.Symbol) -> FrontEndRun {
   run_front_end_to(source: source, file: file, depth: front_end_full_depth)
 }
 
-fn run_front_end_to(source: String, file: Symbol, depth: Int) -> FrontEndRun {
-  front_end_tokenize_step(source: source, file: file, lm: dag_language_model(), depth: depth)
+fn run_front_end_to(source: String, file: v2.std.node.Symbol, depth: Int) -> FrontEndRun {
+  front_end_tokenize_step(source: source, file: file, lm: v2.extdeps.languages.dag.dag_language_model(), depth: depth)
 }
 
 fn front_end_bounded(
-  steps: List<FrontEndStageStep>,
+  steps: std.types.List<FrontEndStageStep>,
   stage: FrontEndStage
 ) -> FrontEndRun {
   FrontEndRun { steps: steps, completion: FrontEndBoundReached { last: stage } }
 }
 
-fn front_end_tokenize_step(source: String, file: Symbol, lm: LanguageModel, depth: Int) -> FrontEndRun {
-  match tokenize_artifact(text: source, file: file, rules: lm.lex) {
-    Rejected { diagnostics: r } =>
+fn front_end_tokenize_step(source: String, file: v2.std.node.Symbol, lm: v2.std.language_model.LanguageModel, depth: Int) -> FrontEndRun {
+  match v2.compiler.tokenize.tokenize_artifact(text: source, file: file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       front_end_stopped(steps: [], stage: FrontEndTokenize, diagnostics: r)
-    Accepted { value: artifact, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } =>
       front_end_continue_parse(
         steps: front_end_passed(
           steps: [],
           stage: FrontEndTokenize,
           receipt: TokenizedSource {
-            token_count: token_stream_remaining_count(stream: lex_artifact_semantic_tokens(artifact: artifact))
+            token_count: v2.std.compilers.lexing.token_stream_remaining_count(stream: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact))
           },
           diagnostics: d
         ),
@@ -138,9 +108,9 @@ fn front_end_tokenize_step(source: String, file: Symbol, lm: LanguageModel, dept
 }
 
 fn front_end_continue_parse(
-  steps: List<FrontEndStageStep>,
-  artifact: LexArtifact,
-  lm: LanguageModel,
+  steps: std.types.List<FrontEndStageStep>,
+  artifact: v2.std.compilers.lexing.LexArtifact,
+  lm: v2.std.language_model.LanguageModel,
   depth: Int
 ) -> FrontEndRun {
   if depth <= front_end_stage_index(stage: FrontEndTokenize) {
@@ -151,27 +121,27 @@ fn front_end_continue_parse(
 }
 
 fn front_end_parse_step(
-  steps: List<FrontEndStageStep>,
-  artifact: LexArtifact,
-  lm: LanguageModel,
+  steps: std.types.List<FrontEndStageStep>,
+  artifact: v2.std.compilers.lexing.LexArtifact,
+  lm: v2.std.language_model.LanguageModel,
   depth: Int
 ) -> FrontEndRun {
-  match parse_module_authored(
+  match v2.compiler.parse.parse_module_authored(
     artifact: artifact,
     grammar: lm.grammar,
-    annotation_text: fn(t) { strip_line_comment_delimiter(lexeme: t) }
+    annotation_text: fn(t) { extdeps.languages.dag.syntax.strip_line_comment_delimiter(lexeme: t) }
   ) {
-    Rejected { diagnostics: r } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       front_end_stopped(steps: steps, stage: FrontEndParse, diagnostics: r)
-    Accepted { value: authored, diagnostics: d } =>
-      let semantic = authored_parse_semantic(artifact: authored)
+    v2.std.diagnostic.Accepted { value: authored, diagnostics: d } =>
+      let semantic = v2.compiler.parse.authored_parse_semantic(artifact: authored)
       front_end_continue_normalize(
         steps: front_end_passed(
           steps: steps,
           stage: FrontEndParse,
           receipt: ParsedModule {
-            node_count: node_subtree_count(n: semantic.tree),
-            annotation_count: length(xs: source_annotation_graph_rows(graph: authored_parse_annotations(artifact: authored))),
+            node_count: v2.std.node.node_subtree_count(n: semantic.tree),
+            annotation_count: std.algebra.length(xs: std.source_annotation.source_annotation_graph_rows(graph: v2.compiler.parse.authored_parse_annotations(artifact: authored))),
           },
           diagnostics: d
         ),
@@ -184,9 +154,9 @@ fn front_end_parse_step(
 
 
 fn front_end_continue_normalize(
-  steps: List<FrontEndStageStep>,
-  parse_tree: Node,
-  lm: LanguageModel,
+  steps: std.types.List<FrontEndStageStep>,
+  parse_tree: v2.std.node.Node,
+  lm: v2.std.language_model.LanguageModel,
   depth: Int
 ) -> FrontEndRun {
   if depth <= front_end_stage_index(stage: FrontEndParse) {
@@ -197,20 +167,20 @@ fn front_end_continue_normalize(
 }
 
 fn front_end_normalize_step(
-  steps: List<FrontEndStageStep>,
-  parse_tree: Node,
-  lm: LanguageModel,
+  steps: std.types.List<FrontEndStageStep>,
+  parse_tree: v2.std.node.Node,
+  lm: v2.std.language_model.LanguageModel,
   depth: Int
 ) -> FrontEndRun {
-  match normalize(parse_tree: parse_tree) {
-    Rejected { diagnostics: r } =>
+  match v2.compiler.normalize.normalize(parse_tree: parse_tree) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       front_end_stopped(steps: steps, stage: FrontEndNormalize, diagnostics: r)
-    Accepted { value: normalized, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: normalized, diagnostics: d } =>
       front_end_continue_resolve(
         steps: front_end_passed(
           steps: steps,
           stage: FrontEndNormalize,
-          receipt: NormalizedModule { node_count: node_subtree_count(n: normalized.root) },
+          receipt: NormalizedModule { node_count: v2.std.node.node_subtree_count(n: normalized.root) },
           diagnostics: d
         ),
         normalized: normalized,
@@ -221,9 +191,9 @@ fn front_end_normalize_step(
 }
 
 fn front_end_continue_resolve(
-  steps: List<FrontEndStageStep>,
-  normalized: NormalizedTree,
-  lm: LanguageModel,
+  steps: std.types.List<FrontEndStageStep>,
+  normalized: v2.compiler.normalized_tree.NormalizedTree,
+  lm: v2.std.language_model.LanguageModel,
   depth: Int
 ) -> FrontEndRun {
   if depth <= front_end_stage_index(stage: FrontEndNormalize) {
@@ -234,19 +204,19 @@ fn front_end_continue_resolve(
 }
 
 fn front_end_resolve_step(
-  steps: List<FrontEndStageStep>,
-  normalized: NormalizedTree,
-  lm: LanguageModel
+  steps: std.types.List<FrontEndStageStep>,
+  normalized: v2.compiler.normalized_tree.NormalizedTree,
+  lm: v2.std.language_model.LanguageModel
 ) -> FrontEndRun {
-  match resolve(tree: normalized, lm: lm) {
-    Rejected { diagnostics: r } =>
+  match v2.compiler.resolve.resolve(tree: normalized, lm: lm) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
       front_end_stopped(steps: steps, stage: FrontEndResolve, diagnostics: r)
-    Accepted { value: resolved, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: d } =>
       FrontEndRun {
         steps: front_end_passed(
           steps: steps,
           stage: FrontEndResolve,
-          receipt: ResolvedModule { node_count: node_subtree_count(n: resolved.root) },
+          receipt: ResolvedModule { node_count: v2.std.node.node_subtree_count(n: resolved.root) },
           diagnostics: d
         ),
         completion: FrontEndResolvedModule { resolved: resolved }
@@ -254,54 +224,54 @@ fn front_end_resolve_step(
   }
 }
 
-fn front_end_accumulated_diagnostics(steps: List<FrontEndStageStep>) -> Diagnostics {
-  fold(steps, init: None, f: fn(acc, step) {
+fn front_end_accumulated_diagnostics(steps: std.types.List<FrontEndStageStep>) -> v2.std.diagnostic.Diagnostics {
+  fold(steps, init: v2.std.diagnostic.None, f: fn(acc, step) {
     match step {
       FrontEndStagePassed { stage: _, receipt: _, diagnostics: d } =>
-        diagnostics_merge(outer: acc, inner: d)
+        v2.std.diagnostic.diagnostics_merge(outer: acc, inner: d)
       FrontEndStageRejected { stage: _, diagnostics: _ } => acc
     }
   })
 }
 
-fn front_end_first_refusal(steps: List<FrontEndStageStep>) -> Optional<NonEmptyDiagnostics> {
-  fold(steps, init: optional_absent(), f: fn(acc, step) {
+fn front_end_first_refusal(steps: std.types.List<FrontEndStageStep>) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  fold(steps, init: std.optional.optional_absent(), f: fn(acc, step) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match step {
-          FrontEndStagePassed { stage: _, receipt: _, diagnostics: _ } => optional_absent()
-          FrontEndStageRejected { stage: _, diagnostics: r } => optional_present(value: r)
+          FrontEndStagePassed { stage: _, receipt: _, diagnostics: _ } => std.optional.optional_absent()
+          FrontEndStageRejected { stage: _, diagnostics: r } => std.optional.optional_present(value: r)
         }
     }
   })
 }
 
-fn front_end_run_outcome(run: FrontEndRun) -> Outcome<ResolvedTree> {
+fn front_end_run_outcome(run: FrontEndRun) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match front_end_first_refusal(steps: run.steps) {
-    Present { value: r } =>
-      Rejected {
-        diagnostics: rejected_with_pending(
+    std.optional.Present { value: r } =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.rejected_with_pending(
           pending: front_end_accumulated_diagnostics(steps: run.steps),
           rejected: r
         )
       }
-    Absent =>
+    std.optional.Absent =>
       match run.completion {
         FrontEndResolvedModule { resolved: resolved } =>
-          Accepted {
+          v2.std.diagnostic.Accepted {
             value: resolved,
             diagnostics: front_end_accumulated_diagnostics(steps: run.steps)
           }
         FrontEndBoundReached { last: last } =>
-          Rejected { diagnostics: front_end_bounded_diagnostics(last: last) }
+          v2.std.diagnostic.Rejected { diagnostics: front_end_bounded_diagnostics(last: last) }
         FrontEndRefused =>
-          Rejected { diagnostics: front_end_incomplete_diagnostics() }
+          v2.std.diagnostic.Rejected { diagnostics: front_end_incomplete_diagnostics() }
       }
   }
 }
 
-fn front_end_bound_reason(stage: FrontEndStage) -> Symbol {
+fn front_end_bound_reason(stage: FrontEndStage) -> v2.std.node.Symbol {
   match stage {
     FrontEndTokenize => ^staged_front_end_bounded_after_tokenize
     FrontEndParse => ^staged_front_end_bounded_after_parse
@@ -310,22 +280,22 @@ fn front_end_bound_reason(stage: FrontEndStage) -> Symbol {
   }
 }
 
-fn front_end_bounded_diagnostics(last: FrontEndStage) -> NonEmptyDiagnostics {
-  diagnostics_singleton(
-    d: Diagnostic {
+fn front_end_bounded_diagnostics(last: FrontEndStage) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
       reason: front_end_bound_reason(stage: last),
-      at: invariant_port_locus(port: ^staged_front_end_locus_port, invariant: front_end_bound_reason(stage: last)),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.invariant_port_locus(port: ^staged_front_end_locus_port, invariant: front_end_bound_reason(stage: last)),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
 
-fn front_end_incomplete_diagnostics() -> NonEmptyDiagnostics {
-  diagnostics_singleton(
-    d: Diagnostic {
+fn front_end_incomplete_diagnostics() -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.diagnostics_singleton(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^staged_front_end_run_incomplete,
-      at: invariant_port_locus(port: ^staged_front_end_locus_port, invariant: ^staged_front_end_run_incomplete),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.invariant_port_locus(port: ^staged_front_end_locus_port, invariant: ^staged_front_end_run_incomplete),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }

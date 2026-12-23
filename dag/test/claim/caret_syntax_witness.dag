@@ -1,11 +1,5 @@
 module test.claim.caret_syntax_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn caret_probe5b_source() -> String {
   "module caret.probe5b\n\nfn probe() -> Bool {\n  let sugar = ^(1)\n  true\n}\n"
@@ -19,11 +13,11 @@ fn caret_emit_disc_source() -> String {
   "module caret.emit_disc\n\ntype CaretShape\n  = CaretAlpha { x: Int }\n\nfn caret_disc() -> String {\n  let v = CaretAlpha { x: 1 }\n  discriminant(v: ^(v))\n}\n"
 }
 
-test data w_caret_paren_let_binding_compiles_clean_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_probe5b_source())), "src/caret_probe5b.rs", [], [])
+test data w_caret_paren_let_binding_compiles_clean_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(caret_probe5b_source())), "src/caret_probe5b.rs", [], [])
 
-test data w_caret_ident_emits_as_symbol_literal_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_emit_tag_source())), "src/caret_emit_tag.rs", ["\"caret_emit_tag\""], [])
+test data w_caret_ident_emits_as_symbol_literal_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(caret_emit_tag_source())), "src/caret_emit_tag.rs", ["\"caret_emit_tag\""], [])
 
-test data w_caret_paren_emits_as_discriminant_sugar_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_emit_disc_source())), "src/caret_emit_disc.rs", ["CaretAlpha"], ["compile_error"])
+test data w_caret_paren_emits_as_discriminant_sugar_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(caret_emit_disc_source())), "src/caret_emit_disc.rs", ["CaretAlpha"], ["compile_error"])

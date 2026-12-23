@@ -1,12 +1,9 @@
 module extdeps.languages.toml.types
 
-import std.types { Bool, String, List, Int }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "toml.io/en/v1.0.0"
   }
 }
@@ -15,8 +12,8 @@ type TomlValue
   = TomlString { value: String }
   | TomlInteger { value: Int }
   | TomlBool { value: Bool }
-  | TomlArray { elements: List<TomlValue> }
-  | TomlInlineTable { entries: List<TomlKeyValue> }
+  | TomlArray { elements: std.types.List<TomlValue> }
+  | TomlInlineTable { entries: std.types.List<TomlKeyValue> }
 
 type TomlKeyValue {
   key: String
@@ -24,27 +21,27 @@ type TomlKeyValue {
 }
 
 type TomlEntry {
-  leading_comments: List<String>
+  leading_comments: std.types.List<String>
   pair: TomlKeyValue
   trailing_comment: String?
 }
 
 type TomlTable {
   name: String?
-  leading_comments: List<String>
-  entries: List<TomlEntry>
+  leading_comments: std.types.List<String>
+  entries: std.types.List<TomlEntry>
 }
 
 type TomlDocument {
-  preamble_comments: List<String>
-  tables: List<TomlTable>
+  preamble_comments: std.types.List<String>
+  tables: std.types.List<TomlTable>
 }
 
 fn toml_entry(key: String, value: TomlValue) -> TomlEntry {
   TomlEntry { leading_comments: [], pair: TomlKeyValue { key: key, value: value }, trailing_comment: none }
 }
 
-fn toml_entry_noted(key: String, value: TomlValue, leading_comments: List<String>) -> TomlEntry {
+fn toml_entry_noted(key: String, value: TomlValue, leading_comments: std.types.List<String>) -> TomlEntry {
   TomlEntry { leading_comments: leading_comments, pair: TomlKeyValue { key: key, value: value }, trailing_comment: none }
 }
 
@@ -56,6 +53,6 @@ fn toml_entry_trailing(key: String, value: TomlValue, trailing_comment: String) 
   }
 }
 
-fn toml_strings(values: List<String>) -> TomlValue {
+fn toml_strings(values: std.types.List<String>) -> TomlValue {
   TomlArray { elements: values |> map(v => TomlString { value: v }) }
 }

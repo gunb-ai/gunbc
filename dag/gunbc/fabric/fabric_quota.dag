@@ -1,122 +1,104 @@
 module gunbc.fabric.fabric_quota
 
-import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
-import std.durable_compare_and_set { cas_generation_count }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { Measure, Second, second, second_count }
-import extdeps.api_rate_limit { UpstreamRateLimit, upstream_rate_limit_key }
-import product.capacity.quota { quota_partition, quota_root_pool }
-import product.capacity.event_chain { PartitionId }
-import product.capacity.pool_events { PoolSettled, PoolUpstreamObserved, SeatRequest }
-import product.capacity.pool { pool_window_at, WindowResolved, WholeLifetime, InstantBeforeAnchor }
-import std.resource_release_law { FencedResource }
-import product.capacity.lease { LeasePolicy, LeaseGrant }
-import gunbc.fabric.fabric_event_log_host { HostEventLogStore, HostStoreResolved, HostStoreRefused, event_log_store_for_host, now_epoch_seconds }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_event_log {
-  SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, fabric_seat_acquire, seat_acquisition_wire,
-  PoolTransition, PoolTransitionAppended, fabric_pool_transition, pool_transition_wire,
-}
 
 type QuotaLease
-  = QuotaLeased { grant: LeaseGrant, partition: PartitionId, store: FabricStorageBinding, limit: UpstreamRateLimit }
+  = QuotaLeased { grant: product.capacity.lease.LeaseGrant, partition: product.capacity.event_chain.PartitionId, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, limit: extdeps.api_rate_limit.UpstreamRateLimit }
   | QuotaFull { wire: String }
   | QuotaLeaseRefused { detail: String }
 
-fn quota_policy(term_seconds: Nat) -> LeasePolicy {
-  LeasePolicy { maximum_duration_seconds: term_seconds, release_law: FencedResource }
+fn quota_policy(term_seconds: std.nat.Nat) -> product.capacity.lease.LeasePolicy {
+  product.capacity.lease.LeasePolicy { maximum_duration_seconds: term_seconds, release_law: std.resource_release_law.FencedResource }
 }
 
 type QuotaTerm
-  = QuotaTermSeconds { seconds: Second }
+  = QuotaTermSeconds { seconds: std.measure.Second }
   | QuotaTermToWindowEnd
 
-fn quota_term_to_window_end(limit: UpstreamRateLimit, at: EpochSecs) -> Second? {
-  match pool_window_at(pool: quota_root_pool(limit: limit), at: at) {
-    WindowResolved { window: w } => if w.end > at { checked_second(n: w.end - at) } else { none }
-    WholeLifetime => none
-    InstantBeforeAnchor { anchor: _, at: _ } => none
+fn quota_term_to_window_end(limit: extdeps.api_rate_limit.UpstreamRateLimit, at: std.types.EpochSecs) -> std.measure.Second? {
+  match product.capacity.pool.pool_window_at(pool: product.capacity.quota.quota_root_pool(limit: limit), at: at) {
+    product.capacity.pool.WindowResolved { window: w } => if w.end > at { checked_second(n: w.end - at) } else { none }
+    product.capacity.pool.WholeLifetime => none
+    product.capacity.pool.InstantBeforeAnchor { anchor: _, at: _ } => none
   }
 }
 
-fn checked_second(n: Int) -> Second? {
-  match checked_int_to_nat(n: n) {
+fn checked_second(n: Int) -> std.measure.Second? {
+  match std.checked_arithmetic.checked_int_to_nat(n: n) {
     Absent => none
-    Present { value: v } => Present { value: second(count: v) }
+    Present { value: v } => Present { value: std.measure.second(count: v) }
   }
 }
 
-fn quota_window_start(limit: UpstreamRateLimit, at: EpochSecs) -> EpochSecs? {
-  match pool_window_at(pool: quota_root_pool(limit: limit), at: at) {
-    WindowResolved { window: w } => Present { value: w.start }
-    WholeLifetime => none
-    InstantBeforeAnchor { anchor: _, at: _ } => none
+fn quota_window_start(limit: extdeps.api_rate_limit.UpstreamRateLimit, at: std.types.EpochSecs) -> std.types.EpochSecs? {
+  match product.capacity.pool.pool_window_at(pool: product.capacity.quota.quota_root_pool(limit: limit), at: at) {
+    product.capacity.pool.WindowResolved { window: w } => Present { value: w.start }
+    product.capacity.pool.WholeLifetime => none
+    product.capacity.pool.InstantBeforeAnchor { anchor: _, at: _ } => none
   }
 }
 
-fn quota_term_seconds(limit: UpstreamRateLimit, term: QuotaTerm, at: EpochSecs) -> Second? {
+fn quota_term_seconds(limit: extdeps.api_rate_limit.UpstreamRateLimit, term: QuotaTerm, at: std.types.EpochSecs) -> std.measure.Second? {
   match term {
     QuotaTermSeconds { seconds: n } => Present { value: n }
     QuotaTermToWindowEnd => quota_term_to_window_end(limit: limit, at: at)
   }
 }
 
-fn fabric_quota_lease(short_hostname: String, limit: UpstreamRateLimit, amount: Nat, actor: NonEmptyStr, term_seconds: Nat) -> QuotaLease {
-  fabric_quota_lease_for(short_hostname: short_hostname, limit: limit, amount: amount, actor: actor, term: QuotaTermSeconds { seconds: second(count: term_seconds) })
+fn fabric_quota_lease(short_hostname: String, limit: extdeps.api_rate_limit.UpstreamRateLimit, amount: std.nat.Nat, actor: std.types.NonEmptyStr, term_seconds: std.nat.Nat) -> QuotaLease {
+  fabric_quota_lease_for(short_hostname: short_hostname, limit: limit, amount: amount, actor: actor, term: QuotaTermSeconds { seconds: std.measure.second(count: term_seconds) })
 }
 
-fn fabric_quota_lease_for(short_hostname: String, limit: UpstreamRateLimit, amount: Nat, actor: NonEmptyStr, term: QuotaTerm) -> QuotaLease {
-  match event_log_store_for_host(short_hostname: short_hostname) {
-    HostStoreRefused { detail: d } => QuotaLeaseRefused { detail: d }
-    HostStoreResolved { store: store, executor: _ } =>
-      match now_epoch_seconds() {
+fn fabric_quota_lease_for(short_hostname: String, limit: extdeps.api_rate_limit.UpstreamRateLimit, amount: std.nat.Nat, actor: std.types.NonEmptyStr, term: QuotaTerm) -> QuotaLease {
+  match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: short_hostname) {
+    gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => QuotaLeaseRefused { detail: d }
+    gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
         Absent => QuotaLeaseRefused { detail: "the clock could not be read as epoch seconds" }
         Present { value: now } => fabric_quota_lease_at(store: store, now: now, limit: limit, amount: amount, actor: actor, term: term)
       }
   }
 }
 
-fn fabric_quota_lease_at(store: FabricStorageBinding, now: EpochSecs, limit: UpstreamRateLimit, amount: Nat, actor: NonEmptyStr, term: QuotaTerm) -> QuotaLease {
+fn fabric_quota_lease_at(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, now: std.types.EpochSecs, limit: extdeps.api_rate_limit.UpstreamRateLimit, amount: std.nat.Nat, actor: std.types.NonEmptyStr, term: QuotaTerm) -> QuotaLease {
   match quota_term_seconds(limit: limit, term: term, at: now) {
-    Absent => QuotaLeaseRefused { detail: join([upstream_rate_limit_key(l: limit) as String, ": no window end is defined at this instant"], "") }
+    Absent => QuotaLeaseRefused { detail: join([extdeps.api_rate_limit.upstream_rate_limit_key(l: limit) as String, ": no window end is defined at this instant"], "") }
     Present { value: term } => {
-      let term_seconds = second_count(s: term)
-      let partition = quota_partition(limit: limit)
-      match fabric_seat_acquire(
-        store: store, partition: partition, root: quota_root_pool(limit: limit), actor: actor,
-        request: SeatRequest { reference: join([actor as String, "@", to_string(now)], "") as NonEmptyStr, amount: Measure { count: amount }, at: now, term_seconds: term_seconds },
+      let term_seconds = std.measure.second_count(s: term)
+      let partition = product.capacity.quota.quota_partition(limit: limit)
+      match gunbc.fabric.fabric_event_log.fabric_seat_acquire(
+        store: store, partition: partition, root: product.capacity.quota.quota_root_pool(limit: limit), actor: actor,
+        request: (product.capacity.pool_events.SeatRequest { reference: join([actor as String, "@", to_string(now)], "") as std.types.NonEmptyStr, amount: (std.measure.Measure { count: amount }), at: now, term_seconds: term_seconds }),
         policy: quota_policy(term_seconds: term_seconds), attempts: 3, budget: 4096,
       ) {
-        SeatGranted { grant: g, generation: _, attempts_used: _ } => QuotaLeased { grant: g, partition: partition, store: store, limit: limit }
-        SeatFull { wire: w, attempts_used: _ } => QuotaFull { wire: join([upstream_rate_limit_key(l: limit) as String, ": ", w], "") }
-        other => QuotaLeaseRefused { detail: seat_acquisition_wire(a: other) }
+        gunbc.fabric.fabric_event_log.SeatGranted { grant: g, generation: _, attempts_used: _ } => QuotaLeased { grant: g, partition: partition, store: store, limit: limit }
+        gunbc.fabric.fabric_event_log.SeatFull { wire: w, attempts_used: _ } => QuotaFull { wire: join([extdeps.api_rate_limit.upstream_rate_limit_key(l: limit) as String, ": ", w], "") }
+        other => QuotaLeaseRefused { detail: gunbc.fabric.fabric_event_log.seat_acquisition_wire(a: other) }
       }
     }
   }
 }
 
 type QuotaObservation
-  = QuotaUpstreamRecorded { partition: PartitionId, remaining: Nat }
+  = QuotaUpstreamRecorded { partition: product.capacity.event_chain.PartitionId, remaining: std.nat.Nat }
   | QuotaObservationRefused { detail: String }
 
-fn fabric_quota_observe_upstream(short_hostname: String, limit: UpstreamRateLimit, remaining: Nat, actor: NonEmptyStr) -> QuotaObservation {
-  match event_log_store_for_host(short_hostname: short_hostname) {
-    HostStoreRefused { detail: d } => QuotaObservationRefused { detail: d }
-    HostStoreResolved { store: store, executor: _ } =>
-      match now_epoch_seconds() {
+fn fabric_quota_observe_upstream(short_hostname: String, limit: extdeps.api_rate_limit.UpstreamRateLimit, remaining: std.nat.Nat, actor: std.types.NonEmptyStr) -> QuotaObservation {
+  match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: short_hostname) {
+    gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => QuotaObservationRefused { detail: d }
+    gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
         Absent => QuotaObservationRefused { detail: "the clock could not be read as epoch seconds" }
         Present { value: now } =>
           match quota_term_to_window_end(limit: limit, at: now) {
-            Absent => QuotaObservationRefused { detail: join([upstream_rate_limit_key(l: limit) as String, ": no window end is defined at this instant"], "") }
+            Absent => QuotaObservationRefused { detail: join([extdeps.api_rate_limit.upstream_rate_limit_key(l: limit) as String, ": no window end is defined at this instant"], "") }
             Present { value: term } => {
-              let partition = quota_partition(limit: limit)
-              match fabric_pool_transition(
-                store: store, partition: partition, root: quota_root_pool(limit: limit), actor: actor, at: now,
-                payload: fn(identity) { PoolUpstreamObserved { remaining: remaining, term_seconds: second_count(s: term) } }, attempts: 3, budget: 4096,
+              let partition = product.capacity.quota.quota_partition(limit: limit)
+              match gunbc.fabric.fabric_event_log.fabric_pool_transition(
+                store: store, partition: partition, root: product.capacity.quota.quota_root_pool(limit: limit), actor: actor, at: now,
+                payload: fn(identity) { (product.capacity.pool_events.PoolUpstreamObserved { remaining: remaining, term_seconds: std.measure.second_count(s: term) }) }, attempts: 3, budget: 4096,
               ) {
-                PoolTransitionAppended { id: _ } => QuotaUpstreamRecorded { partition: partition, remaining: remaining }
-                other => QuotaObservationRefused { detail: pool_transition_wire(t: other) }
+                gunbc.fabric.fabric_event_log.PoolTransitionAppended { id: _ } => QuotaUpstreamRecorded { partition: partition, remaining: remaining }
+                other => QuotaObservationRefused { detail: gunbc.fabric.fabric_event_log.pool_transition_wire(t: other) }
               }
             }
           }
@@ -125,34 +107,34 @@ fn fabric_quota_observe_upstream(short_hostname: String, limit: UpstreamRateLimi
 }
 
 type QuotaSettle
-  = QuotaSettled { partition: PartitionId, actual: Nat }
+  = QuotaSettled { partition: product.capacity.event_chain.PartitionId, actual: std.nat.Nat }
   | QuotaSettleRefused { detail: String }
 
-fn fabric_quota_settle(lease: QuotaLease, actual: Nat) -> QuotaSettle {
-  match now_epoch_seconds() {
+fn fabric_quota_settle(lease: QuotaLease, actual: std.nat.Nat) -> QuotaSettle {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
     Absent => QuotaSettleRefused { detail: "the clock could not be read as epoch seconds" }
     Present { value: now } => fabric_quota_settle_at(lease: lease, actual: actual, now: now)
   }
 }
 
-fn fabric_quota_settle_at(lease: QuotaLease, actual: Nat, now: EpochSecs) -> QuotaSettle {
+fn fabric_quota_settle_at(lease: QuotaLease, actual: std.nat.Nat, now: std.types.EpochSecs) -> QuotaSettle {
   match lease {
     QuotaFull { wire: w } => QuotaSettleRefused { detail: join(["nothing to settle: ", w], "") }
     QuotaLeaseRefused { detail: d } => QuotaSettleRefused { detail: join(["nothing to settle: ", d], "") }
     QuotaLeased { grant: g, partition: p, store: store, limit: limit } =>
-      match fabric_pool_transition(
-        store: store, partition: p, root: quota_root_pool(limit: limit), actor: g.reference, at: now,
-        payload: fn(identity) { PoolSettled { reference: g.reference, actual: actual } }, attempts: 3, budget: 4096,
+      match gunbc.fabric.fabric_event_log.fabric_pool_transition(
+        store: store, partition: p, root: product.capacity.quota.quota_root_pool(limit: limit), actor: g.reference, at: now,
+        payload: fn(identity) { (product.capacity.pool_events.PoolSettled { reference: g.reference, actual: actual }) }, attempts: 3, budget: 4096,
       ) {
-        PoolTransitionAppended { id: _ } => QuotaSettled { partition: p, actual: actual }
-        other => QuotaSettleRefused { detail: pool_transition_wire(t: other) }
+        gunbc.fabric.fabric_event_log.PoolTransitionAppended { id: _ } => QuotaSettled { partition: p, actual: actual }
+        other => QuotaSettleRefused { detail: gunbc.fabric.fabric_event_log.pool_transition_wire(t: other) }
       }
   }
 }
 
 fn quota_lease_wire(l: QuotaLease) -> String {
   match l {
-    QuotaLeased { grant: g, partition: p, store: _, limit: _ } => join(["leased ", g.reference as String, " on ", p as String, " fence=", g.fence.resource as String, "@", to_string(cas_generation_count(g: g.fence.generation)), " expires_at=", to_string(g.expires_at)], "")
+    QuotaLeased { grant: g, partition: p, store: _, limit: _ } => join(["leased ", g.reference as String, " on ", p as String, " fence=", g.fence.resource as String, "@", to_string(std.durable_compare_and_set.cas_generation_count(g: g.fence.generation)), " expires_at=", to_string(g.expires_at)], "")
     QuotaFull { wire: w } => join(["full ", w], "")
     QuotaLeaseRefused { detail: d } => join(["refused ", d], "")
   }

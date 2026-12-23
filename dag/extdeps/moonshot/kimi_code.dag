@@ -1,38 +1,29 @@
 module extdeps.moonshot.kimi_code
 
-import std.types { NonEmptyStr, List }
-import std.measure { TokenCount, token_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import extdeps.external_authority {
-  ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-}
-import extdeps.uri { Uri, Https }
 
-data kimi_code_whats_new_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
-    locator: "www.kimi.com/code/docs/en/kimi-code/whats-new.html" as NonEmptyStr,
+data kimi_code_whats_new_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
+    locator: "www.kimi.com/code/docs/en/kimi-code/whats-new.html" as std.types.NonEmptyStr,
   }
 }
 
-data kimi_code_models_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
-    locator: "www.kimi.com/code/docs/en/kimi-code/models.html" as NonEmptyStr,
+data kimi_code_models_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
+    locator: "www.kimi.com/code/docs/en/kimi-code/models.html" as std.types.NonEmptyStr,
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = kimi_code_whats_new_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = kimi_code_whats_new_authority
 
-data kimi_for_coding_wire_id: NonEmptyStr = "kimi-for-coding" as NonEmptyStr
-data kimi_k3_wire_id: NonEmptyStr = "k3" as NonEmptyStr
-data kimi_k3_256k_wire_id: NonEmptyStr = "k3-256k" as NonEmptyStr
-data kimi_for_coding_highspeed_wire_id: NonEmptyStr = "kimi-for-coding-highspeed" as NonEmptyStr
-data kimi_k28_preview_served_version_name: NonEmptyStr = "K2.8 Preview" as NonEmptyStr
-data kimi_k27_code_highspeed_served_version_name: NonEmptyStr = "K2.7 Code HighSpeed" as NonEmptyStr
-data kimi_k3_served_version_name: NonEmptyStr = "K3" as NonEmptyStr
+data kimi_for_coding_wire_id: std.types.NonEmptyStr = "kimi-for-coding" as std.types.NonEmptyStr
+data kimi_k3_wire_id: std.types.NonEmptyStr = "k3" as std.types.NonEmptyStr
+data kimi_k3_256k_wire_id: std.types.NonEmptyStr = "k3-256k" as std.types.NonEmptyStr
+data kimi_for_coding_highspeed_wire_id: std.types.NonEmptyStr = "kimi-for-coding-highspeed" as std.types.NonEmptyStr
+data kimi_k28_preview_served_version_name: std.types.NonEmptyStr = "K2.8 Preview" as std.types.NonEmptyStr
+data kimi_k27_code_highspeed_served_version_name: std.types.NonEmptyStr = "K2.7 Code HighSpeed" as std.types.NonEmptyStr
+data kimi_k3_served_version_name: std.types.NonEmptyStr = "K3" as std.types.NonEmptyStr
 
 type KimiCodeRequestId
   = KimiForCoding
@@ -40,7 +31,7 @@ type KimiCodeRequestId
   | KimiK3_256k
   | KimiForCodingHighspeed
 
-fn kimi_code_request_id_wire(id: KimiCodeRequestId) -> NonEmptyStr {
+fn kimi_code_request_id_wire(id: KimiCodeRequestId) -> std.types.NonEmptyStr {
   match id {
     KimiForCoding => kimi_for_coding_wire_id
     KimiK3 => kimi_k3_wire_id
@@ -54,7 +45,7 @@ type KimiCodeServedVersion
   | ServedK3
   | ServedK27CodeHighspeed
 
-fn kimi_code_served_version_name(v: KimiCodeServedVersion) -> NonEmptyStr {
+fn kimi_code_served_version_name(v: KimiCodeServedVersion) -> std.types.NonEmptyStr {
   match v {
     ServedK28Preview => kimi_k28_preview_served_version_name
     ServedK3 => kimi_k3_served_version_name
@@ -64,24 +55,24 @@ fn kimi_code_served_version_name(v: KimiCodeServedVersion) -> NonEmptyStr {
 
 type KimiCodeAliasEnd
   = AliasEndNotPublished
-  | AliasEndPublished { on: NonEmptyStr }
+  | AliasEndPublished { on: std.types.NonEmptyStr }
 
 type KimiCodeEffectiveFrom
-  = CitedAvailableOn { on: NonEmptyStr }
-  | StartDateNotPublishedOnCitedAuthorities { read_obligation: NonEmptyStr }
+  = CitedAvailableOn { on: std.types.NonEmptyStr }
+  | StartDateNotPublishedOnCitedAuthorities { read_obligation: std.types.NonEmptyStr }
 
 type KimiCodeAliasAssignment {
   request_id: KimiCodeRequestId
   served_version: KimiCodeServedVersion
   effective_from: KimiCodeEffectiveFrom
   effective_until: KimiCodeAliasEnd
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 data kimi_for_coding_k28_preview_assignment: KimiCodeAliasAssignment = KimiCodeAliasAssignment {
   request_id: KimiForCoding,
   served_version: ServedK28Preview,
-  effective_from: CitedAvailableOn { on: "2026-09-11" as NonEmptyStr },
+  effective_from: CitedAvailableOn { on: "2026-09-11" as std.types.NonEmptyStr },
   effective_until: AliasEndNotPublished,
   authority: kimi_code_whats_new_authority,
 }
@@ -89,7 +80,7 @@ data kimi_for_coding_k28_preview_assignment: KimiCodeAliasAssignment = KimiCodeA
 data kimi_for_coding_highspeed_assignment: KimiCodeAliasAssignment = KimiCodeAliasAssignment {
   request_id: KimiForCodingHighspeed,
   served_version: ServedK27CodeHighspeed,
-  effective_from: CitedAvailableOn { on: "2026-07-09" as NonEmptyStr },
+  effective_from: CitedAvailableOn { on: "2026-07-09" as std.types.NonEmptyStr },
   effective_until: AliasEndNotPublished,
   authority: kimi_code_whats_new_authority,
 }
@@ -97,7 +88,7 @@ data kimi_for_coding_highspeed_assignment: KimiCodeAliasAssignment = KimiCodeAli
 data kimi_k3_assignment: KimiCodeAliasAssignment = KimiCodeAliasAssignment {
   request_id: KimiK3,
   served_version: ServedK3,
-  effective_from: CitedAvailableOn { on: "2026-07-16" as NonEmptyStr },
+  effective_from: CitedAvailableOn { on: "2026-07-16" as std.types.NonEmptyStr },
   effective_until: AliasEndNotPublished,
   authority: kimi_code_whats_new_authority,
 }
@@ -106,24 +97,24 @@ data kimi_k3_256k_assignment: KimiCodeAliasAssignment = KimiCodeAliasAssignment 
   request_id: KimiK3_256k,
   served_version: ServedK3,
   effective_from: StartDateNotPublishedOnCitedAuthorities {
-    read_obligation: "whats-new.html and models.html list k3-256k but do not publish a first-available date" as NonEmptyStr,
+    read_obligation: "whats-new.html and models.html list k3-256k but do not publish a first-available date" as std.types.NonEmptyStr,
   },
   effective_until: AliasEndNotPublished,
   authority: kimi_code_models_authority,
 }
 
-data kimi_code_catalog_observed_as_of: NonEmptyStr = "2026-09-11" as NonEmptyStr
+data kimi_code_catalog_observed_as_of: std.types.NonEmptyStr = "2026-09-11" as std.types.NonEmptyStr
 
 type KimiCodeThinkingEffort
   = KimiCodeEffortLow
   | KimiCodeEffortHigh
   | KimiCodeEffortMax
 
-fn kimi_code_thinking_effort_wire(effort: KimiCodeThinkingEffort) -> NonEmptyStr {
+fn kimi_code_thinking_effort_wire(effort: KimiCodeThinkingEffort) -> std.types.NonEmptyStr {
   match effort {
-    KimiCodeEffortLow => "low" as NonEmptyStr
-    KimiCodeEffortHigh => "high" as NonEmptyStr
-    KimiCodeEffortMax => "max" as NonEmptyStr
+    KimiCodeEffortLow => "low" as std.types.NonEmptyStr
+    KimiCodeEffortHigh => "high" as std.types.NonEmptyStr
+    KimiCodeEffortMax => "max" as std.types.NonEmptyStr
   }
 }
 
@@ -147,7 +138,7 @@ type KimiCodeCatalogRow {
 }
 
 type KimiCodeCatalogEpoch {
-  observed_as_of: NonEmptyStr
+  observed_as_of: std.types.NonEmptyStr
   kimi_for_coding: KimiCodeCatalogRow
   kimi_k3: KimiCodeCatalogRow
   kimi_k3_256k: KimiCodeCatalogRow
@@ -178,12 +169,12 @@ data kimi_code_catalog_as_of_2026_09_11: KimiCodeCatalogEpoch = KimiCodeCatalogE
   },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
-      module_path: "extdeps.moonshot.kimi_code" as NonEmptyStr,
-      decl_name: "kimi_code_catalog_as_of_2026_09_11" as NonEmptyStr,
-      field: WholeDeclaration,
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.moonshot.kimi_code" as std.types.NonEmptyStr,
+      decl_name: "kimi_code_catalog_as_of_2026_09_11" as std.types.NonEmptyStr,
+      field: std.decl_ref.WholeDeclaration,
     }
   },
   first_citation: kimi_code_whats_new_authority,
@@ -257,35 +248,35 @@ fn kimi_code_route(requested: KimiCodeRequestId, thinking: KimiCodeThinkingContr
   }
 }
 
-data kimi_k28_declared_context_ceiling: TokenCount = token_count(count: 1048576)
+data kimi_k28_declared_context_ceiling: std.measure.TokenCount = std.measure.token_count(count: 1048576)
 
-fn kimi_code_fact(decl_name: NonEmptyStr) -> DeclarationRef {
-  DeclarationRef {
-    module_path: "extdeps.moonshot.kimi_code" as NonEmptyStr,
+fn kimi_code_fact(decl_name: std.types.NonEmptyStr) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
+    module_path: "extdeps.moonshot.kimi_code" as std.types.NonEmptyStr,
     decl_name: decl_name,
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data kimi_code_provider_integration_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: kimi_code_fact(decl_name: "kimi_code_route" as NonEmptyStr),
+data kimi_code_provider_integration_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: kimi_code_fact(decl_name: "kimi_code_route" as std.types.NonEmptyStr),
     reason: "KIMI28-1 is the owning change: it binds this resolver on the admitted Kimi Code live-request path; this change does not",
-    dissolution: unbound_dissolution(description: "KIMI28-1 binds kimi_code_route as the production resolver on an admitted Kimi Code live request"),
+    dissolution: std.dissolution.unbound_dissolution(description: "KIMI28-1 binds kimi_code_route as the production resolver on an admitted Kimi Code live request"),
   ),
-  frontier_row_decl(
-    ref: kimi_code_fact(decl_name: "kimi_k28_declared_context_ceiling" as NonEmptyStr),
+  std.roster_frontier.frontier_row_decl(
+    ref: kimi_code_fact(decl_name: "kimi_k28_declared_context_ceiling" as std.types.NonEmptyStr),
     reason: "KIMI28-1 request admission applies this TokenCount as the K2.8 Preview context bound; this change does not admit requests",
-    dissolution: unbound_dissolution(description: "KIMI28-1 request admission consumes kimi_k28_declared_context_ceiling when binding an admitted Kimi Code request's context bound"),
+    dissolution: std.dissolution.unbound_dissolution(description: "KIMI28-1 request admission consumes kimi_k28_declared_context_ceiling when binding an admitted Kimi Code request's context bound"),
   ),
-  frontier_row_decl(
-    ref: kimi_code_fact(decl_name: "KimiCodeEffectiveFrom" as NonEmptyStr),
+  std.roster_frontier.frontier_row_decl(
+    ref: kimi_code_fact(decl_name: "KimiCodeEffectiveFrom" as std.types.NonEmptyStr),
     reason: "CitedAvailableOn.on is a Gregorian day as NonEmptyStr; v2.std.datetime CalendarDate has no corpus constructor (pin.dag pin_currency_gap dissolve names the same gap)",
-    dissolution: unbound_dissolution(description: "CitedAvailableOn.on and AliasEndPublished.on are v2.std.datetime CalendarDate values"),
+    dissolution: std.dissolution.unbound_dissolution(description: "CitedAvailableOn.on and AliasEndPublished.on are v2.std.datetime CalendarDate values"),
   ),
-  frontier_row_decl(
-    ref: kimi_code_fact(decl_name: "KimiCodeAliasEnd" as NonEmptyStr),
+  std.roster_frontier.frontier_row_decl(
+    ref: kimi_code_fact(decl_name: "KimiCodeAliasEnd" as std.types.NonEmptyStr),
     reason: "AliasEndPublished.on is the same Gregorian-day NonEmptyStr as CitedAvailableOn.on",
-    dissolution: unbound_dissolution(description: "CitedAvailableOn.on and AliasEndPublished.on are v2.std.datetime CalendarDate values"),
+    dissolution: std.dissolution.unbound_dissolution(description: "CitedAvailableOn.on and AliasEndPublished.on are v2.std.datetime CalendarDate values"),
   ),
 ]

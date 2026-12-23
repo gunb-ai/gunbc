@@ -1,41 +1,27 @@
 module gunbc.instruments.ci_gates
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.ci.ci_gate {
-  Gate, EmitHostGate, CheapClaimPoolGate,
-  ExtdepsExternalAuthorityGate, DagCompileCleanGate, GeneratedArtifactDriftGate, ExtdepsScopePlacementGate,
-  ProseRowIntroductionGate
-}
-import gunbc.commit_workflow { gunbc_ci_gates }
-import gunbc.instruments.emit_host_gate { run_emit_host_ci_gate }
-import gunbc.instruments.cheap_claim_pool_gate { run_cheap_claim_pool_ci_gate }
-import gunbc.instruments.extdeps_external_authority_gate { run_extdeps_external_authority_ci_gate }
-import gunbc.instruments.dag_compile_clean_gate { run_dag_compile_clean_gate }
-import gunbc.instruments.generated_artifact_gate { run_generated_artifact_drift_gate }
-import gunbc.instruments.extdeps_scope_placement_gate { run_extdeps_scope_placement_gate }
-import gunbc.instruments.prose_row_introduction_gate { run_prose_row_introduction_gate }
 
-fn run_spec_gate(g: Gate) -> ProcessExit {
+fn run_spec_gate(g: gunbc.ci.ci_gate.Gate) -> std.process.ProcessExit {
   match g {
-    EmitHostGate => run_emit_host_ci_gate()
-    CheapClaimPoolGate => run_cheap_claim_pool_ci_gate()
-    ExtdepsExternalAuthorityGate => run_extdeps_external_authority_ci_gate()
-    DagCompileCleanGate => run_dag_compile_clean_gate()
-    GeneratedArtifactDriftGate => run_generated_artifact_drift_gate()
-    ExtdepsScopePlacementGate => run_extdeps_scope_placement_gate()
-    ProseRowIntroductionGate => run_prose_row_introduction_gate()
+    gunbc.ci.ci_gate.EmitHostGate => gunbc.instruments.emit_host_gate.run_emit_host_ci_gate()
+    gunbc.ci.ci_gate.CheapClaimPoolGate => gunbc.instruments.cheap_claim_pool_gate.run_cheap_claim_pool_ci_gate()
+    gunbc.ci.ci_gate.ExtdepsExternalAuthorityGate => gunbc.instruments.extdeps_external_authority_gate.run_extdeps_external_authority_ci_gate()
+    gunbc.ci.ci_gate.DagCompileCleanGate => gunbc.instruments.dag_compile_clean_gate.run_dag_compile_clean_gate()
+    gunbc.ci.ci_gate.GeneratedArtifactDriftGate => gunbc.instruments.generated_artifact_gate.run_generated_artifact_drift_gate()
+    gunbc.ci.ci_gate.ExtdepsScopePlacementGate => gunbc.instruments.extdeps_scope_placement_gate.run_extdeps_scope_placement_gate()
+    gunbc.ci.ci_gate.ProseRowIntroductionGate => gunbc.instruments.prose_row_introduction_gate.run_prose_row_introduction_gate()
   }
 }
 
-fn run_gate_list(gates: List<Gate>) -> ProcessExit {
-  fold(gates, init: ExitSuccess, f: fn(acc, g) {
+fn run_gate_list(gates: List<gunbc.ci.ci_gate.Gate>) -> std.process.ProcessExit {
+  fold(gates, init: std.process.ExitSuccess, f: fn(acc, g) {
     match acc {
-      ExitSuccess => run_spec_gate(g: g)
-      ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => run_spec_gate(g: g)
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
     }
   })
 }
 
-fn main() -> ProcessExit {
-  run_gate_list(gates: gunbc_ci_gates)
+fn main() -> std.process.ProcessExit {
+  run_gate_list(gates: gunbc.commit_workflow.gunbc_ci_gates)
 }

@@ -1,119 +1,74 @@
 module v2.test.claim.self_host.frontier_probe_admission_missing_module
 
-import std.algebra { Cons, Empty, FreeMonoid, optional_absent, optional_present }
-import std.optional { Absent, Optional, Present }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve {
-  Admission,
-  AdmissionAccepted,
-  AdmissionRejected,
-  ResolutionSubject,
-  admit_imported_modules,
-  validate_module_roots
-}
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.self_host.frontier_probe { frontier_probe_receipt_from_admission_diagnostic_rejected }
-import v2.compiler.self_host.frontier_probe_types {
-  FrontierProbeDetailAbsent,
-  FrontierProbeReceipt,
-  MissingModule
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.std.diagnostic {
-  Accepted,
-  ByteRange,
-  Diagnostic,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Textual,
-  Unavailable,
-  ExternalContractUnknown,
-  bind_outcome,
-  outcome_accepted
-}
-import v2.std.namespace_alias { CapturedImportTarget }
-import v2.std.node { symbol_lexeme }
-import v2.std.qualified_name { QualifiedName }
-import v2.test.claim.name_resolve.admission_fail_closed {
-  fc_admitted,
-  fc_initial_admission_state,
-  fc_located_import,
-  fc_module_root,
-  fc_qn
-}
 
-data fm_subject_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data fm_subject_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^fm_admission_probe_artifact,
   file_path: "src/v2/pilot/frontier_probe_admission_missing_module_pilot.dag"
 }
 
-fn fm_witness(carried: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: carried, fidelity: Lossless },
+fn fm_witness(carried: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: carried, fidelity: extdeps.communication.medium.Lossless },
     artifact: fm_subject_artifact,
     compilation_unit: ^fm_admission_probe_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn fm_ingest() -> SourceRootIngest {
-  Cons {
+fn fm_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
     head: fm_witness(carried: "module fm_subject_seg\n"),
-    tail: Cons { head: fm_witness(carried: "module fc_found_seg\n"), tail: Empty }
+    tail: std.algebra.Cons { head: fm_witness(carried: "module fc_found_seg\n"), tail: std.algebra.Empty }
   }
 }
 
-fn fm_admission(targets: FreeMonoid<CapturedImportTarget>) -> Admission {
-  Admission {
-    subject: ResolutionSubject { name: fc_qn(seg: ^fm_subject_seg) },
+fn fm_admission(targets: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>) -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.test.claim.name_resolve.admission_fail_closed.fc_qn(seg: ^fm_subject_seg) },
     imports: targets
   }
 }
 
-fn fm_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
-  bind_outcome(o: fc_admitted(n: fc_module_root(seg: ^fm_subject_seg)), f: fn(subject) {
-    bind_outcome(o: fc_admitted(n: fc_module_root(seg: ^fc_found_seg)), f: fn(found) {
-      outcome_accepted(value: Cons { head: subject, tail: Cons { head: found, tail: Empty } })
+fn fm_roots() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.name_resolve.admission_fail_closed.fc_admitted(n: v2.test.claim.name_resolve.admission_fail_closed.fc_module_root(seg: ^fm_subject_seg)), f: fn(subject) {
+    v2.std.diagnostic.bind_outcome(o: v2.test.claim.name_resolve.admission_fail_closed.fc_admitted(n: v2.test.claim.name_resolve.admission_fail_closed.fc_module_root(seg: ^fc_found_seg)), f: fn(found) {
+      v2.std.diagnostic.outcome_accepted(value: std.algebra.Cons { head: subject, tail: std.algebra.Cons { head: found, tail: std.algebra.Empty } })
     })
   })
 }
 
-fn fm_missing_qn() -> QualifiedName {
-  fc_qn(seg: ^fm_missing_seg)
+fn fm_missing_qn() -> v2.std.qualified_name.QualifiedName {
+  v2.test.claim.name_resolve.admission_fail_closed.fc_qn(seg: ^fm_missing_seg)
 }
 
-fn fm_admission_rejected_receipt() -> Optional<FrontierProbeReceipt> {
+fn fm_admission_rejected_receipt() -> std.optional.Optional<v2.compiler.self_host.frontier_probe_types.FrontierProbeReceipt> {
   match fm_roots() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: roots, diagnostics: _ } =>
-      match validate_module_roots(roots: roots) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: validated, diagnostics: _ } =>
-          match admit_imported_modules(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      match v2.compiler.name_resolve.validate_module_roots(roots: roots) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: validated, diagnostics: _ } =>
+          match v2.compiler.name_resolve.admit_imported_modules(
             roots: validated,
-            modules: Cons { head: fc_located_import(target: fm_missing_qn()), tail: Empty },
-            state: fc_initial_admission_state(),
-            subject_qn: fc_qn(seg: ^fm_subject_seg),
-            index: source_root_index_empty(),
-            active_roots: Empty
+            modules: (std.algebra.Cons { head: v2.test.claim.name_resolve.admission_fail_closed.fc_located_import(target: fm_missing_qn()), tail: std.algebra.Empty }),
+            state: v2.test.claim.name_resolve.admission_fail_closed.fc_initial_admission_state(),
+            subject_qn: v2.test.claim.name_resolve.admission_fail_closed.fc_qn(seg: ^fm_subject_seg),
+            index: v2.std.cross_tree.resolution.source_root_index_empty(),
+            active_roots: std.algebra.Empty
           ) {
-            AdmissionRejected { diagnostics: d } =>
-              optional_present(
-                value: frontier_probe_receipt_from_admission_diagnostic_rejected(
+            v2.compiler.name_resolve.AdmissionRejected { diagnostics: d } =>
+              std.optional.optional_present(
+                value: v2.compiler.self_host.frontier_probe.frontier_probe_receipt_from_admission_diagnostic_rejected(
                   module_path: "src/v2/pilot/frontier_probe_admission_missing_module_pilot.dag",
                   ingest: fm_ingest(),
                   admission: fm_admission(
-                    targets: Cons { head: fc_located_import(target: fm_missing_qn()), tail: Empty }
+                    targets: std.algebra.Cons { head: v2.test.claim.name_resolve.admission_fail_closed.fc_located_import(target: fm_missing_qn()), tail: std.algebra.Empty }
                   ),
                   d: d
                 )
               )
-            AdmissionAccepted { bindings: _, origins: _ } => optional_absent()
+            v2.compiler.name_resolve.AdmissionAccepted { bindings: _, origins: _ } => std.optional.optional_absent()
           }
       }
   }
@@ -121,39 +76,39 @@ fn fm_admission_rejected_receipt() -> Optional<FrontierProbeReceipt> {
 
 test fn admission_route_missing_import_receipt_names_the_missing_module() -> Bool {
   match fm_admission_rejected_receipt() {
-    Absent => false
-    Present { value: receipt } =>
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
       (receipt.located_reason == ^resolve_module_not_found)
         && (match receipt.detail {
-          MissingModule { requested: requested } =>
+          v2.compiler.self_host.frontier_probe_types.MissingModule { requested: requested } =>
             match requested {
-              Cons { head: head, tail: tail } =>
-                (symbol_lexeme(sym: head) == symbol_lexeme(sym: ^fm_missing_seg))
-                  && (match tail { Empty => true _ => false })
-              Empty => false
+              std.algebra.Cons { head: head, tail: tail } =>
+                (v2.std.node.symbol_lexeme(sym: head) == v2.std.node.symbol_lexeme(sym: ^fm_missing_seg))
+                  && (match tail { std.algebra.Empty => true _ => false })
+              std.algebra.Empty => false
             }
           _ => false
         })
   }
 }
 
-fn fm_admission_rejected_diagnostics() -> Optional<NonEmptyDiagnostics> {
+fn fm_admission_rejected_diagnostics() -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match fm_roots() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: roots, diagnostics: _ } =>
-      match validate_module_roots(roots: roots) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: validated, diagnostics: _ } =>
-          match admit_imported_modules(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      match v2.compiler.name_resolve.validate_module_roots(roots: roots) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: validated, diagnostics: _ } =>
+          match v2.compiler.name_resolve.admit_imported_modules(
             roots: validated,
-            modules: Cons { head: fc_located_import(target: fm_missing_qn()), tail: Empty },
-            state: fc_initial_admission_state(),
-            subject_qn: fc_qn(seg: ^fm_subject_seg),
-            index: source_root_index_empty(),
-            active_roots: Empty
+            modules: (std.algebra.Cons { head: v2.test.claim.name_resolve.admission_fail_closed.fc_located_import(target: fm_missing_qn()), tail: std.algebra.Empty }),
+            state: v2.test.claim.name_resolve.admission_fail_closed.fc_initial_admission_state(),
+            subject_qn: v2.test.claim.name_resolve.admission_fail_closed.fc_qn(seg: ^fm_subject_seg),
+            index: v2.std.cross_tree.resolution.source_root_index_empty(),
+            active_roots: std.algebra.Empty
           ) {
-            AdmissionRejected { diagnostics: d } => optional_present(value: d)
-            AdmissionAccepted { bindings: _, origins: _ } => optional_absent()
+            v2.compiler.name_resolve.AdmissionRejected { diagnostics: d } => std.optional.optional_present(value: d)
+            v2.compiler.name_resolve.AdmissionAccepted { bindings: _, origins: _ } => std.optional.optional_absent()
           }
       }
   }
@@ -161,14 +116,14 @@ fn fm_admission_rejected_diagnostics() -> Optional<NonEmptyDiagnostics> {
 
 test fn the_door_re_stamped_at_so_a_name_in_at_would_be_lost() -> Bool {
   match fm_admission_rejected_diagnostics() {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       (d.head.reason == ^resolve_module_not_found)
         && (match d.head.at {
-          Textual { file: file, extent: extent } =>
-            (symbol_lexeme(sym: file) == symbol_lexeme(sym: ^fc_import_file))
+          v2.std.diagnostic.Textual { file: file, extent: extent } =>
+            (v2.std.node.symbol_lexeme(sym: file) == v2.std.node.symbol_lexeme(sym: ^fc_import_file))
               && (match extent {
-                ByteRange { start: start, end: end } => (start == 14) && (end == 42)
+                v2.std.diagnostic.ByteRange { start: start, end: end } => (start == 14) && (end == 42)
                 _ => false
               })
           _ => false
@@ -176,12 +131,12 @@ test fn the_door_re_stamped_at_so_a_name_in_at_would_be_lost() -> Bool {
   }
 }
 
-fn fm_not_found_without_carrier() -> NonEmptyDiagnostics {
-  NonEmptyDiagnostics {
-    head: Diagnostic {
+fn fm_not_found_without_carrier() -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.NonEmptyDiagnostics {
+    head: v2.std.diagnostic.Diagnostic {
       reason: ^resolve_module_not_found,
-      at: Textual { file: ^fm_unlocated_file, extent: ByteRange { start: 1, end: 2 } },
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.Textual { file: ^fm_unlocated_file, extent: v2.std.diagnostic.ByteRange { start: 1, end: 2 } },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     },
     tail: []
   }
@@ -189,23 +144,23 @@ fn fm_not_found_without_carrier() -> NonEmptyDiagnostics {
 
 test fn not_found_without_a_carried_name_reports_absent_detail() -> Bool {
   match fm_receipt_for(d: fm_not_found_without_carrier()).detail {
-    FrontierProbeDetailAbsent => true
+    v2.compiler.self_host.frontier_probe_types.FrontierProbeDetailAbsent => true
     _ => false
   }
 }
 
-fn fm_receipt_for(d: NonEmptyDiagnostics) -> FrontierProbeReceipt {
-  frontier_probe_receipt_from_admission_diagnostic_rejected(
+fn fm_receipt_for(d: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.compiler.self_host.frontier_probe_types.FrontierProbeReceipt {
+  v2.compiler.self_host.frontier_probe.frontier_probe_receipt_from_admission_diagnostic_rejected(
     module_path: "src/v2/pilot/frontier_probe_admission_missing_module_pilot.dag",
     ingest: fm_ingest(),
-    admission: fm_admission(targets: Empty),
+    admission: fm_admission(targets: std.algebra.Empty),
     d: d
   )
 }
 
 test fn other_reason_never_becomes_a_missing_module_detail() -> Bool {
   match fm_receipt_for(d: fm_not_found_without_carrier()).detail {
-    FrontierProbeDetailAbsent => true
+    v2.compiler.self_host.frontier_probe_types.FrontierProbeDetailAbsent => true
     _ => false
   }
 }

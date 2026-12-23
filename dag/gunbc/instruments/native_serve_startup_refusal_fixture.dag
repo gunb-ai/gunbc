@@ -1,58 +1,50 @@
 module gunbc.instruments.native_serve_startup_refusal_fixture
 
-import std.types { String, Int, List, CommitSha }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.compiler_entry { CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram, NativeIngressStartup }
-import gunbc.http_ingress { HttpIngressAdmission, http_ingress_binding }
-import extdeps.http.server { ServeWireResponse }
-import gunbc.native_serve { native_serve_application_json, native_serve_startup_deadline, NativeServeStartup, NativeServeStartupPassed, NativeServeStartupRefused }
-import gunbc.auth.approval_device_crypto_realization { DeviceCryptoObligation, DeviceCryptoHandlerReceipt, device_crypto_obligations, device_crypto_handler_identity }
-import gunbc.auth.approval_device_crypto_receipt { device_crypto_receipt_startup }
 
-data native_serve_startup_refusal_fixture_program: NativeIngressProgram = NativeIngressProgram {
-  binding: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_ingress", field: WholeDeclaration },
-  handler: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_handle", field: WholeDeclaration },
-  startup: Present { value: NativeIngressStartup {
-    fold: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_startup", field: WholeDeclaration },
-    bound: native_serve_startup_deadline,
+data native_serve_startup_refusal_fixture_program: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram {
+  binding: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_ingress", field: std.decl_ref.WholeDeclaration },
+  handler: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_handle", field: std.decl_ref.WholeDeclaration },
+  startup: Present { value: std.compiler_entry.NativeIngressStartup {
+    fold: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_startup", field: std.decl_ref.WholeDeclaration },
+    bound: gunbc.native_serve.native_serve_startup_deadline,
   } },
 }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver {
-  program: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_program", field: WholeDeclaration },
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver {
+  program: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_refusal_fixture", decl_name: "native_serve_startup_refusal_fixture_program", field: std.decl_ref.WholeDeclaration },
 }
 
-fn native_serve_startup_refusal_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  http_ingress_binding(
+fn native_serve_startup_refusal_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(
     handler_module: native_serve_startup_refusal_fixture_program.handler.module_path as String, handler: handler, listener: listener,
     release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
   )
 }
 
-fn without_obligation(dropped: DeviceCryptoObligation) -> List<DeviceCryptoObligation> {
-  filter(device_crypto_obligations, o => o != dropped)
+fn without_obligation(dropped: gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation) -> std.types.List<gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation> {
+  filter(gunbc.auth.approval_device_crypto_realization.device_crypto_obligations, o => o != dropped)
 }
 
-fn dropped_refusal(dropped: DeviceCryptoObligation) -> String? {
-  match device_crypto_receipt_startup(covered: without_obligation(dropped: dropped), exact_revision: "fixture-revision") {
-    NativeServeStartupRefused { reason: why } => Present { value: why }
-    NativeServeStartupPassed { line: _, value: _ } => none
+fn dropped_refusal(dropped: gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation) -> String? {
+  match gunbc.auth.approval_device_crypto_receipt.device_crypto_receipt_startup(covered: without_obligation(dropped: dropped), exact_revision: "fixture-revision") {
+    gunbc.native_serve.NativeServeStartupRefused { reason: why } => Present { value: why }
+    gunbc.native_serve.NativeServeStartupPassed { line: _, value: _ } => none
   }
 }
 
-fn native_serve_startup_refusal_fixture_startup(executable_octets: List<Int>) -> NativeServeStartup<DeviceCryptoHandlerReceipt> {
-  let refusals = flat_map(device_crypto_obligations, o =>
+fn native_serve_startup_refusal_fixture_startup(executable_octets: std.types.List<Int>) -> gunbc.native_serve.NativeServeStartup<gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt> {
+  let refusals = flat_map(gunbc.auth.approval_device_crypto_realization.device_crypto_obligations, o =>
     match dropped_refusal(dropped: o) {
       Present { value: why } => [why]
       Absent => []
     })
-  if count(refusals) == count(device_crypto_obligations) {
-    NativeServeStartupRefused { reason: join(refusals, " | ") }
+  if count(refusals) == count(gunbc.auth.approval_device_crypto_realization.device_crypto_obligations) {
+    gunbc.native_serve.NativeServeStartupRefused { reason: join(refusals, " | ") }
   } else {
-    NativeServeStartupPassed { line: "an obligation was dropped and its receipt was admitted", value: DeviceCryptoHandlerReceipt { handler_identity: device_crypto_handler_identity, exact_revision: "fixture-revision", covered: device_crypto_obligations } }
+    gunbc.native_serve.NativeServeStartupPassed { line: "an obligation was dropped and its receipt was admitted", value: gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt { handler_identity: gunbc.auth.approval_device_crypto_realization.device_crypto_handler_identity, exact_revision: "fixture-revision", covered: gunbc.auth.approval_device_crypto_realization.device_crypto_obligations } }
   }
 }
 
-fn native_serve_startup_refusal_fixture_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: CommitSha, receipt: DeviceCryptoHandlerReceipt) -> ServeWireResponse {
-  ServeWireResponse { status: 200, content_type_label: native_serve_application_json, body: "unreachable\n", headers: [] }
+fn native_serve_startup_refusal_fixture_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: std.types.CommitSha, receipt: gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: 200, content_type_label: gunbc.native_serve.native_serve_application_json, body: "unreachable\n", headers: [] }
 }

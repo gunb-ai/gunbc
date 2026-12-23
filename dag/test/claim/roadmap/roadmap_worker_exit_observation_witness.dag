@@ -1,114 +1,96 @@
 module test.claim.roadmap.roadmap_worker_exit_observation_witness
 
-import std.types { Bool, String, List, NonEmptyStr, EpochSecs }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable,
-  AttemptUnitStartRecorded, AttemptUnitNeverStarted, AttemptUnitStartUnread,
-  attempt_worker_unit_observation_of, worker_process_from_attempt_unit,
-}
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessUnobserved, WorkerProcessAbsent, WorkerProcessRunning, WorkerProcessExited }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  AttemptWorkerRole, AttemptReviewerRole, AttemptAuditorRole,
-  attempt_exit_record_from_listings, SpoolListed, SpoolListingUnreadable,
-}
-import gunbc.compute.attempt_lifecycle { UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown }
-import gunbc.roadmap.roadmap_session_placement { session_worker_unit_lifecycle, SessionHolderEvidence, SessionHolderEvidenceReading, SessionHolderEvidenceRead, SessionHolderEvidenceRefused }
-import gunbc.systemd_unit_invocation_liveness {
-  SystemManager, UnitInvocationObservation, UnitBootObservation,
-  unit_invocation_observation, unit_boot_observation,
-}
 
-import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable }
 
-data unit: NonEmptyStr = "gunbc-attempt-n-1-k1.service" as NonEmptyStr
+data unit: std.types.NonEmptyStr = "gunbc-attempt-rn_n-1-k1.service" as std.types.NonEmptyStr
 
-fn evidence(loaded: AttemptUnitObservation, names: List<String>, start_recorded: Bool) -> WorkerProcessEvidence {
-  worker_process_from_attempt_unit(
-    observation: attempt_worker_unit_observation_of(
+fn evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, names: std.types.List<String>, start_recorded: Bool) -> gunbc.worker_lifecycle.WorkerProcessEvidence {
+  gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(
+    observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(
       unit: unit,
       loaded: loaded,
-      record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: names }, SpoolListed { names: [] }, SpoolListed { names: [] }]),
-      start: if start_recorded { AttemptUnitStartRecorded } else { AttemptUnitNeverStarted },
+      record: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole, listings: [gunbc.spool_queue.SpoolListed { names: names }, gunbc.spool_queue.SpoolListed { names: [] }, gunbc.spool_queue.SpoolListed { names: [] }]),
+      start: if start_recorded { gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded } else { gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted },
     ),
     unit: unit,
   )
 }
 
-fn exited_with(e: WorkerProcessEvidence, code: Int) -> Bool {
-  match e { WorkerProcessExited { exit_code, last_command: _ } => exit_code == code _ => false }
+fn exited_with(e: gunbc.worker_lifecycle.WorkerProcessEvidence, code: Int) -> Bool {
+  match e { gunbc.worker_lifecycle.WorkerProcessExited { exit_code, last_command: _ } => exit_code == code _ => false }
 }
 
-fn unobserved(e: WorkerProcessEvidence) -> Bool {
-  match e { WorkerProcessUnobserved { reason: _ } => true _ => false }
+fn unobserved(e: gunbc.worker_lifecycle.WorkerProcessEvidence) -> Bool {
+  match e { gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: _ } => true _ => false }
 }
 
-fn absent(e: WorkerProcessEvidence) -> Bool {
-  match e { WorkerProcessAbsent => true _ => false }
+fn absent(e: gunbc.worker_lifecycle.WorkerProcessEvidence) -> Bool {
+  match e { gunbc.worker_lifecycle.WorkerProcessAbsent => true _ => false }
 }
 
 test fn a_collected_worker_is_read_from_its_exit_record() -> Bool {
-  exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 0)
-    && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+exit-code+exited+3"], start_recorded: true), code: 3)
-    && exited_with(e: evidence(loaded: AttemptUnitAbsent, names: ["n-1+k1+worker+inv+signal+killed+TERM"], start_recorded: true), code: 15)
+  exited_with(e: evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, names: ["rn_n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 0)
+    && exited_with(e: evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, names: ["rn_n-1+k1+worker+inv+exit-code+exited+3"], start_recorded: true), code: 3)
+    && exited_with(e: evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, names: ["rn_n-1+k1+worker+inv+signal+killed+TERM"], start_recorded: true), code: 15)
 }
 
 test fn a_gone_unit_without_a_record_is_unobserved_unless_it_never_started() -> Bool {
-  unobserved(e: evidence(loaded: AttemptUnitAbsent, names: ["other+k9+worker+inv+success+exited+0"], start_recorded: true))
-    && absent(e: evidence(loaded: AttemptUnitAbsent, names: [], start_recorded: false))
+  unobserved(e: evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, names: ["other+k9+worker+inv+success+exited+0"], start_recorded: true))
+    && absent(e: evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, names: [], start_recorded: false))
 }
 
 test fn a_loaded_unit_is_read_from_the_manager() -> Bool {
-  exited_with(e: evidence(loaded: AttemptUnitFinished { exit_status: "1" }, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 1)
-    && (match evidence(loaded: AttemptUnitActive, names: ["n-1+k1+worker+inv+success+exited+0"], start_recorded: true) { WorkerProcessRunning { command: _ } => true _ => false })
+  exited_with(e: evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: "1" }, names: ["rn_n-1+k1+worker+inv+success+exited+0"], start_recorded: true), code: 1)
+    && (match evidence(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive, names: ["rn_n-1+k1+worker+inv+success+exited+0"], start_recorded: true) { gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => true _ => false })
 }
 
 data witness_boot_id_text: String = "11111111-1111-1111-1111-111111111111"
-data witness_acquired_at: EpochSecs = 1000
+data witness_acquired_at: std.types.EpochSecs = 1000
 
-fn holder_evidence(proc_stat_text: String, invocation_text: String) -> SessionHolderEvidenceReading {
-  SessionHolderEvidenceRead { evidence: SessionHolderEvidence {
-    standing: unit_invocation_observation(manager: SystemManager, unit: unit, boot_id_text: witness_boot_id_text, proc_stat_text: proc_stat_text, invocation_text: invocation_text),
-    boot: unit_boot_observation(boot_id_text: witness_boot_id_text, proc_stat_text: proc_stat_text),
+fn holder_evidence(proc_stat_text: String, invocation_text: String) -> gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceReading {
+  gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceRead { evidence: gunbc.roadmap.roadmap_session_placement.SessionHolderEvidence {
+    standing: gunbc.systemd_unit_invocation_liveness.unit_invocation_observation(manager: gunbc.systemd_unit_invocation_liveness.SystemManager, unit: unit, boot_id_text: witness_boot_id_text, proc_stat_text: proc_stat_text, invocation_text: invocation_text),
+    boot: gunbc.systemd_unit_invocation_liveness.unit_boot_observation(boot_id_text: witness_boot_id_text, proc_stat_text: proc_stat_text),
     acquired_at: witness_acquired_at,
   } }
 }
 
-fn holder_observed_dead() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 2000\n", invocation_text: "") }
+fn holder_observed_dead() -> gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 2000\n", invocation_text: "") }
 
-fn boot_predates_the_hold() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 500\n", invocation_text: "") }
+fn boot_predates_the_hold() -> gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 500\n", invocation_text: "") }
 
-fn the_unit_still_reports_its_run() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 2000\n", invocation_text: "22222222222222222222222222222222") }
+fn the_unit_still_reports_its_run() -> gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 2000\n", invocation_text: "22222222222222222222222222222222") }
 
-fn the_boot_cannot_be_ordered() -> SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 1030\n", invocation_text: "") }
+fn the_boot_cannot_be_ordered() -> gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceReading { holder_evidence(proc_stat_text: "cpu 1 2 3\nbtime 1030\n", invocation_text: "") }
 
 test fn settlement_reads_the_record_and_keeps_cause_unknown_without_one() -> Bool {
-  let success = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: ["n-1+k1+worker+inv+success+exited+0"] }]), evidence: holder_observed_dead()) {
-    UnitTerminatedSuccess { detail: _ } => true
+  let success = match gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle(unit: unit, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, record: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole, listings: [(gunbc.spool_queue.SpoolListed { names: ["rn_n-1+k1+worker+inv+success+exited+0"] })]), evidence: holder_observed_dead()) {
+    gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: _ } => true
     _ => false
   }
-  let unknown = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [] }]), evidence: holder_observed_dead()) {
-    UnitTerminatedCauseUnknown { detail: _ } => true
+  let unknown = match gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle(unit: unit, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, record: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole, listings: [(gunbc.spool_queue.SpoolListed { names: [] })]), evidence: holder_observed_dead()) {
+    gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: _ } => true
     _ => false
   }
-  let unreadable = match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListingUnreadable { reason: "EACCES" }]), evidence: holder_observed_dead()) {
-    UnitLifecycleUnknown { detail: _ } => true
+  let unreadable = match gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle(unit: unit, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, record: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole, listings: [(gunbc.spool_queue.SpoolListingUnreadable { reason: "EACCES" })]), evidence: holder_observed_dead()) {
+    gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: _ } => true
     _ => false
   }
   success && unknown && unreadable
 }
 
-fn seat_kept_under(record: AttemptExitRecordObservation, reading: SessionHolderEvidenceReading) -> Bool {
-  match session_worker_unit_lifecycle(unit: unit, loaded: AttemptUnitAbsent, record: record, evidence: reading) {
-    UnitStillRunning { detail: _ } => true
-    UnitLifecycleUnknown { detail: _ } => true
+fn seat_kept_under(record: AttemptExitRecordObservation, reading: gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceReading) -> Bool {
+  match gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle(unit: unit, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, record: record, evidence: reading) {
+    gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: _ } => true
+    gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: _ } => true
     _ => false
   }
 }
 
 test fn a_gone_unit_without_bound_death_evidence_keeps_the_seat() -> Bool {
-  let no_record = attempt_exit_record_from_listings(node_id: "n-1", attempt_key: "k1", role: AttemptWorkerRole, listings: [SpoolListed { names: [] }])
+  let no_record = gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_from_listings(node_id: "rn_n-1", attempt_key: "k1", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole, listings: [gunbc.spool_queue.SpoolListed { names: [] }])
   seat_kept_under(record: no_record, reading: boot_predates_the_hold())
     && seat_kept_under(record: no_record, reading: the_unit_still_reports_its_run())
     && seat_kept_under(record: no_record, reading: the_boot_cannot_be_ordered())
-    && seat_kept_under(record: no_record, reading: SessionHolderEvidenceRefused { detail: "the ledger holds no acquisition for this unit" })
+    && seat_kept_under(record: no_record, reading: gunbc.roadmap.roadmap_session_placement.SessionHolderEvidenceRefused { detail: "the ledger holds no acquisition for this unit" })
 }

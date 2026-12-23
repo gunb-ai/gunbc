@@ -1,10 +1,9 @@
-//! Read revision sources and parse environments for the joint claim join and revision tests.
+//! Read revision sources and parse environments for revision tests.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-use crate::cli_run::declaration_index::{record_from_module, ModuleDeclarationRecord};
 use crate::cli_run::DAG_PARSE_SWEEP_ROOTS;
 
 // ---------------------------------------------------------------------------
@@ -30,6 +29,12 @@ pub fn git_stdout(workspace: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// This malformed input is read as data by
+/// unit_variant_binding_authority_witness, which checks the duplicate-arm
+/// diagnostic and its exact source location. Its siblings are valid modules.
+pub(super) const DUPLICATE_ARM_FIXTURE: &str =
+    "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag";
+
 /// Whether a repository path is one the head sweep would have parsed. The two exclusions mirror
 /// `run_dag_parse_sweep`'s: build output, and the parser's deliberately malformed fixtures. A
 /// base file the head sweep would not read must not enter the base index, or the two sides are
@@ -52,6 +57,7 @@ pub fn in_sweep_scope(rel: &str) -> bool {
             .any(|root| rel.starts_with(&format!("{root}/")))
         && !rel.contains("/target/")
         && !rel.contains("/tests/fixtures/")
+        && rel != DUPLICATE_ARM_FIXTURE
 }
 
 /// The two sides of a diff, at file grain: which head paths the change touched, and which base
@@ -95,66 +101,6 @@ pub fn diff_sides(name_status_z: &str) -> (Vec<String>, Vec<String>) {
     (head_touched, base_side)
 }
 
-/// One base-side source parsed into records, or a refusal naming what could not be read.
-///
-/// A BASE FILE THAT DOES NOT PARSE IS AN UNOBSERVABLE BASELINE, NOT AN EMPTY ONE, and the
-/// difference decides the verdict of whatever compares against it. An earlier revision returned
-/// an empty vec as "the conservative direction" because it only made the caller quieter.
-/// Backwards, and review 56449 was right to reject it: rows with no base side are not deltas,
-/// so every row that file carried silently STOPS BEING COMPARED while the caller answers
-/// success — the empty-observation narrow, ⊥-as-answer conflated with ⊥-as-ignorance, strictly
-/// worse than the widen gunbc.design_argument::fail_closed forbids: a widen is expensive, a narrow is silently uncovered.
-///
-/// The head sweep refuses on diagnostics, so refusing here keeps both sides on ONE instrument.
-/// History is not this module's to repair — but "I cannot see the baseline" is a refusal to
-/// state, not a fact to assume.
-///
-/// Annotation binding cannot refuse (std.source_annotation attaches every comment to its gap), so
-/// the annotation-grain exception `fail_closed_gate_refuses_its_own_repair` once needed has no
-/// population: any diagnostic, or a file that produced no module, is an unobservable base.
-/// THE ENVIRONMENT IS REQUIRED, NOT DEFAULTED. A default would be the HEAD grammar, and this
-/// function's entire job is reading the BASE revision -- so a forgetful caller would read base text
-/// under head rules and answer confidently, which is
-/// `gunbc.recurring_failure_mode.base_readability_gate_refuses_a_grammar_change` itself. A caller
-/// that genuinely means the head environment says so at the call site.
-pub fn base_records(
-    rel: &str,
-    content: &str,
-    environment: std::rc::Rc<crate::std_syntax::ParseEnvironment>,
-) -> Result<Vec<ModuleDeclarationRecord>, String> {
-    let fill = crate::v1_compiler_compile::parse_revision_declarations_with_environment(
-        std::rc::Rc::new(
-            vec![std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                path: rel.to_string(),
-                content: content.to_string(),
-            })]
-            .into(),
-        ),
-        environment,
-    );
-    if !fill.diagnostics.is_empty() {
-        return Err(format!(
-            "{rel} does not parse at the base revision ({} diagnostic(s)), so its base-side \
-             declarations cannot be read",
-            fill.diagnostics.len()
-        ));
-    }
-    let source_indices: std::rc::Rc<
-        im::HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>,
-    > = std::rc::Rc::new(
-        fill.newline_indices
-            .iter()
-            .fold(im::HashMap::new(), |acc, i| {
-                acc.update(i.file.clone(), i.clone())
-            }),
-    );
-    Ok(fill
-        .modules
-        .iter()
-        .map(|module| record_from_module(module, &source_indices, rel, &fill.occurrence_transport))
-        .collect())
-}
-
 // THE PARSE ENVIRONMENT OF A REVISION THAT IS NOT THE RUNNING BINARY'S.
 //
 // `ParseEnvironment` (`std.syntax`) is threaded through the tokenizer and parser so that reading a
@@ -167,7 +113,7 @@ pub fn base_records(
 // compares base-side declarations against head-side ones parses both with one compiler, and has no
 // representable arm for "the base is well formed under its OWN grammar and unreadable only under
 // the head's" -- so a change that edits the grammar is refused in proportion to how thoroughly it
-// succeeded. The joint claim join reads each revision under its own grammar.
+// succeeded. The revision loader supplies the grammar selected by the revision itself.
 //
 // ONE MATERIALIZATION, THEN THE REPOSITORY'S OWN INDEX. An earlier revision of this code listed the
 // whole `.dag` tree and ran one `git show` per file -- 5,306 subprocesses on every required run --

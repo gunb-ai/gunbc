@@ -1,111 +1,79 @@
 module v2.compiler.self_host
 
-import std.types { List }
-import extdeps.communication.medium { Lossless, Medium }
-import extdeps.filesystem.filesystem_io
-import std.algebra { fold_list }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  node_locus,
-  Outcome,
-  invariant_port_locus,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  outcome_accepted,
-  diagnostics_fatal
-}
-import v2.std.find_witness {
-  CandidateSet,
-  PreservationPredicate,
-  UniqueOnly,
-  find_witness,
-}
-import v2.compiler.compile { CoreNode }
-import v2.std.node { combine_hash, Hash, Node, Symbol, symbol_identity_digest }
-import v2.std.text { String, string_is_empty }
-import v2.std.witness {
-  Holds,
-  StructuralPropertyWitness,
-  Violates,
-  Witness
-}
 
 type SourceModels {
-  stage1_committed_seed_source: Medium<String>
-  stage2_regen_emitted_source: Medium<String>
+  stage1_committed_seed_source: extdeps.communication.medium.Medium<String>
+  stage2_regen_emitted_source: extdeps.communication.medium.Medium<String>
 }
 
-data regen_staleness_authority: Symbol = ^canonical_emitted_bytes
+data regen_staleness_authority: v2.std.node.Symbol = ^canonical_emitted_bytes
 
 type SelfHostStageEmission {
-  node: CoreNode
-  source: Medium<String>
-  digest: Hash
+  node: v2.compiler.compile.CoreNode
+  source: extdeps.communication.medium.Medium<String>
+  digest: v2.std.node.Hash
 }
 
 type SelfHostFixpointEqual {
-  over: Symbol
+  over: v2.std.node.Symbol
   stage1: SelfHostStageEmission
   stage2: SelfHostStageEmission
 }
 
 type StructurallyEqual {
-  left: CoreNode
-  right: CoreNode
+  left: v2.compiler.compile.CoreNode
+  right: v2.compiler.compile.CoreNode
 }
 
 type BootstrapRoundtripEqual {
-  produced_stage: CoreNode
-  expected_stage: CoreNode
+  produced_stage: v2.compiler.compile.CoreNode
+  expected_stage: v2.compiler.compile.CoreNode
 }
 
-type StageEmissionEquality = Witness<StructurallyEqual>
+type StageEmissionEquality = v2.std.witness.Witness<StructurallyEqual>
 
-type BootstrapRoundtripCheck = Witness<BootstrapRoundtripEqual>
+type BootstrapRoundtripCheck = v2.std.witness.Witness<BootstrapRoundtripEqual>
 
-type FixedPointCheck = Witness<SelfHostFixpointEqual>
+type FixedPointCheck = v2.std.witness.Witness<SelfHostFixpointEqual>
 
 type PromotionWitness {
   candidate_bootstrap_roundtrip_sub_check: BootstrapRoundtripCheck
   candidate_fixed_point_sub_check: FixedPointCheck
 }
 
-fn self_host_runner_not_realized_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn self_host_runner_not_realized_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^self_host_runner_not_realized,
-    at: invariant_port_locus(port: ^self_host_runner_port, invariant: ^self_host_runner_not_realized),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^self_host_runner_port, invariant: ^self_host_runner_not_realized),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn self_host_fixpoint_digest_mismatch_diagnostic(
   stage1: SelfHostStageEmission,
   stage2: SelfHostStageEmission
-) -> Diagnostic {
-  Diagnostic {
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^self_host_fixpoint_digest_mismatch,
-    at: node_locus(node: stage2.node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: stage2.node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn source_text_code_unit_digest(text: String) -> Hash {
-  symbol_identity_digest(sym: text)
+fn source_text_code_unit_digest(text: String) -> v2.std.node.Hash {
+  v2.std.node.symbol_identity_digest(sym: text)
 }
 
-fn canonical_emitted_bytes_digest(source: Medium<String>) -> Hash {
-  combine_hash(
-    a: symbol_identity_digest(sym: ^canonical_emitted_bytes),
+fn canonical_emitted_bytes_digest(source: extdeps.communication.medium.Medium<String>) -> v2.std.node.Hash {
+  v2.std.node.combine_hash(
+    a: v2.std.node.symbol_identity_digest(sym: ^canonical_emitted_bytes),
     b: source_text_code_unit_digest(text: source.carried)
   )
 }
 
 fn self_host_stage_emission(
-  node: CoreNode,
-  source: Medium<String>
+  node: v2.compiler.compile.CoreNode,
+  source: extdeps.communication.medium.Medium<String>
 ) -> SelfHostStageEmission {
   SelfHostStageEmission {
     node: node,
@@ -137,11 +105,11 @@ fn self_host_fixpoint_witness(
   stage2: SelfHostStageEmission
 ) -> FixedPointCheck {
   if self_host_snake_closes(stage1: stage1, stage2: stage2) {
-    Holds {
+    v2.std.witness.Holds {
       value: self_host_fixpoint_equal(stage1: stage1, stage2: stage2)
     }
   } else {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: self_host_fixpoint_digest_mismatch_diagnostic(
         stage1: stage1,
         stage2: stage2
@@ -151,32 +119,32 @@ fn self_host_fixpoint_witness(
 }
 
 fn source_models_regen_byte_pair_ready(models: SourceModels) -> Bool {
-  !string_is_empty(s: models.stage1_committed_seed_source.carried)
-    && !string_is_empty(s: models.stage2_regen_emitted_source.carried)
+  !v2.std.text.string_is_empty(s: models.stage1_committed_seed_source.carried)
+    && !v2.std.text.string_is_empty(s: models.stage2_regen_emitted_source.carried)
 }
 
 fn bootstrap_roundtrip_check(
-  produced_stage: CoreNode,
-  expected_stage: CoreNode
+  produced_stage: v2.compiler.compile.CoreNode,
+  expected_stage: v2.compiler.compile.CoreNode
 ) -> BootstrapRoundtripCheck {
   match stage_emission_equality(
     emitted_candidate: produced_stage,
     reference_stage1: expected_stage
   ) {
-    Holds { value: eq } =>
-      Holds {
+    v2.std.witness.Holds { value: eq } =>
+      v2.std.witness.Holds {
         value: BootstrapRoundtripEqual {
           produced_stage: eq.right,
           expected_stage: eq.left
         }
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
 fn fixed_point_scaffold(
-  stage1_node: CoreNode,
-  stage2_node: CoreNode,
+  stage1_node: v2.compiler.compile.CoreNode,
+  stage2_node: v2.compiler.compile.CoreNode,
   source_models: SourceModels
 ) -> FixedPointCheck {
   self_host_fixpoint_witness(
@@ -192,8 +160,8 @@ fn fixed_point_scaffold(
 }
 
 fn candidate_promotion_witness(
-  stage1_candidate: CoreNode,
-  reference_stage1: CoreNode,
+  stage1_candidate: v2.compiler.compile.CoreNode,
+  reference_stage1: v2.compiler.compile.CoreNode,
   source_models: SourceModels
 ) -> PromotionWitness {
   PromotionWitness {
@@ -209,16 +177,16 @@ fn candidate_promotion_witness(
   }
 }
 
-fn stage_emission_closedness(reference_stage1: CoreNode) -> StructuralPropertyWitness {
-  StructuralPropertyWitness {
+fn stage_emission_closedness(reference_stage1: v2.compiler.compile.CoreNode) -> v2.std.witness.StructuralPropertyWitness {
+  v2.std.witness.StructuralPropertyWitness {
     property: ^stage_emission_equality_closed_candidates,
     evidence: reference_stage1
   }
 }
 
 fn self_host_fixed_point_digests_match(
-  stage1_node: CoreNode,
-  stage2_node: CoreNode,
+  stage1_node: v2.compiler.compile.CoreNode,
+  stage2_node: v2.compiler.compile.CoreNode,
   source_models: SourceModels
 ) -> Bool {
   self_host_snake_closes(
@@ -234,30 +202,30 @@ fn self_host_fixed_point_digests_match(
 }
 
 fn stage_emission_equality(
-  emitted_candidate: CoreNode,
-  reference_stage1: CoreNode
+  emitted_candidate: v2.compiler.compile.CoreNode,
+  reference_stage1: v2.compiler.compile.CoreNode
 ) -> StageEmissionEquality {
-  match find_witness(
+  match v2.std.find_witness.find_witness(
     source_facts: reference_stage1,
-    candidates: CandidateSet {
+    candidates: (v2.std.find_witness.CandidateSet {
       candidates: [emitted_candidate],
       closedness: stage_emission_closedness(reference_stage1: reference_stage1)
-    },
-    predicate: PreservationPredicate {
+    }),
+    predicate: (v2.std.find_witness.PreservationPredicate {
       algebra: reference_stage1,
       preservation_rule: ^preservation_rule_exact_structural_equality_zip_fold
-    },
-    multiplicity_policy: UniqueOnly
+    }),
+    multiplicity_policy: v2.std.find_witness.UniqueOnly
   ) {
-    Accepted { value: fw, diagnostics: _ } =>
-      Holds {
+    v2.std.diagnostic.Accepted { value: fw, diagnostics: _ } =>
+      v2.std.witness.Holds {
         value: StructurallyEqual {
           left: reference_stage1,
           right: fw.candidate
         }
       }
-    Rejected { diagnostics: d } =>
-      Violates { diagnostic: diagnostics_fatal(d: d) }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.witness.Violates { diagnostic: v2.std.diagnostic.diagnostics_fatal(d: d) }
   }
 }
 
@@ -265,13 +233,13 @@ fn boundary_tag_bytes(filename: String, content: String) -> String {
   concat(filename, concat("\n", content))
 }
 
-fn read_roster_manifest(manifest_path: String) -> List<String> {
+fn read_roster_manifest(manifest_path: String) -> std.types.List<String> {
   let raw = filesystem_read(path: manifest_path).content
-  filter(xs: raw.split("\n"), predicate: fn(s) { !string_is_empty(s: s) })
+  filter(xs: raw.split("\n"), predicate: fn(s) { !v2.std.text.string_is_empty(s: s) })
 }
 
-fn fold_side_bytes(root: String, roster: List<String>) -> String {
-  fold_list(
+fn fold_side_bytes(root: String, roster: std.types.List<String>) -> String {
+  std.algebra.fold_list(
     xs: roster,
     empty: "",
     cons: fn(acc, filename) {
@@ -285,16 +253,16 @@ fn fold_side_bytes(root: String, roster: List<String>) -> String {
 fn source_models_from_roster_and_roots(
   committed_root: String,
   emitted_root: String,
-  roster: List<String>
+  roster: std.types.List<String>
 ) -> SourceModels {
   SourceModels {
-    stage1_committed_seed_source: Medium {
+    stage1_committed_seed_source: extdeps.communication.medium.Medium {
       carried: fold_side_bytes(root: committed_root, roster: roster),
-      fidelity: Lossless
+      fidelity: extdeps.communication.medium.Lossless
     },
-    stage2_regen_emitted_source: Medium {
+    stage2_regen_emitted_source: extdeps.communication.medium.Medium {
       carried: fold_side_bytes(root: emitted_root, roster: roster),
-      fidelity: Lossless
+      fidelity: extdeps.communication.medium.Lossless
     }
   }
 }
@@ -312,13 +280,13 @@ fn source_models_from_manifest_and_roots(
 }
 
 fn self_host_fixed_point_validate(
-  stage1_candidate: CoreNode,
+  stage1_candidate: v2.compiler.compile.CoreNode,
   source_models: SourceModels,
-  reference_stage1: CoreNode
-) -> Outcome<PromotionWitness> {
+  reference_stage1: v2.compiler.compile.CoreNode
+) -> v2.std.diagnostic.Outcome<PromotionWitness> {
   if !source_models_regen_byte_pair_ready(models: source_models) {
-    Rejected {
-      diagnostics: diagnostics_singleton(d: self_host_runner_not_realized_diagnostic())
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(d: self_host_runner_not_realized_diagnostic())
     }
   } else {
     match fixed_point_scaffold(
@@ -326,16 +294,16 @@ fn self_host_fixed_point_validate(
       stage2_node: stage1_candidate,
       source_models: source_models
     ) {
-      Holds { value: _ } =>
-        outcome_accepted(
+      v2.std.witness.Holds { value: _ } =>
+        v2.std.diagnostic.outcome_accepted(
           value: candidate_promotion_witness(
             stage1_candidate: stage1_candidate,
             reference_stage1: reference_stage1,
             source_models: source_models
           )
         )
-      Violates { diagnostic: d } =>
-        Rejected { diagnostics: diagnostics_singleton(d: d) }
+      v2.std.witness.Violates { diagnostic: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
     }
   }
 }

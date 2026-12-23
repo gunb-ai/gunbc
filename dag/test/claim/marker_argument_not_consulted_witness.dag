@@ -1,24 +1,7 @@
 module test.claim.marker_argument_not_consulted_witness
 
-import std.types { String, Bool, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  census_relation_count_delta,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type MarkerArm {
   name: String
@@ -29,7 +12,7 @@ type MarkerArm {
 
 data inline_identical_source: String = "module marker_probe\ntype MarkerQ = MqA | MqB\ntype Carrier<Q> { count: Int }\nfn take_a(a: Carrier<MqA>) -> Int { a.count }\nfn feed(b: Carrier<MqA>) -> Int { take_a(a: b) }\n"
 
-data marker_arms: List<MarkerArm> = [
+data marker_arms: std.types.List<MarkerArm> = [
   MarkerArm {
     name: "named_distinct",
     source: "module marker_probe\ntype MarkerQ = MqA | MqB\ntype Carrier<Q> { count: Int }\ntype NamedA = Carrier<MqA>\ntype NamedB = Carrier<MqB>\nfn take_a(a: NamedA) -> Int { a.count }\nfn feed(b: NamedB) -> Int { take_a(a: b) }\n",
@@ -63,53 +46,53 @@ test fn m_all_four_arms_are_enrolled() -> Bool {
   total == 4 && refusing == 2 && accepting == 2 && refusing + accepting == total
 }
 
-fn matched_baseline_row(a: MarkerArm) -> CompileFixtureRow {
+fn matched_baseline_row(a: MarkerArm) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let selected = filter(marker_arms, m => m.name == "inline_identical")
   if count(selected) == 1 {
-    row_census_pair(
-      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: a.source)),
       source_b: fold(selected, init: "", f: fn(acc, m) { if acc == "" { m.source } else { acc } }),
-      relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_occurrences())
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
     )
   } else {
-    row_count(
-      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: a.source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0 - 1,
-      measure: measure_occurrences()
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
     )
   }
 }
 
-fn arm_row(a: MarkerArm) -> CompileFixtureRow {
+fn arm_row(a: MarkerArm) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   if a.expect_blocking {
-    row_count(
-      fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-      selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-      cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: a.source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [a.expect_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-      measure: measure_occurrences()
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
     )
   } else {
-    rows_all([
-      row_count(
-        fixture: single_module_fixture(source: inline_fixture_module(content: a.source)),
-        selector: selector_classes(classes: [a.expect_class], severity: severity_blocking()),
-        cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.rows_all([
+      gunbc.instruments.multi_module_compile_fixture.row_count(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: a.source)),
+        selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [a.expect_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+        cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
         k: 0,
-        measure: measure_occurrences()
+        measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
       ),
       matched_baseline_row(a: a)
     ])
   }
 }
 
-test fn m_every_arm_behaves_as_declared() -> CompileFixtureRow {
-  rows_all(map(marker_arms, arm_row))
+test fn m_every_arm_behaves_as_declared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(map(marker_arms, arm_row))
 }
 
-fn arm_names() -> List<String> {
+fn arm_names() -> std.types.List<String> {
   map(marker_arms, a => a.name)
 }
 
@@ -117,27 +100,27 @@ test fn m_arm_names_are_pairwise_distinct() -> Bool {
   all(arm_names(), n => count(filter(arm_names(), x => x == n)) == 1)
 }
 
-fn unsatisfiable_row() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: inline_identical_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+fn unsatisfiable_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: inline_identical_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0 - 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-fn named_arm_row(wanted: String) -> CompileFixtureRow {
+fn named_arm_row(wanted: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let selected = filter(marker_arms, a => a.name == wanted)
   if count(selected) == 1 {
-    rows_all(map(selected, arm_row))
+    gunbc.instruments.multi_module_compile_fixture.rows_all(map(selected, arm_row))
   } else {
     unsatisfiable_row()
   }
 }
 
-test data m_equality_reads_the_name_and_not_the_marker: CompileFixtureRow =
-  rows_all([
+test data m_equality_reads_the_name_and_not_the_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     named_arm_row(wanted: "named_identical"),
     named_arm_row(wanted: "inline_distinct"),
   ])

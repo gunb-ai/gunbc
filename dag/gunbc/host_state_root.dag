@@ -1,44 +1,40 @@
 module gunbc.host_state_root
 
-import std.types { NonEmptyStr, FilePath }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse }
-import extdeps.posix.identity { PosixOwnerNames }
 
 type HostStateTreeRoot {
-  path: NonEmptyStr
-  owner: PosixOwnerNames
-  mode: DeclaredDirectoryMode
+  path: std.types.NonEmptyStr
+  owner: extdeps.posix.identity.PosixOwnerNames
+  mode: gunbc.managed_directory.DeclaredDirectoryMode
 }
 
 data host_state_tree_root: HostStateTreeRoot = HostStateTreeRoot {
-  path: "/var/lib/gunbc" as NonEmptyStr,
-  owner: PosixOwnerNames { user: "root" as NonEmptyStr, group: "root" as NonEmptyStr },
-  mode: DirectoryOwnerAllEveryoneTraverse,
+  path: "/var/lib/gunbc" as std.types.NonEmptyStr,
+  owner: extdeps.posix.identity.PosixOwnerNames { user: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr },
+  mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
 }
 
 type HostStateTree sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 fn host_state_tree() -> HostStateTree {
   HostStateTree { root: host_state_tree_root.path }
 }
 
-fn isolated_host_state_tree(dir: NonEmptyStr) -> HostStateTree {
+fn isolated_host_state_tree(dir: std.types.NonEmptyStr) -> HostStateTree {
   HostStateTree { root: dir }
 }
 
-fn host_state_tree_path(tree: HostStateTree) -> NonEmptyStr {
+fn host_state_tree_path(tree: HostStateTree) -> std.types.NonEmptyStr {
   tree.root
 }
 
-fn host_state_tree_directory() -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "host-state" as NonEmptyStr,
-    path: host_state_tree_root.path as NonEmptyStr as FilePath,
+fn host_state_tree_directory() -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "host-state" as std.types.NonEmptyStr,
+    path: host_state_tree_root.path as std.types.NonEmptyStr as std.types.FilePath,
     owner: host_state_tree_root.owner,
     mode: host_state_tree_root.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }

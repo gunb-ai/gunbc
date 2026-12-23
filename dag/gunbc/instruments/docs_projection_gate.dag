@@ -1,33 +1,27 @@
 module gunbc.instruments.docs_projection_gate
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import gunbc.generated_artifact_production { GeneratedArtifactProduction, ArtifactGenerated, ArtifactGenerationRefused }
-import gunbc.generated_artifact { DocsArtifact, DocsProjection, docs_projections, artifact_path, artifact_is_committed, artifact_eq }
-import gunbc.docs_production { docs_production }
-import gunbc.instruments.docs_projection_agreement { docs_projection_bytes_agree }
 
-fn committed_docs_projections() -> List<DocsProjection> {
-  filter(docs_projections, p => artifact_is_committed(a: DocsArtifact { projection: p }))
+fn committed_docs_projections() -> List<gunbc.generated_artifact.DocsProjection> {
+  filter(gunbc.generated_artifact.docs_projections, p => gunbc.generated_artifact.artifact_is_committed(a: gunbc.generated_artifact.DocsArtifact { projection: p }))
 }
 
-fn docs_projection_resolutions(projections: List<DocsProjection>) -> List<DocsProjectionResolution> {
+fn docs_projection_resolutions(projections: List<gunbc.generated_artifact.DocsProjection>) -> List<DocsProjectionResolution> {
   map(projections, p => docs_projection_resolution(projection: p))
 }
 
-fn write_docs_projection(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
+fn write_docs_projection(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
   if w.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error)))
+    std.process.exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error)))
   }
 }
 
-fn first_failure(acc: ProcessExit, next: ProcessExit) -> ProcessExit {
+fn first_failure(acc: std.process.ProcessExit, next: std.process.ProcessExit) -> std.process.ProcessExit {
   match acc {
-    ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-    ExitSuccess => next
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess => next
   }
 }
 
@@ -35,64 +29,64 @@ type DocsProjectionResolution
   = DocsProjectionResolved { path: String, expected: String }
   | DocsProjectionGenerationRefused { path: String, reason: String }
 
-fn docs_projection_resolution_of(projection: DocsProjection, production: GeneratedArtifactProduction) -> DocsProjectionResolution {
-  let a = DocsArtifact { projection: projection }
-  if !artifact_eq(a: production.artifact, b: a) {
+fn docs_projection_resolution_of(projection: gunbc.generated_artifact.DocsProjection, production: gunbc.generated_artifact_production.GeneratedArtifactProduction) -> DocsProjectionResolution {
+  let a = gunbc.generated_artifact.DocsArtifact { projection: projection }
+  if !gunbc.generated_artifact.artifact_eq(a: production.artifact, b: a) {
     DocsProjectionGenerationRefused {
-      path: artifact_path(a: a),
-      reason: concat("the docs production matched to it generates ", artifact_path(a: production.artifact))
+      path: gunbc.generated_artifact.artifact_path(a: a),
+      reason: concat("the docs production matched to it generates ", gunbc.generated_artifact.artifact_path(a: production.artifact))
     }
   } else {
     match production.generate() {
-      ArtifactGenerated { content } => DocsProjectionResolved { path: artifact_path(a: a), expected: content }
-      ArtifactGenerationRefused { reason } => DocsProjectionGenerationRefused { path: artifact_path(a: a), reason: reason }
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => DocsProjectionResolved { path: gunbc.generated_artifact.artifact_path(a: a), expected: content }
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => DocsProjectionGenerationRefused { path: gunbc.generated_artifact.artifact_path(a: a), reason: reason }
     }
   }
 }
 
-fn docs_projection_resolution(projection: DocsProjection) -> DocsProjectionResolution {
-  docs_projection_resolution_of(projection: projection, production: docs_production(projection: projection))
+fn docs_projection_resolution(projection: gunbc.generated_artifact.DocsProjection) -> DocsProjectionResolution {
+  docs_projection_resolution_of(projection: projection, production: gunbc.docs_production.docs_production(projection: projection))
 }
 
-fn write_one_resolution(r: DocsProjectionResolution) -> ProcessExit {
+fn write_one_resolution(r: DocsProjectionResolution) -> std.process.ProcessExit {
   match r {
     DocsProjectionResolved { path, expected } => write_docs_projection(path: path, content: expected)
     DocsProjectionGenerationRefused { path, reason } =>
-      exit_failure(reason: concat(concat("docs projection generation refused for ", path), concat(": ", reason)))
+      std.process.exit_failure(reason: concat(concat("docs projection generation refused for ", path), concat(": ", reason)))
   }
 }
 
-fn regen() -> ProcessExit {
+fn regen() -> std.process.ProcessExit {
   fold(
-    docs_projection_resolutions(projections: docs_projections),
-    init: ExitSuccess,
+    docs_projection_resolutions(projections: gunbc.generated_artifact.docs_projections),
+    init: std.process.ExitSuccess,
     f: fn(acc, r) { first_failure(acc: acc, next: write_one_resolution(r: r)) }
   )
 }
 
-fn agree_one(path: String, expected: String) -> ProcessExit {
-  let r = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
-    FilesystemReadRefused { error } => exit_failure(
+fn agree_one(path: String, expected: String) -> std.process.ProcessExit {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(
       reason: concat(concat("docs projection unreadable: ", path), concat(": ", error))
     )
-    FilesystemReadSucceeded { content } =>
-      docs_projection_bytes_agree(path: path, expected: expected, committed: content)
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+      gunbc.instruments.docs_projection_agreement.docs_projection_bytes_agree(path: path, expected: expected, committed: content)
   }
 }
 
-fn agree_one_resolution(r: DocsProjectionResolution) -> ProcessExit {
+fn agree_one_resolution(r: DocsProjectionResolution) -> std.process.ProcessExit {
   match r {
     DocsProjectionResolved { path, expected } => agree_one(path: path, expected: expected)
     DocsProjectionGenerationRefused { path, reason } =>
-      exit_failure(reason: concat(concat("docs projection generation refused for ", path), concat(": ", reason)))
+      std.process.exit_failure(reason: concat(concat("docs projection generation refused for ", path), concat(": ", reason)))
   }
 }
 
-fn main() -> ProcessExit {
+fn main() -> std.process.ProcessExit {
   fold(
     docs_projection_resolutions(projections: committed_docs_projections()),
-    init: ExitSuccess,
+    init: std.process.ExitSuccess,
     f: fn(acc, r) { first_failure(acc: acc, next: agree_one_resolution(r: r)) }
   )
 }

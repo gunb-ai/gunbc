@@ -1,37 +1,26 @@
 module gunbc.fleet.site_pxe_edge_live_build_relation
 
-import std.types { NonEmptyStr, String }
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuildInput, UbuntuSeededInstallMediaBuilt }
-import gunbc.host_command_binding { CommandHost }
-import gunbc.provisioning.seeded_install_media_publish {
-  SeededImageResolved,
-  SeededImageNotBuilt,
-  SeededImageRecordedImageAbsent,
-  SeededImageRecordDiverged,
-  SeededImageUnobservable,
-  resolve_seeded_image,
-}
 
 type SitePxeEdgeLiveBuildRelation sole_constructor {
-  built: UbuntuSeededInstallMediaBuilt
-  path: NonEmptyStr
+  built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt
+  path: std.types.NonEmptyStr
 }
 
 type SitePxeEdgeLiveBuildReading
   = BuildRelationRead { relation: SitePxeEdgeLiveBuildRelation }
   | BuildRelationUnread { reason: String }
 
-fn site_pxe_edge_live_build_relation_on(host: CommandHost, input: UbuntuSeededInstallMediaBuildInput, dir: NonEmptyStr, served_path: NonEmptyStr) -> SitePxeEdgeLiveBuildReading {
-  match resolve_seeded_image(host: host, input: input, dir: dir) {
-    SeededImageResolved { built: b, path: p } =>
+fn site_pxe_edge_live_build_relation_on(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, served_path: std.types.NonEmptyStr) -> SitePxeEdgeLiveBuildReading {
+  match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: host, input: input, dir: dir) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } =>
       if (p as String) == (served_path as String) {
         BuildRelationRead { relation: SitePxeEdgeLiveBuildRelation { built: b, path: p } }
       } else {
         BuildRelationUnread { reason: concat("the derivation record resolves the image at ", p as String, ", not at the path the edge serves it from, ", served_path as String) }
       }
-    SeededImageNotBuilt { record_path: r } => BuildRelationUnread { reason: concat("no derivation record at ", r as String) }
-    SeededImageRecordedImageAbsent { path: p, recorded: _ } => BuildRelationUnread { reason: concat("the recorded image is absent at ", p as String) }
-    SeededImageRecordDiverged { path: p, recorded: r, observed: o } => BuildRelationUnread { reason: concat("the derivation record names ", r as String, " but ", p as String, " measures ", o as String) }
-    SeededImageUnobservable { reason: r } => BuildRelationUnread { reason: r }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: r } => BuildRelationUnread { reason: concat("no derivation record at ", r as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: _ } => BuildRelationUnread { reason: concat("the recorded image is absent at ", p as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } => BuildRelationUnread { reason: concat("the derivation record names ", r as String, " but ", p as String, " measures ", o as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } => BuildRelationUnread { reason: r }
   }
 }

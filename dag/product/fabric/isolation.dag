@@ -1,7 +1,5 @@
 module product.fabric.isolation
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.algebra { list_sort_by_key, int_total_order }
 
 type IsolationGuarantee
   = FreshWritableRoot
@@ -39,12 +37,12 @@ fn isolation_guarantee_rank(g: IsolationGuarantee) -> Int {
   }
 }
 
-fn isolation_guarantees_in_canonical_order(guarantees: List<IsolationGuarantee>) -> List<IsolationGuarantee> {
-  list_sort_by_key(xs: guarantees, key: isolation_guarantee_rank, order: int_total_order())
+fn isolation_guarantees_in_canonical_order(guarantees: std.types.List<IsolationGuarantee>) -> std.types.List<IsolationGuarantee> {
+  std.algebra.list_sort_by_key(xs: guarantees, key: isolation_guarantee_rank, order: std.algebra.int_total_order())
 }
 
 type IsolationProfileCanonicity
-  = IsolationProfileCanonical { guarantees: List<IsolationGuarantee> }
+  = IsolationProfileCanonical { guarantees: std.types.List<IsolationGuarantee> }
   | IsolationGuaranteeListedTwice { guarantee: IsolationGuarantee }
 
 type IsolationCanonicalScan
@@ -71,7 +69,7 @@ fn isolation_profile_canonicity(profile: IsolationProfile) -> IsolationProfileCa
 }
 
 type IsolationProfile {
-  guarantees: List<IsolationGuarantee>
+  guarantees: std.types.List<IsolationGuarantee>
 }
 
 fn isolation_profile_contains(profile: IsolationProfile, wanted: IsolationGuarantee) -> Bool {
@@ -81,7 +79,7 @@ fn isolation_profile_contains(profile: IsolationProfile, wanted: IsolationGuaran
 fn unsatisfied_isolation_guarantees(
   required: IsolationProfile,
   provided: IsolationProfile,
-) -> List<IsolationGuarantee> {
+) -> std.types.List<IsolationGuarantee> {
   filter(required.guarantees, g => !isolation_profile_contains(profile: provided, wanted: g))
 }
 
@@ -89,7 +87,7 @@ fn isolation_profile_satisfies(required: IsolationProfile, provided: IsolationPr
   (unsatisfied_isolation_guarantees(required: required, provided: provided) |> count) == 0
 }
 
-fn unsatisfied_isolation_wire(missing: List<IsolationGuarantee>) -> String {
+fn unsatisfied_isolation_wire(missing: std.types.List<IsolationGuarantee>) -> String {
   join(map(missing, g => isolation_guarantee_label(g: g)), ", ")
 }
 

@@ -1,44 +1,20 @@
 module test.claim.roadmap.roadmap_claim_leaf_append_witness
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, AtPath, Pathless, ClaimGrain }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventEnvelope, RoadmapEventId, Claimed, EventPrincipal, EventPrincipalAuthenticated,
-  Parsed, Malformed, roadmap_claim_grain_parse, roadmap_event_envelope, roadmap_event_wire_text,
-}
-import gunbc.roadmap.roadmap_decomposition {
-  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family,
-  ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
-  LeafPathUnknown, LeafWrongItem, PathlessOnDecomposed, DecompositionAmbiguous,
-  roadmap_claimed_grain_refusal_text,
-}
-import gunbc.roadmap.roadmap_issue_command { AssignIssue, IssueCommandSubject, issue_command_apply }
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read,
-  EventsRead, EventsReadRefused, CarrierClosed, carrier_snapshot_close_failures,
-  EventAppended, EventAlreadyPresent, EventAppendRefused,
-}
-import test.claim.roadmap.roadmap_event_carrier_fixture {
-  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
-  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
-  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
-}
-import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn item() -> RoadmapNodeId {
-  "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId
+fn item() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
+  "emitter-produces-main-rs" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
 }
 
-fn leaf_fixture_pieces() -> List<WorkDecomposition> {
-  [ decomposition(node: "emitter-produces-main-rs", waits_on: [], stages: [
-      [ leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
-      [ findings_family(
+fn item_identity() -> gunbc.planning.piece.MintedIdentity {
+  "rn_FIXTURE_EMITTER_PRODUCES_MAIN_RS" as gunbc.planning.piece.MintedIdentity
+}
+
+fn leaf_fixture_pieces() -> List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition> {
+  [ gunbc.roadmap.roadmap_decomposition.decomposition(node: "emitter-produces-main-rs", identity: item_identity(), waits_on: [], stages: [
+      [ gunbc.roadmap.roadmap_decomposition.leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
+      [ gunbc.roadmap.roadmap_decomposition.findings_family(
           label: "one host body behind an emitted boundary (fixture findings family)",
           days: 3,
           probe: "the stage-0 host-body probe report",
@@ -46,80 +22,81 @@ fn leaf_fixture_pieces() -> List<WorkDecomposition> {
   ]) ]
 }
 
-fn leaf_guard(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  roadmap_claimed_grain_admissible_in(pieces: leaf_fixture_pieces(), node: node, grain: grain)
+fn leaf_guard(node: gunbc.roadmap.roadmap_model.RoadmapNodeId, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> gunbc.roadmap.roadmap_decomposition.ClaimedGrainVerdict {
+  gunbc.roadmap.roadmap_decomposition.roadmap_claimed_grain_admissible_in(pieces: leaf_fixture_pieces(), node: node, grain: grain)
 }
 
-fn witness_principal() -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr,
-    namespace: "accounts" as NonEmptyStr,
-    subject: "cool-moth-146-claim-leaf-append-witness" as NonEmptyStr } }
+fn witness_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr,
+    namespace: "accounts" as std.types.NonEmptyStr,
+    subject: "cool-moth-146-claim-leaf-append-witness" as std.types.NonEmptyStr } }
 }
 
 fn recorded_at() -> String { "2026-11-27T00:00:00Z" }
 
-fn refusal_reason_tag(reason: ClaimedGrainRefusal) -> String {
+fn refusal_reason_tag(reason: gunbc.roadmap.roadmap_decomposition.ClaimedGrainRefusal) -> String {
   match reason {
-    LeafPathUnknown { path: _ } => "leaf-path-unknown"
-    LeafWrongItem { path: _, expected: _ } => "leaf-wrong-item"
-    PathlessOnDecomposed { node: _ } => "pathless-on-decomposed"
-    DecompositionAmbiguous { node: _, count: _ } => "decomposition-ambiguous"
+    gunbc.roadmap.roadmap_decomposition.LeafPathUnknown { path: _ } => "leaf-path-unknown"
+    gunbc.roadmap.roadmap_decomposition.LeafWrongItem { path: _, expected: _ } => "leaf-wrong-item"
+    gunbc.roadmap.roadmap_decomposition.PathlessOnDecomposed { node: _ } => "pathless-on-decomposed"
+    gunbc.roadmap.roadmap_decomposition.DecompositionAmbiguous { node: _, count: _ } => "decomposition-ambiguous"
   }
 }
 
 type ClaimRoute
   = GuardRefused { tag: String, reason_text: String }
   | ParserMalformed { field: String, why: String }
-  | WriterAppended { id: RoadmapEventId, close_lines: List<String> }
-  | WriterAlreadyPresent { id: RoadmapEventId, close_lines: List<String> }
+  | WriterAppended { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, close_lines: List<String> }
+  | WriterAlreadyPresent { id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, close_lines: List<String> }
   | WriterRefused { step: String, reason: String, close_lines: List<String> }
 
 fn record_claimed_through_the_guard_route(
-  layout: RoadmapEventCarrierLayout,
-  node: RoadmapNodeId,
+  layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout,
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  identity: gunbc.planning.piece.MintedIdentity,
   leaf_stage: String,
   leaf_piece: String,
   leaf_member: String,
   operation: String,
 ) -> ClaimRoute {
-  match roadmap_claim_grain_parse(node: node, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
-    Malformed { field, why } => ParserMalformed { field: field, why: why }
-    Parsed { grain } => match leaf_guard(node: node, grain: grain) {
-      Refused { reason } => GuardRefused {
+  match gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: identity, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member) {
+    gunbc.roadmap.roadmap_event_log.Malformed { field, why } => ParserMalformed { field: field, why: why }
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => match leaf_guard(node: node, grain: grain) {
+      gunbc.roadmap.roadmap_decomposition.Refused { reason } => GuardRefused {
         tag: refusal_reason_tag(reason: reason),
-        reason_text: roadmap_claimed_grain_refusal_text(reason: reason),
+        reason_text: gunbc.roadmap.roadmap_decomposition.roadmap_claimed_grain_refusal_text(reason: reason),
       }
-      Admitted { grain: admitted } => match issue_command_apply(layout: layout,
-        command: AssignIssue {
-          subject: IssueCommandSubject { node: node, author: witness_principal(),
-            operation: operation as NonEmptyStr, expected: none },
-          assignee: witness_principal(), return_to: witness_principal(), grain: admitted },
+      gunbc.roadmap.roadmap_decomposition.Admitted { grain: admitted } => match gunbc.roadmap.roadmap_issue_command.issue_command_apply(layout: layout,
+        command: (gunbc.roadmap.roadmap_issue_command.AssignIssue {
+          subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: identity, author: witness_principal(),
+            operation: operation as std.types.NonEmptyStr, expected: none }),
+          assignee: witness_principal(), return_to: witness_principal(), grain: admitted }),
         recorded_at: recorded_at()) {
-        CarrierClosed { result: EventAppended { id: id, published_as: _ }, close: close } =>
-          WriterAppended { id: id, close_lines: carrier_snapshot_close_failures(closes: [close]) }
-        CarrierClosed { result: EventAlreadyPresent { id: id }, close: close } =>
-          WriterAlreadyPresent { id: id, close_lines: carrier_snapshot_close_failures(closes: [close]) }
-        CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: close } =>
-          WriterRefused { step: step, reason: reason, close_lines: carrier_snapshot_close_failures(closes: [close]) }
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: id, published_as: _ }, close: close } =>
+          WriterAppended { id: id, close_lines: gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: [close]) }
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: id }, close: close } =>
+          WriterAlreadyPresent { id: id, close_lines: gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: [close]) }
+        gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: close } =>
+          WriterRefused { step: step, reason: reason, close_lines: gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failures(closes: [close]) }
       }
     }
   }
 }
 
 type LogSnapshot
-  = Observed { events: Int, ids_joined: String, wire_joined: String, envelopes: List<RoadmapEventEnvelope> }
+  = Observed { events: Int, ids_joined: String, wire_joined: String, envelopes: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> }
   | Unreadable { step: String, reason: String }
 
-fn read_log_snapshot(layout: RoadmapEventCarrierLayout) -> LogSnapshot {
-  match roadmap_events_read(layout: layout, node: item()) {
-    CarrierClosed { result: EventsRead { node: _, envelopes: envelopes }, close: _ } => Observed {
+fn read_log_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> LogSnapshot {
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: item_identity()) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes: envelopes }, close: _ } => Observed {
       events: count(envelopes),
       ids_joined: join(map(envelopes, e => e.id as String), "|"),
-      wire_joined: join(map(envelopes, e => roadmap_event_wire_text(env: e)), "|"),
+      wire_joined: join(map(envelopes, e => gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: e)), "|"),
       envelopes: envelopes,
     }
-    CarrierClosed { result: EventsReadRefused { node: _, step: step, reason: reason }, close: _ } =>
+    gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
       Unreadable { step: step, reason: reason }
   }
 }
@@ -129,34 +106,34 @@ type LedgerRun {
   swept: Bool
 }
 
-fn ledger_owned(fn_with: fn(RoadmapEventCarrierLayout) -> Bool) -> LedgerRun {
-  match roadmap_event_carrier_run_scoped(
-    template: "/tmp/gunbc_claim_leaf_append_witness.XXXXXX" as NonEmptyStr,
+fn ledger_owned(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool) -> LedgerRun {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_claim_leaf_append_witness.XXXXXX" as std.types.NonEmptyStr,
     body: fn(scratch) { ledger_judgement(fn_with: fn_with, scratch: scratch) }) {
-    RoadmapCarrierScopedMintRefused { detail: d } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the scratch ledger could not be minted: " + d, false)
       LedgerRun { result: false, swept: true }
     }
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
       LedgerRun { result: judged, swept: torn_down }
   }
 }
 
-fn ledger_judgement(fn_with: fn(RoadmapEventCarrierLayout) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
-  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-    RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
+fn ledger_judgement(fn_with: fn(gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } => claim(
       "the scratch event carrier could not be stood up at " + step + ": " + detail, false)
-    RoadmapEventCarrierReady { instance: provisioned, layout: layout } =>
-      fn_with(roadmap_event_carrier_layout_for_instance(instance: provisioned))
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: layout } =>
+      fn_with(gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: provisioned))
   }
 }
 
-fn planted_envelope_id() -> RoadmapEventId {
-  roadmap_event_envelope(e: RoadmapEvent {
-    node: item(), author: witness_principal(), parent: none,
-    kind: Claimed { assignee: witness_principal(), return_to: witness_principal(),
-      grain: AtPath { path: LeafPath { item: item(), stage: 1, piece: 0, member: 0 } } },
+fn planted_envelope_id() -> gunbc.roadmap.roadmap_event_log.RoadmapEventId {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: item_identity(), author: witness_principal(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: witness_principal(), return_to: witness_principal(),
+      grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: item_identity(), stage: 1, piece: 0, member: 0 } } },
     recorded_at: recorded_at() }).id
 }
 
@@ -165,7 +142,7 @@ test fn append_admits_real_decomposition_leaf_end_to_end() -> Bool {
   run.result && run.swept
 }
 
-fn admitted_leaf_claims(layout: RoadmapEventCarrierLayout) -> Bool {
+fn admitted_leaf_claims(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool {
   let before = read_log_snapshot(layout: layout)
   let starts_empty = match before {
     Observed { events: events, ids_joined: _, wire_joined: _, envelopes: _ } =>
@@ -174,7 +151,7 @@ fn admitted_leaf_claims(layout: RoadmapEventCarrierLayout) -> Bool {
       claim("the fresh ledger could not be read (" + step + ": " + reason + ") -- nothing can be judged unchanged", false)
   }
   let route = record_claimed_through_the_guard_route(
-    layout: layout, node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
+    layout: layout, node: item(), identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
     operation: "op-cool-moth-146-real-leaf-000")
   match route {
     ParserMalformed { field: field, why: why } => claim(
@@ -190,23 +167,23 @@ fn admitted_leaf_claims(layout: RoadmapEventCarrierLayout) -> Bool {
         && match read_log_snapshot(layout: layout) {
             Observed { events: events, ids_joined: ids_joined, wire_joined: wire_joined, envelopes: envelopes } => {
               let first = match envelopes.first() {
-                Present { value: env } => match env.event.kind {
-                  Claimed { grain } => match grain {
-                    AtPath { path } => claim("the reader decodes a Claimed whose grain names item/stage/piece/member the claim named",
-                      path.item == item() && path.stage == 0 && path.piece == 0 && path.member == 0)
-                    Pathless => claim("the reader decoded a PATHLESS grain where the claim named 0/0/0 -- the wire lost the leaf", false)
+                std.optional.Present { value: env } => match env.event.kind {
+                  gunbc.roadmap.roadmap_event_log.Claimed { grain } => match grain {
+                    gunbc.roadmap.roadmap_model.AtPath { path } => claim("the reader decodes a Claimed whose grain names item/stage/piece/member the claim named",
+                      path.identity == item_identity() && path.stage == 0 && path.piece == 0 && path.member == 0)
+                    gunbc.roadmap.roadmap_model.Pathless => claim("the reader decoded a PATHLESS grain where the claim named 0/0/0 -- the wire lost the leaf", false)
                   }
                   _ => claim("the reader decoded a kind other than Claimed", false)
                 }
-                Absent => claim("the read back no envelopes", false)
+                std.optional.Absent => claim("the read back no envelopes", false)
               }
               claim("the append changed the log: exactly one event now stands for the item", events == 1)
                 && claim("the log holds the event the append answered with", ids_joined == (id as String))
                 && claim("the committed bytes carry the leaf the claim named",
-                     string_contains(s: wire_joined, pattern: "leaf")
-                       && string_contains(s: wire_joined, pattern: "stage")
-                       && string_contains(s: wire_joined, pattern: "piece")
-                       && string_contains(s: wire_joined, pattern: "member"))
+                     std.algebra.string_contains(s: wire_joined, pattern: "leaf")
+                       && std.algebra.string_contains(s: wire_joined, pattern: "stage")
+                       && std.algebra.string_contains(s: wire_joined, pattern: "piece")
+                       && std.algebra.string_contains(s: wire_joined, pattern: "member"))
                 && first
             }
             Unreadable { step: step, reason: reason } => claim(
@@ -220,16 +197,16 @@ test fn append_refuses_planted_nonexistent_leaf_with_log_unchanged() -> Bool {
   run.result && run.swept
 }
 
-fn planted_refusal_claims(layout: RoadmapEventCarrierLayout) -> Bool {
+fn planted_refusal_claims(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool {
   let seed = record_claimed_through_the_guard_route(
-    layout: layout, node: item(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
+    layout: layout, node: item(), identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0",
     operation: "op-cool-moth-146-seed-000")
   match seed {
     WriterAppended { id: seed_id, close_lines: seed_close } => match read_log_snapshot(layout: layout) {
       Observed { events: seed_events, ids_joined: seed_ids, wire_joined: seed_wire, envelopes: _ } => {
         let planted_id = planted_envelope_id()
         let route = record_claimed_through_the_guard_route(
-          layout: layout, node: item(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0",
+          layout: layout, node: item(), identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0",
           operation: "op-cool-moth-146-planted-100")
         claim("the accepted real claim is on the log (clean close, one event), so 'unchanged' is measured against a non-empty log",
           count(seed_close) == 0 && seed_events == 1 && seed_ids == (seed_id as String))
@@ -238,15 +215,15 @@ fn planted_refusal_claims(layout: RoadmapEventCarrierLayout) -> Bool {
               claim("the planted path 1/0/0 refused BEFORE any write, by the carrier's own leaf claim, typed leaf-path-unknown",
                 tag == "leaf-path-unknown")
                 && claim("the refusal is the carrier's rendered text, naming the planted path",
-                     string_contains(s: reason_text, pattern: "1/0/0")
-                       && string_contains(s: reason_text, pattern: "not a leaf"))
+                     std.algebra.string_contains(s: reason_text, pattern: "1/0/0")
+                       && std.algebra.string_contains(s: reason_text, pattern: "not a leaf"))
                 && match read_log_snapshot(layout: layout) {
                      Observed { events: after_events, ids_joined: after_ids, wire_joined: after_wire, envelopes: _ } =>
                        claim("the refused append left the log unchanged: same event count", after_events == 1)
                          && claim("same event ids", after_ids == seed_ids)
                          && claim("same committed bytes, wire for wire", after_wire == seed_wire)
                          && claim("the planted claim is nowhere on the log -- the writer never ran",
-                              !string_contains(s: after_ids, pattern: planted_id as String))
+                              !std.algebra.string_contains(s: after_ids, pattern: planted_id as String))
                      Unreadable { step: step, reason: reason } => claim(
                        "the log could not be read back after the refusal (" + step + ": " + reason + ")", false)
                    }

@@ -1,10 +1,7 @@
 module v2.std.text
-import std.optional { Absent, Optional, Present }
 
 
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_append, contains, fold_list, for_all, is_empty, concat_separated, length, list_head, list_reverse, is_prefix_of, list_tail, skip, split_on }
-import std.types { Char, char_eq }
-type String = FreeMonoid<Char>
+type String = std.algebra.FreeMonoid<std.types.Char>
 
 type HostStringText {
   text: String
@@ -18,24 +15,24 @@ fn host_string_text_value(value: HostStringText) -> String {
 }
 
 type CharResult
-  = CharFound { value: Char }
+  = CharFound { value: std.types.Char }
   | CharAbsent
 
-fn string_is_empty(s: String) -> Bool {
-  is_empty(xs: s)
+fn string_is_empty(s: v2.std.text.String) -> Bool {
+  std.algebra.is_empty(xs: s)
 }
-fn string_head(s: String) -> CharResult {
-  match list_head(xs: s) {
-    Present { value: c } => CharFound { value: c }
-    Absent => CharAbsent
+fn string_head(s: v2.std.text.String) -> CharResult {
+  match std.algebra.list_head(xs: s) {
+    std.optional.Present { value: c } => CharFound { value: c }
+    std.optional.Absent => CharAbsent
   }
 }
-fn string_tail(s: String) -> Optional<FreeMonoid<Char>> {
-  list_tail(xs: s)
+fn string_tail(s: v2.std.text.String) -> std.optional.Optional<std.algebra.FreeMonoid<std.types.Char>> {
+  std.algebra.list_tail(xs: s)
 }
 
 type SourceFold<R> {
-  init: fn(String) -> R
+  init: fn(v2.std.text.String) -> R
   step: fn(R) -> R
   is_done: fn(R) -> Bool
 }
@@ -47,8 +44,8 @@ fn fold_source_step<R>(acc: R, algebra: SourceFold<R>) -> R {
   }
 }
 
-fn fold_source<R>(src: String, algebra: SourceFold<R>) -> R {
-  let scalar_steps = fold_list(
+fn fold_source<R>(src: v2.std.text.String, algebra: SourceFold<R>) -> R {
+  let scalar_steps = std.algebra.fold_list(
     xs: src,
     empty: algebra.init(src),
     cons: fn(acc, _) { fold_source_step(acc: acc, algebra: algebra) }
@@ -60,16 +57,16 @@ fn string_eq(a: String, b: String) -> Bool {
   a == b
 }
 
-fn string_split(source: String, delimiter: FreeSemigroup<Char>) -> FreeMonoid<String> {
-  split_on(xs: source, delimiter: delimiter, eq: char_eq)
+fn string_split(source: v2.std.text.String, delimiter: std.algebra.FreeSemigroup<std.types.Char>) -> std.algebra.FreeMonoid<v2.std.text.String> {
+  std.algebra.split_on(xs: source, delimiter: delimiter, eq: std.types.char_eq)
 }
 
-fn string_join(fields: FreeMonoid<String>, separator: String) -> String {
-  concat_separated(
+fn string_join(fields: std.algebra.FreeMonoid<String>, separator: String) -> String {
+  std.algebra.concat_separated(
     fields: fields,
     separator: separator,
-    combine: fn(acc, field) { list_append(left: acc, right: field) },
-    empty: Empty
+    combine: fn(acc, field) { std.algebra.list_append(left: acc, right: field) },
+    empty: std.algebra.Empty
   )
 }
 
@@ -80,18 +77,18 @@ fn string_substring(source: String, from_index: Int, to_index: Int) -> String {
   )
 }
 
-fn string_replace(source: String, needle: FreeSemigroup<Char>, replacement: String) -> String {
+fn string_replace(source: v2.std.text.String, needle: std.algebra.FreeSemigroup<std.types.Char>, replacement: v2.std.text.String) -> v2.std.text.String {
   string_join(fields: string_split(source: source, delimiter: needle), separator: replacement)
 }
 
-fn string_contains_char(s: String, c: Char) -> Bool {
-  contains(xs: s, item: c, eq: char_eq)
+fn string_contains_char(s: String, c: std.types.Char) -> Bool {
+  std.algebra.contains(xs: s, item: c, eq: std.types.char_eq)
 }
 
 fn string_all_chars_in(s: String, alphabet: String) -> Bool {
-  for_all(xs: s, predicate: fn(c) { string_contains_char(s: alphabet, c: c) })
+  std.algebra.for_all(xs: s, predicate: fn(c) { string_contains_char(s: alphabet, c: c) })
 }
 
-fn string_any_char_in(s: String, alphabet: String) -> Bool {
-  !(for_all(xs: s, predicate: fn(c) { !(string_contains_char(s: alphabet, c: c)) }))
+fn string_any_char_in(s: v2.std.text.String, alphabet: v2.std.text.String) -> Bool {
+  !(std.algebra.for_all(xs: s, predicate: fn(c) { !(string_contains_char(s: alphabet, c: c)) }))
 }

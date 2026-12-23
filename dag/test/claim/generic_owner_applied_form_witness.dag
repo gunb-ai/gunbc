@@ -1,18 +1,12 @@
 module test.claim.generic_owner_applied_form_witness
 
-import gunbc.compile_diagnostic_census {
-  compile_dag_diagnostic_census, CompileDiagnosticCensus,
-  CensusObserved, CensusNotRunnable, census_blocking_rows, census_total_count
-}
-import std.types { String, Int, Bool, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn census_blocking_of(source: String) -> Int? {
-  match compile_dag_diagnostic_census(source: source) {
-    CensusObserved { rows: rows } => Present { value: census_total_count(rows: census_blocking_rows(rows: rows)) }
-    CensusNotRunnable { cause: _ } => Absent
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => Present { value: gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows)) }
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => Absent
   }
 }
 

@@ -1,70 +1,20 @@
 module gunbc.fabric.engram_materialization
 
-import std.types { Bool, Int, String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_scale_fraction_ceil }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref, declaration_ref_eq, declaration_ref_display_key }
-import std.dissolution { unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.interval { OrderedClosedInterval, degenerate_interval }
-import std.content_hash { ContentHash, Sha256Digest, serialize_content_hash }
-import std.realization { Placement, LocalInProcess, LocalFilesystem, RemoteNetwork, LocalAccelerator }
-import std.materialization_ladder {
-  CacheProvider, provider_row, ProviderTier, ReferenceTier, CopyTier, MemoTier, ArtifactTier, CasTier,
-  CacheKeying, ContentKeyed, ExistenceKeyed,
-  CacheCoverage, CoversIdentities,
-  Frame, FrameKind, SharedStateFrame, IsolatedChildrenFrame,
-  ProviderAddressing, EdgeAddressed, KeyAddressed,
-  tier_axes, persistent_retention, scope_released_retention,
-}
-import std.cache_interface { ProviderRetention, CapacityPolicy, CapacityUnobserved }
-import std.pareto { AxisGap, AxisReading, HigherIsBetter, LowerIsBetter, ParetoEntry, SelectionAxis }
-import std.decision {
-  HardConstraint, NonMoneyConstraint, SelectionPolicy, UniqueSurvivorRequired,
-  SelectionEvidenceNeed, DecisionAssessment, DecisionSubject, DecisionVariable,
-  DecisionRegion, ObjectiveTerm, ObjectiveMeasure, ChoiceDomain,
-  PhysicalModelUnestablished, CausalModelUnestablished,
-  RealizationSelectionResult, SelectedWithin, SelectionNeedsEvidence, SelectionNeedsPolicy,
-  RealizationSelectionRefused, NoFeasibleRealization, CandidateFieldUnestablished,
-  SelectionReceipt, select_realization,
-}
-import gunbc.spark.v41_published_image_observation {
-  ImageEngramPlacementMechanism, v41_published_engram_placement,
-  EngramPlacementStorageBacked, EngramPlacementMemoryBackedOnly, EngramPlacementSettingsAbsent,
-  engram_placement_mechanism_render,
-  v41_published_arm64_digest,
-}
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ExternalAuthority }
-import extdeps.deepseek.deepseek_v4_1_flash {
-  deepseek_v4_1_flash_revision,
-  deepseek_v4_1_flash_engram_population,
-  deepseek_v4_1_flash_engram_population_standing,
-  deepseek_v4_1_flash_engram_shards,
-  deepseek_v4_1_flash_engram_shard_1,
-  deepseek_v4_1_flash_engram_shard_14,
-}
-import extdeps.safetensors.format {
-  SafetensorsEntry, SafetensorsPopulationStanding,
-  PopulationEstablished, PopulationIncomplete, PopulationRefused,
-  SafetensorsShardFile,
-  safetensors_population_declared_bytes, safetensors_population_entries,
-  safetensors_population_closure_obligations,
-}
 
 type ComponentSubject sole_constructor {
-  identity: DeclarationRef
-  label: NonEmptyStr
-  upstream_revision: NonEmptyStr
-  population: SafetensorsPopulationStanding
+  identity: std.decl_ref.DeclarationRef
+  label: std.types.NonEmptyStr
+  upstream_revision: std.types.NonEmptyStr
+  population: extdeps.safetensors.format.SafetensorsPopulationStanding
   published_encoding: PhysicalEncoding
   published_identity: EncodingIdentity
-  population_standing: CitedFigureStanding
+  population_standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type PhysicalEncoding
-  = SafetensorsShardSet { shard_paths: List<NonEmptyStr> }
-  | ResidentParameterTensors { framework: NonEmptyStr }
-  | RepackedRowStore { layout: NonEmptyStr, record_stride_established: Bool }
+  = SafetensorsShardSet { shard_paths: std.types.List<std.types.NonEmptyStr> }
+  | ResidentParameterTensors { framework: std.types.NonEmptyStr }
+  | RepackedRowStore { layout: std.types.NonEmptyStr, record_stride_established: Bool }
 
 fn physical_encoding_key(e: PhysicalEncoding) -> String {
   match e {
@@ -81,13 +31,13 @@ fn physical_encoding_eq(a: PhysicalEncoding, b: PhysicalEncoding) -> Bool {
 }
 
 fn component_subject(
-  identity: DeclarationRef,
-  label: NonEmptyStr,
-  upstream_revision: NonEmptyStr,
-  population: SafetensorsPopulationStanding,
+  identity: std.decl_ref.DeclarationRef,
+  label: std.types.NonEmptyStr,
+  upstream_revision: std.types.NonEmptyStr,
+  population: extdeps.safetensors.format.SafetensorsPopulationStanding,
   published_encoding: PhysicalEncoding,
   published_identity: EncodingIdentity,
-  population_standing: CitedFigureStanding,
+  population_standing: extdeps.external_authority.CitedFigureStanding,
 ) -> ComponentSubject {
   ComponentSubject {
     identity: identity,
@@ -101,32 +51,32 @@ fn component_subject(
 }
 
 type ComponentSubjectStanding
-  = ComponentSubjectEstablished { subject: ComponentSubject, declared_bytes: ByteSize, tensor_count: Nat, residual: List<NonEmptyStr> }
-  | ComponentSubjectPopulationIncomplete { identity: DeclarationRef, obligation: NonEmptyStr }
-  | ComponentSubjectRefused { identity: DeclarationRef, defects: List<NonEmptyStr> }
+  = ComponentSubjectEstablished { subject: ComponentSubject, declared_bytes: std.measure.ByteSize, tensor_count: std.nat.Nat, residual: std.types.List<std.types.NonEmptyStr> }
+  | ComponentSubjectPopulationIncomplete { identity: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
+  | ComponentSubjectRefused { identity: std.decl_ref.DeclarationRef, defects: std.types.List<std.types.NonEmptyStr> }
 
 fn establish_component_subject(subject: ComponentSubject) -> ComponentSubjectStanding {
   match subject.population {
-    PopulationRefused { defects: ds } => ComponentSubjectRefused { identity: subject.identity, defects: ds }
-    PopulationIncomplete { obligation: o, partial_entries: es } =>
+    extdeps.safetensors.format.PopulationRefused { defects: ds } => ComponentSubjectRefused { identity: subject.identity, defects: ds }
+    extdeps.safetensors.format.PopulationIncomplete { obligation: o, partial_entries: es } =>
       ComponentSubjectPopulationIncomplete {
         identity: subject.identity,
         obligation: join([
           o as String,
           " (", to_string(count(es)), " tensor rows were read; a partial population is not the component)",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
-    PopulationEstablished { population: p } =>
+    extdeps.safetensors.format.PopulationEstablished { population: p } =>
       ComponentSubjectEstablished {
         subject: subject,
         declared_bytes: p.declared_bytes,
         tensor_count: count(p.members),
-        residual: safetensors_population_closure_obligations(s: subject.population),
+        residual: extdeps.safetensors.format.safetensors_population_closure_obligations(s: subject.population),
       }
   }
 }
 
-fn component_subject_declared_bytes(s: ComponentSubjectStanding) -> ByteSize? {
+fn component_subject_declared_bytes(s: ComponentSubjectStanding) -> std.measure.ByteSize? {
   match s {
     ComponentSubjectEstablished { subject: _, declared_bytes: b, tensor_count: _, residual: _ } => Present { value: b }
     ComponentSubjectPopulationIncomplete { identity: _, obligation: _ } => none
@@ -135,7 +85,7 @@ fn component_subject_declared_bytes(s: ComponentSubjectStanding) -> ByteSize? {
 }
 
 
-fn component_subject_obligations(s: ComponentSubjectStanding) -> List<NonEmptyStr> {
+fn component_subject_obligations(s: ComponentSubjectStanding) -> std.types.List<std.types.NonEmptyStr> {
   match s {
     ComponentSubjectEstablished { subject: _, declared_bytes: _, tensor_count: _, residual: rs } => rs
     ComponentSubjectPopulationIncomplete { identity: _, obligation: o } => [o]
@@ -144,11 +94,11 @@ fn component_subject_obligations(s: ComponentSubjectStanding) -> List<NonEmptySt
 }
 
 type ShardIdentity sole_constructor {
-  path: NonEmptyStr
-  sha256: Sha256Digest
+  path: std.types.NonEmptyStr
+  sha256: std.content_hash.Sha256Digest
 }
 
-fn shard_identity(path: NonEmptyStr, sha256: Sha256Digest) -> ShardIdentity {
+fn shard_identity(path: std.types.NonEmptyStr, sha256: std.content_hash.Sha256Digest) -> ShardIdentity {
   ShardIdentity { path: path, sha256: sha256 }
 }
 
@@ -161,66 +111,66 @@ fn shard_identity_render(s: ShardIdentity) -> String {
 }
 
 type EncodingIdentity
-  = ShardSetIdentity { shards: List<ShardIdentity> }
-  | SingleObjectIdentity { digest: ContentHash }
-  | EncodingIdentityUnestablished { obligation: NonEmptyStr }
+  = ShardSetIdentity { shards: std.types.List<ShardIdentity> }
+  | SingleObjectIdentity { digest: std.content_hash.ContentHash }
+  | EncodingIdentityUnestablished { obligation: std.types.NonEmptyStr }
 
 fn encoding_identity_render(i: EncodingIdentity) -> String {
   match i {
     ShardSetIdentity { shards: ss } => join(["shard-set[", join(map(ss, x => shard_identity_render(s: x)), ","), "]"], "")
-    SingleObjectIdentity { digest: d } => join(["object|", serialize_content_hash(hash: d)], "")
+    SingleObjectIdentity { digest: d } => join(["object|", std.content_hash.serialize_content_hash(hash: d)], "")
     EncodingIdentityUnestablished { obligation: _ } => "unestablished"
   }
 }
 
-fn shard_identity_lists_match(a: List<ShardIdentity>, b: List<ShardIdentity>) -> Bool {
+fn shard_identity_lists_match(a: std.types.List<ShardIdentity>, b: std.types.List<ShardIdentity>) -> Bool {
   count(a) == count(b)
     && all(a, x => any(b, y => shard_identity_eq(a: x, b: y)))
     && all(b, y => any(a, x => shard_identity_eq(a: x, b: y)))
 }
 
 type EncodedSize
-  = EncodedBytes { bytes: ByteSize }
-  | EncodedSizeUnestablished { obligation: NonEmptyStr }
+  = EncodedBytes { bytes: std.measure.ByteSize }
+  | EncodedSizeUnestablished { obligation: std.types.NonEmptyStr }
 
 type PreservedProperty
   = PreservesTensorNames
   | PreservesDeclaredShapes
   | PreservesElementValues
 
-fn preserved_property_wire(p: PreservedProperty) -> NonEmptyStr {
+fn preserved_property_wire(p: PreservedProperty) -> std.types.NonEmptyStr {
   match p {
-    PreservesTensorNames => "tensor-names" as NonEmptyStr
-    PreservesDeclaredShapes => "declared-shapes" as NonEmptyStr
-    PreservesElementValues => "element-values" as NonEmptyStr
+    PreservesTensorNames => "tensor-names" as std.types.NonEmptyStr
+    PreservesDeclaredShapes => "declared-shapes" as std.types.NonEmptyStr
+    PreservesElementValues => "element-values" as std.types.NonEmptyStr
   }
 }
 
-fn preserved_contains(ps: List<PreservedProperty>, wanted: PreservedProperty) -> Bool {
+fn preserved_contains(ps: std.types.List<PreservedProperty>, wanted: PreservedProperty) -> Bool {
   any(ps, p => (preserved_property_wire(p: p) as String) == (preserved_property_wire(p: wanted) as String))
 }
 
-data required_preservation: List<PreservedProperty> = [
+data required_preservation: std.types.List<PreservedProperty> = [
   PreservesTensorNames,
   PreservesDeclaredShapes,
   PreservesElementValues,
 ]
 
-fn preservation_shortfall(ps: List<PreservedProperty>) -> List<NonEmptyStr> {
+fn preservation_shortfall(ps: std.types.List<PreservedProperty>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(required_preservation, r =>
     if preserved_contains(ps: ps, wanted: r) {
       []
     } else {
-      [join(["the relation does not state that it preserves ", preserved_property_wire(p: r) as String], "") as NonEmptyStr]
+      [join(["the relation does not state that it preserves ", preserved_property_wire(p: r) as String], "") as std.types.NonEmptyStr]
     })
 }
 
 type RelationGround
-  = RelationProvenInCorpus { fold: DeclarationRef, how: NonEmptyStr }
-  | RelationObservedOnFleet { receipt: DeclarationRef, how: NonEmptyStr }
-  | RelationUnestablished { obligation: NonEmptyStr }
+  = RelationProvenInCorpus { fold: std.decl_ref.DeclarationRef, how: std.types.NonEmptyStr }
+  | RelationObservedOnFleet { receipt: std.decl_ref.DeclarationRef, how: std.types.NonEmptyStr }
+  | RelationUnestablished { obligation: std.types.NonEmptyStr }
 
-fn relation_ground_obligation(g: RelationGround) -> NonEmptyStr? {
+fn relation_ground_obligation(g: RelationGround) -> std.types.NonEmptyStr? {
   match g {
     RelationProvenInCorpus { fold: _, how: _ } => none
     RelationObservedOnFleet { receipt: _, how: _ } => none
@@ -229,24 +179,24 @@ fn relation_ground_obligation(g: RelationGround) -> NonEmptyStr? {
 }
 
 type FaithfulnessRelation sole_constructor {
-  relation: DeclarationRef
-  subject: DeclarationRef
+  relation: std.decl_ref.DeclarationRef
+  subject: std.decl_ref.DeclarationRef
   source_encoding: PhysicalEncoding
   source_identity: EncodingIdentity
   target_encoding: PhysicalEncoding
   target_identity: EncodingIdentity
-  preserved: List<PreservedProperty>
+  preserved: std.types.List<PreservedProperty>
   ground: RelationGround
 }
 
 fn faithfulness_relation(
-  relation: DeclarationRef,
-  subject: DeclarationRef,
+  relation: std.decl_ref.DeclarationRef,
+  subject: std.decl_ref.DeclarationRef,
   source_encoding: PhysicalEncoding,
   source_identity: EncodingIdentity,
   target_encoding: PhysicalEncoding,
   target_identity: EncodingIdentity,
-  preserved: List<PreservedProperty>,
+  preserved: std.types.List<PreservedProperty>,
   ground: RelationGround,
 ) -> FaithfulnessRelation {
   FaithfulnessRelation {
@@ -262,14 +212,14 @@ fn faithfulness_relation(
 }
 
 type MaterializedComponentArtifact sole_constructor {
-  subject: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
   encoding: PhysicalEncoding
   identity: EncodingIdentity
   encoded_size: EncodedSize
 }
 
 fn materialized_component_artifact(
-  subject: DeclarationRef,
+  subject: std.decl_ref.DeclarationRef,
   encoding: PhysicalEncoding,
   identity: EncodingIdentity,
   encoded_size: EncodedSize,
@@ -280,16 +230,16 @@ fn materialized_component_artifact(
 type FaithfulnessEvidence
   = IdenticalToPublishedEncoding
   | StructurePreservingTransform { relation: FaithfulnessRelation }
-  | FaithfulnessUnestablished { obligation: NonEmptyStr }
+  | FaithfulnessUnestablished { obligation: std.types.NonEmptyStr }
 
 type FaithfulComponentRealization
-  = RealizationFaithful { subject: DeclarationRef, artifact_identity: EncodingIdentity, evidence: FaithfulnessEvidence }
-  | RealizationUnfaithful { subject: DeclarationRef, defects: List<NonEmptyStr> }
-  | RealizationEvidenceMissing { subject: DeclarationRef, obligation: NonEmptyStr }
+  = RealizationFaithful { subject: std.decl_ref.DeclarationRef, artifact_identity: EncodingIdentity, evidence: FaithfulnessEvidence }
+  | RealizationUnfaithful { subject: std.decl_ref.DeclarationRef, defects: std.types.List<std.types.NonEmptyStr> }
+  | RealizationEvidenceMissing { subject: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
 fn gate_faithful_on_membership(
   verdict: FaithfulComponentRealization,
-  residual: List<NonEmptyStr>,
+  residual: std.types.List<std.types.NonEmptyStr>,
 ) -> FaithfulComponentRealization {
   if length(residual) == 0 { verdict } else {
     match verdict {
@@ -301,11 +251,11 @@ fn gate_faithful_on_membership(
   }
 }
 
-fn faithful_membership_obligation(residual: List<NonEmptyStr>) -> NonEmptyStr {
+fn faithful_membership_obligation(residual: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   join([
     "this artifact is judged against a subject whose membership is scoped rather than closed, so a member absent from the reading would be absent from what was compared and the artifact would still be pronounced faithful: ",
     join(map(residual, o => o as String), "; "),
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn realize_component(
@@ -318,10 +268,10 @@ fn realize_component(
     ComponentSubjectPopulationIncomplete { identity: i, obligation: o } =>
       RealizationEvidenceMissing { subject: i, obligation: o }
     ComponentSubjectEstablished { subject: sub, declared_bytes: _, tensor_count: _, residual: rs } =>
-      if !declaration_ref_eq(a: artifact.subject, b: sub.identity) {
+      if !std.decl_ref.declaration_ref_eq(a: artifact.subject, b: sub.identity) {
         RealizationUnfaithful {
           subject: sub.identity,
-          defects: ["this artifact names a different component subject, so it answers a different question" as NonEmptyStr],
+          defects: ["this artifact names a different component subject, so it answers a different question" as std.types.NonEmptyStr],
         }
       } else {
         match evidence {
@@ -345,7 +295,7 @@ fn realize_by_identity(sub: ComponentSubject, artifact: MaterializedComponentArt
         ", which is not the published encoding ",
         physical_encoding_key(e: sub.published_encoding),
         "; a different physical layout cannot share the published bytes and needs an explicit faithfulness relation instead",
-      ], "") as NonEmptyStr],
+      ], "") as std.types.NonEmptyStr],
     }
   } else {
     match artifact.identity {
@@ -356,7 +306,7 @@ fn realize_by_identity(sub: ComponentSubject, artifact: MaterializedComponentArt
           "this artifact carries a single-object identity while the published encoding is ",
           encoding_identity_render(i: sub.published_identity),
           "; one file's digest is not the identity of a set of them",
-        ], "") as NonEmptyStr],
+        ], "") as std.types.NonEmptyStr],
       }
       ShardSetIdentity { shards: mine } =>
         match sub.published_identity {
@@ -373,12 +323,12 @@ fn realize_by_identity(sub: ComponentSubject, artifact: MaterializedComponentArt
                 defects: [join([
                   "this artifact's identity ", encoding_identity_render(i: artifact.identity),
                   " is not the subject's published identity ", encoding_identity_render(i: sub.published_identity),
-                ], "") as NonEmptyStr],
+                ], "") as std.types.NonEmptyStr],
               }
             }
           SingleObjectIdentity { digest: _ } => RealizationUnfaithful {
             subject: sub.identity,
-            defects: ["the subject's published identity is a single object and this artifact claims a shard set" as NonEmptyStr],
+            defects: ["the subject's published identity is a single object and this artifact claims a shard set" as std.types.NonEmptyStr],
           }
           EncodingIdentityUnestablished { obligation: o } => RealizationEvidenceMissing { subject: sub.identity, obligation: o }
         }
@@ -393,13 +343,13 @@ fn realize_by_relation(
 ) -> FaithfulComponentRealization {
   let mismatches = concat(
     concat(
-      if declaration_ref_eq(a: r.subject, b: sub.identity) {
+      if std.decl_ref.declaration_ref_eq(a: r.subject, b: sub.identity) {
         []
       } else {
         [join([
-          "the relation ", declaration_ref_display_key(ref: r.relation), " is about subject ",
-          declaration_ref_display_key(ref: r.subject), ", not ", declaration_ref_display_key(ref: sub.identity),
-        ], "") as NonEmptyStr]
+          "the relation ", std.decl_ref.declaration_ref_display_key(ref: r.relation), " is about subject ",
+          std.decl_ref.declaration_ref_display_key(ref: r.subject), ", not ", std.decl_ref.declaration_ref_display_key(ref: sub.identity),
+        ], "") as std.types.NonEmptyStr]
       },
       if physical_encoding_eq(a: r.source_encoding, b: sub.published_encoding) {
         []
@@ -407,7 +357,7 @@ fn realize_by_relation(
         [join([
           "the relation maps from ", physical_encoding_key(e: r.source_encoding),
           ", which is not this subject's published encoding ", physical_encoding_key(e: sub.published_encoding),
-        ], "") as NonEmptyStr]
+        ], "") as std.types.NonEmptyStr]
       }),
     concat(
       if physical_encoding_eq(a: r.target_encoding, b: artifact.encoding) {
@@ -416,7 +366,7 @@ fn realize_by_relation(
         [join([
           "the relation maps to ", physical_encoding_key(e: r.target_encoding),
           ", which is not the encoding this artifact is, ", physical_encoding_key(e: artifact.encoding),
-        ], "") as NonEmptyStr]
+        ], "") as std.types.NonEmptyStr]
       },
       concat(
         relation_identity_mismatches(r: r, sub: sub, artifact: artifact),
@@ -428,9 +378,9 @@ fn realize_by_relation(
       Present { value: o } => RealizationEvidenceMissing {
         subject: sub.identity,
         obligation: join([
-          "the relation ", declaration_ref_display_key(ref: r.relation),
+          "the relation ", std.decl_ref.declaration_ref_display_key(ref: r.relation),
           " has no established ground, so nothing shows it preserves what it claims: ", o as String,
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
       Absent => realize_by_grounded_relation(sub: sub, artifact: artifact, r: r)
     }
@@ -439,8 +389,8 @@ fn realize_by_relation(
 
 type RelationEndStanding
   = RelationEndAgrees
-  | RelationEndDisagrees { cause: NonEmptyStr }
-  | RelationEndUnestablished { obligation: NonEmptyStr }
+  | RelationEndDisagrees { cause: std.types.NonEmptyStr }
+  | RelationEndUnestablished { obligation: std.types.NonEmptyStr }
 
 fn relation_end_standing(
   end: String,
@@ -448,22 +398,22 @@ fn relation_end_standing(
   actual_role: String,
   declared: EncodingIdentity,
   actual: EncodingIdentity,
-  relation: DeclarationRef,
+  relation: std.decl_ref.DeclarationRef,
 ) -> RelationEndStanding {
   match encoding_identity_established(i: declared) {
     false => RelationEndUnestablished {
       obligation: join([
-        "the relation ", declaration_ref_display_key(ref: relation),
+        "the relation ", std.decl_ref.declaration_ref_display_key(ref: relation),
         " does not say which bytes it ", end, ", so nothing binds it to ", actual_role,
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
     true => match encoding_identity_established(i: actual) {
       false => RelationEndUnestablished {
         obligation: join([
-          "the relation ", declaration_ref_display_key(ref: relation), " ", end, " ",
+          "the relation ", std.decl_ref.declaration_ref_display_key(ref: relation), " ", end, " ",
           encoding_identity_render(i: declared), ", and ", actual_role,
           " has no established identity to compare it against, so the relation is not bound to this realization",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
       true =>
         if encoding_identity_eq(a: declared, b: actual) {
@@ -471,10 +421,10 @@ fn relation_end_standing(
         } else {
           RelationEndDisagrees {
             cause: join([
-              "the relation ", declaration_ref_display_key(ref: relation), " ", end, " ",
+              "the relation ", std.decl_ref.declaration_ref_display_key(ref: relation), " ", end, " ",
               encoding_identity_render(i: declared), ", and ", actual_role, " is ",
               encoding_identity_render(i: actual),
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         }
     }
@@ -485,7 +435,7 @@ fn relation_end_standings(
   r: FaithfulnessRelation,
   sub: ComponentSubject,
   artifact: MaterializedComponentArtifact,
-) -> List<RelationEndStanding> {
+) -> std.types.List<RelationEndStanding> {
   [
     relation_end_standing(
       end: "maps from",
@@ -504,7 +454,7 @@ fn relation_end_standings(
   ]
 }
 
-fn relation_end_disagreements(ss: List<RelationEndStanding>) -> List<NonEmptyStr> {
+fn relation_end_disagreements(ss: std.types.List<RelationEndStanding>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(ss, x => match x {
     RelationEndDisagrees { cause: c } => [c]
     RelationEndAgrees => []
@@ -512,7 +462,7 @@ fn relation_end_disagreements(ss: List<RelationEndStanding>) -> List<NonEmptyStr
   })
 }
 
-fn relation_end_unestablished(ss: List<RelationEndStanding>) -> List<NonEmptyStr> {
+fn relation_end_unestablished(ss: std.types.List<RelationEndStanding>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(ss, x => match x {
     RelationEndUnestablished { obligation: o } => [o]
     RelationEndAgrees => []
@@ -524,7 +474,7 @@ fn relation_identity_mismatches(
   r: FaithfulnessRelation,
   sub: ComponentSubject,
   artifact: MaterializedComponentArtifact,
-) -> List<NonEmptyStr> {
+) -> std.types.List<std.types.NonEmptyStr> {
   relation_end_disagreements(ss: relation_end_standings(r: r, sub: sub, artifact: artifact))
 }
 
@@ -536,7 +486,7 @@ fn encoding_identity_established(i: EncodingIdentity) -> Bool {
   }
 }
 
-fn membership_closure_reading(s: ComponentSubjectStanding) -> AxisReading? {
+fn membership_closure_reading(s: ComponentSubjectStanding) -> std.pareto.AxisReading? {
   match count(component_subject_obligations(s: s)) == 0 {
     true => Present { value: route_reading(axis: ax_component_membership_closure, v: 1) }
     false => none
@@ -558,7 +508,7 @@ fn realize_by_grounded_relation(
       if count(open) > 0 {
         RealizationEvidenceMissing {
           subject: sub.identity,
-          obligation: join(map(open, e => e as String), "; ") as NonEmptyStr,
+          obligation: join(map(open, e => e as String), "; ") as std.types.NonEmptyStr,
         }
       } else {
         RealizationFaithful {
@@ -584,7 +534,7 @@ fn component_realization_standing(r: FaithfulComponentRealization) -> ComponentR
   }
 }
 
-fn faithfulness_reading(r: FaithfulComponentRealization) -> AxisReading? {
+fn faithfulness_reading(r: FaithfulComponentRealization) -> std.pareto.AxisReading? {
   match component_realization_standing(r: r) {
     RealizationSettledFaithful => Present { value: route_reading(axis: ax_route_faithful_realization, v: 1) }
     RealizationSettledUnfaithful => Present { value: route_reading(axis: ax_route_faithful_realization, v: 0) }
@@ -592,7 +542,7 @@ fn faithfulness_reading(r: FaithfulComponentRealization) -> AxisReading? {
   }
 }
 
-fn realization_obligations(r: FaithfulComponentRealization) -> List<NonEmptyStr> {
+fn realization_obligations(r: FaithfulComponentRealization) -> std.types.List<std.types.NonEmptyStr> {
   match r {
     RealizationFaithful { subject: _, artifact_identity: _, evidence: _ } => []
     RealizationUnfaithful { subject: _, defects: _ } => []
@@ -607,12 +557,12 @@ type RouteRole
   | TokenTimeAccess
   | RetainedWorkingSet
 
-fn route_role_wire(r: RouteRole) -> NonEmptyStr {
+fn route_role_wire(r: RouteRole) -> std.types.NonEmptyStr {
   match r {
-    DurableOrigin => "durable-origin" as NonEmptyStr
-    FillSource => "fill-source" as NonEmptyStr
-    TokenTimeAccess => "token-time-access" as NonEmptyStr
-    RetainedWorkingSet => "retained-working-set" as NonEmptyStr
+    DurableOrigin => "durable-origin" as std.types.NonEmptyStr
+    FillSource => "fill-source" as std.types.NonEmptyStr
+    TokenTimeAccess => "token-time-access" as std.types.NonEmptyStr
+    RetainedWorkingSet => "retained-working-set" as std.types.NonEmptyStr
   }
 }
 
@@ -621,38 +571,38 @@ fn route_role_eq(a: RouteRole, b: RouteRole) -> Bool {
 }
 
 type RouteHop sole_constructor {
-  provider: CacheProvider
+  provider: std.materialization_ladder.CacheProvider
   role: RouteRole
 }
 
-fn route_hop(provider: CacheProvider, role: RouteRole) -> RouteHop {
+fn route_hop(provider: std.materialization_ladder.CacheProvider, role: RouteRole) -> RouteHop {
   RouteHop { provider: provider, role: role }
 }
 
-fn route_hop_placement(h: RouteHop) -> Placement {
-  (tier_axes(t: h.provider.tier)).placement
+fn route_hop_placement(h: RouteHop) -> std.realization.Placement {
+  (std.materialization_ladder.tier_axes(t: h.provider.tier)).placement
 }
 
-fn route_hop_addressing(h: RouteHop) -> ProviderAddressing {
-  (tier_axes(t: h.provider.tier)).addressing
+fn route_hop_addressing(h: RouteHop) -> std.materialization_ladder.ProviderAddressing {
+  (std.materialization_ladder.tier_axes(t: h.provider.tier)).addressing
 }
 
 fn route_hop_is_content_addressed(h: RouteHop) -> Bool {
   match route_hop_addressing(h: h) {
-    EdgeAddressed => false
-    KeyAddressed { keying: k } => match k {
-      ContentKeyed => true
-      ExistenceKeyed => false
+    std.materialization_ladder.EdgeAddressed => false
+    std.materialization_ladder.KeyAddressed { keying: k } => match k {
+      std.materialization_ladder.ContentKeyed => true
+      std.materialization_ladder.ExistenceKeyed => false
     }
   }
 }
 
-fn placement_is_in_memory_pool(p: Placement) -> Bool {
+fn placement_is_in_memory_pool(p: std.realization.Placement) -> Bool {
   match p {
-    LocalInProcess => true
-    LocalAccelerator => true
-    LocalFilesystem => false
-    RemoteNetwork => false
+    std.realization.LocalInProcess => true
+    std.realization.LocalAccelerator => true
+    std.realization.LocalFilesystem => false
+    std.realization.RemoteNetwork => false
   }
 }
 
@@ -661,35 +611,35 @@ fn route_hop_reaches_storage(h: RouteHop) -> Bool {
 }
 
 type MaterializationRoute sole_constructor {
-  identity: DeclarationRef
-  label: NonEmptyStr
+  identity: std.decl_ref.DeclarationRef
+  label: std.types.NonEmptyStr
   origin: String
-  fill: List<String>
-  retained: List<String>
+  fill: std.types.List<String>
+  retained: std.types.List<String>
   token_time: String
   digest_verified_at: RouteRole
 }
 
 type RouteChainResolution
-  = RouteChainResolved { hops: List<RouteHop> }
-  | RouteChainProviderUnresolved { route: DeclarationRef, unresolved: List<String> }
+  = RouteChainResolved { hops: std.types.List<RouteHop> }
+  | RouteChainProviderUnresolved { route: std.decl_ref.DeclarationRef, unresolved: std.types.List<String> }
 
-fn roster_provider(roster: List<CacheProvider>, id: String) -> CacheProvider? {
+fn roster_provider(roster: std.types.List<std.materialization_ladder.CacheProvider>, id: String) -> std.materialization_ladder.CacheProvider? {
   (filter(roster, p => p.id == id)).first()
 }
 
-fn unresolved_ids(roster: List<CacheProvider>, ids: List<String>) -> List<String> {
+fn unresolved_ids(roster: std.types.List<std.materialization_ladder.CacheProvider>, ids: std.types.List<String>) -> std.types.List<String> {
   filter(ids, id => match roster_provider(roster: roster, id: id) {
     Present { value: _ } => false
     Absent => true
   })
 }
 
-fn route_named_ids(r: MaterializationRoute) -> List<String> {
+fn route_named_ids(r: MaterializationRoute) -> std.types.List<String> {
   concat(concat([r.origin], r.fill), concat(r.retained, [r.token_time]))
 }
 
-fn resolved_hops(roster: List<CacheProvider>, ids: List<String>, role: RouteRole) -> List<RouteHop> {
+fn resolved_hops(roster: std.types.List<std.materialization_ladder.CacheProvider>, ids: std.types.List<String>, role: RouteRole) -> std.types.List<RouteHop> {
   flat_map(ids, id => match roster_provider(roster: roster, id: id) {
     Present { value: pr } => [route_hop(provider: pr, role: role)]
     Absent => []
@@ -697,11 +647,11 @@ fn resolved_hops(roster: List<CacheProvider>, ids: List<String>, role: RouteRole
 }
 
 fn materialization_route(
-  identity: DeclarationRef,
-  label: NonEmptyStr,
+  identity: std.decl_ref.DeclarationRef,
+  label: std.types.NonEmptyStr,
   origin: String,
-  fill: List<String>,
-  retained: List<String>,
+  fill: std.types.List<String>,
+  retained: std.types.List<String>,
   token_time: String,
   digest_verified_at: RouteRole,
 ) -> MaterializationRoute {
@@ -716,7 +666,7 @@ fn materialization_route(
   }
 }
 
-fn route_chain_resolution(r: MaterializationRoute, roster: List<CacheProvider>) -> RouteChainResolution {
+fn route_chain_resolution(r: MaterializationRoute, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> RouteChainResolution {
   let missing = unresolved_ids(roster: roster, ids: route_named_ids(r: r))
   if count(missing) > 0 {
     RouteChainProviderUnresolved { route: r.identity, unresolved: missing }
@@ -733,24 +683,24 @@ fn route_chain_resolution(r: MaterializationRoute, roster: List<CacheProvider>) 
   }
 }
 
-fn route_chain(r: MaterializationRoute, roster: List<CacheProvider>) -> List<RouteHop> {
+fn route_chain(r: MaterializationRoute, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> std.types.List<RouteHop> {
   match route_chain_resolution(r: r, roster: roster) {
     RouteChainResolved { hops: hs } => hs
     RouteChainProviderUnresolved { route: _, unresolved: _ } => []
   }
 }
 
-fn route_hops_with_role(r: MaterializationRoute, role: RouteRole, roster: List<CacheProvider>) -> List<RouteHop> {
+fn route_hops_with_role(r: MaterializationRoute, role: RouteRole, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> std.types.List<RouteHop> {
   filter(route_chain(r: r, roster: roster), h => route_role_eq(a: h.role, b: role))
 }
 
-fn role_segment(ids: List<String>, role: RouteRole) -> List<String> {
+fn role_segment(ids: std.types.List<String>, role: RouteRole) -> std.types.List<String> {
   map(ids, id => join([id, ":", route_role_wire(r: role) as String], ""))
 }
 
 fn route_key(r: MaterializationRoute) -> String {
   join([
-    declaration_ref_display_key(ref: r.identity),
+    std.decl_ref.declaration_ref_display_key(ref: r.identity),
     "|",
     join(
       concat(
@@ -764,45 +714,45 @@ fn route_key(r: MaterializationRoute) -> String {
 fn route_defects(
   r: MaterializationRoute,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
-) -> List<NonEmptyStr> {
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
+) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     route_provider_resolution_defects(r: r, roster: roster),
     route_shape_defects(r: r, origin_provider_id: origin_provider_id))
 }
 
-fn route_provider_resolution_defects(r: MaterializationRoute, roster: List<CacheProvider>) -> List<NonEmptyStr> {
+fn route_provider_resolution_defects(r: MaterializationRoute, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> std.types.List<std.types.NonEmptyStr> {
   match route_chain_resolution(r: r, roster: roster) {
     RouteChainResolved { hops: _ } => []
     RouteChainProviderUnresolved { route: rt, unresolved: ids } =>
       map(ids, id => join([
-        "route ", declaration_ref_display_key(ref: rt), " names provider ", id,
+        "route ", std.decl_ref.declaration_ref_display_key(ref: rt), " names provider ", id,
         ", which is not an admitted provider for this component; FABRIC-M0 permits no peer serving host in ANY position of a chain, fill sources included, and a provider this component does not admit has no entry in the roster its facts would be read from",
-      ], "") as NonEmptyStr)
+      ], "") as std.types.NonEmptyStr)
   }
 }
 
-fn route_shape_defects(r: MaterializationRoute, origin_provider_id: String) -> List<NonEmptyStr> {
+fn route_shape_defects(r: MaterializationRoute, origin_provider_id: String) -> std.types.List<std.types.NonEmptyStr> {
   if r.origin == origin_provider_id {
     []
   } else {
     [join([
-      "route ", declaration_ref_display_key(ref: r.identity),
+      "route ", std.decl_ref.declaration_ref_display_key(ref: r.identity),
       " begins at ", r.origin,
       "; every chain's head is the declared durable origin ", origin_provider_id,
       ". The ROLE of that hop is no longer checkable here because it is no longer writable -- the head is the origin by construction -- but WHICH provider stands at the origin is a value this type cannot constrain",
-    ], "") as NonEmptyStr]
+    ], "") as std.types.NonEmptyStr]
   }
 }
 
 type RouteStructuralStanding
   = RouteWellFormed
-  | RouteMalformed { defects: List<NonEmptyStr> }
+  | RouteMalformed { defects: std.types.List<std.types.NonEmptyStr> }
 
 fn route_structural_standing(
   r: MaterializationRoute,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
 ) -> RouteStructuralStanding {
   let ds = route_defects(r: r, origin_provider_id: origin_provider_id, roster: roster)
   if count(ds) == 0 { RouteWellFormed } else { RouteMalformed { defects: ds } }
@@ -810,10 +760,10 @@ fn route_structural_standing(
 
 type RouteIntegrityStanding
   = IntegrityContentAddressedAt { role: RouteRole, provider_id: String }
-  | IntegrityNotContentAddressed { role: RouteRole, because: NonEmptyStr }
+  | IntegrityNotContentAddressed { role: RouteRole, because: std.types.NonEmptyStr }
   | IntegrityVerificationPointAbsent { role: RouteRole }
 
-fn route_integrity_standing(r: MaterializationRoute, roster: List<CacheProvider>) -> RouteIntegrityStanding {
+fn route_integrity_standing(r: MaterializationRoute, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> RouteIntegrityStanding {
   match (route_hops_with_role(r: r, role: r.digest_verified_at, roster: roster)).first() {
     Absent => IntegrityVerificationPointAbsent { role: r.digest_verified_at }
     Present { value: h } =>
@@ -825,7 +775,7 @@ fn route_integrity_standing(r: MaterializationRoute, roster: List<CacheProvider>
           because: join([
             "the hop chosen as this route's verification point is ", h.provider.id,
             ", which is addressed by existence rather than by content; neither a remote filesystem nor a tier called CAS establishes content-addressed integrity on its own",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       }
   }
@@ -840,30 +790,30 @@ fn route_addressing_admits_verification(s: RouteIntegrityStanding) -> Bool {
 }
 
 type OriginVerificationReceipt sole_constructor {
-  readback: DeclarationRef
-  verified_subject: DeclarationRef
+  readback: std.decl_ref.DeclarationRef
+  verified_subject: std.decl_ref.DeclarationRef
   verified_identity: EncodingIdentity
-  provenance_limits: NonEmptyStr
+  provenance_limits: std.types.NonEmptyStr
 }
 
 type RouteVerificationStanding
   = RouteArtifactVerifiedAtOrigin { receipt: OriginVerificationReceipt }
-  | RouteVerificationUnestablished { obligation: NonEmptyStr }
+  | RouteVerificationUnestablished { obligation: std.types.NonEmptyStr }
 
 fn origin_verification_mismatches(
-  verified_subject: DeclarationRef,
+  verified_subject: std.decl_ref.DeclarationRef,
   verified_identity: EncodingIdentity,
-  wanted_subject: DeclarationRef,
+  wanted_subject: std.decl_ref.DeclarationRef,
   wanted_identity: EncodingIdentity,
-) -> List<NonEmptyStr> {
+) -> std.types.List<std.types.NonEmptyStr> {
   concat(
-    if declaration_ref_eq(a: verified_subject, b: wanted_subject) {
+    if std.decl_ref.declaration_ref_eq(a: verified_subject, b: wanted_subject) {
       []
     } else {
       [join([
-        "the origin readback verified component ", declaration_ref_display_key(ref: verified_subject),
-        " and this route places ", declaration_ref_display_key(ref: wanted_subject),
-      ], "") as NonEmptyStr]
+        "the origin readback verified component ", std.decl_ref.declaration_ref_display_key(ref: verified_subject),
+        " and this route places ", std.decl_ref.declaration_ref_display_key(ref: wanted_subject),
+      ], "") as std.types.NonEmptyStr]
     },
     if encoding_identity_eq(a: verified_identity, b: wanted_identity) {
       []
@@ -872,7 +822,7 @@ fn origin_verification_mismatches(
         "the origin readback verified ", encoding_identity_render(i: verified_identity),
         " and this route's artifact is ", encoding_identity_render(i: wanted_identity),
         "; a digest observation establishes something about the bytes it read and nothing about other bytes",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
     })
 }
 
@@ -885,7 +835,7 @@ fn encoding_identity_eq(a: EncodingIdentity, b: EncodingIdentity) -> Bool {
       EncodingIdentityUnestablished { obligation: _ } => false
     }
     SingleObjectIdentity { digest: dx } => match b {
-      SingleObjectIdentity { digest: dy } => serialize_content_hash(hash: dx) == serialize_content_hash(hash: dy)
+      SingleObjectIdentity { digest: dy } => std.content_hash.serialize_content_hash(hash: dx) == std.content_hash.serialize_content_hash(hash: dy)
       ShardSetIdentity { shards: _ } => false
       EncodingIdentityUnestablished { obligation: _ } => false
     }
@@ -902,13 +852,13 @@ fn verification_target(r: FaithfulComponentRealization) -> VerificationTarget {
 }
 
 type VerificationTarget
-  = TargetIs { subject: DeclarationRef, identity: EncodingIdentity }
+  = TargetIs { subject: std.decl_ref.DeclarationRef, identity: EncodingIdentity }
   | TargetUnrealized
 
 fn route_verification_reading(
   v: RouteVerificationStanding,
   realization: FaithfulComponentRealization,
-) -> AxisReading? {
+) -> std.pareto.AxisReading? {
   match verification_target(r: realization) {
     TargetUnrealized => none
     TargetIs { subject: wanted_subject, identity: wanted_identity } => match v {
@@ -929,17 +879,17 @@ fn route_verification_reading(
 
 fn route_verification_gap(
   v: RouteVerificationStanding,
-  route: DeclarationRef,
+  route: std.decl_ref.DeclarationRef,
   realization: FaithfulComponentRealization,
-) -> List<AxisGap> {
+) -> std.types.List<std.pareto.AxisGap> {
   match v {
     RouteArtifactVerifiedAtOrigin { receipt: rc } => match verification_target(r: realization) {
-      TargetUnrealized => [AxisGap {
+      TargetUnrealized => [std.pareto.AxisGap {
         axis: ax_route_verified_integrity,
         cause: join([
-          "route ", declaration_ref_display_key(ref: route),
+          "route ", std.decl_ref.declaration_ref_display_key(ref: route),
           " carries an origin readback while its component has no faithful realization to verify",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }]
       TargetIs { subject: ws, identity: wi } =>
         map(
@@ -948,45 +898,45 @@ fn route_verification_gap(
             verified_identity: rc.verified_identity,
             wanted_subject: ws,
             wanted_identity: wi),
-          m => AxisGap { axis: ax_route_verified_integrity, cause: m })
+          m => std.pareto.AxisGap { axis: ax_route_verified_integrity, cause: m })
     }
     RouteVerificationUnestablished { obligation: o } =>
-      [AxisGap {
+      [std.pareto.AxisGap {
         axis: ax_route_verified_integrity,
         cause: join([
-          "route ", declaration_ref_display_key(ref: route),
+          "route ", std.decl_ref.declaration_ref_display_key(ref: route),
           " has no digest observation for its artifact: ", o as String,
           ". A content-keyed provider makes verification POSSIBLE and does not perform it",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }]
   }
 }
 
 
 type RouteSubjectKey sole_constructor {
-  consumer: DeclarationRef
+  consumer: std.decl_ref.DeclarationRef
   context_digest: String
 }
 
-fn route_subject_key(consumer: DeclarationRef, context_digest: String) -> RouteSubjectKey {
+fn route_subject_key(consumer: std.decl_ref.DeclarationRef, context_digest: String) -> RouteSubjectKey {
   RouteSubjectKey { consumer: consumer, context_digest: context_digest }
 }
 
 fn route_subject_key_eq(a: RouteSubjectKey, b: RouteSubjectKey) -> Bool {
-  declaration_ref_eq(a: a.consumer, b: b.consumer) && a.context_digest == b.context_digest
+  std.decl_ref.declaration_ref_eq(a: a.consumer, b: b.consumer) && a.context_digest == b.context_digest
 }
 
 fn route_subject_key_render(k: RouteSubjectKey) -> String {
-  join([declaration_ref_display_key(ref: k.consumer), "@", k.context_digest], "")
+  join([std.decl_ref.declaration_ref_display_key(ref: k.consumer), "@", k.context_digest], "")
 }
 
 type RouteResidentMemoryStanding
-  = ResidentMemoryObserved { bytes: ByteSize, receipt: DeclarationRef }
-  | ResidentMemoryBoundedAbove { upper_bound: ByteSize, authority: DeclarationRef }
-  | ResidentMemoryLowerBoundOnly { lower_bound: ByteSize, authority: DeclarationRef, obligation: NonEmptyStr }
-  | ResidentMemoryUnestablished { obligation: NonEmptyStr }
+  = ResidentMemoryObserved { bytes: std.measure.ByteSize, receipt: std.decl_ref.DeclarationRef }
+  | ResidentMemoryBoundedAbove { upper_bound: std.measure.ByteSize, authority: std.decl_ref.DeclarationRef }
+  | ResidentMemoryLowerBoundOnly { lower_bound: std.measure.ByteSize, authority: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
+  | ResidentMemoryUnestablished { obligation: std.types.NonEmptyStr }
 
-fn resident_memory_upper_bound(s: RouteResidentMemoryStanding) -> ByteSize? {
+fn resident_memory_upper_bound(s: RouteResidentMemoryStanding) -> std.measure.ByteSize? {
   match s {
     ResidentMemoryObserved { bytes: b, receipt: _ } => Present { value: b }
     ResidentMemoryBoundedAbove { upper_bound: b, authority: _ } => Present { value: b }
@@ -995,7 +945,7 @@ fn resident_memory_upper_bound(s: RouteResidentMemoryStanding) -> ByteSize? {
   }
 }
 
-fn resident_memory_lower_bound(s: RouteResidentMemoryStanding) -> ByteSize? {
+fn resident_memory_lower_bound(s: RouteResidentMemoryStanding) -> std.measure.ByteSize? {
   match s {
     ResidentMemoryObserved { bytes: b, receipt: _ } => Present { value: b }
     ResidentMemoryBoundedAbove { upper_bound: _, authority: _ } => none
@@ -1004,7 +954,7 @@ fn resident_memory_lower_bound(s: RouteResidentMemoryStanding) -> ByteSize? {
   }
 }
 
-fn resident_memory_obligations(s: RouteResidentMemoryStanding) -> List<NonEmptyStr> {
+fn resident_memory_obligations(s: RouteResidentMemoryStanding) -> std.types.List<std.types.NonEmptyStr> {
   match s {
     ResidentMemoryObserved { bytes: _, receipt: _ } => []
     ResidentMemoryBoundedAbove { upper_bound: _, authority: _ } => []
@@ -1014,18 +964,18 @@ fn resident_memory_obligations(s: RouteResidentMemoryStanding) -> List<NonEmptyS
 }
 
 type PoolReliefStanding
-  = NoPoolReliefEveryHopInMemoryPool { how: NonEmptyStr }
-  | PoolReliefBoundedByWorkingSet { resident_upper_bound: ByteSize, authority: DeclarationRef }
-  | PoolReliefNeedsWorkingSetEvidence { obligations: List<NonEmptyStr> }
-  | PoolReliefRouteUnresolved { route: DeclarationRef, unresolved: List<String> }
+  = NoPoolReliefEveryHopInMemoryPool { how: std.types.NonEmptyStr }
+  | PoolReliefBoundedByWorkingSet { resident_upper_bound: std.measure.ByteSize, authority: std.decl_ref.DeclarationRef }
+  | PoolReliefNeedsWorkingSetEvidence { obligations: std.types.List<std.types.NonEmptyStr> }
+  | PoolReliefRouteUnresolved { route: std.decl_ref.DeclarationRef, unresolved: std.types.List<String> }
 
-fn route_reaches_storage_tier(r: MaterializationRoute, roster: List<CacheProvider>) -> Bool {
+fn route_reaches_storage_tier(r: MaterializationRoute, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> Bool {
   any(route_hops_with_role(r: r, role: TokenTimeAccess, roster: roster), h => route_hop_reaches_storage(h: h))
 }
 
 fn pool_relief_standing(
   r: MaterializationRoute,
-  roster: List<CacheProvider>,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
   unified_memory_host: Bool,
   resident: RouteResidentMemoryStanding,
 ) -> PoolReliefStanding {
@@ -1036,14 +986,14 @@ fn pool_relief_standing(
   if !route_reaches_storage_tier(r: r, roster: roster) {
     NoPoolReliefEveryHopInMemoryPool {
       how: join([
-        "the token-time hop of ", declaration_ref_display_key(ref: r.identity),
+        "the token-time hop of ", std.decl_ref.declaration_ref_display_key(ref: r.identity),
         " has a derived placement inside the memory pool, so the runtime reads the component from the pool itself",
         if unified_memory_host {
           ", and on a unified-memory host the host and accelerator shares are one pool, so no arrangement of them adds a second device-sized pool"
         } else {
           "; on a split-pool host this would still need a reading before it could be priced as relief"
         },
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
     match resident_memory_upper_bound(s: resident) {
@@ -1055,16 +1005,16 @@ fn pool_relief_standing(
         obligations: concat(
           resident_memory_obligations(s: resident),
           [join([
-            "route ", declaration_ref_display_key(ref: r.identity),
+            "route ", std.decl_ref.declaration_ref_display_key(ref: r.identity),
             " reaches a storage tier, which is not the same fact as freeing pool bytes: its retained cache and buffer working set is unmeasured, and treating that as zero would make the memory screen generous in the one direction it must not be",
-          ], "") as NonEmptyStr]),
+          ], "") as std.types.NonEmptyStr]),
       }
     }
   }
   }
 }
 
-fn route_resident_authority(s: RouteResidentMemoryStanding) -> DeclarationRef {
+fn route_resident_authority(s: RouteResidentMemoryStanding) -> std.decl_ref.DeclarationRef {
   match s {
     ResidentMemoryObserved { bytes: _, receipt: r } => r
     ResidentMemoryBoundedAbove { upper_bound: _, authority: a } => a
@@ -1075,14 +1025,14 @@ fn route_resident_authority(s: RouteResidentMemoryStanding) -> DeclarationRef {
 
 type RoutePhysicalAccessStanding
   = PhysicalAccessMeasured {
-      receipt: DeclarationRef
-      logical_requests_per_token: Nat
-      physical_reads_per_token: Nat
-      bytes_transferred_per_token: ByteSize
+      receipt: std.decl_ref.DeclarationRef
+      logical_requests_per_token: std.nat.Nat
+      physical_reads_per_token: std.nat.Nat
+      bytes_transferred_per_token: std.measure.ByteSize
     }
-  | PhysicalAccessUnobserved { obligation: NonEmptyStr }
+  | PhysicalAccessUnobserved { obligation: std.types.NonEmptyStr }
 
-fn physical_access_obligations(s: RoutePhysicalAccessStanding) -> List<NonEmptyStr> {
+fn physical_access_obligations(s: RoutePhysicalAccessStanding) -> std.types.List<std.types.NonEmptyStr> {
   match s {
     PhysicalAccessMeasured { receipt: _, logical_requests_per_token: _, physical_reads_per_token: _, bytes_transferred_per_token: _ } => []
     PhysicalAccessUnobserved { obligation: o } => [o]
@@ -1091,23 +1041,23 @@ fn physical_access_obligations(s: RoutePhysicalAccessStanding) -> List<NonEmptyS
 
 type NonResidentMechanismStanding
   = MechanismNotRequiredByThisRoute
-  | MechanismEstablishedAbsent { runtime: DeclarationRef, receipt: DeclarationRef, how: NonEmptyStr }
-  | MechanismPrerequisiteObserved { runtime: DeclarationRef, receipt: DeclarationRef, caveat: NonEmptyStr }
-  | MechanismUnobserved { runtime: DeclarationRef, obligation: NonEmptyStr }
+  | MechanismEstablishedAbsent { runtime: std.decl_ref.DeclarationRef, receipt: std.decl_ref.DeclarationRef, how: std.types.NonEmptyStr }
+  | MechanismPrerequisiteObserved { runtime: std.decl_ref.DeclarationRef, receipt: std.decl_ref.DeclarationRef, caveat: std.types.NonEmptyStr }
+  | MechanismUnobserved { runtime: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
 type RouteLaunchReceipt sole_constructor {
-  receipt: DeclarationRef
+  receipt: std.decl_ref.DeclarationRef
   subject: RouteSubjectKey
-  route: DeclarationRef
+  route: std.decl_ref.DeclarationRef
   observed_token_time_provider_id: String
 }
 
 type RouteRuntimeFeasibility
   = RouteObservedInLaunch { witness: RouteLaunchReceipt }
-  | RouteRuntimeUnobserved { subject: RouteSubjectKey, route: DeclarationRef, obligation: NonEmptyStr }
+  | RouteRuntimeUnobserved { subject: RouteSubjectKey, route: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
 type RouteEvidence sole_constructor {
-  route: DeclarationRef
+  route: std.decl_ref.DeclarationRef
   subject: RouteSubjectKey
   resident_memory: RouteResidentMemoryStanding
   access: RoutePhysicalAccessStanding
@@ -1117,7 +1067,7 @@ type RouteEvidence sole_constructor {
 }
 
 fn route_evidence(
-  route: DeclarationRef,
+  route: std.decl_ref.DeclarationRef,
   subject: RouteSubjectKey,
   resident_memory: RouteResidentMemoryStanding,
   access: RoutePhysicalAccessStanding,
@@ -1138,12 +1088,12 @@ fn route_evidence(
 
 type RouteEvidenceLookup
   = RouteEvidenceFound { evidence: RouteEvidence }
-  | RouteEvidenceAmbiguous { route: DeclarationRef, wanted: RouteSubjectKey, rows: Nat }
-  | RouteEvidenceForeignProfile { route: DeclarationRef, wanted: RouteSubjectKey, offered: List<String> }
-  | RouteEvidenceAbsent { route: DeclarationRef, wanted: RouteSubjectKey }
+  | RouteEvidenceAmbiguous { route: std.decl_ref.DeclarationRef, wanted: RouteSubjectKey, rows: std.nat.Nat }
+  | RouteEvidenceForeignProfile { route: std.decl_ref.DeclarationRef, wanted: RouteSubjectKey, offered: std.types.List<String> }
+  | RouteEvidenceAbsent { route: std.decl_ref.DeclarationRef, wanted: RouteSubjectKey }
 
-fn route_evidence_for(route: DeclarationRef, wanted: RouteSubjectKey, rows: List<RouteEvidence>) -> RouteEvidenceLookup {
-  let for_route = filter(rows, e => declaration_ref_eq(a: e.route, b: route))
+fn route_evidence_for(route: std.decl_ref.DeclarationRef, wanted: RouteSubjectKey, rows: std.types.List<RouteEvidence>) -> RouteEvidenceLookup {
+  let for_route = filter(rows, e => std.decl_ref.declaration_ref_eq(a: e.route, b: route))
   let matching = filter(for_route, e => route_subject_key_eq(a: e.subject, b: wanted))
   if count(matching) > 1 {
     RouteEvidenceAmbiguous { route: route, wanted: wanted, rows: count(matching) }
@@ -1164,93 +1114,93 @@ fn route_evidence_for(route: DeclarationRef, wanted: RouteSubjectKey, rows: List
   }
 }
 
-fn route_evidence_lookup_obligations(l: RouteEvidenceLookup) -> List<NonEmptyStr> {
+fn route_evidence_lookup_obligations(l: RouteEvidenceLookup) -> std.types.List<std.types.NonEmptyStr> {
   match l {
     RouteEvidenceFound { evidence: _ } => []
     RouteEvidenceAmbiguous { route: r, wanted: w, rows: n } =>
       [join([
-        to_string(n), " evidence rows are keyed to route ", declaration_ref_display_key(ref: r),
+        to_string(n), " evidence rows are keyed to route ", std.decl_ref.declaration_ref_display_key(ref: r),
         " under ", route_subject_key_render(k: w),
         ". They may disagree about mechanism availability or resident memory, and taking either one would make the route's standing depend on list order rather than on evidence",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
     RouteEvidenceAbsent { route: r, wanted: w } =>
       [join([
-        "no route evidence exists for ", declaration_ref_display_key(ref: r),
+        "no route evidence exists for ", std.decl_ref.declaration_ref_display_key(ref: r),
         " under ", route_subject_key_render(k: w),
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
     RouteEvidenceForeignProfile { route: r, wanted: w, offered: os } =>
       [join([
-        "route ", declaration_ref_display_key(ref: r), " has evidence only under ",
+        "route ", std.decl_ref.declaration_ref_display_key(ref: r), " has evidence only under ",
         join(os, ", "), ", and this decision is about ", route_subject_key_render(k: w),
         "; topology and execution profile change sharding, access and communication, so a reading from another context is refused rather than reused",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
   }
 }
 
-data id_route_var_route: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "var_materialization_route")
-data id_route_var_context: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "var_consumer_context")
-data id_route_term_serving_cost: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "term_total_serving_cost")
-data id_route_region: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_region")
-data id_route_constraint_authority: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_constraints_under")
-data component_route_policy: DeclarationRef = decl_ref(
+data id_route_var_route: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "var_materialization_route")
+data id_route_var_context: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "var_consumer_context")
+data id_route_term_serving_cost: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "term_total_serving_cost")
+data id_route_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_region")
+data id_route_constraint_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_constraints_under")
+data component_route_policy: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "component_route_policy",
 )
 
-data id_resident_memory_unestablished: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "route_resident_authority")
+data id_resident_memory_unestablished: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "route_resident_authority")
 
-data ax_route_faithful_realization: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_faithful_realization")
-data ax_component_membership_closure: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_component_membership_closure")
-data ax_route_well_formed: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_well_formed")
-data ax_route_integrity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_integrity")
-data ax_route_verified_integrity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_verified_integrity")
-data ax_route_nonresident_mechanism: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_nonresident_mechanism")
-data ax_route_runtime_observed: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_runtime_observed")
-data ax_route_resident_bytes: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_resident_bytes")
-data ax_route_per_rank_resident_lower_bound: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_per_rank_resident_lower_bound")
-data ax_route_fill_cost: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_fill_cost")
-data ax_route_token_time_access_cost: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_token_time_access_cost")
-data ax_route_network_bytes: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_network_bytes")
-data ax_route_refill_cost_on_host_loss: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_refill_cost_on_host_loss")
-data ax_route_failure_domain_breadth: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_failure_domain_breadth")
-data ax_route_local_storage_bytes: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_local_storage_bytes")
+data ax_route_faithful_realization: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_faithful_realization")
+data ax_component_membership_closure: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_component_membership_closure")
+data ax_route_well_formed: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_well_formed")
+data ax_route_integrity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_integrity")
+data ax_route_verified_integrity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_verified_integrity")
+data ax_route_nonresident_mechanism: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_nonresident_mechanism")
+data ax_route_runtime_observed: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_runtime_observed")
+data ax_route_resident_bytes: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_resident_bytes")
+data ax_route_per_rank_resident_lower_bound: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_per_rank_resident_lower_bound")
+data ax_route_fill_cost: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_fill_cost")
+data ax_route_token_time_access_cost: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_token_time_access_cost")
+data ax_route_network_bytes: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_network_bytes")
+data ax_route_refill_cost_on_host_loss: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_refill_cost_on_host_loss")
+data ax_route_failure_domain_breadth: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_failure_domain_breadth")
+data ax_route_local_storage_bytes: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "ax_route_local_storage_bytes")
 
-data component_route_axes: List<SelectionAxis> = [
-  SelectionAxis { identity: ax_route_faithful_realization, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_component_membership_closure, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_route_well_formed, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_route_integrity, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_route_verified_integrity, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_route_nonresident_mechanism, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_route_runtime_observed, goal: HigherIsBetter },
-  SelectionAxis { identity: ax_route_resident_bytes, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_per_rank_resident_lower_bound, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_fill_cost, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_token_time_access_cost, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_network_bytes, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_refill_cost_on_host_loss, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_failure_domain_breadth, goal: LowerIsBetter },
-  SelectionAxis { identity: ax_route_local_storage_bytes, goal: LowerIsBetter },
+data component_route_axes: std.types.List<std.pareto.SelectionAxis> = [
+  std.pareto.SelectionAxis { identity: ax_route_faithful_realization, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_component_membership_closure, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_well_formed, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_integrity, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_verified_integrity, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_nonresident_mechanism, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_runtime_observed, goal: std.pareto.HigherIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_resident_bytes, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_per_rank_resident_lower_bound, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_fill_cost, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_token_time_access_cost, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_network_bytes, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_refill_cost_on_host_loss, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_failure_domain_breadth, goal: std.pareto.LowerIsBetter },
+  std.pareto.SelectionAxis { identity: ax_route_local_storage_bytes, goal: std.pareto.LowerIsBetter },
 ]
 
-data component_route_constraints: List<HardConstraint> = [
-  HardConstraint { identity: id_route_constraint_authority, axis: ax_route_faithful_realization, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: id_route_constraint_authority, axis: ax_route_well_formed, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: id_route_constraint_authority, axis: ax_route_integrity, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: id_route_constraint_authority, axis: ax_route_verified_integrity, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: id_route_constraint_authority, axis: ax_route_nonresident_mechanism, bound_micro: 1, denomination: NonMoneyConstraint },
-  HardConstraint { identity: id_route_constraint_authority, axis: ax_route_runtime_observed, bound_micro: 1, denomination: NonMoneyConstraint },
+data component_route_constraints: std.types.List<std.decision.HardConstraint> = [
+  std.decision.HardConstraint { identity: id_route_constraint_authority, axis: ax_route_faithful_realization, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: id_route_constraint_authority, axis: ax_route_well_formed, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: id_route_constraint_authority, axis: ax_route_integrity, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: id_route_constraint_authority, axis: ax_route_verified_integrity, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: id_route_constraint_authority, axis: ax_route_nonresident_mechanism, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
+  std.decision.HardConstraint { identity: id_route_constraint_authority, axis: ax_route_runtime_observed, bound_micro: 1, denomination: std.decision.NonMoneyConstraint },
 ]
 
 type ComponentMemoryBudget
   = ComponentBudgetEstablished {
       subject: RouteSubjectKey
-      rank_count: Nat
-      per_rank_bytes_available: ByteSize
-      authority: DeclarationRef
-      how: NonEmptyStr
+      rank_count: std.nat.Nat
+      per_rank_bytes_available: std.measure.ByteSize
+      authority: std.decl_ref.DeclarationRef
+      how: std.types.NonEmptyStr
     }
-  | ComponentBudgetUnestablished { subject: RouteSubjectKey, obligation: NonEmptyStr }
+  | ComponentBudgetUnestablished { subject: RouteSubjectKey, obligation: std.types.NonEmptyStr }
 
 fn component_budget_subject(b: ComponentMemoryBudget) -> RouteSubjectKey {
   match b {
@@ -1266,8 +1216,8 @@ fn component_budget_eq(a: ComponentMemoryBudget, b: ComponentMemoryBudget) -> Bo
         ComponentBudgetEstablished { subject: bsb, rank_count: br, per_rank_bytes_available: ba, authority: bau, how: _ } =>
           route_subject_key_eq(a: asb, b: bsb)
             && ar == br
-            && byte_size_count(b: aa) == byte_size_count(b: ba)
-            && declaration_ref_eq(a: aau, b: bau)
+            && std.measure.byte_size_count(b: aa) == std.measure.byte_size_count(b: ba)
+            && std.decl_ref.declaration_ref_eq(a: aau, b: bau)
         ComponentBudgetUnestablished { subject: _, obligation: _ } => false
       }
     ComponentBudgetUnestablished { subject: asb, obligation: ao } =>
@@ -1290,7 +1240,7 @@ fn budget_for_context(b: ComponentMemoryBudget, wanted: RouteSubjectKey) -> Comp
         route_subject_key_render(k: component_budget_subject(b: b)),
         " and this decision is about ", route_subject_key_render(k: wanted),
         "; rank count and per-rank headroom both change with topology, so a budget from another context is refused rather than reused",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
@@ -1298,21 +1248,21 @@ fn budget_for_context(b: ComponentMemoryBudget, wanted: RouteSubjectKey) -> Comp
 fn component_budget_bound(budget: ComponentMemoryBudget) -> Int {
   match budget {
     ComponentBudgetEstablished { subject: _, rank_count: _, per_rank_bytes_available: avail, authority: _, how: _ } =>
-      byte_size_count(b: avail)
+      std.measure.byte_size_count(b: avail)
     ComponentBudgetUnestablished { subject: _, obligation: _ } => 0
   }
 }
 
-fn component_route_constraints_under(budget: ComponentMemoryBudget) -> List<HardConstraint> {
-  concat(component_route_constraints, [HardConstraint {
+fn component_route_constraints_under(budget: ComponentMemoryBudget) -> std.types.List<std.decision.HardConstraint> {
+  concat(component_route_constraints, [std.decision.HardConstraint {
     identity: id_route_constraint_authority,
     axis: ax_route_per_rank_resident_lower_bound,
     bound_micro: component_budget_bound(budget: budget),
-    denomination: NonMoneyConstraint,
+    denomination: std.decision.NonMoneyConstraint,
   }])
 }
 
-data unmeasured_route_axes: List<DeclarationRef> = [
+data unmeasured_route_axes: std.types.List<std.decl_ref.DeclarationRef> = [
   ax_route_fill_cost,
   ax_route_token_time_access_cost,
   ax_route_network_bytes,
@@ -1321,18 +1271,18 @@ data unmeasured_route_axes: List<DeclarationRef> = [
   ax_route_local_storage_bytes,
 ]
 
-fn unmeasured_route_axis_cause(axis: DeclarationRef, subject: RouteSubjectKey) -> NonEmptyStr {
+fn unmeasured_route_axis_cause(axis: std.decl_ref.DeclarationRef, subject: RouteSubjectKey) -> std.types.NonEmptyStr {
   join([
-    "no measurement feeds ", declaration_ref_display_key(ref: axis),
+    "no measurement feeds ", std.decl_ref.declaration_ref_display_key(ref: axis),
     " for this route under ", route_subject_key_render(k: subject),
     "; a bounded measurement on separately admitted resources is the obligation, and no third-party figure substitutes for it",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn route_point(v: Int) -> OrderedClosedInterval<Int> { degenerate_interval(point: v) }
+fn route_point(v: Int) -> std.interval.OrderedClosedInterval<Int> { std.interval.degenerate_interval(point: v) }
 
-fn route_reading(axis: DeclarationRef, v: Int) -> AxisReading {
-  AxisReading { axis: axis, interval_micro: route_point(v: v) }
+fn route_reading(axis: std.decl_ref.DeclarationRef, v: Int) -> std.pareto.AxisReading {
+  std.pareto.AxisReading { axis: axis, interval_micro: route_point(v: v) }
 }
 
 fn route_flag(b: Bool) -> Int { if b { 1 } else { 0 } }
@@ -1351,7 +1301,7 @@ fn route_candidate(
   RouteCandidate { route: route, artifact: artifact, faithfulness: faithfulness }
 }
 
-fn mechanism_reading(m: NonResidentMechanismStanding) -> AxisReading? {
+fn mechanism_reading(m: NonResidentMechanismStanding) -> std.pareto.AxisReading? {
   match m {
     MechanismNotRequiredByThisRoute => Present { value: route_reading(axis: ax_route_nonresident_mechanism, v: 1) }
     MechanismEstablishedAbsent { runtime: _, receipt: _, how: _ } =>
@@ -1362,15 +1312,15 @@ fn mechanism_reading(m: NonResidentMechanismStanding) -> AxisReading? {
   }
 }
 
-fn mechanism_gap(m: NonResidentMechanismStanding) -> List<AxisGap> {
+fn mechanism_gap(m: NonResidentMechanismStanding) -> std.types.List<std.pareto.AxisGap> {
   match m {
     MechanismUnobserved { runtime: rt, obligation: o } =>
-      [AxisGap {
+      [std.pareto.AxisGap {
         axis: ax_route_nonresident_mechanism,
         cause: join([
-          o as String, " (runtime ", declaration_ref_display_key(ref: rt),
+          o as String, " (runtime ", std.decl_ref.declaration_ref_display_key(ref: rt),
           "); an import or symbol probe would rule the image in as a candidate and establish nothing about serving",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }]
     MechanismNotRequiredByThisRoute => []
     MechanismEstablishedAbsent { runtime: _, receipt: _, how: _ } => []
@@ -1379,13 +1329,13 @@ fn mechanism_gap(m: NonResidentMechanismStanding) -> List<AxisGap> {
 }
 
 fn route_receipt_fields_mismatches(
-  roster: List<CacheProvider>,
-  receipt_route: DeclarationRef,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
+  receipt_route: std.decl_ref.DeclarationRef,
   receipt_subject: RouteSubjectKey,
   observed_token_time_provider_id: String,
   route: MaterializationRoute,
   wanted: RouteSubjectKey,
-) -> List<NonEmptyStr> {
+) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     concat(
       if route_subject_key_eq(a: receipt_subject, b: wanted) {
@@ -1394,18 +1344,18 @@ fn route_receipt_fields_mismatches(
         [join([
           "the launch receipt was taken under ", route_subject_key_render(k: receipt_subject),
           " and this decision is about ", route_subject_key_render(k: wanted),
-        ], "") as NonEmptyStr]
+        ], "") as std.types.NonEmptyStr]
       },
-      if declaration_ref_eq(a: receipt_route, b: route.identity) {
+      if std.decl_ref.declaration_ref_eq(a: receipt_route, b: route.identity) {
         []
       } else {
         [join([
-          "the launch receipt is about route ", declaration_ref_display_key(ref: receipt_route),
-          " and this candidate is ", declaration_ref_display_key(ref: route.identity),
-        ], "") as NonEmptyStr]
+          "the launch receipt is about route ", std.decl_ref.declaration_ref_display_key(ref: receipt_route),
+          " and this candidate is ", std.decl_ref.declaration_ref_display_key(ref: route.identity),
+        ], "") as std.types.NonEmptyStr]
       }),
     match (route_hops_with_role(r: route, role: TokenTimeAccess, roster: roster)).first() {
-      Absent => ["this route declares no token-time hop, so no launch receipt can be about its token-time path" as NonEmptyStr]
+      Absent => ["this route declares no token-time hop, so no launch receipt can be about its token-time path" as std.types.NonEmptyStr]
       Present { value: h } =>
         if observed_token_time_provider_id == h.provider.id {
           []
@@ -1414,12 +1364,12 @@ fn route_receipt_fields_mismatches(
             "the launch observed the runtime reading from ", observed_token_time_provider_id,
             " and this route's token-time hop is ", h.provider.id,
             "; NFS-on-the-token-path and NFS-for-fill-only are different routes and one's evidence is not the other's",
-          ], "") as NonEmptyStr]
+          ], "") as std.types.NonEmptyStr]
         }
     })
 }
 
-fn route_launch_receipt_mismatches(w: RouteLaunchReceipt, route: MaterializationRoute, wanted: RouteSubjectKey, roster: List<CacheProvider>) -> List<NonEmptyStr> {
+fn route_launch_receipt_mismatches(w: RouteLaunchReceipt, route: MaterializationRoute, wanted: RouteSubjectKey, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> std.types.List<std.types.NonEmptyStr> {
   route_receipt_fields_mismatches(
     roster: roster,
     receipt_route: w.route,
@@ -1429,7 +1379,7 @@ fn route_launch_receipt_mismatches(w: RouteLaunchReceipt, route: Materialization
     wanted: wanted)
 }
 
-fn route_runtime_reading(r: RouteRuntimeFeasibility, route: MaterializationRoute, wanted: RouteSubjectKey, roster: List<CacheProvider>) -> AxisReading? {
+fn route_runtime_reading(r: RouteRuntimeFeasibility, route: MaterializationRoute, wanted: RouteSubjectKey, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> std.pareto.AxisReading? {
   match r {
     RouteObservedInLaunch { witness: w } =>
       if count(route_launch_receipt_mismatches(w: w, route: route, wanted: wanted, roster: roster)) == 0 {
@@ -1441,46 +1391,46 @@ fn route_runtime_reading(r: RouteRuntimeFeasibility, route: MaterializationRoute
   }
 }
 
-fn route_runtime_gap(r: RouteRuntimeFeasibility, route: MaterializationRoute, wanted: RouteSubjectKey, roster: List<CacheProvider>) -> List<AxisGap> {
+fn route_runtime_gap(r: RouteRuntimeFeasibility, route: MaterializationRoute, wanted: RouteSubjectKey, roster: std.types.List<std.materialization_ladder.CacheProvider>) -> std.types.List<std.pareto.AxisGap> {
   match r {
     RouteObservedInLaunch { witness: w } =>
       map(
         route_launch_receipt_mismatches(w: w, route: route, wanted: wanted, roster: roster),
-        m => AxisGap { axis: ax_route_runtime_observed, cause: m })
+        m => std.pareto.AxisGap { axis: ax_route_runtime_observed, cause: m })
     RouteRuntimeUnobserved { subject: _, route: rt, obligation: o } =>
-      [AxisGap {
+      [std.pareto.AxisGap {
         axis: ax_route_runtime_observed,
         cause: join([
-          "route ", declaration_ref_display_key(ref: rt), " has no launch in which the runtime was observed serving the component from it: ",
+          "route ", std.decl_ref.declaration_ref_display_key(ref: rt), " has no launch in which the runtime was observed serving the component from it: ",
           o as String,
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }]
   }
 }
 
-fn resident_reading(s: RouteResidentMemoryStanding) -> AxisReading? {
+fn resident_reading(s: RouteResidentMemoryStanding) -> std.pareto.AxisReading? {
   match resident_memory_upper_bound(s: s) {
-    Present { value: b } => Present { value: route_reading(axis: ax_route_resident_bytes, v: byte_size_count(b: b)) }
+    Present { value: b } => Present { value: route_reading(axis: ax_route_resident_bytes, v: std.measure.byte_size_count(b: b)) }
     Absent => none
   }
 }
 
-fn resident_gap(s: RouteResidentMemoryStanding, route: DeclarationRef) -> List<AxisGap> {
+fn resident_gap(s: RouteResidentMemoryStanding, route: std.decl_ref.DeclarationRef) -> std.types.List<std.pareto.AxisGap> {
   match resident_memory_upper_bound(s: s) {
     Present { value: _ } => []
     Absent => map(
       resident_memory_obligations(s: s),
-      o => AxisGap {
+      o => std.pareto.AxisGap {
         axis: ax_route_resident_bytes,
         cause: join([
-          "route ", declaration_ref_display_key(ref: route), " has no established upper bound on the bytes it keeps resident: ",
+          "route ", std.decl_ref.declaration_ref_display_key(ref: route), " has no established upper bound on the bytes it keeps resident: ",
           o as String,
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       })
   }
 }
 
-fn per_rank_lower_bound_reading(s: RouteResidentMemoryStanding, budget: ComponentMemoryBudget) -> AxisReading? {
+fn per_rank_lower_bound_reading(s: RouteResidentMemoryStanding, budget: ComponentMemoryBudget) -> std.pareto.AxisReading? {
   match budget {
     ComponentBudgetUnestablished { subject: _, obligation: _ } => none
     ComponentBudgetEstablished { subject: _, rank_count: ranks, per_rank_bytes_available: _, authority: _, how: _ } =>
@@ -1492,7 +1442,7 @@ fn per_rank_lower_bound_reading(s: RouteResidentMemoryStanding, budget: Componen
           Present { value: total } => Present {
             value: route_reading(
               axis: ax_route_per_rank_resident_lower_bound,
-              v: byte_size_count(b: measure_scale_fraction_ceil(m: total, num: 1, den: ranks))),
+              v: std.measure.byte_size_count(b: std.measure.measure_scale_fraction_ceil(m: total, num: 1, den: ranks))),
           }
         }
       }
@@ -1502,26 +1452,26 @@ fn per_rank_lower_bound_reading(s: RouteResidentMemoryStanding, budget: Componen
 fn per_rank_lower_bound_gap(
   s: RouteResidentMemoryStanding,
   budget: ComponentMemoryBudget,
-  route: DeclarationRef,
-) -> List<AxisGap> {
+  route: std.decl_ref.DeclarationRef,
+) -> std.types.List<std.pareto.AxisGap> {
   match budget {
     ComponentBudgetUnestablished { subject: _, obligation: o } =>
-      [AxisGap { axis: ax_route_per_rank_resident_lower_bound, cause: o }]
+      [std.pareto.AxisGap { axis: ax_route_per_rank_resident_lower_bound, cause: o }]
     ComponentBudgetEstablished { subject: _, rank_count: ranks, per_rank_bytes_available: _, authority: _, how: _ } =>
       if ranks == 0 {
-        [AxisGap {
+        [std.pareto.AxisGap {
           axis: ax_route_per_rank_resident_lower_bound,
-          cause: "the memory budget names zero ranks, so there is no per-rank share to compare against it" as NonEmptyStr,
+          cause: "the memory budget names zero ranks, so there is no per-rank share to compare against it" as std.types.NonEmptyStr,
         }]
       } else {
         match resident_memory_lower_bound(s: s) {
           Present { value: _ } => []
-          Absent => [AxisGap {
+          Absent => [std.pareto.AxisGap {
             axis: ax_route_per_rank_resident_lower_bound,
             cause: join([
-              "route ", declaration_ref_display_key(ref: route),
+              "route ", std.decl_ref.declaration_ref_display_key(ref: route),
               " has no established FLOOR on its resident bytes, so the per-rank memory screen cannot run for it. A ceiling does not substitute: this screen rules a route out by showing that even its minimum does not fit, and a maximum cannot answer that",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }]
         }
       }
@@ -1531,8 +1481,8 @@ fn per_rank_lower_bound_gap(
 fn route_structural_readings(
   c: RouteCandidate,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
-) -> List<AxisReading> {
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
+) -> std.types.List<std.pareto.AxisReading> {
   [
     route_reading(
       axis: ax_route_well_formed,
@@ -1548,11 +1498,11 @@ fn route_candidate_readings(
   standing: ComponentSubjectStanding,
   realization: FaithfulComponentRealization,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
   evidence: RouteEvidence,
   wanted: RouteSubjectKey,
   budget: ComponentMemoryBudget,
-) -> List<AxisReading> {
+) -> std.types.List<std.pareto.AxisReading> {
   concat(
     concat(
       concat(
@@ -1570,7 +1520,7 @@ fn route_candidate_readings(
         optional_route_reading(r: per_rank_lower_bound_reading(s: evidence.resident_memory, budget: budget)))))
 }
 
-fn optional_route_reading(r: AxisReading?) -> List<AxisReading> {
+fn optional_route_reading(r: std.pareto.AxisReading?) -> std.types.List<std.pareto.AxisReading> {
   match r {
     Present { value: v } => [v]
     Absent => []
@@ -1584,17 +1534,17 @@ fn route_candidate_gaps(
   evidence: RouteEvidence,
   wanted: RouteSubjectKey,
   budget: ComponentMemoryBudget,
-  roster: List<CacheProvider>,
-) -> List<AxisGap> {
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
+) -> std.types.List<std.pareto.AxisGap> {
   concat(
     concat(
       concat(
         map(
           realization_obligations(r: realization),
-          o => AxisGap { axis: ax_route_faithful_realization, cause: o }),
+          o => std.pareto.AxisGap { axis: ax_route_faithful_realization, cause: o }),
         map(
           component_subject_obligations(s: standing),
-          o => AxisGap { axis: ax_component_membership_closure, cause: o })),
+          o => std.pareto.AxisGap { axis: ax_component_membership_closure, cause: o })),
       concat(
         concat(mechanism_gap(m: evidence.mechanism), route_verification_gap(v: evidence.verification, route: c.route.identity, realization: realization)),
         route_runtime_gap(r: evidence.runtime, route: c.route, wanted: wanted, roster: roster))),
@@ -1605,22 +1555,22 @@ fn route_candidate_gaps(
           per_rank_lower_bound_gap(s: evidence.resident_memory, budget: budget, route: c.route.identity)),
         map(
           physical_access_obligations(s: evidence.access),
-          o => AxisGap { axis: ax_route_token_time_access_cost, cause: o })),
-      map(unmeasured_route_axes, a => AxisGap { axis: a, cause: unmeasured_route_axis_cause(axis: a, subject: wanted) })))
+          o => std.pareto.AxisGap { axis: ax_route_token_time_access_cost, cause: o })),
+      map(unmeasured_route_axes, a => std.pareto.AxisGap { axis: a, cause: unmeasured_route_axis_cause(axis: a, subject: wanted) })))
 }
 
 fn project_route_candidate(
   c: RouteCandidate,
   standing: ComponentSubjectStanding,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
-  rows: List<RouteEvidence>,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
+  rows: std.types.List<RouteEvidence>,
   wanted: RouteSubjectKey,
   budget: ComponentMemoryBudget,
-) -> ParetoEntry {
+) -> std.pareto.ParetoEntry {
   let realization = realize_component(standing: standing, artifact: c.artifact, evidence: c.faithfulness)
   match route_evidence_for(route: c.route.identity, wanted: wanted, rows: rows) {
-    RouteEvidenceFound { evidence: e } => ParetoEntry {
+    RouteEvidenceFound { evidence: e } => std.pareto.ParetoEntry {
       identity: c.route.identity,
       display_label: c.route.label,
       readings: route_candidate_readings(c: c, standing: standing, realization: realization, origin_provider_id: origin_provider_id, roster: roster, evidence: e, wanted: wanted, budget: budget),
@@ -1643,11 +1593,11 @@ fn route_entry_without_evidence(
   standing: ComponentSubjectStanding,
   realization: FaithfulComponentRealization,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
   wanted: RouteSubjectKey,
-  causes: List<NonEmptyStr>,
-) -> ParetoEntry {
-  ParetoEntry {
+  causes: std.types.List<std.types.NonEmptyStr>,
+) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: c.route.identity,
     display_label: c.route.label,
     readings: concat(
@@ -1658,50 +1608,50 @@ fn route_entry_without_evidence(
     missing_inputs: concat(
       concat(
         concat(
-          map(component_subject_obligations(s: standing), o => AxisGap { axis: ax_component_membership_closure, cause: o }),
-          map(causes, cz => AxisGap { axis: ax_route_nonresident_mechanism, cause: cz })),
-        map(causes, cz => AxisGap { axis: ax_route_runtime_observed, cause: cz })),
+          map(component_subject_obligations(s: standing), o => std.pareto.AxisGap { axis: ax_component_membership_closure, cause: o }),
+          map(causes, cz => std.pareto.AxisGap { axis: ax_route_nonresident_mechanism, cause: cz })),
+        map(causes, cz => std.pareto.AxisGap { axis: ax_route_runtime_observed, cause: cz })),
       concat(
         concat(
-          map(causes, cz => AxisGap { axis: ax_route_resident_bytes, cause: cz }),
-          map(causes, cz => AxisGap { axis: ax_route_verified_integrity, cause: cz })),
-        map(unmeasured_route_axes, a => AxisGap { axis: a, cause: unmeasured_route_axis_cause(axis: a, subject: wanted) }))),
+          map(causes, cz => std.pareto.AxisGap { axis: ax_route_resident_bytes, cause: cz }),
+          map(causes, cz => std.pareto.AxisGap { axis: ax_route_verified_integrity, cause: cz })),
+        map(unmeasured_route_axes, a => std.pareto.AxisGap { axis: a, cause: unmeasured_route_axis_cause(axis: a, subject: wanted) }))),
   }
 }
 
-data var_materialization_route: DecisionVariable = DecisionVariable { identity: id_route_var_route }
-data var_consumer_context: DecisionVariable = DecisionVariable { identity: id_route_var_context }
-data component_route_region: DecisionRegion = DecisionRegion { identity: id_route_region }
+data var_materialization_route: std.decision.DecisionVariable = std.decision.DecisionVariable { identity: id_route_var_route }
+data var_consumer_context: std.decision.DecisionVariable = std.decision.DecisionVariable { identity: id_route_var_context }
+data component_route_region: std.decision.DecisionRegion = std.decision.DecisionRegion { identity: id_route_region }
 
-data component_route_question: NonEmptyStr = "which materialization route places this exact component for this exact consumer context" as NonEmptyStr
+data component_route_question: std.types.NonEmptyStr = "which materialization route places this exact component for this exact consumer context" as std.types.NonEmptyStr
 
-data term_total_serving_cost: ObjectiveTerm = ObjectiveTerm {
+data term_total_serving_cost: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
   identity: id_route_term_serving_cost,
-  ground: TranscribedUncited {
-    read_obligation: "no authority grounds the total serving cost of placing a component on a route: amortized fill, steady-state access at the workload's concurrency, retained page-cache working set and per-rank communication are all unmeasured on this fleet, and published third-party per-step figures are somebody else's deployment. Cite a fleet measurement or keep this term uncited" as NonEmptyStr,
+  ground: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "no authority grounds the total serving cost of placing a component on a route: amortized fill, steady-state access at the workload's concurrency, retained page-cache working set and per-rank communication are all unmeasured on this fleet, and published third-party per-step figures are somebody else's deployment. Cite a fleet measurement or keep this term uncited" as std.types.NonEmptyStr,
   },
 }
 
 
-data component_route_objective: ObjectiveMeasure = ObjectiveMeasure {
-  identity: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_objective"),
-  goal: LowerIsBetter,
+data component_route_objective: std.decision.ObjectiveMeasure = std.decision.ObjectiveMeasure {
+  identity: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_objective"),
+  goal: std.pareto.LowerIsBetter,
   terms: [term_total_serving_cost],
 }
 
-data component_route_choice_domain: ChoiceDomain = ChoiceDomain {
-  identity: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_choice_domain"),
+data component_route_choice_domain: std.decision.ChoiceDomain = std.decision.ChoiceDomain {
+  identity: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_choice_domain"),
   variables: [var_materialization_route, var_consumer_context],
 }
 
-fn component_route_subject_identity(component: DeclarationRef) -> DeclarationRef {
-  decl_ref(
+fn component_route_subject_identity(component: std.decl_ref.DeclarationRef) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
     module_path: "gunbc.fabric.engram_materialization",
     decl_name: join(["component_route_question_for_", component.decl_name as String], ""))
 }
 
-fn component_route_subject(component: DeclarationRef) -> DecisionSubject {
-  DecisionSubject {
+fn component_route_subject(component: std.decl_ref.DeclarationRef) -> std.decision.DecisionSubject {
+  std.decision.DecisionSubject {
     identity: component_route_subject_identity(component: component),
     question: component_route_question,
     parameters: [],
@@ -1711,39 +1661,39 @@ fn component_route_subject(component: DeclarationRef) -> DecisionSubject {
   }
 }
 
-fn component_route_assessment(component: DeclarationRef) -> DecisionAssessment {
-  DecisionAssessment {
+fn component_route_assessment(component: std.decl_ref.DeclarationRef) -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: component_route_subject(component: component),
     sensitivities: [],
     constraints: [],
     parameters: [],
     selected_candidate: Absent,
     term_drops: [],
-    physical_model: PhysicalModelUnestablished {
+    physical_model: std.decision.PhysicalModelUnestablished {
       subject: component_route_subject_identity(component: component),
-      read_obligation: "no cited physical model closes the total-serving-cost term for a component route on this fleet: fill bandwidth, steady-state access cost at the workload's concurrency, and retained page-cache working set are unmeasured, and the published third-party per-step figures are somebody else's deployment rather than a reading here" as NonEmptyStr,
+      read_obligation: "no cited physical model closes the total-serving-cost term for a component route on this fleet: fill bandwidth, steady-state access cost at the workload's concurrency, and retained page-cache working set are unmeasured, and the published third-party per-step figures are somebody else's deployment rather than a reading here" as std.types.NonEmptyStr,
     },
-    causal_model: CausalModelUnestablished {
+    causal_model: std.decision.CausalModelUnestablished {
       subject: component_route_subject_identity(component: component),
-      read_obligation: "the coupling between total serving cost and the route, and between it and the consumer context, is not established: sharding degree, per-rank ownership and concurrency all mediate it and none has been observed on admitted resources" as NonEmptyStr,
+      read_obligation: "the coupling between total serving cost and the route, and between it and the consumer context, is not established: sharding degree, per-rank ownership and concurrency all mediate it and none has been observed on admitted resources" as std.types.NonEmptyStr,
     },
   }
 }
 
 type ComponentRouteField sole_constructor {
-  identity: DeclarationRef
-  component: DeclarationRef
-  candidates: List<RouteCandidate>
+  identity: std.decl_ref.DeclarationRef
+  component: std.decl_ref.DeclarationRef
+  candidates: std.types.List<RouteCandidate>
   origin_provider_id: String
-  roster: List<CacheProvider>
+  roster: std.types.List<std.materialization_ladder.CacheProvider>
 }
 
 fn component_route_field(
-  identity: DeclarationRef,
-  component: DeclarationRef,
-  candidates: List<RouteCandidate>,
+  identity: std.decl_ref.DeclarationRef,
+  component: std.decl_ref.DeclarationRef,
+  candidates: std.types.List<RouteCandidate>,
   origin_provider_id: String,
-  roster: List<CacheProvider>,
+  roster: std.types.List<std.materialization_ladder.CacheProvider>,
 ) -> ComponentRouteField {
   ComponentRouteField {
     identity: identity,
@@ -1757,13 +1707,13 @@ fn component_route_field(
 fn select_component_route(
   field: ComponentRouteField,
   standing: ComponentSubjectStanding,
-  rows: List<RouteEvidence>,
+  rows: std.types.List<RouteEvidence>,
   context: RouteSubjectKey,
-  evidence_snapshot: DeclarationRef,
+  evidence_snapshot: std.decl_ref.DeclarationRef,
   budget: ComponentMemoryBudget,
-) -> RealizationSelectionResult<ParetoEntry> {
+) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
   let scoped = budget_for_context(b: budget, wanted: context)
-  select_realization(
+  std.decision.select_realization(
     assessment: component_route_assessment(component: field.component),
     candidate_field_identity: field.identity,
     field: map(
@@ -1772,30 +1722,30 @@ fn select_component_route(
     axes: component_route_axes,
     constraints: component_route_constraints_under(budget: scoped),
     constraint_authority: id_route_constraint_authority,
-    policy: UniqueSurvivorRequired { identity: component_route_policy },
+    policy: std.decision.UniqueSurvivorRequired { identity: component_route_policy },
     evidence_snapshot: evidence_snapshot,
   )
 }
 
 type ComponentRouteStanding
   = ComponentRouteNotThisSubject
-  | ComponentRouteSubjectHasNoAuthority { component: DeclarationRef, context: RouteSubjectKey }
+  | ComponentRouteSubjectHasNoAuthority { component: std.decl_ref.DeclarationRef, context: RouteSubjectKey }
   | ComponentRouteDecided {
-      component: DeclarationRef
+      component: std.decl_ref.DeclarationRef
       context: RouteSubjectKey
-      result: RealizationSelectionResult<ParetoEntry>
-      routes: List<MaterializationRoute>
-      evidence: List<RouteEvidence>
+      result: std.decision.RealizationSelectionResult<std.pareto.ParetoEntry>
+      routes: std.types.List<MaterializationRoute>
+      evidence: std.types.List<RouteEvidence>
     }
 
-fn route_in_list(routes: List<MaterializationRoute>, identity: DeclarationRef) -> MaterializationRoute? {
-  (filter(routes, r => declaration_ref_eq(a: r.identity, b: identity))).first()
+fn route_in_list(routes: std.types.List<MaterializationRoute>, identity: std.decl_ref.DeclarationRef) -> MaterializationRoute? {
+  (filter(routes, r => std.decl_ref.declaration_ref_eq(a: r.identity, b: identity))).first()
 }
 
 type ComponentResidentShare
-  = ComponentResidentObserved { bytes: ByteSize, receipt: DeclarationRef, route: DeclarationRef }
-  | ComponentResidentBoundedAbove { upper_bound: ByteSize, authority: DeclarationRef, route: DeclarationRef }
-  | ComponentResidentUnderivable { because: NonEmptyStr }
+  = ComponentResidentObserved { bytes: std.measure.ByteSize, receipt: std.decl_ref.DeclarationRef, route: std.decl_ref.DeclarationRef }
+  | ComponentResidentBoundedAbove { upper_bound: std.measure.ByteSize, authority: std.decl_ref.DeclarationRef, route: std.decl_ref.DeclarationRef }
+  | ComponentResidentUnderivable { because: std.types.NonEmptyStr }
   | ComponentNotDecomposedHere
 
 fn component_resident_share(s: ComponentRouteStanding) -> ComponentResidentShare {
@@ -1803,47 +1753,47 @@ fn component_resident_share(s: ComponentRouteStanding) -> ComponentResidentShare
     ComponentRouteNotThisSubject => ComponentNotDecomposedHere
     ComponentRouteSubjectHasNoAuthority { component: c, context: ctx } => ComponentResidentUnderivable {
       because: join([
-        "component ", declaration_ref_display_key(ref: c),
+        "component ", std.decl_ref.declaration_ref_display_key(ref: c),
         " is declared as placed by a route and no route authority covers that subject, so under ",
         route_subject_key_render(k: ctx),
         " nothing establishes what it keeps resident -- and it must not fall back to its whole declared footprint as though it were resident",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
     ComponentRouteDecided { component: comp, context: ctx, result: _, routes: rs, evidence: rows } =>
       match component_route_placement_standing(s: s) {
         ComponentPlacementNotThisSubject => ComponentNotDecomposedHere
         ComponentPlacementExcluded { causes: cs } => ComponentResidentUnderivable {
           because: join([
-            "every route for component ", declaration_ref_display_key(ref: comp),
+            "every route for component ", std.decl_ref.declaration_ref_display_key(ref: comp),
             " violated a hard constraint, so this component has no admissible placement under ",
             route_subject_key_render(k: ctx), ": ",
             join(map(cs, cz => cz as String), "; "),
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
         ComponentPlacementOpen { remedy: r } => ComponentResidentUnderivable {
           because: join([
-            "no route is selected for component ", declaration_ref_display_key(ref: comp),
+            "no route is selected for component ", std.decl_ref.declaration_ref_display_key(ref: comp),
             " under ", route_subject_key_render(k: ctx),
             ", so the bytes it keeps resident are not established and must not be read as zero: ",
             join(map(placement_remedy_causes(r: r), cz => cz as String), "; "),
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
         ComponentPlacementSettled { selected: sel, receipt: _ } =>
           match route_in_list(routes: rs, identity: sel) {
             Absent => ComponentResidentUnderivable {
-              because: "the selection returned a route identity that resolves to no declared route, which is a projector contradiction rather than a placement" as NonEmptyStr,
+              because: "the selection returned a route identity that resolves to no declared route, which is a projector contradiction rather than a placement" as std.types.NonEmptyStr,
             }
             Present { value: rt } =>
               match route_evidence_for(route: rt.identity, wanted: ctx, rows: rows) {
                 RouteEvidenceFound { evidence: ev } => resident_share_from_standing(s: ev.resident_memory, route: rt.identity)
                 RouteEvidenceAmbiguous { route: rr, wanted: ww, rows: nn } => ComponentResidentUnderivable {
-                  because: join(map(route_evidence_lookup_obligations(l: RouteEvidenceAmbiguous { route: rr, wanted: ww, rows: nn }), o => o as String), "; ") as NonEmptyStr,
+                  because: join(map(route_evidence_lookup_obligations(l: RouteEvidenceAmbiguous { route: rr, wanted: ww, rows: nn }), o => o as String), "; ") as std.types.NonEmptyStr,
                 }
                 RouteEvidenceForeignProfile { route: rr, wanted: ww, offered: oo } => ComponentResidentUnderivable {
-                  because: join(map(route_evidence_lookup_obligations(l: RouteEvidenceForeignProfile { route: rr, wanted: ww, offered: oo }), o => o as String), "; ") as NonEmptyStr,
+                  because: join(map(route_evidence_lookup_obligations(l: RouteEvidenceForeignProfile { route: rr, wanted: ww, offered: oo }), o => o as String), "; ") as std.types.NonEmptyStr,
                 }
                 RouteEvidenceAbsent { route: rr, wanted: ww } => ComponentResidentUnderivable {
-                  because: join(map(route_evidence_lookup_obligations(l: RouteEvidenceAbsent { route: rr, wanted: ww }), o => o as String), "; ") as NonEmptyStr,
+                  because: join(map(route_evidence_lookup_obligations(l: RouteEvidenceAbsent { route: rr, wanted: ww }), o => o as String), "; ") as std.types.NonEmptyStr,
                 }
               }
           }
@@ -1851,54 +1801,54 @@ fn component_resident_share(s: ComponentRouteStanding) -> ComponentResidentShare
   }
 }
 
-fn resident_share_from_standing(s: RouteResidentMemoryStanding, route: DeclarationRef) -> ComponentResidentShare {
+fn resident_share_from_standing(s: RouteResidentMemoryStanding, route: std.decl_ref.DeclarationRef) -> ComponentResidentShare {
   match s {
     ResidentMemoryObserved { bytes: b, receipt: rc } => ComponentResidentObserved { bytes: b, receipt: rc, route: route }
     ResidentMemoryBoundedAbove { upper_bound: b, authority: a } => ComponentResidentBoundedAbove { upper_bound: b, authority: a, route: route }
     ResidentMemoryLowerBoundOnly { lower_bound: b, authority: a, obligation: o } => ComponentResidentUnderivable {
       because: join([
-        "route ", declaration_ref_display_key(ref: route), " has only a FLOOR of ",
-        to_string(byte_size_count(b: b)), " resident bytes, cited to ",
-        declaration_ref_display_key(ref: a),
+        "route ", std.decl_ref.declaration_ref_display_key(ref: route), " has only a FLOOR of ",
+        to_string(std.measure.byte_size_count(b: b)), " resident bytes, cited to ",
+        std.decl_ref.declaration_ref_display_key(ref: a),
         "; a floor can rule a fit out and can never establish one, so it is not this component's resident share: ",
         o as String,
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
     ResidentMemoryUnestablished { obligation: o } => ComponentResidentUnderivable {
       because: join([
-        "route ", declaration_ref_display_key(ref: route),
+        "route ", std.decl_ref.declaration_ref_display_key(ref: route),
         " has no established bound on the bytes it keeps resident: ", o as String,
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
 
 type PlacementRemedy
-  = PlacementNeedsRouteEvidence { needs: List<SelectionEvidenceNeed> }
-  | PlacementNeedsPolicy { survivors: List<DeclarationRef> }
-  | PlacementNeedsCandidateFieldRepair { causes: List<NonEmptyStr> }
-  | PlacementSelectionDefective { defects: List<NonEmptyStr> }
-  | PlacementSubjectHasNoRouteAuthority { component: DeclarationRef }
+  = PlacementNeedsRouteEvidence { needs: std.types.List<std.decision.SelectionEvidenceNeed> }
+  | PlacementNeedsPolicy { survivors: std.types.List<std.decl_ref.DeclarationRef> }
+  | PlacementNeedsCandidateFieldRepair { causes: std.types.List<std.types.NonEmptyStr> }
+  | PlacementSelectionDefective { defects: std.types.List<std.types.NonEmptyStr> }
+  | PlacementSubjectHasNoRouteAuthority { component: std.decl_ref.DeclarationRef }
 
-fn placement_remedy_causes(r: PlacementRemedy) -> List<NonEmptyStr> {
+fn placement_remedy_causes(r: PlacementRemedy) -> std.types.List<std.types.NonEmptyStr> {
   match r {
     PlacementNeedsRouteEvidence { needs: ns } => map(ns, n => selection_evidence_need_cause(n: n))
     PlacementNeedsPolicy { survivors: sv } =>
       [join([
         "route selection reached a front of ", to_string(count(sv)),
         " non-dominated routes with no policy to separate them (",
-        join(map(sv, x => declaration_ref_display_key(ref: x)), ", "),
+        join(map(sv, x => std.decl_ref.declaration_ref_display_key(ref: x)), ", "),
         "); a front is not a winner, and the remedy is a policy rather than another measurement",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
     PlacementNeedsCandidateFieldRepair { causes: cs } =>
-      map(cs, cz => join(["the route candidate field is not established: ", cz as String], "") as NonEmptyStr)
+      map(cs, cz => join(["the route candidate field is not established: ", cz as String], "") as std.types.NonEmptyStr)
     PlacementSelectionDefective { defects: ds } =>
-      map(ds, d => join(["the route selection input is defective, which is a repair rather than an evidence need: ", d as String], "") as NonEmptyStr)
+      map(ds, d => join(["the route selection input is defective, which is a repair rather than an evidence need: ", d as String], "") as std.types.NonEmptyStr)
     PlacementSubjectHasNoRouteAuthority { component: c } =>
       [join([
-        "this candidate declares component ", declaration_ref_display_key(ref: c),
+        "this candidate declares component ", std.decl_ref.declaration_ref_display_key(ref: c),
         " as placed by a route, and no route authority in this closure covers that subject -- so a placement was asked for and nothing answered it. That is a defect in the candidate, not a measurement anyone can take",
-      ], "") as NonEmptyStr]
+      ], "") as std.types.NonEmptyStr]
   }
 }
 
@@ -1913,9 +1863,9 @@ fn placement_remedy_is_defect(r: PlacementRemedy) -> Bool {
 }
 
 type ComponentRoutePlacementStanding
-  = ComponentPlacementSettled { selected: DeclarationRef, receipt: SelectionReceipt }
+  = ComponentPlacementSettled { selected: std.decl_ref.DeclarationRef, receipt: std.decision.SelectionReceipt }
   | ComponentPlacementNotThisSubject
-  | ComponentPlacementExcluded { causes: List<NonEmptyStr> }
+  | ComponentPlacementExcluded { causes: std.types.List<std.types.NonEmptyStr> }
   | ComponentPlacementOpen { remedy: PlacementRemedy }
 
 fn component_route_placement_standing(s: ComponentRouteStanding) -> ComponentRoutePlacementStanding {
@@ -1925,17 +1875,17 @@ fn component_route_placement_standing(s: ComponentRouteStanding) -> ComponentRou
       ComponentPlacementOpen { remedy: PlacementSubjectHasNoRouteAuthority { component: c } }
     ComponentRouteDecided { component: _, context: _, result: res, routes: _, evidence: _ } =>
       match res {
-        SelectedWithin { candidate: e, receipt: rc } => ComponentPlacementSettled { selected: e.identity, receipt: rc }
-        NoFeasibleRealization { causes: cs } => ComponentPlacementExcluded { causes: cs }
-        SelectionNeedsEvidence { needs: ns } => ComponentPlacementOpen { remedy: PlacementNeedsRouteEvidence { needs: ns } }
-        SelectionNeedsPolicy { survivors: sv } => ComponentPlacementOpen { remedy: PlacementNeedsPolicy { survivors: sv } }
-        CandidateFieldUnestablished { causes: cs } => ComponentPlacementOpen { remedy: PlacementNeedsCandidateFieldRepair { causes: cs } }
-        RealizationSelectionRefused { defects: ds } => ComponentPlacementOpen { remedy: PlacementSelectionDefective { defects: ds } }
+        std.decision.SelectedWithin { candidate: e, receipt: rc } => ComponentPlacementSettled { selected: e.identity, receipt: rc }
+        std.decision.NoFeasibleRealization { causes: cs } => ComponentPlacementExcluded { causes: cs }
+        std.decision.SelectionNeedsEvidence { needs: ns } => ComponentPlacementOpen { remedy: PlacementNeedsRouteEvidence { needs: ns } }
+        std.decision.SelectionNeedsPolicy { survivors: sv } => ComponentPlacementOpen { remedy: PlacementNeedsPolicy { survivors: sv } }
+        std.decision.CandidateFieldUnestablished { causes: cs } => ComponentPlacementOpen { remedy: PlacementNeedsCandidateFieldRepair { causes: cs } }
+        std.decision.RealizationSelectionRefused { defects: ds } => ComponentPlacementOpen { remedy: PlacementSelectionDefective { defects: ds } }
       }
   }
 }
 
-fn component_route_causes(s: ComponentRouteStanding) -> List<NonEmptyStr> {
+fn component_route_causes(s: ComponentRouteStanding) -> std.types.List<std.types.NonEmptyStr> {
   match component_route_placement_standing(s: s) {
     ComponentPlacementSettled { selected: _, receipt: _ } => []
     ComponentPlacementNotThisSubject => []
@@ -1944,7 +1894,7 @@ fn component_route_causes(s: ComponentRouteStanding) -> List<NonEmptyStr> {
   }
 }
 
-fn component_route_standing_component(s: ComponentRouteStanding) -> DeclarationRef {
+fn component_route_standing_component(s: ComponentRouteStanding) -> std.decl_ref.DeclarationRef {
   match s {
     ComponentRouteNotThisSubject => no_routed_component
     ComponentRouteSubjectHasNoAuthority { component: c, context: _ } => c
@@ -1960,7 +1910,7 @@ fn component_route_standing_context(s: ComponentRouteStanding) -> RouteSubjectKe
   }
 }
 
-data no_routed_component: DeclarationRef = decl_ref(
+data no_routed_component: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "no_routed_component")
 
@@ -1977,80 +1927,80 @@ fn component_route_has_defect(s: ComponentRouteStanding) -> Bool {
   }
 }
 
-data engram_component_identity: DeclarationRef = decl_ref(
+data engram_component_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "deepseek_v4_1_engram_component")
 
-data engram_component_coverage: CacheCoverage = CoversIdentities {
-  identities: [declaration_ref_display_key(ref: engram_component_identity)],
+data engram_component_coverage: std.materialization_ladder.CacheCoverage = std.materialization_ladder.CoversIdentities {
+  identities: [std.decl_ref.declaration_ref_display_key(ref: engram_component_identity)],
 }
 
-data engram_fabric_frame: Frame = Frame { name: "spark-serving-deployment", kind: IsolatedChildrenFrame }
-data engram_host_frame: Frame = Frame { name: "spark-serving-host", kind: IsolatedChildrenFrame }
-data engram_process_frame: Frame = Frame { name: "spark-serving-process", kind: SharedStateFrame }
+data engram_fabric_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "spark-serving-deployment", kind: std.materialization_ladder.IsolatedChildrenFrame }
+data engram_host_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "spark-serving-host", kind: std.materialization_ladder.IsolatedChildrenFrame }
+data engram_process_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "spark-serving-process", kind: std.materialization_ladder.SharedStateFrame }
 
 data engram_origin_provider_id: String = "fabric-m0-origin"
 
-data engram_m0_origin_authority: DeclarationRef = decl_ref(
+data engram_m0_origin_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fabric.fabric_m0_origin_readback",
   decl_name: "read_origin_staged_file")
 
-data engram_origin_provider: CacheProvider = provider_row(
+data engram_origin_provider: std.materialization_ladder.CacheProvider = std.materialization_ladder.provider_row(
   id: engram_origin_provider_id,
   scope: [engram_fabric_frame],
   coverage: engram_component_coverage,
-  tier: CasTier { keying: ContentKeyed },
-  retention: persistent_retention(capacity: CapacityUnobserved),
+  tier: std.materialization_ladder.CasTier { keying: std.materialization_ladder.ContentKeyed },
+  retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityUnobserved),
 )
 
 data engram_nfs_provider_id: String = "site-nfs-export"
 
-data engram_nfs_provider: CacheProvider = provider_row(
+data engram_nfs_provider: std.materialization_ladder.CacheProvider = std.materialization_ladder.provider_row(
   id: engram_nfs_provider_id,
   scope: [engram_fabric_frame],
   coverage: engram_component_coverage,
-  tier: CasTier { keying: ExistenceKeyed },
-  retention: persistent_retention(capacity: CapacityUnobserved),
+  tier: std.materialization_ladder.CasTier { keying: std.materialization_ladder.ExistenceKeyed },
+  retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityUnobserved),
 )
 
 data engram_host_nvme_provider_id: String = "per-host-nvme"
 
-data engram_host_nvme_provider: CacheProvider = provider_row(
+data engram_host_nvme_provider: std.materialization_ladder.CacheProvider = std.materialization_ladder.provider_row(
   id: engram_host_nvme_provider_id,
   scope: [engram_host_frame],
   coverage: engram_component_coverage,
-  tier: ArtifactTier { keying: ContentKeyed },
-  retention: persistent_retention(capacity: CapacityUnobserved),
+  tier: std.materialization_ladder.ArtifactTier { keying: std.materialization_ladder.ContentKeyed },
+  retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityUnobserved),
 )
 
 data engram_page_cache_provider_id: String = "host-page-cache"
 
-data engram_page_cache_provider: CacheProvider = provider_row(
+data engram_page_cache_provider: std.materialization_ladder.CacheProvider = std.materialization_ladder.provider_row(
   id: engram_page_cache_provider_id,
   scope: [engram_host_frame],
   coverage: engram_component_coverage,
-  tier: MemoTier { keying: ExistenceKeyed },
-  retention: scope_released_retention(capacity: CapacityUnobserved),
+  tier: std.materialization_ladder.MemoTier { keying: std.materialization_ladder.ExistenceKeyed },
+  retention: std.materialization_ladder.scope_released_retention(capacity: std.retention.CapacityUnobserved),
 )
 
 data engram_resident_provider_id: String = "serving-process-resident-parameters"
 
-data engram_resident_provider: CacheProvider = provider_row(
+data engram_resident_provider: std.materialization_ladder.CacheProvider = std.materialization_ladder.provider_row(
   id: engram_resident_provider_id,
   scope: [engram_process_frame],
   coverage: engram_component_coverage,
-  tier: ReferenceTier,
-  retention: scope_released_retention(capacity: CapacityUnobserved),
+  tier: std.materialization_ladder.ReferenceTier,
+  retention: std.materialization_ladder.scope_released_retention(capacity: std.retention.CapacityUnobserved),
 )
 
-data engram_route_a_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_a_resident")
-data engram_route_b_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_b_host_nvme")
-data engram_route_c_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_c_nfs_token_time")
-data engram_route_d_identity: DeclarationRef = decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_d_nfs_fill_then_nvme")
+data engram_route_a_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_a_resident")
+data engram_route_b_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_b_host_nvme")
+data engram_route_c_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_c_nfs_token_time")
+data engram_route_d_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_d_nfs_fill_then_nvme")
 
 data engram_route_a_resident: MaterializationRoute = materialization_route(
   identity: engram_route_a_identity,
-  label: "A: origin to RAM-resident component, the status quo" as NonEmptyStr,
+  label: "A: origin to RAM-resident component, the status quo" as std.types.NonEmptyStr,
   origin: engram_origin_provider_id,
   fill: [],
   retained: [],
@@ -2060,7 +2010,7 @@ data engram_route_a_resident: MaterializationRoute = materialization_route(
 
 data engram_route_b_host_nvme: MaterializationRoute = materialization_route(
   identity: engram_route_b_identity,
-  label: "B: origin to per-host NVMe, then the runtime page cache" as NonEmptyStr,
+  label: "B: origin to per-host NVMe, then the runtime page cache" as std.types.NonEmptyStr,
   origin: engram_origin_provider_id,
   fill: [engram_host_nvme_provider_id],
   retained: [engram_page_cache_provider_id],
@@ -2070,7 +2020,7 @@ data engram_route_b_host_nvme: MaterializationRoute = materialization_route(
 
 data engram_route_c_nfs_token_time: MaterializationRoute = materialization_route(
   identity: engram_route_c_identity,
-  label: "C: origin over NFS, directly on the token-time access path, no local copy" as NonEmptyStr,
+  label: "C: origin over NFS, directly on the token-time access path, no local copy" as std.types.NonEmptyStr,
   origin: engram_origin_provider_id,
   fill: [],
   retained: [engram_page_cache_provider_id],
@@ -2080,7 +2030,7 @@ data engram_route_c_nfs_token_time: MaterializationRoute = materialization_route
 
 data engram_route_d_nfs_fill_then_nvme: MaterializationRoute = materialization_route(
   identity: engram_route_d_identity,
-  label: "D: origin over NFS for fill, then local NVMe and page cache at token time" as NonEmptyStr,
+  label: "D: origin over NFS for fill, then local NVMe and page cache at token time" as std.types.NonEmptyStr,
   origin: engram_origin_provider_id,
   fill: [engram_nfs_provider_id, engram_host_nvme_provider_id],
   retained: [engram_page_cache_provider_id],
@@ -2088,18 +2038,18 @@ data engram_route_d_nfs_fill_then_nvme: MaterializationRoute = materialization_r
   digest_verified_at: DurableOrigin,
 )
 
-data engram_routes: List<MaterializationRoute> = [
+data engram_routes: std.types.List<MaterializationRoute> = [
   engram_route_a_resident,
   engram_route_b_host_nvme,
   engram_route_c_nfs_token_time,
   engram_route_d_nfs_fill_then_nvme,
 ]
 
-fn roles_naming(ids: List<String>, provider_id: String, role: RouteRole) -> List<RouteRole> {
+fn roles_naming(ids: std.types.List<String>, provider_id: String, role: RouteRole) -> std.types.List<RouteRole> {
   map(filter(ids, id => id == provider_id), id => role)
 }
 
-fn route_provider_roles(r: MaterializationRoute, provider_id: String) -> List<RouteRole> {
+fn route_provider_roles(r: MaterializationRoute, provider_id: String) -> std.types.List<RouteRole> {
   concat(
     concat(
       roles_naming(ids: [r.origin], provider_id: provider_id, role: DurableOrigin),
@@ -2119,31 +2069,31 @@ fn route_provider_is_fill_only(r: MaterializationRoute, provider_id: String) -> 
 }
 
 data engram_published_encoding: PhysicalEncoding = SafetensorsShardSet {
-  shard_paths: map(deepseek_v4_1_flash_engram_shards, s => s.file.path),
+  shard_paths: map(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shards, s => s.file.path),
 }
 
 data engram_published_identity: EncodingIdentity = ShardSetIdentity {
-  shards: map(deepseek_v4_1_flash_engram_shards, s => shard_identity(path: s.file.path, sha256: s.sha256)),
+  shards: map(extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shards, s => shard_identity(path: s.file.path, sha256: s.sha256)),
 }
 
 data deepseek_v4_1_engram_component: ComponentSubject = component_subject(
   identity: engram_component_identity,
-  label: "DeepSeek-V4.1-Flash Engram tables, layers 1 and 14" as NonEmptyStr,
-  upstream_revision: deepseek_v4_1_flash_revision,
-  population: deepseek_v4_1_flash_engram_population,
+  label: "DeepSeek-V4.1-Flash Engram tables, layers 1 and 14" as std.types.NonEmptyStr,
+  upstream_revision: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_revision,
+  population: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_population,
   published_encoding: engram_published_encoding,
   published_identity: engram_published_identity,
-  population_standing: deepseek_v4_1_flash_engram_population_standing,
+  population_standing: extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_population_standing,
 )
 
 data engram_component_standing: ComponentSubjectStanding = establish_component_subject(
   subject: deepseek_v4_1_engram_component,
 )
 
-data engram_shard_set_bytes: ByteSize = fold(
-  deepseek_v4_1_flash_engram_shards,
-  init: byte_size(count: 0),
-  f: (acc, s) => measure_add(a: acc, b: s.file.file_bytes))
+data engram_shard_set_bytes: std.measure.ByteSize = fold(
+  extdeps.deepseek.deepseek_v4_1_flash.deepseek_v4_1_flash_engram_shards,
+  init: std.measure.byte_size(count: 0),
+  f: (acc, s) => std.measure.measure_add(a: acc, b: s.file.file_bytes))
 
 data engram_published_artifact: MaterializedComponentArtifact = materialized_component_artifact(
   subject: engram_component_identity,
@@ -2155,42 +2105,42 @@ data engram_published_artifact: MaterializedComponentArtifact = materialized_com
 data engram_published_faithfulness: FaithfulnessEvidence = IdenticalToPublishedEncoding
 
 data engram_resident_encoding: PhysicalEncoding = ResidentParameterTensors {
-  framework: "torch parameters allocated by the reference inference loader" as NonEmptyStr,
+  framework: "torch parameters allocated by the reference inference loader" as std.types.NonEmptyStr,
 }
 
-data engram_resident_identity_obligation: NonEmptyStr = "nobody has established an identity for the loaded parameter representation of this component. A safetensors file digest names bytes on the publisher's object store, not the tensors a loader built from them, and those are different subjects. Establishing it needs a digest or structural identity computed over the loaded form" as NonEmptyStr
+data engram_resident_identity_obligation: std.types.NonEmptyStr = "nobody has established an identity for the loaded parameter representation of this component. A safetensors file digest names bytes on the publisher's object store, not the tensors a loader built from them, and those are different subjects. Establishing it needs a digest or structural identity computed over the loaded form" as std.types.NonEmptyStr
 
 data engram_resident_artifact: MaterializedComponentArtifact = materialized_component_artifact(
   subject: engram_component_identity,
   encoding: engram_resident_encoding,
   identity: EncodingIdentityUnestablished { obligation: engram_resident_identity_obligation },
   encoded_size: EncodedSizeUnestablished {
-    obligation: "the resident size of the loaded parameter representation is unmeasured; the two safetensors file sizes include headers and say nothing about allocator padding or alignment in memory" as NonEmptyStr,
+    obligation: "the resident size of the loaded parameter representation is unmeasured; the two safetensors file sizes include headers and say nothing about allocator padding or alignment in memory" as std.types.NonEmptyStr,
   },
 )
 
-data engram_loader_description: DeclarationRef = decl_ref(
+data engram_loader_description: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.deepseek.deepseek_v4_1_flash",
   decl_name: "deepseek_v4_1_flash_inference_model_path")
 
 data engram_resident_faithfulness: FaithfulnessEvidence = FaithfulnessUnestablished {
   obligation: join([
     "two things are missing before the resident parameter encoding can realize this component, and neither is a citation. FIRST, no structure-preserving relation is declared: ",
-    declaration_ref_display_key(ref: engram_loader_description),
+    std.decl_ref.declaration_ref_display_key(ref: engram_loader_description),
     " names the file that DESCRIBES the reference loader and is a path string, not a relation, and nothing states that loading preserves tensor names, declared shapes and element values. SECOND, the loaded representation has no established identity: ",
     engram_resident_identity_obligation as String,
-  ], "") as NonEmptyStr,
+  ], "") as std.types.NonEmptyStr,
 }
 
 fn engram_route_candidate(r: MaterializationRoute) -> RouteCandidate {
-  if declaration_ref_eq(a: r.identity, b: engram_route_a_identity) {
+  if std.decl_ref.declaration_ref_eq(a: r.identity, b: engram_route_a_identity) {
     route_candidate(route: r, artifact: engram_resident_artifact, faithfulness: engram_resident_faithfulness)
   } else {
     route_candidate(route: r, artifact: engram_published_artifact, faithfulness: engram_published_faithfulness)
   }
 }
 
-data engram_admitted_providers: List<CacheProvider> = [
+data engram_admitted_providers: std.types.List<std.materialization_ladder.CacheProvider> = [
   engram_origin_provider,
   engram_nfs_provider,
   engram_host_nvme_provider,
@@ -2198,91 +2148,91 @@ data engram_admitted_providers: List<CacheProvider> = [
   engram_resident_provider,
 ]
 
-data engram_admitted_provider_ids: List<String> = map(engram_admitted_providers, p => p.id)
+data engram_admitted_provider_ids: std.types.List<String> = map(engram_admitted_providers, p => p.id)
 
 data engram_route_field: ComponentRouteField = component_route_field(
-  identity: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_field"),
+  identity: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_field"),
   component: engram_component_identity,
   candidates: map(engram_routes, r => engram_route_candidate(r: r)),
   origin_provider_id: engram_origin_provider_id,
   roster: engram_admitted_providers,
 )
 
-data engram_runtime_under_evaluation: DeclarationRef = decl_ref(
+data engram_runtime_under_evaluation: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.spark.v41_published_image_observation",
   decl_name: "v41_published_arm64_digest")
 
-data engram_access_obligation: NonEmptyStr = "no physical access measurement exists for this route on this fleet. The per-token count of logical hash lookups is implementation plus configuration and is NOT a count of disk reads; an illustrative record size is not an established contiguous storage layout. So no IOPS, read amplification, latency or throughput figure may be derived here, and the published third-party per-step numbers are somebody else's deployment rather than a reading of this one" as NonEmptyStr
+data engram_access_obligation: std.types.NonEmptyStr = "no physical access measurement exists for this route on this fleet. The per-token count of logical hash lookups is implementation plus configuration and is NOT a count of disk reads; an illustrative record size is not an established contiguous storage layout. So no IOPS, read amplification, latency or throughput figure may be derived here, and the published third-party per-step numbers are somebody else's deployment rather than a reading of this one" as std.types.NonEmptyStr
 
 fn engram_resident_standing_for(r: MaterializationRoute) -> RouteResidentMemoryStanding {
-  if declaration_ref_eq(a: r.identity, b: engram_route_a_identity) {
+  if std.decl_ref.declaration_ref_eq(a: r.identity, b: engram_route_a_identity) {
     match component_subject_declared_bytes(s: engram_component_standing) {
       Absent => ResidentMemoryUnestablished {
-        obligation: "the component population is not established, so not even a floor on its resident cost follows" as NonEmptyStr,
+        obligation: "the component population is not established, so not even a floor on its resident cost follows" as std.types.NonEmptyStr,
       }
       Present { value: b } => ResidentMemoryLowerBoundOnly {
         lower_bound: b,
-        authority: decl_ref(module_path: "extdeps.deepseek.deepseek_v4_1_flash", decl_name: "deepseek_v4_1_flash_engram_population"),
-        obligation: "the declared payload is a FLOOR on what a fully resident route occupies: allocator padding, alignment and any staging copy sit above it, and a floor can rule a fit out but never rule one in" as NonEmptyStr,
+        authority: std.decl_ref.decl_ref(module_path: "extdeps.deepseek.deepseek_v4_1_flash", decl_name: "deepseek_v4_1_flash_engram_population"),
+        obligation: "the declared payload is a FLOOR on what a fully resident route occupies: allocator padding, alignment and any staging copy sit above it, and a floor can rule a fit out but never rule one in" as std.types.NonEmptyStr,
       }
     }
   } else {
     ResidentMemoryUnestablished {
       obligation: join([
-        "route ", declaration_ref_display_key(ref: r.identity),
+        "route ", std.decl_ref.declaration_ref_display_key(ref: r.identity),
         " retains a page cache or network buffer by construction and nobody has measured how much; storage-backed does not mean zero resident memory",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-fn mechanism_standing_from_placement(m: ImageEngramPlacementMechanism) -> NonResidentMechanismStanding {
+fn mechanism_standing_from_placement(m: gunbc.spark.v41_published_image_observation.ImageEngramPlacementMechanism) -> NonResidentMechanismStanding {
   match m {
-    EngramPlacementStorageBacked { setting: _, how: _ } =>
+    gunbc.spark.v41_published_image_observation.EngramPlacementStorageBacked { setting: _, how: _ } =>
       MechanismPrerequisiteObserved {
       runtime: engram_runtime_under_evaluation,
       receipt: engram_image_placement_receipt,
-      caveat: "the image offers a storage-backed placement path, which rules this route IN as a candidate and establishes nothing about serving: the launch axis still needs a receipt in which the runtime is observed serving this component from this route" as NonEmptyStr,
+      caveat: "the image offers a storage-backed placement path, which rules this route IN as a candidate and establishes nothing about serving: the launch axis still needs a receipt in which the runtime is observed serving this component from this route" as std.types.NonEmptyStr,
       }
-    EngramPlacementMemoryBackedOnly { setting: _, allocation: _, absent_capabilities: _ } =>
+    gunbc.spark.v41_published_image_observation.EngramPlacementMemoryBackedOnly { setting: _, allocation: _, absent_capabilities: _ } =>
       MechanismEstablishedAbsent {
       runtime: engram_runtime_under_evaluation,
       receipt: engram_image_placement_receipt,
       how: join([
         "this route needs the runtime to materialize the component from a storage tier while serving, and the pinned serving image does not offer one. ",
-        engram_placement_mechanism_render(m: v41_published_engram_placement) as String,
+        gunbc.spark.v41_published_image_observation.engram_placement_mechanism_render(m: gunbc.spark.v41_published_image_observation.v41_published_engram_placement) as String,
         ". A host-memory placement is not a storage route: it changes which pool holds the tables, and on a unified-memory host it does not even change that",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
       }
-    EngramPlacementSettingsAbsent { searched: sr } =>
+    gunbc.spark.v41_published_image_observation.EngramPlacementSettingsAbsent { searched: sr } =>
       MechanismUnobserved {
       runtime: engram_runtime_under_evaluation,
       obligation: join([
         "the image was searched and NO placement setting was found, which is not the same fact as a setting that is memory-backed. Finding the setting and reading it memory-backed is falsifiable and excludes this route; finding nothing is a statement about the SEARCH, and a search that names ",
         to_string(count(sr)),
         " location(s) cannot rule out a mechanism it did not look for. TO ESTABLISH: read the placement setting itself, or widen the search and record what it covered",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
       }
     }
 }
 
 fn engram_mechanism_standing_for(r: MaterializationRoute) -> NonResidentMechanismStanding {
-  if declaration_ref_eq(a: r.identity, b: engram_route_a_identity) {
+  if std.decl_ref.declaration_ref_eq(a: r.identity, b: engram_route_a_identity) {
     MechanismNotRequiredByThisRoute
   } else {
-    mechanism_standing_from_placement(m: v41_published_engram_placement)
+    mechanism_standing_from_placement(m: gunbc.spark.v41_published_image_observation.v41_published_engram_placement)
   }
 }
 
-data engram_image_placement_receipt: DeclarationRef = decl_ref(
+data engram_image_placement_receipt: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.spark.v41_published_image_observation",
   decl_name: "v41_published_engram_placement")
 
-data engram_verification_obligation: NonEmptyStr = join([
+data engram_verification_obligation: std.types.NonEmptyStr = join([
   "no digest observation exists for this component's artifact on any route. ",
-  declaration_ref_display_key(ref: engram_m0_origin_authority),
+  std.decl_ref.declaration_ref_display_key(ref: engram_m0_origin_authority),
   " derives a digest over a named staged file and would supply this with its subject binding and stated limits; until such a reading names THIS component's artifact, a content-keyed hop establishes only that verification is possible",
-], "") as NonEmptyStr
+], "") as std.types.NonEmptyStr
 
 fn engram_route_evidence_for(r: MaterializationRoute, context: RouteSubjectKey) -> RouteEvidence {
   route_evidence(
@@ -2294,26 +2244,26 @@ fn engram_route_evidence_for(r: MaterializationRoute, context: RouteSubjectKey) 
     runtime: RouteRuntimeUnobserved {
       subject: context,
       route: r.identity,
-      obligation: "no launch receipt names this route under this context, and a mechanism or import probe cannot mint one" as NonEmptyStr,
+      obligation: "no launch receipt names this route under this context, and a mechanism or import probe cannot mint one" as std.types.NonEmptyStr,
     },
     verification: RouteVerificationUnestablished { obligation: engram_verification_obligation },
   )
 }
 
-fn engram_route_evidence_rows(context: RouteSubjectKey) -> List<RouteEvidence> {
+fn engram_route_evidence_rows(context: RouteSubjectKey) -> std.types.List<RouteEvidence> {
   map(engram_routes, r => engram_route_evidence_for(r: r, context: context))
 }
 
-data engram_route_evidence_snapshot: DeclarationRef = decl_ref(
+data engram_route_evidence_snapshot: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.fabric.engram_materialization",
   decl_name: "engram_route_evidence_rows")
 
 fn engram_route_standing(
-  component: DeclarationRef,
+  component: std.decl_ref.DeclarationRef,
   context: RouteSubjectKey,
   budget: ComponentMemoryBudget,
 ) -> ComponentRouteStanding {
-  if !declaration_ref_eq(a: component, b: engram_component_identity) {
+  if !std.decl_ref.declaration_ref_eq(a: component, b: engram_component_identity) {
     ComponentRouteSubjectHasNoAuthority { component: component, context: context }
   } else {
     let rows = engram_route_evidence_rows(context: context)
@@ -2342,30 +2292,30 @@ fn engram_pool_relief(r: MaterializationRoute) -> PoolReliefStanding {
     resident: engram_resident_standing_for(r: r))
 }
 
-data engram_materialization_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "materialized_component_artifact"),
+data engram_materialization_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "materialized_component_artifact"),
     reason: "MaterializedComponentArtifact.encoded_size is CONSTRUCTED at every site and READ BY NOTHING -- write-only data, which section 3c calls dangling unless a consumer is named",
-    dissolution: unbound_dissolution(description: "STATED PLAINLY BECAUSE IT IS THE WEAKER OF THE TWO HONEST ARMS: this field is carried, not consumed. Its sibling `identity` IS consumed -- the encoding's digest is what distinguishes a repacked row store from the safetensors bytes, and that distinction is load-bearing today. The SIZE is not, yet: nothing folds it, no reading derives from it, and no diagnostic quotes it. It is kept rather than deleted because its consumer is named and near, not because a field might be useful later. TRIGGER: a materialization receipt that records the bytes an encoding actually occupied on a host, so encoded_size can be COMPARED against the component's derived span total rather than merely recorded beside it -- the same shape as artifact_upstream_agreement_defect, which is already the module's pattern for a two-source size disagreement. SUFFICIENT FOR: a faithfulness check that refuses when a materialized encoding's observed size disagrees with the population it claims to realize, which is the one question this field exists to make askable. If the measured cut lands without that comparison, this field is residue and the honest move then is deletion, not a second frontier row." as NonEmptyStr),
+    dissolution: std.dissolution.unbound_dissolution(description: "STATED PLAINLY BECAUSE IT IS THE WEAKER OF THE TWO HONEST ARMS: this field is carried, not consumed. Its sibling `identity` IS consumed -- the encoding's digest is what distinguishes a repacked row store from the safetensors bytes, and that distinction is load-bearing today. The SIZE is not, yet: nothing folds it, no reading derives from it, and no diagnostic quotes it. It is kept rather than deleted because its consumer is named and near, not because a field might be useful later. TRIGGER: a materialization receipt that records the bytes an encoding actually occupied on a host, so encoded_size can be COMPARED against the component's derived span total rather than merely recorded beside it -- the same shape as artifact_upstream_agreement_defect, which is already the module's pattern for a two-source size disagreement. SUFFICIENT FOR: a faithfulness check that refuses when a materialized encoding's observed size disagrees with the population it claims to realize, which is the one question this field exists to make askable. If the measured cut lands without that comparison, this field is residue and the honest move then is deletion, not a second frontier row." as std.types.NonEmptyStr),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_evidence_rows"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_route_evidence_rows"),
     reason: "every route's cost axes are gaps because no bounded measurement on admitted resources exists yet",
-    dissolution: unbound_dissolution(description: "TRIGGER: bounded route probes on SEPARATELY ADMITTED resources that record logical requests apart from physical reads, page-cache behaviour, bytes transferred and per-rank communication, each keyed to the exact serving context it ran under. SUFFICIENT FOR: engram_route_evidence_for returns PhysicalAccessMeasured and a ResidentMemoryObserved or ResidentMemoryBoundedAbove standing for the measured routes, so the resident and access axes carry readings instead of gaps." as NonEmptyStr),
+    dissolution: std.dissolution.unbound_dissolution(description: "TRIGGER: bounded route probes on SEPARATELY ADMITTED resources that record logical requests apart from physical reads, page-cache behaviour, bytes transferred and per-rank communication, each keyed to the exact serving context it ran under. SUFFICIENT FOR: engram_route_evidence_for returns PhysicalAccessMeasured and a ResidentMemoryObserved or ResidentMemoryBoundedAbove standing for the measured routes, so the resident and access axes carry readings instead of gaps." as std.types.NonEmptyStr),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_mechanism_standing_for"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_mechanism_standing_for"),
     reason: "the storage routes are excluded for ONE image digest, and they return to a live candidate field under any runtime that can execute them",
-    dissolution: unbound_dissolution(description: "WHAT IS ESTABLISHED, so a later reader does not mistake this for a dead end: routes B, C and D are excluded because the pinned image's only Engram placement setting is memory-backed. STORAGE-BACKED ENGRAM WAS NOT TRIED AND DID NOT FAIL -- no runtime on this fleet offers it, so there was nothing to try. TRIGGER: a reading of any serving runtime whose Engram placement is storage-backed, whose observation row carries EngramPlacementStorageBacked. SUFFICIENT FOR: engram_mechanism_standing_for returns MechanismPrerequisiteObserved for B, C and D under that runtime, at which point they are candidates again and their exclusion depends on the launch and cost evidence that does not exist yet -- not on this reading." as NonEmptyStr),
+    dissolution: std.dissolution.unbound_dissolution(description: "WHAT IS ESTABLISHED, so a later reader does not mistake this for a dead end: routes B, C and D are excluded because the pinned image's only Engram placement setting is memory-backed. STORAGE-BACKED ENGRAM WAS NOT TRIED AND DID NOT FAIL -- no runtime on this fleet offers it, so there was nothing to try. TRIGGER: a reading of any serving runtime whose Engram placement is storage-backed, whose observation row carries EngramPlacementStorageBacked. SUFFICIENT FOR: engram_mechanism_standing_for returns MechanismPrerequisiteObserved for B, C and D under that runtime, at which point they are candidates again and their exclusion depends on the launch and cost evidence that does not exist yet -- not on this reading." as std.types.NonEmptyStr),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_resident_provider"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "engram_resident_provider"),
     reason: "LocalInProcess versus LocalAccelerator for bytes in one unified pool is an open modelling obligation",
-    dissolution: unbound_dissolution(description: "TRIGGER: std.realization Placement grows a modelled distinction for unified-memory hosts, or this repository establishes that the existing two arms are sufficient for resident-byte accounting. SUFFICIENT FOR: engram_resident_provider's tier is chosen against a modelled placement rather than against the arm ReferenceTier happens to derive. The pool-relief answer does not wait on this: both arms are inside the memory pool, so neither gives relief." as NonEmptyStr),
+    dissolution: std.dissolution.unbound_dissolution(description: "TRIGGER: std.realization Placement grows a modelled distinction for unified-memory hosts, or this repository establishes that the existing two arms are sufficient for resident-byte accounting. SUFFICIENT FOR: engram_resident_provider's tier is chosen against a modelled placement rather than against the arm ReferenceTier happens to derive. The pool-relief answer does not wait on this: both arms are inside the memory pool, so neither gives relief." as std.types.NonEmptyStr),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_assessment"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.fabric.engram_materialization", decl_name: "component_route_assessment"),
     reason: "the route subject's physical and causal models are both unestablished, so the closure is deferred",
-    dissolution: unbound_dissolution(description: "TRIGGER: a cited or fleet-observed cost model for the total-serving-cost term and its coupling to the route and the consumer context, at which point PhysicalModelEstablished and CausalModelEstablished replace the unestablished arms. SUFFICIENT FOR: select_component_route can reach a decided arm on evidence alone rather than always merging subject-closure needs; until then SelectionNeedsEvidence is the correct answer and NoFeasibleRealization still survives the merge." as NonEmptyStr),
+    dissolution: std.dissolution.unbound_dissolution(description: "TRIGGER: a cited or fleet-observed cost model for the total-serving-cost term and its coupling to the route and the consumer context, at which point PhysicalModelEstablished and CausalModelEstablished replace the unestablished arms. SUFFICIENT FOR: select_component_route can reach a decided arm on evidence alone rather than always merging subject-closure needs; until then SelectionNeedsEvidence is the correct answer and NoFeasibleRealization still survives the merge." as std.types.NonEmptyStr),
   ),
 ]

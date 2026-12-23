@@ -1,13 +1,7 @@
 module test.claim.deployment_gate_evidence_forged_probe_witness
 
-import std.types { String, Bool, Int }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CensusObserved, CensusNotRunnable, census_count_at_key,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data probe_dir: String = "dag/test/probe/"
 
@@ -15,19 +9,19 @@ fn probe_source(name: String) -> String {
   filesystem_read(path: probe_dir + name + ".dag").content
 }
 
-fn probe_census() -> CompileDiagnosticCensus {
+fn probe_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(probe_source(name: "deployment_gate_evidence_forged_probe"))
 }
 
-fn control_census() -> CompileDiagnosticCensus {
+fn control_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(harness_control_source)
 }
 
-fn refusals(c: CompileDiagnosticCensus, class: String, subject: String) -> Int {
+fn refusals(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, class: String, subject: String) -> Int {
   match c {
-    CensusNotRunnable { cause: _ } => 0 - 1
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: class, subject_name: subject, blocking: true)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      gunbc.compile_diagnostic_census.census_count_at_key(rows: rows, diagnostic_class: class, subject_name: subject, blocking: true)
   }
 }
 
@@ -56,7 +50,7 @@ test fn a_run_id_where_a_rule_id_belongs_is_refused_at_the_row() -> Bool {
     && refusals(c: control_census(), class: "TypeMismatch", subject: "Primitive(Int)") == 0
 }
 
-fn field_census() -> CompileDiagnosticCensus {
+fn field_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(probe_source(name: "deployment_gate_carrier_axis_field"))
 }
 
@@ -73,7 +67,7 @@ test fn an_installation_id_where_a_rule_id_belongs_is_refused_at_the_field() -> 
        ) == 0
 }
 
-fn direct_census() -> CompileDiagnosticCensus {
+fn direct_census() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(probe_source(name: "deployment_gate_carrier_axis_direct"))
 }
 

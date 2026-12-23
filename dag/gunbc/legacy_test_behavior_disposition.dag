@@ -1,38 +1,30 @@
 module gunbc.legacy_test_behavior_disposition
 
-import std.types { Bool, FilePath, List, NonEmptyStr, String }
-import std.dissolution { DissolutionCondition }
-import std.witness_admission {
-  WitnessConsumerCadence,
-  FalsifierSubstrateLongLane,
-  witness_cadence_has_scheduled_route,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
 
 type LegacyTestBehavior {
-  source_file: FilePath
-  test_fn: NonEmptyStr
+  source_file: std.types.FilePath
+  test_fn: std.types.NonEmptyStr
 }
 
 type TestBehaviorWitness {
-  entry: FilePath
-  test_fn: NonEmptyStr
+  entry: std.types.FilePath
+  test_fn: std.types.NonEmptyStr
 }
 
 type LegacyTestBehaviorDisposition
   = CoveredByWitness {
       behavior: LegacyTestBehavior,
       witness: TestBehaviorWitness,
-      distinguishing_failure: NonEmptyStr,
+      distinguishing_failure: std.types.NonEmptyStr,
     }
   | DeleteLowValueBehavior {
       behavior: LegacyTestBehavior,
-      reason: NonEmptyStr,
+      reason: std.types.NonEmptyStr,
     }
   | RetainedNonMigratableBehavior {
       behavior: LegacyTestBehavior,
-      reason: NonEmptyStr,
-      dissolution: DissolutionCondition,
+      reason: std.types.NonEmptyStr,
+      dissolution: std.dissolution.DissolutionCondition,
     }
 
 fn legacy_test_behavior_id(behavior: LegacyTestBehavior) -> String {
@@ -72,7 +64,7 @@ fn legacy_test_disposition_same_behavior(
 
 fn legacy_test_disposition_witness_resolves(
   disposition: LegacyTestBehaviorDisposition,
-  discovered_witnesses: List<String>,
+  discovered_witnesses: std.types.List<String>,
 ) -> Bool {
   match disposition {
     CoveredByWitness { behavior: _, witness, distinguishing_failure: _ } =>
@@ -87,24 +79,24 @@ fn legacy_test_disposition_witness_resolves(
 }
 
 fn legacy_test_behavior_unclassified(
-  discovered_legacy: List<String>,
-  dispositions: List<LegacyTestBehaviorDisposition>,
-) -> List<String> {
+  discovered_legacy: std.types.List<String>,
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
+) -> std.types.List<String> {
   discovered_legacy
     |> filter(id => !(dispositions |> any(d => legacy_test_disposition_id(disposition: d) == id)))
 }
 
 fn legacy_test_behavior_stale_dispositions(
-  discovered_legacy: List<String>,
-  dispositions: List<LegacyTestBehaviorDisposition>,
-) -> List<LegacyTestBehaviorDisposition> {
+  discovered_legacy: std.types.List<String>,
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
+) -> std.types.List<LegacyTestBehaviorDisposition> {
   dispositions
     |> filter(d => !(discovered_legacy |> any(id => id == legacy_test_disposition_id(disposition: d))))
 }
 
 fn legacy_test_behavior_duplicate_dispositions(
-  dispositions: List<LegacyTestBehaviorDisposition>,
-) -> List<LegacyTestBehaviorDisposition> {
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
+) -> std.types.List<LegacyTestBehaviorDisposition> {
   dispositions
     |> filter(d => count(
       dispositions
@@ -113,9 +105,9 @@ fn legacy_test_behavior_duplicate_dispositions(
 }
 
 fn legacy_test_behavior_unresolved_witness_dispositions(
-  discovered_witnesses: List<String>,
-  dispositions: List<LegacyTestBehaviorDisposition>,
-) -> List<LegacyTestBehaviorDisposition> {
+  discovered_witnesses: std.types.List<String>,
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
+) -> std.types.List<LegacyTestBehaviorDisposition> {
   dispositions
     |> filter(d => !legacy_test_disposition_witness_resolves(
       disposition: d,
@@ -124,8 +116,8 @@ fn legacy_test_behavior_unresolved_witness_dispositions(
 }
 
 type LegacyTestBehaviorFamily {
-  name: NonEmptyStr
-  source_files: List<FilePath>
+  name: std.types.NonEmptyStr
+  source_files: std.types.List<std.types.FilePath>
 }
 
 fn legacy_test_behavior_family_owns(
@@ -141,16 +133,16 @@ fn legacy_test_behavior_family_owns(
 
 fn legacy_test_behavior_family_discovered(
   family: LegacyTestBehaviorFamily,
-  discovered_legacy: List<String>,
-) -> List<String> {
+  discovered_legacy: std.types.List<String>,
+) -> std.types.List<String> {
   discovered_legacy
     |> filter(id => legacy_test_behavior_family_owns(family: family, behavior_id: id))
 }
 
 fn legacy_test_behavior_family_dispositions(
   family: LegacyTestBehaviorFamily,
-  dispositions: List<LegacyTestBehaviorDisposition>,
-) -> List<LegacyTestBehaviorDisposition> {
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
+) -> std.types.List<LegacyTestBehaviorDisposition> {
   dispositions
     |> filter(d => legacy_test_behavior_family_owns(
       family: family,
@@ -160,9 +152,9 @@ fn legacy_test_behavior_family_dispositions(
 
 fn legacy_test_behavior_family_unclassified(
   family: LegacyTestBehaviorFamily,
-  discovered_legacy: List<String>,
-  dispositions: List<LegacyTestBehaviorDisposition>,
-) -> List<String> {
+  discovered_legacy: std.types.List<String>,
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
+) -> std.types.List<String> {
   legacy_test_behavior_unclassified(
     discovered_legacy: legacy_test_behavior_family_discovered(
       family: family,
@@ -178,9 +170,9 @@ fn legacy_test_behavior_family_unclassified(
 fn legacy_test_behavior_family_complete(
   discovery_holds: Bool,
   family: LegacyTestBehaviorFamily,
-  discovered_legacy: List<String>,
-  discovered_witnesses: List<String>,
-  dispositions: List<LegacyTestBehaviorDisposition>,
+  discovered_legacy: std.types.List<String>,
+  discovered_witnesses: std.types.List<String>,
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
 ) -> Bool {
   let family_dispositions = legacy_test_behavior_family_dispositions(
     family: family,
@@ -211,9 +203,9 @@ fn legacy_test_behavior_family_complete(
 
 fn legacy_test_behavior_disposition_graph_holds(
   discovery_holds: Bool,
-  discovered_legacy: List<String>,
-  discovered_witnesses: List<String>,
-  dispositions: List<LegacyTestBehaviorDisposition>,
+  discovered_legacy: std.types.List<String>,
+  discovered_witnesses: std.types.List<String>,
+  dispositions: std.types.List<LegacyTestBehaviorDisposition>,
 ) -> Bool {
   discovery_holds
     && count(legacy_test_behavior_unclassified(
@@ -232,22 +224,22 @@ fn legacy_test_behavior_disposition_graph_holds(
 }
 
 type TerminalExecutionStanding
-  = TerminalVerdictObserved { run_identity: NonEmptyStr }
+  = TerminalVerdictObserved { run_identity: std.types.NonEmptyStr }
   | NeverReachedTerminal
 
 type ExecutingConsumerReceipt {
-  scheduled_entry_point: NonEmptyStr
-  exact_command: NonEmptyStr
-  witness_population: NonEmptyStr
+  scheduled_entry_point: std.types.NonEmptyStr
+  exact_command: std.types.NonEmptyStr
+  witness_population: std.types.NonEmptyStr
   entry_point_exists: Bool
-  cadence: WitnessConsumerCadence
+  cadence: std.witness_admission.WitnessConsumerCadence
   terminal: TerminalExecutionStanding
 }
 
 type PastExecutionReceipt {
-  cadence: WitnessConsumerCadence
-  run_identity: NonEmptyStr
-  observed_population: NonEmptyStr
+  cadence: std.witness_admission.WitnessConsumerCadence
+  run_identity: std.types.NonEmptyStr
+  observed_population: std.types.NonEmptyStr
 }
 
 fn terminal_execution_standing_is_terminal(standing: TerminalExecutionStanding) -> Bool {
@@ -259,34 +251,34 @@ fn terminal_execution_standing_is_terminal(standing: TerminalExecutionStanding) 
 
 fn executing_consumer_receipt_holds(receipt: ExecutingConsumerReceipt) -> Bool {
   receipt.entry_point_exists
-    && witness_cadence_has_scheduled_route(cadence: receipt.cadence)
+    && std.witness_admission.witness_cadence_has_scheduled_route(cadence: receipt.cadence)
     && terminal_execution_standing_is_terminal(standing: receipt.terminal)
 }
 
 type LegacyTestDeletionReceipt {
-  decision: DeclarationRef
-  deleted_behavior_population: List<String>
-  replacement_witness_population: List<String>
+  decision: std.decl_ref.DeclarationRef
+  deleted_behavior_population: std.types.List<String>
+  replacement_witness_population: std.types.List<String>
   execution_receipt_at_decision_time: PastExecutionReceipt
 }
 
 type ReplacementWitnessCoverageStanding
   = ReplacementWitnessesExecuting { consumer: ExecutingConsumerReceipt }
   | ReplacementWitnessesUnconsumed {
-      lost_with: WitnessConsumerCadence,
-      restoration_trigger: NonEmptyStr,
+      lost_with: std.witness_admission.WitnessConsumerCadence,
+      restoration_trigger: std.types.NonEmptyStr,
     }
 
 fn replacement_witness_coverage_standing_holds(standing: ReplacementWitnessCoverageStanding) -> Bool {
   match standing {
     ReplacementWitnessesExecuting { consumer: c } => executing_consumer_receipt_holds(receipt: c)
     ReplacementWitnessesUnconsumed { lost_with: cadence, restoration_trigger: _ } =>
-      !witness_cadence_has_scheduled_route(cadence: cadence)
+      !std.witness_admission.witness_cadence_has_scheduled_route(cadence: cadence)
   }
 }
 
 data dag_comment_wall_deletion_receipt: LegacyTestDeletionReceipt = LegacyTestDeletionReceipt {
-  decision: decl_ref(module_path: "gunbc.commit_workflow", decl_name: "commit_gate_rust_suite_removed_disposition"),
+  decision: std.decl_ref.decl_ref(module_path: "gunbc.commit_workflow", decl_name: "commit_gate_rust_suite_removed_disposition"),
   deleted_behavior_population: [
     "src/v1/tests/src/dag_comment_wall_test.rs (four line-anchored behaviors, deleted with their four CoveredByWitness rows at gunbc#7690)",
   ],
@@ -294,15 +286,15 @@ data dag_comment_wall_deletion_receipt: LegacyTestDeletionReceipt = LegacyTestDe
     "dag/test/claim/dag_comment_wall_executing_witness.dag (the four probes, moved there with the fixture-row route that runs a row: dag_comment_wall_line_comment_compiles_and_is_not_emitted, dag_comment_wall_block_comment_refused, dag_comment_wall_slash_slash_inside_string_compiles, dag_comment_wall_clean_source_compiles)",
   ],
   execution_receipt_at_decision_time: PastExecutionReceipt {
-    cadence: FalsifierSubstrateLongLane,
-    run_identity: "run 30766839943, 6382 witnesses, all four probes green" as NonEmptyStr,
-    observed_population: "the four dag comment-wall probes named above" as NonEmptyStr,
+    cadence: std.witness_admission.FalsifierSubstrateLongLane,
+    run_identity: "run 30766839943, 6382 witnesses, all four probes green" as std.types.NonEmptyStr,
+    observed_population: "the four dag comment-wall probes named above" as std.types.NonEmptyStr,
   },
 }
 
 data dag_comment_wall_replacement_coverage: ReplacementWitnessCoverageStanding = ReplacementWitnessesUnconsumed {
-  lost_with: FalsifierSubstrateLongLane,
-  restoration_trigger: "the four probes are enrolled in a lane a workflow invokes, at which point this row becomes ReplacementWitnessesExecuting carrying that lane's receipt" as NonEmptyStr,
+  lost_with: std.witness_admission.FalsifierSubstrateLongLane,
+  restoration_trigger: "the four probes are enrolled in a lane a workflow invokes, at which point this row becomes ReplacementWitnessesExecuting carrying that lane's receipt" as std.types.NonEmptyStr,
 }
 
 fn dag_comment_wall_replacement_coverage_holds() -> Bool {
