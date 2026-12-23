@@ -22,26 +22,26 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
 
 type BudgetingMethod = ZeroBased | Incremental | ActivityBased
 
-type Appropriation<Q: Quantity, S: Scale> {
+type Appropriation<Q: std.measure.Quantity, S: std.measure.Scale> {
   ceiling: std.measure.Measure<Q, S, std.nat.Nat>
 }
 
-type LineItem<Q: Quantity, S: Scale> {
+type LineItem<Q: std.measure.Quantity, S: std.measure.Scale> {
   purpose: String
   amount: std.measure.Measure<Q, S, std.nat.Nat>
 }
 
 type BudgetBalance = Surplus | Balanced | Deficit
 
-fn line_items_total<Q: Quantity, S: Scale>(items: List<LineItem<Q, S>>) -> std.measure.Measure<Q, S, std.nat.Nat> {
+fn line_items_total<Q: std.measure.Quantity, S: std.measure.Scale>(items: List<LineItem<Q, S>>) -> std.measure.Measure<Q, S, std.nat.Nat> {
   fold(items, init: std.measure.Measure { count: 0 }, f: (acc, it) => std.measure.measure_add(a: acc, b: it.amount))
 }
 
-fn within_appropriation<Q: Quantity, S: Scale>(appropriation: Appropriation<Q, S>, items: List<LineItem<Q, S>>) -> Bool {
+fn within_appropriation<Q: std.measure.Quantity, S: std.measure.Scale>(appropriation: Appropriation<Q, S>, items: List<LineItem<Q, S>>) -> Bool {
   std.measure.measure_le(a: line_items_total(items: items), b: appropriation.ceiling)
 }
 
-fn budget_balance<Q: Quantity, S: Scale>(appropriation: Appropriation<Q, S>, items: List<LineItem<Q, S>>) -> BudgetBalance {
+fn budget_balance<Q: std.measure.Quantity, S: std.measure.Scale>(appropriation: Appropriation<Q, S>, items: List<LineItem<Q, S>>) -> BudgetBalance {
   let spent = line_items_total(items: items)
   let ceiling = appropriation.ceiling
   return if std.measure.measure_le(a: spent, b: ceiling) {
@@ -51,14 +51,14 @@ fn budget_balance<Q: Quantity, S: Scale>(appropriation: Appropriation<Q, S>, ite
   }
 }
 
-type AdmissionState<Q: Quantity, S: Scale> {
+type AdmissionState<Q: std.measure.Quantity, S: std.measure.Scale> {
   appropriation: Appropriation<Q, S>
   committed: List<LineItem<Q, S>>
   used: std.measure.Measure<Q, S, std.nat.Nat>
   refused: List<LineItem<Q, S>>
 }
 
-fn admit_line_item<Q: Quantity, S: Scale>(st: AdmissionState<Q, S>, candidate: LineItem<Q, S>) -> AdmissionState<Q, S> {
+fn admit_line_item<Q: std.measure.Quantity, S: std.measure.Scale>(st: AdmissionState<Q, S>, candidate: LineItem<Q, S>) -> AdmissionState<Q, S> {
   let next_used = std.measure.measure_add(a: st.used, b: candidate.amount)
   return if std.measure.measure_le(a: next_used, b: st.appropriation.ceiling) {
     AdmissionState {
@@ -77,7 +77,7 @@ fn admit_line_item<Q: Quantity, S: Scale>(st: AdmissionState<Q, S>, candidate: L
   }
 }
 
-fn admit_all<Q: Quantity, S: Scale>(appropriation: Appropriation<Q, S>, candidates: List<LineItem<Q, S>>) -> AdmissionState<Q, S> {
+fn admit_all<Q: std.measure.Quantity, S: std.measure.Scale>(appropriation: Appropriation<Q, S>, candidates: List<LineItem<Q, S>>) -> AdmissionState<Q, S> {
   fold(
     candidates,
     init: AdmissionState { appropriation: appropriation, committed: [], used: std.measure.Measure { count: 0 }, refused: [] },
