@@ -71,7 +71,7 @@ fn package_rust(package: extdeps.bazel.label.PackageName) -> String {
     extdeps.bazel.label.RootPackage => "Rc::new(PackageName::RootPackage)"
     extdeps.bazel.label.PackagePath { segments } => concat(
       "Rc::new(PackageName::PackagePath \{ segments: ",
-      concat("Rc::new(", concat(string_list_rust(values: segments), ") \})")),
+      concat("Rc::new(", concat(string_list_rust(values: segments), ".into()) \})")),
     )
   }
 }
@@ -420,7 +420,7 @@ fn claim_route_universe_generated_rs() -> String {
           "#[rustfmt::skip]\npub fn claim_route_universe() -> Rc<TargetPattern> \{\n    Rc::new(TargetPattern::SubtreeTargets \{ package: Rc::new(PackageName::PackagePath \{ segments: Rc::new(",
           string_list_rust(values: claim_route_universe_segments()),
         ),
-          ") \}) \})\n}\n\n",
+          ".into()) \}) \})\n}\n\n",
       ),
     ),
   )

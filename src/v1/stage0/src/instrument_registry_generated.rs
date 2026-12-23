@@ -88,7 +88,7 @@ pub enum ClaimRouteVerdict {
 
 #[rustfmt::skip]
 pub fn claim_route_universe() -> Rc<TargetPattern> {
-    Rc::new(TargetPattern::SubtreeTargets { package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["test".to_string(), "claim".to_string()]) }) })
+    Rc::new(TargetPattern::SubtreeTargets { package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["test".to_string(), "claim".to_string()].into()) }) })
 }
 
 #[rustfmt::skip]
@@ -96,63 +96,63 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
     vec![
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "heads-reading-differential".to_string() }),
             }),
             TargetProducer::HeadsReadingDifferential,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "self-host".to_string() }),
             }),
             TargetProducer::SelfHost,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "v2-native-cli".to_string() }),
             }),
             TargetProducer::V2NativeCli,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "v2-native-frontier".to_string() }),
             }),
             TargetProducer::V2NativeFrontier,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "typed-graph-exclusive-bytes".to_string() }),
             }),
             TargetProducer::TypedGraphExclusiveBytes,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "self-host-behavioral-equivalence".to_string() }),
             }),
             TargetProducer::SelfHostBehavioralEquivalence,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "self-host-frontier".to_string() }),
             }),
             TargetProducer::SelfHostFrontier,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "cardinality-realization".to_string() }),
             }),
             TargetProducer::CardinalityRealization,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "credential-acquisition-systemd-rows".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -162,7 +162,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "known-red-derivation".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -172,7 +172,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "append-chain-ladder".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -181,7 +181,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "last-use-move".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -190,7 +190,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "exit-return-ownership".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -199,7 +199,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "cons-tail-recursion".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -208,7 +208,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "pattern-binder-capture".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -217,7 +217,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "member-home-cost".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -226,7 +226,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "roster-import-sweep-controls".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -236,7 +236,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "roster-import-sweep-real-route".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -246,7 +246,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "roster-rehome-controls".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -256,7 +256,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "compute-run-unit-cold".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -266,7 +266,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "compute-run-unit-sccache-probe".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -276,7 +276,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "compute-run-unit-cold-same-path".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -286,7 +286,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "compute-wrong-capture".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -296,7 +296,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "derived-equality-routes".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -305,7 +305,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "constructor-tag-demand".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -314,7 +314,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "roster-kind-index-key-realization".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -323,7 +323,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "compute-dependency-wrong-capture".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -333,14 +333,14 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "emitted-crate-workspace".to_string() }),
             }),
             TargetProducer::EmittedCrateWorkspace,
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-crypto-vectors".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -349,7 +349,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-app-attest".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -358,7 +358,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "dag-emit-real-grammar-round-trips".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -367,7 +367,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-materialization-store-closure".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -376,7 +376,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-emission-controls".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -385,7 +385,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "fleet-convergence-verdict-route".to_string() }),
             }),
             TargetProducer::CliWireProgram {
@@ -395,7 +395,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-allocation-observation".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -404,7 +404,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "value-position-block-nests".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -413,7 +413,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "roster-import-sweep-native".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -422,7 +422,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "revision-request-native".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -431,7 +431,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -440,7 +440,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve-device-crypto".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -449,7 +449,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve-roadmap".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -458,7 +458,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-roadmap".to_string() }),
             }),
             TargetProducer::InterpretedServeProgram {
@@ -467,7 +467,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-serve-seam".to_string() }),
             }),
             TargetProducer::InterpretedServeProgram {
@@ -476,7 +476,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-held".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -486,7 +486,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-status".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -496,7 +496,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -506,7 +506,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-no-reuse-line".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -516,7 +516,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-no-commit-line".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -526,7 +526,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-boot-exit".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -536,7 +536,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-freshness-409-fresh".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -546,7 +546,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-freshness-409-stored".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -556,7 +556,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-503".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -566,7 +566,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-410".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -576,7 +576,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-clock-only-differs".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -586,7 +586,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-instance-other-member".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -596,7 +596,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-prefixed-member".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -606,7 +606,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-wrong-parent".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -616,7 +616,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-nested-member".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -626,7 +626,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-body-utf8-octet-offset".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -636,7 +636,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-clock-other-route".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -646,7 +646,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-freshness-other-route".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -656,7 +656,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-reuse-receipt-reports-resolving".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -666,7 +666,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "interpreted-serve-parity-red-transport-truncated".to_string() }),
             }),
             TargetProducer::InterpretedServeParityWitness {
@@ -676,7 +676,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve-startup-refusal".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -685,7 +685,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve-startup-slow".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -694,7 +694,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve-startup-overrun".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -703,7 +703,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "native-serve-unix".to_string() }),
             }),
             TargetProducer::NativeServeProgram {
@@ -712,7 +712,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "brand-mark-assets".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -721,7 +721,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "router-proxy-falsifier".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -730,7 +730,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "serving-benchmark-run".to_string() }),
             }),
             TargetProducer::NativeClaimProgram {
@@ -739,7 +739,7 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
-                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()]) }),
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "clippy".to_string() }),
             }),
             TargetProducer::DeclaredOperation {
