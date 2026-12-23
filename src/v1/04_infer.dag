@@ -15174,8 +15174,47 @@ type BorrowedCallOutcome =
     ResolvedCall { node: Node }
   | CallGenericConflict { variable: String, left: Node, right: Node }
 
+type ResolveResult =
+    Resolved { rep: String }
+  | ResolveConflict { variable: String }
+
 fn unify_is_flexible_name(name: String, rigid_names: List<String>) -> Bool {
   !(rigid_names |> any(r => r == name))
+}
+
+fn unify_resolve_var(subst: Map<String, Node>, name: String, seen: List<String>, source_indices: Map<String, NewlineIndex>) -> ResolveResult {
+  if seen |> any(s => s == name) {
+    ResolveConflict { variable: name }
+  } else {
+    match map_get(subst, name) {
+      Absent => Resolved { rep: name }
+      Present { value: bound } =>
+        let bc = unify_unwrap_type_node(n: bound, source_indices: source_indices)
+        let bname = type_node_label(n: bc, source_indices: source_indices)
+        if bname == "" {
+          Resolved { rep: name }
+        } else if bname == name {
+          ResolveConflict { variable: name }
+        } else if unify_is_type_variable(n: bc) {
+          unify_resolve_var(subst: subst, name: bname, seen: seen ++ [name], source_indices: source_indices)
+        } else {
+          Resolved { rep: name }
+        }
+    }
+  }
+}
+
+fn unify_occurs(target: String, value: Node, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let vc = unify_unwrap_type_node(n: value, source_indices: source_indices)
+  let vlabel = type_node_label(n: vc, source_indices: source_indices)
+  if unify_is_type_variable(n: vc) && vlabel != "" {
+    match unify_resolve_var(subst: subst, name: vlabel, seen: [], source_indices: source_indices) {
+      Resolved { rep } => rep == target
+      ResolveConflict { variable: _ } => true
+    }
+  } else {
+    vc.children |> any(child => unify_occurs(target: target, value: child, subst: subst, source_indices: source_indices))
+  }
 }
 
 fn unify_unwrap_type_node(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
@@ -15187,15 +15226,40 @@ fn unify_is_type_variable(n: Node) -> Bool {
 }
 
 fn unify_bind(acc: Map<String, Node>, name: String, value: Node, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, rigid_names: List<String>) -> UnifyOutcome {
-  match map_get(acc, name) {
-    Absent =>
-      if rigid_names |> any(r => r == name) {
-        UnifyOk { subst: acc }
+  match unify_resolve_var(subst: acc, name: name, seen: [], source_indices: source_indices) {
+    ResolveConflict { variable } =>
+      UnifyConflict { variable: variable, left: value, right: value }
+    Resolved { rep } =>
+      if rigid_names |> any(r => r == rep) {
+        match map_get(acc, rep) {
+          Absent => UnifyOk { subst: acc }
+          Present { value: existing } => unify_values(existing: existing, value: value, generic_names: generic_names, source_indices: source_indices, rigid_names: rigid_names, acc: acc)
+        }
       } else {
-        UnifyOk { subst: map_insert(acc, name, value) }
+        match map_get(acc, rep) {
+          Present { value: existing } =>
+            unify_values(existing: existing, value: value, generic_names: generic_names, source_indices: source_indices, rigid_names: rigid_names, acc: acc)
+          Absent =>
+            let vhead = type_node_label(n: unify_unwrap_type_node(n: value, source_indices: source_indices), source_indices: source_indices)
+            if unify_is_type_variable(n: unify_unwrap_type_node(n: value, source_indices: source_indices)) && unify_is_flexible_name(name: vhead, rigid_names: rigid_names) {
+              match unify_resolve_var(subst: acc, name: vhead, seen: [], source_indices: source_indices) {
+                ResolveConflict { variable } => UnifyConflict { variable: variable, left: value, right: value }
+                Resolved { rep: vrep } =>
+                  if vrep == rep {
+                    UnifyOk { subst: acc }
+                  } else if unify_occurs(target: rep, value: value, subst: acc, source_indices: source_indices) {
+                    UnifyConflict { variable: rep, left: value, right: value }
+                  } else {
+                    UnifyOk { subst: map_insert(acc, rep, value) }
+                  }
+              }
+            } else if unify_occurs(target: rep, value: value, subst: acc, source_indices: source_indices) {
+              UnifyConflict { variable: rep, left: value, right: value }
+            } else {
+              UnifyOk { subst: map_insert(acc, rep, value) }
+            }
+        }
       }
-    Present { value: existing } =>
-      unify_values(existing: existing, value: value, generic_names: generic_names, source_indices: source_indices, rigid_names: rigid_names, acc: acc)
   }
 }
 
@@ -20565,5 +20629,5 @@ fn transitive_close_subst_once(subst: Map<String, Node>, source_indices: Map<Str
 }
 
 fn transitive_close_subst(subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
-  [0, 1, 2, 3, 4, 5, 6, 7] |> fold(init: subst, f: (s, _) => transitive_close_subst_once(subst: s, source_indices: source_indices))
+  map_keys(subst) |> fold(init: subst, f: (s, _) => transitive_close_subst_once(subst: s, source_indices: source_indices))
 }
