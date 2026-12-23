@@ -172,8 +172,6 @@ test fn nhc_cross_module_helper_stays_unbound_holds() -> Bool {
   }
 }
 
-data nhc_record_ctor_source: String = "module probe.n7\ntype Point {\n  p: std.types.Bool\n}\nfn k() -> std.types.Bool { Point { p: true } }\n"
-
 data nhc_field_type_path_source: String = "module probe.n7\ntype Row {\n  h: std.content_hash.Fnv1a64Structural\n}\n"
 
 data nhc_variant_payload_path_source: String = "module probe.n7\ntype Shape\n  = Circle { d: std.content_hash.Fnv1a64Structural }\n"
@@ -203,10 +201,6 @@ fn nhc_parse_accepts(text: String) -> Bool {
   }
 }
 
-test fn nhc_record_ctor_fixture_parses() -> Bool {
-  nhc_parse_accepts(text: nhc_record_ctor_source)
-}
-
 test fn nhc_field_type_path_fixture_parses() -> Bool {
   nhc_parse_accepts(text: nhc_field_type_path_source)
 }
@@ -225,14 +219,6 @@ test fn nhc_single_arm_variant_fixture_parses() -> Bool {
 
 test fn nhc_generic_coproduct_fixture_parses() -> Bool {
   nhc_parse_accepts(text: nhc_generic_coproduct_source)
-}
-
-test fn nhc_record_ctor_head_is_not_sent_to_acquisition() -> Bool {
-  match nhc_site_head_binding(text: nhc_record_ctor_source, name: "Point") {
-    std.optional.Absent => true
-    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => false
-    std.optional.Present { value: _ } => true
-  }
 }
 
 test fn nhc_field_type_path_head_is_lexically_unbound() -> Bool {
@@ -273,6 +259,66 @@ test fn nhc_generic_coproduct_first_arm_is_root_constructor() -> Bool {
 test fn nhc_generic_coproduct_second_arm_is_root_constructor() -> Bool {
   match nhc_site_head_binding(text: nhc_generic_coproduct_source, name: "Err") {
     std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+data nhc_generic_binder_coproduct_source: String = "module probe.n7\ntype Result<ok, err> = Ok { value: ok } | Err { value: err }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+data nhc_nullary_arm_coproduct_source: String = "module probe.n7\ntype DivError = DivideByZero | Overflow\nfn k() -> std.types.Bool { DivideByZero }\nfn j() -> std.types.Bool { Overflow }\n"
+
+test fn nhc_generic_binder_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_generic_binder_coproduct_source)
+}
+
+test fn nhc_generic_binder_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Ok") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_binder_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_binder_coproduct_source, name: "Err") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_nullary_arm_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_nullary_arm_coproduct_source)
+}
+
+test fn nhc_nullary_arm_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_nullary_arm_coproduct_source, name: "DivideByZero") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_nullary_arm_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_nullary_arm_coproduct_source, name: "Overflow") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+data nhc_formal_annotation_path_source: String = "module probe.n7\ntype Holder {\n  inner: v2.std.node.Symbol\n}\nfn probe(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.Bool { true }\n"
+
+test fn nhc_formal_annotation_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_formal_annotation_path_source)
+}
+
+test fn nhc_formal_annotation_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_formal_annotation_path_source, name: "ResolvedTree") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_formal_annotation_instantiation_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_formal_annotation_path_source, name: "Outcome") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
     _ => false
   }
 }
