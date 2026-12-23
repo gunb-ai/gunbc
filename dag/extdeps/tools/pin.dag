@@ -1,30 +1,25 @@
 module extdeps.tools.pin
 
-import std.types { NonEmptyStr, String, Bool }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool }
-import extdeps.pin { Pin, PinAdmission, PinRefused, ConstraintIsNotIdentity, PinAbsent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/prep/standards/standards.html#Command_002dLine-Interfaces"
   }
 }
 
-fn cli_tool_pin_key_of(pin: Pin<CliTool>) -> NonEmptyStr {
+fn cli_tool_pin_key_of(pin: extdeps.pin.Pin<extdeps.tools.CliTool>) -> std.types.NonEmptyStr {
   pin.subject.program.invocation
 }
 
-fn admit_legacy_cli_tool(tool: CliTool) -> PinAdmission<CliTool> {
+fn admit_legacy_cli_tool(tool: extdeps.tools.CliTool) -> extdeps.pin.PinAdmission<extdeps.tools.CliTool> {
   match tool.min_version {
     Present { value: c } =>
-      PinRefused {
+      extdeps.pin.PinRefused {
         subject: tool,
-        cause: ConstraintIsNotIdentity { constraint: c }
+        cause: extdeps.pin.ConstraintIsNotIdentity { constraint: c }
       }
     Absent =>
-      PinRefused { subject: tool, cause: PinAbsent }
+      extdeps.pin.PinRefused { subject: tool, cause: extdeps.pin.PinAbsent }
   }
 }

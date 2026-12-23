@@ -1,53 +1,45 @@
 module extdeps.gnupg.gpgv
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnupg.org/documentation/manuals/gnupg/gpgv.html"
   }
 }
 
-data gpgv_status_details: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gpgv_status_details: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gpg/gnupg/blob/gnupg-2.4.4/doc/DETAILS"
   }
 }
 
-fn gpgv_program() -> ProgramIdentity = uncataloged_program(invocation: "gpgv")
+fn gpgv_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "gpgv")
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gnupg.gpgv",
       decl_name: "gpgv_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [gpgv_status_details]
 }
 
-fn gpgv_verify_cleartext_command(keyring: String, signed_file: String, output: String) -> ArgvCommand {
-  argv_command(program: gpgv_program(), arguments: ["--status-fd", "1", "--keyring", keyring, "--output", output, signed_file])
+fn gpgv_verify_cleartext_command(keyring: String, signed_file: String, output: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: gpgv_program(), arguments: ["--status-fd", "1", "--keyring", keyring, "--output", output, signed_file])
 }
 
-fn gpgv_valid_primary_fingerprints(status: String) -> List<String> {
+fn gpgv_valid_primary_fingerprints(status: String) -> std.types.List<String> {
   flat_map(status.split(delimiter: "\n"), line => {
-    let words = filter(trim(s: line).split(delimiter: " "), w => w != "")
-    if count(words) == 12 && match words.first() { Present { value: w } => w == "[GNUPG:]"  Absent => false }
-      && match skip(words, 1).first() { Present { value: w } => w == "VALIDSIG"  Absent => false } {
-      match skip(words, 11).first() { Present { value: f } => [f]  Absent => [] }
+    let words = filter(std.algebra.trim(s: line).split(delimiter: " "), w => w != "")
+    if count(words) == 12 && match words.first() { std.optional.Present { value: w } => w == "[GNUPG:]"  std.optional.Absent => false }
+      && match skip(words, 1).first() { std.optional.Present { value: w } => w == "VALIDSIG"  std.optional.Absent => false } {
+      match skip(words, 11).first() { std.optional.Present { value: f } => [f]  std.optional.Absent => [] }
     } else { [] }
   })
 }

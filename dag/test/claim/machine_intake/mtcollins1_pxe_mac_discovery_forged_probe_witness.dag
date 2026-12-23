@@ -1,21 +1,7 @@
 module test.claim.machine_intake.mtcollins1_pxe_mac_discovery_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  rows_all,
-  row_count,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data forged_probe_source: String = "module probe_pxe_mac_discovery_forged\n\nimport std.types { NonEmptyStr }\nimport extdeps.bmc.access_profile { BmcAccessObservation }\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootSelection }\nimport extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }\nimport product.host_identity { HostIdentity }\nimport gunbc.host_state_root { HostStateTree }\nimport gunbc.host.managed_host_unit_hold { boot_run_acquire_unit_hold, UnitHoldAcquisition }\nimport gunbc.machine_intake.oob_boot_handoff { oob_boot_handoff, OobBootHandoffOutcome }\n\nfn forged_hold(host: HostIdentity, run_id: NonEmptyStr, tree: HostStateTree) -> UnitHoldAcquisition { boot_run_acquire_unit_hold(host: host, run_id: run_id, tree: tree) }\nfn forged_handoff(o: BmcAccessObservation, u: NonEmptyStr, p: NonEmptyStr, s: IpmiBootSelection, r: BmcFirmwareReleaseCapabilityRow) -> OobBootHandoffOutcome { oob_boot_handoff(observation: o, username: u, password_file: p, selection: s, capability_row: r) }\n"
 
@@ -27,38 +13,38 @@ data harness_control_source: String = "module probe_pxe_mac_discovery_harness_co
 
 
 
-test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> CompileFixtureRow {
-  rows_all([
-    row_count(
-      single_module_fixture(inline_fixture_module(harness_control_source)),
-      selector_classes(["SoleConstructorViolation"], severity_blocking()),
-      cmp_eq(),
+test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_classes(["SoleConstructorViolation"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       0,
-    measure: measure_occurrences()),
-    row_count(
-      single_module_fixture(inline_fixture_module(harness_control_source)),
-      selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
-      cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       0,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
 
-test fn an_outside_caller_of_the_hold_acquire_is_refused() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_probe_source)),
-    selector_located("ConstructorCallAdmissionRefused", "boot_run_acquire_unit_hold", severity_blocking()),
-    cmp_at_least(),
+test fn an_outside_caller_of_the_hold_acquire_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "boot_run_acquire_unit_hold", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn an_outside_caller_of_the_boot_handoff_is_refused() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_probe_source)),
-    selector_located("ConstructorCallAdmissionRefused", "oob_boot_handoff", severity_blocking()),
-    cmp_at_least(),
+test fn an_outside_caller_of_the_boot_handoff_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "oob_boot_handoff", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

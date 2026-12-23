@@ -1,53 +1,15 @@
 module gunbc.host.host_network_diagnosis
 
-import std.types { String, NonEmptyStr, Bool, List }
-import extdeps.cloud_init.cloud_init {
-  CloudInitDisposition,
-  CloudInitEnabled,
-  CloudInitDisabledByMarkerFile,
-  CloudInitDisabledByKernelCmdline,
-  CloudInitGeneratedFileState,
-  RegeneratedEachBoot,
-  FrozenAtLastRun,
-  cloud_init_is_disabled,
-  cloud_init_generated_file_state,
-  ubuntu_live_installer_disable_marker_text,
-  cloud_init_disabled_marker_path,
-  cloud_init_generated_netplan_path,
-}
-import gunbc.readback_independence { readback_evidence_verdict, ip_link_carrier_read_probe }
-import product.host_identity { HostIdentity, host_identity_eq }
-import std.optional { Optional }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import extdeps.netplan.netplan {
-  NetplanConfigFile,
-  NetplanConfigWriter,
-  WrittenByCloudInit,
-  WrittenByInstaller,
-  WrittenByOperator,
-  WriterUnknown,
-  InterfaceObservation,
-  InterfaceAdminState,
-  AdminUpConfigured,
-  AdminDownUnconfigured,
-  InterfaceCarrier,
-  CarrierPresent,
-  CarrierAbsent,
-  CarrierUnobserved,
-  netplan_file_is_applied,
-  interface_is_configured,
-  interface_has_link,
-}
 
 type HostNetworkDiagnosis
-  = NetworkConfigAbsent { detail: NonEmptyStr }
-  | ConfiguredLinkAbsent { interface: NonEmptyStr, mac: NonEmptyStr }
-  | ConfiguredLinkPresent { interface: NonEmptyStr }
-  | LinkStateUnobserved { interface: NonEmptyStr }
+  = NetworkConfigAbsent { detail: std.types.NonEmptyStr }
+  | ConfiguredLinkAbsent { interface: std.types.NonEmptyStr, mac: std.types.NonEmptyStr }
+  | ConfiguredLinkPresent { interface: std.types.NonEmptyStr }
+  | LinkStateUnobserved { interface: std.types.NonEmptyStr }
 
 fn diagnose_host_network(
-  config: NetplanConfigFile?,
-  observed: InterfaceObservation,
+  config: extdeps.netplan.netplan.NetplanConfigFile?,
+  observed: extdeps.netplan.netplan.InterfaceObservation,
 ) -> HostNetworkDiagnosis {
   match config {
     Absent =>
@@ -55,65 +17,65 @@ fn diagnose_host_network(
         detail: "no netplan configuration present for this host",
       }
     Present { value: f } =>
-      if !netplan_file_is_applied(f: f) {
+      if !extdeps.netplan.netplan.netplan_file_is_applied(f: f) {
         NetworkConfigAbsent { detail: f.path }
       } else {
-        if !interface_is_configured(o: observed) {
+        if !extdeps.netplan.netplan.interface_is_configured(o: observed) {
           NetworkConfigAbsent { detail: observed.name }
         } else {
           match observed.carrier {
-            CarrierUnobserved => LinkStateUnobserved { interface: observed.name }
-            CarrierAbsent =>
+            extdeps.netplan.netplan.CarrierUnobserved => LinkStateUnobserved { interface: observed.name }
+            extdeps.netplan.netplan.CarrierAbsent =>
               ConfiguredLinkAbsent { interface: observed.name, mac: observed.mac }
-            CarrierPresent => ConfiguredLinkPresent { interface: observed.name }
+            extdeps.netplan.netplan.CarrierPresent => ConfiguredLinkPresent { interface: observed.name }
           }
         }
       }
   }
 }
 
-fn netplan_file_ownership(d: CloudInitDisposition) -> CloudInitGeneratedFileState {
-  cloud_init_generated_file_state(d: d)
+fn netplan_file_ownership(d: extdeps.cloud_init.cloud_init.CloudInitDisposition) -> extdeps.cloud_init.cloud_init.CloudInitGeneratedFileState {
+  extdeps.cloud_init.cloud_init.cloud_init_generated_file_state(d: d)
 }
 
-data srv4_cloud_init_disposition: CloudInitDisposition = CloudInitDisabledByMarkerFile {
-  path: cloud_init_disabled_marker_path,
-  reason: ubuntu_live_installer_disable_marker_text,
+data srv4_cloud_init_disposition: extdeps.cloud_init.cloud_init.CloudInitDisposition = extdeps.cloud_init.cloud_init.CloudInitDisabledByMarkerFile {
+  path: extdeps.cloud_init.cloud_init.cloud_init_disabled_marker_path,
+  reason: extdeps.cloud_init.cloud_init.ubuntu_live_installer_disable_marker_text,
 }
 
-data srv4_netplan_config: NetplanConfigFile = NetplanConfigFile {
-  path: cloud_init_generated_netplan_path,
-  writer: WrittenByCloudInit,
+data srv4_netplan_config: extdeps.netplan.netplan.NetplanConfigFile = extdeps.netplan.netplan.NetplanConfigFile {
+  path: extdeps.cloud_init.cloud_init.cloud_init_generated_netplan_path,
+  writer: extdeps.netplan.netplan.WrittenByCloudInit,
 }
 
-data srv4_lan_interface: InterfaceObservation = InterfaceObservation {
+data srv4_lan_interface: extdeps.netplan.netplan.InterfaceObservation = extdeps.netplan.netplan.InterfaceObservation {
   name: "enP3p3s0f1",
   mac: "48:21:0b:87:2d:64",
-  admin: AdminUpConfigured,
-  carrier: CarrierAbsent,
+  admin: extdeps.netplan.netplan.AdminUpConfigured,
+  carrier: extdeps.netplan.netplan.CarrierAbsent,
 }
 
-data srv4_unused_port: InterfaceObservation = InterfaceObservation {
+data srv4_unused_port: extdeps.netplan.netplan.InterfaceObservation = extdeps.netplan.netplan.InterfaceObservation {
   name: "enP3p3s0f0",
   mac: "48:21:0b:87:2d:63",
-  admin: AdminDownUnconfigured,
-  carrier: CarrierUnobserved,
+  admin: extdeps.netplan.netplan.AdminDownUnconfigured,
+  carrier: extdeps.netplan.netplan.CarrierUnobserved,
 }
 
 type BootNicAssignment {
-  host: HostIdentity
-  boot_nic: InterfaceObservation
+  host: product.host_identity.HostIdentity
+  boot_nic: extdeps.netplan.netplan.InterfaceObservation
 }
 
 data srv4_boot_nic_assignment: BootNicAssignment = BootNicAssignment {
-  host: operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
   boot_nic: srv4_lan_interface,
 }
 
-data boot_nic_inventory: List<BootNicAssignment> = [srv4_boot_nic_assignment]
+data boot_nic_inventory: std.types.List<BootNicAssignment> = [srv4_boot_nic_assignment]
 
-fn boot_nic_of(host: HostIdentity) -> Optional<InterfaceObservation> {
-  let rows = filter(boot_nic_inventory, a => host_identity_eq(a: a.host, b: host))
+fn boot_nic_of(host: product.host_identity.HostIdentity) -> std.optional.Optional<extdeps.netplan.netplan.InterfaceObservation> {
+  let rows = filter(boot_nic_inventory, a => product.host_identity.host_identity_eq(a: a.host, b: host))
   match rows.first() {
     Present { value: a } => Present { value: a.boot_nic }
     Absent => Absent
@@ -121,11 +83,11 @@ fn boot_nic_of(host: HostIdentity) -> Optional<InterfaceObservation> {
 }
 
 fn diagnose_via_generator_state_widen_sketch(
-  generator: CloudInitDisposition,
-  config: NetplanConfigFile?,
-  observed: InterfaceObservation,
+  generator: extdeps.cloud_init.cloud_init.CloudInitDisposition,
+  config: extdeps.netplan.netplan.NetplanConfigFile?,
+  observed: extdeps.netplan.netplan.InterfaceObservation,
 ) -> HostNetworkDiagnosis {
-  if cloud_init_is_disabled(d: generator) {
+  if extdeps.cloud_init.cloud_init.cloud_init_is_disabled(d: generator) {
     NetworkConfigAbsent { detail: "generator disabled" }
   } else {
     diagnose_host_network(config: config, observed: observed)
@@ -150,8 +112,8 @@ fn diagnosis_blames_physical_layer(d: HostNetworkDiagnosis) -> Bool {
   }
 }
 
-fn diagnosis_gate_accepts(d: HostNetworkDiagnosis, observed: InterfaceObservation) -> Bool {
-  if interface_is_configured(o: observed) {
+fn diagnosis_gate_accepts(d: HostNetworkDiagnosis, observed: extdeps.netplan.netplan.InterfaceObservation) -> Bool {
+  if extdeps.netplan.netplan.interface_is_configured(o: observed) {
     !diagnosis_blames_configuration(d: d)
   } else {
     true
@@ -167,20 +129,20 @@ fn network_diagnosis_verdict(d: HostNetworkDiagnosis) -> std.upsert_decision.Obs
   }
 }
 
-fn host_network_config(host: HostIdentity) -> NetplanConfigFile? {
+fn host_network_config(host: product.host_identity.HostIdentity) -> extdeps.netplan.netplan.NetplanConfigFile? {
   none
 }
 
-fn host_network_observation(host: HostIdentity) -> InterfaceObservation? {
+fn host_network_observation(host: product.host_identity.HostIdentity) -> extdeps.netplan.netplan.InterfaceObservation? {
   none
 }
 
-fn host_network_verdict(host: HostIdentity) -> std.upsert_decision.ObservationVerdict {
+fn host_network_verdict(host: product.host_identity.HostIdentity) -> std.upsert_decision.ObservationVerdict {
   match host_network_observation(host: host) {
     Absent => std.upsert_decision.UnknownRefused
     Present { value: o } =>
-      readback_evidence_verdict(
-        p: ip_link_carrier_read_probe,
+      gunbc.readback_independence.readback_evidence_verdict(
+        p: gunbc.readback_independence.ip_link_carrier_read_probe,
         observed: network_diagnosis_verdict(
           d: diagnose_host_network(config: host_network_config(host: host), observed: o),
         ),
@@ -188,7 +150,7 @@ fn host_network_verdict(host: HostIdentity) -> std.upsert_decision.ObservationVe
   }
 }
 
-fn diagnosis_is_reboot_stable(config: NetplanConfigFile?, observed: InterfaceObservation) -> Bool {
+fn diagnosis_is_reboot_stable(config: extdeps.netplan.netplan.NetplanConfigFile?, observed: extdeps.netplan.netplan.InterfaceObservation) -> Bool {
   let before = diagnose_host_network(config: config, observed: observed)
   let after = diagnose_host_network(config: config, observed: observed)
   match before {

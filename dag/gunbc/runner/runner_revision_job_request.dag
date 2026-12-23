@@ -1,49 +1,36 @@
 module gunbc.runner.runner_revision_job_request
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.compiler_entry { CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram }
-import gunbc.http_ingress { HttpIngressAdmission, http_ingress_binding }
-import std.types { String, Int, CommitSha }
-import std.error_primitives { Ok, Err }
-import extdeps.http.server { ServeWireResponse }
-import extdeps.languages.json.emit { JsonNull }
-import gunbc.auth.request_api_key { request_api_key_read }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.runner.runner_revision_request_context { revision_request_context }
-import gunbc.runner.runner_revision_request_service { revision_job_request_respond }
-import gunbc.fabric.fabric_writer_roster { fabric_served_writer_roster, ServedWriterRosterListed, ServedWriterRosterUnread }
-import gunbc.durable_handoff_rest { host_request_outcome_response, OutcomeUnknown, OutcomeUnauthenticated }
 
-data runner_revision_job_request_program: NativeIngressProgram = NativeIngressProgram {
-  binding: DeclarationRef { module_path: "gunbc.runner.runner_revision_job_request", decl_name: "runner_revision_job_request_ingress", field: WholeDeclaration },
-  handler: DeclarationRef { module_path: "gunbc.runner.runner_revision_job_request", decl_name: "runner_revision_job_request_handle", field: WholeDeclaration },
+data runner_revision_job_request_program: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram {
+  binding: std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_revision_job_request", decl_name: "runner_revision_job_request_ingress", field: std.decl_ref.WholeDeclaration },
+  handler: std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_revision_job_request", decl_name: "runner_revision_job_request_handle", field: std.decl_ref.WholeDeclaration },
   startup: Absent,
 }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver {
-  program: DeclarationRef { module_path: "gunbc.runner.runner_revision_job_request", decl_name: "runner_revision_job_request_program", field: WholeDeclaration },
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver {
+  program: std.decl_ref.DeclarationRef { module_path: "gunbc.runner.runner_revision_job_request", decl_name: "runner_revision_job_request_program", field: std.decl_ref.WholeDeclaration },
 }
 
-fn runner_revision_job_request_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  http_ingress_binding(
+fn runner_revision_job_request_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(
     handler_module: runner_revision_job_request_program.handler.module_path as String, handler: handler, listener: listener,
     release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
   )
 }
 
-fn runner_revision_job_request_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: CommitSha) -> ServeWireResponse {
-  let context = match revision_request_context(tree: host_state_tree()) {
-    Err { value: _ } => { return host_request_outcome_response(request_id: "", outcome: OutcomeUnknown { detail: "request stores unavailable" }, result: JsonNull) }
-    Ok { value: context } => context
+fn runner_revision_job_request_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: std.types.CommitSha) -> extdeps.http.server.ServeWireResponse {
+  let context = match gunbc.runner.runner_revision_request_context.revision_request_context(tree: gunbc.host_state_root.host_state_tree()) {
+    std.error_primitives.Err { value: _ } => { return gunbc.durable_handoff_rest.host_request_outcome_response(request_id: "", outcome: gunbc.durable_handoff_rest.OutcomeUnknown { detail: "request stores unavailable" }, result: extdeps.languages.json.emit.JsonNull) }
+    std.error_primitives.Ok { value: context } => context
   }
-  let verified = match request_api_key_read(store: context.keys, authorization: authorization) {
-    Err { value: _ } => { return host_request_outcome_response(request_id: "", outcome: OutcomeUnauthenticated { detail: "API key not admitted" }, result: JsonNull) }
-    Ok { value: value } => value
+  let verified = match gunbc.auth.request_api_key.request_api_key_read(store: context.keys, authorization: authorization) {
+    std.error_primitives.Err { value: _ } => { return gunbc.durable_handoff_rest.host_request_outcome_response(request_id: "", outcome: gunbc.durable_handoff_rest.OutcomeUnauthenticated { detail: "API key not admitted" }, result: extdeps.languages.json.emit.JsonNull) }
+    std.error_primitives.Ok { value: value } => value
   }
-  let permitted_users = match fabric_served_writer_roster() {
-    ServedWriterRosterUnread { detail: d } => { return host_request_outcome_response(request_id: "", outcome: OutcomeUnknown { detail: concat("writer roster unread: ", d) }, result: JsonNull) }
-    ServedWriterRosterListed { logins: logins } => logins
+  let permitted_users = match gunbc.fabric.fabric_writer_roster.fabric_served_writer_roster() {
+    gunbc.fabric.fabric_writer_roster.ServedWriterRosterUnread { detail: d } => { return gunbc.durable_handoff_rest.host_request_outcome_response(request_id: "", outcome: gunbc.durable_handoff_rest.OutcomeUnknown { detail: concat("writer roster unread: ", d) }, result: extdeps.languages.json.emit.JsonNull) }
+    gunbc.fabric.fabric_writer_roster.ServedWriterRosterListed { logins: logins } => logins
   }
-  revision_job_request_respond(context: context, permitted_users: permitted_users,
+  gunbc.runner.runner_revision_request_service.revision_job_request_respond(context: context, permitted_users: permitted_users,
     verified: verified, method: method, path: path, body: body)
 }

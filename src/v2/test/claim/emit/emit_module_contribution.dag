@@ -1,83 +1,54 @@
 module v2.test.claim.emit.emit_module_contribution
 
-import std.types { List }
-import v2.compiler.emit_module {
-  emit_module_contribution,
-  emit_module_text
-}
-import v2.compiler.target_carriers { emit_module_decl_separator }
-import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredTree }
-import v2.extdeps.languages.rust { rust_source_text }
-import v2.extdeps.languages.rust_fixtures { rust_add_target_model_staging }
-import v2.test.claim.execution.emit_host_add_equals_eval { emit_eval_subject_tree }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { Empty, list_append, fold_list }
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import std.emission_provenance {
-  EmissionAuthoredFragment,
-  EmissionContribution,
-  EmissionAppendOperation,
-  EmissionSourceComposition,
-  EmissionUnobservedFragment,
-  EmissionOriginsObserved,
-  EmissionOriginsIncomplete,
-  emission_contribution_fold,
-  emission_contribution_read,
-  emission_contribution_unobserved
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emc_decls(n: Int) -> List<InferredTree> {
+fn emc_decls(n: Int) -> std.types.List<v2.compiler.inferred_tree.InferredTree> {
   if n <= 0 {
     []
   } else if n == 1 {
-    [emit_eval_subject_tree()]
+    [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
   } else if n == 2 {
-    [emit_eval_subject_tree(), emit_eval_subject_tree()]
+    [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
   } else {
-    [emit_eval_subject_tree(), emit_eval_subject_tree(), emit_eval_subject_tree()]
+    [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
   }
 }
 
-fn emc_target() -> TargetModel {
-  rust_add_target_model_staging()
+fn emc_target() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging()
 }
 
-fn emc_text(n: Int) -> Outcome<String> {
-  emit_module_text(decls: emc_decls(n: n), target: emc_target())
+fn emc_text(n: Int) -> v2.std.diagnostic.Outcome<String> {
+  v2.compiler.emit_module.emit_module_text(decls: emc_decls(n: n), target: emc_target())
 }
 
-fn emc_contribution(n: Int) -> Outcome<EmissionContribution> {
-  emit_module_contribution(decls: emc_decls(n: n), target: emc_target())
+fn emc_contribution(n: Int) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
+  v2.compiler.emit_module.emit_module_contribution(decls: emc_decls(n: n), target: emc_target())
 }
 
-fn emc_reference_step(acc: Outcome<String>, tree: InferredTree) -> Outcome<String> {
+fn emc_reference_step(acc: v2.std.diagnostic.Outcome<String>, tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<String> {
   match acc {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: partial, diagnostics: _ } =>
-      match emit(tree: tree, target: emc_target()) {
-        Accepted { value: medium, diagnostics: _ } =>
-          Accepted {
-            value: list_append(
-              left: list_append(left: partial, right: medium.carried),
-              right: emit_module_decl_separator
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: partial, diagnostics: _ } =>
+      match v2.compiler.emit.emit(tree: tree, target: emc_target()) {
+        v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted {
+            value: std.algebra.list_append(
+              left: std.algebra.list_append(left: partial, right: medium.carried),
+              right: v2.compiler.target_carriers.emit_module_decl_separator
             ),
-            diagnostics: None
+            diagnostics: v2.std.diagnostic.None
           }
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
   }
 }
 
-fn emc_reference_text(n: Int) -> Outcome<String> {
-  fold_list(
+fn emc_reference_text(n: Int) -> v2.std.diagnostic.Outcome<String> {
+  std.algebra.fold_list(
     xs: emc_decls(n: n),
-    empty: Accepted { value: Empty, diagnostics: None },
+    empty: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
     cons: fn(acc, tree) {
       emc_reference_step(acc: acc, tree: tree)
     }
@@ -86,23 +57,23 @@ fn emc_reference_text(n: Int) -> Outcome<String> {
 
 fn emc_text_equals_reference(n: Int) -> Bool {
   match emc_text(n: n) {
-    Accepted { value: produced, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: produced, diagnostics: _ } =>
       match emc_reference_text(n: n) {
-        Accepted { value: reference, diagnostics: _ } => produced == reference
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: reference, diagnostics: _ } => produced == reference
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn emc_expected_one() -> String {
-  list_append(left: rust_source_text, right: emit_module_decl_separator)
+  std.algebra.list_append(left: v2.extdeps.languages.rust.rust_source_text, right: v2.compiler.target_carriers.emit_module_decl_separator)
 }
 
 fn emc_text_matches(n: Int, golden: String) -> Bool {
   match emc_text(n: n) {
-    Accepted { value: produced, diagnostics: _ } => produced == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: produced, diagnostics: _ } => produced == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -115,31 +86,31 @@ test fn emc_production_text_is_byte_identical_to_repeated_append_holds() -> Bool
 
 test fn emc_separator_placement_discriminates_holds() -> Bool {
   emc_text_matches(n: 0, golden: "")
-    && !emc_text_matches(n: 0, golden: emit_module_decl_separator)
+    && !emc_text_matches(n: 0, golden: v2.compiler.target_carriers.emit_module_decl_separator)
     && emc_text_matches(n: 1, golden: emc_expected_one())
-    && !emc_text_matches(n: 1, golden: rust_source_text)
-    && !emc_text_matches(n: 1, golden: list_append(left: emc_expected_one(), right: emit_module_decl_separator))
-    && emc_text_matches(n: 2, golden: list_append(left: emc_expected_one(), right: emc_expected_one()))
+    && !emc_text_matches(n: 1, golden: v2.extdeps.languages.rust.rust_source_text)
+    && !emc_text_matches(n: 1, golden: std.algebra.list_append(left: emc_expected_one(), right: v2.compiler.target_carriers.emit_module_decl_separator))
+    && emc_text_matches(n: 2, golden: std.algebra.list_append(left: emc_expected_one(), right: emc_expected_one()))
 }
 
 data emc_arm_authored: String = "authored"
 data emc_arm_composition: String = "composition"
 data emc_arm_unobserved: String = "unobserved"
 
-fn emc_arm_of(contribution: EmissionContribution) -> String {
+fn emc_arm_of(contribution: std.emission_provenance.EmissionContribution) -> String {
   match contribution {
-    EmissionAuthoredFragment { origin: _, source: _ } => emc_arm_authored
-    EmissionSourceComposition { origin: _, parts: _ } => emc_arm_composition
-    EmissionUnobservedFragment { producer: _, cause: _, source: _ } => emc_arm_unobserved
+    std.emission_provenance.EmissionAuthoredFragment { origin: _, source: _ } => emc_arm_authored
+    std.emission_provenance.EmissionSourceComposition { origin: _, parts: _ } => emc_arm_composition
+    std.emission_provenance.EmissionUnobservedFragment { producer: _, cause: _, source: _ } => emc_arm_unobserved
   }
 }
 
-fn emc_apply_count(operation: EmissionAppendOperation<Int>, state: Int) -> Int {
+fn emc_apply_count(operation: std.emission_provenance.EmissionAppendOperation<Int>, state: Int) -> Int {
   operation.apply(state)
 }
 
-fn emc_arm_counter(contribution: EmissionContribution, arm: String) -> EmissionAppendOperation<Int> {
-  EmissionAppendOperation {
+fn emc_arm_counter(contribution: std.emission_provenance.EmissionContribution, arm: String) -> std.emission_provenance.EmissionAppendOperation<Int> {
+  std.emission_provenance.EmissionAppendOperation {
     apply: fn(seen) {
       if emc_arm_of(contribution: contribution) == arm { seen + 1 } else { seen }
     }
@@ -148,15 +119,15 @@ fn emc_arm_counter(contribution: EmissionContribution, arm: String) -> EmissionA
 
 fn emc_arm_count(n: Int, arm: String) -> Int {
   match emc_contribution(n: n) {
-    Accepted { value: contribution, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: contribution, diagnostics: _ } =>
       emc_apply_count(
-        operation: emission_contribution_fold(
+        operation: std.emission_provenance.emission_contribution_fold(
           contribution: contribution,
           read: fn(node) { emc_arm_counter(contribution: node, arm: arm) }
         ),
         state: 0
       )
-    Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
   }
 }
 
@@ -174,13 +145,13 @@ test fn emc_all_three_arms_are_constructed_by_the_emitter_holds() -> Bool {
 
 fn emc_read_source_matches(n: Int) -> Bool {
   match emc_contribution(n: n) {
-    Accepted { value: contribution, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: contribution, diagnostics: _ } =>
       match emc_text(n: n) {
-        Accepted { value: produced, diagnostics: _ } =>
-          emission_contribution_read(contribution: contribution).source == produced
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: produced, diagnostics: _ } =>
+          std.emission_provenance.emission_contribution_read(contribution: contribution).source == produced
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -192,37 +163,37 @@ test fn emc_read_materializes_the_emitted_source_holds() -> Bool {
 
 fn emc_origins_observed_count(n: Int) -> Int {
   match emc_contribution(n: n) {
-    Accepted { value: contribution, diagnostics: _ } =>
-      match emission_contribution_read(contribution: contribution).origins {
-        EmissionOriginsObserved { origins } => fold_list(xs: origins, empty: 0, cons: fn(acc, o) { acc + 1 })
-        EmissionOriginsIncomplete { observed, missing: _ } =>
-          fold_list(xs: observed, empty: 0, cons: fn(acc, o) { acc + 1 })
+    v2.std.diagnostic.Accepted { value: contribution, diagnostics: _ } =>
+      match std.emission_provenance.emission_contribution_read(contribution: contribution).origins {
+        std.emission_provenance.EmissionOriginsObserved { origins } => std.algebra.fold_list(xs: origins, empty: 0, cons: fn(acc, o) { acc + 1 })
+        std.emission_provenance.EmissionOriginsIncomplete { observed, missing: _ } =>
+          std.algebra.fold_list(xs: observed, empty: 0, cons: fn(acc, o) { acc + 1 })
       }
-    Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
   }
 }
 
 fn emc_origins_are_incomplete(n: Int) -> Bool {
   match emc_contribution(n: n) {
-    Accepted { value: contribution, diagnostics: _ } =>
-      match emission_contribution_read(contribution: contribution).origins {
-        EmissionOriginsObserved { origins: _ } => false
-        EmissionOriginsIncomplete { observed: _, missing: _ } => true
+    v2.std.diagnostic.Accepted { value: contribution, diagnostics: _ } =>
+      match std.emission_provenance.emission_contribution_read(contribution: contribution).origins {
+        std.emission_provenance.EmissionOriginsObserved { origins: _ } => false
+        std.emission_provenance.EmissionOriginsIncomplete { observed: _, missing: _ } => true
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn emc_unobserved_producers(n: Int) -> Int {
   match emc_contribution(n: n) {
-    Accepted { value: contribution, diagnostics: _ } =>
-      fold_list(
-        xs: emission_contribution_unobserved(contribution: contribution),
+    v2.std.diagnostic.Accepted { value: contribution, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: std.emission_provenance.emission_contribution_unobserved(contribution: contribution),
         empty: 0,
         cons: fn(acc, producer) {
-          if declaration_ref_eq(
+          if std.decl_ref.declaration_ref_eq(
             a: producer,
-            b: decl_ref(module_path: "v2.compiler.emit", decl_name: "emit")
+            b: std.decl_ref.decl_ref(module_path: "v2.compiler.emit", decl_name: "emit")
           ) {
             acc + 1
           } else {
@@ -230,7 +201,7 @@ fn emc_unobserved_producers(n: Int) -> Int {
           }
         }
       )
-    Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
   }
 }
 

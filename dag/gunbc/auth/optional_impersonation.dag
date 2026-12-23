@@ -1,24 +1,19 @@
 module gunbc.auth.optional_impersonation
 
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal }
-import extdeps.cloud.gcp.iam
-import extdeps.cloud.gcp.iam { AccessTokenLifetime, admit_token_lifetime, token_lifetime_wire }
-import std.measure { Second }
-import std.optional { Absent, Present }
 
 type OptionalImpersonation
   = OptionalImpersonationToken { token: Secret, expire_time: String? }
-  | OptionalImpersonationRefused { refusal: RestRefusal }
-  | OptionalImpersonationLifetimeRefused { lifetime: Second }
+  | OptionalImpersonationRefused { refusal: extdeps.transports.rest.RestRefusal }
+  | OptionalImpersonationLifetimeRefused { lifetime: std.measure.Second }
 
 pattern optional_impersonation(
   access_token: Secret,
   service_account: ServiceAccountEmail?,
-  lifetime: Second
+  lifetime: std.measure.Second
 ) -> OptionalImpersonation {
-  return match admit_token_lifetime(s: lifetime) {
-    Absent => OptionalImpersonationLifetimeRefused { lifetime: lifetime }
-    Present { value: admitted } =>
+  return match extdeps.cloud.gcp.iam.admit_token_lifetime(s: lifetime) {
+    std.optional.Absent => OptionalImpersonationLifetimeRefused { lifetime: lifetime }
+    std.optional.Present { value: admitted } =>
       optional_impersonation_admitted(
         access_token: access_token,
         service_account: service_account,
@@ -30,22 +25,22 @@ pattern optional_impersonation(
 pattern optional_impersonation_admitted(
   access_token: Secret,
   service_account: ServiceAccountEmail?,
-  lifetime: AccessTokenLifetime
+  lifetime: extdeps.cloud.gcp.iam.AccessTokenLifetime
 ) -> OptionalImpersonation {
-  impersonated = gcp.IAM.GenerateAccessToken(
+  impersonated = extdeps.cloud.gcp.iam.gcp.IAM.GenerateAccessToken(
     access_token: access_token,
     target_sa: service_account,
-    lifetime: token_lifetime_wire(s: lifetime.seconds)
+    lifetime: extdeps.cloud.gcp.iam.token_lifetime_wire(s: lifetime.seconds)
   ) [when service_account != none]
   return match service_account {
-    Present { value: _sa } =>
+    std.optional.Present { value: _sa } =>
       match impersonated {
-        RestAnswered { answer } => OptionalImpersonationToken {
+        extdeps.transports.rest.RestAnswered { answer } => OptionalImpersonationToken {
           token: answer.access_token,
-          expire_time: Present { value: answer.expire_time }
+          expire_time: std.optional.Present { value: answer.expire_time }
         }
-        RestRefused { refusal } => OptionalImpersonationRefused { refusal: refusal }
+        extdeps.transports.rest.RestRefused { refusal } => OptionalImpersonationRefused { refusal: refusal }
       }
-    Absent => OptionalImpersonationToken { token: access_token, expire_time: Absent }
+    std.optional.Absent => OptionalImpersonationToken { token: access_token, expire_time: std.optional.Absent }
   }
 }

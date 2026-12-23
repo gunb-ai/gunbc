@@ -1,8 +1,5 @@
 module v2.extdeps.languages.rust_native_driver
 
-import v2.std.text { String }
-import std.types { List }
-import std.algebra { fold_list }
 
 type RustEmitHostFamilyMember {
   member_id: String,
@@ -17,8 +14,8 @@ fn rust_family_dispatch_arm(member: RustEmitHostFamilyMember) -> String {
   concat("    \"", member.member_id, "\" => ", member.result_expression, ",\n")
 }
 
-fn rust_family_dispatch_arms(members: List<RustEmitHostFamilyMember>) -> String {
-  fold_list(
+fn rust_family_dispatch_arms(members: std.types.List<RustEmitHostFamilyMember>) -> String {
+  std.algebra.fold_list(
     xs: members,
     empty: "",
     cons: fn(acc, member) {
@@ -29,7 +26,7 @@ fn rust_family_dispatch_arms(members: List<RustEmitHostFamilyMember>) -> String 
 
 fn rust_family_main_suffix(
   prelude: String,
-  members: List<RustEmitHostFamilyMember>
+  members: std.types.List<RustEmitHostFamilyMember>
 ) -> String {
   concat(
     prelude,
@@ -39,6 +36,6 @@ fn rust_family_main_suffix(
   )
 }
 
-fn rust_family_member_run_args(member_id: String) -> List<String> {
+fn rust_family_member_run_args(member_id: String) -> std.types.List<String> {
   ["--", member_id]
 }

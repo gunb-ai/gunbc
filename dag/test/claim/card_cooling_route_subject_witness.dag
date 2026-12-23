@@ -1,97 +1,86 @@
 module test.claim.card_cooling_route_subject_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import std.measure { micrometer, micrometer_count }
-import std.optional { Present, Absent }
-import product.printed_chassis.card_cooling_route {
-  PlaneOnEnd, PlaneAcrossRowStanding, ShapeExtent, RouteSubject, a16_route_subject,
-  shape_um, shape_max_for_home, fan_pose_checks, fan_pose_admits, printed_pose,
-  cable_bend_path, MeetsPrintedSeat, extent_display,
-  route_subject_of, route_refusal_of,
-}
-import product.printed_chassis.duct_card_catalog { a2_duct_card, t4_duct_card }
-import product.printed_chassis.gpu_duct { um, EndFaceMeasurement, BlowerDuctDesign, a16_end_face }
 
-fn extent_count(e: ShapeExtent) -> Int {
-  match e { Fits { at_most: v, capped_by: _ } => micrometer_count(m: v) _ => 0 - 1 }
+fn extent_count(e: product.printed_chassis.card_cooling_route.ShapeExtent) -> Int {
+  match e { Fits { at_most: v, capped_by: _ } => std.measure.micrometer_count(m: v) _ => 0 - 1 }
 }
 
-fn a_face_only_at(face_length: Int) -> EndFaceMeasurement {
-  EndFaceMeasurement {
+fn a_face_only_at(face_length: Int) -> product.printed_chassis.gpu_duct.EndFaceMeasurement {
+  product.printed_chassis.gpu_duct.EndFaceMeasurement {
     source: "test.claim.card_cooling_route_subject_witness: a subject shown only to prove the report reads it, not the A16",
-    face_length: micrometer(count: face_length),
-    face_thickness: micrometer(count: 1000), window_length: micrometer(count: 1000), window_depth: micrometer(count: 1000),
-    window_from_top: micrometer(count: 1000), window_from_back: micrometer(count: 1000), fin_setback: micrometer(count: 1000),
-    insert_spacing: micrometer(count: 1000), insert_near_edge_from_back: micrometer(count: 1000),
-    upper_insert_near_edge_from_top: micrometer(count: 1000), lower_insert_near_edge_from_bottom: micrometer(count: 1000),
-    insert_thread: a16_end_face.insert_thread, insert_screw_clearance: micrometer(count: 1000),
-    connector_from_top: micrometer(count: 1000),
+    face_length: std.measure.micrometer(count: face_length),
+    face_thickness: std.measure.micrometer(count: 1000), window_length: std.measure.micrometer(count: 1000), window_depth: std.measure.micrometer(count: 1000),
+    window_from_top: std.measure.micrometer(count: 1000), window_from_back: std.measure.micrometer(count: 1000), fin_setback: std.measure.micrometer(count: 1000),
+    insert_spacing: std.measure.micrometer(count: 1000), insert_near_edge_from_back: std.measure.micrometer(count: 1000),
+    upper_insert_near_edge_from_top: std.measure.micrometer(count: 1000), lower_insert_near_edge_from_bottom: std.measure.micrometer(count: 1000),
+    insert_thread: product.printed_chassis.gpu_duct.a16_end_face.insert_thread, insert_screw_clearance: std.measure.micrometer(count: 1000),
+    connector_from_top: std.measure.micrometer(count: 1000),
   }
 }
 
-fn a_subject_at(face_length: Int) -> RouteSubject {
-  RouteSubject { face: a_face_only_at(face_length: face_length), wall: a16_route_subject().wall, fan: a16_route_subject().fan }
+fn a_subject_at(face_length: Int) -> product.printed_chassis.card_cooling_route.RouteSubject {
+  product.printed_chassis.card_cooling_route.RouteSubject { face: a_face_only_at(face_length: face_length), wall: product.printed_chassis.card_cooling_route.a16_route_subject().wall, fan: product.printed_chassis.card_cooling_route.a16_route_subject().fan }
 }
 
-fn a_fan_at_pitch(pitch: Int) -> BlowerDuctDesign {
-  let f = a16_route_subject().fan
-  BlowerDuctDesign { blower: f.blower, outlet_edge: f.outlet_edge, socket_clearance: f.socket_clearance,
+fn a_fan_at_pitch(pitch: Int) -> product.printed_chassis.gpu_duct.BlowerDuctDesign {
+  let f = product.printed_chassis.card_cooling_route.a16_route_subject().fan
+  product.printed_chassis.gpu_duct.BlowerDuctDesign { blower: f.blower, outlet_edge: f.outlet_edge, socket_clearance: f.socket_clearance,
     socket_depth: f.socket_depth, screw_tool_clearance_radius: f.screw_tool_clearance_radius,
-    card_count: 1, slot_pitch: micrometer(count: pitch) }
+    card_count: 1, slot_pitch: std.measure.micrometer(count: pitch) }
 }
-fn a_subject_at_pitch(face_length: Int, pitch: Int) -> RouteSubject {
-  RouteSubject { face: a_face_only_at(face_length: face_length), wall: a16_route_subject().wall, fan: a_fan_at_pitch(pitch: pitch) }
+fn a_subject_at_pitch(face_length: Int, pitch: Int) -> product.printed_chassis.card_cooling_route.RouteSubject {
+  product.printed_chassis.card_cooling_route.RouteSubject { face: a_face_only_at(face_length: face_length), wall: product.printed_chassis.card_cooling_route.a16_route_subject().wall, fan: a_fan_at_pitch(pitch: pitch) }
 }
 
 test fn w_shape_max_for_home_measures_the_subject_it_is_shown_not_the_a16() -> Bool {
   let tall = a_subject_at(face_length: 120000)
-  extent_count(e: shape_max_for_home(home: PlaneOnEnd, s: tall, riser: shape_um(m: 6000)).along_the_row) == 120000
-    && extent_count(e: shape_max_for_home(home: PlaneOnEnd, s: a16_route_subject(), riser: shape_um(m: 6000)).along_the_row) == 97840
+  extent_count(e: product.printed_chassis.card_cooling_route.shape_max_for_home(home: product.printed_chassis.card_cooling_route.PlaneOnEnd, s: tall, riser: product.printed_chassis.card_cooling_route.shape_um(m: 6000)).along_the_row) == 120000
+    && extent_count(e: product.printed_chassis.card_cooling_route.shape_max_for_home(home: product.printed_chassis.card_cooling_route.PlaneOnEnd, s: product.printed_chassis.card_cooling_route.a16_route_subject(), riser: product.printed_chassis.card_cooling_route.shape_um(m: 6000)).along_the_row) == 97840
 }
 
 test fn w_fan_pose_checks_measures_the_subject_it_is_shown_not_the_a16() -> Bool {
-  let pose = printed_pose(s: a16_route_subject())
-  fan_pose_admits(fit: fan_pose_checks(pose: pose, s: a16_route_subject()))
-    && !fan_pose_admits(fit: fan_pose_checks(pose: pose, s: a_subject_at(face_length: 20000)))
+  let pose = product.printed_chassis.card_cooling_route.printed_pose(s: product.printed_chassis.card_cooling_route.a16_route_subject())
+  product.printed_chassis.card_cooling_route.fan_pose_admits(fit: product.printed_chassis.card_cooling_route.fan_pose_checks(pose: pose, s: product.printed_chassis.card_cooling_route.a16_route_subject()))
+    && !product.printed_chassis.card_cooling_route.fan_pose_admits(fit: product.printed_chassis.card_cooling_route.fan_pose_checks(pose: pose, s: a_subject_at(face_length: 20000)))
 }
 
 test fn w_cable_bend_path_measures_the_subject_it_is_shown_not_the_a16() -> Bool {
-  let on_a16 = match cable_bend_path(depth: micrometer(count: 3000), s: a16_route_subject(), stays_across_the_window: false) {
-    MeetsPrintedSeat { cable_depth_behind_face: _, seat_surface_behind_face: _, relief_edge_from_face_centre: e, which_wall: _ } => um(m: e) == 22920
+  let on_a16 = match product.printed_chassis.card_cooling_route.cable_bend_path(depth: std.measure.micrometer(count: 3000), s: product.printed_chassis.card_cooling_route.a16_route_subject(), stays_across_the_window: false) {
+    product.printed_chassis.card_cooling_route.MeetsPrintedSeat { cable_depth_behind_face: _, seat_surface_behind_face: _, relief_edge_from_face_centre: e, which_wall: _ } => product.printed_chassis.gpu_duct.um(m: e) == 22920
     _ => false
   }
-  let on_tall = match cable_bend_path(depth: micrometer(count: 3000), s: a_subject_at(face_length: 120000), stays_across_the_window: false) {
-    MeetsPrintedSeat { cable_depth_behind_face: _, seat_surface_behind_face: _, relief_edge_from_face_centre: e, which_wall: _ } => um(m: e) != 22920
+  let on_tall = match product.printed_chassis.card_cooling_route.cable_bend_path(depth: std.measure.micrometer(count: 3000), s: a_subject_at(face_length: 120000), stays_across_the_window: false) {
+    product.printed_chassis.card_cooling_route.MeetsPrintedSeat { cable_depth_behind_face: _, seat_surface_behind_face: _, relief_edge_from_face_centre: e, which_wall: _ } => product.printed_chassis.gpu_duct.um(m: e) != 22920
     _ => false
   }
   on_a16 && on_tall
 }
 
 test fn w_an_unread_card_gets_no_subject_and_is_refused_naming_its_reading_never_the_a16() -> Bool {
-  match route_subject_of(card: t4_duct_card) {
-    Absent =>
-      string_contains(s: route_refusal_of(card: t4_duct_card), pattern: "NVIDIA T4")
-        && string_contains(s: route_refusal_of(card: t4_duct_card), pattern: "end face")
-        && !string_contains(s: route_refusal_of(card: t4_duct_card), pattern: "97.84")
-        && !string_contains(s: route_refusal_of(card: t4_duct_card), pattern: "40.64")
-    Present { value: _ } => false
+  match product.printed_chassis.card_cooling_route.route_subject_of(card: product.printed_chassis.duct_card_catalog.t4_duct_card) {
+    std.optional.Absent =>
+      string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.t4_duct_card), pattern: "NVIDIA T4")
+        && string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.t4_duct_card), pattern: "end face")
+        && !string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.t4_duct_card), pattern: "97.84")
+        && !string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.t4_duct_card), pattern: "40.64")
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn w_the_caliper_read_but_unscrewed_a2_gets_no_route_subject_never_the_a16() -> Bool {
-  match route_subject_of(card: a2_duct_card) {
-    Absent =>
-      string_contains(s: route_refusal_of(card: a2_duct_card), pattern: "a2")
-        && !string_contains(s: route_refusal_of(card: a2_duct_card), pattern: "97.84")
-        && !string_contains(s: route_refusal_of(card: a2_duct_card), pattern: "40.64")
-    Present { value: _ } => false
+  match product.printed_chassis.card_cooling_route.route_subject_of(card: product.printed_chassis.duct_card_catalog.a2_duct_card) {
+    std.optional.Absent =>
+      string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.a2_duct_card), pattern: "a2")
+        && !string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.a2_duct_card), pattern: "97.84")
+        && !string_contains(s: product.printed_chassis.card_cooling_route.route_refusal_of(card: product.printed_chassis.duct_card_catalog.a2_duct_card), pattern: "40.64")
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn w_a_non_a16_subject_is_labelled_with_its_own_reading_not_the_a16() -> Bool {
   let synth = a_subject_at_pitch(face_length: 120000, pitch: 80000)
-  let along = extent_display(e: shape_max_for_home(home: PlaneOnEnd, s: synth, riser: shape_um(m: 6000)).along_the_row)
-  let across = extent_display(e: shape_max_for_home(home: PlaneAcrossRowStanding, s: synth, riser: shape_um(m: 6000)).across_the_binding_gap)
+  let along = product.printed_chassis.card_cooling_route.extent_display(e: product.printed_chassis.card_cooling_route.shape_max_for_home(home: product.printed_chassis.card_cooling_route.PlaneOnEnd, s: synth, riser: product.printed_chassis.card_cooling_route.shape_um(m: 6000)).along_the_row)
+  let across = product.printed_chassis.card_cooling_route.extent_display(e: product.printed_chassis.card_cooling_route.shape_max_for_home(home: product.printed_chassis.card_cooling_route.PlaneAcrossRowStanding, s: synth, riser: product.printed_chassis.card_cooling_route.shape_um(m: 6000)).across_the_binding_gap)
   let text = join([along, " ", across], "")
   string_contains(s: text, pattern: "80 mm")
     && string_contains(s: text, pattern: "test.claim.card_cooling_route_subject_witness")

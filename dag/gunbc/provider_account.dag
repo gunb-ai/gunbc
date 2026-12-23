@@ -1,18 +1,7 @@
 module gunbc.provider_account
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, brand }
-import extdeps.llm.codex_auth {
-  CodexStateRoot,
-  CodexRefreshPersistence,
-  CodexPersistenceUnobserved,
-  CodexPersistenceObservedLoginOnly,
-  CodexPersistsOnRefresh,
-  codex_state_root_default_relative,
-  codex_observed_refresh_persistence,
-  codex_observed_concurrent_sessions_per_root,
-}
 
-type ProviderAccountLabel = NonEmptyStr where brand("ProviderAccountLabel")
+type ProviderAccountLabel = std.types.NonEmptyStr where brand("ProviderAccountLabel")
 
 type CodexAccountSelection
   = CodexDefaultAccount
@@ -22,22 +11,22 @@ data codex_account_label_separator: String = "@"
 
 fn codex_account_directory_name(selection: CodexAccountSelection) -> String {
   match selection {
-    CodexDefaultAccount => codex_state_root_default_relative as String
+    CodexDefaultAccount => extdeps.llm.codex_auth.codex_state_root_default_relative as String
     CodexLabelledAccount { label } =>
       join([
-        codex_state_root_default_relative as String,
+        extdeps.llm.codex_auth.codex_state_root_default_relative as String,
         codex_account_label_separator,
         label as String,
       ], "")
   }
 }
 
-fn codex_account_state_root(home: FilePath, selection: CodexAccountSelection) -> CodexStateRoot {
+fn codex_account_state_root(home: std.types.FilePath, selection: CodexAccountSelection) -> extdeps.llm.codex_auth.CodexStateRoot {
   join([
     home as String,
     "/",
     codex_account_directory_name(selection: selection),
-  ], "") as CodexStateRoot
+  ], "") as extdeps.llm.codex_auth.CodexStateRoot
 }
 
 type SessionConcurrency
@@ -75,22 +64,22 @@ type CredentialSharingDiscipline
   | ConcurrentBindingSafe
 
 fn codex_observed_ceiling() -> SessionConcurrency {
-  ManySessions { total: codex_observed_concurrent_sessions_per_root }
+  ManySessions { total: extdeps.llm.codex_auth.codex_observed_concurrent_sessions_per_root }
 }
 
 fn codex_sharing_discipline(
-  persistence: CodexRefreshPersistence,
+  persistence: extdeps.llm.codex_auth.CodexRefreshPersistence,
 ) -> CredentialSharingDiscipline {
   match persistence {
-    CodexPersistenceUnobserved => SharingDisciplineUnknown
-    CodexPersistenceObservedLoginOnly =>
+    extdeps.llm.codex_auth.CodexPersistenceUnobserved => SharingDisciplineUnknown
+    extdeps.llm.codex_auth.CodexPersistenceObservedLoginOnly =>
       ConcurrentBindingObservedUpTo { ceiling: codex_observed_ceiling() }
-    CodexPersistsOnRefresh => ExclusiveBinding
+    extdeps.llm.codex_auth.CodexPersistsOnRefresh => ExclusiveBinding
   }
 }
 
 fn codex_current_sharing_discipline() -> CredentialSharingDiscipline {
-  codex_sharing_discipline(persistence: codex_observed_refresh_persistence)
+  codex_sharing_discipline(persistence: extdeps.llm.codex_auth.codex_observed_refresh_persistence)
 }
 
 type AdmittedAccountBinding {
@@ -198,7 +187,7 @@ fn admitted_single_session_binding(
   }
 }
 
-data codex_roadmap_account_evidence: EvidencedSharingDiscipline = EvidencedObservedUpTo { ceiling: ManySessions { total: codex_observed_concurrent_sessions_per_root } }
+data codex_roadmap_account_evidence: EvidencedSharingDiscipline = EvidencedObservedUpTo { ceiling: ManySessions { total: extdeps.llm.codex_auth.codex_observed_concurrent_sessions_per_root } }
 
 data codex_roadmap_account_label: ProviderAccountLabel = "gunbc-roadmap" as ProviderAccountLabel
 
@@ -206,7 +195,7 @@ fn codex_roadmap_account_selection() -> CodexAccountSelection {
   CodexLabelledAccount { label: codex_roadmap_account_label }
 }
 
-data srv2_observed_codex_accounts: List<String> = [
+data srv2_observed_codex_accounts: std.types.List<String> = [
   ".codex",
   ".codex@briansrls-gunb.ai",
   ".codex@gunbc-roadmap",

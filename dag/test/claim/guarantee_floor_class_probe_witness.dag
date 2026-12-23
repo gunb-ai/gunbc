@@ -1,104 +1,45 @@
 module test.claim.guarantee_floor_class_probe_witness
 
-import gunbc.guarantee_probe_corpus {
-  v1_compile_rust_path_id,
-  v1_compile_harness_source_paths,
-  v1_compile_harness_revision,
-  synthetic_program_subject_revision,
-  floor_closed_match_exhaustiveness_class,
-  floor_field_through_generics_class,
-  floor_generic_instantiation_class,
-  floor_parse_list_separator_class,
-  floor_record_field_completeness_class,
-  floor_cardinality_seam_class,
-  floor_exhaustiveness_type_variable_hole_probe,
-  floor_field_through_generics_record_control_probe,
-  floor_field_through_generics_green_probe,
-  floor_field_through_generics_hole_probe,
-  floor_generic_instantiation_green_probe,
-  floor_generic_instantiation_monomorphic_control_probe,
-  floor_generic_instantiation_hole_probe,
-  floor_parse_list_separator_control_probe,
-  floor_parse_list_separator_green_probe,
-  floor_parse_list_separator_hole_probe,
-  floor_record_completeness_green_probe,
-  floor_record_completeness_red_probe,
-  floor_cardinality_seam_hole_probe,
-  floor_cardinality_seam_green_probe,
-  floor_cardinality_seam_call_arg_control_probe,
-  ExpectBlockingRefusal,
-  active_probe_row,
-  guarantee_probe_rows,
-  active_v1_compile_probe_row,
-  probe_row_expectation_holds,
-  probe_expectation_is_below_floor_hole,
-  guarantee_probe_below_floor_hole_rows,
-  build_v1_compile_receipt,
-  receipt_joins_v1_compile_path,
-  receipt_matches_v1_compile_probe_row,
-  observation_is_clean,
-  observation_refused_count,
-  observed_is_verdict,
-}
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-}
-import gunbc.compile_census_probe { census_verdict, census_verdict_all, census_verdict_worse, census_premise, census_exit, census_int_text, CensusVerdict, CensusHeld, CensusDisagreed, CensusUnobserved }
-import gunbc.guarantee_measurement { GuaranteeProbeId, MeasurementRevision }
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { fold_list }
-import std.process { ProcessExit }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present, Absent }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_count, rows_all, row_classes_eq, row_classes_at_least,
-  row_primary_blocking_class,
-  selector_all_rows, severity_blocking, severity_either,
-  cmp_eq, cmp_at_least, measure_occurrences,
-}
 
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 
 
 
-fn floor_class_dropped_v1_compile_probe_ids() -> List<String> {
+fn floor_class_dropped_v1_compile_probe_ids() -> std.types.List<String> {
   [
-    floor_exhaustiveness_type_variable_hole_probe as String,
-    floor_field_through_generics_record_control_probe as String,
-    floor_field_through_generics_green_probe as String,
-    floor_field_through_generics_hole_probe as String,
-    floor_generic_instantiation_green_probe as String,
-    floor_generic_instantiation_monomorphic_control_probe as String,
-    floor_generic_instantiation_hole_probe as String,
-    floor_parse_list_separator_control_probe as String,
-    floor_parse_list_separator_green_probe as String,
-    floor_parse_list_separator_hole_probe as String,
-    floor_record_completeness_green_probe as String,
-    floor_record_completeness_red_probe as String,
-    floor_cardinality_seam_hole_probe as String,
-    floor_cardinality_seam_green_probe as String,
-    floor_cardinality_seam_call_arg_control_probe as String,
+    gunbc.guarantee_probe_corpus.floor_exhaustiveness_type_variable_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_field_through_generics_record_control_probe as String,
+    gunbc.guarantee_probe_corpus.floor_field_through_generics_green_probe as String,
+    gunbc.guarantee_probe_corpus.floor_field_through_generics_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_generic_instantiation_green_probe as String,
+    gunbc.guarantee_probe_corpus.floor_generic_instantiation_monomorphic_control_probe as String,
+    gunbc.guarantee_probe_corpus.floor_generic_instantiation_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_parse_list_separator_control_probe as String,
+    gunbc.guarantee_probe_corpus.floor_parse_list_separator_green_probe as String,
+    gunbc.guarantee_probe_corpus.floor_parse_list_separator_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_record_completeness_green_probe as String,
+    gunbc.guarantee_probe_corpus.floor_record_completeness_red_probe as String,
+    gunbc.guarantee_probe_corpus.floor_cardinality_seam_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_cardinality_seam_green_probe as String,
+    gunbc.guarantee_probe_corpus.floor_cardinality_seam_call_arg_control_probe as String,
   ]
 }
 
 
-fn declared_below_floor_hole_ids() -> List<String> {
+fn declared_below_floor_hole_ids() -> std.types.List<String> {
   [
-    floor_exhaustiveness_type_variable_hole_probe as String,
-    floor_parse_list_separator_hole_probe as String,
-    floor_cardinality_seam_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_exhaustiveness_type_variable_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_parse_list_separator_hole_probe as String,
+    gunbc.guarantee_probe_corpus.floor_cardinality_seam_hole_probe as String,
   ]
 }
 
 fn below_floor_hole_set_holds() -> Bool {
   let declared = declared_below_floor_hole_ids()
-  let hole_ids = guarantee_probe_below_floor_hole_rows() |> map(row => row.probe as String)
+  let hole_ids = gunbc.guarantee_probe_corpus.guarantee_probe_below_floor_hole_rows() |> map(row => row.probe as String)
   let every_hole_declared = fold(hole_ids, init: true, f: (acc, id) => acc && (declared |> filter(d => d == id) |> count) == 1
   )
   let every_declared_is_a_hole = fold(declared, init: true, f: (acc, id) => acc && (hole_ids |> filter(h => h == id) |> count) == 1
@@ -110,24 +51,24 @@ test fn every_below_floor_hole_row_is_one_of_the_declared_holes() -> Bool {
   below_floor_hole_set_holds()
 }
 
-test fn counted_below_floor_hole_rows_match_declared_count() -> ProcessExit {
-  let hole_count = count(guarantee_probe_below_floor_hole_rows())
+test fn counted_below_floor_hole_rows_match_declared_count() -> std.process.ProcessExit {
+  let hole_count = count(gunbc.guarantee_probe_corpus.guarantee_probe_below_floor_hole_rows())
   let declared_count = count(declared_below_floor_hole_ids())
-  census_verdict_all([
-    census_premise(concat("counted below-floor hole rows: ", concat(census_int_text(hole_count), concat(" vs declared below-floor holes: ", census_int_text(declared_count)))), below_floor_hole_set_holds() && hole_count == declared_count)
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_premise(concat("counted below-floor hole rows: ", concat(gunbc.compile_census_probe.census_int_text(hole_count), concat(" vs declared below-floor holes: ", gunbc.compile_census_probe.census_int_text(declared_count)))), below_floor_hole_set_holds() && hole_count == declared_count)
   ])
 }
 
 test fn every_declared_floor_class_has_registry_rows() -> Bool {
   let classes = [
-    floor_closed_match_exhaustiveness_class as String,
-    floor_field_through_generics_class as String,
-    floor_generic_instantiation_class as String,
-    floor_parse_list_separator_class as String,
-    floor_record_field_completeness_class as String,
-    floor_cardinality_seam_class as String,
+    gunbc.guarantee_probe_corpus.floor_closed_match_exhaustiveness_class as String,
+    gunbc.guarantee_probe_corpus.floor_field_through_generics_class as String,
+    gunbc.guarantee_probe_corpus.floor_generic_instantiation_class as String,
+    gunbc.guarantee_probe_corpus.floor_parse_list_separator_class as String,
+    gunbc.guarantee_probe_corpus.floor_record_field_completeness_class as String,
+    gunbc.guarantee_probe_corpus.floor_cardinality_seam_class as String,
   ]
-  let rows = guarantee_probe_rows()
+  let rows = gunbc.guarantee_probe_corpus.guarantee_probe_rows()
   fold(classes, init: true, f: (acc, cls) => acc && count(rows |> filter(row => (row.class as String) == cls)) >= 1)
 }
 
@@ -154,196 +95,196 @@ data cardinality_seam_green_source: String = "module probe_floor_cs_green\ntype 
 
 data cardinality_seam_call_arg_control_source: String = "module probe_floor_cs_callarg\ntype Level { id: String, parent: Level? }\nfn use_level(l: Level) -> String { l.id }\nfn probe(l: Level) -> String { use_level(l: l.parent) }\n"
 
-test data floor_generic_instantiation_type_argument_refuses: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_hole_source)),
-        expected_class: "TypeMismatch" as NonEmptyStr,
+test data floor_generic_instantiation_type_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: generic_instantiation_hole_source)),
+        expected_class: "TypeMismatch" as std.types.NonEmptyStr,
       ),
-    row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_hole_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: generic_instantiation_hole_source)),
     classes: ["TypeMismatch"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])
 
-test data floor_generic_instantiation_monomorphic_control_refuses: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_monomorphic_source)),
-        expected_class: "TypeMismatch" as NonEmptyStr,
+test data floor_generic_instantiation_monomorphic_control_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: generic_instantiation_monomorphic_source)),
+        expected_class: "TypeMismatch" as std.types.NonEmptyStr,
       ),
-    row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_monomorphic_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: generic_instantiation_monomorphic_source)),
     classes: ["TypeMismatch"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])
 
-test data floor_generic_instantiation_green_control_is_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: generic_instantiation_green_source)),
-    selector: selector_all_rows(),
-    cmp: cmp_eq(),
+test data floor_generic_instantiation_green_control_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: generic_instantiation_green_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data floor_field_through_generics_type_variable_refuses: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_hole_source)),
-        expected_class: "InternalError" as NonEmptyStr,
+test data floor_field_through_generics_type_variable_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_through_generics_hole_source)),
+        expected_class: "InternalError" as std.types.NonEmptyStr,
       ),
-    row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_hole_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_through_generics_hole_source)),
     classes: ["InternalError"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])
 
-test data floor_field_through_generics_declared_record_control_refuses: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_record_source)),
-        expected_class: "InternalError" as NonEmptyStr,
+test data floor_field_through_generics_declared_record_control_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_through_generics_record_source)),
+        expected_class: "InternalError" as std.types.NonEmptyStr,
       ),
-    row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_record_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_through_generics_record_source)),
     classes: ["InternalError"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])
 
-test data floor_field_through_generics_green_control_is_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: field_through_generics_green_source)),
-    selector: selector_all_rows(),
-    cmp: cmp_eq(),
+test data floor_field_through_generics_green_control_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_through_generics_green_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data floor_exhaustiveness_on_a_type_variable_scrutinee_is_still_silent: CompileFixtureRow =
-  rows_all([
-    row_classes_eq(
-        fixture: single_module_fixture(inline_fixture_module(content: exhaustiveness_type_variable_hole_source)),
+test data floor_exhaustiveness_on_a_type_variable_scrutinee_is_still_silent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: exhaustiveness_type_variable_hole_source)),
         classes: ["NonExhaustiveMatch"],
-        severity: severity_blocking(),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
         k: 0,
       ),
-    row_count(
-        fixture: single_module_fixture(inline_fixture_module(content: exhaustiveness_type_variable_hole_source)),
-        selector: selector_all_rows(),
-        cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: exhaustiveness_type_variable_hole_source)),
+        selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+        cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
         k: 0,
-        measure: measure_occurrences(),
+        measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
       ),
   ])
 
-test data floor_record_completeness_missing_field_refuses_blocking: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: record_completeness_red_source)),
-        expected_class: "MissingField" as NonEmptyStr,
+test data floor_record_completeness_missing_field_refuses_blocking: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_completeness_red_source)),
+        expected_class: "MissingField" as std.types.NonEmptyStr,
       ),
-    row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: record_completeness_red_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_completeness_red_source)),
     classes: ["MissingField"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])
 
-test data floor_record_completeness_green_control_is_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: record_completeness_green_source)),
-    selector: selector_all_rows(),
-    cmp: cmp_eq(),
+test data floor_record_completeness_green_control_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_completeness_green_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data floor_parse_list_separator_omission_is_still_silent: CompileFixtureRow =
-  rows_all([
-    row_classes_eq(
-        fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_hole_source)),
+test data floor_parse_list_separator_omission_is_still_silent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: parse_list_separator_hole_source)),
         classes: ["ParseError"],
-        severity: severity_blocking(),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
         k: 0,
       ),
-    row_count(
-        fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_hole_source)),
-        selector: selector_all_rows(),
-        cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: parse_list_separator_hole_source)),
+        selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+        cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
         k: 0,
-        measure: measure_occurrences(),
+        measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
       ),
   ])
 
-test data floor_parse_list_separator_doubled_separator_control_refuses: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_double_source)),
-        expected_class: "ParseError" as NonEmptyStr,
+test data floor_parse_list_separator_doubled_separator_control_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: parse_list_separator_double_source)),
+        expected_class: "ParseError" as std.types.NonEmptyStr,
       ),
-    row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_double_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: parse_list_separator_double_source)),
     classes: ["ParseError"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])
 
-test data floor_parse_list_separator_green_control_is_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: parse_list_separator_green_source)),
-    selector: selector_all_rows(),
-    cmp: cmp_eq(),
+test data floor_parse_list_separator_green_control_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: parse_list_separator_green_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data floor_cardinality_seam_field_projection_through_optional_is_still_silent: CompileFixtureRow =
-  rows_all([
-    row_classes_eq(
-        fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_hole_source)),
+test data floor_cardinality_seam_field_projection_through_optional_is_still_silent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cardinality_seam_hole_source)),
         classes: ["DeclaredTypeNotInhabited"],
-        severity: severity_blocking(),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
         k: 0,
       ),
-    row_count(
-        fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_hole_source)),
-        selector: selector_all_rows(),
-        cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cardinality_seam_hole_source)),
+        selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+        cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
         k: 0,
-        measure: measure_occurrences(),
+        measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
       ),
   ])
 
-test data floor_cardinality_seam_green_control_is_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_green_source)),
-    selector: selector_all_rows(),
-    cmp: cmp_eq(),
+test data floor_cardinality_seam_green_control_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cardinality_seam_green_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data floor_cardinality_seam_call_argument_refuses_proving_harness_is_live: CompileFixtureRow =
-  rows_all(rows: [
-    row_primary_blocking_class(
-        fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_call_arg_control_source)),
-        expected_class: "DeclaredTypeNotInhabited" as NonEmptyStr,
+test data floor_cardinality_seam_call_argument_refuses_proving_harness_is_live: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cardinality_seam_call_arg_control_source)),
+        expected_class: "DeclaredTypeNotInhabited" as std.types.NonEmptyStr,
       ),
-    row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: cardinality_seam_call_arg_control_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cardinality_seam_call_arg_control_source)),
     classes: ["DeclaredTypeNotInhabited"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   ),
   ])

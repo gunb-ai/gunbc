@@ -1,31 +1,20 @@
 module test.claim.git_remote_ref_cas_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import extdeps.git.object_store { GitObjectId, git_sha1_object_id }
-import extdeps.git.publication_transport {
-  GitRemoteRefCasRequest,
-  GitRemoteRefExpectation,
-  RemoteRefMustBeAbsent,
-  RemoteRefMustEqual,
-  git_remote_ref_lease_word,
-  git_remote_ref_cas_refspec,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data alpha_hex: String = "1111111111111111111111111111111111111111"
 data beta_hex: String = "2222222222222222222222222222222222222222"
 data desired_ref: String = "refs/test/cas-subject"
 
-fn alpha() -> GitObjectId? { git_sha1_object_id(hex: alpha_hex) }
-fn beta() -> GitObjectId? { git_sha1_object_id(hex: beta_hex) }
+fn alpha() -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_sha1_object_id(hex: alpha_hex) }
+fn beta() -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_sha1_object_id(hex: beta_hex) }
 
-fn request_with(expected: GitRemoteRefExpectation) -> GitRemoteRefCasRequest? {
+fn request_with(expected: extdeps.git.publication_transport.GitRemoteRefExpectation) -> extdeps.git.publication_transport.GitRemoteRefCasRequest? {
   match alpha() {
     Present { value: new_oid } =>
       Present {
-        value: GitRemoteRefCasRequest {
+        value: extdeps.git.publication_transport.GitRemoteRefCasRequest {
           remote: "origin",
           ref_name: desired_ref,
           new_oid: new_oid,
@@ -36,23 +25,23 @@ fn request_with(expected: GitRemoteRefExpectation) -> GitRemoteRefCasRequest? {
   }
 }
 
-fn lease_of(expected: GitRemoteRefExpectation) -> String? {
+fn lease_of(expected: extdeps.git.publication_transport.GitRemoteRefExpectation) -> String? {
   match request_with(expected: expected) {
-    Present { value: r } => Present { value: git_remote_ref_lease_word(request: r) as String }
+    Present { value: r } => Present { value: extdeps.git.publication_transport.git_remote_ref_lease_word(request: r) as String }
     none => none
   }
 }
 
-fn lease_is(expected: GitRemoteRefExpectation, want: String) -> Bool {
+fn lease_is(expected: extdeps.git.publication_transport.GitRemoteRefExpectation, want: String) -> Bool {
   match lease_of(expected: expected) {
     Present { value: got } => got == want
     none => false
   }
 }
 
-fn advance_expectation() -> GitRemoteRefExpectation? {
+fn advance_expectation() -> extdeps.git.publication_transport.GitRemoteRefExpectation? {
   match beta() {
-    Present { value: prior } => Present { value: RemoteRefMustEqual { oid: prior } }
+    Present { value: prior } => Present { value: extdeps.git.publication_transport.RemoteRefMustEqual { oid: prior } }
     none => none
   }
 }
@@ -77,19 +66,19 @@ test fn an_advance_leases_the_exact_expected_prior() -> Bool {
 }
 
 test fn a_creation_leases_an_empty_expected_value() -> Bool {
-  lease_is(expected: RemoteRefMustBeAbsent, want: concat("--force-with-lease=", concat(desired_ref, ":")))
+  lease_is(expected: extdeps.git.publication_transport.RemoteRefMustBeAbsent, want: concat("--force-with-lease=", concat(desired_ref, ":")))
 }
 
 test fn the_refspec_names_the_new_oid_and_is_independent_of_the_expectation() -> Bool {
   let want = concat(alpha_hex, concat(":", desired_ref))
-  match request_with(expected: RemoteRefMustBeAbsent) {
+  match request_with(expected: extdeps.git.publication_transport.RemoteRefMustBeAbsent) {
     Present { value: created } =>
       match advance_expectation() {
         Present { value: e } =>
           match request_with(expected: e) {
             Present { value: advanced } =>
-              (git_remote_ref_cas_refspec(request: created) as String) == want
-                && (git_remote_ref_cas_refspec(request: advanced) as String) == want
+              (extdeps.git.publication_transport.git_remote_ref_cas_refspec(request: created) as String) == want
+                && (extdeps.git.publication_transport.git_remote_ref_cas_refspec(request: advanced) as String) == want
             none => false
           }
         none => false

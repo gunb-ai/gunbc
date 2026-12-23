@@ -1,27 +1,7 @@
 module test.claim.live_deploy.pre_swap_admission_serve_compile_inhabitance_witness
 
-import std.types { Bool, String, List, FilePath }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.instruments.host_prelude { witness_bin_release_path }
-import gunbc.live_deploy.spec { deployment_serve_source_roots, roadmap_serve_entry_file }
-import gunbc.live_deploy.pre_swap_admission {
-  observe_serve_entry_compile_clean,
-  serve_command_verdict_of,
-  serve_entry_run_args,
-  serve_entry_bind_probe_listener,
-  serve_entry_probe_socket_path,
-  ServeEntryCompileAdmitted,
-  ServeEntryCompileBlocked,
-  ServeEntryCompileUnobserved,
-}
-import std.optional { Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.shell
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data real_execution_home_doc: String = "Inhabitance for gunbc.live_deploy.pre_swap_admission observe_serve_entry_compile_clean: the checkout's own built gunbc compiles a serve entry under deployment_serve_source_roots to the dag target, and the verdict fold reads that exit and those error lines. Runs the real binary, so it is a LocalRepoWetLane claim."
 
@@ -30,19 +10,19 @@ fn checkout_root() -> String {
 }
 
 fn checkout_gunbc() -> String {
-  witness_bin_release_path(root: checkout_root(), bin_name: "gunbc")
+  gunbc.instruments.host_prelude.witness_bin_release_path(root: checkout_root(), bin_name: "gunbc")
 }
 
 test fn the_checkouts_serve_entry_compiles_clean_through_the_gate_route() -> Bool {
-  match observe_serve_entry_compile_clean(
+  match gunbc.live_deploy.pre_swap_admission.observe_serve_entry_compile_clean(
     repo_root: checkout_root(),
     bin_path: checkout_gunbc(),
-    roots: deployment_serve_source_roots,
-    entry: roadmap_serve_entry_file as String,
+    roots: gunbc.live_deploy.spec.deployment_serve_source_roots,
+    entry: gunbc.live_deploy.spec.roadmap_serve_entry_file as String,
   ) {
-    ServeEntryCompileAdmitted => true
-    ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => false
-    ServeEntryCompileUnobserved { detail: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => true
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => false
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } => false
   }
 }
 
@@ -51,21 +31,21 @@ data staged_probe_dir: String = "dag/test/claim/live_deploy"
 fn staged_verdict_is(source: String, file: String, want_blocked: Bool) -> Bool {
   let relative = join([staged_probe_dir, "/", file], "")
   let absolute = join([checkout_root(), "/", relative], "")
-  let wrote = Filesystem.WriteCreateNew(path: absolute, content: source)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: absolute, content: source)
   if !wrote.success {
     false
   } else {
-    let verdict = observe_serve_entry_compile_clean(
+    let verdict = gunbc.live_deploy.pre_swap_admission.observe_serve_entry_compile_clean(
       repo_root: checkout_root(),
       bin_path: checkout_gunbc(),
-      roots: deployment_serve_source_roots,
+      roots: gunbc.live_deploy.spec.deployment_serve_source_roots,
       entry: relative,
     )
-    let removed = shell.Remove.RecursiveForce(path: absolute as FilePath)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: absolute as std.types.FilePath)
     removed.success && match verdict {
-      ServeEntryCompileBlocked { blocking, diagnostics } => want_blocked && blocking > 0 && any(diagnostics, l => string_contains(s: l, pattern: file))
-      ServeEntryCompileAdmitted => !want_blocked
-      ServeEntryCompileUnobserved { detail: _ } => false
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics } => want_blocked && blocking > 0 && any(diagnostics, l => std.algebra.string_contains(s: l, pattern: file))
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => !want_blocked
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } => false
     }
   }
 }
@@ -81,61 +61,61 @@ test fn a_staged_clean_entry_is_admitted_by_real_execution() -> Bool {
 data served_probe_socket_path: String = "/tmp/gunbc-verdict-fixture/absent/serve.sock"
 
 test fn a_compile_or_type_refusal_is_blocked_not_admitted() -> Bool {
-  match serve_command_verdict_of(
+  match gunbc.live_deploy.pre_swap_admission.serve_command_verdict_of(
     exit_success: false,
     exit_code: 1,
     stderr: "error[E0308]: mismatched types\n  --> dag/gunbc/roadmap/belt_actuate.dag:12:1\n",
     socket_path: served_probe_socket_path,
   ) {
-    ServeEntryCompileBlocked { blocking, diagnostics: _ } => blocking == 1
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics: _ } => blocking == 1
     _ => false
   }
 }
 
 test fn a_bind_refusal_naming_the_probe_socket_is_admitted() -> Bool {
-  match serve_command_verdict_of(
+  match gunbc.live_deploy.pre_swap_admission.serve_command_verdict_of(
     exit_success: false,
     exit_code: 1,
     stderr: "REFUSED: ingress binding: could not open the socket's lock /tmp/gunbc-verdict-fixture/absent/serve.sock.lock: No such file or directory (os error 2)\n",
     socket_path: served_probe_socket_path,
   ) {
-    ServeEntryCompileAdmitted => true
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => true
     _ => false
   }
 }
 
 test fn a_runtime_keyed_refusal_with_the_prefix_is_not_admitted() -> Bool {
-  match serve_command_verdict_of(
+  match gunbc.live_deploy.pre_swap_admission.serve_command_verdict_of(
     exit_success: false,
     exit_code: 1,
     stderr: "REFUSED: ingress binding: runtime-keyed reads not realized by this execution's loaded index: gunbc.roadmap.roadmap_serve.roadmap_serve_handle\n",
     socket_path: served_probe_socket_path,
   ) {
-    ServeEntryCompileUnobserved { detail: _ } => true
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } => true
     _ => false
   }
 }
 
 test fn a_refusal_short_of_bind_is_unobserved_failing_closed() -> Bool {
-  match serve_command_verdict_of(
+  match gunbc.live_deploy.pre_swap_admission.serve_command_verdict_of(
     exit_success: false,
     exit_code: 1,
     stderr: "runtime-keyed reads not realized: roadmap_serve_handle\n",
     socket_path: served_probe_socket_path,
   ) {
-    ServeEntryCompileUnobserved { detail: _ } => true
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } => true
     _ => false
   }
 }
 
 test fn a_clean_exit_without_a_bind_refusal_is_unobserved() -> Bool {
-  match serve_command_verdict_of(
+  match gunbc.live_deploy.pre_swap_admission.serve_command_verdict_of(
     exit_success: true,
     exit_code: 0,
     stderr: "serving at unix:/run/serve.sock\n",
     socket_path: served_probe_socket_path,
   ) {
-    ServeEntryCompileUnobserved { detail: _ } => true
+    gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } => true
     _ => false
   }
 }
@@ -146,34 +126,34 @@ data bind_probe_fixture_handler: String = "serve_seam_probe"
 data bind_probe_fixture_release_revision: String = "0000000000000000000000000000000000000000"
 
 test fn the_served_command_builder_produces_a_bind_refusal_the_classifier_admits() -> Bool {
-  let tmp = shell.Mktemp.Dir()
+  let tmp = extdeps.shell.shell.Mktemp.Dir()
   if !tmp.success {
     false
   } else {
-    let socket_path = serve_entry_probe_socket_path(tmp_dir: tmp.path as String)
+    let socket_path = gunbc.live_deploy.pre_swap_admission.serve_entry_probe_socket_path(tmp_dir: tmp.path as String)
     let run = gunbc.WitnessBin.Run(
       workdir: checkout_root(),
       bin_path: checkout_gunbc(),
-      args: serve_entry_run_args(
-        roots: deployment_serve_source_roots,
+      args: gunbc.live_deploy.pre_swap_admission.serve_entry_run_args(
+        roots: gunbc.live_deploy.spec.deployment_serve_source_roots,
         entry: bind_probe_fixture_entry,
         binding_function: bind_probe_fixture_binding_function,
         handler: bind_probe_fixture_handler,
-        listener: serve_entry_bind_probe_listener(socket_path: socket_path),
+        listener: gunbc.live_deploy.pre_swap_admission.serve_entry_bind_probe_listener(socket_path: socket_path),
         release_revision: bind_probe_fixture_release_revision,
-        cpu_limit_ms: Present { value: 1000 },
-        wall_limit_ms: Present { value: 1000 },
+        cpu_limit_ms: std.optional.Present { value: 1000 },
+        wall_limit_ms: std.optional.Present { value: 1000 },
       ),
-      expect: OutcomeIsData,
+      expect: gunbc.output_policy.OutcomeIsData,
     )
-    let _ = shell.Remove.RecursiveForce(path: tmp.path)
-    match serve_command_verdict_of(
+    let _ = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
+    match gunbc.live_deploy.pre_swap_admission.serve_command_verdict_of(
       exit_success: run.success,
       exit_code: run.exit_code,
       stderr: run.stderr,
       socket_path: socket_path,
     ) {
-      ServeEntryCompileAdmitted => true
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => true
       _ => false
     }
   }

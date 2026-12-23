@@ -1,50 +1,33 @@
 module gunbc.host.virtual_media_boot_selection
 
-import std.types { String }
-import extdeps.toolchain.types { Architecture, architecture_diagnostic_name }
-import extdeps.bmc.ipmi_boot_selection { IpmiBootSelection, uefi_once_boot_selection }
-import extdeps.board_soc { BoardSocArchitectureStanding }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding }
-import extdeps.bmc.capability { BmcFirmwareReleaseCapabilityRow }
-import gunbc.host.controller_capability { controller_capability, CapabilityFactStanding, CapabilityUnestablished }
-import gunbc.host.board_platform_facts { host_board_architecture }
-import gunbc.host.host_capability_row {
-  host_capability_row, HostCapabilityRowResolved, HostCapabilityRowUnobserved,
-  HostCapabilityRowNoCurrentRelease,
-}
-import gunbc.host.megarac_operation_standing { MegaRacOperationEvidence }
-import gunbc.host.bmc_release_capability_catalog {
-  MegaRacReleaseCapabilityKnown, MegaRacReleaseCapabilityUncatalogued,
-  MegaRacReleaseCapabilityAmbiguous,
-}
 
 type VirtualMediaBootSelectionRefusal
   = ArchitectureUnestablished
-  | ArchitectureUnsupported { architecture: Architecture }
+  | ArchitectureUnsupported { architecture: extdeps.toolchain.types.Architecture }
   | VirtualMediaUnestablished
 
 type VirtualMediaBootSelectionOutcome
-  = VirtualMediaBootSelectionAdmitted { selection: IpmiBootSelection, capability_row: BmcFirmwareReleaseCapabilityRow }
+  = VirtualMediaBootSelectionAdmitted { selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection, capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
   | VirtualMediaBootSelectionRefused { cause: VirtualMediaBootSelectionRefusal }
 
 fn virtual_media_boot_selection(
-  arch: BoardSocArchitectureStanding,
-  media: CapabilityFactStanding,
-  capability_row: BmcFirmwareReleaseCapabilityRow?,
+  arch: extdeps.board_soc.BoardSocArchitectureStanding,
+  media: gunbc.host.controller_capability.CapabilityFactStanding,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow?,
 ) -> VirtualMediaBootSelectionOutcome {
   match arch {
     Unestablished => VirtualMediaBootSelectionRefused { cause: ArchitectureUnestablished }
     Established { architecture: a } =>
       if a == Aarch64 {
         match media {
-          CapabilityUnestablished => VirtualMediaBootSelectionRefused { cause: VirtualMediaUnestablished }
+          gunbc.host.controller_capability.CapabilityUnestablished => VirtualMediaBootSelectionRefused { cause: VirtualMediaUnestablished }
           CapabilityEstablished =>
             match capability_row {
               Absent =>
                 VirtualMediaBootSelectionRefused { cause: VirtualMediaUnestablished }
               Present { value: row } =>
                 VirtualMediaBootSelectionAdmitted {
-                  selection: uefi_once_boot_selection(device: IpmiBootCdrom),
+                  selection: extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: IpmiBootCdrom),
                   capability_row: row,
                 }
             }
@@ -56,34 +39,34 @@ fn virtual_media_boot_selection(
 }
 
 type SelectedFromRow {
-  media: CapabilityFactStanding
-  row: BmcFirmwareReleaseCapabilityRow?
+  media: gunbc.host.controller_capability.CapabilityFactStanding
+  row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow?
 }
 
 fn virtual_media_boot_selection_refusal_text(cause: VirtualMediaBootSelectionRefusal) -> String {
   match cause {
     ArchitectureUnestablished => "its board establishes no firmware architecture (the SoC families it admits do not agree, or no board fact is reachable from its observed controller)"
-    ArchitectureUnsupported { architecture: a } => concat("its board establishes ", architecture_diagnostic_name(arch: a) as String, ", which the IPMI virtual-media boot selection cannot express (today only Aarch64 is derivable)")
+    ArchitectureUnsupported { architecture: a } => concat("its board establishes ", extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String, ", which the IPMI virtual-media boot selection cannot express (today only Aarch64 is derivable)")
     VirtualMediaUnestablished => "its controller does not establish a virtual-media surface (the IPMI capability row carries no virtual-media, NBD-proxy, or OEM remote media value)"
   }
 }
 
 
 fn decide_virtual_media_boot_selection(
-  evidence: MegaRacOperationEvidence,
-  access: BmcAccessObservationStanding,
+  evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence,
+  access: extdeps.bmc.access_profile.BmcAccessObservationStanding,
 ) -> VirtualMediaBootSelectionOutcome {
-  let arch = host_board_architecture(access: access)
+  let arch = gunbc.host.board_platform_facts.host_board_architecture(access: access)
   let resolved =
-    match host_capability_row(evidence: evidence, access: access) {
-      HostCapabilityRowResolved { lookup: MegaRacReleaseCapabilityKnown { row: row } } =>
-        SelectedFromRow { media: controller_capability(row: row).virtual_media, row: Present { value: row } }
-      HostCapabilityRowResolved { lookup: MegaRacReleaseCapabilityUncatalogued { firmware: _ } } =>
-        SelectedFromRow { media: CapabilityUnestablished, row: none }
-      HostCapabilityRowResolved { lookup: MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } } =>
-        SelectedFromRow { media: CapabilityUnestablished, row: none }
-      HostCapabilityRowUnobserved { endpoint: _ } => SelectedFromRow { media: CapabilityUnestablished, row: none }
-      HostCapabilityRowNoCurrentRelease { endpoint: _ } => SelectedFromRow { media: CapabilityUnestablished, row: none }
+    match gunbc.host.host_capability_row.host_capability_row(evidence: evidence, access: access) {
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityKnown { row: row } } =>
+        SelectedFromRow { media: gunbc.host.controller_capability.controller_capability(row: row).virtual_media, row: Present { value: row } }
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityUncatalogued { firmware: _ } } =>
+        SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
+      gunbc.host.host_capability_row.HostCapabilityRowResolved { lookup: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityAmbiguous { firmware: _, count: _ } } =>
+        SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
+      gunbc.host.host_capability_row.HostCapabilityRowUnobserved { endpoint: _ } => SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
+      gunbc.host.host_capability_row.HostCapabilityRowNoCurrentRelease { endpoint: _ } => SelectedFromRow { media: gunbc.host.controller_capability.CapabilityUnestablished, row: none }
     }
   virtual_media_boot_selection(arch: arch, media: resolved.media, capability_row: resolved.row)
 }

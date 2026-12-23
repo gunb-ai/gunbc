@@ -1,38 +1,7 @@
 module gunbc.runner.runner_revision_job_image
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.resources { Filesystem }
-import std.measure { Mebibyte, mebibyte }
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import extdeps.tools.gnu_coreutils { rm_force_command, ln_symbolic_force_command }
-import gunbc.compute.toolchain_guest_image { toolchain_layer_install_commands, toolchain_layer_check_commands }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.e2fsprogs { Ext4, mke2fs_populate_command }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.rust.rustc { rustc_version_command }
-import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted }
-import gunbc.compute.vm_guest_artifacts {
-  runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact, runner_guest_base_artifact_path,
-  guest_artifact_verdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact, ArtifactBuildReceipt,
-  ArtifactContradictsPin, ArtifactNotMeasured,
-}
-import gunbc.runner.runner_revision_job_toolchain {
-  RevisionJobToolchainClosure, toolchain_tree_commands, toolchain_receipt_lines,
-  prepare_toolchain_closure, ToolchainClosurePrepared, PinnedRowsUnproven, ToolchainClosureRefused,
-}
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.runner.runner_guest_image { runner_guest_agent_target }
-import gunbc.runner.runner_revision_job_guest {
-  RevisionJobGuestUnit, RevisionJobGuestUnitRendered, RevisionJobGuestUnitRefused, revision_job_guest_unit,
-  revision_job_vendor_dir, revision_job_image_cargo_config,
-}
-import gunbc.runner.workspace_guest_image { workspace_image_file_protected }
 
-data revision_job_image_size: Mebibyte = mebibyte(count: 8192)
+data revision_job_image_size: std.measure.Mebibyte = std.measure.mebibyte(count: 8192)
 data revision_job_unit_name: String = "gunbc-revision-job.service"
 
 fn revision_job_tree_path(root: String) -> String { concat(root, "/revision-job-tree") }
@@ -49,135 +18,135 @@ fn revision_job_cargo_config() -> String {
     "replace-with = \"vendored\"\n",
     "\n",
     "[source.vendored]\n",
-    "directory = \"", revision_job_vendor_dir, "\"\n",
+    "directory = \"", gunbc.runner.runner_revision_job_guest.revision_job_vendor_dir, "\"\n",
   ], "")
 }
 
-fn revision_job_image_tree_commands(root: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+fn revision_job_image_tree_commands(root: String, rust_dist_dir: String, toolchain: std.types.List<extdeps.exec.command.ArgvCommand>) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   let tree = revision_job_tree_path(root: root)
-  toolchain_layer_install_commands(root: root, tree: tree, rust_dist_dir: rust_dist_dir, toolchain: toolchain)
+  gunbc.compute.toolchain_guest_image.toolchain_layer_install_commands(root: root, tree: tree, rust_dist_dir: rust_dist_dir, toolchain: toolchain)
     + revision_job_state_commands(tree: tree)
-    + toolchain_layer_check_commands(tree: tree)
+    + gunbc.compute.toolchain_guest_image.toolchain_layer_check_commands(tree: tree)
 }
 
-fn revision_job_state_commands(tree: String) -> List<ArgvCommand> {
-  let unit_wants = join([tree, "/etc/systemd/system/", runner_guest_agent_target as String, ".wants"], "")
+fn revision_job_state_commands(tree: String) -> std.types.List<extdeps.exec.command.ArgvCommand> {
+  let unit_wants = join([tree, "/etc/systemd/system/", gunbc.runner.runner_guest_image.runner_guest_agent_target as String, ".wants"], "")
   [
-    mkdir_parents_command(path: concat(tree, "/work")),
-    mkdir_parents_command(path: unit_wants),
-    ln_symbolic_force_command(target: "/proc/net/pnp", link_name: concat(tree, "/etc/resolv.conf")),
-    ln_symbolic_force_command(target: concat("../", revision_job_unit_name), link_name: join([unit_wants, "/", revision_job_unit_name], "")),
-    rm_force_command(path: concat(tree, "/etc/systemd/system/sysinit.target.wants/fcnet.service")),
+    extdeps.tools.mkdir.mkdir_parents_command(path: concat(tree, "/work")),
+    extdeps.tools.mkdir.mkdir_parents_command(path: unit_wants),
+    extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: "/proc/net/pnp", link_name: concat(tree, "/etc/resolv.conf")),
+    extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: concat("../", revision_job_unit_name), link_name: join([unit_wants, "/", revision_job_unit_name], "")),
+    extdeps.tools.gnu_coreutils.rm_force_command(path: concat(tree, "/etc/systemd/system/sysinit.target.wants/fcnet.service")),
   ]
 }
 
-fn revision_job_write_toolchain_receipt(root: String, closure: RevisionJobToolchainClosure) -> Bool {
-  match run_shell_command_capture(command: rustc_version_command(rustc: concat(revision_job_tree_path(root: root), "/usr/local/bin/rustc")), transport: LocalExec) {
-    ProcessOutputPresent { text: t } => {
-      let words: List<String> = trim(s: t).split(delimiter: " ")
+fn revision_job_write_toolchain_receipt(root: String, closure: gunbc.runner.runner_revision_job_toolchain.RevisionJobToolchainClosure) -> Bool {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.rust.rustc.rustc_version_command(rustc: concat(revision_job_tree_path(root: root), "/usr/local/bin/rustc")), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => {
+      let words: std.types.List<String> = std.algebra.trim(s: t).split(delimiter: " ")
       match skip(words, 1).first() {
-        Present { value: version } => Filesystem.Write(path: revision_job_toolchain_receipt_path(root: root), content: concat(concat(version, "\n"), toolchain_receipt_lines(closure: closure))).success
-        Absent => false
+        std.optional.Present { value: version } => std.resources.Filesystem.Write(path: revision_job_toolchain_receipt_path(root: root), content: concat(concat(version, "\n"), gunbc.runner.runner_revision_job_toolchain.toolchain_receipt_lines(closure: closure))).success
+        std.optional.Absent => false
       }
     }
-    ProcessOutputAbsent => false
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputAbsent => false
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
   }
 }
 
-fn revision_job_run_commands(commands: List<ArgvCommand>) -> Bool {
+fn revision_job_run_commands(commands: std.types.List<extdeps.exec.command.ArgvCommand>) -> Bool {
   fold(commands, init: true, f: (ok, command) => if ok {
-    process_outcome_admitted(outcome: run_shell_command_capture(command: command, transport: LocalExec))
+    gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec))
   } else { false })
 }
 
 type RevisionJobImageBuild
-  = RevisionJobImageBuilt { image: String, sha256: NonEmptyStr }
+  = RevisionJobImageBuilt { image: String, sha256: std.types.NonEmptyStr }
   | RevisionJobImageRefused { reason: String }
-  | RevisionJobImageToolchainClosureMissing { missing: List<String> }
+  | RevisionJobImageToolchainClosureMissing { missing: std.types.List<String> }
 
-data revision_job_toolchain_closure_inputs: List<String> = ["git", "cc", "ld", "libc6-dev"]
+data revision_job_toolchain_closure_inputs: std.types.List<String> = ["git", "cc", "ld", "libc6-dev"]
 
 fn pinned(artifact_path: String, artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> Bool {
-  match guest_artifact_verdict(artifact: artifact, observed: sha256sum_file_digest_via_shell(path: artifact_path as NonEmptyStr)) {
-    ArtifactMatchesPin => true
-    ArtifactUnpinnedFirstContact { digest_hex: _ } => false
-    ArtifactBuildReceipt { digest_hex: _ } => false
-    ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => false
-    ArtifactNotMeasured { reason: _ } => false
+  match gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(artifact: artifact, observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: artifact_path as std.types.NonEmptyStr)) {
+    gunbc.compute.vm_guest_artifacts.ArtifactMatchesPin => true
+    gunbc.compute.vm_guest_artifacts.ArtifactUnpinnedFirstContact { digest_hex: _ } => false
+    gunbc.compute.vm_guest_artifacts.ArtifactBuildReceipt { digest_hex: _ } => false
+    gunbc.compute.vm_guest_artifacts.ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => false
+    gunbc.compute.vm_guest_artifacts.ArtifactNotMeasured { reason: _ } => false
   }
 }
 
-fn revision_job_image_build(root: String, rust_dist_dir: String, closure: RevisionJobToolchainClosure?) -> RevisionJobImageBuild {
+fn revision_job_image_build(root: String, rust_dist_dir: String, closure: gunbc.runner.runner_revision_job_toolchain.RevisionJobToolchainClosure?) -> RevisionJobImageBuild {
   let tree = revision_job_tree_path(root: root)
   match closure {
-  Absent => RevisionJobImageToolchainClosureMissing { missing: revision_job_toolchain_closure_inputs }
-  Present { value: c } =>
-  if !pinned(artifact_path: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), artifact: runner_guest_base_rootfs_artifact) {
+  std.optional.Absent => RevisionJobImageToolchainClosureMissing { missing: revision_job_toolchain_closure_inputs }
+  std.optional.Present { value: c } =>
+  if !pinned(artifact_path: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact), artifact: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact) {
     RevisionJobImageRefused { reason: "the base rootfs does not match its pin" }
-  } else if !pinned(artifact_path: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), artifact: guest_toolchain_rust_dist_artifact) {
+  } else if !pinned(artifact_path: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact), artifact: gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact) {
     RevisionJobImageRefused { reason: "the Rust standalone dist does not match its upstream-published pin" }
-  } else if !revision_job_run_commands(commands: revision_job_image_tree_commands(root: root, rust_dist_dir: rust_dist_dir, toolchain: toolchain_tree_commands(tree: tree, closure: c))) {
+  } else if !revision_job_run_commands(commands: revision_job_image_tree_commands(root: root, rust_dist_dir: rust_dist_dir, toolchain: gunbc.runner.runner_revision_job_toolchain.toolchain_tree_commands(tree: tree, closure: c))) {
     RevisionJobImageRefused { reason: "a tree step failed: the base, the toolchain install, or a required tool (git, tar, cargo, rustc) is missing" }
-  } else { match revision_job_guest_unit() {
-    RevisionJobGuestUnitRefused { reason: r } => RevisionJobImageRefused { reason: concat("the guest unit refused to render: ", r as String) }
-    RevisionJobGuestUnitRendered { unit: u } =>
-      if !Filesystem.Write(path: concat(tree, "/etc/fstab"), content: revision_job_fstab()).success
-        || !Filesystem.Write(path: join([tree, "/etc/systemd/system/", revision_job_unit_name], ""), content: serialize_systemd_unit_file(file: u)).success
-        || !Filesystem.Write(path: concat(tree, revision_job_image_cargo_config), content: revision_job_cargo_config()).success
+  } else { match gunbc.runner.runner_revision_job_guest.revision_job_guest_unit() {
+    gunbc.runner.runner_revision_job_guest.RevisionJobGuestUnitRefused { reason: r } => RevisionJobImageRefused { reason: concat("the guest unit refused to render: ", r as String) }
+    gunbc.runner.runner_revision_job_guest.RevisionJobGuestUnitRendered { unit: u } =>
+      if !std.resources.Filesystem.Write(path: concat(tree, "/etc/fstab"), content: revision_job_fstab()).success
+        || !std.resources.Filesystem.Write(path: join([tree, "/etc/systemd/system/", revision_job_unit_name], ""), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: u)).success
+        || !std.resources.Filesystem.Write(path: concat(tree, gunbc.runner.runner_revision_job_guest.revision_job_image_cargo_config), content: revision_job_cargo_config()).success
         || !revision_job_write_toolchain_receipt(root: root, closure: c) {
         RevisionJobImageRefused { reason: "writing the image's files failed" }
-      } else if !revision_job_run_commands(commands: [rm_force_command(path: revision_job_image_path(root: root)),
-          mke2fs_populate_command(fs: Ext4, image_path: revision_job_image_path(root: root), from_directory: tree, size: revision_job_image_size)]) {
+      } else if !revision_job_run_commands(commands: [extdeps.tools.gnu_coreutils.rm_force_command(path: revision_job_image_path(root: root)),
+          extdeps.tools.e2fsprogs.mke2fs_populate_command(fs: extdeps.tools.e2fsprogs.Ext4, image_path: revision_job_image_path(root: root), from_directory: tree, size: revision_job_image_size)]) {
         RevisionJobImageRefused { reason: "packing the image failed" }
-      } else { match sha256sum_file_digest_via_shell(path: revision_job_image_path(root: root) as NonEmptyStr) {
-        Sha256FileDigestUnavailable { path: _, reason: r } => RevisionJobImageRefused { reason: r }
-        Sha256FileDigest { digest: d } => RevisionJobImageBuilt { image: revision_job_image_path(root: root), sha256: d.hex as NonEmptyStr }
+      } else { match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: revision_job_image_path(root: root) as std.types.NonEmptyStr) {
+        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => RevisionJobImageRefused { reason: r }
+        extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => RevisionJobImageBuilt { image: revision_job_image_path(root: root), sha256: d.hex as std.types.NonEmptyStr }
       } }
   } }
   }
 }
 
-fn revision_job_image_build_core(root: String, rust_dist_dir: String, store: String, debs: String) -> ProcessExit {
-  match prepare_toolchain_closure(store: store, debs_dir: debs) {
-    PinnedRowsUnproven { rows_digest: d, expected_receipt: r } =>
-      exit_failure(reason: join(["revision_job_image: the pinned toolchain rows ", d, " are unproven; no receipt at ", r, " (prove_toolchain_rows writes it; revision_job_image_build_wet runs it first)"], ""))
-    ToolchainClosureRefused { reasons: rs } => exit_failure(reason: concat("revision_job_image: the toolchain closure refused:\n", join(rs, "\n")))
-    ToolchainClosurePrepared { closure: c } => match revision_job_image_build(root: root, rust_dist_dir: rust_dist_dir, closure: Present { value: c }) {
+fn revision_job_image_build_core(root: String, rust_dist_dir: String, store: String, debs: String) -> std.process.ProcessExit {
+  match gunbc.runner.runner_revision_job_toolchain.prepare_toolchain_closure(store: store, debs_dir: debs) {
+    gunbc.runner.runner_revision_job_toolchain.PinnedRowsUnproven { rows_digest: d, expected_receipt: r } =>
+      std.process.exit_failure(reason: join(["revision_job_image: the pinned toolchain rows ", d, " are unproven; no receipt at ", r, " (prove_toolchain_rows writes it; revision_job_image_build_wet runs it first)"], ""))
+    gunbc.runner.runner_revision_job_toolchain.ToolchainClosureRefused { reasons: rs } => std.process.exit_failure(reason: concat("revision_job_image: the toolchain closure refused:\n", join(rs, "\n")))
+    gunbc.runner.runner_revision_job_toolchain.ToolchainClosurePrepared { closure: c } => match revision_job_image_build(root: root, rust_dist_dir: rust_dist_dir, closure: (std.optional.Present { value: c })) {
       RevisionJobImageBuilt { image: i, sha256: d } =>
-        if Filesystem.Write(path: concat(i, ".sha256"), content: concat(d as String, "\n")).success { ExitSuccess }
-        else { exit_failure(reason: concat("revision_job_image: built, but the digest could not be written beside ", i)) }
-      RevisionJobImageRefused { reason: r } => exit_failure(reason: concat("revision_job_image: ", r))
-      RevisionJobImageToolchainClosureMissing { missing: m } => exit_failure(reason: concat("revision_job_image: closure missing ", join(m, ",")))
+        if std.resources.Filesystem.Write(path: concat(i, ".sha256"), content: concat(d as String, "\n")).success { std.process.ExitSuccess }
+        else { std.process.exit_failure(reason: concat("revision_job_image: built, but the digest could not be written beside ", i)) }
+      RevisionJobImageRefused { reason: r } => std.process.exit_failure(reason: concat("revision_job_image: ", r))
+      RevisionJobImageToolchainClosureMissing { missing: m } => std.process.exit_failure(reason: concat("revision_job_image: closure missing ", join(m, ",")))
     }
   }
 }
 
 type VerifiedRevisionJobImage sole_constructor {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   kernel: String
   rootfs: String
-  toolchain: NonEmptyStr
+  toolchain: std.types.NonEmptyStr
 }
 
 type RevisionJobImageAdmission
   = RevisionJobImageVerified { image: VerifiedRevisionJobImage }
   | RevisionJobImageNotAdmitted { reason: String }
 
-fn verify_revision_job_image(image_dir: String, expected_sha256: NonEmptyStr) -> RevisionJobImageAdmission {
+fn verify_revision_job_image(image_dir: String, expected_sha256: std.types.NonEmptyStr) -> RevisionJobImageAdmission {
   let kernel = concat(image_dir, "/vmlinux")
   let rootfs = concat(image_dir, "/rootfs.ext4")
   let toolchain_path = concat(image_dir, "/toolchain")
-  if !workspace_image_file_protected(path: kernel) || !workspace_image_file_protected(path: rootfs) || !workspace_image_file_protected(path: toolchain_path) {
+  if !gunbc.runner.workspace_guest_image.workspace_image_file_protected(path: kernel) || !gunbc.runner.workspace_guest_image.workspace_image_file_protected(path: rootfs) || !gunbc.runner.workspace_guest_image.workspace_image_file_protected(path: toolchain_path) {
     RevisionJobImageNotAdmitted { reason: "revision-job image files must be installed root-owned and protected" }
-  } else { match sha256sum_file_digest_via_shell(path: rootfs as NonEmptyStr) {
-    Sha256FileDigestUnavailable { path: _, reason: r } => RevisionJobImageNotAdmitted { reason: r }
-    Sha256FileDigest { digest: d } =>
+  } else { match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: rootfs as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => RevisionJobImageNotAdmitted { reason: r }
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
       if (d.hex as String) != (expected_sha256 as String) { RevisionJobImageNotAdmitted { reason: "the installed rootfs contradicts the admitted image identity" } }
       else {
-        let t = trim(s: Filesystem.Read(path: toolchain_path).content)
+        let t = std.algebra.trim(s: std.resources.Filesystem.Read(path: toolchain_path).content)
         if t == "" { RevisionJobImageNotAdmitted { reason: "the image's toolchain receipt is empty" } }
-        else { RevisionJobImageVerified { image: VerifiedRevisionJobImage { identity: expected_sha256, kernel: kernel, rootfs: rootfs, toolchain: t as NonEmptyStr } } }
+        else { RevisionJobImageVerified { image: VerifiedRevisionJobImage { identity: expected_sha256, kernel: kernel, rootfs: rootfs, toolchain: t as std.types.NonEmptyStr } } }
       }
   } }
 }

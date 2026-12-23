@@ -1,18 +1,11 @@
 module gunbc.econ.margin_envelope
 
-import extdeps.sec.facts {
-  FiledMonetaryFact,
-  filed_amount,
-  usd_whole_dollars_count,
-}
-import std.measure { BasisPoint, basis_point, basis_point_count }
-import std.nat { Nat }
 
 type MarginKind = GrossMargin | OperatingMargin
 
 type MarginEnvelope {
-  margin_low_bp: BasisPoint
-  margin_high_bp: BasisPoint
+  margin_low_bp: std.measure.BasisPoint
+  margin_high_bp: std.measure.BasisPoint
 }
 
 type MarginEnvelopeRefusalCause
@@ -25,7 +18,7 @@ type MarginEnvelopeResult
   = MarginEnvelopeDerived { envelope: MarginEnvelope, margin_kind: MarginKind }
   | MarginEnvelopeRefused { cause: MarginEnvelopeRefusalCause }
 
-fn margin_envelope_from_whole_dollar_counts(revenue: Nat, profit: Nat) -> MarginEnvelope? {
+fn margin_envelope_from_whole_dollar_counts(revenue: std.nat.Nat, profit: std.nat.Nat) -> MarginEnvelope? {
   if revenue <= 0 {
     none
   } else {
@@ -33,24 +26,24 @@ fn margin_envelope_from_whole_dollar_counts(revenue: Nat, profit: Nat) -> Margin
     let high_count = ((profit * 10000) + revenue - 1) / revenue
     Present {
       value: MarginEnvelope {
-        margin_low_bp: basis_point(count: low_count),
-        margin_high_bp: basis_point(count: high_count),
+        margin_low_bp: std.measure.basis_point(count: low_count),
+        margin_high_bp: std.measure.basis_point(count: high_count),
       }
     }
   }
 }
 
 fn derive_margin_envelope_from_filed_facts(
-  revenue: FiledMonetaryFact,
-  profit: FiledMonetaryFact,
+  revenue: extdeps.sec.facts.FiledMonetaryFact,
+  profit: extdeps.sec.facts.FiledMonetaryFact,
   margin_kind: MarginKind,
 ) -> MarginEnvelopeResult {
-  match filed_amount(fact: revenue) {
+  match extdeps.sec.facts.filed_amount(fact: revenue) {
     Present { value: rev } =>
-      match filed_amount(fact: profit) {
+      match extdeps.sec.facts.filed_amount(fact: profit) {
         Present { value: prf } => {
-          let rev_count = usd_whole_dollars_count(m: rev)
-          let prf_count = usd_whole_dollars_count(m: prf)
+          let rev_count = extdeps.sec.facts.usd_whole_dollars_count(m: rev)
+          let prf_count = extdeps.sec.facts.usd_whole_dollars_count(m: prf)
           if rev_count <= 0 {
             MarginEnvelopeRefused { cause: RevenueNonPositive }
           } else {
@@ -67,8 +60,8 @@ fn derive_margin_envelope_from_filed_facts(
   }
 }
 
-fn margin_envelope_in_band(envelope: MarginEnvelope, low_bp: BasisPoint, high_bp: BasisPoint) -> Bool {
-  (basis_point_count(bp: envelope.margin_low_bp) >= basis_point_count(bp: low_bp))
-    && (basis_point_count(bp: envelope.margin_high_bp) <= basis_point_count(bp: high_bp))
-    && (basis_point_count(bp: envelope.margin_low_bp) <= basis_point_count(bp: envelope.margin_high_bp))
+fn margin_envelope_in_band(envelope: MarginEnvelope, low_bp: std.measure.BasisPoint, high_bp: std.measure.BasisPoint) -> Bool {
+  (std.measure.basis_point_count(bp: envelope.margin_low_bp) >= std.measure.basis_point_count(bp: low_bp))
+    && (std.measure.basis_point_count(bp: envelope.margin_high_bp) <= std.measure.basis_point_count(bp: high_bp))
+    && (std.measure.basis_point_count(bp: envelope.margin_low_bp) <= std.measure.basis_point_count(bp: envelope.margin_high_bp))
 }

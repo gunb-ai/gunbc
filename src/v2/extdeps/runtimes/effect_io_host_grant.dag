@@ -1,32 +1,9 @@
 module v2.extdeps.runtimes.effect_io_host_grant
 
-import std.types { String, List, Bool }
-import std.execution_mode {
-  ExecutionMode,
-  execution_mode_is_wet_dispatch
-}
-import std.effect_grant {
-  Verb, Read, Write,
-  UriTree, ServiceOpTree, CodeNameTree,
-  NamespacePosition,
-  RealTransport, Replay,
-  LifecycleByConvention,
-  Grant, Envelope,
-  admit_effect,
-}
-import std.access { AccessDecision }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import v2.extdeps.runtimes.v2_effect_io_pure {
-  EffectIoResourceBackend,
-  EffectIoResourceLocator,
-  FileResourceBackend,
-  HttpResourceBackend,
-  StorageResourceBackend,
-}
 
-data effect_io_host_frame: Frame = Frame {
+data effect_io_host_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame {
   name: "effect-io-host",
-  kind: SharedStateFrame
+  kind: std.materialization_ladder.SharedStateFrame
 }
 
 data effect_io_host_http_authority: String = "effect-io.local"
@@ -35,88 +12,88 @@ data effect_io_host_storage_service: String = "effect-io-storage"
 
 data effect_io_host_replay_fixture: String = "effect-io-host-replay"
 
-fn effect_io_host_backend_root(backend: EffectIoResourceBackend) -> NamespacePosition {
+fn effect_io_host_backend_root(backend: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceBackend) -> std.effect_grant.NamespacePosition {
   match backend {
-    FileResourceBackend =>
-      NamespacePosition {
-        tree: CodeNameTree,
+    v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend =>
+      std.effect_grant.NamespacePosition {
+        tree: std.effect_grant.CodeNameTree,
         path: ["effect-io", "file"]
       }
-    HttpResourceBackend =>
-      NamespacePosition {
-        tree: UriTree,
+    v2.extdeps.runtimes.v2_effect_io_pure.HttpResourceBackend =>
+      std.effect_grant.NamespacePosition {
+        tree: std.effect_grant.UriTree,
         path: [effect_io_host_http_authority]
       }
-    StorageResourceBackend =>
-      NamespacePosition {
-        tree: ServiceOpTree { service: effect_io_host_storage_service },
+    v2.extdeps.runtimes.v2_effect_io_pure.StorageResourceBackend =>
+      std.effect_grant.NamespacePosition {
+        tree: std.effect_grant.ServiceOpTree { service: effect_io_host_storage_service },
         path: [effect_io_host_storage_service]
       }
   }
 }
 
 fn effect_io_host_locator_position(
-  backend: EffectIoResourceBackend,
-  locator: EffectIoResourceLocator
-) -> NamespacePosition {
+  backend: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceBackend,
+  locator: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceLocator
+) -> std.effect_grant.NamespacePosition {
   match backend {
-    FileResourceBackend =>
-      NamespacePosition {
-        tree: CodeNameTree,
+    v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend =>
+      std.effect_grant.NamespacePosition {
+        tree: std.effect_grant.CodeNameTree,
         path: ["effect-io", "file", locator.identity]
       }
-    HttpResourceBackend =>
-      NamespacePosition {
-        tree: UriTree,
+    v2.extdeps.runtimes.v2_effect_io_pure.HttpResourceBackend =>
+      std.effect_grant.NamespacePosition {
+        tree: std.effect_grant.UriTree,
         path: [effect_io_host_http_authority, locator.identity]
       }
-    StorageResourceBackend =>
-      NamespacePosition {
-        tree: ServiceOpTree { service: effect_io_host_storage_service },
+    v2.extdeps.runtimes.v2_effect_io_pure.StorageResourceBackend =>
+      std.effect_grant.NamespacePosition {
+        tree: std.effect_grant.ServiceOpTree { service: effect_io_host_storage_service },
         path: [effect_io_host_storage_service, locator.identity]
       }
   }
 }
 
-fn effect_io_host_hermetic_envelope(backend: EffectIoResourceBackend) -> Envelope {
-  Envelope {
+fn effect_io_host_hermetic_envelope(backend: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceBackend) -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: effect_io_host_frame,
     grants: [
-      Grant {
-        verb: Read,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
         root: effect_io_host_backend_root(backend: backend),
-        binding: Replay { fixture_store: effect_io_host_replay_fixture },
-        lifecycle: LifecycleByConvention
+        binding: std.effect_grant.Replay { fixture_store: effect_io_host_replay_fixture },
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
     ]
   }
 }
 
-fn effect_io_host_wet_envelope(backend: EffectIoResourceBackend) -> Envelope {
-  Envelope {
+fn effect_io_host_wet_envelope(backend: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceBackend) -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: effect_io_host_frame,
     grants: [
-      Grant {
-        verb: Read,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
         root: effect_io_host_backend_root(backend: backend),
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
-      Grant {
-        verb: Write,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
         root: effect_io_host_backend_root(backend: backend),
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
     ]
   }
 }
 
 fn effect_io_host_envelope(
-  mode: ExecutionMode,
-  backend: EffectIoResourceBackend
-) -> Envelope {
-  if execution_mode_is_wet_dispatch(mode: mode) {
+  mode: std.execution_mode.ExecutionMode,
+  backend: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceBackend
+) -> std.effect_grant.Envelope {
+  if std.execution_mode.execution_mode_is_wet_dispatch(mode: mode) {
     effect_io_host_wet_envelope(backend: backend)
   } else {
     effect_io_host_hermetic_envelope(backend: backend)
@@ -124,12 +101,12 @@ fn effect_io_host_envelope(
 }
 
 fn effect_io_host_write_admissible(
-  env: Envelope,
-  locator: EffectIoResourceLocator
-) -> AccessDecision {
-  admit_effect(
+  env: std.effect_grant.Envelope,
+  locator: v2.extdeps.runtimes.v2_effect_io_pure.EffectIoResourceLocator
+) -> std.access.AccessDecision {
+  std.effect_grant.admit_effect(
     env: env,
-    verb: Write,
+    verb: std.effect_grant.Write,
     target: effect_io_host_locator_position(backend: locator.backend, locator: locator)
   )
 }

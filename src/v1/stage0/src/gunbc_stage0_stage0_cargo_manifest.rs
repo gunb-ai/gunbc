@@ -2,11 +2,8 @@
 // Source module: gunbc.stage0.stage0_cargo_manifest
 
 use self::CargoManifestBinParse::*;
-pub use crate::std_algebra::{string_contains, trim};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
+use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -342,7 +339,7 @@ pub fn stage0_source_dir_relative_to_package() -> String {
 pub fn stage0_cargo_bin_paths_observation_ref() -> Rc<DeclarationRef> {
     thread_local! {
             static CACHED: Rc<DeclarationRef> = {
-                Rc::new(DeclarationRef {
+                Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.stage0.stage0_rust_host_observation".to_string(),
         decl_name: "current_stage0_rust_source_observation".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),

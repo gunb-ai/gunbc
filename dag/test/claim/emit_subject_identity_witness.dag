@@ -1,97 +1,82 @@
 module test.claim.emit_subject_identity_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.resolution_policy { NameResolutionPolicy, ImportScoped, NamespaceOnlyY }
-import gunbc.emit_subject_identity {
-  EmitSubjectKind, ModuleClosure, DeclarationSurface, ProductClosure,
-  EmitSubjectKey, emit_subject_key_text, emit_subject_kind_text, name_resolution_policy_text,
-  MembershipObservation, MembershipObserved, MembershipUnobservable,
-  SubjectMembership, unobserved_resolution_candidates,
-  MembershipInvariantStanding, MembershipInvariantHolds, MembershipInvariantViolated,
-  MembershipInvariantNotEvaluated,
-  candidates_within_closure, closure_within_checked, membership_invariant_rows,
-  EmitSubjectMatrix, SubjectMatrix, SubjectMatrixRefused,
-  emit_subject_matrix, emit_subject_kinds,
-  subject_key_roster_contains, orphan_admission_keys
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn key(root: String, kind: gunbc.emit_subject_identity.EmitSubjectKind) -> gunbc.emit_subject_identity.EmitSubjectKey {
+  gunbc.emit_subject_identity.EmitSubjectKey { root: root, kind: kind, resolution_policy: v2.std.resolution_policy.NamespaceOnlyY }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn key(root: String, kind: EmitSubjectKind) -> EmitSubjectKey {
-  EmitSubjectKey { root: root, kind: kind, resolution_policy: NamespaceOnlyY }
+fn observed(ms: List<String>) -> gunbc.emit_subject_identity.MembershipObservation {
+  gunbc.emit_subject_identity.MembershipObserved { members: ms }
 }
 
-fn observed(ms: List<String>) -> MembershipObservation {
-  MembershipObserved { members: ms }
-}
-
-fn standing_holds(s: MembershipInvariantStanding) -> Bool {
+fn standing_holds(s: gunbc.emit_subject_identity.MembershipInvariantStanding) -> Bool {
   match s {
-    MembershipInvariantHolds => true
-    MembershipInvariantViolated { relation: _, outside: _ } => false
-    MembershipInvariantNotEvaluated { relation: _, cause: _ } => false
+    gunbc.emit_subject_identity.MembershipInvariantHolds => true
+    gunbc.emit_subject_identity.MembershipInvariantViolated { relation: _, outside: _ } => false
+    gunbc.emit_subject_identity.MembershipInvariantNotEvaluated { relation: _, cause: _ } => false
   }
 }
 
-fn standing_is_not_evaluated(s: MembershipInvariantStanding) -> Bool {
+fn standing_is_not_evaluated(s: gunbc.emit_subject_identity.MembershipInvariantStanding) -> Bool {
   match s {
-    MembershipInvariantHolds => false
-    MembershipInvariantViolated { relation: _, outside: _ } => false
-    MembershipInvariantNotEvaluated { relation: _, cause: _ } => true
+    gunbc.emit_subject_identity.MembershipInvariantHolds => false
+    gunbc.emit_subject_identity.MembershipInvariantViolated { relation: _, outside: _ } => false
+    gunbc.emit_subject_identity.MembershipInvariantNotEvaluated { relation: _, cause: _ } => true
   }
 }
 
-fn standing_outside(s: MembershipInvariantStanding) -> List<String> {
+fn standing_outside(s: gunbc.emit_subject_identity.MembershipInvariantStanding) -> List<String> {
   match s {
-    MembershipInvariantHolds => []
-    MembershipInvariantViolated { relation: _, outside: os } => os
-    MembershipInvariantNotEvaluated { relation: _, cause: _ } => []
+    gunbc.emit_subject_identity.MembershipInvariantHolds => []
+    gunbc.emit_subject_identity.MembershipInvariantViolated { relation: _, outside: os } => os
+    gunbc.emit_subject_identity.MembershipInvariantNotEvaluated { relation: _, cause: _ } => []
   }
 }
 
 test fn one_root_under_three_kinds_is_three_distinct_subjects() -> Bool {
-  let a = emit_subject_key_text(key: key(root: "dag/std/logic.dag", kind: ModuleClosure))
-  let b = emit_subject_key_text(key: key(root: "dag/std/logic.dag", kind: DeclarationSurface))
-  let c = emit_subject_key_text(key: key(root: "dag/std/logic.dag", kind: ProductClosure))
+  let a = gunbc.emit_subject_identity.emit_subject_key_text(key: key(root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ModuleClosure))
+  let b = gunbc.emit_subject_identity.emit_subject_key_text(key: key(root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.DeclarationSurface))
+  let c = gunbc.emit_subject_identity.emit_subject_key_text(key: key(root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ProductClosure))
   (a != b) && (b != c) && (a != c)
 }
 
 test fn the_same_root_and_kind_under_two_policies_are_two_subjects() -> Bool {
-  let scoped = EmitSubjectKey { root: "dag/std/logic.dag", kind: ModuleClosure, resolution_policy: ImportScoped }
-  let namespaced = EmitSubjectKey { root: "dag/std/logic.dag", kind: ModuleClosure, resolution_policy: NamespaceOnlyY }
-  emit_subject_key_text(key: scoped) != emit_subject_key_text(key: namespaced)
+  let scoped = gunbc.emit_subject_identity.EmitSubjectKey { root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ModuleClosure, resolution_policy: v2.std.resolution_policy.ImportScoped }
+  let namespaced = gunbc.emit_subject_identity.EmitSubjectKey { root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ModuleClosure, resolution_policy: v2.std.resolution_policy.NamespaceOnlyY }
+  gunbc.emit_subject_identity.emit_subject_key_text(key: scoped) != gunbc.emit_subject_identity.emit_subject_key_text(key: namespaced)
 }
 
 test fn the_three_kinds_and_two_policies_render_distinctly() -> Bool {
-  (emit_subject_kind_text(kind: ModuleClosure) != emit_subject_kind_text(kind: DeclarationSurface))
-    && (emit_subject_kind_text(kind: DeclarationSurface) != emit_subject_kind_text(kind: ProductClosure))
-    && (name_resolution_policy_text(policy: ImportScoped) != name_resolution_policy_text(policy: NamespaceOnlyY))
+  (gunbc.emit_subject_identity.emit_subject_kind_text(kind: gunbc.emit_subject_identity.ModuleClosure) != gunbc.emit_subject_identity.emit_subject_kind_text(kind: gunbc.emit_subject_identity.DeclarationSurface))
+    && (gunbc.emit_subject_identity.emit_subject_kind_text(kind: gunbc.emit_subject_identity.DeclarationSurface) != gunbc.emit_subject_identity.emit_subject_kind_text(kind: gunbc.emit_subject_identity.ProductClosure))
+    && (gunbc.emit_subject_identity.name_resolution_policy_text(policy: v2.std.resolution_policy.ImportScoped) != gunbc.emit_subject_identity.name_resolution_policy_text(policy: v2.std.resolution_policy.NamespaceOnlyY))
 }
 
 test fn a_subject_that_gains_a_closure_member_is_the_same_subject() -> Bool {
-  let before = key(root: "dag/std/logic.dag", kind: ModuleClosure)
-  let after = key(root: "dag/std/logic.dag", kind: ModuleClosure)
+  let before = key(root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ModuleClosure)
+  let after = key(root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ModuleClosure)
   let roster = [before]
-  emit_subject_key_text(key: before) == emit_subject_key_text(key: after)
-    && subject_key_roster_contains(roster: roster, key: after)
+  gunbc.emit_subject_identity.emit_subject_key_text(key: before) == gunbc.emit_subject_identity.emit_subject_key_text(key: after)
+    && gunbc.emit_subject_identity.subject_key_roster_contains(roster: roster, key: after)
 }
 
 test fn a_closure_member_that_was_never_checked_is_a_violation_that_names_it() -> Bool {
-  let m = SubjectMembership {
-    resolution_candidates: unobserved_resolution_candidates(),
+  let m = gunbc.emit_subject_identity.SubjectMembership {
+    resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
     closure: observed(ms: ["a", "b"]),
     checked: observed(ms: ["a"])
   }
-  let s = closure_within_checked(membership: m)
+  let s = gunbc.emit_subject_identity.closure_within_checked(membership: m)
   !standing_holds(s: s) && (standing_outside(s: s) == ["b"])
 }
 
 test fn a_closure_fully_inside_the_checked_population_holds() -> Bool {
   standing_holds(
-    s: closure_within_checked(
-      membership: SubjectMembership {
-        resolution_candidates: unobserved_resolution_candidates(),
+    s: gunbc.emit_subject_identity.closure_within_checked(
+      membership: gunbc.emit_subject_identity.SubjectMembership {
+        resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
         closure: observed(ms: ["a"]),
         checked: observed(ms: ["a", "b"])
       }
@@ -101,9 +86,9 @@ test fn a_closure_fully_inside_the_checked_population_holds() -> Bool {
 
 test fn the_unobservable_candidate_population_makes_its_relation_not_evaluated() -> Bool {
   standing_is_not_evaluated(
-    s: candidates_within_closure(
-      membership: SubjectMembership {
-        resolution_candidates: unobserved_resolution_candidates(),
+    s: gunbc.emit_subject_identity.candidates_within_closure(
+      membership: gunbc.emit_subject_identity.SubjectMembership {
+        resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
         closure: observed(ms: ["a", "b"]),
         checked: observed(ms: ["a", "b"])
       }
@@ -112,82 +97,82 @@ test fn the_unobservable_candidate_population_makes_its_relation_not_evaluated()
 }
 
 test fn candidates_copied_from_the_closure_would_have_been_green_which_is_why_they_are_not() -> Bool {
-  let copied = SubjectMembership {
+  let copied = gunbc.emit_subject_identity.SubjectMembership {
     resolution_candidates: observed(ms: ["a", "b"]),
     closure: observed(ms: ["a", "b"]),
     checked: observed(ms: ["a", "b"])
   }
-  let honest = SubjectMembership {
-    resolution_candidates: unobserved_resolution_candidates(),
+  let honest = gunbc.emit_subject_identity.SubjectMembership {
+    resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
     closure: observed(ms: ["a", "b"]),
     checked: observed(ms: ["a", "b"])
   }
-  standing_holds(s: candidates_within_closure(membership: copied))
-    && standing_is_not_evaluated(s: candidates_within_closure(membership: honest))
+  standing_holds(s: gunbc.emit_subject_identity.candidates_within_closure(membership: copied))
+    && standing_is_not_evaluated(s: gunbc.emit_subject_identity.candidates_within_closure(membership: honest))
 }
 
 test fn an_unobservable_outer_side_is_not_evaluated_rather_than_satisfied() -> Bool {
   standing_is_not_evaluated(
-    s: closure_within_checked(
-      membership: SubjectMembership {
-        resolution_candidates: unobserved_resolution_candidates(),
+    s: gunbc.emit_subject_identity.closure_within_checked(
+      membership: gunbc.emit_subject_identity.SubjectMembership {
+        resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
         closure: observed(ms: ["a"]),
-        checked: MembershipUnobservable { cause: "no checked population was reported" }
+        checked: gunbc.emit_subject_identity.MembershipUnobservable { cause: "no checked population was reported" }
       }
     )
   )
 }
 
 test fn the_matrix_is_every_root_crossed_with_every_kind() -> Bool {
-  match emit_subject_matrix(roots: ["dag", "src/v2"], policy: NamespaceOnlyY) {
-    SubjectMatrixRefused { cause: _ } => false
-    SubjectMatrix { keys: ks } => count(ks) == (2 * count(emit_subject_kinds))
+  match gunbc.emit_subject_identity.emit_subject_matrix(roots: ["dag", "src/v2"], policy: v2.std.resolution_policy.NamespaceOnlyY) {
+    gunbc.emit_subject_identity.SubjectMatrixRefused { cause: _ } => false
+    gunbc.emit_subject_identity.SubjectMatrix { keys: ks } => count(ks) == (2 * count(gunbc.emit_subject_identity.emit_subject_kinds))
   }
 }
 
 test fn an_empty_inventory_refuses_rather_than_yielding_an_empty_roster() -> Bool {
-  match emit_subject_matrix(roots: [], policy: NamespaceOnlyY) {
-    SubjectMatrix { keys: _ } => false
-    SubjectMatrixRefused { cause: _ } => true
+  match gunbc.emit_subject_identity.emit_subject_matrix(roots: [], policy: v2.std.resolution_policy.NamespaceOnlyY) {
+    gunbc.emit_subject_identity.SubjectMatrix { keys: _ } => false
+    gunbc.emit_subject_identity.SubjectMatrixRefused { cause: _ } => true
   }
 }
 
 test fn an_admission_against_a_subject_outside_the_roster_is_an_orphan() -> Bool {
-  let roster = [key(root: "dag", kind: ModuleClosure)]
-  let orphans = orphan_admission_keys(
+  let roster = [key(root: "dag", kind: gunbc.emit_subject_identity.ModuleClosure)]
+  let orphans = gunbc.emit_subject_identity.orphan_admission_keys(
     roster: roster,
-    admitted: [key(root: "dag", kind: ModuleClosure), key(root: "dag", kind: ProductClosure)]
+    admitted: [key(root: "dag", kind: gunbc.emit_subject_identity.ModuleClosure), key(root: "dag", kind: gunbc.emit_subject_identity.ProductClosure)]
   )
   (count(orphans) == 1)
     && (match orphans.first() {
-      Present { value: orphan } => emit_subject_key_text(key: orphan) == emit_subject_key_text(key: key(root: "dag", kind: ProductClosure))
+      Present { value: orphan } => gunbc.emit_subject_identity.emit_subject_key_text(key: orphan) == gunbc.emit_subject_identity.emit_subject_key_text(key: key(root: "dag", kind: gunbc.emit_subject_identity.ProductClosure))
       Absent => false
     })
 }
 
 test fn an_admission_naming_a_roster_subject_is_not_an_orphan() -> Bool {
   count(
-    orphan_admission_keys(
-      roster: [key(root: "dag", kind: ModuleClosure), key(root: "dag", kind: ProductClosure)],
-      admitted: [key(root: "dag", kind: ProductClosure)]
+    gunbc.emit_subject_identity.orphan_admission_keys(
+      roster: [key(root: "dag", kind: gunbc.emit_subject_identity.ModuleClosure), key(root: "dag", kind: gunbc.emit_subject_identity.ProductClosure)],
+      admitted: [key(root: "dag", kind: gunbc.emit_subject_identity.ProductClosure)]
     )
   ) == 0
 }
 
 test fn an_admission_under_a_different_resolution_policy_is_an_orphan() -> Bool {
   count(
-    orphan_admission_keys(
-      roster: [EmitSubjectKey { root: "dag", kind: ModuleClosure, resolution_policy: NamespaceOnlyY }],
-      admitted: [EmitSubjectKey { root: "dag", kind: ModuleClosure, resolution_policy: ImportScoped }]
+    gunbc.emit_subject_identity.orphan_admission_keys(
+      roster: [gunbc.emit_subject_identity.EmitSubjectKey { root: "dag", kind: gunbc.emit_subject_identity.ModuleClosure, resolution_policy: v2.std.resolution_policy.NamespaceOnlyY }],
+      admitted: [gunbc.emit_subject_identity.EmitSubjectKey { root: "dag", kind: gunbc.emit_subject_identity.ModuleClosure, resolution_policy: v2.std.resolution_policy.ImportScoped }]
     )
   ) == 1
 }
 
 test fn the_rendered_rows_carry_the_subject_and_both_relations() -> Bool {
-  let rows = membership_invariant_rows(
-    key: key(root: "dag/std/logic.dag", kind: ModuleClosure),
-    membership: SubjectMembership {
-      resolution_candidates: unobserved_resolution_candidates(),
+  let rows = gunbc.emit_subject_identity.membership_invariant_rows(
+    key: key(root: "dag/std/logic.dag", kind: gunbc.emit_subject_identity.ModuleClosure),
+    membership: gunbc.emit_subject_identity.SubjectMembership {
+      resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
       closure: observed(ms: ["a"]),
       checked: observed(ms: ["a"])
     }

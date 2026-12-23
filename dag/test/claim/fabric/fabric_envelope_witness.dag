@@ -1,31 +1,13 @@
 module test.claim.fabric.fabric_envelope_witness
 
-import std.types { Bool, String, List, NonEmptyStr, Int }
-import extdeps.toolchain.types { Architecture }
-import std.measure { byte_size, hardware_thread_count }
-import extdeps.toolchain.types { X86_64, Aarch64 }
-import product.fabric.envelope {
-  unstated_envelope, cpu_memory_envelope,
-  ResourceEnvelope, CpuRequirement, GpuRequirement, MemoryRequirement,
-}
-import extdeps.gpu.types { GpuRuntime, Cuda, Rocm }
-import product.fabric.work {
-  Shape, HardRequirements, ExecutionRequirements, shape_material,
-}
-import product.fabric.supply {
-  unmet_shape_axes, unmet_shape_axis_wire, offer_covers_shape,
-  MemoryNotCovered, ArchitectureMismatch, ThreadsNotCovered,
-  MemoryNotOffered, ArchitectureNotOffered,
-  VramNotCovered, GpuNotOffered, GpuRuntimeNotOffered, GpuCountNotCovered,
-}
 
-fn shape_of(threads: Int, arch: Architecture?, bytes: Int) -> Shape {
-  Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: threads) },
-    envelope: cpu_memory_envelope(
-      min_threads: hardware_thread_count(count: threads),
+fn shape_of(threads: Int, arch: extdeps.toolchain.types.Architecture?, bytes: Int) -> product.fabric.work.Shape {
+  product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: threads) },
+    envelope: product.fabric.envelope.cpu_memory_envelope(
+      min_threads: std.measure.hardware_thread_count(count: threads),
       architecture: arch,
-      min_bytes: byte_size(bytes),
+      min_bytes: std.measure.byte_size(bytes),
     ),
   }
 }
@@ -34,164 +16,164 @@ fn eight_gib() -> Int { 8589934592 }
 fn six_gib() -> Int { 6442450944 }
 
 test fn an_eight_gib_x64_need_is_not_covered_by_a_six_gib_arm_offer() -> Bool {
-  let needed = shape_of(threads: 2, arch: Present { value: X86_64 }, bytes: eight_gib())
-  let offered = shape_of(threads: 2, arch: Present { value: Aarch64 }, bytes: six_gib())
-  let unmet = unmet_shape_axes(offered: offered, needed: needed)
-  !offer_covers_shape(offered: offered, needed: needed)
+  let needed = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: eight_gib())
+  let offered = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.Aarch64 }, bytes: six_gib())
+  let unmet = product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed)
+  !product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
     && (unmet |> count) == 2
     && any(unmet, a => match a {
-         MemoryNotCovered { required: _, offered: _ } => true
-         ThreadsNotCovered { required: _, offered: _ } => false
-         ArchitectureMismatch { required: _, offered: _ } => false
-         MemoryNotOffered { required: _ } => false
-         ArchitectureNotOffered { required: _ } => false
-         VramNotCovered { required: _, offered: _ } => false
-         GpuNotOffered { required: _ } => false
-         GpuRuntimeNotOffered { required: _ } => false
-         GpuCountNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.MemoryNotCovered { required: _, offered: _ } => true
+         product.fabric.supply.ThreadsNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.ArchitectureMismatch { required: _, offered: _ } => false
+         product.fabric.supply.MemoryNotOffered { required: _ } => false
+         product.fabric.supply.ArchitectureNotOffered { required: _ } => false
+         product.fabric.supply.VramNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.GpuNotOffered { required: _ } => false
+         product.fabric.supply.GpuRuntimeNotOffered { required: _ } => false
+         product.fabric.supply.GpuCountNotCovered { required: _, offered: _ } => false
        })
     && any(unmet, a => match a {
-         ArchitectureMismatch { required: _, offered: _ } => true
-         ThreadsNotCovered { required: _, offered: _ } => false
-         MemoryNotCovered { required: _, offered: _ } => false
-         MemoryNotOffered { required: _ } => false
-         ArchitectureNotOffered { required: _ } => false
-         VramNotCovered { required: _, offered: _ } => false
-         GpuNotOffered { required: _ } => false
-         GpuRuntimeNotOffered { required: _ } => false
-         GpuCountNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.ArchitectureMismatch { required: _, offered: _ } => true
+         product.fabric.supply.ThreadsNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.MemoryNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.MemoryNotOffered { required: _ } => false
+         product.fabric.supply.ArchitectureNotOffered { required: _ } => false
+         product.fabric.supply.VramNotCovered { required: _, offered: _ } => false
+         product.fabric.supply.GpuNotOffered { required: _ } => false
+         product.fabric.supply.GpuRuntimeNotOffered { required: _ } => false
+         product.fabric.supply.GpuCountNotCovered { required: _, offered: _ } => false
        })
 }
 
 test fn a_larger_same_arch_offer_still_covers() -> Bool {
-  let needed = shape_of(threads: 2, arch: Present { value: X86_64 }, bytes: six_gib())
-  let offered = shape_of(threads: 8, arch: Present { value: X86_64 }, bytes: eight_gib())
-  offer_covers_shape(offered: offered, needed: needed)
-    && (unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
+  let needed = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: six_gib())
+  let offered = shape_of(threads: 8, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: eight_gib())
+  product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
+    && (product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
 }
 
 test fn a_larger_arm_offer_does_not_cover_an_x64_need() -> Bool {
-  let needed = shape_of(threads: 2, arch: Present { value: X86_64 }, bytes: six_gib())
-  let offered = shape_of(threads: 64, arch: Present { value: Aarch64 }, bytes: eight_gib())
-  !offer_covers_shape(offered: offered, needed: needed)
+  let needed = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: six_gib())
+  let offered = shape_of(threads: 64, arch: Present { value: extdeps.toolchain.types.Aarch64 }, bytes: eight_gib())
+  !product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
 }
 
 test fn an_unstated_requirement_neither_refuses_nor_claims_a_check() -> Bool {
-  let needed = Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 2) },
-    envelope: unstated_envelope(),
+  let needed = product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 2) },
+    envelope: product.fabric.envelope.unstated_envelope(),
   }
-  let offered = Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 2) },
-    envelope: unstated_envelope(),
+  let offered = product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 2) },
+    envelope: product.fabric.envelope.unstated_envelope(),
   }
-  offer_covers_shape(offered: offered, needed: needed)
-    && (unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
+  product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
+    && (product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
 }
 
 test fn two_shapes_differing_only_in_memory_do_not_share_material() -> Bool {
-  let small = shape_of(threads: 2, arch: Present { value: X86_64 }, bytes: six_gib())
-  let large = shape_of(threads: 2, arch: Present { value: X86_64 }, bytes: eight_gib())
-  shape_material(shape: small) != shape_material(shape: large)
+  let small = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: six_gib())
+  let large = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: eight_gib())
+  product.fabric.work.shape_material(shape: small) != product.fabric.work.shape_material(shape: large)
 }
 
 test fn two_shapes_differing_only_in_architecture_do_not_share_material() -> Bool {
-  let x64 = shape_of(threads: 2, arch: Present { value: X86_64 }, bytes: six_gib())
-  let arm = shape_of(threads: 2, arch: Present { value: Aarch64 }, bytes: six_gib())
-  shape_material(shape: x64) != shape_material(shape: arm)
+  let x64 = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.X86_64 }, bytes: six_gib())
+  let arm = shape_of(threads: 2, arch: Present { value: extdeps.toolchain.types.Aarch64 }, bytes: six_gib())
+  product.fabric.work.shape_material(shape: x64) != product.fabric.work.shape_material(shape: arm)
 }
 
 test fn unstated_and_stated_do_not_collapse_in_the_material() -> Bool {
-  let unstated = Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 2) },
-    envelope: unstated_envelope(),
+  let unstated = product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 2) },
+    envelope: product.fabric.envelope.unstated_envelope(),
   }
   let stated = shape_of(threads: 2, arch: none, bytes: 0)
-  shape_material(shape: unstated) != shape_material(shape: stated)
+  product.fabric.work.shape_material(shape: unstated) != product.fabric.work.shape_material(shape: stated)
 }
 
 
-fn gpu_shape(threads: Int, bytes: Int, gpu: GpuRequirement?) -> Shape {
-  Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: threads) },
-    envelope: ResourceEnvelope {
-      cpu: Present { value: CpuRequirement { min_threads: hardware_thread_count(count: threads), architecture: none } },
+fn gpu_shape(threads: Int, bytes: Int, gpu: product.fabric.envelope.GpuRequirement?) -> product.fabric.work.Shape {
+  product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: threads) },
+    envelope: product.fabric.envelope.ResourceEnvelope {
+      cpu: Present { value: product.fabric.envelope.CpuRequirement { min_threads: std.measure.hardware_thread_count(count: threads), architecture: none } },
       gpu: gpu,
-      memory: Present { value: MemoryRequirement { min_bytes: byte_size(bytes) } },
+      memory: Present { value: product.fabric.envelope.MemoryRequirement { min_bytes: std.measure.byte_size(bytes) } },
       storage: none,
       network: none,
     },
   }
 }
 
-fn cuda_gpu(vram: Int) -> GpuRequirement? {
-  Present { value: GpuRequirement { count: 1, min_vram: byte_size(vram), runtimes: [Cuda] } }
+fn cuda_gpu(vram: Int) -> product.fabric.envelope.GpuRequirement? {
+  Present { value: product.fabric.envelope.GpuRequirement { count: 1, min_vram: std.measure.byte_size(vram), runtimes: [extdeps.gpu.types.Cuda] } }
 }
 
 test fn work_demanding_vram_is_not_fungible_with_an_offer_stating_no_gpu() -> Bool {
   let needed = gpu_shape(threads: 8, bytes: eight_gib(), gpu: cuda_gpu(vram: eight_gib()))
   let offered = gpu_shape(threads: 8, bytes: eight_gib(), gpu: none)
-  !offer_covers_shape(offered: offered, needed: needed)
-    && any(unmet_shape_axes(offered: offered, needed: needed), a =>
+  !product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
+    && any(product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed), a =>
          match a {
-           ThreadsNotCovered { required: _, offered: _ } => false
-           MemoryNotCovered { required: _, offered: _ } => false
-           MemoryNotOffered { required: _ } => false
-           ArchitectureMismatch { required: _, offered: _ } => false
-           ArchitectureNotOffered { required: _ } => false
-           VramNotCovered { required: _, offered: _ } => false
-           GpuNotOffered { required: _ } => true
-           GpuRuntimeNotOffered { required: _ } => false
-           GpuCountNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.ThreadsNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.MemoryNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.MemoryNotOffered { required: _ } => false
+           product.fabric.supply.ArchitectureMismatch { required: _, offered: _ } => false
+           product.fabric.supply.ArchitectureNotOffered { required: _ } => false
+           product.fabric.supply.VramNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.GpuNotOffered { required: _ } => true
+           product.fabric.supply.GpuRuntimeNotOffered { required: _ } => false
+           product.fabric.supply.GpuCountNotCovered { required: _, offered: _ } => false
          })
 }
 
 test fn a_gpu_smaller_than_the_requirement_is_not_fungible() -> Bool {
   let needed = gpu_shape(threads: 8, bytes: eight_gib(), gpu: cuda_gpu(vram: eight_gib()))
   let offered = gpu_shape(threads: 8, bytes: eight_gib(), gpu: cuda_gpu(vram: six_gib()))
-  !offer_covers_shape(offered: offered, needed: needed)
-    && any(unmet_shape_axes(offered: offered, needed: needed), a =>
+  !product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
+    && any(product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed), a =>
          match a {
-           ThreadsNotCovered { required: _, offered: _ } => false
-           MemoryNotCovered { required: _, offered: _ } => false
-           MemoryNotOffered { required: _ } => false
-           ArchitectureMismatch { required: _, offered: _ } => false
-           ArchitectureNotOffered { required: _ } => false
-           VramNotCovered { required: _, offered: _ } => true
-           GpuNotOffered { required: _ } => false
-           GpuRuntimeNotOffered { required: _ } => false
-           GpuCountNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.ThreadsNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.MemoryNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.MemoryNotOffered { required: _ } => false
+           product.fabric.supply.ArchitectureMismatch { required: _, offered: _ } => false
+           product.fabric.supply.ArchitectureNotOffered { required: _ } => false
+           product.fabric.supply.VramNotCovered { required: _, offered: _ } => true
+           product.fabric.supply.GpuNotOffered { required: _ } => false
+           product.fabric.supply.GpuRuntimeNotOffered { required: _ } => false
+           product.fabric.supply.GpuCountNotCovered { required: _, offered: _ } => false
          })
 }
 
 test fn ample_vram_on_the_wrong_runtime_is_not_fungible() -> Bool {
   let needed = gpu_shape(threads: 8, bytes: eight_gib(), gpu: cuda_gpu(vram: six_gib()))
   let offered = gpu_shape(threads: 8, bytes: eight_gib(),
-    gpu: Present { value: GpuRequirement { count: 1, min_vram: byte_size(eight_gib()), runtimes: [Rocm] } })
-  !offer_covers_shape(offered: offered, needed: needed)
-    && any(unmet_shape_axes(offered: offered, needed: needed), a =>
+    gpu: Present { value: product.fabric.envelope.GpuRequirement { count: 1, min_vram: std.measure.byte_size(eight_gib()), runtimes: [extdeps.gpu.types.Rocm] } })
+  !product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
+    && any(product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed), a =>
          match a {
-           ThreadsNotCovered { required: _, offered: _ } => false
-           MemoryNotCovered { required: _, offered: _ } => false
-           MemoryNotOffered { required: _ } => false
-           ArchitectureMismatch { required: _, offered: _ } => false
-           ArchitectureNotOffered { required: _ } => false
-           VramNotCovered { required: _, offered: _ } => false
-           GpuNotOffered { required: _ } => false
-           GpuRuntimeNotOffered { required: _ } => true
-           GpuCountNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.ThreadsNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.MemoryNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.MemoryNotOffered { required: _ } => false
+           product.fabric.supply.ArchitectureMismatch { required: _, offered: _ } => false
+           product.fabric.supply.ArchitectureNotOffered { required: _ } => false
+           product.fabric.supply.VramNotCovered { required: _, offered: _ } => false
+           product.fabric.supply.GpuNotOffered { required: _ } => false
+           product.fabric.supply.GpuRuntimeNotOffered { required: _ } => true
+           product.fabric.supply.GpuCountNotCovered { required: _, offered: _ } => false
          })
 }
 
 test fn a_sufficient_gpu_on_the_right_runtime_is_fungible() -> Bool {
   let needed = gpu_shape(threads: 8, bytes: eight_gib(), gpu: cuda_gpu(vram: six_gib()))
   let offered = gpu_shape(threads: 8, bytes: eight_gib(), gpu: cuda_gpu(vram: eight_gib()))
-  offer_covers_shape(offered: offered, needed: needed)
-    && (unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
+  product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
+    && (product.fabric.supply.unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
 }
 
 test fn work_naming_no_gpu_requirement_ignores_the_gpu_axis() -> Bool {
   let needed = gpu_shape(threads: 8, bytes: eight_gib(), gpu: none)
   let offered = gpu_shape(threads: 8, bytes: eight_gib(), gpu: none)
-  offer_covers_shape(offered: offered, needed: needed)
+  product.fabric.supply.offer_covers_shape(offered: offered, needed: needed)
 }

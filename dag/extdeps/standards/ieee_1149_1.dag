@@ -1,27 +1,19 @@
 module extdeps.standards.ieee_1149_1
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_range_inclusive }
-import std.optional { Absent, Optional, Present }
-import std.algebra { empty_map, list_reverse, map_insert, map_lookup, zip_map }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.unicode.char_class { unicode_char_code_point }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "standards.ieee.org/standard/1149_1-2001.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.standards.ieee_1149_1",
       decl_name: "BoundaryScanDescription",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -46,56 +38,56 @@ type SafeBit
   | SafeEither
 
 type OutputEnable {
-  control_cell: Nat
+  control_cell: std.nat.Nat
   disabling_value: Bool
-  disabled_state: NonEmptyStr
+  disabled_state: std.types.NonEmptyStr
 }
 
 type BoundaryCell {
-  number: Nat
+  number: std.nat.Nat
   design: CellDesign
-  port: NonEmptyStr?
+  port: std.types.NonEmptyStr?
   function: CellFunction
   safe: SafeBit
   enable: OutputEnable?
 }
 
 type TapInstruction {
-  name: NonEmptyStr
-  patterns: List<NonEmptyStr>
+  name: std.types.NonEmptyStr
+  patterns: std.types.List<std.types.NonEmptyStr>
 }
 
 type DeviceIdentification {
-  version: NonEmptyStr
-  part_number: NonEmptyStr
-  manufacturer: NonEmptyStr
+  version: std.types.NonEmptyStr
+  part_number: std.types.NonEmptyStr
+  manufacturer: std.types.NonEmptyStr
 }
 
 type PortBalls {
-  port: NonEmptyStr
-  balls: List<NonEmptyStr>
+  port: std.types.NonEmptyStr
+  balls: std.types.List<std.types.NonEmptyStr>
 }
 
 type DifferentialPair {
-  positive: NonEmptyStr
-  negative: NonEmptyStr
+  positive: std.types.NonEmptyStr
+  negative: std.types.NonEmptyStr
 }
 
 type BoundaryScanDescription {
-  entity: NonEmptyStr
-  package: NonEmptyStr
-  instruction_length: Nat
-  instructions: List<TapInstruction>
-  private_instruction: NonEmptyStr
-  instruction_capture: NonEmptyStr
+  entity: std.types.NonEmptyStr
+  package: std.types.NonEmptyStr
+  instruction_length: std.nat.Nat
+  instructions: std.types.List<TapInstruction>
+  private_instruction: std.types.NonEmptyStr
+  instruction_capture: std.types.NonEmptyStr
   identification: DeviceIdentification
-  boundary_length: Nat
-  cells: List<BoundaryCell>
-  pin_map: List<PortBalls>
-  advanced_io_ports: List<NonEmptyStr>
-  differential_pairs: List<DifferentialPair>
-  clock_maximum_hertz: Nat
-  design_warning: NonEmptyStr
+  boundary_length: std.nat.Nat
+  cells: std.types.List<BoundaryCell>
+  pin_map: std.types.List<PortBalls>
+  advanced_io_ports: std.types.List<std.types.NonEmptyStr>
+  differential_pairs: std.types.List<DifferentialPair>
+  clock_maximum_hertz: std.nat.Nat
+  design_warning: std.types.NonEmptyStr
 }
 
 fn names_advanced_io(d: BoundaryScanDescription, port: String) -> Bool {
@@ -121,56 +113,56 @@ fn sample_reads_port(d: BoundaryScanDescription, coverage: SampleCoverage, port:
 }
 
 fn bit_pattern_value(pattern: String) -> Int? {
-  fold(pattern |> chars, init: Present { value: 0 }, f: (acc, c) => match acc {
-    Absent => Absent
-    Present { value: v } => {
-      let cp = unicode_char_code_point(c: c)
-      if cp == 48 { Present { value: v * 2 } } else if cp == 49 { Present { value: v * 2 + 1 } } else { Absent }
+  fold(pattern |> chars, init: std.optional.Present { value: 0 }, f: (acc, c) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: v } => {
+      let cp = std.unicode.char_class.unicode_char_code_point(c: c)
+      if cp == 48 { std.optional.Present { value: v * 2 } } else if cp == 49 { std.optional.Present { value: v * 2 + 1 } } else { std.optional.Absent }
     }
   })
 }
 
 fn hex_digit_value(cp: Int) -> Int? {
-  if cp >= 48 && cp <= 57 { Present { value: cp - 48 } }
-  else if cp >= 97 && cp <= 102 { Present { value: cp - 87 } }
-  else if cp >= 65 && cp <= 70 { Present { value: cp - 55 } }
-  else { Absent }
+  if cp >= 48 && cp <= 57 { std.optional.Present { value: cp - 48 } }
+  else if cp >= 97 && cp <= 102 { std.optional.Present { value: cp - 87 } }
+  else if cp >= 65 && cp <= 70 { std.optional.Present { value: cp - 55 } }
+  else { std.optional.Absent }
 }
 
 fn hex_value(text: String) -> Int? {
-  fold(text |> chars, init: Present { value: 0 }, f: (acc, c) => match acc {
-    Absent => Absent
-    Present { value: v } => match hex_digit_value(cp: unicode_char_code_point(c: c)) {
-      Absent => Absent
-      Present { value: d } => Present { value: v * 16 + d }
+  fold(text |> chars, init: std.optional.Present { value: 0 }, f: (acc, c) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: v } => match hex_digit_value(cp: std.unicode.char_class.unicode_char_code_point(c: c)) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: d } => std.optional.Present { value: v * 16 + d }
     }
   })
 }
 
-fn nibble_bits(v: Int) -> List<Bool> {
+fn nibble_bits(v: Int) -> std.types.List<Bool> {
   [v % 2 == 1, (v / 2) % 2 == 1, (v / 4) % 2 == 1, (v / 8) % 2 == 1]
 }
 
-fn digit_bits(d: Int?) -> List<Bool> {
+fn digit_bits(d: Int?) -> std.types.List<Bool> {
   match d {
-    Present { value: v } => nibble_bits(v: v)
-    Absent => []
+    std.optional.Present { value: v } => nibble_bits(v: v)
+    std.optional.Absent => []
   }
 }
 
 fn is_absent_digit(d: Int?) -> Bool {
   match d {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn hex_bits(hex: String) -> Optional<List<Bool>> {
-  let digits = map(list_reverse(xs: hex |> chars), c => hex_digit_value(cp: unicode_char_code_point(c: c)))
-  if any(digits, d => is_absent_digit(d: d)) { Absent } else { Present { value: flat_map(digits, d => digit_bits(d: d)) } }
+fn hex_bits(hex: String) -> std.optional.Optional<std.types.List<Bool>> {
+  let digits = map(std.algebra.list_reverse(xs: hex |> chars), c => hex_digit_value(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
+  if any(digits, d => is_absent_digit(d: d)) { std.optional.Absent } else { std.optional.Present { value: flat_map(digits, d => digit_bits(d: d)) } }
 }
 
-data identification_register_bits: Nat = 32
+data identification_register_bits: std.nat.Nat = 32
 
 fn identification_word(id: DeviceIdentification) -> Int? {
   bit_pattern_value(pattern: join([id.version as String, id.part_number as String, id.manufacturer as String, "1"], ""))
@@ -178,10 +170,10 @@ fn identification_word(id: DeviceIdentification) -> Int? {
 
 fn reported_word_identifies(id: DeviceIdentification, reported_hex: String) -> Bool {
   match identification_word(id: id) {
-    Absent => false
-    Present { value: expected } => match hex_value(text: reported_hex) {
-      Absent => false
-      Present { value: reported } => reported == expected
+    std.optional.Absent => false
+    std.optional.Present { value: expected } => match hex_value(text: reported_hex) {
+      std.optional.Absent => false
+      std.optional.Present { value: reported } => reported == expected
     }
   }
 }
@@ -206,11 +198,11 @@ fn standard_instruction_effect(name: String) -> InstructionEffect {
 }
 
 fn all_ones_instruction(d: BoundaryScanDescription) -> TapInstruction? {
-  let ones = join(map(nat_range_inclusive(lo: 1, hi: d.instruction_length), _ => "1"), "")
+  let ones = join(map(std.nat.nat_range_inclusive(lo: 1, hi: d.instruction_length), _ => "1"), "")
   filter(d.instructions, i => any(i.patterns, p => (p as String) == ones)).first()
 }
 
-data standard_instruction_effect_standing: CitedFigureStanding = TranscribedUncited {
+data standard_instruction_effect_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Read IEEE Std 1149.1-2001's instruction clauses (BYPASS, SAMPLE, PRELOAD, EXTEST, IDCODE, USERCODE, CLAMP, HIGHZ) and replace this transcription of their effect on a device in normal operation with the clauses' own statements.",
 }
 
@@ -219,54 +211,54 @@ type CellReading {
   level: Bool
 }
 
-fn is_absent_bits(b: Optional<List<Bool>>) -> Bool {
+fn is_absent_bits(b: std.optional.Optional<std.types.List<Bool>>) -> Bool {
   match b {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn present_bits(b: Optional<List<Bool>>) -> List<Bool> {
+fn present_bits(b: std.optional.Optional<std.types.List<Bool>>) -> std.types.List<Bool> {
   match b {
-    Present { value: xs } => xs
-    Absent => []
+    std.optional.Present { value: xs } => xs
+    std.optional.Absent => []
   }
 }
 
-fn fields_bits(fields: List<String>, field_digits: Nat) -> Optional<List<Bool>> {
-  let per_field = map(fields, f => if f.length() == field_digits { hex_bits(hex: f) } else { Absent })
-  if any(per_field, b => is_absent_bits(b: b)) { Absent } else { Present { value: flat_map(per_field, b => present_bits(b: b)) } }
+fn fields_bits(fields: std.types.List<String>, field_digits: std.nat.Nat) -> std.optional.Optional<std.types.List<Bool>> {
+  let per_field = map(fields, f => if f.length() == field_digits { hex_bits(hex: f) } else { std.optional.Absent })
+  if any(per_field, b => is_absent_bits(b: b)) { std.optional.Absent } else { std.optional.Present { value: flat_map(per_field, b => present_bits(b: b)) } }
 }
 
-fn read_capture(d: BoundaryScanDescription, fields: List<String>, field_digits: Nat) -> Optional<List<CellReading>> {
+fn read_capture(d: BoundaryScanDescription, fields: std.types.List<String>, field_digits: std.nat.Nat) -> std.optional.Optional<std.types.List<CellReading>> {
   match fields_bits(fields: fields, field_digits: field_digits) {
-    Absent => Absent
-    Present { value: bits } =>
-      if count(bits) < d.boundary_length || count(d.cells) != d.boundary_length { Absent }
-      else { Present { value: zip_map(a: d.cells, b: bits, f: fn(cell, bit) { CellReading { cell: cell, level: bit } }) } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: bits } =>
+      if count(bits) < d.boundary_length || count(d.cells) != d.boundary_length { std.optional.Absent }
+      else { std.optional.Present { value: std.algebra.zip_map(a: d.cells, b: bits, f: fn(cell, bit) { CellReading { cell: cell, level: bit } }) } }
   }
 }
 
 type PinObservation
-  = PinLevel { port: NonEmptyStr, level: Bool }
-  | PinDrive { port: NonEmptyStr, value: Bool, driving: Bool? }
+  = PinLevel { port: std.types.NonEmptyStr, level: Bool }
+  | PinDrive { port: std.types.NonEmptyStr, value: Bool, driving: Bool? }
 
-fn driver_on(levels: Map<Nat, Bool>, enable: OutputEnable) -> Bool? {
-  match map_lookup(m: levels, key: enable.control_cell) {
-    Absent => Absent
-    Present { value: control_level } => Present { value: control_level != enable.disabling_value }
+fn driver_on(levels: Map<std.nat.Nat, Bool>, enable: OutputEnable) -> Bool? {
+  match std.algebra.map_lookup(m: levels, key: enable.control_cell) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: control_level } => std.optional.Present { value: control_level != enable.disabling_value }
   }
 }
 
-fn cell_observation(levels: Map<Nat, Bool>, r: CellReading) -> List<PinObservation> {
+fn cell_observation(levels: Map<std.nat.Nat, Bool>, r: CellReading) -> std.types.List<PinObservation> {
   match r.cell.port {
-    Absent => []
-    Present { value: port } => match r.cell.function {
+    std.optional.Absent => []
+    std.optional.Present { value: port } => match r.cell.function {
       CellInput => [PinLevel { port: port, level: r.level }]
       CellObserveOnly => [PinLevel { port: port, level: r.level }]
       CellOutputThreeState => match r.cell.enable {
-        Absent => [PinDrive { port: port, value: r.level, driving: Absent }]
-        Present { value: enable } => [PinDrive { port: port, value: r.level, driving: driver_on(levels: levels, enable: enable) }]
+        std.optional.Absent => [PinDrive { port: port, value: r.level, driving: std.optional.Absent }]
+        std.optional.Present { value: enable } => [PinDrive { port: port, value: r.level, driving: driver_on(levels: levels, enable: enable) }]
       }
       CellControl => []
       CellInternal => []
@@ -274,22 +266,22 @@ fn cell_observation(levels: Map<Nat, Bool>, r: CellReading) -> List<PinObservati
   }
 }
 
-fn pin_observations(readings: List<CellReading>) -> List<PinObservation> {
-  let levels: Map<Nat, Bool> = fold(readings, init: empty_map(), f: fn(m, r) { map_insert(m: m, key: r.cell.number, value: r.level) })
+fn pin_observations(readings: std.types.List<CellReading>) -> std.types.List<PinObservation> {
+  let levels: Map<std.nat.Nat, Bool> = fold(readings, init: std.algebra.empty_map(), f: fn(m, r) { std.algebra.map_insert(m: m, key: r.cell.number, value: r.level) })
   flat_map(readings, r => cell_observation(levels: levels, r: r))
 }
 
-fn driven_ports(observations: List<PinObservation>) -> List<NonEmptyStr> {
+fn driven_ports(observations: std.types.List<PinObservation>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(observations, o => match o {
     PinLevel { port: _, level: _ } => []
     PinDrive { port, value: _, driving } => match driving {
-      Present { value: on } => if on { [port] } else { [] }
-      Absent => []
+      std.optional.Present { value: on } => if on { [port] } else { [] }
+      std.optional.Absent => []
     }
   })
 }
 
-fn level_change(before: PinObservation, after: PinObservation) -> List<NonEmptyStr> {
+fn level_change(before: PinObservation, after: PinObservation) -> std.types.List<std.types.NonEmptyStr> {
   match before {
     PinDrive { port: _, value: _, driving: _ } => []
     PinLevel { port, level } => match after {
@@ -299,19 +291,19 @@ fn level_change(before: PinObservation, after: PinObservation) -> List<NonEmptyS
   }
 }
 
-fn ports_that_moved(before: List<PinObservation>, after: List<PinObservation>) -> Optional<List<NonEmptyStr>> {
-  if count(before) != count(after) { Absent }
-  else { Present { value: flat_map(zip_map(a: before, b: after, f: fn(x, y) { level_change(before: x, after: y) }), xs => xs) } }
+fn ports_that_moved(before: std.types.List<PinObservation>, after: std.types.List<PinObservation>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  if count(before) != count(after) { std.optional.Absent }
+  else { std.optional.Present { value: flat_map(std.algebra.zip_map(a: before, b: after, f: fn(x, y) { level_change(before: x, after: y) }), xs => xs) } }
 }
 
 fn same_driving(a: Bool?, b: Bool?) -> Bool {
   match a {
-    Absent => match b { Absent => true, Present { value: _ } => false }
-    Present { value: x } => match b { Absent => false, Present { value: y } => x == y }
+    std.optional.Absent => match b { std.optional.Absent => true, std.optional.Present { value: _ } => false }
+    std.optional.Present { value: x } => match b { std.optional.Absent => false, std.optional.Present { value: y } => x == y }
   }
 }
 
-fn drive_change(before: PinObservation, after: PinObservation) -> List<NonEmptyStr> {
+fn drive_change(before: PinObservation, after: PinObservation) -> std.types.List<std.types.NonEmptyStr> {
   match before {
     PinLevel { port: _, level: _ } => []
     PinDrive { port, value, driving } => match after {
@@ -322,26 +314,26 @@ fn drive_change(before: PinObservation, after: PinObservation) -> List<NonEmptyS
   }
 }
 
-fn drivers_that_changed(before: List<PinObservation>, after: List<PinObservation>) -> Optional<List<NonEmptyStr>> {
-  if count(before) != count(after) { Absent }
-  else { Present { value: flat_map(zip_map(a: before, b: after, f: fn(x, y) { drive_change(before: x, after: y) }), xs => xs) } }
+fn drivers_that_changed(before: std.types.List<PinObservation>, after: std.types.List<PinObservation>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  if count(before) != count(after) { std.optional.Absent }
+  else { std.optional.Present { value: flat_map(std.algebra.zip_map(a: before, b: after, f: fn(x, y) { drive_change(before: x, after: y) }), xs => xs) } }
 }
 
-fn observation_port(o: PinObservation) -> NonEmptyStr {
+fn observation_port(o: PinObservation) -> std.types.NonEmptyStr {
   match o {
     PinLevel { port, level: _ } => port
     PinDrive { port, value: _, driving: _ } => port
   }
 }
 
-fn sampled_observations(d: BoundaryScanDescription, coverage: SampleCoverage, observations: List<PinObservation>) -> List<PinObservation> {
+fn sampled_observations(d: BoundaryScanDescription, coverage: SampleCoverage, observations: std.types.List<PinObservation>) -> std.types.List<PinObservation> {
   filter(observations, o => sample_reads_port(d: d, coverage: coverage, port: observation_port(o: o) as String))
 }
 
 fn cell_serves(c: BoundaryCell, port: String) -> Bool {
   match c.port {
-    Present { value: p } => (p as String) == port
-    Absent => false
+    std.optional.Present { value: p } => (p as String) == port
+    std.optional.Absent => false
   }
 }
 
@@ -350,6 +342,6 @@ fn bidirectional_port(d: BoundaryScanDescription, port: String) -> Bool {
     && any(d.cells, c => cell_serves(c: c, port: port) && match c.function { CellOutputThreeState => true, _ => false })
 }
 
-fn port_balls(d: BoundaryScanDescription, port: String) -> List<NonEmptyStr> {
+fn port_balls(d: BoundaryScanDescription, port: String) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(filter(d.pin_map, p => (p.port as String) == port), p => p.balls)
 }

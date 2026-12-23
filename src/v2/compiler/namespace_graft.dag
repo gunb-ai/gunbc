@@ -1,107 +1,37 @@
 module v2.compiler.namespace_graft
 
-import v2.compiler.body_lowering_fold { body_lower_declared_name_from_captured }
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, fold_list_right, list_reverse, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  UserInputBoundary,
-  node_locus,
-  bind_outcome,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node {
-  edge_declared,
-  Disj,
-  Arrow,
-  Instantiation,
-  ComputationNode,
-  close_lowered_image,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  StructuralLabel,
-  edge_label_of,
-  labeled_named_is,
-  node_equal_ignoring_provenance,
-  NotADeclaration
-}
-import v2.std.qualified_name { QualifiedName }
-import v2.std.list_introduction { lower_list_introduction_at }
-import v2.compiler.parse { parse_tree_projection_edge }
-import v2.std.grammar {
-  GrammarExpr,
-  GrammarExprFold,
-  GrammarProduction,
-  fold_grammar_expr,
-  node_atom_identity_optional,
-  parse_production_emitted_identity_optional
-}
-import v2.extdeps.languages.dag {
-  dag_named_edge,
-  dag_surface_module_header_metadata_edge,
-  dag_grammar_root,
-  dag_grammar_top_level_item_expr,
-  namespace_graft_already_grafted,
-  namespace_graft_has_module_header,
-  namespace_graft_module_body_marker_node,
-  namespace_graft_namespace_body_members_onto,
-  namespace_graft_namespace_body_node,
-  namespace_graft_node_is_module_body,
-  service_payload_node_is_marked,
-  namespace_graft_spine_body_optional,
-  namespace_graft_unwrap_module_working_root,
-  parse_production_captured_child_optional,
-  parse_subtree_locate_production,
-  dag_resolve_preserve_module_metadata_subtree,
-  dag_surface_kw_then_ident_rest_from_captured,
-  qualified_name_from_module_node
-}
 
 type ModuleRootEdgeDisposition
   = ModuleRootEdgeDissolve
   | ModuleRootEdgeGraftBody
   | ModuleRootEdgeRehomeProvenance
 
-fn namespace_graft_module_root_edge_disposition(e: Edge) -> ModuleRootEdgeDisposition {
-  if dag_surface_module_header_metadata_edge(e: e) {
+fn namespace_graft_module_root_edge_disposition(e: v2.std.node.Edge) -> ModuleRootEdgeDisposition {
+  if v2.extdeps.languages.dag.dag_surface_module_header_metadata_edge(e: e) {
     ModuleRootEdgeDissolve
-  } else if labeled_named_is(x: e, label_of: edge_label_of, wanted: ^grammar_production_identity_node_projection) {
+  } else if v2.std.node.labeled_named_is(x: e, label_of: v2.std.node.edge_label_of, wanted: ^grammar_production_identity_node_projection) {
     ModuleRootEdgeRehomeProvenance
-  } else if labeled_named_is(x: e, label_of: edge_label_of, wanted: ^grammar_production_captured_node_projection) {
+  } else if v2.std.node.labeled_named_is(x: e, label_of: v2.std.node.edge_label_of, wanted: ^grammar_production_captured_node_projection) {
     ModuleRootEdgeDissolve
   } else {
     ModuleRootEdgeGraftBody
   }
 }
 
-fn namespace_graft_is_metadata_edge(e: Edge) -> Bool {
-  dag_surface_module_header_metadata_edge(e: e)
+fn namespace_graft_is_metadata_edge(e: v2.std.node.Edge) -> Bool {
+  v2.extdeps.languages.dag.dag_surface_module_header_metadata_edge(e: e)
 }
 
-fn namespace_graft_is_module_shell(root: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: root) {
-    Present { value: id } => id == ^dag_surface_module
-    Absent => false
+fn namespace_graft_is_module_shell(root: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: id } => id == ^dag_surface_module
+    std.optional.Absent => false
   }
 }
 
-fn namespace_graft_is_transparent_sequence_spine(node: Node) -> Bool {
+fn namespace_graft_is_transparent_sequence_spine(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(node.children) == 0 {
         false
       } else {
@@ -110,55 +40,55 @@ fn namespace_graft_is_transparent_sequence_spine(node: Node) -> Bool {
             false
           } else {
             match e.label {
-              StructuralLabel { label: _ } => false
-              Authored { name: sym } => parse_tree_projection_edge(name: sym)
-              Positional => true
+              v2.std.node.StructuralLabel { label: _ } => false
+              v2.std.node.Authored { name: sym } => v2.compiler.parse.parse_tree_projection_edge(name: sym)
+              v2.std.node.Positional => true
             }
           }
         })
       }
-    TypeNode { connective: Atom { identity: _ } } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Arrow } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
 fn namespace_graft_collect_body_edge(
-  acc: List<Edge>,
-  edge: Edge,
-  unit_ids: List<Symbol>
-) -> List<Edge> {
+  acc: std.types.List<v2.std.node.Edge>,
+  edge: v2.std.node.Edge,
+  unit_ids: std.types.List<v2.std.node.Symbol>
+) -> std.types.List<v2.std.node.Edge> {
   if namespace_graft_node_is_top_level_item_unit(node: edge.target, unit_ids: unit_ids) {
     acc
   } else {
   match edge.label {
-    StructuralLabel { label: _ } =>
-      if namespace_graft_is_metadata_edge(e: edge) { acc } else { list_snoc_item(xs: acc, item: edge) }
-    Authored { name: sym } =>
-      if parse_tree_projection_edge(name: sym) {
+    v2.std.node.StructuralLabel { label: _ } =>
+      if namespace_graft_is_metadata_edge(e: edge) { acc } else { std.algebra.list_snoc_item(xs: acc, item: edge) }
+    v2.std.node.Authored { name: sym } =>
+      if v2.compiler.parse.parse_tree_projection_edge(name: sym) {
         concat(acc, namespace_graft_collect_body_edges_from_node(node: edge.target, unit_ids: unit_ids))
-      } else if dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
+      } else if v2.extdeps.languages.dag.dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
         acc
       } else if namespace_graft_is_transparent_sequence_spine(node: edge.target) {
         concat(acc, namespace_graft_collect_body_edges_from_node(node: edge.target, unit_ids: unit_ids))
       } else {
-        list_snoc_item(xs: acc, item: edge)
+        std.algebra.list_snoc_item(xs: acc, item: edge)
       }
-    Positional =>
-      if dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
+    v2.std.node.Positional =>
+      if v2.extdeps.languages.dag.dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
         acc
       } else if namespace_graft_is_transparent_sequence_spine(node: edge.target) {
         concat(acc, namespace_graft_collect_body_edges_from_node(node: edge.target, unit_ids: unit_ids))
       } else {
-        list_snoc_item(xs: acc, item: edge)
+        std.algebra.list_snoc_item(xs: acc, item: edge)
       }
   }
   }
 }
 
-fn namespace_graft_collect_body_edges_from_node(node: Node, unit_ids: List<Symbol>) -> List<Edge> {
+fn namespace_graft_collect_body_edges_from_node(node: v2.std.node.Node, unit_ids: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Edge> {
   if namespace_graft_node_is_top_level_item_unit(node: node, unit_ids: unit_ids) {
     []
   } else {
@@ -168,15 +98,15 @@ fn namespace_graft_collect_body_edges_from_node(node: Node, unit_ids: List<Symbo
   }
 }
 
-fn namespace_graft_grammar_expr_nonterminal_productions(expr: GrammarExpr) -> List<Symbol> {
-  fold_grammar_expr(
+fn namespace_graft_grammar_expr_nonterminal_productions(expr: v2.std.grammar.GrammarExpr) -> std.types.List<v2.std.node.Symbol> {
+  v2.std.grammar.fold_grammar_expr(
     expr: expr,
-    algebra: GrammarExprFold {
+    algebra: v2.std.grammar.GrammarExprFold {
       terminal: fn(_, _) { [] },
       literal_terminal: fn(_, _) { [] },
       nonterminal: fn(production) { [production] },
-      sequence: fn(left, right) { list_append(left: left, right: right) },
-      choice: fn(left, right) { list_append(left: left, right: right) },
+      sequence: fn(left, right) { std.algebra.list_append(left: left, right: right) },
+      choice: fn(left, right) { std.algebra.list_append(left: left, right: right) },
       optional: fn(xs) { xs },
       repeat: fn(xs) { xs },
       expect: fn(xs, _reason) { xs },
@@ -188,24 +118,24 @@ fn namespace_graft_grammar_expr_nonterminal_productions(expr: GrammarExpr) -> Li
   )
 }
 
-fn namespace_graft_production_emitted_identity_optional(production: GrammarProduction) -> Symbol? {
-  node_atom_identity_optional(node: production.emitted)
+fn namespace_graft_production_emitted_identity_optional(production: v2.std.grammar.GrammarProduction) -> v2.std.node.Symbol? {
+  v2.std.grammar.node_atom_identity_optional(node: production.emitted)
 }
 
 fn namespace_graft_emitted_identity_for_production_name(
-  productions: List<GrammarProduction>,
-  name: Symbol
-) -> Symbol? {
-  fold_list(
+  productions: std.types.List<v2.std.grammar.GrammarProduction>,
+  name: v2.std.node.Symbol
+) -> v2.std.node.Symbol? {
+  std.algebra.fold_list(
     xs: productions,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, production) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           match production.name == name {
             true => namespace_graft_production_emitted_identity_optional(production: production)
-            false => optional_absent()
+            false => std.optional.optional_absent()
           }
       }
     }
@@ -213,25 +143,25 @@ fn namespace_graft_emitted_identity_for_production_name(
 }
 
 fn namespace_graft_top_level_item_alternative_emitted_ids(
-  productions: List<GrammarProduction>
-) -> List<Symbol> {
-  fold_list(
-    xs: namespace_graft_grammar_expr_nonterminal_productions(expr: dag_grammar_top_level_item_expr()),
+  productions: std.types.List<v2.std.grammar.GrammarProduction>
+) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(
+    xs: namespace_graft_grammar_expr_nonterminal_productions(expr: v2.extdeps.languages.dag.dag_grammar_top_level_item_expr()),
     empty: [],
     cons: fn(acc, production_name) {
       match namespace_graft_emitted_identity_for_production_name(
         productions: productions,
         name: production_name
       ) {
-        Present { value: emitted } => list_snoc_item(xs: acc, item: emitted)
-        Absent => acc
+        std.optional.Present { value: emitted } => std.algebra.list_snoc_item(xs: acc, item: emitted)
+        std.optional.Absent => acc
       }
     }
   )
 }
 
-fn namespace_graft_id_is_top_level_item_unit(id: Symbol, unit_ids: List<Symbol>) -> Bool {
-  fold_list(
+fn namespace_graft_id_is_top_level_item_unit(id: v2.std.node.Symbol, unit_ids: std.types.List<v2.std.node.Symbol>) -> Bool {
+  std.algebra.fold_list(
     xs: unit_ids,
     empty: false,
     cons: fn(found, emitted) {
@@ -240,17 +170,17 @@ fn namespace_graft_id_is_top_level_item_unit(id: Symbol, unit_ids: List<Symbol>)
   )
 }
 
-fn namespace_graft_node_is_top_level_item_unit(node: Node, unit_ids: List<Symbol>) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } =>
+fn namespace_graft_node_is_top_level_item_unit(node: v2.std.node.Node, unit_ids: std.types.List<v2.std.node.Symbol>) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } =>
       namespace_graft_id_is_top_level_item_unit(id: id, unit_ids: unit_ids)
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn namespace_graft_collect_unit_nodes_against(node: Node, unit_ids: List<Symbol>) -> List<Node> {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } =>
+fn namespace_graft_collect_unit_nodes_against(node: v2.std.node.Node, unit_ids: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } =>
       if namespace_graft_id_is_top_level_item_unit(id: id, unit_ids: unit_ids) {
         [node]
       } else {
@@ -258,99 +188,99 @@ fn namespace_graft_collect_unit_nodes_against(node: Node, unit_ids: List<Symbol>
           concat(acc, namespace_graft_collect_unit_nodes_against(node: edge.target, unit_ids: unit_ids))
         })
       }
-    Absent =>
+    std.optional.Absent =>
       fold(node.children, init: [], f: fn(acc, edge) {
         concat(acc, namespace_graft_collect_unit_nodes_against(node: edge.target, unit_ids: unit_ids))
       })
   }
 }
 
-fn namespace_graft_reconstruct_declaration_forest(units: List<Node>) -> List<Edge> {
+fn namespace_graft_reconstruct_declaration_forest(units: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Edge> {
   [
-    Edge {
-      label: Authored { name: ^dag_surface_top_level_item },
-      target: lower_list_introduction_at(
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^dag_surface_top_level_item },
+      target: v2.std.list_introduction.lower_list_introduction_at(
         elements: units,
-        occurrence_id: OccurrenceSynthetic
-      ), declaration: NotADeclaration
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      ), declaration: v2.std.node.NotADeclaration
 }
   ]
 }
 
 
-fn namespace_graft_target_is_production_shell(edge: Edge) -> Bool {
-  match parse_production_emitted_identity_optional(node: edge.target) {
-    Present { value: _ } => true
-    Absent => false
+fn namespace_graft_target_is_production_shell(edge: v2.std.node.Edge) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: edge.target) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn namespace_graft_unit_captured(unit: Node) -> Node? {
-  parse_production_captured_child_optional(node: unit)
+fn namespace_graft_unit_captured(unit: v2.std.node.Node) -> v2.std.node.Node? {
+  v2.extdeps.languages.dag.parse_production_captured_child_optional(node: unit)
 }
 
 
-fn namespace_graft_kw_ident_named_edge(unit: Node) -> Edge? {
+fn namespace_graft_kw_ident_named_edge(unit: v2.std.node.Node) -> v2.std.node.Edge? {
   match namespace_graft_unit_captured(unit: unit) {
-    Absent => optional_absent()
-    Present { value: captured } =>
-      match body_lower_declared_name_from_captured(captured: captured) {
-        Absent => optional_absent()
-        Present { value: declared } =>
-          match dag_surface_kw_then_ident_rest_from_captured(captured: captured) {
-            Absent => optional_absent()
-            Present { value: rest } =>
-              optional_present(value: edge_declared(name: declared.name, target: rest, occurrence: declared.occurrence))
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: captured } =>
+      match v2.compiler.body_lowering_fold.body_lower_declared_name_from_captured(captured: captured) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: declared } =>
+          match v2.extdeps.languages.dag.dag_surface_kw_then_ident_rest_from_captured(captured: captured) {
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: rest } =>
+              std.optional.optional_present(value: v2.std.node.edge_declared(name: declared.name, target: rest, occurrence: declared.occurrence))
           }
       }
   }
 }
 
-fn namespace_graft_test_fn_named_edge(unit: Node) -> Edge? {
-  match parse_subtree_locate_production(root: unit, emitted: ^dag_surface_fn_decl) {
-    Present { value: fn_unit } => namespace_graft_kw_ident_named_edge(unit: fn_unit)
-    Absent => optional_absent()
+fn namespace_graft_test_fn_named_edge(unit: v2.std.node.Node) -> v2.std.node.Edge? {
+  match v2.extdeps.languages.dag.parse_subtree_locate_production(root: unit, emitted: ^dag_surface_fn_decl) {
+    std.optional.Present { value: fn_unit } => namespace_graft_kw_ident_named_edge(unit: fn_unit)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 type NamespaceGraftDeclPartition {
-  named_edges: List<Edge>
-  residual_units: List<Node>
+  named_edges: std.types.List<v2.std.node.Edge>
+  residual_units: std.types.List<v2.std.node.Node>
 }
 
 type NamespaceGraftUnitDisposition
-  = UnitNamed { edge: Edge }
+  = UnitNamed { edge: v2.std.node.Edge }
   | UnitResidual
   | UnitDissolved
 
 fn namespace_graft_partition_step(
   acc: NamespaceGraftDeclPartition,
-  unit: Node,
+  unit: v2.std.node.Node,
   disposition: NamespaceGraftUnitDisposition
 ) -> NamespaceGraftDeclPartition {
   match disposition {
     UnitNamed { edge: edge } =>
       NamespaceGraftDeclPartition {
-        named_edges: list_snoc_item(xs: acc.named_edges, item: edge),
+        named_edges: std.algebra.list_snoc_item(xs: acc.named_edges, item: edge),
         residual_units: acc.residual_units
       }
     UnitResidual =>
       NamespaceGraftDeclPartition {
         named_edges: acc.named_edges,
-        residual_units: list_snoc_item(xs: acc.residual_units, item: unit)
+        residual_units: std.algebra.list_snoc_item(xs: acc.residual_units, item: unit)
       }
     UnitDissolved => acc
   }
 }
 
-fn namespace_graft_disposition_from_named_opt(named: Edge?) -> NamespaceGraftUnitDisposition {
+fn namespace_graft_disposition_from_named_opt(named: v2.std.node.Edge?) -> NamespaceGraftUnitDisposition {
   match named {
-    Present { value: edge } => UnitNamed { edge: edge }
-    Absent => UnitResidual
+    std.optional.Present { value: edge } => UnitNamed { edge: edge }
+    std.optional.Absent => UnitResidual
   }
 }
 
-fn namespace_graft_unit_disposition(unit: Node, id: Symbol) -> NamespaceGraftUnitDisposition {
+fn namespace_graft_unit_disposition(unit: v2.std.node.Node, id: v2.std.node.Symbol) -> NamespaceGraftUnitDisposition {
   match id == ^dag_surface_import_decl {
     true => UnitDissolved
     false =>
@@ -373,92 +303,92 @@ fn namespace_graft_unit_disposition(unit: Node, id: Symbol) -> NamespaceGraftUni
   }
 }
 
-fn namespace_graft_partition_decl_units(units: List<Node>) -> NamespaceGraftDeclPartition {
+fn namespace_graft_partition_decl_units(units: std.types.List<v2.std.node.Node>) -> NamespaceGraftDeclPartition {
   fold(
     units,
     init: NamespaceGraftDeclPartition { named_edges: [], residual_units: [] },
     f: fn(acc, unit) {
-      match parse_production_emitted_identity_optional(node: unit) {
-        Present { value: id } =>
+      match v2.std.grammar.parse_production_emitted_identity_optional(node: unit) {
+        std.optional.Present { value: id } =>
           namespace_graft_partition_step(
             acc: acc,
             unit: unit,
             disposition: namespace_graft_unit_disposition(unit: unit, id: id)
           )
-        Absent =>
+        std.optional.Absent =>
           namespace_graft_partition_step(acc: acc, unit: unit, disposition: UnitResidual)
       }
     }
   )
 }
 
-fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
+fn namespace_graft_keep_flattened_member_edge(edge: v2.std.node.Edge) -> Bool {
   match edge.label {
-    StructuralLabel { label: _ } => false
-    Authored { name: sym } =>
-      if parse_tree_projection_edge(name: sym) {
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: sym } =>
+      if v2.compiler.parse.parse_tree_projection_edge(name: sym) {
         false
-      } else if namespace_graft_node_is_module_body(node: edge.target) {
+      } else if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: edge.target) {
         true
-      } else if service_payload_node_is_marked(node: edge.target) {
+      } else if v2.extdeps.languages.dag.service_payload_node_is_marked(node: edge.target) {
         true
       } else if namespace_graft_target_is_production_shell(edge: edge) {
         false
       } else {
         true
       }
-    Positional => false
+    v2.std.node.Positional => false
   }
 }
 
-fn namespace_graft_flattened_member_edges(edges: List<Edge>) -> List<Edge> {
+fn namespace_graft_flattened_member_edges(edges: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Edge> {
   fold(edges, init: [], f: fn(acc, edge) {
     if namespace_graft_keep_flattened_member_edge(edge: edge) {
-      list_snoc_item(xs: acc, item: edge)
+      std.algebra.list_snoc_item(xs: acc, item: edge)
     } else {
       acc
     }
   })
 }
 
-fn namespace_graft_named_list_has_name(edges: List<Edge>, name: Symbol) -> Bool {
+fn namespace_graft_named_list_has_name(edges: std.types.List<v2.std.node.Edge>, name: v2.std.node.Symbol) -> Bool {
   fold(edges, init: false, f: fn(found, edge) {
     if found {
       true
     } else {
       match edge.label {
-        StructuralLabel { label: _ } => false
-        Authored { name: n } => n == name
-        Positional => false
+        v2.std.node.StructuralLabel { label: _ } => false
+        v2.std.node.Authored { name: n } => n == name
+        v2.std.node.Positional => false
       }
     }
   })
 }
 
-fn namespace_graft_flatten_minus_decl_names(from_decls: List<Edge>, flattened: List<Edge>) -> List<Edge> {
+fn namespace_graft_flatten_minus_decl_names(from_decls: std.types.List<v2.std.node.Edge>, flattened: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Edge> {
   fold(flattened, init: [], f: fn(acc, edge) {
     match edge.label {
-      StructuralLabel { label: _ } => acc
-      Authored { name: n } =>
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Authored { name: n } =>
         if namespace_graft_named_list_has_name(edges: from_decls, name: n) {
           acc
         } else {
-          list_snoc_item(xs: acc, item: edge)
+          std.algebra.list_snoc_item(xs: acc, item: edge)
         }
-      Positional => acc
+      v2.std.node.Positional => acc
     }
   })
 }
 
 type NamespaceGraftBody {
-  edges: List<Edge>
+  edges: std.types.List<v2.std.node.Edge>
   loss: Bool
-  uncarried: Optional<Node>
+  uncarried: std.optional.Optional<v2.std.node.Node>
 }
 
-fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
-  let working = namespace_graft_unwrap_module_working_root(root: root)
-  let productions = dag_grammar_root().productions
+fn namespace_graft_body_for_graft(root: v2.std.node.Node) -> NamespaceGraftBody {
+  let working = v2.extdeps.languages.dag.namespace_graft_unwrap_module_working_root(root: root)
+  let productions = v2.extdeps.languages.dag.dag_grammar_root().productions
   let unit_ids = namespace_graft_top_level_item_alternative_emitted_ids(productions: productions)
   let units = namespace_graft_collect_unit_nodes_against(node: working, unit_ids: unit_ids)
   let partitioned = namespace_graft_partition_decl_units(units: units)
@@ -488,19 +418,19 @@ fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
         from_decls: from_decls
       )
     } else {
-      optional_absent()
+      std.optional.optional_absent()
     }
   }
 }
 
-fn namespace_graft_is_top_level_item_shell(node: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id == ^dag_surface_top_level_item
-    Absent => false
+fn namespace_graft_is_top_level_item_shell(node: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } => id == ^dag_surface_top_level_item
+    std.optional.Absent => false
   }
 }
 
-fn namespace_graft_collect_top_level_item_shells(node: Node) -> List<Node> {
+fn namespace_graft_collect_top_level_item_shells(node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   let here = if namespace_graft_is_top_level_item_shell(node: node) {
     [node]
   } else {
@@ -511,30 +441,30 @@ fn namespace_graft_collect_top_level_item_shells(node: Node) -> List<Node> {
   })
 }
 
-fn namespace_graft_node_list_has(candidates: List<Node>, candidate: Node) -> Bool {
+fn namespace_graft_node_list_has(candidates: std.types.List<v2.std.node.Node>, candidate: v2.std.node.Node) -> Bool {
   fold(candidates, init: false, f: fn(found, c) {
-    found || node_equal_ignoring_provenance(a: c, b: candidate)
+    found || v2.std.node.node_equal_ignoring_provenance(a: c, b: candidate)
   })
 }
 
-fn namespace_graft_edge_added_by_body_collector(edge: Edge) -> Bool {
+fn namespace_graft_edge_added_by_body_collector(edge: v2.std.node.Edge) -> Bool {
   if namespace_graft_is_metadata_edge(e: edge) {
     false
   } else {
     match edge.label {
-      StructuralLabel { label: _ } => true
-      Authored { name: sym } =>
-        if parse_tree_projection_edge(name: sym) {
+      v2.std.node.StructuralLabel { label: _ } => true
+      v2.std.node.Authored { name: sym } =>
+        if v2.compiler.parse.parse_tree_projection_edge(name: sym) {
           false
-        } else if dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
+        } else if v2.extdeps.languages.dag.dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
           false
         } else if namespace_graft_is_transparent_sequence_spine(node: edge.target) {
           false
         } else {
           true
         }
-      Positional =>
-        if dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
+      v2.std.node.Positional =>
+        if v2.extdeps.languages.dag.dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
           false
         } else if namespace_graft_is_transparent_sequence_spine(node: edge.target) {
           false
@@ -545,37 +475,37 @@ fn namespace_graft_edge_added_by_body_collector(edge: Edge) -> Bool {
   }
 }
 
-fn namespace_graft_edge_name_is_claimed_by_decls(edge: Edge, from_decls: List<Edge>) -> Bool {
+fn namespace_graft_edge_name_is_claimed_by_decls(edge: v2.std.node.Edge, from_decls: std.types.List<v2.std.node.Edge>) -> Bool {
   match edge.label {
-    Authored { name: n } => namespace_graft_named_list_has_name(edges: from_decls, name: n)
-    StructuralLabel { label: _ } => false
-    Positional => false
+    v2.std.node.Authored { name: n } => namespace_graft_named_list_has_name(edges: from_decls, name: n)
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Positional => false
   }
 }
 
-fn namespace_graft_edge_contributes_flattened(edge: Edge, from_decls: List<Edge>) -> Bool {
+fn namespace_graft_edge_contributes_flattened(edge: v2.std.node.Edge, from_decls: std.types.List<v2.std.node.Edge>) -> Bool {
   namespace_graft_edge_added_by_body_collector(edge: edge)
     && namespace_graft_keep_flattened_member_edge(edge: edge)
     && !namespace_graft_edge_name_is_claimed_by_decls(edge: edge, from_decls: from_decls)
 }
 
-fn namespace_graft_mark_carried(carried: List<Node>, ancestors: List<Node>) -> List<Node> {
+fn namespace_graft_mark_carried(carried: std.types.List<v2.std.node.Node>, ancestors: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
   fold(ancestors, init: carried, f: fn(acc, a) {
     if namespace_graft_node_list_has(candidates: acc, candidate: a) {
       acc
     } else {
-      list_snoc_item(xs: acc, item: a)
+      std.algebra.list_snoc_item(xs: acc, item: a)
     }
   })
 }
 
 fn namespace_graft_account_descent(
-  node: Node,
-  unit_ids: List<Symbol>,
-  from_decls: List<Edge>,
-  ancestors: List<Node>,
-  carried: List<Node>
-) -> List<Node> {
+  node: v2.std.node.Node,
+  unit_ids: std.types.List<v2.std.node.Symbol>,
+  from_decls: std.types.List<v2.std.node.Edge>,
+  ancestors: std.types.List<v2.std.node.Node>,
+  carried: std.types.List<v2.std.node.Node>
+) -> std.types.List<v2.std.node.Node> {
   if namespace_graft_node_is_top_level_item_unit(node: node, unit_ids: unit_ids) {
     namespace_graft_mark_carried(carried: carried, ancestors: ancestors)
   } else {
@@ -602,10 +532,10 @@ fn namespace_graft_account_descent(
 }
 
 fn namespace_graft_uncarried_item_witness(
-  working: Node,
-  unit_ids: List<Symbol>,
-  from_decls: List<Edge>
-) -> Optional<Node> {
+  working: v2.std.node.Node,
+  unit_ids: std.types.List<v2.std.node.Symbol>,
+  from_decls: std.types.List<v2.std.node.Edge>
+) -> std.optional.Optional<v2.std.node.Node> {
   let shells = namespace_graft_collect_top_level_item_shells(node: working)
   let carried = namespace_graft_account_descent(
     node: working,
@@ -614,60 +544,60 @@ fn namespace_graft_uncarried_item_witness(
     ancestors: [],
     carried: []
   )
-  fold(shells, init: optional_absent(), f: fn(acc, shell) {
+  fold(shells, init: std.optional.optional_absent(), f: fn(acc, shell) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if namespace_graft_node_list_has(candidates: carried, candidate: shell) {
-          optional_absent()
+          std.optional.optional_absent()
         } else {
-          optional_present(value: shell)
+          std.optional.optional_present(value: shell)
         }
     }
   })
 }
 
 
-fn namespace_graft_is_graft_candidate(root: Node) -> Bool {
-  if namespace_graft_already_grafted(root: root) {
+fn namespace_graft_is_graft_candidate(root: v2.std.node.Node) -> Bool {
+  if v2.extdeps.languages.dag.namespace_graft_already_grafted(root: root) {
     false
   } else if namespace_graft_is_module_shell(root: root) {
     true
   } else {
-    namespace_graft_has_module_header(root: root)
+    v2.extdeps.languages.dag.namespace_graft_has_module_header(root: root)
   }
 }
 
-fn namespace_graft_subtree_count_emitted(n: Node, sym: Symbol) -> Int {
-  let here = match parse_production_emitted_identity_optional(node: n) {
-    Present { value: id } => if id == sym { 1 } else { 0 }
-    Absent => 0
+fn namespace_graft_subtree_count_emitted(n: v2.std.node.Node, sym: v2.std.node.Symbol) -> Int {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: id } => if id == sym { 1 } else { 0 }
+    std.optional.Absent => 0
   }
   fold(n.children, init: here, f: fn(acc, e) {
     acc + namespace_graft_subtree_count_emitted(n: e.target, sym: sym)
   })
 }
 
-fn namespace_graft_build_body_conj(edges: List<Edge>, source: Node) -> Node {
-  namespace_graft_namespace_body_node(edges: edges, source: source)
+fn namespace_graft_build_body_conj(edges: std.types.List<v2.std.node.Edge>, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.dag.namespace_graft_namespace_body_node(edges: edges, source: source)
 }
 
-fn namespace_graft_wrap_segment(segment: Symbol, inner: Node, source: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn namespace_graft_wrap_segment(segment: v2.std.node.Symbol, inner: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: segment },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: segment },
         target: inner,
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: source.occurrence_id
   }
 }
 
-fn namespace_graft_fold_spine(qn: QualifiedName, body: Node, source: Node) -> Node {
-  fold_list_right(
+fn namespace_graft_fold_spine(qn: v2.std.qualified_name.QualifiedName, body: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
+  std.algebra.fold_list_right(
     xs: qn,
     empty: body,
     snoc: fn(inner, segment) {
@@ -676,27 +606,27 @@ fn namespace_graft_fold_spine(qn: QualifiedName, body: Node, source: Node) -> No
   )
 }
 
-fn namespace_graft_atom_node(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn namespace_graft_atom_node(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn namespace_graft_wrap_module_shell(captured: Node, source: Node) -> Node {
-  close_lowered_image(root: namespace_graft_wrap_module_shell_image(captured: captured, source: source))
+fn namespace_graft_wrap_module_shell(captured: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.close_lowered_image(root: namespace_graft_wrap_module_shell_image(captured: captured, source: source))
 }
 
-fn namespace_graft_wrap_module_shell_image(captured: Node, source: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn namespace_graft_wrap_module_shell_image(captured: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_named_edge(
+      v2.extdeps.languages.dag.dag_named_edge(
         name: ^grammar_production_identity_node_projection,
         target: namespace_graft_atom_node(id: ^dag_surface_module)
       ),
-      dag_named_edge(
+      v2.extdeps.languages.dag.dag_named_edge(
         name: ^grammar_production_captured_node_projection,
         target: captured
       )
@@ -705,8 +635,8 @@ fn namespace_graft_wrap_module_shell_image(captured: Node, source: Node) -> Node
   }
 }
 
-fn namespace_graft_has_explicit_braced_container(root: Node, first_segment: Symbol) -> Bool {
-  let working = namespace_graft_unwrap_module_working_root(root: root)
+fn namespace_graft_has_explicit_braced_container(root: v2.std.node.Node, first_segment: v2.std.node.Symbol) -> Bool {
+  let working = v2.extdeps.languages.dag.namespace_graft_unwrap_module_working_root(root: root)
   fold(
     working.children,
     init: false,
@@ -715,37 +645,37 @@ fn namespace_graft_has_explicit_braced_container(root: Node, first_segment: Symb
         true
       } else {
         match edge.label {
-          StructuralLabel { label: _ } => false
-          Authored { name: sym } =>
+          v2.std.node.StructuralLabel { label: _ } => false
+          v2.std.node.Authored { name: sym } =>
             if sym == first_segment {
               match edge.target.kind {
-                TypeNode { connective: Conj } => true
-                TypeNode { connective: Atom { identity: _ } } => false
-                TypeNode { connective: Disj } => false
-                TypeNode { connective: Arrow } => false
-                TypeNode { connective: Instantiation } => false
-                ComputationNode { behavior: _ } => false
+                v2.std.node.TypeNode { connective: v2.std.node.Conj } => true
+                v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+                v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+                v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+                v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+                v2.std.node.ComputationNode { behavior: _ } => false
               }
             } else {
               false
             }
-          Positional => false
+          v2.std.node.Positional => false
         }
       }
     }
   )
 }
 
-fn namespace_graft_dual_position_refused(root: Node) -> Bool {
+fn namespace_graft_dual_position_refused(root: v2.std.node.Node) -> Bool {
   if !namespace_graft_is_graft_candidate(root: root) {
     false
   } else {
-    match qualified_name_from_module_node(root: root) {
-      Rejected { diagnostics: _ } => false
-      Accepted { value: qn, diagnostics: _ } =>
+    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
         match qn {
-          Empty => false
-          Cons { head: first, tail: _ } =>
+          std.algebra.Empty => false
+          std.algebra.Cons { head: first, tail: _ } =>
             namespace_graft_has_explicit_braced_container(root: root, first_segment: first)
         }
     }
@@ -753,59 +683,59 @@ fn namespace_graft_dual_position_refused(root: Node) -> Bool {
 }
 
 type NamespaceGraftGroups {
-  order: List<Symbol>,
-  groups: Map<Symbol, List<Edge>>,
-  positional: List<Edge>,
+  order: std.types.List<v2.std.node.Symbol>,
+  groups: std.types.Map<v2.std.node.Symbol, std.types.List<v2.std.node.Edge>>,
+  positional: std.types.List<v2.std.node.Edge>,
 }
 
-fn namespace_graft_merge_namespace_bodies(edges: List<Edge>) -> Outcome<List<Edge>> {
-  let grouped = fold(edges, init: NamespaceGraftGroups { order: Empty, groups: empty_map(), positional: Empty }, f: fn(acc, e) {
+fn namespace_graft_merge_namespace_bodies(edges: std.types.List<v2.std.node.Edge>) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Edge>> {
+  let grouped = fold(edges, init: NamespaceGraftGroups { order: std.algebra.Empty, groups: std.algebra.empty_map(), positional: std.algebra.Empty }, f: fn(acc, e) {
     namespace_graft_group_step(acc: acc, e: e)
   })
-  bind_outcome(
-    o: fold(list_reverse(xs: grouped.order), init: outcome_accepted(value: Empty), f: fn(acc, name) {
-      bind_outcome(o: acc, f: fn(resolved) {
+  v2.std.diagnostic.bind_outcome(
+    o: fold(std.algebra.list_reverse(xs: grouped.order), init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty), f: fn(acc, name) {
+      v2.std.diagnostic.bind_outcome(o: acc, f: fn(resolved) {
         match namespace_graft_group_of(groups: grouped.groups, name: name) {
-          Empty => outcome_accepted(value: resolved)
-          Cons { head: first, tail: rest } =>
-            bind_outcome(o: namespace_graft_resolve_group(name: name, first: first, rest: rest), f: fn(edge) {
-              outcome_accepted(value: Cons { head: edge, tail: resolved })
+          std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: resolved)
+          std.algebra.Cons { head: first, tail: rest } =>
+            v2.std.diagnostic.bind_outcome(o: namespace_graft_resolve_group(name: name, first: first, rest: rest), f: fn(edge) {
+              v2.std.diagnostic.outcome_accepted(value: std.algebra.Cons { head: edge, tail: resolved })
             })
         }
       })
     }),
-    f: fn(resolved) { outcome_accepted(value: list_append(left: list_reverse(xs: resolved), right: list_reverse(xs: grouped.positional))) }
+    f: fn(resolved) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_append(left: std.algebra.list_reverse(xs: resolved), right: std.algebra.list_reverse(xs: grouped.positional))) }
   )
 }
 
-fn namespace_graft_group_step(acc: NamespaceGraftGroups, e: Edge) -> NamespaceGraftGroups {
+fn namespace_graft_group_step(acc: NamespaceGraftGroups, e: v2.std.node.Edge) -> NamespaceGraftGroups {
   match e.label {
-    Positional => NamespaceGraftGroups { order: acc.order, groups: acc.groups, positional: Cons { head: e, tail: acc.positional } }
-    StructuralLabel { label: _ } => NamespaceGraftGroups { order: acc.order, groups: acc.groups, positional: Cons { head: e, tail: acc.positional } }
-    Authored { name: sym } =>
-      match map_lookup(acc.groups, sym) {
-        Absent => NamespaceGraftGroups { order: Cons { head: sym, tail: acc.order }, groups: map_insert(acc.groups, sym, Cons { head: e, tail: Empty }), positional: acc.positional }
-        Present { value: seen } => NamespaceGraftGroups { order: acc.order, groups: map_insert(acc.groups, sym, Cons { head: e, tail: seen }), positional: acc.positional }
+    v2.std.node.Positional => NamespaceGraftGroups { order: acc.order, groups: acc.groups, positional: std.algebra.Cons { head: e, tail: acc.positional } }
+    v2.std.node.StructuralLabel { label: _ } => NamespaceGraftGroups { order: acc.order, groups: acc.groups, positional: std.algebra.Cons { head: e, tail: acc.positional } }
+    v2.std.node.Authored { name: sym } =>
+      match std.algebra.map_lookup(acc.groups, sym) {
+        std.optional.Absent => NamespaceGraftGroups { order: std.algebra.Cons { head: sym, tail: acc.order }, groups: std.algebra.map_insert(acc.groups, sym, std.algebra.Cons { head: e, tail: std.algebra.Empty }), positional: acc.positional }
+        std.optional.Present { value: seen } => NamespaceGraftGroups { order: acc.order, groups: std.algebra.map_insert(acc.groups, sym, std.algebra.Cons { head: e, tail: seen }), positional: acc.positional }
       }
   }
 }
 
-fn namespace_graft_group_of(groups: Map<Symbol, List<Edge>>, name: Symbol) -> List<Edge> {
-  match map_lookup(groups, name) {
-    Present { value: reversed } => list_reverse(xs: reversed)
-    Absent => Empty
+fn namespace_graft_group_of(groups: std.types.Map<v2.std.node.Symbol, std.types.List<v2.std.node.Edge>>, name: v2.std.node.Symbol) -> std.types.List<v2.std.node.Edge> {
+  match std.algebra.map_lookup(groups, name) {
+    std.optional.Present { value: reversed } => std.algebra.list_reverse(xs: reversed)
+    std.optional.Absent => std.algebra.Empty
   }
 }
 
-fn namespace_graft_resolve_group(name: Symbol, first: Edge, rest: List<Edge>) -> Outcome<Edge> {
+fn namespace_graft_resolve_group(name: v2.std.node.Symbol, first: v2.std.node.Edge, rest: std.types.List<v2.std.node.Edge>) -> v2.std.diagnostic.Outcome<v2.std.node.Edge> {
   match rest {
-    Empty => outcome_accepted(value: first)
-    Cons { head: second, tail: _ } =>
-      if namespace_graft_node_is_module_body(node: first.target) && namespace_graft_all_namespace_bodies(group: rest) {
-        bind_outcome(
-          o: namespace_graft_merge_namespace_bodies(edges: namespace_graft_group_members(group: Cons { head: first, tail: rest })),
+    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: first)
+    std.algebra.Cons { head: second, tail: _ } =>
+      if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: first.target) && namespace_graft_all_namespace_bodies(group: rest) {
+        v2.std.diagnostic.bind_outcome(
+          o: namespace_graft_merge_namespace_bodies(edges: namespace_graft_group_members(group: std.algebra.Cons { head: first, tail: rest })),
           f: fn(members) {
-            outcome_accepted(value: Edge { label: Authored { name: name }, target: namespace_graft_namespace_body_node(edges: members, source: first.target), declaration: first.declaration })
+            v2.std.diagnostic.outcome_accepted(value: v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: v2.extdeps.languages.dag.namespace_graft_namespace_body_node(edges: members, source: first.target), declaration: first.declaration })
           }
         )
       } else {
@@ -814,63 +744,63 @@ fn namespace_graft_resolve_group(name: Symbol, first: Edge, rest: List<Edge>) ->
   }
 }
 
-fn namespace_graft_repeated_name_refusal(second: Edge) -> Outcome<Edge> {
-  outcome_rejected(Diagnostic {
+fn namespace_graft_repeated_name_refusal(second: v2.std.node.Edge) -> v2.std.diagnostic.Outcome<v2.std.node.Edge> {
+  v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
     reason: ^namespace_graft_declaration_name_repeated,
-    at: node_locus(node: second.target),
-    correction: Unavailable { reason: UserInputBoundary }
+    at: v2.std.diagnostic.node_locus(node: second.target),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   })
 }
 
-fn namespace_graft_all_namespace_bodies(group: List<Edge>) -> Bool {
-  fold(group, init: true, f: fn(acc, e) { acc && namespace_graft_node_is_module_body(node: e.target) })
+fn namespace_graft_all_namespace_bodies(group: std.types.List<v2.std.node.Edge>) -> Bool {
+  fold(group, init: true, f: fn(acc, e) { acc && v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: e.target) })
 }
 
-fn namespace_graft_group_members(group: List<Edge>) -> List<Edge> {
-  list_reverse(xs: fold(group, init: Empty, f: fn(acc, e) {
-    namespace_graft_namespace_body_members_onto(body: e.target, acc: acc)
+fn namespace_graft_group_members(group: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Edge> {
+  std.algebra.list_reverse(xs: fold(group, init: std.algebra.Empty, f: fn(acc, e) {
+    v2.extdeps.languages.dag.namespace_graft_namespace_body_members_onto(body: e.target, acc: acc)
   }))
 }
 
-fn module_header_containment_graft(root: Node) -> Outcome<Node> {
-  if namespace_graft_already_grafted(root: root) {
-    outcome_accepted(value: root)
+fn module_header_containment_graft(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  if v2.extdeps.languages.dag.namespace_graft_already_grafted(root: root) {
+    v2.std.diagnostic.outcome_accepted(value: root)
   } else if namespace_graft_dual_position_refused(root: root) {
-    outcome_rejected(Diagnostic {
+    v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
       reason: ^namespace_graft_dual_position_refused,
-      at: node_locus(node: root),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.node_locus(node: root),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     })
   } else if !namespace_graft_is_graft_candidate(root: root) {
-    outcome_accepted(value: root)
+    v2.std.diagnostic.outcome_accepted(value: root)
   } else {
-    match qualified_name_from_module_node(root: root) {
-      Rejected { diagnostics: diags } => Rejected { diagnostics: diags }
-      Accepted { value: qn, diagnostics: _ } =>
+    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+      v2.std.diagnostic.Rejected { diagnostics: diags } => v2.std.diagnostic.Rejected { diagnostics: diags }
+      v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
         match qn {
-          Empty =>
-            outcome_rejected(Diagnostic {
+          std.algebra.Empty =>
+            v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
               reason: ^qualified_name_structure_invalid,
-              at: node_locus(node: root),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: root),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             })
-          Cons { head: _, tail: _ } => {
+          std.algebra.Cons { head: _, tail: _ } => {
             let graft_body = namespace_graft_body_for_graft(root: root)
             if graft_body.loss {
               let refused_at = match graft_body.uncarried {
-                Present { value: item } => node_locus(node: item)
-                Absent => node_locus(node: root)
+                std.optional.Present { value: item } => v2.std.diagnostic.node_locus(node: item)
+                std.optional.Absent => v2.std.diagnostic.node_locus(node: root)
               }
-              outcome_rejected(Diagnostic {
+              v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
                 reason: ^namespace_graft_body_dissolved_refused,
                 at: refused_at,
-                correction: Unavailable { reason: ExternalContractUnknown }
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
               })
             } else {
-              bind_outcome(o: namespace_graft_merge_namespace_bodies(edges: graft_body.edges), f: fn(members) {
+              v2.std.diagnostic.bind_outcome(o: namespace_graft_merge_namespace_bodies(edges: graft_body.edges), f: fn(members) {
                 let body = namespace_graft_build_body_conj(edges: members, source: root)
                 let spine = namespace_graft_fold_spine(qn: qn, body: body, source: root)
-                outcome_accepted(value: namespace_graft_wrap_module_shell(captured: spine, source: root))
+                v2.std.diagnostic.outcome_accepted(value: namespace_graft_wrap_module_shell(captured: spine, source: root))
               })
             }
           }
@@ -879,34 +809,34 @@ fn module_header_containment_graft(root: Node) -> Outcome<Node> {
   }
 }
 
-fn namespace_graft_strip_provenance_marker(root: Node) -> Node {
-  namespace_graft_unwrap_module_working_root(root: root)
+fn namespace_graft_strip_provenance_marker(root: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.dag.namespace_graft_unwrap_module_working_root(root: root)
 }
 
-fn namespace_graft_module_body_root(root: Node) -> Node {
-  if namespace_graft_already_grafted(root: root) {
+fn namespace_graft_module_body_root(root: v2.std.node.Node) -> v2.std.node.Node {
+  if v2.extdeps.languages.dag.namespace_graft_already_grafted(root: root) {
     namespace_graft_descend_spine(node: namespace_graft_strip_provenance_marker(root: root))
   } else {
     root
   }
 }
 
-fn namespace_graft_descend_spine(node: Node) -> Node {
-  match namespace_graft_spine_body_optional(node: node) {
-    Present { value: body } => body
-    Absent => node
+fn namespace_graft_descend_spine(node: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.namespace_graft_spine_body_optional(node: node) {
+    std.optional.Present { value: body } => body
+    std.optional.Absent => node
   }
 }
 
-fn namespace_graft_module_body_optional(root: Node) -> Node? {
-  if namespace_graft_already_grafted(root: root) {
+fn namespace_graft_module_body_optional(root: v2.std.node.Node) -> v2.std.node.Node? {
+  if v2.extdeps.languages.dag.namespace_graft_already_grafted(root: root) {
     let stop = namespace_graft_descend_spine(node: namespace_graft_strip_provenance_marker(root: root))
-    if namespace_graft_node_is_module_body(node: stop) {
-      optional_present(value: stop)
+    if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: stop) {
+      std.optional.optional_present(value: stop)
     } else {
-      optional_absent()
+      std.optional.optional_absent()
     }
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }

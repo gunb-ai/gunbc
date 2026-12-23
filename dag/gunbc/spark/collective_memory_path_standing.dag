@@ -1,62 +1,53 @@
 module gunbc.spark.collective_memory_path_standing
 
-import std.types { Bool, String, NonEmptyStr, List }
-import extdeps.nvidia.nccl {
-  NcclGpuMemoryPath, NcclGpuDirectEnabled, NcclGpuDirectDisabled,
-  NcclGpuMemoryPathReading, NcclMemoryPathAgreed, NcclMemoryPathDisagrees, NcclMemoryPathUnreadable, NcclMemoryPathAbsent,
-}
-import extdeps.nvidia.gpu_direct_rdma {
-  GpuDirectRdmaCapability, GpuDirectRdmaDevicePrerequisiteMet, GpuDirectRdmaDeviceUnsupported,
-  GpuDirectRdmaCapabilityUnread,
-}
 
 type CollectiveMemoryPathStanding
   = MemoryPathDirectAsCapable
   | MemoryPathStagedAsPlatformRequires {
-      platform: NonEmptyStr
-      capability_receipt: NonEmptyStr
-      observed_from: NonEmptyStr
+      platform: std.types.NonEmptyStr
+      capability_receipt: std.types.NonEmptyStr
+      observed_from: std.types.NonEmptyStr
     }
   | MemoryPathRuntimeDisabledWhereDevicePermits {
-      capability_receipt: NonEmptyStr
-      observed_from: NonEmptyStr
+      capability_receipt: std.types.NonEmptyStr
+      observed_from: std.types.NonEmptyStr
     }
   | MemoryPathProducersContradict {
-      capability_receipt: NonEmptyStr
-      observed_from: NonEmptyStr
+      capability_receipt: std.types.NonEmptyStr
+      observed_from: std.types.NonEmptyStr
     }
   | MemoryPathObservationDisagrees {
-      causes: List<NonEmptyStr>
+      causes: std.types.List<std.types.NonEmptyStr>
     }
   | MemoryPathStandingUnread {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 fn collective_memory_path_standing(
-  capability: GpuDirectRdmaCapability,
-  observed: NcclGpuMemoryPathReading,
+  capability: extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapability,
+  observed: extdeps.nvidia.nccl.NcclGpuMemoryPathReading,
 ) -> CollectiveMemoryPathStanding {
   match observed {
-    NcclMemoryPathAbsent =>
-      MemoryPathStandingUnread { cause: "the capture carries no GPU Direct RDMA line, so the run's own memory path was not read" as NonEmptyStr }
-    NcclMemoryPathUnreadable { causes: cs } =>
-      MemoryPathStandingUnread { cause: join(["the capture carries GPU Direct RDMA line(s) this reader could not read: ", join(map(cs, c => c as String), "; ")], "") as NonEmptyStr }
-    NcclMemoryPathDisagrees { causes: cs } => MemoryPathObservationDisagrees { causes: cs }
-    NcclMemoryPathAgreed { path: path, readings: _ } =>
+    extdeps.nvidia.nccl.NcclMemoryPathAbsent =>
+      MemoryPathStandingUnread { cause: "the capture carries no GPU Direct RDMA line, so the run's own memory path was not read" as std.types.NonEmptyStr }
+    extdeps.nvidia.nccl.NcclMemoryPathUnreadable { causes: cs } =>
+      MemoryPathStandingUnread { cause: join(["the capture carries GPU Direct RDMA line(s) this reader could not read: ", join(map(cs, c => c as String), "; ")], "") as std.types.NonEmptyStr }
+    extdeps.nvidia.nccl.NcclMemoryPathDisagrees { causes: cs } => MemoryPathObservationDisagrees { causes: cs }
+    extdeps.nvidia.nccl.NcclMemoryPathAgreed { path: path, readings: _ } =>
       match capability {
-        GpuDirectRdmaCapabilityUnread { cause: c } =>
-          MemoryPathStandingUnread { cause: join(["the platform capability is unread, so a staged path cannot be told from a supported one: ", c as String], "") as NonEmptyStr }
-        GpuDirectRdmaDeviceUnsupported { platform: p, dma_buf: _, capability_receipt: r } =>
+        extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: c } =>
+          MemoryPathStandingUnread { cause: join(["the platform capability is unread, so a staged path cannot be told from a supported one: ", c as String], "") as std.types.NonEmptyStr }
+        extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: p, dma_buf: _, capability_receipt: r } =>
           match path {
-            NcclGpuDirectDisabled { read_from: l } =>
+            extdeps.nvidia.nccl.NcclGpuDirectDisabled { read_from: l } =>
               MemoryPathStagedAsPlatformRequires { platform: p, capability_receipt: r, observed_from: l }
-            NcclGpuDirectEnabled { read_from: l } =>
+            extdeps.nvidia.nccl.NcclGpuDirectEnabled { read_from: l } =>
               MemoryPathProducersContradict { capability_receipt: r, observed_from: l }
           }
-        GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: r } =>
+        extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: r } =>
           match path {
-            NcclGpuDirectEnabled { read_from: _ } => MemoryPathDirectAsCapable {}
-            NcclGpuDirectDisabled { read_from: l } =>
+            extdeps.nvidia.nccl.NcclGpuDirectEnabled { read_from: _ } => MemoryPathDirectAsCapable {}
+            extdeps.nvidia.nccl.NcclGpuDirectDisabled { read_from: l } =>
               MemoryPathRuntimeDisabledWhereDevicePermits { capability_receipt: r, observed_from: l }
           }
       }
@@ -68,53 +59,53 @@ type DesiredCollectiveMemoryPath
   | HostStagingAccepted
 
 type MemoryPathDefectStanding
-  = DefectEstablished { cause: NonEmptyStr }
-  | NoDefectEstablished { because: NonEmptyStr }
-  | DefectStandingUnread { cause: NonEmptyStr }
-  | EvidenceContradicts { cause: NonEmptyStr }
+  = DefectEstablished { cause: std.types.NonEmptyStr }
+  | NoDefectEstablished { because: std.types.NonEmptyStr }
+  | DefectStandingUnread { cause: std.types.NonEmptyStr }
+  | EvidenceContradicts { cause: std.types.NonEmptyStr }
 
 fn memory_path_defect_standing(policy: DesiredCollectiveMemoryPath, s: CollectiveMemoryPathStanding) -> MemoryPathDefectStanding {
   match s {
     MemoryPathRuntimeDisabledWhereDevicePermits { capability_receipt: r, observed_from: l } =>
       match policy {
         DirectRegistrationWhereDevicePermits =>
-          DefectEstablished { cause: join(["the deployment requires direct registration where the device permits it, the device reports the GPUDirect APIs, and this run staged through host memory. Capability: ", r as String, ". Observed: ", l as String], "") as NonEmptyStr }
+          DefectEstablished { cause: join(["the deployment requires direct registration where the device permits it, the device reports the GPUDirect APIs, and this run staged through host memory. Capability: ", r as String, ". Observed: ", l as String], "") as std.types.NonEmptyStr }
         HostStagingAccepted =>
-          NoDefectEstablished { because: "the device permits direct registration and the deployment accepts host staging" as NonEmptyStr }
+          NoDefectEstablished { because: "the device permits direct registration and the deployment accepts host staging" as std.types.NonEmptyStr }
       }
     MemoryPathDirectAsCapable =>
-      NoDefectEstablished { because: "the run registered GPU memory directly" as NonEmptyStr }
+      NoDefectEstablished { because: "the run registered GPU memory directly" as std.types.NonEmptyStr }
     MemoryPathStagedAsPlatformRequires { platform: p, capability_receipt: _, observed_from: _ } =>
-      NoDefectEstablished { because: join(["the platform reports no GPUDirect capability, so a non-direct path is its supported state: ", p as String], "") as NonEmptyStr }
+      NoDefectEstablished { because: join(["the platform reports no GPUDirect capability, so a non-direct path is its supported state: ", p as String], "") as std.types.NonEmptyStr }
     MemoryPathProducersContradict { capability_receipt: r, observed_from: l } =>
       EvidenceContradicts { cause: join([
         "the device reports no GPUDirect capability and the run announced a registered path anyway, so one of the two producers is wrong and no admission may rest on either. Capability: ",
         r as String, ". Observed: ", l as String,
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
     MemoryPathObservationDisagrees { causes: cs } =>
-      EvidenceContradicts { cause: join(["the run's own GPU Direct RDMA lines disagree: ", join(map(cs, c => c as String), "; ")], "") as NonEmptyStr }
+      EvidenceContradicts { cause: join(["the run's own GPU Direct RDMA lines disagree: ", join(map(cs, c => c as String), "; ")], "") as std.types.NonEmptyStr }
     MemoryPathStandingUnread { cause: c } => DefectStandingUnread { cause: c }
   }
 }
 
-fn memory_path_standing_text(s: CollectiveMemoryPathStanding) -> NonEmptyStr {
+fn memory_path_standing_text(s: CollectiveMemoryPathStanding) -> std.types.NonEmptyStr {
   match s {
-    MemoryPathDirectAsCapable => "GPU memory is registered with the NIC directly" as NonEmptyStr
+    MemoryPathDirectAsCapable => "GPU memory is registered with the NIC directly" as std.types.NonEmptyStr
     MemoryPathStagedAsPlatformRequires { platform: p, capability_receipt: r, observed_from: l } =>
       join([
         "collective buffers stage through host memory because ", p as String,
         " does not support GPUDirect registration, which is the platform's supported state and not a deployment defect. Capability read: ", r as String,
         ". Observed: ", l as String,
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     MemoryPathRuntimeDisabledWhereDevicePermits { capability_receipt: r, observed_from: l } =>
       join([
         "the device reports the GPUDirect APIs and this run staged through host memory; whether that is a defect is the deployment policy's to say. Capability read: ", r as String,
         ". Observed: ", l as String,
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     MemoryPathProducersContradict { capability_receipt: r, observed_from: l } =>
-      join(["two producers disagree and neither may be relied on: capability says ", r as String, ", the run announced ", l as String], "") as NonEmptyStr
+      join(["two producers disagree and neither may be relied on: capability says ", r as String, ", the run announced ", l as String], "") as std.types.NonEmptyStr
     MemoryPathObservationDisagrees { causes: cs } =>
-      join(["the run's own GPU Direct RDMA lines disagree: ", join(map(cs, c => c as String), "; ")], "") as NonEmptyStr
+      join(["the run's own GPU Direct RDMA lines disagree: ", join(map(cs, c => c as String), "; ")], "") as std.types.NonEmptyStr
     MemoryPathStandingUnread { cause: c } => c
   }
 }

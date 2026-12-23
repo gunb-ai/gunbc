@@ -1,10 +1,5 @@
 module product.network_topology
 
-import product.placement_supply { PhysicalAssetIdentity }
-import product.host_identity { HostIdentity }
-import std.measure { Bandwidth }
-import std.types { NonEmptyStr, Bool, List }
-import std.cache_interface { ReadLatencyClass }
 
 type NetworkLocality =
     Loopback
@@ -22,8 +17,8 @@ type NetworkEgressClass =
   | Unrestricted
 type NetworkInterface {
   addressability: NetworkAddressability
-  bandwidth: Bandwidth?
-  latency_class: ReadLatencyClass?
+  bandwidth: std.measure.Bandwidth?
+  latency_class: std.cache_interface.ReadLatencyClass?
   locality: NetworkLocality
 }
 
@@ -43,28 +38,28 @@ type NetworkReachabilityZone =
   | TailscaleMesh
 
 type NetworkSegment {
-  cidr: NonEmptyStr
-  gateway: NonEmptyStr?
+  cidr: std.types.NonEmptyStr
+  gateway: std.types.NonEmptyStr?
   locality: NetworkLocality
 }
 
 type NetworkEndpointSubject
-  = EndpointHost { host: HostIdentity }
-  | EndpointAsset { asset: PhysicalAssetIdentity }
+  = EndpointHost { host: product.host_identity.HostIdentity }
+  | EndpointAsset { asset: product.placement_supply.PhysicalAssetIdentity }
   | EndpointSubjectUnregistered
 
 type NetworkEndpoint {
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   subject: NetworkEndpointSubject
-  address: NonEmptyStr
+  address: std.types.NonEmptyStr
   role: NetworkAttachmentRole
   locality: NetworkLocality
 }
 
 type NetworkTopology {
-  tailnet_domain: NonEmptyStr?
-  segments: List<NetworkSegment>
-  endpoints: List<NetworkEndpoint>
+  tailnet_domain: std.types.NonEmptyStr?
+  segments: std.types.List<NetworkSegment>
+  endpoints: std.types.List<NetworkEndpoint>
 }
 
 fn network_reachability(

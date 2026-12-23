@@ -1,44 +1,37 @@
 module test.claim.qualified_leaf_registry_collision_emit_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_cross_module_same_leaf_binds_qualifier_module() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.leaf_key_collision_consumer\n\nimport test.fixture.leaf_key_collision.module_a\nimport test.fixture.leaf_key_collision.module_b\nimport std.types { Int }\n\ndata derived: Int = test.fixture.leaf_key_collision.module_a.homonym_value\n"))
 }
 
-fn w_cross_module_same_leaf_binds_qualifier_module() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module test.claim.leaf_key_collision_consumer\n\nimport test.fixture.leaf_key_collision.module_a\nimport test.fixture.leaf_key_collision.module_b\nimport std.types { Int }\n\ndata derived: Int = test.fixture.leaf_key_collision.module_a.homonym_value\n"))
+fn w_cross_kind_data_fn_a_first() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_data_fn_a_first\n\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_a\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_b\nimport std.types { Int }\n\ndata derived: Int = test.fixture.leaf_key_collision.cross_kind_data_fn.module_a.result\n"))
 }
 
-fn w_cross_kind_data_fn_a_first() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_data_fn_a_first\n\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_a\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_b\nimport std.types { Int }\n\ndata derived: Int = test.fixture.leaf_key_collision.cross_kind_data_fn.module_a.result\n"))
+fn w_cross_kind_data_fn_b_first() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_data_fn_b_first\n\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_b\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_a\nimport std.types { Int }\n\ndata derived: Int = test.fixture.leaf_key_collision.cross_kind_data_fn.module_a.result\n"))
 }
 
-fn w_cross_kind_data_fn_b_first() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_data_fn_b_first\n\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_b\nimport test.fixture.leaf_key_collision.cross_kind_data_fn.module_a\nimport std.types { Int }\n\ndata derived: Int = test.fixture.leaf_key_collision.cross_kind_data_fn.module_a.result\n"))
+fn w_cross_kind_fn_data_a_first() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_fn_data_a_first\n\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_a\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_b\nimport std.types { Int }\n\ndata derived: fn() -> Int = test.fixture.leaf_key_collision.cross_kind_fn_data.module_a.result\n"))
 }
 
-fn w_cross_kind_fn_data_a_first() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_fn_data_a_first\n\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_a\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_b\nimport std.types { Int }\n\ndata derived: fn() -> Int = test.fixture.leaf_key_collision.cross_kind_fn_data.module_a.result\n"))
+fn w_cross_kind_fn_data_b_first() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_fn_data_b_first\n\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_b\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_a\nimport std.types { Int }\n\ndata derived: fn() -> Int = test.fixture.leaf_key_collision.cross_kind_fn_data.module_a.result\n"))
 }
 
-fn w_cross_kind_fn_data_b_first() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module test.claim.leaf_key_collision_cross_kind_fn_data_b_first\n\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_b\nimport test.fixture.leaf_key_collision.cross_kind_fn_data.module_a\nimport std.types { Int }\n\ndata derived: fn() -> Int = test.fixture.leaf_key_collision.cross_kind_fn_data.module_a.result\n"))
-}
+test data cross_module_same_leaf_emits_qualifier_module_not_registry_winner: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_cross_module_same_leaf_binds_qualifier_module(), "src/test_claim_leaf_key_collision_consumer.rs", ["test_fixture_leaf_key_collision_module_a::homonym_value()"], ["test_fixture_leaf_key_collision_module_b::homonym_value"])
 
-test data cross_module_same_leaf_emits_qualifier_module_not_registry_winner: CompileFixtureRow =
-  row_with_emitted_text(w_cross_module_same_leaf_binds_qualifier_module(), "src/test_claim_leaf_key_collision_consumer.rs", ["test_fixture_leaf_key_collision_module_a::homonym_value()"], ["test_fixture_leaf_key_collision_module_b::homonym_value"])
+test data cross_kind_data_fn_emits_data_call_suffix_a_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_cross_kind_data_fn_a_first(), "src/test_claim_leaf_key_collision_cross_kind_data_fn_a_first.rs", ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_a::result()"], ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_b::result"])
 
-test data cross_kind_data_fn_emits_data_call_suffix_a_first: CompileFixtureRow =
-  row_with_emitted_text(w_cross_kind_data_fn_a_first(), "src/test_claim_leaf_key_collision_cross_kind_data_fn_a_first.rs", ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_a::result()"], ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_b::result"])
+test data cross_kind_data_fn_emits_data_call_suffix_b_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_cross_kind_data_fn_b_first(), "src/test_claim_leaf_key_collision_cross_kind_data_fn_b_first.rs", ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_a::result()"], ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_b::result"])
 
-test data cross_kind_data_fn_emits_data_call_suffix_b_first: CompileFixtureRow =
-  row_with_emitted_text(w_cross_kind_data_fn_b_first(), "src/test_claim_leaf_key_collision_cross_kind_data_fn_b_first.rs", ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_a::result()"], ["test_fixture_leaf_key_collision_cross_kind_data_fn_module_b::result"])
+test data cross_kind_fn_data_emits_fn_item_a_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_cross_kind_fn_data_a_first(), "src/test_claim_leaf_key_collision_cross_kind_fn_data_a_first.rs", ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_a::result"], ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_b::result()"])
 
-test data cross_kind_fn_data_emits_fn_item_a_first: CompileFixtureRow =
-  row_with_emitted_text(w_cross_kind_fn_data_a_first(), "src/test_claim_leaf_key_collision_cross_kind_fn_data_a_first.rs", ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_a::result"], ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_b::result()"])
-
-test data cross_kind_fn_data_emits_fn_item_b_first: CompileFixtureRow =
-  row_with_emitted_text(w_cross_kind_fn_data_b_first(), "src/test_claim_leaf_key_collision_cross_kind_fn_data_b_first.rs", ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_a::result"], ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_b::result()"])
+test data cross_kind_fn_data_emits_fn_item_b_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_cross_kind_fn_data_b_first(), "src/test_claim_leaf_key_collision_cross_kind_fn_data_b_first.rs", ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_a::result"], ["test_fixture_leaf_key_collision_cross_kind_fn_data_module_b::result()"])

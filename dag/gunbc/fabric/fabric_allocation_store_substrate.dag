@@ -1,53 +1,44 @@
 module gunbc.fabric.fabric_allocation_store_substrate
 
-import std.types { String, Bool, NonEmptyStr }
-import gunbc.fabric.fabric_allocation_store { fabric_allocation_store_path, fabric_allocation_namespace_path, fabric_allocation_namespace_slots, fabric_allocation_store_slots }
-import gunbc.host_state_root { host_state_tree, host_state_tree_path }
-import gunbc.fabric.fabric_cell_effect { FabricCellSubstrateOwner, CellSubstrateRootOwned }
-import extdeps.posix.identity { PosixOwnerSpec, PosixUserId, PosixGroupId }
-import extdeps.posix.path_ownership { posix_owner_spec_equal }
-import extdeps.filesystem.filesystem_io { FilesystemEstablishedAbsence }
-import extdeps.access.posix { FileMode, file_mode_octal }
-import gunbc.managed_directory { declared_directory_mode }
 
 type AllocationStoreWriterStanding
   = AllocationStoreRootWriterOnly {
-      live_caller: NonEmptyStr
-      rederive_trigger: NonEmptyStr
+      live_caller: std.types.NonEmptyStr
+      rederive_trigger: std.types.NonEmptyStr
     }
 
 type AllocationStoreSubstrateSpec {
-  path: NonEmptyStr
-  namespace_path: NonEmptyStr
-  presence_ancestor: NonEmptyStr
-  presence_parent_entry: NonEmptyStr
-  presence_target_entry: NonEmptyStr
-  owner: FabricCellSubstrateOwner
-  mode: FileMode
-  namespace_owner: FabricCellSubstrateOwner
-  namespace_mode: FileMode
+  path: std.types.NonEmptyStr
+  namespace_path: std.types.NonEmptyStr
+  presence_ancestor: std.types.NonEmptyStr
+  presence_parent_entry: std.types.NonEmptyStr
+  presence_target_entry: std.types.NonEmptyStr
+  owner: gunbc.fabric.fabric_cell_effect.FabricCellSubstrateOwner
+  mode: extdeps.access.posix.FileMode
+  namespace_owner: gunbc.fabric.fabric_cell_effect.FabricCellSubstrateOwner
+  namespace_mode: extdeps.access.posix.FileMode
   writer_standing: AllocationStoreWriterStanding
 }
 
 fn fabric_allocation_store_substrate_spec() -> AllocationStoreSubstrateSpec {
   AllocationStoreSubstrateSpec {
-    path: fabric_allocation_store_path(tree: host_state_tree()),
-    namespace_path: fabric_allocation_namespace_path(tree: host_state_tree()),
-    presence_ancestor: host_state_tree_path(tree: host_state_tree()),
-    presence_parent_entry: fabric_allocation_namespace_slots.member,
-    presence_target_entry: fabric_allocation_store_slots.member,
-    owner: CellSubstrateRootOwned,
-    mode: declared_directory_mode(m: fabric_allocation_store_slots.mode),
-    namespace_owner: CellSubstrateRootOwned,
-    namespace_mode: declared_directory_mode(m: fabric_allocation_namespace_slots.mode),
+    path: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.host_state_tree()),
+    namespace_path: gunbc.fabric.fabric_allocation_store.fabric_allocation_namespace_path(tree: gunbc.host_state_root.host_state_tree()),
+    presence_ancestor: gunbc.host_state_root.host_state_tree_path(tree: gunbc.host_state_root.host_state_tree()),
+    presence_parent_entry: gunbc.fabric.fabric_allocation_store.fabric_allocation_namespace_slots.member,
+    presence_target_entry: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_slots.member,
+    owner: gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned,
+    mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_slots.mode),
+    namespace_owner: gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned,
+    namespace_mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.fabric.fabric_allocation_store.fabric_allocation_namespace_slots.mode),
     writer_standing: AllocationStoreRootWriterOnly {
-      live_caller: "gunbc.instruments.fabric_control_plane_live_probe under EUID 0" as NonEmptyStr,
-      rederive_trigger: "a non-root production reservation caller is modeled" as NonEmptyStr,
+      live_caller: "gunbc.instruments.fabric_control_plane_live_probe under EUID 0" as std.types.NonEmptyStr,
+      rederive_trigger: "a non-root production reservation caller is modeled" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn allocation_store_presence_parent(spec: AllocationStoreSubstrateSpec) -> NonEmptyStr {
+fn allocation_store_presence_parent(spec: AllocationStoreSubstrateSpec) -> std.types.NonEmptyStr {
   spec.namespace_path
 }
 
@@ -57,20 +48,20 @@ fn allocation_store_presence_coordinates_match_path(spec: AllocationStoreSubstra
 }
 
 type AllocationStoreDirectoryPrestate
-  = AllocationStoreDirectoryAbsent { path: NonEmptyStr, evidence: FilesystemEstablishedAbsence }
-  | AllocationStoreDirectoryPresentExpected { path: NonEmptyStr, owner: PosixOwnerSpec, mode: NonEmptyStr }
+  = AllocationStoreDirectoryAbsent { path: std.types.NonEmptyStr, evidence: extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence }
+  | AllocationStoreDirectoryPresentExpected { path: std.types.NonEmptyStr, owner: extdeps.posix.identity.PosixOwnerSpec, mode: std.types.NonEmptyStr }
   | AllocationStoreDirectoryPresentUnexpected {
-      path: NonEmptyStr
-      observed_owner: PosixOwnerSpec
-      observed_mode: NonEmptyStr
-      desired_owner: PosixOwnerSpec
-      desired_mode: NonEmptyStr
+      path: std.types.NonEmptyStr
+      observed_owner: extdeps.posix.identity.PosixOwnerSpec
+      observed_mode: std.types.NonEmptyStr
+      desired_owner: extdeps.posix.identity.PosixOwnerSpec
+      desired_mode: std.types.NonEmptyStr
     }
 
 type AllocationStoreSubstratePrestate
   = AllocationStoreNamespaceAbsent {
       namespace: AllocationStoreDirectoryPrestate
-      store_path: NonEmptyStr
+      store_path: std.types.NonEmptyStr
     }
   | AllocationStoreNamespacePresent {
       namespace: AllocationStoreDirectoryPrestate
@@ -79,25 +70,25 @@ type AllocationStoreSubstratePrestate
 
 type AllocationStoreSubstrateObservation
   = AllocationStoreSubstrateObserved { prestate: AllocationStoreSubstratePrestate }
-  | AllocationStoreSubstrateObservationRefused { path: NonEmptyStr, cause: String }
+  | AllocationStoreSubstrateObservationRefused { path: std.types.NonEmptyStr, cause: String }
 
-fn allocation_store_desired_owner() -> PosixOwnerSpec {
-  PosixOwnerSpec { user: PosixUserId { value: 0 }, group: PosixGroupId { value: 0 } }
+fn allocation_store_desired_owner() -> extdeps.posix.identity.PosixOwnerSpec {
+  extdeps.posix.identity.PosixOwnerSpec { user: extdeps.posix.identity.PosixUserId { value: 0 }, group: extdeps.posix.identity.PosixGroupId { value: 0 } }
 }
 
-fn allocation_store_desired_stat_mode(mode: FileMode) -> NonEmptyStr {
-  let octal = file_mode_octal(mode: mode)
-  substring(s: octal, start: 1, end: string_length(s: octal)) as NonEmptyStr
+fn allocation_store_desired_stat_mode(mode: extdeps.access.posix.FileMode) -> std.types.NonEmptyStr {
+  let octal = extdeps.access.posix.file_mode_octal(mode: mode)
+  substring(s: octal, start: 1, end: string_length(s: octal)) as std.types.NonEmptyStr
 }
 
 fn allocation_store_directory_present(
-  path: NonEmptyStr,
-  owner: PosixOwnerSpec,
-  mode: NonEmptyStr,
-  desired_mode: NonEmptyStr,
+  path: std.types.NonEmptyStr,
+  owner: extdeps.posix.identity.PosixOwnerSpec,
+  mode: std.types.NonEmptyStr,
+  desired_mode: std.types.NonEmptyStr,
 ) -> AllocationStoreDirectoryPrestate {
   let desired_owner = allocation_store_desired_owner()
-  if posix_owner_spec_equal(left: owner, right: desired_owner) && mode == desired_mode {
+  if extdeps.posix.path_ownership.posix_owner_spec_equal(left: owner, right: desired_owner) && mode == desired_mode {
     AllocationStoreDirectoryPresentExpected { path: path, owner: owner, mode: mode }
   } else {
     AllocationStoreDirectoryPresentUnexpected {
@@ -111,8 +102,8 @@ fn allocation_store_directory_present(
 }
 
 fn allocation_store_directory_absent(
-  path: NonEmptyStr,
-  evidence: FilesystemEstablishedAbsence,
+  path: std.types.NonEmptyStr,
+  evidence: extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence,
 ) -> AllocationStoreDirectoryPrestate {
   AllocationStoreDirectoryAbsent { path: path, evidence: evidence }
 }

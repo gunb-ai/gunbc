@@ -1,46 +1,39 @@
 module test.claim.extdeps.nvidia_e4833_dc_input_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { micrometer, micrometer_count }
-import extdeps.nvidia.e4833 {
-  CentrePositive, DcBarrelJack, DcPlugRequirement, PinMeasured, PlugNamed, PlugUndetermined,
-  e4833_dc_input, plug_for_dc_input,
-}
 
-fn with_pin_read(jack: DcBarrelJack, pin_micrometers: Nat) -> DcBarrelJack {
-  DcBarrelJack {
+fn with_pin_read(jack: extdeps.nvidia.e4833.DcBarrelJack, pin_micrometers: std.nat.Nat) -> extdeps.nvidia.e4833.DcBarrelJack {
+  extdeps.nvidia.e4833.DcBarrelJack {
     designator: jack.designator, label: jack.label, outer_diameter: jack.outer_diameter,
-    pin: PinMeasured { diameter: micrometer(count: pin_micrometers) }, polarity: jack.polarity, standing: jack.standing,
+    pin: extdeps.nvidia.e4833.PinMeasured { diameter: std.measure.micrometer(count: pin_micrometers) }, polarity: jack.polarity, standing: jack.standing,
   }
 }
 
-fn with_polarity_read(jack: DcBarrelJack) -> DcBarrelJack {
-  DcBarrelJack {
+fn with_polarity_read(jack: extdeps.nvidia.e4833.DcBarrelJack) -> extdeps.nvidia.e4833.DcBarrelJack {
+  extdeps.nvidia.e4833.DcBarrelJack {
     designator: jack.designator, label: jack.label, outer_diameter: jack.outer_diameter,
-    pin: jack.pin, polarity: CentrePositive, standing: jack.standing,
+    pin: jack.pin, polarity: extdeps.nvidia.e4833.CentrePositive, standing: jack.standing,
   }
 }
 
-fn owed_count(r: DcPlugRequirement) -> Nat {
+fn owed_count(r: extdeps.nvidia.e4833.DcPlugRequirement) -> std.nat.Nat {
   match r {
-    PlugNamed { outer_diameter, pin_diameter, polarity } => 0,
-    PlugUndetermined { owed } => count(owed),
+    extdeps.nvidia.e4833.PlugNamed { outer_diameter, pin_diameter, polarity } => 0,
+    extdeps.nvidia.e4833.PlugUndetermined { owed } => count(owed),
   }
 }
 
 test fn the_held_units_dc_input_is_a_5_5_mm_sleeve_whose_pin_and_polarity_are_owed() -> Bool {
-  micrometer_count(m: e4833_dc_input.outer_diameter) == 5500 && owed_count(r: plug_for_dc_input(jack: e4833_dc_input)) == 2
+  std.measure.micrometer_count(m: extdeps.nvidia.e4833.e4833_dc_input.outer_diameter) == 5500 && owed_count(r: extdeps.nvidia.e4833.plug_for_dc_input(jack: extdeps.nvidia.e4833.e4833_dc_input)) == 2
 }
 
 test fn a_jack_read_in_full_names_its_plug() -> Bool {
-  match plug_for_dc_input(jack: with_polarity_read(jack: with_pin_read(jack: e4833_dc_input, pin_micrometers: 2500))) {
-    PlugNamed { outer_diameter, pin_diameter, polarity } => micrometer_count(m: outer_diameter) == 5500 && micrometer_count(m: pin_diameter) == 2500,
-    PlugUndetermined { owed } => false,
+  match extdeps.nvidia.e4833.plug_for_dc_input(jack: with_polarity_read(jack: with_pin_read(jack: extdeps.nvidia.e4833.e4833_dc_input, pin_micrometers: 2500))) {
+    extdeps.nvidia.e4833.PlugNamed { outer_diameter, pin_diameter, polarity } => std.measure.micrometer_count(m: outer_diameter) == 5500 && std.measure.micrometer_count(m: pin_diameter) == 2500,
+    extdeps.nvidia.e4833.PlugUndetermined { owed } => false,
   }
 }
 
 test fn two_of_three_read_still_refuses_and_names_the_third() -> Bool {
-  owed_count(r: plug_for_dc_input(jack: with_pin_read(jack: e4833_dc_input, pin_micrometers: 2500))) == 1
-    && owed_count(r: plug_for_dc_input(jack: with_polarity_read(jack: e4833_dc_input))) == 1
+  owed_count(r: extdeps.nvidia.e4833.plug_for_dc_input(jack: with_pin_read(jack: extdeps.nvidia.e4833.e4833_dc_input, pin_micrometers: 2500))) == 1
+    && owed_count(r: extdeps.nvidia.e4833.plug_for_dc_input(jack: with_polarity_read(jack: extdeps.nvidia.e4833.e4833_dc_input))) == 1
 }

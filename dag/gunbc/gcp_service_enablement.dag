@@ -1,50 +1,31 @@
 module gunbc.gcp_service_enablement
 
-import std.types { NonEmptyStr, String, Bool }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.ensure {
-  EnsurePolicy,
-  EnsureObserved,
-  EnsureInaccessible,
-  EnsurePlanAvailable,
-  EnsurePlanUnavailable,
-  ensure_decide,
-}
-import extdeps.cloud.gcp.gcp { GcpProjectId }
-import extdeps.cloud.gcp.serviceusage {
-  gcp_service_usage_state_from_wire,
-  ServiceUsageStateEnabled,
-  ServiceUsageStateDisabled,
-  ServiceUsageStateUnspecified,
-}
 
 type ServiceEnablementDesire
-  = ServiceDesiredEnabled { project: GcpProjectId, service_id: NonEmptyStr }
-  | ServiceDesiredDisabled { project: GcpProjectId, service_id: NonEmptyStr }
+  = ServiceDesiredEnabled { project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr }
+  | ServiceDesiredDisabled { project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr }
 
 type ServiceEnablementObservation
-  = ServiceObservedEnabled { project: GcpProjectId, service_id: NonEmptyStr }
-  | ServiceObservedDisabled { project: GcpProjectId, service_id: NonEmptyStr }
-  | ServiceEnablementUnobserved { project: GcpProjectId, service_id: NonEmptyStr, cause: NonEmptyStr }
-  | ServiceEnablementStateForeign { project: GcpProjectId, service_id: NonEmptyStr, raw: String }
+  = ServiceObservedEnabled { project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr }
+  | ServiceObservedDisabled { project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr }
+  | ServiceEnablementUnobserved { project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ServiceEnablementStateForeign { project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr, raw: String }
 
 type EnableApiPlan {
-  project: GcpProjectId
-  service_id: NonEmptyStr
+  project: extdeps.cloud.gcp.gcp.GcpProjectId
+  service_id: std.types.NonEmptyStr
 }
 
 fn service_enablement_subject_eq(
-  project: GcpProjectId,
-  service_id: NonEmptyStr,
-  other_project: GcpProjectId,
-  other_service_id: NonEmptyStr,
+  project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  service_id: std.types.NonEmptyStr,
+  other_project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  other_service_id: std.types.NonEmptyStr,
 ) -> Bool {
   (project as String) == (other_project as String) && (service_id as String) == (other_service_id as String)
 }
 
-fn disable_refused_reason(project: GcpProjectId, service_id: NonEmptyStr) -> NonEmptyStr {
+fn disable_refused_reason(project: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   join(
     [
       "refusing disable of ",
@@ -54,20 +35,20 @@ fn disable_refused_reason(project: GcpProjectId, service_id: NonEmptyStr) -> Non
       "; enablement converge never disables (destructive, not undoable)",
     ],
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn service_enablement_from_state_wire(
-  project: GcpProjectId,
-  service_id: NonEmptyStr,
+  project: extdeps.cloud.gcp.gcp.GcpProjectId,
+  service_id: std.types.NonEmptyStr,
   state_wire: String,
 ) -> ServiceEnablementObservation {
-  match gcp_service_usage_state_from_wire(raw: state_wire) {
-    Present { value: ServiceUsageStateEnabled } =>
+  match extdeps.cloud.gcp.serviceusage.gcp_service_usage_state_from_wire(raw: state_wire) {
+    Present { value: extdeps.cloud.gcp.serviceusage.ServiceUsageStateEnabled } =>
       ServiceObservedEnabled { project: project, service_id: service_id }
-    Present { value: ServiceUsageStateDisabled } =>
+    Present { value: extdeps.cloud.gcp.serviceusage.ServiceUsageStateDisabled } =>
       ServiceObservedDisabled { project: project, service_id: service_id }
-    Present { value: ServiceUsageStateUnspecified } =>
+    Present { value: extdeps.cloud.gcp.serviceusage.ServiceUsageStateUnspecified } =>
       ServiceEnablementStateForeign { project: project, service_id: service_id, raw: state_wire }
     Absent =>
       ServiceEnablementStateForeign { project: project, service_id: service_id, raw: state_wire }
@@ -75,19 +56,19 @@ fn service_enablement_from_state_wire(
 }
 
 fn decide_service_enablement(
-  policy: EnsurePolicy,
+  policy: gunbc.ensure.EnsurePolicy,
   desired: ServiceEnablementDesire,
   observed: ServiceEnablementObservation,
-) -> UpsertDecision<EnableApiPlan> {
+) -> std.upsert_decision.UpsertDecision<EnableApiPlan> {
   match desired {
     ServiceDesiredDisabled { project: p, service_id: s } =>
-      Refuse { reason: disable_refused_reason(project: p, service_id: s) }
+      std.upsert_decision.Refuse { reason: disable_refused_reason(project: p, service_id: s) }
     ServiceDesiredEnabled { project: p, service_id: s } =>
       match observed {
         ServiceEnablementUnobserved { project: op, service_id: os, cause: _ } =>
-          ensure_decide(
+          gunbc.ensure.ensure_decide(
             policy: policy,
-            observation: EnsureInaccessible {
+            observation: gunbc.ensure.EnsureInaccessible {
               reason: join(
                 [
                   "serviceusage GetService unobserved for ",
@@ -101,40 +82,40 @@ fn decide_service_enablement(
             },
             observation_satisfies: false,
             mismatch_reason: "unobserved",
-            plan: EnsurePlanUnavailable { reason: "unobserved" },
+            plan: gunbc.ensure.EnsurePlanUnavailable { reason: "unobserved" },
           )
         ServiceObservedEnabled { project: op, service_id: os } =>
           if service_enablement_subject_eq(project: p, service_id: s, other_project: op, other_service_id: os) {
-            ensure_decide(
+            gunbc.ensure.ensure_decide(
               policy: policy,
-              observation: EnsureObserved { evidence: observed },
+              observation: gunbc.ensure.EnsureObserved { evidence: observed },
               observation_satisfies: true,
               mismatch_reason: "already enabled",
-              plan: EnsurePlanUnavailable { reason: "already enabled" },
+              plan: gunbc.ensure.EnsurePlanUnavailable { reason: "already enabled" },
             )
           } else {
-            Refuse {
-              reason: concat("enablement observation subject mismatch for ", s as String) as NonEmptyStr
+            std.upsert_decision.Refuse {
+              reason: concat("enablement observation subject mismatch for ", s as String) as std.types.NonEmptyStr
             }
           }
         ServiceObservedDisabled { project: op, service_id: os } =>
           if service_enablement_subject_eq(project: p, service_id: s, other_project: op, other_service_id: os) {
-            ensure_decide(
+            gunbc.ensure.ensure_decide(
               policy: policy,
-              observation: EnsureObserved { evidence: observed },
+              observation: gunbc.ensure.EnsureObserved { evidence: observed },
               observation_satisfies: false,
               mismatch_reason: "desired enabled, observed disabled",
-              plan: EnsurePlanAvailable {
+              plan: gunbc.ensure.EnsurePlanAvailable {
                 plan: EnableApiPlan { project: p, service_id: s },
               },
             )
           } else {
-            Refuse {
-              reason: concat("enablement observation subject mismatch for ", s as String) as NonEmptyStr
+            std.upsert_decision.Refuse {
+              reason: concat("enablement observation subject mismatch for ", s as String) as std.types.NonEmptyStr
             }
           }
         ServiceEnablementStateForeign { project: op, service_id: os, raw: raw } =>
-          Refuse {
+          std.upsert_decision.Refuse {
             reason: join(
               [
                 "serviceusage state foreign for ",
@@ -145,26 +126,26 @@ fn decide_service_enablement(
                 raw,
               ],
               "",
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
       }
   }
 }
 
-data live_serviceusage_get_frontier: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_serviceusage_get_frontier: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.gcp_service_enablement",
     decl_name: "service_enablement_from_state_wire",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data live_serviceusage_enable_frontier: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_serviceusage_enable_frontier: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.gcp_service_enablement",
     decl_name: "decide_service_enablement",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }

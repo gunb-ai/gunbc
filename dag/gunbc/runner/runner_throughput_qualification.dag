@@ -1,56 +1,25 @@
 module gunbc.runner.runner_throughput_qualification
 
-import std.types { Bool, CommitSha, Int, List, NonEmptyStr, String, Timestamp }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text }
-import std.nat { Nat, nat_mul, nat_to_decimal_string }
-import std.rational { NonzeroNatFraction, nonzero_nat_fraction_denom }
-import std.measure {
-  ByteSize, byte_size, byte_size_count,
-  HardwareThreadCount, hardware_thread_count_value,
-  Second, second, second_count,
-}
-import gunbc.emitted_subject_build_gate { EmittedSubjectBuildRow, emitted_subject_build_rows, emitted_subject_build_label_text }
-import gunbc.host.memory_envelope_receipt_reading {
-  MemoryReceiptStanding, MemoryReceiptHeld, MemoryReceiptViolated, MemoryReceiptSentenceDisagrees, memory_receipt_standing,
-}
-import gunbc.host.memory_envelope { MemoryEnvelopeVerdict }
-import extdeps.linux.cgroup_v2_memory {
-  CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited, CgroupMemoryLimitUnparseable, cgroup_memory_limit_kernel_text,
-}
-import gunbc.runner.runner_qualification_subject_readings { SubjectStepReading }
-import std.decl_ref { DeclarationRef }
-import product.host_identity { HostIdentity }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.identity { FabricIdentity, OfferKey }
-import product.fabric.supply { SupplierOffer }
-import std.algebra { empty_map, map_insert, map_lookup }
-import product.capacity.cohort_observation {
-  CohortSeal, CohortSealed, CohortRefused, SeatSucceeded, SeatFailed, cohort_refusal_wire,
-}
-import extdeps.toolchain.types { Architecture, architecture_diagnostic_name }
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.integer { int_to_decimal_string }
 
 type FloorWorkloadPin {
-  program: NonEmptyStr
-  revision: CommitSha
+  program: std.types.NonEmptyStr
+  revision: std.types.CommitSha
 }
 
 type SelectedRunnerRuntime {
-  image_digest: NonEmptyStr
-  runtime_closure: NonEmptyStr
+  image_digest: std.types.NonEmptyStr
+  runtime_closure: std.types.NonEmptyStr
 }
 
 type WorkspaceBacking
   = RamBackedTmpfs
   | HostLocalDisk
-  | PeerScratchExport { peer: HostIdentity }
+  | PeerScratchExport { peer: product.host_identity.HostIdentity }
 
 type WorkspaceBytesLocus
   = OnSubjectChargedToSlot
   | OnSubjectUncharged
-  | OffSubject { peer: HostIdentity }
+  | OffSubject { peer: product.host_identity.HostIdentity }
 
 fn workspace_bytes_locus(backing: WorkspaceBacking) -> WorkspaceBytesLocus {
   match backing {
@@ -68,11 +37,11 @@ fn workspace_locus_eq(a: WorkspaceBytesLocus, b: WorkspaceBytesLocus) -> Bool {
   }
 }
 
-type SlotQuotaThreads = HardwareThreadCount?
+type SlotQuotaThreads = std.measure.HardwareThreadCount?
 
 type EffectiveSlotProperties {
-  memory_max: ByteSize
-  memory_high: ByteSize
+  memory_max: std.measure.ByteSize
+  memory_high: std.measure.ByteSize
   tasks_max: Int
   cpu_quota_threads: SlotQuotaThreads
 }
@@ -82,46 +51,46 @@ fn cpu_quota_eq(a: SlotQuotaThreads, b: SlotQuotaThreads) -> Bool {
     Absent => match b { Absent => true Present { value: _ } => false }
     Present { value: x } =>
       match b {
-        Present { value: y } => hardware_thread_count_value(t: x) == hardware_thread_count_value(t: y)
+        Present { value: y } => std.measure.hardware_thread_count_value(t: x) == std.measure.hardware_thread_count_value(t: y)
         Absent => false
       }
   }
 }
 
 type ObservedRunnerQualificationRun sole_constructor {
-  run: GitHubWorkflowRunId
-  attempt_label: NonEmptyStr
-  observed_at: Timestamp
-  host: HostIdentity
-  program: NonEmptyStr
-  revision: CommitSha
-  image_digest: NonEmptyStr
-  runtime_closure: NonEmptyStr
-  slot_unit: NonEmptyStr
-  incarnation: NonEmptyStr
+  run: extdeps.github.workflow_runs.GitHubWorkflowRunId
+  attempt_label: std.types.NonEmptyStr
+  observed_at: std.types.Timestamp
+  host: product.host_identity.HostIdentity
+  program: std.types.NonEmptyStr
+  revision: std.types.CommitSha
+  image_digest: std.types.NonEmptyStr
+  runtime_closure: std.types.NonEmptyStr
+  slot_unit: std.types.NonEmptyStr
+  incarnation: std.types.NonEmptyStr
   effective: EffectiveSlotProperties
-  host_threads: HardwareThreadCount
-  host_architecture: Architecture
+  host_threads: std.measure.HardwareThreadCount
+  host_architecture: extdeps.toolchain.types.Architecture
   workspace: WorkspaceBytesLocus
-  subjects: List<SubjectStepReading>
+  subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>
 }
 
 fn observed_run(
-  run: GitHubWorkflowRunId,
-  attempt_label: NonEmptyStr,
-  observed_at: Timestamp,
-  host: HostIdentity,
-  program: NonEmptyStr,
-  revision: CommitSha,
-  image_digest: NonEmptyStr,
-  runtime_closure: NonEmptyStr,
-  slot_unit: NonEmptyStr,
-  incarnation: NonEmptyStr,
+  run: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  attempt_label: std.types.NonEmptyStr,
+  observed_at: std.types.Timestamp,
+  host: product.host_identity.HostIdentity,
+  program: std.types.NonEmptyStr,
+  revision: std.types.CommitSha,
+  image_digest: std.types.NonEmptyStr,
+  runtime_closure: std.types.NonEmptyStr,
+  slot_unit: std.types.NonEmptyStr,
+  incarnation: std.types.NonEmptyStr,
   effective: EffectiveSlotProperties,
-  host_threads: HardwareThreadCount,
-  host_architecture: Architecture,
+  host_threads: std.measure.HardwareThreadCount,
+  host_architecture: extdeps.toolchain.types.Architecture,
   workspace: WorkspaceBytesLocus,
-  subjects: List<SubjectStepReading>,
+  subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>,
 ) -> ObservedRunnerQualificationRun {
   ObservedRunnerQualificationRun {
     run: run, attempt_label: attempt_label, observed_at: observed_at,
@@ -134,16 +103,16 @@ fn observed_run(
 }
 
 type SelectedHostAllocation
-  = HostAllocationAdmitted { runner_slice_cap: ByteSize, effective_runner_cpu_cap: HardwareThreadCount }
-  | HostAllocationRefused { cause: NonEmptyStr }
+  = HostAllocationAdmitted { runner_slice_cap: std.measure.ByteSize, effective_runner_cpu_cap: std.measure.HardwareThreadCount }
+  | HostAllocationRefused { cause: std.types.NonEmptyStr }
 
 type SelectedSlot {
-  unit: NonEmptyStr
-  memory_max: ByteSize
-  memory_high: ByteSize
+  unit: std.types.NonEmptyStr
+  memory_max: std.measure.ByteSize
+  memory_high: std.measure.ByteSize
   tasks_max: Int
   cpu_quota_threads: SlotQuotaThreads
-  floor_minimum_armed_budget: ByteSize
+  floor_minimum_armed_budget: std.measure.ByteSize
 }
 
 type SamplingPolicy
@@ -151,17 +120,17 @@ type SamplingPolicy
   | ConservativePerAxis { minimum_runs: Int }
 
 type SelectedRunnerQualification<P> {
-  offer: SupplierOffer<P>
-  host: HostIdentity
-  requirements: ExecutionRequirements
+  offer: product.fabric.supply.SupplierOffer<P>
+  host: product.host_identity.HostIdentity
+  requirements: product.fabric.work.ExecutionRequirements
   workload: FloorWorkloadPin
   runtime: SelectedRunnerRuntime
   host_allocation: SelectedHostAllocation
   slot: SelectedSlot
   workspace: WorkspaceBacking
-  cores_per_slot: HardwareThreadCount
+  cores_per_slot: std.measure.HardwareThreadCount
   sampling: SamplingPolicy
-  wall_allowance: NonzeroNatFraction
+  wall_allowance: std.rational.NonzeroNatFraction
 }
 
 type SubjectJoinAxis
@@ -201,13 +170,13 @@ fn subject_join_axis_wire(a: SubjectJoinAxis) -> String {
 
 type SubjectJoin
   = SubjectJoined
-  | SubjectJoinRefused { run: GitHubWorkflowRunId, axis: SubjectJoinAxis, selected: String, observed: String }
+  | SubjectJoinRefused { run: extdeps.github.workflow_runs.GitHubWorkflowRunId, axis: SubjectJoinAxis, selected: String, observed: String }
 
-fn join_axis(run: GitHubWorkflowRunId, axis: SubjectJoinAxis, holds: Bool, selected: String, observed: String) -> SubjectJoin {
+fn join_axis(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, axis: SubjectJoinAxis, holds: Bool, selected: String, observed: String) -> SubjectJoin {
   if holds { SubjectJoined } else { SubjectJoinRefused { run: run, axis: axis, selected: selected, observed: observed } }
 }
 
-fn first_refused(joins: List<SubjectJoin>) -> SubjectJoin {
+fn first_refused(joins: std.types.List<SubjectJoin>) -> SubjectJoin {
   fold(joins, init: SubjectJoined, f: (acc, j) =>
     match acc {
       SubjectJoinRefused { run: _, axis: _, selected: _, observed: _ } => acc
@@ -219,7 +188,7 @@ fn first_refused(joins: List<SubjectJoin>) -> SubjectJoin {
 fn cpu_quota_wire(q: SlotQuotaThreads) -> String {
   match q {
     Absent => "unbounded"
-    Present { value: t } => concat(nat_to_decimal_string(value: hardware_thread_count_value(t: t)), " threads")
+    Present { value: t } => concat(std.nat.nat_to_decimal_string(value: std.measure.hardware_thread_count_value(t: t)), " threads")
   }
 }
 
@@ -231,44 +200,44 @@ fn locus_wire(l: WorkspaceBytesLocus) -> String {
   }
 }
 
-fn receipt_bound_by(limit: CgroupMemoryLimitValue, high: ByteSize) -> Bool {
+fn receipt_bound_by(limit: extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitValue, high: std.measure.ByteSize) -> Bool {
   match limit {
-    CgroupMemoryLimited { bytes: b } => byte_size_count(b: b) == byte_size_count(b: high)
-    CgroupMemoryUnlimited => false
-    CgroupMemoryLimitUnparseable { body: _ } => false
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: b } => std.measure.byte_size_count(b: b) == std.measure.byte_size_count(b: high)
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited => false
+    extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: _ } => false
   }
 }
 
 fn bound_join<P>(selection: SelectedRunnerQualification<P>, run: ObservedRunnerQualificationRun) -> SubjectJoin {
-  let want = nat_to_decimal_string(value: byte_size_count(b: selection.slot.memory_high))
+  let want = std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: selection.slot.memory_high))
   match run.subjects.first() {
     Absent => SubjectJoinRefused { run: run.run, axis: BoundAxis, selected: want, observed: "no subject step was read" }
     Present { value: _ } =>
       match run.subjects |> filter(r => !receipt_bound_by(limit: r.receipt.limit_high, high: selection.slot.memory_high)) |> first() {
         Absent => SubjectJoined
-        Present { value: off } => SubjectJoinRefused { run: run.run, axis: BoundAxis, selected: want, observed: cgroup_memory_limit_kernel_text(v: off.receipt.limit_high) }
+        Present { value: off } => SubjectJoinRefused { run: run.run, axis: BoundAxis, selected: want, observed: extdeps.linux.cgroup_v2_memory.cgroup_memory_limit_kernel_text(v: off.receipt.limit_high) }
       }
   }
 }
 
-fn offer_architecture<P>(selection: SelectedRunnerQualification<P>) -> Architecture? {
+fn offer_architecture<P>(selection: SelectedRunnerQualification<P>) -> extdeps.toolchain.types.Architecture? {
   match selection.offer.shape.envelope.cpu {
     Absent => none
     Present { value: c } => c.architecture
   }
 }
 
-fn architecture_joins<P>(selection: SelectedRunnerQualification<P>, observed: Architecture) -> Bool {
+fn architecture_joins<P>(selection: SelectedRunnerQualification<P>, observed: extdeps.toolchain.types.Architecture) -> Bool {
   match offer_architecture(selection: selection) {
     Absent => false
-    Present { value: a } => (architecture_diagnostic_name(arch: a) as String) == (architecture_diagnostic_name(arch: observed) as String)
+    Present { value: a } => (extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String) == (extdeps.toolchain.types.architecture_diagnostic_name(arch: observed) as String)
   }
 }
 
 fn offer_architecture_wire<P>(selection: SelectedRunnerQualification<P>) -> String {
   match offer_architecture(selection: selection) {
     Absent => "unstated"
-    Present { value: a } => architecture_diagnostic_name(arch: a) as String
+    Present { value: a } => extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String
   }
 }
 
@@ -280,70 +249,70 @@ fn subject_join<P>(selection: SelectedRunnerQualification<P>, run: ObservedRunne
     join_axis(run: run.run, axis: RevisionAxis, holds: selection.workload.revision == run.revision, selected: selection.workload.revision, observed: run.revision),
     join_axis(run: run.run, axis: ImageDigestAxis, holds: (selection.runtime.image_digest as String) == (run.image_digest as String), selected: selection.runtime.image_digest as String, observed: run.image_digest as String),
     join_axis(run: run.run, axis: RuntimeClosureAxis, holds: (selection.runtime.runtime_closure as String) == (run.runtime_closure as String), selected: selection.runtime.runtime_closure as String, observed: run.runtime_closure as String),
-    join_axis(run: run.run, axis: HostThreadsAxis, holds: hardware_thread_count_value(t: selection.offer.shape.hard.threads) == hardware_thread_count_value(t: run.host_threads), selected: nat_to_decimal_string(value: hardware_thread_count_value(t: selection.offer.shape.hard.threads)), observed: nat_to_decimal_string(value: hardware_thread_count_value(t: run.host_threads))),
-    join_axis(run: run.run, axis: HostArchitectureAxis, holds: architecture_joins(selection: selection, observed: run.host_architecture), selected: offer_architecture_wire(selection: selection), observed: architecture_diagnostic_name(arch: run.host_architecture) as String),
+    join_axis(run: run.run, axis: HostThreadsAxis, holds: std.measure.hardware_thread_count_value(t: selection.offer.shape.hard.threads) == std.measure.hardware_thread_count_value(t: run.host_threads), selected: std.nat.nat_to_decimal_string(value: std.measure.hardware_thread_count_value(t: selection.offer.shape.hard.threads)), observed: std.nat.nat_to_decimal_string(value: std.measure.hardware_thread_count_value(t: run.host_threads))),
+    join_axis(run: run.run, axis: HostArchitectureAxis, holds: architecture_joins(selection: selection, observed: run.host_architecture), selected: offer_architecture_wire(selection: selection), observed: extdeps.toolchain.types.architecture_diagnostic_name(arch: run.host_architecture) as String),
     join_axis(run: run.run, axis: SlotUnitAxis, holds: (selection.slot.unit as String) == (run.slot_unit as String), selected: selection.slot.unit as String, observed: run.slot_unit as String),
-    join_axis(run: run.run, axis: EffectiveMemoryMaxAxis, holds: byte_size_count(b: want.memory_max) == byte_size_count(b: run.effective.memory_max), selected: nat_to_decimal_string(value: byte_size_count(b: want.memory_max)), observed: nat_to_decimal_string(value: byte_size_count(b: run.effective.memory_max))),
-    join_axis(run: run.run, axis: EffectiveMemoryHighAxis, holds: byte_size_count(b: want.memory_high) == byte_size_count(b: run.effective.memory_high), selected: nat_to_decimal_string(value: byte_size_count(b: want.memory_high)), observed: nat_to_decimal_string(value: byte_size_count(b: run.effective.memory_high))),
-    join_axis(run: run.run, axis: EffectiveTasksMaxAxis, holds: want.tasks_max == run.effective.tasks_max, selected: int_to_decimal_string(value: want.tasks_max), observed: int_to_decimal_string(value: run.effective.tasks_max)),
+    join_axis(run: run.run, axis: EffectiveMemoryMaxAxis, holds: std.measure.byte_size_count(b: want.memory_max) == std.measure.byte_size_count(b: run.effective.memory_max), selected: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: want.memory_max)), observed: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: run.effective.memory_max))),
+    join_axis(run: run.run, axis: EffectiveMemoryHighAxis, holds: std.measure.byte_size_count(b: want.memory_high) == std.measure.byte_size_count(b: run.effective.memory_high), selected: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: want.memory_high)), observed: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: run.effective.memory_high))),
+    join_axis(run: run.run, axis: EffectiveTasksMaxAxis, holds: want.tasks_max == run.effective.tasks_max, selected: std.integer.int_to_decimal_string(value: want.tasks_max), observed: std.integer.int_to_decimal_string(value: run.effective.tasks_max)),
     join_axis(run: run.run, axis: EffectiveCpuQuotaAxis, holds: cpu_quota_eq(a: want.cpu_quota_threads, b: run.effective.cpu_quota_threads), selected: cpu_quota_wire(q: want.cpu_quota_threads), observed: cpu_quota_wire(q: run.effective.cpu_quota_threads)),
     join_axis(run: run.run, axis: WorkspaceAxis, holds: workspace_locus_eq(a: workspace_bytes_locus(backing: selection.workspace), b: run.workspace), selected: locus_wire(l: workspace_bytes_locus(backing: selection.workspace)), observed: locus_wire(l: run.workspace)),
     bound_join(selection: selection, run: run),
   ])
 }
 
-fn first_join_refusal<P>(selection: SelectedRunnerQualification<P>, runs: List<ObservedRunnerQualificationRun>) -> SubjectJoin {
+fn first_join_refusal<P>(selection: SelectedRunnerQualification<P>, runs: std.types.List<ObservedRunnerQualificationRun>) -> SubjectJoin {
   first_refused(joins: map(runs, r => subject_join(selection: selection, run: r)))
 }
 
 type MemoryEnvelopeStanding
-  = PeakWithinSlotHigh { peak: ByteSize, high: ByteSize }
-  | PeakExceedsSlotHigh { peak: ByteSize, high: ByteSize }
-  | SlotHighBelowFloorMinimum { high: ByteSize, minimum: ByteSize }
-  | MemoryEnvelopeViolatedAt { subject: NonEmptyStr, verdict: MemoryEnvelopeVerdict }
-  | MemoryReceiptDisagreesAt { subject: NonEmptyStr, printed_violated: Bool, verdict: MemoryEnvelopeVerdict }
-  | MemoryUnread { reason: NonEmptyStr }
+  = PeakWithinSlotHigh { peak: std.measure.ByteSize, high: std.measure.ByteSize }
+  | PeakExceedsSlotHigh { peak: std.measure.ByteSize, high: std.measure.ByteSize }
+  | SlotHighBelowFloorMinimum { high: std.measure.ByteSize, minimum: std.measure.ByteSize }
+  | MemoryEnvelopeViolatedAt { subject: std.types.NonEmptyStr, verdict: gunbc.host.memory_envelope.MemoryEnvelopeVerdict }
+  | MemoryReceiptDisagreesAt { subject: std.types.NonEmptyStr, printed_violated: Bool, verdict: gunbc.host.memory_envelope.MemoryEnvelopeVerdict }
+  | MemoryUnread { reason: std.types.NonEmptyStr }
 
 type SubjectRosterStanding
   = SubjectRosterComplete
-  | SubjectMissing { subject: NonEmptyStr }
-  | SubjectDuplicated { subject: NonEmptyStr }
-  | SubjectUndeclared { subject: NonEmptyStr }
-  | SubjectRosterNotAssessed { because: NonEmptyStr }
+  | SubjectMissing { subject: std.types.NonEmptyStr }
+  | SubjectDuplicated { subject: std.types.NonEmptyStr }
+  | SubjectUndeclared { subject: std.types.NonEmptyStr }
+  | SubjectRosterNotAssessed { because: std.types.NonEmptyStr }
 
 type FleetBaselineRun sole_constructor {
-  run: GitHubWorkflowRunId
-  host: HostIdentity
-  revision: CommitSha
-  slot_unit: NonEmptyStr
-  subjects: List<SubjectStepReading>
+  run: extdeps.github.workflow_runs.GitHubWorkflowRunId
+  host: product.host_identity.HostIdentity
+  revision: std.types.CommitSha
+  slot_unit: std.types.NonEmptyStr
+  subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>
 }
 
-fn observed_baseline(run: GitHubWorkflowRunId, host: HostIdentity, revision: CommitSha, slot_unit: NonEmptyStr, subjects: List<SubjectStepReading>) -> FleetBaselineRun {
+fn observed_baseline(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, host: product.host_identity.HostIdentity, revision: std.types.CommitSha, slot_unit: std.types.NonEmptyStr, subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>) -> FleetBaselineRun {
   FleetBaselineRun { run: run, host: host, revision: revision, slot_unit: slot_unit, subjects: subjects }
 }
 
 type SubjectWallStanding
   = SubjectWallsWithinBaseline
-  | SubjectWallExceedsBaseline { subject: NonEmptyStr, wall: Second, baseline: Second, allowance: NonzeroNatFraction }
-  | BaselineOnTheSubjectHost { host: HostIdentity }
-  | BaselineAtAnotherRevision { selected: CommitSha, baseline: CommitSha }
+  | SubjectWallExceedsBaseline { subject: std.types.NonEmptyStr, wall: std.measure.Second, baseline: std.measure.Second, allowance: std.rational.NonzeroNatFraction }
+  | BaselineOnTheSubjectHost { host: product.host_identity.HostIdentity }
+  | BaselineAtAnotherRevision { selected: std.types.CommitSha, baseline: std.types.CommitSha }
   | BaselineRosterDidNotHold { standing: SubjectRosterStanding }
-  | SubjectWallsNotAssessed { because: NonEmptyStr }
+  | SubjectWallsNotAssessed { because: std.types.NonEmptyStr }
 
 type SlotWidthStanding
   = SlotWidthDerived { by_memory: Int, by_cpu: Int, slots: Int }
-  | SlotWidthUnderivable { cause: NonEmptyStr }
+  | SlotWidthUnderivable { cause: std.types.NonEmptyStr }
 
-fn subject_label(row: EmittedSubjectBuildRow) -> NonEmptyStr {
-  emitted_subject_build_label_text(row: row) as NonEmptyStr
+fn subject_label(row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow) -> std.types.NonEmptyStr {
+  gunbc.emitted_subject_build_gate.emitted_subject_build_label_text(row: row) as std.types.NonEmptyStr
 }
 
-fn reading_is_row(r: SubjectStepReading, row: EmittedSubjectBuildRow) -> Bool {
+fn reading_is_row(r: gunbc.runner.runner_qualification_subject_readings.SubjectStepReading, row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow) -> Bool {
   (subject_label(row: r.row) as String) == (subject_label(row: row) as String)
 }
 
-fn readings_roster_standing(subjects: List<SubjectStepReading>, rows: List<EmittedSubjectBuildRow>) -> SubjectRosterStanding {
+fn readings_roster_standing(subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>, rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>) -> SubjectRosterStanding {
   let declared = fold(rows, init: SubjectRosterComplete, f: (acc, row) =>
     match acc {
       SubjectRosterComplete => {
@@ -362,7 +331,7 @@ fn readings_roster_standing(subjects: List<SubjectStepReading>, rows: List<Emitt
   }
 }
 
-fn subject_roster_standing(runs: List<ObservedRunnerQualificationRun>, rows: List<EmittedSubjectBuildRow>) -> SubjectRosterStanding {
+fn subject_roster_standing(runs: std.types.List<ObservedRunnerQualificationRun>, rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>) -> SubjectRosterStanding {
   fold(runs, init: SubjectRosterComplete, f: (acc, r) =>
     match acc {
       SubjectRosterComplete => readings_roster_standing(subjects: r.subjects, rows: rows)
@@ -370,30 +339,30 @@ fn subject_roster_standing(runs: List<ObservedRunnerQualificationRun>, rows: Lis
     })
 }
 
-fn peak_standing(peak: ByteSize, envelope: SelectedSlot) -> MemoryEnvelopeStanding {
-  if byte_size_count(b: peak) < byte_size_count(b: envelope.memory_high) {
+fn peak_standing(peak: std.measure.ByteSize, envelope: SelectedSlot) -> MemoryEnvelopeStanding {
+  if std.measure.byte_size_count(b: peak) < std.measure.byte_size_count(b: envelope.memory_high) {
     PeakWithinSlotHigh { peak: peak, high: envelope.memory_high }
   } else {
     PeakExceedsSlotHigh { peak: peak, high: envelope.memory_high }
   }
 }
 
-fn max_subject_peak(runs: List<ObservedRunnerQualificationRun>) -> Nat {
-  fold(runs, init: byte_size_count(b: byte_size(count: 0)), f: (acc, r) => fold(r.subjects, init: acc, f: (inner, s) => {
-    let p = byte_size_count(b: s.receipt.peak)
+fn max_subject_peak(runs: std.types.List<ObservedRunnerQualificationRun>) -> std.nat.Nat {
+  fold(runs, init: std.measure.byte_size_count(b: std.measure.byte_size(count: 0)), f: (acc, r) => fold(r.subjects, init: acc, f: (inner, s) => {
+    let p = std.measure.byte_size_count(b: s.receipt.peak)
     if p > inner { p } else { inner }
   }))
 }
 
-fn subject_receipt_refusal(s: SubjectStepReading) -> MemoryEnvelopeStanding? {
-  match memory_receipt_standing(r: s.receipt) {
-    MemoryReceiptHeld => none
-    MemoryReceiptViolated { verdict: v } => Present { value: MemoryEnvelopeViolatedAt { subject: subject_label(row: s.row), verdict: v } }
-    MemoryReceiptSentenceDisagrees { printed_violated: p, verdict: v } => Present { value: MemoryReceiptDisagreesAt { subject: subject_label(row: s.row), printed_violated: p, verdict: v } }
+fn subject_receipt_refusal(s: gunbc.runner.runner_qualification_subject_readings.SubjectStepReading) -> MemoryEnvelopeStanding? {
+  match gunbc.host.memory_envelope_receipt_reading.memory_receipt_standing(r: s.receipt) {
+    gunbc.host.memory_envelope_receipt_reading.MemoryReceiptHeld => none
+    gunbc.host.memory_envelope_receipt_reading.MemoryReceiptViolated { verdict: v } => Present { value: MemoryEnvelopeViolatedAt { subject: subject_label(row: s.row), verdict: v } }
+    gunbc.host.memory_envelope_receipt_reading.MemoryReceiptSentenceDisagrees { printed_violated: p, verdict: v } => Present { value: MemoryReceiptDisagreesAt { subject: subject_label(row: s.row), printed_violated: p, verdict: v } }
   }
 }
 
-fn first_unheld_receipt(runs: List<ObservedRunnerQualificationRun>) -> MemoryEnvelopeStanding? {
+fn first_unheld_receipt(runs: std.types.List<ObservedRunnerQualificationRun>) -> MemoryEnvelopeStanding? {
   fold(runs, init: none, f: (acc, r) =>
     fold(r.subjects, init: acc, f: (inner, s) =>
       match inner {
@@ -402,29 +371,29 @@ fn first_unheld_receipt(runs: List<ObservedRunnerQualificationRun>) -> MemoryEnv
       }))
 }
 
-fn aggregate_memory(envelope: SelectedSlot, runs: List<ObservedRunnerQualificationRun>) -> MemoryEnvelopeStanding {
-  let high = byte_size_count(b: envelope.memory_high)
-  let minimum = byte_size_count(b: envelope.floor_minimum_armed_budget)
+fn aggregate_memory(envelope: SelectedSlot, runs: std.types.List<ObservedRunnerQualificationRun>) -> MemoryEnvelopeStanding {
+  let high = std.measure.byte_size_count(b: envelope.memory_high)
+  let minimum = std.measure.byte_size_count(b: envelope.floor_minimum_armed_budget)
   if high < minimum {
     SlotHighBelowFloorMinimum { high: envelope.memory_high, minimum: envelope.floor_minimum_armed_budget }
   } else if count(runs) == 0 || (runs |> any(r => count(r.subjects) == 0)) {
-    MemoryUnread { reason: "a run in the sample carries no subject step, so no memory receipt was read" as NonEmptyStr }
+    MemoryUnread { reason: "a run in the sample carries no subject step, so no memory receipt was read" as std.types.NonEmptyStr }
   } else {
     match first_unheld_receipt(runs: runs) {
       Present { value: refused } => refused
-      Absent => peak_standing(peak: byte_size(max_subject_peak(runs: runs)), envelope: envelope)
+      Absent => peak_standing(peak: std.measure.byte_size(max_subject_peak(runs: runs)), envelope: envelope)
     }
   }
 }
 
-fn max_subject_wall(runs: List<ObservedRunnerQualificationRun>, row: EmittedSubjectBuildRow) -> Nat {
-  fold(runs, init: second_count(second(count: 0)), f: (acc, r) => fold(r.subjects |> filter(s => reading_is_row(r: s, row: row)), init: acc, f: (inner, s) => {
-    let w = second_count(s.wall)
+fn max_subject_wall(runs: std.types.List<ObservedRunnerQualificationRun>, row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow) -> std.nat.Nat {
+  fold(runs, init: std.measure.second_count(std.measure.second(count: 0)), f: (acc, r) => fold(r.subjects |> filter(s => reading_is_row(r: s, row: row)), init: acc, f: (inner, s) => {
+    let w = std.measure.second_count(s.wall)
     if w > inner { w } else { inner }
   }))
 }
 
-fn subject_wall_standing<P>(selection: SelectedRunnerQualification<P>, runs: List<ObservedRunnerQualificationRun>, baseline: FleetBaselineRun, rows: List<EmittedSubjectBuildRow>) -> SubjectWallStanding {
+fn subject_wall_standing<P>(selection: SelectedRunnerQualification<P>, runs: std.types.List<ObservedRunnerQualificationRun>, baseline: FleetBaselineRun, rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>) -> SubjectWallStanding {
   let allowance = selection.wall_allowance
   if (baseline.host as String) == (selection.host as String) {
     BaselineOnTheSubjectHost { host: baseline.host }
@@ -437,8 +406,8 @@ fn subject_wall_standing<P>(selection: SelectedRunnerQualification<P>, runs: Lis
           match acc {
             SubjectWallsWithinBaseline => {
               let observed = max_subject_wall(runs: runs, row: b.row)
-              if nat_mul(a: observed, b: nonzero_nat_fraction_denom(r: allowance)) > nat_mul(a: second_count(b.wall), b: allowance.num) {
-                SubjectWallExceedsBaseline { subject: subject_label(row: b.row), wall: second(count: observed), baseline: b.wall, allowance: allowance }
+              if std.nat.nat_mul(a: observed, b: std.rational.nonzero_nat_fraction_denom(r: allowance)) > std.nat.nat_mul(a: std.measure.second_count(b.wall), b: allowance.num) {
+                SubjectWallExceedsBaseline { subject: subject_label(row: b.row), wall: std.measure.second(count: observed), baseline: b.wall, allowance: allowance }
               } else {
                 acc
               }
@@ -454,13 +423,13 @@ fn qualify_slot_width<P>(selection: SelectedRunnerQualification<P>) -> SlotWidth
   match selection.host_allocation {
     HostAllocationRefused { cause: c } => SlotWidthUnderivable { cause: c }
     HostAllocationAdmitted { runner_slice_cap: slice, effective_runner_cpu_cap: cpu_cap } => {
-      let per_slot_threads = hardware_thread_count_value(t: selection.cores_per_slot)
-      let per_slot_bytes = byte_size_count(b: selection.slot.memory_max)
+      let per_slot_threads = std.measure.hardware_thread_count_value(t: selection.cores_per_slot)
+      let per_slot_bytes = std.measure.byte_size_count(b: selection.slot.memory_max)
       if per_slot_threads == 0 || per_slot_bytes == 0 {
-        SlotWidthUnderivable { cause: "the selected slot admits zero threads or zero bytes per slot, so no width divides" as NonEmptyStr }
+        SlotWidthUnderivable { cause: "the selected slot admits zero threads or zero bytes per slot, so no width divides" as std.types.NonEmptyStr }
       } else {
-        let by_memory = byte_size_count(b: slice) / per_slot_bytes
-        let by_cpu = hardware_thread_count_value(t: cpu_cap) / per_slot_threads
+        let by_memory = std.measure.byte_size_count(b: slice) / per_slot_bytes
+        let by_cpu = std.measure.hardware_thread_count_value(t: cpu_cap) / per_slot_threads
         SlotWidthDerived { by_memory: by_memory, by_cpu: by_cpu, slots: if by_cpu < by_memory { by_cpu } else { by_memory } }
       }
     }
@@ -469,44 +438,44 @@ fn qualify_slot_width<P>(selection: SelectedRunnerQualification<P>) -> SlotWidth
 
 type RunnerCohortEvidence
   = NoCohortObserved
-  | CohortObserved { seal: CohortSeal<GitHubWorkflowRunId> }
+  | CohortObserved { seal: product.capacity.cohort_observation.CohortSeal<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
 
 type ConcurrencyStanding
   = ConcurrencyObservedAtWidth { population: Int }
   | ConcurrencyUnobserved
-  | ConcurrencyCohortRefused { cause: NonEmptyStr }
+  | ConcurrencyCohortRefused { cause: std.types.NonEmptyStr }
   | ConcurrencyPopulationIsNotTheWidth { population: Int, width: Int }
-  | ConcurrencySeatNotAnAssessedRun { seat: GitHubWorkflowRunId }
-  | ConcurrencySeatFailed { seat: GitHubWorkflowRunId, cause: NonEmptyStr }
-  | ConcurrencyNotAssessed { because: NonEmptyStr }
+  | ConcurrencySeatNotAnAssessedRun { seat: extdeps.github.workflow_runs.GitHubWorkflowRunId }
+  | ConcurrencySeatFailed { seat: extdeps.github.workflow_runs.GitHubWorkflowRunId, cause: std.types.NonEmptyStr }
+  | ConcurrencyNotAssessed { because: std.types.NonEmptyStr }
 
-fn run_key(r: GitHubWorkflowRunId) -> String { github_workflow_run_id_wire_text(id: r) }
+fn run_key(r: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> String { extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: r) }
 
 type SeatStanding
   = SeatsHold
   | SeatStandingRefused { standing: ConcurrencyStanding }
 
-fn qualify_concurrency(cohort: RunnerCohortEvidence, runs: List<ObservedRunnerQualificationRun>, width: SlotWidthStanding) -> ConcurrencyStanding {
+fn qualify_concurrency(cohort: RunnerCohortEvidence, runs: std.types.List<ObservedRunnerQualificationRun>, width: SlotWidthStanding) -> ConcurrencyStanding {
   match width {
-    SlotWidthUnderivable { cause: c } => ConcurrencyNotAssessed { because: concat("no width to observe: ", c as String) as NonEmptyStr }
+    SlotWidthUnderivable { cause: c } => ConcurrencyNotAssessed { because: concat("no width to observe: ", c as String) as std.types.NonEmptyStr }
     SlotWidthDerived { by_memory: _, by_cpu: _, slots: slots } =>
       match cohort {
         NoCohortObserved => ConcurrencyUnobserved
         CohortObserved { seal: seal } =>
           match seal {
-            CohortRefused { refusal: r } => ConcurrencyCohortRefused { cause: cohort_refusal_wire(r: r, seat_key: run_key) as NonEmptyStr }
-            CohortSealed { cohort: c } => {
-              let assessed = fold(runs, init: empty_map(), f: fn(m, r) { map_insert(m: m, key: run_key(r: r.run), value: true) })
+            product.capacity.cohort_observation.CohortRefused { refusal: r } => ConcurrencyCohortRefused { cause: product.capacity.cohort_observation.cohort_refusal_wire(r: r, seat_key: run_key) as std.types.NonEmptyStr }
+            product.capacity.cohort_observation.CohortSealed { cohort: c } => {
+              let assessed = fold(runs, init: std.algebra.empty_map(), f: fn(m, r) { std.algebra.map_insert(m: m, key: run_key(r: r.run), value: true) })
               let seats = fold(c.seats, init: SeatsHold, f: (acc, w) =>
                 match acc {
                   SeatStandingRefused { standing: _ } => acc
                   SeatsHold =>
-                    match map_lookup(m: assessed, key: run_key(r: w.seat)) {
+                    match std.algebra.map_lookup(m: assessed, key: run_key(r: w.seat)) {
                       Absent => SeatStandingRefused { standing: ConcurrencySeatNotAnAssessedRun { seat: w.seat } }
                       Present { value: _ } =>
                         match w.settled {
-                          SeatSucceeded => SeatsHold
-                          SeatFailed { cause: why } => SeatStandingRefused { standing: ConcurrencySeatFailed { seat: w.seat, cause: why } }
+                          product.capacity.cohort_observation.SeatSucceeded => SeatsHold
+                          product.capacity.cohort_observation.SeatFailed { cause: why } => SeatStandingRefused { standing: ConcurrencySeatFailed { seat: w.seat, cause: why } }
                         }
                     }
                 })
@@ -522,7 +491,7 @@ fn qualify_concurrency(cohort: RunnerCohortEvidence, runs: List<ObservedRunnerQu
   }
 }
 
-fn concurrency_refusal(s: ConcurrencyStanding) -> List<ThroughputRefusal> {
+fn concurrency_refusal(s: ConcurrencyStanding) -> std.types.List<ThroughputRefusal> {
   match s {
     ConcurrencyObservedAtWidth { population: _ } => []
     ConcurrencyUnobserved => [ConcurrencyDidNotHold { standing: s }]
@@ -536,10 +505,10 @@ fn concurrency_refusal(s: ConcurrencyStanding) -> List<ThroughputRefusal> {
 
 fn concurrency_standing_wire(s: ConcurrencyStanding) -> String {
   match s {
-    ConcurrencyObservedAtWidth { population: n } => concat("a concurrent cohort of ", concat(int_to_decimal_string(value: n), " seats was observed at the width"))
+    ConcurrencyObservedAtWidth { population: n } => concat("a concurrent cohort of ", concat(std.integer.int_to_decimal_string(value: n), " seats was observed at the width"))
     ConcurrencyUnobserved => "no concurrent cohort was observed, so the width is divided, not observed"
     ConcurrencyCohortRefused { cause: c } => concat("the concurrent cohort was refused: ", c as String)
-    ConcurrencyPopulationIsNotTheWidth { population: n, width: w } => join(["the cohort ran ", int_to_decimal_string(value: n), " seats but the derived width is ", int_to_decimal_string(value: w)], "")
+    ConcurrencyPopulationIsNotTheWidth { population: n, width: w } => join(["the cohort ran ", std.integer.int_to_decimal_string(value: n), " seats but the derived width is ", std.integer.int_to_decimal_string(value: w)], "")
     ConcurrencySeatNotAnAssessedRun { seat: r } => concat("a cohort seat is not one of the assessed runs: ", run_key(r: r))
     ConcurrencySeatFailed { seat: r, cause: c } => join(["cohort seat ", run_key(r: r), " failed: ", c as String], "")
     ConcurrencyNotAssessed { because: b } => concat("concurrency not assessed: ", b as String)
@@ -555,7 +524,7 @@ type ThroughputRefusal
   | SlotWidthDidNotHold { standing: SlotWidthStanding }
   | ConcurrencyDidNotHold { standing: ConcurrencyStanding }
 
-fn sampling_refusal(policy: SamplingPolicy, observed_runs: Int) -> List<ThroughputRefusal> {
+fn sampling_refusal(policy: SamplingPolicy, observed_runs: Int) -> std.types.List<ThroughputRefusal> {
   match policy {
     ExactlyOneReconciledRun => if observed_runs == 1 { [] } else { [SamplingDidNotHold { policy: policy, observed_runs: observed_runs }] }
     ConservativePerAxis { minimum_runs: m } =>
@@ -563,7 +532,7 @@ fn sampling_refusal(policy: SamplingPolicy, observed_runs: Int) -> List<Throughp
   }
 }
 
-fn memory_refusal(s: MemoryEnvelopeStanding) -> List<ThroughputRefusal> {
+fn memory_refusal(s: MemoryEnvelopeStanding) -> std.types.List<ThroughputRefusal> {
   match s {
     PeakWithinSlotHigh { peak: _, high: _ } => []
     PeakExceedsSlotHigh { peak: _, high: _ } => [MemoryEnvelopeDidNotHold { standing: s }]
@@ -574,7 +543,7 @@ fn memory_refusal(s: MemoryEnvelopeStanding) -> List<ThroughputRefusal> {
   }
 }
 
-fn subject_roster_refusal(s: SubjectRosterStanding) -> List<ThroughputRefusal> {
+fn subject_roster_refusal(s: SubjectRosterStanding) -> std.types.List<ThroughputRefusal> {
   match s {
     SubjectRosterComplete => []
     SubjectMissing { subject: _ } => [SubjectRosterDidNotHold { standing: s }]
@@ -584,7 +553,7 @@ fn subject_roster_refusal(s: SubjectRosterStanding) -> List<ThroughputRefusal> {
   }
 }
 
-fn subject_wall_refusal(s: SubjectWallStanding) -> List<ThroughputRefusal> {
+fn subject_wall_refusal(s: SubjectWallStanding) -> std.types.List<ThroughputRefusal> {
   match s {
     SubjectWallsWithinBaseline => []
     SubjectWallExceedsBaseline { subject: _, wall: _, baseline: _, allowance: _ } => [SubjectWallDidNotHold { standing: s }]
@@ -595,7 +564,7 @@ fn subject_wall_refusal(s: SubjectWallStanding) -> List<ThroughputRefusal> {
   }
 }
 
-fn slot_width_refusal(s: SlotWidthStanding) -> List<ThroughputRefusal> {
+fn slot_width_refusal(s: SlotWidthStanding) -> std.types.List<ThroughputRefusal> {
   match s {
     SlotWidthDerived { by_memory: _, by_cpu: _, slots: n } => if n >= 1 { [] } else { [SlotWidthDidNotHold { standing: s }] }
     SlotWidthUnderivable { cause: _ } => [SlotWidthDidNotHold { standing: s }]
@@ -608,19 +577,19 @@ type AssessedFact
   | ConcurrentCohortAtWidth
 
 type RunnerThroughputAssessment<P> sole_constructor {
-  offer: FabricIdentity<P, OfferKey>
-  host: HostIdentity
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+  host: product.host_identity.HostIdentity
   workload: FloorWorkloadPin
-  runs: List<GitHubWorkflowRunId>
-  baseline: GitHubWorkflowRunId
+  runs: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId>
+  baseline: extdeps.github.workflow_runs.GitHubWorkflowRunId
   join: SubjectJoin
   memory: MemoryEnvelopeStanding
   subject_roster: SubjectRosterStanding
   subject_walls: SubjectWallStanding
   slot_width: SlotWidthStanding
   concurrency: ConcurrencyStanding
-  assessed_facts: List<AssessedFact>
-  refusals: List<ThroughputRefusal>
+  assessed_facts: std.types.List<AssessedFact>
+  refusals: std.types.List<ThroughputRefusal>
 }
 
 fn join_holds(j: SubjectJoin) -> Bool {
@@ -632,24 +601,24 @@ fn join_holds(j: SubjectJoin) -> Bool {
 
 fn assess_runner_throughput<P>(
   selection: SelectedRunnerQualification<P>,
-  runs: List<ObservedRunnerQualificationRun>,
+  runs: std.types.List<ObservedRunnerQualificationRun>,
   baseline: FleetBaselineRun,
   cohort: RunnerCohortEvidence,
 ) -> RunnerThroughputAssessment<P> {
-  assess_runner_throughput_over(selection: selection, runs: runs, baseline: baseline, cohort: cohort, rows: emitted_subject_build_rows())
+  assess_runner_throughput_over(selection: selection, runs: runs, baseline: baseline, cohort: cohort, rows: gunbc.emitted_subject_build_gate.emitted_subject_build_rows())
 }
 
 fn assess_runner_throughput_over<P>(
   selection: SelectedRunnerQualification<P>,
-  runs: List<ObservedRunnerQualificationRun>,
+  runs: std.types.List<ObservedRunnerQualificationRun>,
   baseline: FleetBaselineRun,
   cohort: RunnerCohortEvidence,
-  rows: List<EmittedSubjectBuildRow>,
+  rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>,
 ) -> RunnerThroughputAssessment<P> {
   let join = first_join_refusal(selection: selection, runs: runs)
   let sampling = sampling_refusal(policy: selection.sampling, observed_runs: runs.length())
   let joined = join_holds(j: join) && sampling.length() == 0
-  let not_assessed = "not assessed: the subject join or the sampling policy refused" as NonEmptyStr
+  let not_assessed = "not assessed: the subject join or the sampling policy refused" as std.types.NonEmptyStr
   let memory = if joined { aggregate_memory(envelope: selection.slot, runs: runs) } else { MemoryUnread { reason: not_assessed } }
   let roster = if joined { subject_roster_standing(runs: runs, rows: rows) } else { SubjectRosterNotAssessed { because: not_assessed } }
   let walls = if joined { subject_wall_standing(selection: selection, runs: runs, baseline: baseline, rows: rows) } else { SubjectWallsNotAssessed { because: not_assessed } }
@@ -686,9 +655,9 @@ fn assessment_holds<P>(a: RunnerThroughputAssessment<P>) -> Bool {
 }
 
 type RouteLegStanding
-  = LegWired { authority: DeclarationRef }
-  | LegAuthorityImplemented { authority: DeclarationRef, wiring_owed: NonEmptyStr }
-  | LegAwaitingAuthority { lands_with: NonEmptyStr, sufficient_for: NonEmptyStr }
+  = LegWired { authority: std.decl_ref.DeclarationRef }
+  | LegAuthorityImplemented { authority: std.decl_ref.DeclarationRef, wiring_owed: std.types.NonEmptyStr }
+  | LegAwaitingAuthority { lands_with: std.types.NonEmptyStr, sufficient_for: std.types.NonEmptyStr }
 
 fn leg_is_wired(leg: RouteLegStanding) -> Bool {
   match leg {
@@ -698,7 +667,7 @@ fn leg_is_wired(leg: RouteLegStanding) -> Bool {
   }
 }
 
-fn leg_authority(leg: RouteLegStanding) -> DeclarationRef? {
+fn leg_authority(leg: RouteLegStanding) -> std.decl_ref.DeclarationRef? {
   match leg {
     LegWired { authority: a } => Present { value: a }
     LegAuthorityImplemented { authority: a, wiring_owed: _ } => Present { value: a }
@@ -707,26 +676,26 @@ fn leg_authority(leg: RouteLegStanding) -> DeclarationRef? {
 }
 
 data qualification_run_producer_frontier: RouteLegStanding = LegAwaitingAuthority {
-  lands_with: "a collect stage on the qualification route that reads the floor job's step times and its log into gunbc.runner.runner_qualification_subject_readings subject_readings_of at the attempt unit, the unit's effective properties and the guest's idle meminfo, and mints observed_run from them; and the same reading of a named fleet host's required run of the same rows into observed_baseline" as NonEmptyStr,
-  sufficient_for: "minting ObservedRunnerQualificationRuns, a FleetBaselineRun and a sealed concurrent cohort from real runs of the floor, so assess_runner_throughput is fed by execution rather than fixtures; each run's and the baseline's revision is the revision that EXECUTED, established by the collector, never read off the run's head_sha (a pull request run's head_sha need not be the commit its job checked out)" as NonEmptyStr,
+  lands_with: "a collect stage on the qualification route that reads the floor job's step times and its log into gunbc.runner.runner_qualification_subject_readings subject_readings_of at the attempt unit, the unit's effective properties and the guest's idle meminfo, and mints observed_run from them; and the same reading of a named fleet host's required run of the same rows into observed_baseline" as std.types.NonEmptyStr,
+  sufficient_for: "minting ObservedRunnerQualificationRuns, a FleetBaselineRun and a sealed concurrent cohort from real runs of the floor, so assess_runner_throughput is fed by execution rather than fixtures; each run's and the baseline's revision is the revision that EXECUTED, established by the collector, never read off the run's head_sha (a pull request run's head_sha need not be the commit its job checked out)" as std.types.NonEmptyStr,
 }
 
-fn nat_wire(n: Nat) -> String {
-  nat_to_decimal_string(value: n)
+fn nat_wire(n: std.nat.Nat) -> String {
+  std.nat.nat_to_decimal_string(value: n)
 }
 
-fn memory_standing_wire(s: MemoryEnvelopeStanding) -> NonEmptyStr {
+fn memory_standing_wire(s: MemoryEnvelopeStanding) -> std.types.NonEmptyStr {
   match s {
     PeakWithinSlotHigh { peak: p, high: h } =>
-      join(["peak ", nat_wire(n: byte_size_count(b: p)), " B within slot high ", nat_wire(n: byte_size_count(b: h))], "") as NonEmptyStr
+      join(["peak ", nat_wire(n: std.measure.byte_size_count(b: p)), " B within slot high ", nat_wire(n: std.measure.byte_size_count(b: h))], "") as std.types.NonEmptyStr
     PeakExceedsSlotHigh { peak: p, high: h } =>
-      join(["peak ", nat_wire(n: byte_size_count(b: p)), " B reaches or exceeds slot high ", nat_wire(n: byte_size_count(b: h))], "") as NonEmptyStr
+      join(["peak ", nat_wire(n: std.measure.byte_size_count(b: p)), " B reaches or exceeds slot high ", nat_wire(n: std.measure.byte_size_count(b: h))], "") as std.types.NonEmptyStr
     SlotHighBelowFloorMinimum { high: h, minimum: m } =>
-      join(["slot high ", nat_wire(n: byte_size_count(b: h)), " B is below the floor's minimum viable armed budget ", nat_wire(n: byte_size_count(b: m))], "") as NonEmptyStr
-    MemoryEnvelopeViolatedAt { subject: x, verdict: _ } => concat("the memory envelope did not hold for subject ", x as String) as NonEmptyStr
+      join(["slot high ", nat_wire(n: std.measure.byte_size_count(b: h)), " B is below the floor's minimum viable armed budget ", nat_wire(n: std.measure.byte_size_count(b: m))], "") as std.types.NonEmptyStr
+    MemoryEnvelopeViolatedAt { subject: x, verdict: _ } => concat("the memory envelope did not hold for subject ", x as String) as std.types.NonEmptyStr
     MemoryReceiptDisagreesAt { subject: x, printed_violated: p, verdict: _ } =>
-      join(["the memory receipt of subject ", x as String, if p { " prints a violation its own numbers do not show" } else { " shows a violation it did not print" }], "") as NonEmptyStr
-    MemoryUnread { reason: r } => concat("memory unread: ", r as String) as NonEmptyStr
+      join(["the memory receipt of subject ", x as String, if p { " prints a violation its own numbers do not show" } else { " shows a violation it did not print" }], "") as std.types.NonEmptyStr
+    MemoryUnread { reason: r } => concat("memory unread: ", r as String) as std.types.NonEmptyStr
   }
 }
 
@@ -744,7 +713,7 @@ fn subject_wall_wire(s: SubjectWallStanding) -> String {
   match s {
     SubjectWallsWithinBaseline => "every subject step's wall is within the baseline allowance"
     SubjectWallExceedsBaseline { subject: x, wall: w, baseline: b, allowance: a } =>
-      join(["subject ", x as String, " wall ", nat_wire(n: second_count(w)), "s exceeds the baseline ", nat_wire(n: second_count(b)), "s times ", nat_wire(n: a.num), "/", nat_wire(n: nonzero_nat_fraction_denom(r: a))], "")
+      join(["subject ", x as String, " wall ", nat_wire(n: std.measure.second_count(w)), "s exceeds the baseline ", nat_wire(n: std.measure.second_count(b)), "s times ", nat_wire(n: a.num), "/", nat_wire(n: std.rational.nonzero_nat_fraction_denom(r: a))], "")
     BaselineOnTheSubjectHost { host: h } => concat("the baseline run is on the subject host itself: ", h as String)
     BaselineAtAnotherRevision { selected: x, baseline: b } => join(["the baseline ran revision ", b as String, ", the subject runs ", x as String], "")
     BaselineRosterDidNotHold { standing: r } => concat("the baseline's subject roster did not hold: ", subject_roster_wire(s: r))
@@ -752,11 +721,11 @@ fn subject_wall_wire(s: SubjectWallStanding) -> String {
   }
 }
 
-fn slot_width_wire(s: SlotWidthStanding) -> NonEmptyStr {
+fn slot_width_wire(s: SlotWidthStanding) -> std.types.NonEmptyStr {
   match s {
     SlotWidthDerived { by_memory: m, by_cpu: c, slots: n } =>
-      join(["slots ", int_to_decimal_string(value: n), " (memory admits ", int_to_decimal_string(value: m), ", cpu admits ", int_to_decimal_string(value: c), ")"], "") as NonEmptyStr
-    SlotWidthUnderivable { cause: c } => concat("slot width underivable: ", c as String) as NonEmptyStr
+      join(["slots ", std.integer.int_to_decimal_string(value: n), " (memory admits ", std.integer.int_to_decimal_string(value: m), ", cpu admits ", std.integer.int_to_decimal_string(value: c), ")"], "") as std.types.NonEmptyStr
+    SlotWidthUnderivable { cause: c } => concat("slot width underivable: ", c as String) as std.types.NonEmptyStr
   }
 }
 
@@ -770,8 +739,8 @@ fn refusal_wire(r: ThroughputRefusal) -> String {
       }
     SamplingDidNotHold { policy: p, observed_runs: n } =>
       match p {
-        ExactlyOneReconciledRun => join(["sampling policy wants exactly one reconciled run, observed ", int_to_decimal_string(value: n)], "")
-        ConservativePerAxis { minimum_runs: m } => join(["sampling policy wants at least ", int_to_decimal_string(value: m), " runs, observed ", int_to_decimal_string(value: n)], "")
+        ExactlyOneReconciledRun => join(["sampling policy wants exactly one reconciled run, observed ", std.integer.int_to_decimal_string(value: n)], "")
+        ConservativePerAxis { minimum_runs: m } => join(["sampling policy wants at least ", std.integer.int_to_decimal_string(value: m), " runs, observed ", std.integer.int_to_decimal_string(value: n)], "")
       }
     MemoryEnvelopeDidNotHold { standing: s } => memory_standing_wire(s: s) as String
     SubjectRosterDidNotHold { standing: s } => subject_roster_wire(s: s)
@@ -781,18 +750,18 @@ fn refusal_wire(r: ThroughputRefusal) -> String {
   }
 }
 
-fn assessment_wire<P>(a: RunnerThroughputAssessment<P>) -> NonEmptyStr {
+fn assessment_wire<P>(a: RunnerThroughputAssessment<P>) -> std.types.NonEmptyStr {
   if a.refusals.length() == 0 {
     join([
       "offer delivers on ", a.host as String, " from runs ", join(map(a.runs, r => run_key(r: r)), ","), ": ",
       memory_standing_wire(s: a.memory) as String, "; ", subject_wall_wire(s: a.subject_walls),
       "; ", slot_width_wire(s: a.slot_width) as String,
-    ], "") as NonEmptyStr
+    ], "") as std.types.NonEmptyStr
   } else {
-    join(["offer does not deliver on ", a.host as String, ": ", join(map(a.refusals, x => refusal_wire(r: x)), "; ")], "") as NonEmptyStr
+    join(["offer does not deliver on ", a.host as String, ": ", join(map(a.refusals, x => refusal_wire(r: x)), "; ")], "") as std.types.NonEmptyStr
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "assess_runner_throughput" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "assess_runner_throughput" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

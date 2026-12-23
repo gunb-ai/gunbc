@@ -1,24 +1,12 @@
 module gunbc.host.mtcollins1_ssh_host_key_mint
 
-import std.types { Secret, String }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.host.fleet_keypair_mint {
-  FleetKeypairGeneration,
-  mtcollins1_host_keypair_mint_subject, fleet_keypair_generate_pair, fleet_keypair_store_verdict,
-  fleet_keypair_privkey_resource, fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
-  fleet_keypair_mint_receipt_text,
-}
-import gunbc.design_ruling { the_mint_of_a_fleet_ssh_keypair_is_account_creation }
-import gunbc.host.anchored_host_transport { mtcollins1_host_key_anchor }
 
 fn mtcollins1_host_key_pinned_line() -> String? {
-  match mtcollins1_host_key_anchor() {
-    Absent => none
-    Present { value: row } =>
+  match gunbc.host.anchored_host_transport.mtcollins1_host_key_anchor() {
+    std.optional.Absent => none
+    std.optional.Present { value: row } =>
       if row.public_key_base64 == "" { none } else {
-        Present { value: concat("ssh-ed25519 ", row.public_key_base64) }
+        std.optional.Present { value: concat("ssh-ed25519 ", row.public_key_base64) }
       }
   }
 }
@@ -26,11 +14,11 @@ fn mtcollins1_host_key_pinned_line() -> String? {
 data mtcollins1_host_key_mint_ruling: String = concat(
   "operator ruling ",
   concat(
-    the_mint_of_a_fleet_ssh_keypair_is_account_creation.decided,
+    gunbc.design_ruling.the_mint_of_a_fleet_ssh_keypair_is_account_creation.decided,
     concat(
       " -- gunbc.design_ruling.",
       concat(
-        the_mint_of_a_fleet_ssh_keypair_is_account_creation.reference.decl_name as String,
+        gunbc.design_ruling.the_mint_of_a_fleet_ssh_keypair_is_account_creation.reference.decl_name as String,
         "; the operator's own words live in that row's provenance",
       ),
     ),
@@ -39,28 +27,28 @@ data mtcollins1_host_key_mint_ruling: String = concat(
 
 data mtcollins1_host_key_pin_commit_rule: String = "pin the public half and its fingerprint into gunbc.host.anchored_host_transport mtcollins1_host_key_anchor IN THE SAME COMMIT as the mint; never pin the private half"
 
-data mtcollins1_host_key_mint_receipt_path: String = mtcollins1_host_keypair_mint_subject.receipt_path
+data mtcollins1_host_key_mint_receipt_path: String = gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.receipt_path
 
-fn mtcollins1_host_key_mint_wet() -> ProcessExit {
-  let verdict = fleet_keypair_mint_verdict(
+fn mtcollins1_host_key_mint_wet() -> std.process.ProcessExit {
+  let verdict = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: mtcollins1_host_key_pinned_line(),
-    generate: fn() { fleet_keypair_generate_pair(subject: mtcollins1_host_keypair_mint_subject) },
+    generate: fn() { gunbc.host.fleet_keypair_mint.fleet_keypair_generate_pair(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject) },
     add: fn(pair) {
-      fleet_keypair_store_verdict(
-        project: mtcollins1_host_keypair_mint_subject.privkey_secret.project,
-        secret_id: mtcollins1_host_keypair_mint_subject.privkey_secret.secret,
-        resource: fleet_keypair_privkey_resource(subject: mtcollins1_host_keypair_mint_subject),
+      gunbc.host.fleet_keypair_mint.fleet_keypair_store_verdict(
+        project: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.privkey_secret.project,
+        secret_id: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.privkey_secret.secret,
+        resource: gunbc.host.fleet_keypair_mint.fleet_keypair_privkey_resource(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject),
         pair: pair,
       )
     },
   )
-  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: verdict)
-  let written = Filesystem.Write(path: mtcollins1_host_key_mint_receipt_path, content: rendered)
+  let rendered = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject, v: verdict)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_host_key_mint_receipt_path, content: rendered)
   if written.success == false {
-    exit_failure(reason: concat("mtcollins1 ssh host key: the receipt could not be written: ", rendered))
-  } else if fleet_keypair_mint_verdict_holds(v: verdict) {
-    ExitSuccess
+    std.process.exit_failure(reason: concat("mtcollins1 ssh host key: the receipt could not be written: ", rendered))
+  } else if gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: verdict) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("mtcollins1 ssh host key mint did not hold:\n", rendered))
+    std.process.exit_failure(reason: concat("mtcollins1 ssh host key mint did not hold:\n", rendered))
   }
 }

@@ -1,41 +1,25 @@
 module gunbc.fleet.printer_state_parent_reown
 
-import std.types { String, Bool, FilePath }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.access.posix { file_mode_octal }
-import extdeps.posix.identity { PosixOwnerNames, posix_owner_names_text }
-import gunbc.ensure {
-  EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible,
-  EnsurePlanAvailable, EnsurePlanUnavailable,
-}
-import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgid, declared_directory_mode }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget, OwnedDirectoryReading, OwnedDirectoryInstallPlan,
-  owned_directory_install_plan_of, owned_directory_satisfied,
-  owned_directory_owner_matches, owned_directory_path, owned_directory_present_owner_is_foreign,
-}
-import gunbc.fleet.printer_workflow_artifact { printer_starts_directory, printer_state_group }
-import gunbc.host_state_root { HostStateTree }
 
-data printer_state_parent_reown_migration_dissolve_on: DissolutionCondition = unbound_dissolution(
+data printer_state_parent_reown_migration_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "dissolves when the printer pass on srv1 has returned this leg's own Reowned receipt (before gunbc-fleet:gunbc-fleet at setgid 2770, after root:root 0755), no fleet host can still be brought up reading that identity except from an image or a backup predating gunb-ai/gunbc#15908's deploy, and nothing else in dag/ constructs setgid 2770 at gunbc.fleet.printer_workflow_artifact printer_state_group for /var/lib/gunbc/printer-starts. Then delete, in the SAME change, only what speaks the migration: gunbc.fleet.printer_state_parent_reown, gunbc.fleet.printer_state_parent_reown_host, the leg's wiring in gunbc.fleet.print_converge, and the three re-own claim entries -- a migration whose modules are half-removed leaves a modelled step citing a transition that has ended. The sudoers row that installs the parent (install -d -m 00755 -o root -g root /var/lib/gunbc/printer-starts) is NOT part of that deletion and must NOT be withdrawn with it: it is the provider's own grant, which gunbc.owned_directory installs through to CREATE a missing parent and to REPAIR a mode drift on a directory the demanded principal already owns, so it outlives this migration and the printer pass depends on it; a privileged sentence is only a hazard when no modelled speaker is left, and after this dissolution the speaker is the provider."
 )
 
-fn printer_state_parent_reown_prior() -> OwnedDirectoryReading {
-  OwnedDirectoryReading {
+fn printer_state_parent_reown_prior() -> gunbc.owned_directory.OwnedDirectoryReading {
+  gunbc.owned_directory.OwnedDirectoryReading {
     is_directory: true,
-    owner: PosixOwnerNames { user: printer_state_group(), group: printer_state_group() },
-    mode: declared_directory_mode(m: DirectoryOwnerGroupWritableSetgid),
+    owner: extdeps.posix.identity.PosixOwnerNames { user: gunbc.fleet.printer_workflow_artifact.printer_state_group(), group: gunbc.fleet.printer_workflow_artifact.printer_state_group() },
+    mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid),
   }
 }
 
-fn printer_state_parent_reown_target(tree: HostStateTree) -> OwnedDirectoryTarget {
-  printer_starts_directory(tree: tree)
+fn printer_state_parent_reown_target(tree: gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.fleet.printer_workflow_artifact.printer_starts_directory(tree: tree)
 }
 
-fn printer_state_directory_identity_text(reading: OwnedDirectoryReading) -> String {
+fn printer_state_directory_identity_text(reading: gunbc.owned_directory.OwnedDirectoryReading) -> String {
   let kind = if reading.is_directory { "directory" } else { "not-a-directory" }
-  join([kind, posix_owner_names_text(names: reading.owner), file_mode_octal(mode: reading.mode)], "|")
+  join([kind, extdeps.posix.identity.posix_owner_names_text(names: reading.owner), extdeps.access.posix.file_mode_octal(mode: reading.mode)], "|")
 }
 
 fn printer_state_parent_reown_prior_text() -> String {
@@ -55,67 +39,67 @@ type PrinterStartsParentReownRefusal
   | ReownReadbackNotTheTarget { expected: String, observed: String }
 
 type PrinterStartsParentReown
-  = PrinterStartsParentReowned { path: String, before: OwnedDirectoryReading, after: OwnedDirectoryReading }
+  = PrinterStartsParentReowned { path: String, before: gunbc.owned_directory.OwnedDirectoryReading, after: gunbc.owned_directory.OwnedDirectoryReading }
   | PrinterStartsParentReownPreconditionFailed { path: String, cause: PrinterStartsParentReownRefusal }
   | PrinterStartsParentReownRefused { path: String, cause: PrinterStartsParentReownRefusal }
 
 type PrinterStartsParentPriorMatch
-  = PriorMatches { reading: OwnedDirectoryReading }
+  = PriorMatches { reading: gunbc.owned_directory.OwnedDirectoryReading }
   | PriorRefuses { cause: PrinterStartsParentReownRefusal }
 
-fn printer_state_parent_prior_match(prior: OwnedDirectoryReading, observation: EnsureObservation<OwnedDirectoryReading>) -> PrinterStartsParentPriorMatch {
+fn printer_state_parent_prior_match(prior: gunbc.owned_directory.OwnedDirectoryReading, observation: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>) -> PrinterStartsParentPriorMatch {
   match observation {
-    EnsureObserved { evidence } =>
+    gunbc.ensure.EnsureObserved { evidence } =>
       if !evidence.is_directory {
         PriorRefuses { cause: ReownPathIsNotADirectory }
-      } else if owned_directory_owner_matches(want: prior.owner, got: evidence.owner) && file_mode_octal(mode: prior.mode) == file_mode_octal(mode: evidence.mode) {
+      } else if gunbc.owned_directory.owned_directory_owner_matches(want: prior.owner, got: evidence.owner) && extdeps.access.posix.file_mode_octal(mode: prior.mode) == extdeps.access.posix.file_mode_octal(mode: evidence.mode) {
         PriorMatches { reading: evidence }
       } else {
         PriorRefuses { cause: ReownPriorNotMatched { expected: printer_state_directory_identity_text(reading: prior), observed: printer_state_directory_identity_text(reading: evidence) } }
       }
-    EnsureAbsent { reason } => PriorRefuses { cause: ReownPathAbsent { detail: reason } }
-    EnsureInaccessible { reason } => PriorRefuses { cause: ReownPathUnreadable { detail: reason } }
+    gunbc.ensure.EnsureAbsent { reason } => PriorRefuses { cause: ReownPathAbsent { detail: reason } }
+    gunbc.ensure.EnsureInaccessible { reason } => PriorRefuses { cause: ReownPathUnreadable { detail: reason } }
   }
 }
 
-fn readback_against_the_declared_target(target: OwnedDirectoryTarget, evidence: OwnedDirectoryReading, plan: OwnedDirectoryInstallPlan, before: OwnedDirectoryReading) -> PrinterStartsParentReown {
-  if owned_directory_satisfied(t: target, o: EnsureObserved { evidence: evidence }) {
-    PrinterStartsParentReowned { path: owned_directory_path(t: target) as String, before: before, after: evidence }
+fn readback_against_the_declared_target(target: gunbc.owned_directory.OwnedDirectoryTarget, evidence: gunbc.owned_directory.OwnedDirectoryReading, plan: gunbc.owned_directory.OwnedDirectoryInstallPlan, before: gunbc.owned_directory.OwnedDirectoryReading) -> PrinterStartsParentReown {
+  if gunbc.owned_directory.owned_directory_satisfied(t: target, o: (gunbc.ensure.EnsureObserved { evidence: evidence })) {
+    PrinterStartsParentReowned { path: gunbc.owned_directory.owned_directory_path(t: target) as String, before: before, after: evidence }
   } else if evidence.is_directory {
-    PrinterStartsParentReownRefused { path: owned_directory_path(t: target) as String, cause: ReownReadbackNotTheTarget { expected: printer_state_install_identity_text(plan: plan), observed: printer_state_directory_identity_text(reading: evidence) } }
+    PrinterStartsParentReownRefused { path: gunbc.owned_directory.owned_directory_path(t: target) as String, cause: ReownReadbackNotTheTarget { expected: printer_state_install_identity_text(plan: plan), observed: printer_state_directory_identity_text(reading: evidence) } }
   } else {
-    PrinterStartsParentReownRefused { path: owned_directory_path(t: target) as String, cause: ReownReadbackIsNotADirectory }
+    PrinterStartsParentReownRefused { path: gunbc.owned_directory.owned_directory_path(t: target) as String, cause: ReownReadbackIsNotADirectory }
   }
 }
 
 fn printer_state_parent_reown(
-  target: OwnedDirectoryTarget,
-  prior: OwnedDirectoryReading,
-  observe: fn(FilePath) -> EnsureObservation<OwnedDirectoryReading>,
-  apply: fn(OwnedDirectoryInstallPlan) -> Bool,
+  target: gunbc.owned_directory.OwnedDirectoryTarget,
+  prior: gunbc.owned_directory.OwnedDirectoryReading,
+  observe: fn(std.types.FilePath) -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>,
+  apply: fn(gunbc.owned_directory.OwnedDirectoryInstallPlan) -> Bool,
 ) -> PrinterStartsParentReown {
-  let path = owned_directory_path(t: target)
+  let path = gunbc.owned_directory.owned_directory_path(t: target)
   match printer_state_parent_prior_match(prior: prior, observation: observe(path)) {
     PriorRefuses { cause } => PrinterStartsParentReownPreconditionFailed { path: path as String, cause: cause }
-    PriorMatches { reading } => match owned_directory_install_plan_of(t: target) {
-      EnsurePlanUnavailable { reason } => PrinterStartsParentReownRefused { path: path as String, cause: ReownTargetHasNoInstall { reason: reason } }
-      EnsurePlanAvailable { plan } =>
+    PriorMatches { reading } => match gunbc.owned_directory.owned_directory_install_plan_of(t: target) {
+      gunbc.ensure.EnsurePlanUnavailable { reason } => PrinterStartsParentReownRefused { path: path as String, cause: ReownTargetHasNoInstall { reason: reason } }
+      gunbc.ensure.EnsurePlanAvailable { plan } =>
         if !apply(plan) {
           PrinterStartsParentReownRefused { path: path as String, cause: ReownInstallRefused }
         } else {
           let after = observe(path)
           match after {
-            EnsureAbsent { reason } => PrinterStartsParentReownRefused { path: path as String, cause: ReownReadbackAbsent { detail: reason } }
-            EnsureInaccessible { reason } => PrinterStartsParentReownRefused { path: path as String, cause: ReownReadbackUnreadable { detail: reason } }
-            EnsureObserved { evidence } => readback_against_the_declared_target(target: target, evidence: evidence, plan: plan, before: reading)
+            gunbc.ensure.EnsureAbsent { reason } => PrinterStartsParentReownRefused { path: path as String, cause: ReownReadbackAbsent { detail: reason } }
+            gunbc.ensure.EnsureInaccessible { reason } => PrinterStartsParentReownRefused { path: path as String, cause: ReownReadbackUnreadable { detail: reason } }
+            gunbc.ensure.EnsureObserved { evidence } => readback_against_the_declared_target(target: target, evidence: evidence, plan: plan, before: reading)
           }
         }
     }
   }
 }
 
-fn printer_state_install_identity_text(plan: OwnedDirectoryInstallPlan) -> String {
-  join(["directory", posix_owner_names_text(names: plan.owner), file_mode_octal(mode: plan.mode)], "|")
+fn printer_state_install_identity_text(plan: gunbc.owned_directory.OwnedDirectoryInstallPlan) -> String {
+  join(["directory", extdeps.posix.identity.posix_owner_names_text(names: plan.owner), extdeps.access.posix.file_mode_octal(mode: plan.mode)], "|")
 }
 
 fn printer_state_parent_reown_cause_text(cause: PrinterStartsParentReownRefusal) -> String {
@@ -142,16 +126,16 @@ type PrinterStateParentPassGate
   | ParentPassProceedToFold { }
   | ParentPassRunTransition { }
 
-fn parent_is_the_targets_own_directory_at_a_drifted_mode(target: OwnedDirectoryTarget, observation: EnsureObservation<OwnedDirectoryReading>) -> Bool {
+fn parent_is_the_targets_own_directory_at_a_drifted_mode(target: gunbc.owned_directory.OwnedDirectoryTarget, observation: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>) -> Bool {
   match observation {
-    EnsureObserved { evidence } =>
-      evidence.is_directory && !owned_directory_present_owner_is_foreign(t: target, got: evidence.owner)
-    EnsureAbsent { reason: _ } => false
-    EnsureInaccessible { reason: _ } => false
+    gunbc.ensure.EnsureObserved { evidence } =>
+      evidence.is_directory && !gunbc.owned_directory.owned_directory_present_owner_is_foreign(t: target, got: evidence.owner)
+    gunbc.ensure.EnsureAbsent { reason: _ } => false
+    gunbc.ensure.EnsureInaccessible { reason: _ } => false
   }
 }
 
-fn parent_held_but_not_at_the_prior(target: OwnedDirectoryTarget, observation: EnsureObservation<OwnedDirectoryReading>, path: String) -> PrinterStateParentPassGate {
+fn parent_held_but_not_at_the_prior(target: gunbc.owned_directory.OwnedDirectoryTarget, observation: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>, path: String) -> PrinterStateParentPassGate {
   match printer_state_parent_prior_match(prior: printer_state_parent_reown_prior(), observation: observation) {
     PriorMatches { reading: _ } => ParentPassRunTransition { }
     PriorRefuses { cause: cause } =>
@@ -163,13 +147,13 @@ fn parent_held_but_not_at_the_prior(target: OwnedDirectoryTarget, observation: E
   }
 }
 
-fn printer_state_parent_pass_gate(target: OwnedDirectoryTarget, observation: EnsureObservation<OwnedDirectoryReading>) -> PrinterStateParentPassGate {
-  let path = owned_directory_path(t: target) as String
+fn printer_state_parent_pass_gate(target: gunbc.owned_directory.OwnedDirectoryTarget, observation: gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading>) -> PrinterStateParentPassGate {
+  let path = gunbc.owned_directory.owned_directory_path(t: target) as String
   match observation {
-    EnsureAbsent { reason: _ } => ParentPassProceedToFold { }
-    EnsureInaccessible { reason: reason } => ParentPassRefused { path: path, cause: ReownPathUnreadable { detail: reason } }
-    EnsureObserved { evidence: _ } =>
-      if owned_directory_satisfied(t: target, o: observation) {
+    gunbc.ensure.EnsureAbsent { reason: _ } => ParentPassProceedToFold { }
+    gunbc.ensure.EnsureInaccessible { reason: reason } => ParentPassRefused { path: path, cause: ReownPathUnreadable { detail: reason } }
+    gunbc.ensure.EnsureObserved { evidence: _ } =>
+      if gunbc.owned_directory.owned_directory_satisfied(t: target, o: observation) {
         ParentPassProceedToFold { }
       } else {
         parent_held_but_not_at_the_prior(target: target, observation: observation, path: path)

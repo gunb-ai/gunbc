@@ -1,28 +1,21 @@
 module gunbc.instruments.native_serve_startup_overrun_fixture
 
-import std.types { String, Int, List, CommitSha }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.compiler_entry { CompilerEntryDriver, NativeIngressDriver, NativeIngressProgram, NativeIngressStartup }
-import gunbc.http_ingress { HttpIngressAdmission, http_ingress_binding }
-import std.measure { second }
-import extdeps.http.server { ServeWireResponse }
-import gunbc.native_serve { native_serve_text_plain, NativeServeStartup, NativeServeStartupPassed }
 
-data native_serve_startup_overrun_fixture_program: NativeIngressProgram = NativeIngressProgram {
-  binding: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_ingress", field: WholeDeclaration },
-  handler: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_handle", field: WholeDeclaration },
-  startup: Present { value: NativeIngressStartup {
-    fold: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_startup", field: WholeDeclaration },
-    bound: second(count: 1),
+data native_serve_startup_overrun_fixture_program: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram {
+  binding: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_ingress", field: std.decl_ref.WholeDeclaration },
+  handler: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_handle", field: std.decl_ref.WholeDeclaration },
+  startup: Present { value: std.compiler_entry.NativeIngressStartup {
+    fold: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_startup", field: std.decl_ref.WholeDeclaration },
+    bound: std.measure.second(count: 1),
   } },
 }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver {
-  program: DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_program", field: WholeDeclaration },
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver {
+  program: std.decl_ref.DeclarationRef { module_path: "gunbc.instruments.native_serve_startup_overrun_fixture", decl_name: "native_serve_startup_overrun_fixture_program", field: std.decl_ref.WholeDeclaration },
 }
 
-fn native_serve_startup_overrun_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  http_ingress_binding(
+fn native_serve_startup_overrun_fixture_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(
     handler_module: native_serve_startup_overrun_fixture_program.handler.module_path as String, handler: handler, listener: listener,
     release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
   )
@@ -32,11 +25,11 @@ fn startup_spin(n: Int, acc: Int) -> Int {
   if n == 0 { acc } else { startup_spin(n: n - 1, acc: (acc * 31 + n) % 1000003) }
 }
 
-fn native_serve_startup_overrun_fixture_startup(executable_octets: List<Int>) -> NativeServeStartup<Int> {
+fn native_serve_startup_overrun_fixture_startup(executable_octets: std.types.List<Int>) -> gunbc.native_serve.NativeServeStartup<Int> {
   let spun = startup_spin(n: 30000000000, acc: 7)
-  NativeServeStartupPassed { line: concat("overrun startup finished after a spin of ", to_string(value: spun)), value: spun }
+  gunbc.native_serve.NativeServeStartupPassed { line: concat("overrun startup finished after a spin of ", to_string(value: spun)), value: spun }
 }
 
-fn native_serve_startup_overrun_fixture_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: CommitSha, spun: Int) -> ServeWireResponse {
-  ServeWireResponse { status: 200, content_type_label: native_serve_text_plain, body: "unreachable\n", headers: [] }
+fn native_serve_startup_overrun_fixture_handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: std.types.CommitSha, spun: Int) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: 200, content_type_label: gunbc.native_serve.native_serve_text_plain, body: "unreachable\n", headers: [] }
 }

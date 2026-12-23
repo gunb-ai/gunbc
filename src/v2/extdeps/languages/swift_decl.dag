@@ -1,517 +1,478 @@
 module v2.extdeps.languages.swift_decl
 
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import v2.std.grammar {
-  FormalGrammarSymbol,
-  grammar_formal_terminal,
-  grammar_formal_terminal_free,
-  grammar_formal_nonterminal_occurrence,
-  grammar_formal_nested_occurrence,
-  grammar_formal_production,
-  formal_productions_catalog_to_node,
-  FormalProduction
-}
-import v2.std.compilers.target_model { EmitLineBreaks, EmitSpellingEscape, EmitSpellingQuote }
-import v2.std.compilers.semantic_decl_emission {
-  TargetSemanticDeclColumnPlain,
-  ColumnUnwired,
-  ColumnWired,
-  MembersInsideTypeBody,
-  TargetSemanticDeclCoproductEnumSurface,
-  TargetSemanticDeclEmitTransformRow,
-  TargetSemanticDeclSurfaceProjection,
-  semantic_decl_binding_spelling_row,
-  semantic_decl_emission_bundle,
-  semantic_decl_lex_ident_row,
-  semantic_decl_lex_literal_row,
-  semantic_decl_lex_whitespace_trivia_row,
-  semantic_decl_serialize_profile_bundle
-}
-import std.algebra { list_append }
-import v2.std.node {
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  NotADeclaration
-}
 
-data swift_decl_reserved_word_escape_frontier: DissolutionCondition = unbound_dissolution(
+data swift_decl_reserved_word_escape_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "A declaration, field or variant spelled like a Swift keyword (TSPL Lexical Structure > Keywords and Punctuation) is emitted bare by v2.extdeps.languages.swift_decl, and swiftc refuses the text rather than this emitter. DISSOLVES WHEN the Swift ident lex row carries Swift's backtick escape for the reserved-word roster, SUFFICIENT FOR any .dag identifier to emit as a Swift identifier naming the same member."
 )
 
-data swift_decl_primitive_spelling_frontier: DissolutionCondition = unbound_dissolution(
+data swift_decl_primitive_spelling_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "v2.extdeps.languages.swift_decl spells field type atoms by their .dag symbol (Int, String, Bool coincide with Swift standard library names); width-qualified and branded types (UInt8, NonEmptyStr, Timestamp) reach a Swift type only if one of that name exists. DISSOLVES WHEN field atoms resolve through v2.extdeps.languages.swift's primitive facts, SUFFICIENT FOR every field type in gunbc.auth.approval_device_wire to emit as a declared Swift type."
 )
 
-fn swift_decl_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn swift_decl_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn swift_decl_type_expr_productions() -> List<FormalProduction> {
+fn swift_decl_type_expr_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_qualified_name,
-      rhs: [ grammar_formal_terminal_free(identity: ^swift_token_ident) ]
+      rhs: [ v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident) ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_type_expr,
-      rhs: [ grammar_formal_nonterminal_occurrence(identity: ^swift_decl_qualified_name) ]
+      rhs: [ v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_qualified_name) ]
     )
   ]
 }
 
-fn swift_decl_generic_productions() -> List<FormalProduction> {
+fn swift_decl_generic_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_type_param_list,
       rhs: [
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_terminal(identity: ^swift_token_param_requirement),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_param_list_suffix)
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_param_requirement),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_param_list_suffix)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_type_param_list_suffix,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_comma),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_terminal(identity: ^swift_token_param_requirement),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_param_list_suffix)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_comma),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_param_requirement),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_param_list_suffix)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_type_param_list_suffix, rhs: []),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_type_param_list_suffix, rhs: []),
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_generic_params,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_generic_lt),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_param_list),
-        grammar_formal_terminal(identity: ^swift_token_generic_gt)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_generic_lt),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_param_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_generic_gt)
       ]
     )
   ]
 }
 
-fn swift_decl_struct_field_productions() -> List<FormalProduction> {
+fn swift_decl_struct_field_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_line_start),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
-        grammar_formal_terminal(identity: ^swift_token_kw_let),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_terminal(identity: ^swift_token_colon),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_expr)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_line_start),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_let),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_colon),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_expr)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_list,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_list_suffix,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_field_list_suffix, rhs: []),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_field_list_suffix, rhs: []),
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_block,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_lbrace),
-        grammar_formal_nested_occurrence(identity: ^swift_decl_field_list, unit: ^swift_indent),
-        grammar_formal_terminal(identity: ^swift_token_rbrace)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_lbrace),
+        v2.std.grammar.grammar_formal_nested_occurrence(identity: ^swift_decl_field_list, unit: ^swift_indent),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_rbrace)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_block,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_lbrace),
-        grammar_formal_nested_occurrence(identity: ^swift_decl_field_list, unit: ^swift_indent),
-        grammar_formal_nested_occurrence(identity: ^swift_decl_member_list, unit: ^swift_indent),
-        grammar_formal_terminal(identity: ^swift_token_rbrace)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_lbrace),
+        v2.std.grammar.grammar_formal_nested_occurrence(identity: ^swift_decl_field_list, unit: ^swift_indent),
+        v2.std.grammar.grammar_formal_nested_occurrence(identity: ^swift_decl_member_list, unit: ^swift_indent),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_rbrace)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_member,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_line_start),
-        grammar_formal_terminal(identity: ^swift_token_kw_static_let),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_terminal(identity: ^swift_token_equals),
-        grammar_formal_terminal_free(identity: ^swift_token_string_lit)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_line_start),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_static_let),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_equals),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_string_lit)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_member_list,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member_list_suffix)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member_list_suffix)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_member_list_suffix,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member_list_suffix)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_member_list_suffix)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_member_list_suffix, rhs: [])
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_member_list_suffix, rhs: [])
   ]
 }
 
-fn swift_decl_header_productions() -> List<FormalProduction> {
+fn swift_decl_header_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_header_line,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_comment_prefix),
-        grammar_formal_terminal_free(identity: ^swift_token_header_text),
-        grammar_formal_terminal(identity: ^swift_token_header_end)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_comment_prefix),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_header_text),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_header_end)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_header_list,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_line),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_line),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_header_list, rhs: [])
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_header_list, rhs: [])
   ]
 }
 
-fn swift_decl_doc_productions() -> List<FormalProduction> {
+fn swift_decl_doc_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_doc_line,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_doc_prefix),
-        grammar_formal_terminal_free(identity: ^swift_token_header_text),
-        grammar_formal_terminal(identity: ^swift_token_doc_end)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_doc_prefix),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_header_text),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_doc_end)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_doc_list,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_line),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_line),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_doc_list, rhs: [])
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_doc_list, rhs: [])
   ]
 }
 
-fn swift_decl_conformance_productions() -> List<FormalProduction> {
+fn swift_decl_conformance_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_conformance_clause,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_colon),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_suffix)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_colon),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_suffix)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_conformance_suffix,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_comma),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_suffix)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_comma),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_suffix)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_conformance_suffix, rhs: [])
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_conformance_suffix, rhs: [])
   ]
 }
 
-fn swift_decl_import_productions() -> List<FormalProduction> {
+fn swift_decl_import_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_import,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_kw_import),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_terminal(identity: ^swift_token_import_end)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_import),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_import_end)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_import_list,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_import_list, rhs: [])
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_import_list, rhs: [])
   ]
 }
 
-fn swift_decl_struct_top_productions() -> List<FormalProduction> {
-  list_append(
-    left: swift_decl_struct_top_productions_with(conformance: [ grammar_formal_terminal(identity: ^swift_token_conformance) ]),
-    right: swift_decl_struct_top_productions_with(conformance: [ grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_clause) ])
+fn swift_decl_struct_top_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
+  std.algebra.list_append(
+    left: swift_decl_struct_top_productions_with(conformance: [ v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_conformance) ]),
+    right: swift_decl_struct_top_productions_with(conformance: [ v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_clause) ])
   )
 }
 
-fn swift_decl_struct_top_productions_with(conformance: List<FormalGrammarSymbol>) -> List<FormalProduction> {
+fn swift_decl_struct_top_productions_with(conformance: std.types.List<v2.std.grammar.FormalGrammarSymbol>) -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_struct,
-      rhs: list_append(
+      rhs: std.algebra.list_append(
         left: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
-        grammar_formal_terminal(identity: ^swift_token_kw_struct),
-        grammar_formal_terminal_free(identity: ^swift_token_ident)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_struct),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident)
         ],
-        right: list_append(left: conformance, right: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_block)
+        right: std.algebra.list_append(left: conformance, right: [
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_block)
         ])
       )
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_struct,
-      rhs: list_append(
+      rhs: std.algebra.list_append(
         left: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
-        grammar_formal_terminal(identity: ^swift_token_kw_struct),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_generic_params)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_struct),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_generic_params)
         ],
-        right: list_append(left: conformance, right: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_block)
+        right: std.algebra.list_append(left: conformance, right: [
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_block)
         ])
       )
     )
   ]
 }
 
-fn swift_decl_variant_productions() -> List<FormalProduction> {
+fn swift_decl_variant_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field,
       rhs: [
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_terminal(identity: ^swift_token_colon),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_expr)
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_colon),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_type_expr)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_list,
       rhs: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_list_suffix,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_comma),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_comma),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list_suffix)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_field_list_suffix, rhs: []),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_field_list_suffix, rhs: []),
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_field_block,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_lparen),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list),
-        grammar_formal_terminal(identity: ^swift_token_rparen)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_lparen),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_rparen)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_variant,
-      rhs: [ grammar_formal_terminal_free(identity: ^swift_token_ident) ]
+      rhs: [ v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident) ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_variant,
       rhs: [
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_block)
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_field_block)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_variant_list,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_line_start),
-        grammar_formal_terminal(identity: ^swift_token_kw_case),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_list_suffix)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_line_start),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_case),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_list_suffix)
       ]
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_variant_list_suffix,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_comma),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_list_suffix)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_comma),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_list_suffix)
       ]
     ),
-    grammar_formal_production(lhs: ^swift_decl_variant_list_suffix, rhs: []),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(lhs: ^swift_decl_variant_list_suffix, rhs: []),
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_variant_block,
       rhs: [
-        grammar_formal_terminal(identity: ^swift_token_lbrace),
-        grammar_formal_nested_occurrence(identity: ^swift_decl_variant_list, unit: ^swift_indent),
-        grammar_formal_terminal(identity: ^swift_token_rbrace)
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_lbrace),
+        v2.std.grammar.grammar_formal_nested_occurrence(identity: ^swift_decl_variant_list, unit: ^swift_indent),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_rbrace)
       ]
     )
   ]
 }
 
-fn swift_decl_enum_top_productions() -> List<FormalProduction> {
-  list_append(
-    left: swift_decl_enum_top_productions_with(conformance: [ grammar_formal_terminal(identity: ^swift_token_conformance) ]),
-    right: swift_decl_enum_top_productions_with(conformance: [ grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_clause) ])
+fn swift_decl_enum_top_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
+  std.algebra.list_append(
+    left: swift_decl_enum_top_productions_with(conformance: [ v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_conformance) ]),
+    right: swift_decl_enum_top_productions_with(conformance: [ v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_conformance_clause) ])
   )
 }
 
-fn swift_decl_enum_top_productions_with(conformance: List<FormalGrammarSymbol>) -> List<FormalProduction> {
+fn swift_decl_enum_top_productions_with(conformance: std.types.List<v2.std.grammar.FormalGrammarSymbol>) -> std.types.List<v2.std.grammar.FormalProduction> {
   [
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_enum,
-      rhs: list_append(
+      rhs: std.algebra.list_append(
         left: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
-        grammar_formal_terminal(identity: ^swift_token_kw_enum),
-        grammar_formal_terminal_free(identity: ^swift_token_ident)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_enum),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident)
         ],
-        right: list_append(left: conformance, right: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_block)
+        right: std.algebra.list_append(left: conformance, right: [
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_block)
         ])
       )
     ),
-    grammar_formal_production(
+    v2.std.grammar.grammar_formal_production(
       lhs: ^swift_decl_enum,
-      rhs: list_append(
+      rhs: std.algebra.list_append(
         left: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
-        grammar_formal_terminal(identity: ^swift_token_kw_enum),
-        grammar_formal_terminal_free(identity: ^swift_token_ident),
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_generic_params)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_header_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_import_list),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_doc_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^swift_token_kw_enum),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^swift_token_ident),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_generic_params)
         ],
-        right: list_append(left: conformance, right: [
-        grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_block)
+        right: std.algebra.list_append(left: conformance, right: [
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^swift_decl_variant_block)
         ])
       )
     )
   ]
 }
 
-fn swift_decl_struct_formal_productions() -> List<FormalProduction> {
-  list_append(
+fn swift_decl_struct_formal_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
+  std.algebra.list_append(
     left: swift_decl_type_expr_productions(),
-    right: list_append(
+    right: std.algebra.list_append(
       left: swift_decl_generic_productions(),
-      right: list_append(
+      right: std.algebra.list_append(
         left: swift_decl_struct_field_productions(),
-        right: list_append(left: list_append(left: swift_decl_header_productions(), right: list_append(left: swift_decl_import_productions(), right: list_append(left: swift_decl_doc_productions(), right: swift_decl_conformance_productions()))), right: swift_decl_struct_top_productions())
+        right: std.algebra.list_append(left: std.algebra.list_append(left: swift_decl_header_productions(), right: std.algebra.list_append(left: swift_decl_import_productions(), right: std.algebra.list_append(left: swift_decl_doc_productions(), right: swift_decl_conformance_productions()))), right: swift_decl_struct_top_productions())
       )
     )
   )
 }
 
-fn swift_decl_enum_formal_productions() -> List<FormalProduction> {
-  list_append(
+fn swift_decl_enum_formal_productions() -> std.types.List<v2.std.grammar.FormalProduction> {
+  std.algebra.list_append(
     left: swift_decl_type_expr_productions(),
-    right: list_append(
+    right: std.algebra.list_append(
       left: swift_decl_generic_productions(),
-      right: list_append(
+      right: std.algebra.list_append(
         left: swift_decl_variant_productions(),
-        right: list_append(left: list_append(left: swift_decl_header_productions(), right: list_append(left: swift_decl_import_productions(), right: list_append(left: swift_decl_doc_productions(), right: swift_decl_conformance_productions()))), right: swift_decl_enum_top_productions())
+        right: std.algebra.list_append(left: std.algebra.list_append(left: swift_decl_header_productions(), right: std.algebra.list_append(left: swift_decl_import_productions(), right: std.algebra.list_append(left: swift_decl_doc_productions(), right: swift_decl_conformance_productions()))), right: swift_decl_enum_top_productions())
       )
     )
   )
 }
 
-fn swift_decl_productions_only_translation_rules(productions: List<FormalProduction>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn swift_decl_productions_only_translation_rules(productions: std.types.List<v2.std.grammar.FormalProduction>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       swift_decl_named_edge(
         name: ^grammar_relation_rules_formal_productions,
-        target: formal_productions_catalog_to_node(productions: productions)
+        target: v2.std.grammar.formal_productions_catalog_to_node(productions: productions)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn swift_struct_general_decl_productions_only_translation_rules() -> Node {
+fn swift_struct_general_decl_productions_only_translation_rules() -> v2.std.node.Node {
   swift_decl_productions_only_translation_rules(productions: swift_decl_struct_formal_productions())
 }
 
-fn swift_enum_general_decl_productions_only_translation_rules() -> Node {
+fn swift_enum_general_decl_productions_only_translation_rules() -> v2.std.node.Node {
   swift_decl_productions_only_translation_rules(productions: swift_decl_enum_formal_productions())
 }
 
-fn swift_semantic_decl_lex_rows() -> List<Node> {
+fn swift_semantic_decl_lex_rows() -> std.types.List<v2.std.node.Node> {
   [
-    semantic_decl_lex_whitespace_trivia_row(),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_comment_prefix, text: "// "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_doc_prefix, text: "/// "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_header_end, text: "\n"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_doc_end, text: ""),
-    semantic_decl_lex_ident_row(token_class: ^swift_token_header_text),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_kw_import, text: "import "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_import_end, text: "\n"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_kw_struct, text: "struct "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_kw_enum, text: "enum "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_kw_let, text: "let "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_conformance, text: ": Equatable, Sendable"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_param_requirement, text: ": Equatable & Sendable"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_generic_lt, text: "<"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_generic_gt, text: ">"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_kw_case, text: "case "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_line_start, text: ""),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_lbrace, text: " {"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_rbrace, text: "}"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_lparen, text: "("),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_rparen, text: ")"),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_colon, text: ": "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_comma, text: ", "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_kw_static_let, text: "static let "),
-    semantic_decl_lex_literal_row(token_class: ^swift_token_equals, text: " = "),
-    semantic_decl_lex_ident_row(token_class: ^swift_token_ident),
-    semantic_decl_lex_ident_row(token_class: ^swift_token_string_lit)
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_whitespace_trivia_row(),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_comment_prefix, text: "// "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_doc_prefix, text: "/// "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_header_end, text: "\n"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_doc_end, text: ""),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_ident_row(token_class: ^swift_token_header_text),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_kw_import, text: "import "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_import_end, text: "\n"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_kw_struct, text: "struct "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_kw_enum, text: "enum "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_kw_let, text: "let "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_conformance, text: ": Equatable, Sendable"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_param_requirement, text: ": Equatable & Sendable"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_generic_lt, text: "<"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_generic_gt, text: ">"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_kw_case, text: "case "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_line_start, text: ""),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_lbrace, text: " {"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_rbrace, text: "}"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_lparen, text: "("),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_rparen, text: ")"),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_colon, text: ": "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_comma, text: ", "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_kw_static_let, text: "static let "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^swift_token_equals, text: " = "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_ident_row(token_class: ^swift_token_ident),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_ident_row(token_class: ^swift_token_string_lit)
   ]
 }
 
-fn swift_semantic_decl_serialize_profile_bundle_node() -> Node {
-  semantic_decl_serialize_profile_bundle(
+fn swift_semantic_decl_serialize_profile_bundle_node() -> v2.std.node.Node {
+  v2.std.compilers.semantic_decl_emission.semantic_decl_serialize_profile_bundle(
     lex_rows: swift_semantic_decl_lex_rows(),
-    spelling_rows: [ semantic_decl_binding_spelling_row(binding: ^swift_indent, spelling: "    ") ],
+    spelling_rows: [ v2.std.compilers.semantic_decl_emission.semantic_decl_binding_spelling_row(binding: ^swift_indent, spelling: "    ") ],
     emit_transform_rows: [
-      TargetSemanticDeclEmitTransformRow { token_class: ^swift_token_line_start, transform: EmitLineBreaks { before: 1, after: 0 } },
-      TargetSemanticDeclEmitTransformRow { token_class: ^swift_token_doc_end, transform: EmitLineBreaks { before: 0, after: 1 } },
-      TargetSemanticDeclEmitTransformRow { token_class: ^swift_token_rbrace, transform: EmitLineBreaks { before: 1, after: 0 } },
-      TargetSemanticDeclEmitTransformRow {
+      v2.std.compilers.semantic_decl_emission.TargetSemanticDeclEmitTransformRow { token_class: ^swift_token_line_start, transform: v2.std.compilers.target_model.EmitLineBreaks { before: 1, after: 0 } },
+      v2.std.compilers.semantic_decl_emission.TargetSemanticDeclEmitTransformRow { token_class: ^swift_token_doc_end, transform: v2.std.compilers.target_model.EmitLineBreaks { before: 0, after: 1 } },
+      v2.std.compilers.semantic_decl_emission.TargetSemanticDeclEmitTransformRow { token_class: ^swift_token_rbrace, transform: v2.std.compilers.target_model.EmitLineBreaks { before: 1, after: 0 } },
+      v2.std.compilers.semantic_decl_emission.TargetSemanticDeclEmitTransformRow {
         token_class: ^swift_token_string_lit,
-        transform: EmitSpellingQuote {
+        transform: v2.std.compilers.target_model.EmitSpellingQuote {
         prefix: "",
         open: "\"",
         close: "\"",
           escapes: [
-            EmitSpellingEscape { from: "\\", to: "\\\\" },
-            EmitSpellingEscape { from: "\"", to: "\\\"" },
-            EmitSpellingEscape { from: "\n", to: "\\n" },
-            EmitSpellingEscape { from: "\r", to: "\\r" }
+            v2.std.compilers.target_model.EmitSpellingEscape { from: "\\", to: "\\\\" },
+            v2.std.compilers.target_model.EmitSpellingEscape { from: "\"", to: "\\\"" },
+            v2.std.compilers.target_model.EmitSpellingEscape { from: "\n", to: "\\n" },
+            v2.std.compilers.target_model.EmitSpellingEscape { from: "\r", to: "\\r" }
           ]
         }
       }
@@ -519,27 +480,27 @@ fn swift_semantic_decl_serialize_profile_bundle_node() -> Node {
   )
 }
 
-fn swift_semantic_decl_surface_projection() -> TargetSemanticDeclSurfaceProjection {
-  TargetSemanticDeclSurfaceProjection {
+fn swift_semantic_decl_surface_projection() -> v2.std.compilers.semantic_decl_emission.TargetSemanticDeclSurfaceProjection {
+  v2.std.compilers.semantic_decl_emission.TargetSemanticDeclSurfaceProjection {
     record_decoration_lines: [],
     field_type_before_name: false,
     type_expr_field_scope: false,
     struct_typedef_name_after_fields: false,
     enum_name_after_variants: false,
     field_type_permit_only_int: false,
-    coproduct_layout: TargetSemanticDeclCoproductEnumSurface,
-    member_projection: ColumnWired { placement: MembersInsideTypeBody },
-    import_projection: ColumnWired { placement: TargetSemanticDeclColumnPlain {} },
-    header_projection: ColumnWired { placement: TargetSemanticDeclColumnPlain {} },
-    doc_projection: ColumnWired { placement: TargetSemanticDeclColumnPlain {} },
-    conformance_projection: ColumnWired { placement: TargetSemanticDeclColumnPlain {} },
+    coproduct_layout: v2.std.compilers.semantic_decl_emission.TargetSemanticDeclCoproductEnumSurface,
+    member_projection: v2.std.compilers.semantic_decl_emission.ColumnWired { placement: v2.std.compilers.semantic_decl_emission.MembersInsideTypeBody },
+    import_projection: v2.std.compilers.semantic_decl_emission.ColumnWired { placement: v2.std.compilers.semantic_decl_emission.TargetSemanticDeclColumnPlain {} },
+    header_projection: v2.std.compilers.semantic_decl_emission.ColumnWired { placement: v2.std.compilers.semantic_decl_emission.TargetSemanticDeclColumnPlain {} },
+    doc_projection: v2.std.compilers.semantic_decl_emission.ColumnWired { placement: v2.std.compilers.semantic_decl_emission.TargetSemanticDeclColumnPlain {} },
+    conformance_projection: v2.std.compilers.semantic_decl_emission.ColumnWired { placement: v2.std.compilers.semantic_decl_emission.TargetSemanticDeclColumnPlain {} },
     coproduct_decoration_rules: []
   }
 }
 
-fn swift_semantic_decl_emission_bundle_node() -> Node {
+fn swift_semantic_decl_emission_bundle_node() -> v2.std.node.Node {
   let serialize_profile = swift_semantic_decl_serialize_profile_bundle_node()
-  semantic_decl_emission_bundle(
+  v2.std.compilers.semantic_decl_emission.semantic_decl_emission_bundle(
     identity: ^swift_semantic_decl_emission_identity,
     enum_translation_rules: swift_enum_general_decl_productions_only_translation_rules(),
     struct_translation_rules: swift_struct_general_decl_productions_only_translation_rules(),

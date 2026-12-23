@@ -1,51 +1,36 @@
 module gunbc.fleet.machine_target_disk_observations
 
-import std.types { Bool, Int, List, NonEmptyStr, EpochMs, Milliseconds }
-import std.list { first_where }
-import std.optional { Optional, Present, Absent }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_3598aa, operator_host_021171 }
-import gunbc.provisioning.install_target_disk {
-  TargetDiskReading,
-  DiskIdentitySource,
-  DiskReported,
-  NoDiskReported,
-  NotRead,
-  LsblkBlockReport,
-  RedfishStorageDrive,
-  target_disk_reading_host,
-}
 
-data srv15_lsblk_capture_instant: EpochMs = 1793232000000
+data srv15_lsblk_capture_instant: std.types.EpochMs = 1793232000000
 
-data srv14_lsblk_capture_instant: EpochMs = 1792108800000
+data srv14_lsblk_capture_instant: std.types.EpochMs = 1792108800000
 
-data machine_target_disk_observations: List<TargetDiskReading> = [
-  DiskReported {
-    host: operator_host_021171,
-    device: "nvme0n1" as NonEmptyStr,
-    reported_serial: Present { value: "25466Q801557" as NonEmptyStr },
-    reported_model: Present { value: "WD Green SN350 1TB 2G0C" as NonEmptyStr },
-    source: LsblkBlockReport,
-    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as NonEmptyStr,
+data machine_target_disk_observations: std.types.List<gunbc.provisioning.install_target_disk.TargetDiskReading> = [
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
+    reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: srv15_lsblk_capture_instant,
   },
-  DiskReported {
-    host: operator_host_3598aa,
-    device: "nvme0n1" as NonEmptyStr,
-    reported_serial: Absent,
-    reported_model: Present { value: "SAMSUNG MZVPV512HDGL-000H1" as NonEmptyStr },
-    source: LsblkBlockReport,
-    captured_in: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/03_host_identity.txt" as NonEmptyStr,
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Absent,
+    reported_model: std.optional.Present { value: "SAMSUNG MZVPV512HDGL-000H1" as std.types.NonEmptyStr },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/03_host_identity.txt" as std.types.NonEmptyStr,
     read_at: srv14_lsblk_capture_instant,
   },
 ]
 
-fn target_disk_reading_for(host: HostIdentity) -> TargetDiskReading {
-  match first_where(xs: machine_target_disk_observations, keep: row => target_disk_reading_host(reading: row) == host) {
-    Present { value: row } => row
-    Absent => NotRead { host: host, why: "the fleet has recorded no storage reading for this machine" as NonEmptyStr }
+fn target_disk_reading_for(host: product.host_identity.HostIdentity) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  match std.list.first_where(xs: machine_target_disk_observations, keep: row => gunbc.provisioning.install_target_disk.target_disk_reading_host(reading: row) == host) {
+    std.optional.Present { value: row } => row
+    std.optional.Absent => gunbc.provisioning.install_target_disk.NotRead { host: host, why: "the fleet has recorded no storage reading for this machine" as std.types.NonEmptyStr }
   }
 }
 
-data site_pxe_edge_disk_identity_admission_window: Milliseconds = 2592000000
+data site_pxe_edge_disk_identity_admission_window: std.types.Milliseconds = 2592000000

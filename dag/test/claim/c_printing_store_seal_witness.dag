@@ -1,12 +1,8 @@
 module test.claim.c_printing_store_seal_witness
 
-import std.types { String }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
 
 data forged_claims_source: String = "module probe_c_printing_forged_claims\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport gunbc.fleet.printer_actuation { PrinterStartClaims }\nfn forged(dir: NonEmptyStr) -> PrinterStartClaims {\n  PrinterStartClaims { slots: file_slot_store(root: dir) }\n}\n"
@@ -23,33 +19,33 @@ data forged_bundle_source: String = "module probe_c_printing_forged_bundle\nimpo
 
 data twin_bundle_source: String = "module probe_c_printing_twin_bundle\nimport std.types { NonEmptyStr }\nimport test.fixture.c_printing_store_seal.unsealed { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
 
-test fn a_forged_claims_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_claims_source, subject: "PrinterStartClaims"), holds: fn(n) { n == 1 }))
+test fn a_forged_claims_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_claims_source, subject: "PrinterStartClaims"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_request_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_request_source, subject: "PrintRequestStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_request_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_request_source, subject: "PrintRequestStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_completion_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_completion_source, subject: "PrintCompletionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_completion_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_completion_source, subject: "PrintCompletionStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_inventory_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_inventory_source, subject: "CassetteInventoryStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_inventory_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_inventory_source, subject: "CassetteInventoryStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_cad_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_cad_source, subject: "CadRuntimeStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_cad_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_cad_source, subject: "CadRuntimeStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_bundle_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_bundle_source, subject: "PreparedBundle"), holds: fn(n) { n == 1 }))
+test fn a_forged_bundle_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_bundle_source, subject: "PreparedBundle"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_same_forged_bundle_passes_against_the_seal_stripped_twin() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: total_blocking_census(source: twin_bundle_source), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: twin_bundle_source, subject: "PreparedBundle"), holds: fn(n) { n == 0 }),
+test fn the_same_forged_bundle_passes_against_the_seal_stripped_twin() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: twin_bundle_source), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: twin_bundle_source, subject: "PreparedBundle"), holds: fn(n) { n == 0 }),
   ])
 }
