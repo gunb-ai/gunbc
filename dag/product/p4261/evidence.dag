@@ -297,7 +297,9 @@ fn rows_conflict(os: std.types.List<product.electrical.identification.InstalledC
   let sets = filter(map(os, o => established_rows(i: o.identification)), s => count(s) > 0)
   match sets.first() {
     Absent => false
-    Present { value: first } => count(common_rows(sets: sets, first: first)) == 0
+    Present { value: rows } =>
+      let first: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow> = rows
+      count(common_rows(sets: sets, first: first)) == 0
   }
 }
 
