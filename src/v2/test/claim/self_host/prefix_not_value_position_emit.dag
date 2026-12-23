@@ -297,32 +297,16 @@ fn corpus_admission() -> v2.compiler.name_resolve.Admission {
   }
 }
 
-fn corpus_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
-  let m1 = std.algebra.map_insert(
-    v2.extdeps.languages.rust.rust_binding_spellings(),
-    ^authored_is_leaf,
-    "authored_is_leaf"
-  )
-  let m2 = std.algebra.map_insert(m1, ^closed_alias, "closed_alias")
-  let m3 = std.algebra.map_insert(m2, ^resolved_child_count, "resolved_child_count")
-  std.algebra.map_insert(
-    m3,
-    ^rust_decl_type_container_overlay_is_admitted,
-    "rust_decl_type_container_overlay_is_admitted"
-  )
-}
 
 test fn corpus_shape_body_emits_through_the_self_host_door() -> Bool {
-  match corpus_emission_with_spellings(spellings: corpus_binding_spellings()) {
+  match corpus_emission() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
       (split(s: candidate.source.carried, delimiter: corpus_overlay_body) |> count) > 1
   }
 }
 
-fn corpus_emission_with_spellings(
-  spellings: std.types.Map<v2.std.node.Symbol, String>
-) -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
+fn corpus_emission() -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
   match v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: corpus_ingest(),
     admission: corpus_admission(),
@@ -335,25 +319,10 @@ fn corpus_emission_with_spellings(
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
           v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
             inferred: inferred,
-            target: corpus_target_model_with(spellings: spellings),
+            target: v2.extdeps.languages.rust.rust_target_model(),
             declarations: resolved.resolved_declarations
           )
       }
   }
 }
 
-fn corpus_target_model_with(
-  spellings: std.types.Map<v2.std.node.Symbol, String>
-) -> v2.std.compilers.target_model.TargetModel {
-  let base = v2.extdeps.languages.rust.rust_target_model()
-  v2.std.compilers.target_model.TargetModel {
-    primitive_realizations: base.primitive_realizations,
-    produced_decl_support: base.produced_decl_support,
-    bundle: base.bundle,
-    lex: base.lex,
-    binding_spellings: spellings,
-    token_class_emit_transforms: base.token_class_emit_transforms,
-    authority_source_text: base.authority_source_text,
-    runtime_row: base.runtime_row
-  }
-}

@@ -1,0 +1,99 @@
+module v2.test.claim.self_host.scratch_prefix_not_corpus
+
+data scratch_module_source: String = "module corpus_shape_probe\n\nfn rust_decl_type_container_overlay_is_admitted(\n  authored_is_leaf: Bool,\n  closed_alias: Bool,\n  resolved_child_count: Int,\n) -> Bool {\n  authored_is_leaf\n    && !closed_alias\n    && resolved_child_count > 0\n}\n"
+
+fn scratch_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium {
+        carried: scratch_module_source,
+        fidelity: extdeps.communication.medium.Lossless
+      },
+      artifact: v2.std.artifact.Artifact {
+        kind: v2.std.artifact.SourceFile,
+        id: ^scratch_prefix_not_corpus_ingest_artifact,
+        file_path: "src/v2/test/claim/self_host/scratch_prefix_not_corpus.dag"
+      },
+      compilation_unit: ^scratch_prefix_not_corpus_cu,
+      source_root: v2.std.cross_tree.import_model.V2Tree
+    },
+    tail: std.algebra.Empty
+  }
+}
+
+fn scratch_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject {
+      name: std.algebra.Cons { head: ^corpus_shape_probe, tail: std.algebra.Empty }
+    },
+    imports: std.algebra.Empty
+  }
+}
+
+fn scratch_target_model(
+  spellings: std.types.Map<v2.std.node.Symbol, String>
+) -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.rust.rust_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: base.primitive_realizations,
+    produced_decl_support: base.produced_decl_support,
+    bundle: base.bundle,
+    lex: base.lex,
+    binding_spellings: spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row
+  }
+}
+
+fn scratch_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
+  let m1 = std.algebra.map_insert(
+    v2.extdeps.languages.rust.rust_binding_spellings(),
+    ^authored_is_leaf,
+    "authored_is_leaf"
+  )
+  let m2 = std.algebra.map_insert(m1, ^closed_alias, "closed_alias")
+  let m3 = std.algebra.map_insert(m2, ^resolved_child_count, "resolved_child_count")
+  std.algebra.map_insert(
+    m3,
+    ^rust_decl_type_container_overlay_is_admitted,
+    "rust_decl_type_container_overlay_is_admitted"
+  )
+}
+
+fn scratch_outcome_text(
+  spellings: std.types.Map<v2.std.node.Symbol, String>
+) -> String {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: scratch_ingest(),
+    admission: scratch_admission(),
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal(d: d).reason
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          v2.std.diagnostic.diagnostics_fatal(d: d).reason
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+            inferred: inferred,
+            target: scratch_target_model(spellings: spellings),
+            declarations: resolved.resolved_declarations
+          ) {
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              v2.std.diagnostic.diagnostics_fatal(d: d).reason
+            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
+              candidate.source.carried
+          }
+      }
+  }
+}
+
+fn probe_extended() -> String {
+  scratch_outcome_text(spellings: scratch_spellings())
+}
+
+fn probe_base() -> String {
+  scratch_outcome_text(spellings: v2.extdeps.languages.rust.rust_binding_spellings())
+}
