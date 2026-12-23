@@ -1,42 +1,31 @@
 module gunbc.machine_intake.chassis_fan_establishment
 
-import std.types { Bool, Int, List, Map, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.measure { rpm_count }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt }
-import extdeps.bmc.ipmi_sdr {
-  SdrVerboseReadout, SdrVerboseRecord, SdrVerboseRead, SdrVerboseEmptyRepository, SdrVerboseUnreadable,
-  SdrBlockThreshold, SdrBlockNotThreshold, SdrBlockTypingAmbiguous, SdrBlockUntyped, sdr_verbose_block_typing,
-  sdr_row_cells, SdrRowCells,
-  SdrTemperaturePublication, TemperaturePublished, TemperatureSensorsSilent, TemperatureUndecodable, TemperatureNoSensorRows, SdrTypeLine, SdrEmptyReadingRow, SdrFanRpm, SdrFanDuty, SdrFanNoReading, SdrFanReadingUnrecognised, sdr_fan_reading }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable }
-import gunbc.machine_intake.bmc_fan_observation { ThermalObservation, ThermalRead, ThermalUnreadable, FanSensorObservation, FanSensorsRead, FanSensorsUnreadable, fan_failure_sensor_name }
 
 type FittedFanSet
-  = FittedFanSetNotEstablished { read_obligation: NonEmptyStr }
-  | FittedFanSetEstablished { first: NonEmptyStr, rest: List<NonEmptyStr>, standing: CitedFigureStanding }
-  | FittedFanSetOperatorAssumed { first: NonEmptyStr, rest: List<NonEmptyStr>, assumption: NonEmptyStr }
+  = FittedFanSetNotEstablished { read_obligation: std.types.NonEmptyStr }
+  | FittedFanSetEstablished { first: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>, standing: extdeps.external_authority.CitedFigureStanding }
+  | FittedFanSetOperatorAssumed { first: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>, assumption: std.types.NonEmptyStr }
 
 type PostPowerFanRefusal
-  = FittedSetUnestablished { read_obligation: NonEmptyStr }
+  = FittedSetUnestablished { read_obligation: std.types.NonEmptyStr }
   | PostPowerChassisNotOn
   | PostPowerChassisUnreadable
-  | PostPowerChassisUndecodable { cause: NonEmptyStr }
+  | PostPowerChassisUndecodable { cause: std.types.NonEmptyStr }
   | PostPowerThermalUnreadable
-  | PostPowerThermalNotPublished { publication: SdrTemperaturePublication }
-  | PostPowerThermalRowsUndecoded { refusals: List<SdrRowRefusal> }
-  | PostPowerThermalReadingUnrecognised { texts: List<String> }
+  | PostPowerThermalNotPublished { publication: extdeps.bmc.ipmi_sdr.SdrTemperaturePublication }
+  | PostPowerThermalRowsUndecoded { refusals: std.types.List<SdrRowRefusal> }
+  | PostPowerThermalReadingUnrecognised { texts: std.types.List<String> }
   | FanReadUnreadable
-  | FanRowsUndecoded { texts: List<String> }
+  | FanRowsUndecoded { texts: std.types.List<String> }
   | FanFailureSensorNotNominal { text: String }
   | FanFailureSensorNoReading { text: String }
-  | FittedHeaderMissing { header: NonEmptyStr }
-  | FittedHeaderDuplicated { header: NonEmptyStr }
-  | FittedHeaderStatusRefused { header: NonEmptyStr, status: NonEmptyStr }
-  | FittedHeaderZeroRpm { header: NonEmptyStr }
-  | FittedHeaderNoReading { header: NonEmptyStr }
-  | FittedHeaderDutyOnly { header: NonEmptyStr }
-  | FittedHeaderReadingUnrecognised { header: NonEmptyStr, text: NonEmptyStr }
+  | FittedHeaderMissing { header: std.types.NonEmptyStr }
+  | FittedHeaderDuplicated { header: std.types.NonEmptyStr }
+  | FittedHeaderStatusRefused { header: std.types.NonEmptyStr, status: std.types.NonEmptyStr }
+  | FittedHeaderZeroRpm { header: std.types.NonEmptyStr }
+  | FittedHeaderNoReading { header: std.types.NonEmptyStr }
+  | FittedHeaderDutyOnly { header: std.types.NonEmptyStr }
+  | FittedHeaderReadingUnrecognised { header: std.types.NonEmptyStr, text: std.types.NonEmptyStr }
 
 type PostPowerFanVerdict
   = PostPowerFanVerdictEstablished
@@ -44,68 +33,68 @@ type PostPowerFanVerdict
 
 type FanHeaderLookup
   = FanHeaderAbsent
-  | FanHeaderUnique { line: SdrTypeLine }
+  | FanHeaderUnique { line: extdeps.bmc.ipmi_sdr.SdrTypeLine }
   | FanHeaderDuplicate
 
-fn fan_header_index(lines: List<SdrTypeLine>) -> Map<String, FanHeaderLookup> {
+fn fan_header_index(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine>) -> std.types.Map<String, FanHeaderLookup> {
   fold(lines, init: empty_map(), f: (acc, line) => map_insert(acc, line.name as String, match map_get(acc, line.name as String) {
-    Present { value: _ } => FanHeaderDuplicate
-    Absent => FanHeaderUnique { line: line }
+    std.optional.Present { value: _ } => FanHeaderDuplicate
+    std.optional.Absent => FanHeaderUnique { line: line }
   }))
 }
 
-fn fan_header_lookup(index: Map<String, FanHeaderLookup>, header: NonEmptyStr) -> FanHeaderLookup {
+fn fan_header_lookup(index: std.types.Map<String, FanHeaderLookup>, header: std.types.NonEmptyStr) -> FanHeaderLookup {
   match map_get(index, header as String) {
-    Present { value: found } => found
-    Absent => FanHeaderAbsent
+    std.optional.Present { value: found } => found
+    std.optional.Absent => FanHeaderAbsent
   }
 }
 
 data fan_row_status_ok: String = "ok"
 
-fn fitted_header_refusal(index: Map<String, FanHeaderLookup>, header: NonEmptyStr) -> PostPowerFanRefusal? {
+fn fitted_header_refusal(index: std.types.Map<String, FanHeaderLookup>, header: std.types.NonEmptyStr) -> PostPowerFanRefusal? {
   match fan_header_lookup(index: index, header: header) {
-    FanHeaderAbsent => Present { value: FittedHeaderMissing { header: header } }
-    FanHeaderDuplicate => Present { value: FittedHeaderDuplicated { header: header } }
+    FanHeaderAbsent => std.optional.Present { value: FittedHeaderMissing { header: header } }
+    FanHeaderDuplicate => std.optional.Present { value: FittedHeaderDuplicated { header: header } }
     FanHeaderUnique { line: line } =>
       if (line.status as String) != fan_row_status_ok {
-        Present { value: FittedHeaderStatusRefused { header: header, status: line.status } }
+        std.optional.Present { value: FittedHeaderStatusRefused { header: header, status: line.status } }
       } else {
-        match sdr_fan_reading(reading_text: line.reading_text) {
-          SdrFanRpm { speed: s } => if (rpm_count(r: s) as Int) > 0 { Absent } else { Present { value: FittedHeaderZeroRpm { header: header } } }
-          SdrFanDuty { duty: _ } => Present { value: FittedHeaderDutyOnly { header: header } }
-          SdrFanNoReading => Present { value: FittedHeaderNoReading { header: header } }
-          SdrFanReadingUnrecognised { text: _ } => Present { value: FittedHeaderReadingUnrecognised { header: header, text: line.reading_text } }
+        match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: line.reading_text) {
+          extdeps.bmc.ipmi_sdr.SdrFanRpm { speed: s } => if (std.measure.rpm_count(r: s) as Int) > 0 { std.optional.Absent } else { std.optional.Present { value: FittedHeaderZeroRpm { header: header } } }
+          extdeps.bmc.ipmi_sdr.SdrFanDuty { duty: _ } => std.optional.Present { value: FittedHeaderDutyOnly { header: header } }
+          extdeps.bmc.ipmi_sdr.SdrFanNoReading => std.optional.Present { value: FittedHeaderNoReading { header: header } }
+          extdeps.bmc.ipmi_sdr.SdrFanReadingUnrecognised { text: _ } => std.optional.Present { value: FittedHeaderReadingUnrecognised { header: header, text: line.reading_text } }
         }
       }
   }
 }
 
-fn fitted_headers(first: NonEmptyStr, rest: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn fitted_headers(first: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   fold(rest, init: [first], f: (acc, h) => acc.append(h))
 }
 
-fn first_fitted_header_refusal(lines: List<SdrTypeLine>, headers: List<NonEmptyStr>) -> PostPowerFanRefusal? {
+fn first_fitted_header_refusal(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine>, headers: std.types.List<std.types.NonEmptyStr>) -> PostPowerFanRefusal? {
   let index = fan_header_index(lines: lines)
-  fold(headers, init: Absent, f: (acc, h) => match acc {
-    Present { value: r } => Present { value: r }
-    Absent => fitted_header_refusal(index: index, header: h)
+  fold(headers, init: std.optional.Absent, f: (acc, h) => match acc {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent => fitted_header_refusal(index: index, header: h)
   })
 }
 
 fn fitted_set_refusal(fitted: FittedFanSet) -> PostPowerFanRefusal? {
   match fitted {
-    FittedFanSetNotEstablished { read_obligation: o } => Present { value: FittedSetUnestablished { read_obligation: o } }
-    FittedFanSetOperatorAssumed { first: _, rest: _, assumption: _ } => Absent
+    FittedFanSetNotEstablished { read_obligation: o } => std.optional.Present { value: FittedSetUnestablished { read_obligation: o } }
+    FittedFanSetOperatorAssumed { first: _, rest: _, assumption: _ } => std.optional.Absent
     FittedFanSetEstablished { first: _, rest: _, standing: st } => match st {
-      CitedToAuthority { authority: _ } => Absent
-      ObservedByReceipt { observed: _ } => Absent
-      TranscribedUncited { read_obligation: o } => Present { value: FittedSetUnestablished { read_obligation: o } }
+      extdeps.external_authority.CitedToAuthority { authority: _ } => std.optional.Absent
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => std.optional.Absent
+      extdeps.external_authority.TranscribedUncited { read_obligation: o } => std.optional.Present { value: FittedSetUnestablished { read_obligation: o } }
     }
   }
 }
 
-fn fitted_set_headers(fitted: FittedFanSet) -> List<NonEmptyStr> {
+fn fitted_set_headers(fitted: FittedFanSet) -> std.types.List<std.types.NonEmptyStr> {
   match fitted {
     FittedFanSetNotEstablished { read_obligation: _ } => []
     FittedFanSetEstablished { first: f, rest: r, standing: _ } => fitted_headers(first: f, rest: r)
@@ -113,41 +102,41 @@ fn fitted_set_headers(fitted: FittedFanSet) -> List<NonEmptyStr> {
   }
 }
 
-fn chassis_refusal(chassis: ChassisPowerObservation) -> PostPowerFanRefusal? {
+fn chassis_refusal(chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> PostPowerFanRefusal? {
   match chassis {
-    ChassisPowerRead { power_on: on } => if on { Absent } else { Present { value: PostPowerChassisNotOn } }
-    ChassisStatusUndecodable { cause: c } => Present { value: PostPowerChassisUndecodable { cause: c } }
-    ChassisUnreadable => Present { value: PostPowerChassisUnreadable }
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => if on { std.optional.Absent } else { std.optional.Present { value: PostPowerChassisNotOn } }
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => std.optional.Present { value: PostPowerChassisUndecodable { cause: c } }
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => std.optional.Present { value: PostPowerChassisUnreadable }
   }
 }
 
-fn fan_reading_is_no_reading(reading_text: NonEmptyStr) -> Bool {
-  match sdr_fan_reading(reading_text: reading_text) {
-    SdrFanNoReading => true
+fn fan_reading_is_no_reading(reading_text: std.types.NonEmptyStr) -> Bool {
+  match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: reading_text) {
+    extdeps.bmc.ipmi_sdr.SdrFanNoReading => true
     _ => false
   }
 }
 
-fn first_failure_sensor_refusal(lines: List<SdrTypeLine>, failure_rows: List<SdrEmptyReadingRow>) -> PostPowerFanRefusal? {
+fn first_failure_sensor_refusal(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine>, failure_rows: std.types.List<extdeps.bmc.ipmi_sdr.SdrEmptyReadingRow>) -> PostPowerFanRefusal? {
   match failure_rows.filter(r => (r.status as String) != fan_row_status_ok).first() {
-    Present { value: r } => Present { value: FanFailureSensorNotNominal { text: r.text } }
-    Absent => match lines.filter(l => fan_failure_sensor_name(name: l.name as String) && fan_reading_is_no_reading(reading_text: l.reading_text)).first() {
-      Present { value: l } => Present { value: FanFailureSensorNoReading { text: join([l.name as String, " | ", l.status as String, " | ", l.reading_text as String], "") } }
-      Absent => match lines.filter(l => fan_failure_sensor_name(name: l.name as String)).first() {
-        Present { value: l } => Present { value: FanFailureSensorNotNominal { text: join([l.name as String, " | ", l.status as String, " | ", l.reading_text as String], "") } }
-        Absent => Absent
+    std.optional.Present { value: r } => std.optional.Present { value: FanFailureSensorNotNominal { text: r.text } }
+    std.optional.Absent => match lines.filter(l => gunbc.machine_intake.bmc_fan_observation.fan_failure_sensor_name(name: l.name as String) && fan_reading_is_no_reading(reading_text: l.reading_text)).first() {
+      std.optional.Present { value: l } => std.optional.Present { value: FanFailureSensorNoReading { text: join([l.name as String, " | ", l.status as String, " | ", l.reading_text as String], "") } }
+      std.optional.Absent => match lines.filter(l => gunbc.machine_intake.bmc_fan_observation.fan_failure_sensor_name(name: l.name as String)).first() {
+        std.optional.Present { value: l } => std.optional.Present { value: FanFailureSensorNotNominal { text: join([l.name as String, " | ", l.status as String, " | ", l.reading_text as String], "") } }
+        std.optional.Absent => std.optional.Absent
       }
     }
   }
 }
 
-fn sdr_typing_records(typing: SdrVerboseReadout?) -> List<SdrVerboseRecord> {
+fn sdr_typing_records(typing: extdeps.bmc.ipmi_sdr.SdrVerboseReadout?) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrVerboseRecord> {
   match typing {
-    Absent => []
-    Present { value: t } => match t {
-      SdrVerboseRead { records: recs } => recs
-      SdrVerboseEmptyRepository => []
-      SdrVerboseUnreadable => []
+    std.optional.Absent => []
+    std.optional.Present { value: t } => match t {
+      extdeps.bmc.ipmi_sdr.SdrVerboseRead { records: recs } => recs
+      extdeps.bmc.ipmi_sdr.SdrVerboseEmptyRepository => []
+      extdeps.bmc.ipmi_sdr.SdrVerboseUnreadable => []
     }
   }
 }
@@ -156,7 +145,7 @@ type SdrRowRefusal
   = SdrRowRefusedNotAnElistRow { row: String }
   | SdrRowRefusedCarriesReading { row: String }
   | SdrRowRefusedStatusNotOk { row: String }
-  | SdrRowRefusedTypingUnread { row: String, readout: SdrVerboseReadout? }
+  | SdrRowRefusedTypingUnread { row: String, readout: extdeps.bmc.ipmi_sdr.SdrVerboseReadout? }
   | SdrRowRefusedNoRecordNamed { row: String }
   | SdrRowRefusedNameAmbiguous { row: String }
   | SdrRowRefusedThresholdTyped { row: String }
@@ -167,19 +156,19 @@ type SdrUndecodedRowJudgement
   = SdrRowAdmittedDiscrete { row: String }
   | SdrRowRefused { refusal: SdrRowRefusal }
 
-fn sdr_blank_ok_row_judgement(text: String, typing: SdrVerboseReadout?) -> SdrUndecodedRowJudgement {
-  match sdr_row_cells(text: text) {
-    Absent => SdrRowRefused { refusal: SdrRowRefusedNotAnElistRow { row: text } }
-    Present { value: cells } => match cells.reading_text {
-      Present { value: _ } => SdrRowRefused { refusal: SdrRowRefusedCarriesReading { row: text } }
-      Absent => if cells.status != "ok" {
+fn sdr_blank_ok_row_judgement(text: String, typing: extdeps.bmc.ipmi_sdr.SdrVerboseReadout?) -> SdrUndecodedRowJudgement {
+  match extdeps.bmc.ipmi_sdr.sdr_row_cells(text: text) {
+    std.optional.Absent => SdrRowRefused { refusal: SdrRowRefusedNotAnElistRow { row: text } }
+    std.optional.Present { value: cells } => match cells.reading_text {
+      std.optional.Present { value: _ } => SdrRowRefused { refusal: SdrRowRefusedCarriesReading { row: text } }
+      std.optional.Absent => if cells.status != "ok" {
         SdrRowRefused { refusal: SdrRowRefusedStatusNotOk { row: text } }
       } else {
         let blocks = sdr_typing_records(typing: typing)
         let named = flat_map(blocks, b => if b.name == cells.name { [b] } else { [] })
-        let not_threshold = flat_map(named, b => match sdr_verbose_block_typing(record: b) { SdrBlockNotThreshold => [b] SdrBlockThreshold => [] SdrBlockTypingAmbiguous => [] SdrBlockUntyped => [] })
-        let threshold = flat_map(named, b => match sdr_verbose_block_typing(record: b) { SdrBlockThreshold => [b] SdrBlockNotThreshold => [] SdrBlockTypingAmbiguous => [] SdrBlockUntyped => [] })
-        let ambiguous = flat_map(named, b => match sdr_verbose_block_typing(record: b) { SdrBlockTypingAmbiguous => [b] SdrBlockThreshold => [] SdrBlockNotThreshold => [] SdrBlockUntyped => [] })
+        let not_threshold = flat_map(named, b => match extdeps.bmc.ipmi_sdr.sdr_verbose_block_typing(record: b) { extdeps.bmc.ipmi_sdr.SdrBlockNotThreshold => [b] extdeps.bmc.ipmi_sdr.SdrBlockThreshold => [] extdeps.bmc.ipmi_sdr.SdrBlockTypingAmbiguous => [] extdeps.bmc.ipmi_sdr.SdrBlockUntyped => [] })
+        let threshold = flat_map(named, b => match extdeps.bmc.ipmi_sdr.sdr_verbose_block_typing(record: b) { extdeps.bmc.ipmi_sdr.SdrBlockThreshold => [b] extdeps.bmc.ipmi_sdr.SdrBlockNotThreshold => [] extdeps.bmc.ipmi_sdr.SdrBlockTypingAmbiguous => [] extdeps.bmc.ipmi_sdr.SdrBlockUntyped => [] })
+        let ambiguous = flat_map(named, b => match extdeps.bmc.ipmi_sdr.sdr_verbose_block_typing(record: b) { extdeps.bmc.ipmi_sdr.SdrBlockTypingAmbiguous => [b] extdeps.bmc.ipmi_sdr.SdrBlockThreshold => [] extdeps.bmc.ipmi_sdr.SdrBlockNotThreshold => [] extdeps.bmc.ipmi_sdr.SdrBlockUntyped => [] })
         if blocks.length() == 0 {
           SdrRowRefused { refusal: SdrRowRefusedTypingUnread { row: text, readout: typing } }
         } else if named.length() == 0 {
@@ -200,52 +189,52 @@ fn sdr_blank_ok_row_judgement(text: String, typing: SdrVerboseReadout?) -> SdrUn
   }
 }
 
-fn thermal_refusal(thermal: ThermalObservation, typing: SdrVerboseReadout?) -> PostPowerFanRefusal? {
+fn thermal_refusal(thermal: gunbc.machine_intake.bmc_fan_observation.ThermalObservation, typing: extdeps.bmc.ipmi_sdr.SdrVerboseReadout?) -> PostPowerFanRefusal? {
   match thermal {
-    ThermalUnreadable => Present { value: PostPowerThermalUnreadable }
-    ThermalRead { publication: p, undecoded_texts: u, unrecognised_readings: r } => match p {
-      TemperaturePublished => {
+    gunbc.machine_intake.bmc_fan_observation.ThermalUnreadable => std.optional.Present { value: PostPowerThermalUnreadable }
+    gunbc.machine_intake.bmc_fan_observation.ThermalRead { publication: p, undecoded_texts: u, unrecognised_readings: r } => match p {
+      extdeps.bmc.ipmi_sdr.TemperaturePublished => {
         let still_undecoded = flat_map(u, t => match sdr_blank_ok_row_judgement(text: t, typing: typing) { SdrRowAdmittedDiscrete { row: _ } => [] SdrRowRefused { refusal: r } => [r] })
         if still_undecoded.length() > 0 {
-          Present { value: PostPowerThermalRowsUndecoded { refusals: still_undecoded } }
+          std.optional.Present { value: PostPowerThermalRowsUndecoded { refusals: still_undecoded } }
         } else if r.length() > 0 {
-          Present { value: PostPowerThermalReadingUnrecognised { texts: r } }
+          std.optional.Present { value: PostPowerThermalReadingUnrecognised { texts: r } }
         } else {
-          Absent
+          std.optional.Absent
         }
       }
-      TemperatureSensorsSilent => Present { value: PostPowerThermalNotPublished { publication: p } }
-      TemperatureUndecodable => Present { value: PostPowerThermalNotPublished { publication: p } }
-      TemperatureNoSensorRows => Present { value: PostPowerThermalNotPublished { publication: p } }
+      extdeps.bmc.ipmi_sdr.TemperatureSensorsSilent => std.optional.Present { value: PostPowerThermalNotPublished { publication: p } }
+      extdeps.bmc.ipmi_sdr.TemperatureUndecodable => std.optional.Present { value: PostPowerThermalNotPublished { publication: p } }
+      extdeps.bmc.ipmi_sdr.TemperatureNoSensorRows => std.optional.Present { value: PostPowerThermalNotPublished { publication: p } }
     }
   }
 }
 
-fn fan_read_refusal(fans: FanSensorObservation, fitted: FittedFanSet) -> PostPowerFanRefusal? {
+fn fan_read_refusal(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorObservation, fitted: FittedFanSet) -> PostPowerFanRefusal? {
   match fans {
-    FanSensorsUnreadable => Present { value: FanReadUnreadable }
-    FanSensorsRead { lines: lines, undecoded_lines: u, failure_rows: f } =>
+    gunbc.machine_intake.bmc_fan_observation.FanSensorsUnreadable => std.optional.Present { value: FanReadUnreadable }
+    gunbc.machine_intake.bmc_fan_observation.FanSensorsRead { lines: lines, undecoded_lines: u, failure_rows: f } =>
       if u.length() > 0 {
-        Present { value: FanRowsUndecoded { texts: u } }
+        std.optional.Present { value: FanRowsUndecoded { texts: u } }
       } else {
         match first_failure_sensor_refusal(lines: lines, failure_rows: f) {
-          Present { value: r } => Present { value: r }
-          Absent => first_fitted_header_refusal(lines: lines, headers: fitted_set_headers(fitted: fitted))
+          std.optional.Present { value: r } => std.optional.Present { value: r }
+          std.optional.Absent => first_fitted_header_refusal(lines: lines, headers: fitted_set_headers(fitted: fitted))
         }
       }
   }
 }
 
-fn post_power_fan_verdict(fitted: FittedFanSet, chassis: ChassisPowerObservation, thermal: ThermalObservation, fans: FanSensorObservation, typing: SdrVerboseReadout?) -> PostPowerFanVerdict {
+fn post_power_fan_verdict(fitted: FittedFanSet, chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation, thermal: gunbc.machine_intake.bmc_fan_observation.ThermalObservation, fans: gunbc.machine_intake.bmc_fan_observation.FanSensorObservation, typing: extdeps.bmc.ipmi_sdr.SdrVerboseReadout?) -> PostPowerFanVerdict {
   match fitted_set_refusal(fitted: fitted) {
-    Present { value: r } => PostPowerFanVerdictRefused { cause: r }
-    Absent => match chassis_refusal(chassis: chassis) {
-      Present { value: r } => PostPowerFanVerdictRefused { cause: r }
-      Absent => match thermal_refusal(thermal: thermal, typing: typing) {
-        Present { value: r } => PostPowerFanVerdictRefused { cause: r }
-        Absent => match fan_read_refusal(fans: fans, fitted: fitted) {
-          Present { value: r } => PostPowerFanVerdictRefused { cause: r }
-          Absent => PostPowerFanVerdictEstablished
+    std.optional.Present { value: r } => PostPowerFanVerdictRefused { cause: r }
+    std.optional.Absent => match chassis_refusal(chassis: chassis) {
+      std.optional.Present { value: r } => PostPowerFanVerdictRefused { cause: r }
+      std.optional.Absent => match thermal_refusal(thermal: thermal, typing: typing) {
+        std.optional.Present { value: r } => PostPowerFanVerdictRefused { cause: r }
+        std.optional.Absent => match fan_read_refusal(fans: fans, fitted: fitted) {
+          std.optional.Present { value: r } => PostPowerFanVerdictRefused { cause: r }
+          std.optional.Absent => PostPowerFanVerdictEstablished
         }
       }
     }

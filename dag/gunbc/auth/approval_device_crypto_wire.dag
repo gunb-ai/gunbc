@@ -1,33 +1,5 @@
 module gunbc.auth.approval_device_crypto_wire
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.algebra { trim, collection_count_shape, collection_map_shape, collection_join_shape, list_push }
-import std.encoding { base64_decode, Standard }
-import extdeps.crypto.signature {
-  VerifyingKey, SignatureBytes, SignedMessage, SignatureVerification, SignatureVerified, SignatureInvalid, SignatureMalformed, VerifyingKeyMalformed,
-  SignatureSuiteMismatch, VerifyingKeyUndecodable, SignatureUndecodable, EcdsaP256Sha256,
-}
-import extdeps.apple.app_attest {
-  AttestKeyId, AppAttestEnvironment, AppAttestDevelopment, AppAttestProduction,
-  AttestationExpectation, AssertionExpectation, VerifiedAttestation, AuthenticAssertion,
-  AttestationRefusal, AttestationFormatUnexpected, AttestationChainUntrusted, AttestationNonceMismatch, AttestationKeyIdMismatch,
-  AttestationAppIdMismatch, AttestationCounterNonZero, AttestationEnvironmentUnexpected, AttestationCredentialIdMismatch,
-  AttestationValidationCategoryRefused, AttestationValidationCategoryAbsent, AttestationBundleVersionAbsent,
-  AttestationBundleVersionUnexpected, AttestationUndecodable,
-  AssertionRefusal, AssertionSignatureInvalid, AssertionAppIdMismatch, AssertionValidationCategoryRefused,
-  AssertionValidationCategoryAbsent, AssertionBundleVersionAbsent, AssertionBundleVersionUnexpected, AssertionUndecodable,
-}
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonKeyValue, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text, json_field, FieldRead, FieldAbsent, FieldMalformed }
-import gunbc.auth.approval_device_crypto_realization {
-  DeviceCryptoObligation, DeviceCryptoHandlerReceipt, device_crypto_obligations,
-  P256SignatureVerification, AppAttestAttestationVerification, AppAttestAssertionVerification, P256BasePointOrder,
-}
-import gunbc.auth.approval_device_wire {
-  WireDecode, WireDecoded, WireRefused, wire_object, wire_string, wire_member, wire_refused_at,
-  decode_verifying_key_in, decode_signature_bytes_in, verifying_key_json, signature_bytes_json,
-}
 
 data device_crypto_signature_path: String = "/verify/signature"
 data device_crypto_attestation_path: String = "/verify/attestation"
@@ -35,72 +7,72 @@ data device_crypto_assertion_path: String = "/verify/assertion"
 data device_crypto_p256_order_path: String = "/verify/p256-base-point-order"
 
 type SignatureCheck {
-  key: VerifyingKey
-  signature: SignatureBytes
-  message: NonEmptyStr
+  key: extdeps.crypto.signature.VerifyingKey
+  signature: extdeps.crypto.signature.SignatureBytes
+  message: std.types.NonEmptyStr
 }
 
 type AttestationCheck {
-  object: List<Int>
-  expectation: AttestationExpectation
+  object: std.types.List<Int>
+  expectation: extdeps.apple.app_attest.AttestationExpectation
 }
 
 type AssertionCheck {
-  object: List<Int>
-  expectation: AssertionExpectation
+  object: std.types.List<Int>
+  expectation: extdeps.apple.app_attest.AssertionExpectation
 }
 
 type P256Multiple
   = OrderItself
   | OrderMinusOne
 
-fn p256_multiple_wire(m: P256Multiple) -> NonEmptyStr {
+fn p256_multiple_wire(m: P256Multiple) -> std.types.NonEmptyStr {
   match m {
     OrderItself => "n"
     OrderMinusOne => "n-1"
   }
 }
 
-fn app_attest_environment_wire(e: AppAttestEnvironment) -> NonEmptyStr {
+fn app_attest_environment_wire(e: extdeps.apple.app_attest.AppAttestEnvironment) -> std.types.NonEmptyStr {
   match e {
-    AppAttestDevelopment => "development"
-    AppAttestProduction => "production"
+    extdeps.apple.app_attest.AppAttestDevelopment => "development"
+    extdeps.apple.app_attest.AppAttestProduction => "production"
   }
 }
 
-fn wire_parsed(text: String, allowed: List<String>) -> WireDecode<JsonValue> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: json_document_gap_text(gap: g) as NonEmptyStr }
-    JsonDocumentParsed { value: v } => wire_object(v: v, at: "$", allowed: allowed)
+fn wire_parsed(text: String, allowed: std.types.List<String>) -> gunbc.auth.approval_device_wire.WireDecode<extdeps.languages.json.emit.JsonValue> {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => gunbc.auth.approval_device_wire.WireRefused { at: "$", cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => gunbc.auth.approval_device_wire.wire_object(v: v, at: "$", allowed: allowed)
   }
 }
 
-fn wire_object_octets(o: JsonValue, key: String) -> WireDecode<List<Int>> {
-  match wire_string(obj: o, key: key) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: text } =>
-      match base64_decode(s: text as String, variant: Standard) {
-        Absent => WireRefused { at: key as NonEmptyStr, cause: "not standard base64" }
-        Present { value: octets } => WireDecoded { value: octets }
+fn wire_object_octets(o: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.auth.approval_device_wire.WireDecode<std.types.List<Int>> {
+  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: key) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: text } =>
+      match std.encoding.base64_decode(s: text as String, variant: std.encoding.Standard) {
+        Absent => gunbc.auth.approval_device_wire.WireRefused { at: key as std.types.NonEmptyStr, cause: "not standard base64" }
+        Present { value: octets } => gunbc.auth.approval_device_wire.WireDecoded { value: octets }
       }
   }
 }
 
-fn wire_environment(o: JsonValue, key: String) -> WireDecode<AppAttestEnvironment> {
-  match wire_string(obj: o, key: key) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: w } =>
-      if w == app_attest_environment_wire(e: AppAttestDevelopment) { WireDecoded { value: AppAttestDevelopment } }
-      else if w == app_attest_environment_wire(e: AppAttestProduction) { WireDecoded { value: AppAttestProduction } }
-      else { WireRefused { at: key as NonEmptyStr, cause: "not an admitted App Attest environment" } }
+fn wire_environment(o: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.auth.approval_device_wire.WireDecode<extdeps.apple.app_attest.AppAttestEnvironment> {
+  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: key) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: w } =>
+      if w == app_attest_environment_wire(e: extdeps.apple.app_attest.AppAttestDevelopment) { gunbc.auth.approval_device_wire.WireDecoded { value: extdeps.apple.app_attest.AppAttestDevelopment } }
+      else if w == app_attest_environment_wire(e: extdeps.apple.app_attest.AppAttestProduction) { gunbc.auth.approval_device_wire.WireDecoded { value: extdeps.apple.app_attest.AppAttestProduction } }
+      else { gunbc.auth.approval_device_wire.WireRefused { at: key as std.types.NonEmptyStr, cause: "not an admitted App Attest environment" } }
   }
 }
 
 fn category_token(t: String) -> Int? {
-  parse_int(s: trim(s: t))
+  parse_int(s: std.algebra.trim(s: t))
 }
 
-fn category_tokens_parsed(tokens: List<String>) -> List<Int>? {
+fn category_tokens_parsed(tokens: std.types.List<String>) -> std.types.List<Int>? {
   fold(tokens, init: Present { value: [] }, f: (acc, t) =>
     match acc {
       Absent => none
@@ -112,68 +84,68 @@ fn category_tokens_parsed(tokens: List<String>) -> List<Int>? {
     })
 }
 
-fn wire_categories(o: JsonValue, key: String) -> WireDecode<List<Int>> {
-  match wire_string(obj: o, key: key) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: csv } =>
+fn wire_categories(o: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.auth.approval_device_wire.WireDecode<std.types.List<Int>> {
+  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: key) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: csv } =>
       match category_tokens_parsed(tokens: split(s: csv as String, delimiter: ",")) {
-        Present { value: values } => WireDecoded { value: values }
-        Absent => WireRefused { at: key as NonEmptyStr, cause: "not a comma-separated list of integers" }
+        Present { value: values } => gunbc.auth.approval_device_wire.WireDecoded { value: values }
+        Absent => gunbc.auth.approval_device_wire.WireRefused { at: key as std.types.NonEmptyStr, cause: "not a comma-separated list of integers" }
       }
   }
 }
 
-fn decode_signature_check(text: String) -> WireDecode<SignatureCheck> {
+fn decode_signature_check(text: String) -> gunbc.auth.approval_device_wire.WireDecode<SignatureCheck> {
   match wire_parsed(text: text, allowed: ["key", "signature", "message"]) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
-      match decode_verifying_key_in(o: o, key: "key") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: key } =>
-          match decode_signature_bytes_in(o: o, key: "signature") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: signature } =>
-              match wire_string(obj: o, key: "message") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: message } => WireDecoded { value: SignatureCheck { key: key, signature: signature, message: message } }
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+      match gunbc.auth.approval_device_wire.decode_verifying_key_in(o: o, key: "key") {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: key } =>
+          match gunbc.auth.approval_device_wire.decode_signature_bytes_in(o: o, key: "signature") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: signature } =>
+              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "message") {
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: message } => gunbc.auth.approval_device_wire.WireDecoded { value: SignatureCheck { key: key, signature: signature, message: message } }
               }
           }
       }
   }
 }
 
-fn decode_attestation_check(text: String) -> WireDecode<AttestationCheck> {
+fn decode_attestation_check(text: String) -> gunbc.auth.approval_device_wire.WireDecode<AttestationCheck> {
   match wire_parsed(text: text, allowed: ["object_b64", "key_id", "client_data", "app_id", "environment", "observed_at", "admitted_validation_categories", "expected_bundle_version"]) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
       match wire_object_octets(o: o, key: "object_b64") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: object } =>
-          match wire_string(obj: o, key: "key_id") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: key_id } =>
-              match wire_string(obj: o, key: "client_data") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: client_data } =>
-                  match wire_string(obj: o, key: "app_id") {
-                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                    WireDecoded { value: app_id } =>
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: object } =>
+          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "key_id") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: key_id } =>
+              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "client_data") {
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: client_data } =>
+                  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "app_id") {
+                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                    gunbc.auth.approval_device_wire.WireDecoded { value: app_id } =>
                       match wire_environment(o: o, key: "environment") {
-                        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                        WireDecoded { value: environment } =>
-                          match wire_string(obj: o, key: "observed_at") {
-                            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                            WireDecoded { value: observed_at } =>
+                        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                        gunbc.auth.approval_device_wire.WireDecoded { value: environment } =>
+                          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "observed_at") {
+                            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                            gunbc.auth.approval_device_wire.WireDecoded { value: observed_at } =>
                               match wire_categories(o: o, key: "admitted_validation_categories") {
-                                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                                WireDecoded { value: categories } =>
-                                  match wire_string(obj: o, key: "expected_bundle_version") {
-                                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                                    WireDecoded { value: bundle_version } =>
-                                      WireDecoded { value: AttestationCheck {
+                                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                                gunbc.auth.approval_device_wire.WireDecoded { value: categories } =>
+                                  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "expected_bundle_version") {
+                                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                                    gunbc.auth.approval_device_wire.WireDecoded { value: bundle_version } =>
+                                      gunbc.auth.approval_device_wire.WireDecoded { value: AttestationCheck {
                                         object: object,
-                                        expectation: AttestationExpectation {
-                                          key_id: key_id as AttestKeyId, client_data: client_data, app_id: app_id, environment: environment,
+                                        expectation: extdeps.apple.app_attest.AttestationExpectation {
+                                          key_id: key_id as extdeps.apple.app_attest.AttestKeyId, client_data: client_data, app_id: app_id, environment: environment,
                                           observed_at: observed_at as String, admitted_validation_categories: categories, expected_bundle_version: bundle_version,
                                         },
                                       } }
@@ -188,35 +160,35 @@ fn decode_attestation_check(text: String) -> WireDecode<AttestationCheck> {
   }
 }
 
-fn decode_assertion_check(text: String) -> WireDecode<AssertionCheck> {
+fn decode_assertion_check(text: String) -> gunbc.auth.approval_device_wire.WireDecode<AssertionCheck> {
   match wire_parsed(text: text, allowed: ["object_b64", "key_id", "public_key_point_b64url", "client_data", "app_id", "admitted_validation_categories", "expected_bundle_version"]) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
       match wire_object_octets(o: o, key: "object_b64") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: object } =>
-          match wire_string(obj: o, key: "key_id") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: key_id } =>
-              match wire_string(obj: o, key: "public_key_point_b64url") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: point } =>
-                  match wire_string(obj: o, key: "client_data") {
-                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                    WireDecoded { value: client_data } =>
-                      match wire_string(obj: o, key: "app_id") {
-                        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                        WireDecoded { value: app_id } =>
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: object } =>
+          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "key_id") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: key_id } =>
+              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "public_key_point_b64url") {
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: point } =>
+                  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "client_data") {
+                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                    gunbc.auth.approval_device_wire.WireDecoded { value: client_data } =>
+                      match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "app_id") {
+                        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                        gunbc.auth.approval_device_wire.WireDecoded { value: app_id } =>
                           match wire_categories(o: o, key: "admitted_validation_categories") {
-                            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                            WireDecoded { value: categories } =>
-                              match wire_string(obj: o, key: "expected_bundle_version") {
-                                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                                WireDecoded { value: bundle_version } =>
-                                  WireDecoded { value: AssertionCheck {
+                            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                            gunbc.auth.approval_device_wire.WireDecoded { value: categories } =>
+                              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "expected_bundle_version") {
+                                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                                gunbc.auth.approval_device_wire.WireDecoded { value: bundle_version } =>
+                                  gunbc.auth.approval_device_wire.WireDecoded { value: AssertionCheck {
                                     object: object,
-                                    expectation: AssertionExpectation {
-                                      key_id: key_id as AttestKeyId, public_key_point_b64url: point, client_data: client_data, app_id: app_id,
+                                    expectation: extdeps.apple.app_attest.AssertionExpectation {
+                                      key_id: key_id as extdeps.apple.app_attest.AttestKeyId, public_key_point_b64url: point, client_data: client_data, app_id: app_id,
                                       admitted_validation_categories: categories, expected_bundle_version: bundle_version,
                                     },
                                   } }
@@ -230,16 +202,16 @@ fn decode_assertion_check(text: String) -> WireDecode<AssertionCheck> {
   }
 }
 
-fn decode_p256_multiple(text: String) -> WireDecode<P256Multiple> {
+fn decode_p256_multiple(text: String) -> gunbc.auth.approval_device_wire.WireDecode<P256Multiple> {
   match wire_parsed(text: text, allowed: ["multiple"]) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
-      match wire_string(obj: o, key: "multiple") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: w } =>
-          if w == p256_multiple_wire(m: OrderItself) { WireDecoded { value: OrderItself } }
-          else if w == p256_multiple_wire(m: OrderMinusOne) { WireDecoded { value: OrderMinusOne } }
-          else { WireRefused { at: "multiple", cause: "not an admitted multiple of the base point order" } }
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+      match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "multiple") {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: w } =>
+          if w == p256_multiple_wire(m: OrderItself) { gunbc.auth.approval_device_wire.WireDecoded { value: OrderItself } }
+          else if w == p256_multiple_wire(m: OrderMinusOne) { gunbc.auth.approval_device_wire.WireDecoded { value: OrderMinusOne } }
+          else { gunbc.auth.approval_device_wire.WireRefused { at: "multiple", cause: "not an admitted multiple of the base point order" } }
       }
   }
 }
@@ -290,60 +262,60 @@ fn refusal_field_one(f: RefusalFields) -> String? {
   }
 }
 
-fn nonempty_of(s: String) -> NonEmptyStr? {
-  if s == "" { none } else { Present { value: s as NonEmptyStr } }
+fn nonempty_of(s: String) -> std.types.NonEmptyStr? {
+  if s == "" { none } else { Present { value: s as std.types.NonEmptyStr } }
 }
 
-fn attest_key_id_of(s: String) -> AttestKeyId? {
+fn attest_key_id_of(s: String) -> extdeps.apple.app_attest.AttestKeyId? {
   match nonempty_of(s: s) {
     Absent => none
-    Present { value: n } => Present { value: n as AttestKeyId }
+    Present { value: n } => Present { value: n as extdeps.apple.app_attest.AttestKeyId }
   }
 }
 
-fn environment_of(s: String) -> AppAttestEnvironment? {
-  if s == (app_attest_environment_wire(e: AppAttestDevelopment) as String) { Present { value: AppAttestDevelopment } }
-  else if s == (app_attest_environment_wire(e: AppAttestProduction) as String) { Present { value: AppAttestProduction } }
+fn environment_of(s: String) -> extdeps.apple.app_attest.AppAttestEnvironment? {
+  if s == (app_attest_environment_wire(e: extdeps.apple.app_attest.AppAttestDevelopment) as String) { Present { value: extdeps.apple.app_attest.AppAttestDevelopment } }
+  else if s == (app_attest_environment_wire(e: extdeps.apple.app_attest.AppAttestProduction) as String) { Present { value: extdeps.apple.app_attest.AppAttestProduction } }
   else { none }
 }
 
-fn byte_size_of_text(s: String) -> ByteSize? {
+fn byte_size_of_text(s: String) -> std.measure.ByteSize? {
   match parse_int(s: s) {
     Absent => none
     Present { value: n } =>
-      if n >= 0 { Present { value: byte_size(count: n) } } else { none }
+      if n >= 0 { Present { value: std.measure.byte_size(count: n) } } else { none }
   }
 }
 
-fn byte_size_text(b: ByteSize) -> String {
-  to_string(value: byte_size_count(b: b))
+fn byte_size_text(b: std.measure.ByteSize) -> String {
+  to_string(value: std.measure.byte_size_count(b: b))
 }
 
-fn signature_negative_wire_arm(v: SignatureVerification) -> String {
+fn signature_negative_wire_arm(v: extdeps.crypto.signature.SignatureVerification) -> String {
   match v {
-    SignatureVerified { verified: _ } => "SignatureVerified"
-    SignatureInvalid { suite: _ } => "SignatureInvalid"
-    SignatureMalformed { declared: _, expected: _ } => "SignatureMalformed"
-    VerifyingKeyMalformed { declared: _, expected: _ } => "VerifyingKeyMalformed"
-    SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => "SignatureSuiteMismatch"
-    VerifyingKeyUndecodable { point_b64url: _ } => "VerifyingKeyUndecodable"
-    SignatureUndecodable { b64url: _ } => "SignatureUndecodable"
+    extdeps.crypto.signature.SignatureVerified { verified: _ } => "SignatureVerified"
+    extdeps.crypto.signature.SignatureInvalid { suite: _ } => "SignatureInvalid"
+    extdeps.crypto.signature.SignatureMalformed { declared: _, expected: _ } => "SignatureMalformed"
+    extdeps.crypto.signature.VerifyingKeyMalformed { declared: _, expected: _ } => "VerifyingKeyMalformed"
+    extdeps.crypto.signature.SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => "SignatureSuiteMismatch"
+    extdeps.crypto.signature.VerifyingKeyUndecodable { point_b64url: _ } => "VerifyingKeyUndecodable"
+    extdeps.crypto.signature.SignatureUndecodable { b64url: _ } => "SignatureUndecodable"
   }
 }
 
-fn signature_negative_wire_fields(v: SignatureVerification) -> RefusalFields {
+fn signature_negative_wire_fields(v: extdeps.crypto.signature.SignatureVerification) -> RefusalFields {
   match v {
-    SignatureVerified { verified: _ } => NoFields
-    SignatureInvalid { suite: _ } => NoFields
-    SignatureMalformed { declared: d, expected: e } => TwoFields { a: byte_size_text(b: d), b: byte_size_text(b: e) }
-    VerifyingKeyMalformed { declared: d, expected: e } => TwoFields { a: byte_size_text(b: d), b: byte_size_text(b: e) }
-    SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => NoFields
-    VerifyingKeyUndecodable { point_b64url: p } => OneField { a: p as String }
-    SignatureUndecodable { b64url: b } => OneField { a: b as String }
+    extdeps.crypto.signature.SignatureVerified { verified: _ } => NoFields
+    extdeps.crypto.signature.SignatureInvalid { suite: _ } => NoFields
+    extdeps.crypto.signature.SignatureMalformed { declared: d, expected: e } => TwoFields { a: byte_size_text(b: d), b: byte_size_text(b: e) }
+    extdeps.crypto.signature.VerifyingKeyMalformed { declared: d, expected: e } => TwoFields { a: byte_size_text(b: d), b: byte_size_text(b: e) }
+    extdeps.crypto.signature.SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => NoFields
+    extdeps.crypto.signature.VerifyingKeyUndecodable { point_b64url: p } => OneField { a: p as String }
+    extdeps.crypto.signature.SignatureUndecodable { b64url: b } => OneField { a: b as String }
   }
 }
 
-fn signature_sizes_malformed(f: RefusalFields, signature: Bool) -> SignatureVerification? {
+fn signature_sizes_malformed(f: RefusalFields, signature: Bool) -> extdeps.crypto.signature.SignatureVerification? {
   match f {
     TwoFields { a: a, b: b } =>
       match byte_size_of_text(s: a) {
@@ -352,8 +324,8 @@ fn signature_sizes_malformed(f: RefusalFields, signature: Bool) -> SignatureVeri
           match byte_size_of_text(s: b) {
             Absent => none
             Present { value: e } =>
-              if signature { Present { value: SignatureMalformed { declared: d, expected: e } } }
-              else { Present { value: VerifyingKeyMalformed { declared: d, expected: e } } }
+              if signature { Present { value: extdeps.crypto.signature.SignatureMalformed { declared: d, expected: e } } }
+              else { Present { value: extdeps.crypto.signature.VerifyingKeyMalformed { declared: d, expected: e } } }
           }
       }
     NoFields => none
@@ -361,9 +333,9 @@ fn signature_sizes_malformed(f: RefusalFields, signature: Bool) -> SignatureVeri
   }
 }
 
-fn signature_negative_of_wire(arm: String, f: RefusalFields) -> SignatureVerification? {
-  if arm == "SignatureInvalid" { if refusal_fields_none(f: f) { Present { value: SignatureInvalid { suite: EcdsaP256Sha256 } } } else { none } }
-  else if arm == "SignatureSuiteMismatch" { if refusal_fields_none(f: f) { Present { value: SignatureSuiteMismatch { key_suite: EcdsaP256Sha256, signature_suite: EcdsaP256Sha256 } } } else { none } }
+fn signature_negative_of_wire(arm: String, f: RefusalFields) -> extdeps.crypto.signature.SignatureVerification? {
+  if arm == "SignatureInvalid" { if refusal_fields_none(f: f) { Present { value: extdeps.crypto.signature.SignatureInvalid { suite: extdeps.crypto.signature.EcdsaP256Sha256 } } } else { none } }
+  else if arm == "SignatureSuiteMismatch" { if refusal_fields_none(f: f) { Present { value: extdeps.crypto.signature.SignatureSuiteMismatch { key_suite: extdeps.crypto.signature.EcdsaP256Sha256, signature_suite: extdeps.crypto.signature.EcdsaP256Sha256 } } } else { none } }
   else if arm == "SignatureMalformed" { signature_sizes_malformed(f: f, signature: true) }
   else if arm == "VerifyingKeyMalformed" { signature_sizes_malformed(f: f, signature: false) }
   else if arm == "VerifyingKeyUndecodable" {
@@ -372,7 +344,7 @@ fn signature_negative_of_wire(arm: String, f: RefusalFields) -> SignatureVerific
       Present { value: s } =>
         match nonempty_of(s: s) {
           Absent => none
-          Present { value: n } => Present { value: VerifyingKeyUndecodable { point_b64url: n } }
+          Present { value: n } => Present { value: extdeps.crypto.signature.VerifyingKeyUndecodable { point_b64url: n } }
         }
     }
   }
@@ -382,57 +354,57 @@ fn signature_negative_of_wire(arm: String, f: RefusalFields) -> SignatureVerific
       Present { value: s } =>
         match nonempty_of(s: s) {
           Absent => none
-          Present { value: n } => Present { value: SignatureUndecodable { b64url: n } }
+          Present { value: n } => Present { value: extdeps.crypto.signature.SignatureUndecodable { b64url: n } }
         }
     }
   }
   else { none }
 }
 
-fn attestation_refusal_wire_arm(r: AttestationRefusal) -> String {
+fn attestation_refusal_wire_arm(r: extdeps.apple.app_attest.AttestationRefusal) -> String {
   match r {
-    AttestationFormatUnexpected { declared: _ } => "AttestationFormatUnexpected"
-    AttestationChainUntrusted { detail: _ } => "AttestationChainUntrusted"
-    AttestationNonceMismatch => "AttestationNonceMismatch"
-    AttestationKeyIdMismatch { declared: _ } => "AttestationKeyIdMismatch"
-    AttestationAppIdMismatch { expected_app_id: _ } => "AttestationAppIdMismatch"
-    AttestationCounterNonZero { counter: _ } => "AttestationCounterNonZero"
-    AttestationEnvironmentUnexpected { expected: _ } => "AttestationEnvironmentUnexpected"
-    AttestationCredentialIdMismatch { declared: _ } => "AttestationCredentialIdMismatch"
-    AttestationValidationCategoryRefused { category: _ } => "AttestationValidationCategoryRefused"
-    AttestationValidationCategoryAbsent => "AttestationValidationCategoryAbsent"
-    AttestationBundleVersionAbsent => "AttestationBundleVersionAbsent"
-    AttestationBundleVersionUnexpected { declared: _ } => "AttestationBundleVersionUnexpected"
-    AttestationUndecodable { cause: _ } => "AttestationUndecodable"
+    extdeps.apple.app_attest.AttestationFormatUnexpected { declared: _ } => "AttestationFormatUnexpected"
+    extdeps.apple.app_attest.AttestationChainUntrusted { detail: _ } => "AttestationChainUntrusted"
+    extdeps.apple.app_attest.AttestationNonceMismatch => "AttestationNonceMismatch"
+    extdeps.apple.app_attest.AttestationKeyIdMismatch { declared: _ } => "AttestationKeyIdMismatch"
+    extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: _ } => "AttestationAppIdMismatch"
+    extdeps.apple.app_attest.AttestationCounterNonZero { counter: _ } => "AttestationCounterNonZero"
+    extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: _ } => "AttestationEnvironmentUnexpected"
+    extdeps.apple.app_attest.AttestationCredentialIdMismatch { declared: _ } => "AttestationCredentialIdMismatch"
+    extdeps.apple.app_attest.AttestationValidationCategoryRefused { category: _ } => "AttestationValidationCategoryRefused"
+    extdeps.apple.app_attest.AttestationValidationCategoryAbsent => "AttestationValidationCategoryAbsent"
+    extdeps.apple.app_attest.AttestationBundleVersionAbsent => "AttestationBundleVersionAbsent"
+    extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: _ } => "AttestationBundleVersionUnexpected"
+    extdeps.apple.app_attest.AttestationUndecodable { cause: _ } => "AttestationUndecodable"
   }
 }
 
-fn attestation_refusal_wire_fields(r: AttestationRefusal) -> RefusalFields {
+fn attestation_refusal_wire_fields(r: extdeps.apple.app_attest.AttestationRefusal) -> RefusalFields {
   match r {
-    AttestationFormatUnexpected { declared: v } => OneField { a: v }
-    AttestationChainUntrusted { detail: v } => OneField { a: v }
-    AttestationNonceMismatch => NoFields
-    AttestationKeyIdMismatch { declared: v } => OneField { a: v as String }
-    AttestationAppIdMismatch { expected_app_id: v } => OneField { a: v as String }
-    AttestationCounterNonZero { counter: v } => OneField { a: to_string(value: v) }
-    AttestationEnvironmentUnexpected { expected: v } => OneField { a: app_attest_environment_wire(e: v) as String }
-    AttestationCredentialIdMismatch { declared: v } => OneField { a: v as String }
-    AttestationValidationCategoryRefused { category: v } => OneField { a: to_string(value: v) }
-    AttestationValidationCategoryAbsent => NoFields
-    AttestationBundleVersionAbsent => NoFields
-    AttestationBundleVersionUnexpected { declared: v } => OneField { a: v }
-    AttestationUndecodable { cause: v } => OneField { a: v }
+    extdeps.apple.app_attest.AttestationFormatUnexpected { declared: v } => OneField { a: v }
+    extdeps.apple.app_attest.AttestationChainUntrusted { detail: v } => OneField { a: v }
+    extdeps.apple.app_attest.AttestationNonceMismatch => NoFields
+    extdeps.apple.app_attest.AttestationKeyIdMismatch { declared: v } => OneField { a: v as String }
+    extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: v } => OneField { a: v as String }
+    extdeps.apple.app_attest.AttestationCounterNonZero { counter: v } => OneField { a: to_string(value: v) }
+    extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: v } => OneField { a: app_attest_environment_wire(e: v) as String }
+    extdeps.apple.app_attest.AttestationCredentialIdMismatch { declared: v } => OneField { a: v as String }
+    extdeps.apple.app_attest.AttestationValidationCategoryRefused { category: v } => OneField { a: to_string(value: v) }
+    extdeps.apple.app_attest.AttestationValidationCategoryAbsent => NoFields
+    extdeps.apple.app_attest.AttestationBundleVersionAbsent => NoFields
+    extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: v } => OneField { a: v }
+    extdeps.apple.app_attest.AttestationUndecodable { cause: v } => OneField { a: v }
   }
 }
 
-fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefusal? {
+fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> extdeps.apple.app_attest.AttestationRefusal? {
   if arm == "AttestationFormatUnexpected" {
     match refusal_field_one(f: f) {
       Absent => none
       Present { value: s } =>
         match Present { value: s } {
           Absent => none
-          Present { value: v } => Present { value: AttestationFormatUnexpected { declared: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationFormatUnexpected { declared: v } }
         }
     }
   }
@@ -442,18 +414,18 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match Present { value: s } {
           Absent => none
-          Present { value: v } => Present { value: AttestationChainUntrusted { detail: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationChainUntrusted { detail: v } }
         }
     }
   }
-  else if arm == "AttestationNonceMismatch" { if refusal_fields_none(f: f) { Present { value: AttestationNonceMismatch } } else { none } }
+  else if arm == "AttestationNonceMismatch" { if refusal_fields_none(f: f) { Present { value: extdeps.apple.app_attest.AttestationNonceMismatch } } else { none } }
   else if arm == "AttestationKeyIdMismatch" {
     match refusal_field_one(f: f) {
       Absent => none
       Present { value: s } =>
         match attest_key_id_of(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AttestationKeyIdMismatch { declared: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationKeyIdMismatch { declared: v } }
         }
     }
   }
@@ -463,7 +435,7 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match nonempty_of(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AttestationAppIdMismatch { expected_app_id: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationAppIdMismatch { expected_app_id: v } }
         }
     }
   }
@@ -473,7 +445,7 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match parse_int(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AttestationCounterNonZero { counter: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationCounterNonZero { counter: v } }
         }
     }
   }
@@ -483,7 +455,7 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match environment_of(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AttestationEnvironmentUnexpected { expected: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationEnvironmentUnexpected { expected: v } }
         }
     }
   }
@@ -493,7 +465,7 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match attest_key_id_of(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AttestationCredentialIdMismatch { declared: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationCredentialIdMismatch { declared: v } }
         }
     }
   }
@@ -503,19 +475,19 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match parse_int(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AttestationValidationCategoryRefused { category: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationValidationCategoryRefused { category: v } }
         }
     }
   }
-  else if arm == "AttestationValidationCategoryAbsent" { if refusal_fields_none(f: f) { Present { value: AttestationValidationCategoryAbsent } } else { none } }
-  else if arm == "AttestationBundleVersionAbsent" { if refusal_fields_none(f: f) { Present { value: AttestationBundleVersionAbsent } } else { none } }
+  else if arm == "AttestationValidationCategoryAbsent" { if refusal_fields_none(f: f) { Present { value: extdeps.apple.app_attest.AttestationValidationCategoryAbsent } } else { none } }
+  else if arm == "AttestationBundleVersionAbsent" { if refusal_fields_none(f: f) { Present { value: extdeps.apple.app_attest.AttestationBundleVersionAbsent } } else { none } }
   else if arm == "AttestationBundleVersionUnexpected" {
     match refusal_field_one(f: f) {
       Absent => none
       Present { value: s } =>
         match Present { value: s } {
           Absent => none
-          Present { value: v } => Present { value: AttestationBundleVersionUnexpected { declared: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationBundleVersionUnexpected { declared: v } }
         }
     }
   }
@@ -525,46 +497,46 @@ fn attestation_refusal_of_wire(arm: String, f: RefusalFields) -> AttestationRefu
       Present { value: s } =>
         match Present { value: s } {
           Absent => none
-          Present { value: v } => Present { value: AttestationUndecodable { cause: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AttestationUndecodable { cause: v } }
         }
     }
   }
   else { none }
 }
 
-fn assertion_refusal_wire_arm(r: AssertionRefusal) -> String {
+fn assertion_refusal_wire_arm(r: extdeps.apple.app_attest.AssertionRefusal) -> String {
   match r {
-    AssertionSignatureInvalid => "AssertionSignatureInvalid"
-    AssertionAppIdMismatch { expected_app_id: _ } => "AssertionAppIdMismatch"
-    AssertionValidationCategoryRefused { category: _ } => "AssertionValidationCategoryRefused"
-    AssertionValidationCategoryAbsent => "AssertionValidationCategoryAbsent"
-    AssertionBundleVersionAbsent => "AssertionBundleVersionAbsent"
-    AssertionBundleVersionUnexpected { declared: _ } => "AssertionBundleVersionUnexpected"
-    AssertionUndecodable { cause: _ } => "AssertionUndecodable"
+    extdeps.apple.app_attest.AssertionSignatureInvalid => "AssertionSignatureInvalid"
+    extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: _ } => "AssertionAppIdMismatch"
+    extdeps.apple.app_attest.AssertionValidationCategoryRefused { category: _ } => "AssertionValidationCategoryRefused"
+    extdeps.apple.app_attest.AssertionValidationCategoryAbsent => "AssertionValidationCategoryAbsent"
+    extdeps.apple.app_attest.AssertionBundleVersionAbsent => "AssertionBundleVersionAbsent"
+    extdeps.apple.app_attest.AssertionBundleVersionUnexpected { declared: _ } => "AssertionBundleVersionUnexpected"
+    extdeps.apple.app_attest.AssertionUndecodable { cause: _ } => "AssertionUndecodable"
   }
 }
 
-fn assertion_refusal_wire_fields(r: AssertionRefusal) -> RefusalFields {
+fn assertion_refusal_wire_fields(r: extdeps.apple.app_attest.AssertionRefusal) -> RefusalFields {
   match r {
-    AssertionSignatureInvalid => NoFields
-    AssertionAppIdMismatch { expected_app_id: v } => OneField { a: v as String }
-    AssertionValidationCategoryRefused { category: v } => OneField { a: to_string(value: v) }
-    AssertionValidationCategoryAbsent => NoFields
-    AssertionBundleVersionAbsent => NoFields
-    AssertionBundleVersionUnexpected { declared: v } => OneField { a: v }
-    AssertionUndecodable { cause: v } => OneField { a: v }
+    extdeps.apple.app_attest.AssertionSignatureInvalid => NoFields
+    extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: v } => OneField { a: v as String }
+    extdeps.apple.app_attest.AssertionValidationCategoryRefused { category: v } => OneField { a: to_string(value: v) }
+    extdeps.apple.app_attest.AssertionValidationCategoryAbsent => NoFields
+    extdeps.apple.app_attest.AssertionBundleVersionAbsent => NoFields
+    extdeps.apple.app_attest.AssertionBundleVersionUnexpected { declared: v } => OneField { a: v }
+    extdeps.apple.app_attest.AssertionUndecodable { cause: v } => OneField { a: v }
   }
 }
 
-fn assertion_refusal_of_wire(arm: String, f: RefusalFields) -> AssertionRefusal? {
-  if arm == "AssertionSignatureInvalid" { if refusal_fields_none(f: f) { Present { value: AssertionSignatureInvalid } } else { none } }
+fn assertion_refusal_of_wire(arm: String, f: RefusalFields) -> extdeps.apple.app_attest.AssertionRefusal? {
+  if arm == "AssertionSignatureInvalid" { if refusal_fields_none(f: f) { Present { value: extdeps.apple.app_attest.AssertionSignatureInvalid } } else { none } }
   else if arm == "AssertionAppIdMismatch" {
     match refusal_field_one(f: f) {
       Absent => none
       Present { value: s } =>
         match nonempty_of(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AssertionAppIdMismatch { expected_app_id: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: v } }
         }
     }
   }
@@ -574,19 +546,19 @@ fn assertion_refusal_of_wire(arm: String, f: RefusalFields) -> AssertionRefusal?
       Present { value: s } =>
         match parse_int(s: s) {
           Absent => none
-          Present { value: v } => Present { value: AssertionValidationCategoryRefused { category: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AssertionValidationCategoryRefused { category: v } }
         }
     }
   }
-  else if arm == "AssertionValidationCategoryAbsent" { if refusal_fields_none(f: f) { Present { value: AssertionValidationCategoryAbsent } } else { none } }
-  else if arm == "AssertionBundleVersionAbsent" { if refusal_fields_none(f: f) { Present { value: AssertionBundleVersionAbsent } } else { none } }
+  else if arm == "AssertionValidationCategoryAbsent" { if refusal_fields_none(f: f) { Present { value: extdeps.apple.app_attest.AssertionValidationCategoryAbsent } } else { none } }
+  else if arm == "AssertionBundleVersionAbsent" { if refusal_fields_none(f: f) { Present { value: extdeps.apple.app_attest.AssertionBundleVersionAbsent } } else { none } }
   else if arm == "AssertionBundleVersionUnexpected" {
     match refusal_field_one(f: f) {
       Absent => none
       Present { value: s } =>
         match Present { value: s } {
           Absent => none
-          Present { value: v } => Present { value: AssertionBundleVersionUnexpected { declared: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AssertionBundleVersionUnexpected { declared: v } }
         }
     }
   }
@@ -596,30 +568,30 @@ fn assertion_refusal_of_wire(arm: String, f: RefusalFields) -> AssertionRefusal?
       Present { value: s } =>
         match Present { value: s } {
           Absent => none
-          Present { value: v } => Present { value: AssertionUndecodable { cause: v } }
+          Present { value: v } => Present { value: extdeps.apple.app_attest.AssertionUndecodable { cause: v } }
         }
     }
   }
   else { none }
 }
 
-fn assertion_refusal_verdict(r: AssertionRefusal) -> DeviceCryptoVerdict {
+fn assertion_refusal_verdict(r: extdeps.apple.app_attest.AssertionRefusal) -> DeviceCryptoVerdict {
   match r {
-    AssertionSignatureInvalid => CryptoInvalid
-    AssertionAppIdMismatch { expected_app_id: _ } => CryptoRefused
-    AssertionValidationCategoryRefused { category: _ } => CryptoRefused
-    AssertionValidationCategoryAbsent => CryptoRefused
-    AssertionBundleVersionAbsent => CryptoRefused
-    AssertionBundleVersionUnexpected { declared: _ } => CryptoRefused
-    AssertionUndecodable { cause: _ } => CryptoRefused
+    extdeps.apple.app_attest.AssertionSignatureInvalid => CryptoInvalid
+    extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: _ } => CryptoRefused
+    extdeps.apple.app_attest.AssertionValidationCategoryRefused { category: _ } => CryptoRefused
+    extdeps.apple.app_attest.AssertionValidationCategoryAbsent => CryptoRefused
+    extdeps.apple.app_attest.AssertionBundleVersionAbsent => CryptoRefused
+    extdeps.apple.app_attest.AssertionBundleVersionUnexpected { declared: _ } => CryptoRefused
+    extdeps.apple.app_attest.AssertionUndecodable { cause: _ } => CryptoRefused
   }
 }
 
 type DeviceCryptoPayload
   = NoPayload
-  | SignedPayload { key: VerifyingKey, message: NonEmptyStr }
-  | AttestedPayload { key_id: AttestKeyId, public_key_point_b64url: NonEmptyStr, receipt_b64: NonEmptyStr, environment: AppAttestEnvironment, client_data: NonEmptyStr }
-  | AssertedPayload { key_id: AttestKeyId, public_key_point_b64url: NonEmptyStr, counter: Int, client_data: NonEmptyStr }
+  | SignedPayload { key: extdeps.crypto.signature.VerifyingKey, message: std.types.NonEmptyStr }
+  | AttestedPayload { key_id: extdeps.apple.app_attest.AttestKeyId, public_key_point_b64url: std.types.NonEmptyStr, receipt_b64: std.types.NonEmptyStr, environment: extdeps.apple.app_attest.AppAttestEnvironment, client_data: std.types.NonEmptyStr }
+  | AssertedPayload { key_id: extdeps.apple.app_attest.AttestKeyId, public_key_point_b64url: std.types.NonEmptyStr, counter: Int, client_data: std.types.NonEmptyStr }
   | RefusedPayload { fields: RefusalFields }
 
 type DeviceCryptoAnswer {
@@ -628,54 +600,54 @@ type DeviceCryptoAnswer {
   payload: DeviceCryptoPayload
 }
 
-fn signed_payload_of(v: SignedMessage) -> DeviceCryptoPayload {
+fn signed_payload_of(v: extdeps.crypto.signature.SignedMessage) -> DeviceCryptoPayload {
   SignedPayload { key: v.key, message: v.message }
 }
 
-fn attested_payload_of(v: VerifiedAttestation) -> DeviceCryptoPayload {
+fn attested_payload_of(v: extdeps.apple.app_attest.VerifiedAttestation) -> DeviceCryptoPayload {
   AttestedPayload { key_id: v.key_id, public_key_point_b64url: v.public_key_point_b64url, receipt_b64: v.receipt_b64, environment: v.environment, client_data: v.client_data }
 }
 
-fn asserted_payload_of(v: AuthenticAssertion) -> DeviceCryptoPayload {
+fn asserted_payload_of(v: extdeps.apple.app_attest.AuthenticAssertion) -> DeviceCryptoPayload {
   AssertedPayload { key_id: v.key_id, public_key_point_b64url: v.public_key_point_b64url, counter: v.counter, client_data: v.client_data }
 }
 
-fn refusal_members(f: RefusalFields) -> List<JsonKeyValue> {
+fn refusal_members(f: RefusalFields) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match f {
     NoFields => []
-    OneField { a: a } => [json_kv(key: "f1", value: json_string(s: a))]
-    TwoFields { a: a, b: b } => [json_kv(key: "f1", value: json_string(s: a)), json_kv(key: "f2", value: json_string(s: b))]
+    OneField { a: a } => [extdeps.languages.json.emit.json_kv(key: "f1", value: extdeps.languages.json.emit.json_string(s: a))]
+    TwoFields { a: a, b: b } => [extdeps.languages.json.emit.json_kv(key: "f1", value: extdeps.languages.json.emit.json_string(s: a)), extdeps.languages.json.emit.json_kv(key: "f2", value: extdeps.languages.json.emit.json_string(s: b))]
   }
 }
 
-fn payload_members(p: DeviceCryptoPayload) -> List<JsonKeyValue> {
+fn payload_members(p: DeviceCryptoPayload) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match p {
     NoPayload => []
     RefusedPayload { fields: f } => refusal_members(f: f)
     SignedPayload { key: k, message: m } => [
-      json_kv(key: "key", value: verifying_key_json(k: k)),
-      json_kv(key: "message", value: json_string(s: m as String)),
+      extdeps.languages.json.emit.json_kv(key: "key", value: gunbc.auth.approval_device_wire.verifying_key_json(k: k)),
+      extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: m as String)),
     ]
     AttestedPayload { key_id: id, public_key_point_b64url: pk, receipt_b64: r, environment: e, client_data: c } => [
-      json_kv(key: "key_id", value: json_string(s: id as String)),
-      json_kv(key: "public_key_point_b64url", value: json_string(s: pk as String)),
-      json_kv(key: "receipt_b64", value: json_string(s: r as String)),
-      json_kv(key: "environment", value: json_string(s: app_attest_environment_wire(e: e) as String)),
-      json_kv(key: "client_data", value: json_string(s: c as String)),
+      extdeps.languages.json.emit.json_kv(key: "key_id", value: extdeps.languages.json.emit.json_string(s: id as String)),
+      extdeps.languages.json.emit.json_kv(key: "public_key_point_b64url", value: extdeps.languages.json.emit.json_string(s: pk as String)),
+      extdeps.languages.json.emit.json_kv(key: "receipt_b64", value: extdeps.languages.json.emit.json_string(s: r as String)),
+      extdeps.languages.json.emit.json_kv(key: "environment", value: extdeps.languages.json.emit.json_string(s: app_attest_environment_wire(e: e) as String)),
+      extdeps.languages.json.emit.json_kv(key: "client_data", value: extdeps.languages.json.emit.json_string(s: c as String)),
     ]
     AssertedPayload { key_id: id, public_key_point_b64url: pk, counter: n, client_data: c } => [
-      json_kv(key: "key_id", value: json_string(s: id as String)),
-      json_kv(key: "public_key_point_b64url", value: json_string(s: pk as String)),
-      json_kv(key: "counter", value: json_string(s: to_string(value: n))),
-      json_kv(key: "client_data", value: json_string(s: c as String)),
+      extdeps.languages.json.emit.json_kv(key: "key_id", value: extdeps.languages.json.emit.json_string(s: id as String)),
+      extdeps.languages.json.emit.json_kv(key: "public_key_point_b64url", value: extdeps.languages.json.emit.json_string(s: pk as String)),
+      extdeps.languages.json.emit.json_kv(key: "counter", value: extdeps.languages.json.emit.json_string(s: to_string(value: n))),
+      extdeps.languages.json.emit.json_kv(key: "client_data", value: extdeps.languages.json.emit.json_string(s: c as String)),
     ]
   }
 }
 
 fn device_crypto_answer_json(a: DeviceCryptoAnswer) -> String {
-  serialize_json(v: json_object(members: fold(payload_members(p: a.payload), init: [
-    json_kv(key: "verdict", value: json_string(s: device_crypto_verdict_wire(v: a.verdict))),
-    json_kv(key: "arm", value: json_string(s: a.arm)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: fold(payload_members(p: a.payload), init: [
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: device_crypto_verdict_wire(v: a.verdict))),
+    extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: a.arm)),
   ], f: (acc, m) => acc |> list_push(m))))
 }
 
@@ -688,51 +660,51 @@ fn device_crypto_verdict_of_wire(w: String) -> DeviceCryptoVerdict? {
   else { none }
 }
 
-fn wire_counter(o: JsonValue, key: String) -> WireDecode<Int> {
-  match wire_string(obj: o, key: key) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: w } =>
+fn wire_counter(o: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.auth.approval_device_wire.WireDecode<Int> {
+  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: key) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: w } =>
       match parse_int(s: w as String) {
-        Present { value: n } => WireDecoded { value: n }
-        Absent => WireRefused { at: key as NonEmptyStr, cause: "not an integer" }
+        Present { value: n } => gunbc.auth.approval_device_wire.WireDecoded { value: n }
+        Absent => gunbc.auth.approval_device_wire.WireRefused { at: key as std.types.NonEmptyStr, cause: "not an integer" }
       }
   }
 }
 
-fn decode_signed_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_signed_payload(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm", "key", "message"])) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
-      match decode_verifying_key_in(o: o, key: "key") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: key } =>
-          match wire_string(obj: o, key: "message") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: m } => WireDecoded { value: SignedPayload { key: key, message: m } }
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+      match gunbc.auth.approval_device_wire.decode_verifying_key_in(o: o, key: "key") {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: key } =>
+          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "message") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: m } => gunbc.auth.approval_device_wire.WireDecoded { value: SignedPayload { key: key, message: m } }
           }
       }
   }
 }
 
-fn decode_attested_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_attested_payload(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm", "key_id", "public_key_point_b64url", "receipt_b64", "environment", "client_data"])) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
-      match wire_string(obj: o, key: "key_id") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: id } =>
-          match wire_string(obj: o, key: "public_key_point_b64url") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: pk } =>
-              match wire_string(obj: o, key: "receipt_b64") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: r } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+      match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "key_id") {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: id } =>
+          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "public_key_point_b64url") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: pk } =>
+              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "receipt_b64") {
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: r } =>
                   match wire_environment(o: o, key: "environment") {
-                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                    WireDecoded { value: e } =>
-                      match wire_string(obj: o, key: "client_data") {
-                        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                        WireDecoded { value: cd } => WireDecoded { value: AttestedPayload { key_id: id as AttestKeyId, public_key_point_b64url: pk, receipt_b64: r, environment: e, client_data: cd } }
+                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                    gunbc.auth.approval_device_wire.WireDecoded { value: e } =>
+                      match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "client_data") {
+                        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                        gunbc.auth.approval_device_wire.WireDecoded { value: cd } => gunbc.auth.approval_device_wire.WireDecoded { value: AttestedPayload { key_id: id as extdeps.apple.app_attest.AttestKeyId, public_key_point_b64url: pk, receipt_b64: r, environment: e, client_data: cd } }
                       }
                   }
               }
@@ -741,22 +713,22 @@ fn decode_attested_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
   }
 }
 
-fn decode_asserted_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_asserted_payload(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm", "key_id", "public_key_point_b64url", "counter", "client_data"])) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
-      match wire_string(obj: o, key: "key_id") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: id } =>
-          match wire_string(obj: o, key: "public_key_point_b64url") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: pk } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+      match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "key_id") {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: id } =>
+          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "public_key_point_b64url") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: pk } =>
               match wire_counter(o: o, key: "counter") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: n } =>
-                  match wire_string(obj: o, key: "client_data") {
-                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                    WireDecoded { value: cd } => WireDecoded { value: AssertedPayload { key_id: id as AttestKeyId, public_key_point_b64url: pk, counter: n, client_data: cd } }
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: n } =>
+                  match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "client_data") {
+                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                    gunbc.auth.approval_device_wire.WireDecoded { value: cd } => gunbc.auth.approval_device_wire.WireDecoded { value: AssertedPayload { key_id: id as extdeps.apple.app_attest.AttestKeyId, public_key_point_b64url: pk, counter: n, client_data: cd } }
                   }
               }
           }
@@ -764,56 +736,56 @@ fn decode_asserted_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
   }
 }
 
-fn wire_text_opt(o: JsonValue, key: String) -> WireDecode<String?> {
-  match json_field(obj: o, key: key) {
-    FieldAbsent => WireDecoded { value: none }
-    FieldMalformed { cause: _ } => WireRefused { at: key as NonEmptyStr, cause: "malformed" }
-    FieldRead { value: v } =>
+fn wire_text_opt(o: extdeps.languages.json.emit.JsonValue, key: String) -> gunbc.auth.approval_device_wire.WireDecode<String?> {
+  match extdeps.languages.json.parse.json_field(obj: o, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => gunbc.auth.approval_device_wire.WireDecoded { value: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => gunbc.auth.approval_device_wire.WireRefused { at: key as std.types.NonEmptyStr, cause: "malformed" }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonString { value: t } => WireDecoded { value: Present { value: t } }
-        _ => WireRefused { at: key as NonEmptyStr, cause: "not a string" }
+        extdeps.languages.json.emit.JsonString { value: t } => gunbc.auth.approval_device_wire.WireDecoded { value: Present { value: t } }
+        _ => gunbc.auth.approval_device_wire.WireRefused { at: key as std.types.NonEmptyStr, cause: "not a string" }
       }
   }
 }
 
-fn refusal_fields_of(f1: String?, f2: String?) -> WireDecode<RefusalFields> {
+fn refusal_fields_of(f1: String?, f2: String?) -> gunbc.auth.approval_device_wire.WireDecode<RefusalFields> {
   match f1 {
     Absent =>
       match f2 {
-        Absent => WireDecoded { value: NoFields }
-        Present { value: _ } => WireRefused { at: "f2", cause: "a second member without a first" }
+        Absent => gunbc.auth.approval_device_wire.WireDecoded { value: NoFields }
+        Present { value: _ } => gunbc.auth.approval_device_wire.WireRefused { at: "f2", cause: "a second member without a first" }
       }
     Present { value: a } =>
       match f2 {
-        Absent => WireDecoded { value: OneField { a: a } }
-        Present { value: b } => WireDecoded { value: TwoFields { a: a, b: b } }
+        Absent => gunbc.auth.approval_device_wire.WireDecoded { value: OneField { a: a } }
+        Present { value: b } => gunbc.auth.approval_device_wire.WireDecoded { value: TwoFields { a: a, b: b } }
       }
   }
 }
 
-fn decode_refusal_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_refusal_payload(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm", "f1", "f2"])) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
       match wire_text_opt(o: o, key: "f1") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: f1 } =>
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: f1 } =>
           match wire_text_opt(o: o, key: "f2") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: f2 } =>
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: f2 } =>
               match refusal_fields_of(f1: f1, f2: f2) {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: f } => WireDecoded { value: RefusedPayload { fields: f } }
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: f } => gunbc.auth.approval_device_wire.WireDecoded { value: RefusedPayload { fields: f } }
               }
           }
       }
   }
 }
 
-fn decode_no_payload(text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_no_payload(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm"])) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: _ } => WireDecoded { value: NoPayload }
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => gunbc.auth.approval_device_wire.WireDecoded { value: NoPayload }
   }
 }
 
@@ -821,52 +793,52 @@ fn verified_arm_named(arm: String) -> Bool {
   arm == device_crypto_arm_signature_verified || arm == device_crypto_arm_attestation_verified || arm == device_crypto_arm_assertion_verified
 }
 
-fn decode_non_verified_payload(verdict: DeviceCryptoVerdict, arm: String, text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_non_verified_payload(verdict: DeviceCryptoVerdict, arm: String, text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match verdict {
     CryptoInfinity =>
       if arm == device_crypto_arm_infinity { decode_no_payload(text: text) }
-      else { WireRefused { at: "arm", cause: "an infinity verdict names another arm" } }
+      else { gunbc.auth.approval_device_wire.WireRefused { at: "arm", cause: "an infinity verdict names another arm" } }
     CryptoFinite =>
       if arm == device_crypto_arm_finite { decode_no_payload(text: text) }
-      else { WireRefused { at: "arm", cause: "a finite verdict names another arm" } }
+      else { gunbc.auth.approval_device_wire.WireRefused { at: "arm", cause: "a finite verdict names another arm" } }
     CryptoRefused =>
       if arm == device_crypto_arm_scalar_unrepresentable { decode_no_payload(text: text) }
       else { decode_refusal_payload(text: text) }
     _ =>
-      if arm == device_crypto_arm_scalar_unrepresentable { WireRefused { at: "arm", cause: "the scalar-unrepresentable arm is a refused verdict" } }
+      if arm == device_crypto_arm_scalar_unrepresentable { gunbc.auth.approval_device_wire.WireRefused { at: "arm", cause: "the scalar-unrepresentable arm is a refused verdict" } }
       else { decode_refusal_payload(text: text) }
   }
 }
 
-fn decode_device_crypto_payload(verdict: DeviceCryptoVerdict, arm: String, text: String) -> WireDecode<DeviceCryptoPayload> {
+fn decode_device_crypto_payload(verdict: DeviceCryptoVerdict, arm: String, text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoPayload> {
   match verdict {
     CryptoVerified =>
       if arm == device_crypto_arm_signature_verified { decode_signed_payload(text: text) }
       else if arm == device_crypto_arm_attestation_verified { decode_attested_payload(text: text) }
       else if arm == device_crypto_arm_assertion_verified { decode_asserted_payload(text: text) }
-      else { WireRefused { at: "arm", cause: "a verified verdict names no verified arm" } }
+      else { gunbc.auth.approval_device_wire.WireRefused { at: "arm", cause: "a verified verdict names no verified arm" } }
     _ =>
-      if verified_arm_named(arm: arm) { WireRefused { at: "arm", cause: "a verified arm under a verdict that is not verified" } }
+      if verified_arm_named(arm: arm) { gunbc.auth.approval_device_wire.WireRefused { at: "arm", cause: "a verified arm under a verdict that is not verified" } }
       else { decode_non_verified_payload(verdict: verdict, arm: arm, text: text) }
   }
 }
 
-fn decode_device_crypto_answer(text: String) -> WireDecode<DeviceCryptoAnswer> {
+fn decode_device_crypto_answer(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoAnswer> {
   match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm", "key", "message", "key_id", "public_key_point_b64url", "receipt_b64", "environment", "client_data", "counter", "f1", "f2"])) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: o } =>
-      match wire_string(obj: o, key: "verdict") {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: w } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+      match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "verdict") {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: w } =>
           match device_crypto_verdict_of_wire(w: w as String) {
-            Absent => WireRefused { at: "verdict", cause: "not a device-crypto verdict" }
+            Absent => gunbc.auth.approval_device_wire.WireRefused { at: "verdict", cause: "not a device-crypto verdict" }
             Present { value: verdict } =>
-              match wire_string(obj: o, key: "arm") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: arm } =>
+              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "arm") {
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: arm } =>
                   match decode_device_crypto_payload(verdict: verdict, arm: arm as String, text: text) {
-                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                    WireDecoded { value: p } => WireDecoded { value: DeviceCryptoAnswer { verdict: verdict, arm: arm as String, payload: p } }
+                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                    gunbc.auth.approval_device_wire.WireDecoded { value: p } => gunbc.auth.approval_device_wire.WireDecoded { value: DeviceCryptoAnswer { verdict: verdict, arm: arm as String, payload: p } }
                   }
               }
           }
@@ -874,23 +846,23 @@ fn decode_device_crypto_answer(text: String) -> WireDecode<DeviceCryptoAnswer> {
   }
 }
 
-data device_crypto_echo_keys: List<String> = ["handler_identity", "exact_revision", "covered"]
+data device_crypto_echo_keys: std.types.List<String> = ["handler_identity", "exact_revision", "covered"]
 
-fn echoed_allowed(own: List<String>) -> List<String> {
+fn echoed_allowed(own: std.types.List<String>) -> std.types.List<String> {
   fold(device_crypto_echo_keys, init: own, f: (acc, k) => acc |> list_push(k))
 }
 
-fn device_crypto_obligation_wire(o: DeviceCryptoObligation) -> String {
+fn device_crypto_obligation_wire(o: gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation) -> String {
   match o {
-    P256SignatureVerification => "P256SignatureVerification"
-    AppAttestAttestationVerification => "AppAttestAttestationVerification"
-    AppAttestAssertionVerification => "AppAttestAssertionVerification"
-    P256BasePointOrder => "P256BasePointOrder"
+    gunbc.auth.approval_device_crypto_realization.P256SignatureVerification => "P256SignatureVerification"
+    gunbc.auth.approval_device_crypto_realization.AppAttestAttestationVerification => "AppAttestAttestationVerification"
+    gunbc.auth.approval_device_crypto_realization.AppAttestAssertionVerification => "AppAttestAssertionVerification"
+    gunbc.auth.approval_device_crypto_realization.P256BasePointOrder => "P256BasePointOrder"
   }
 }
 
-fn device_crypto_obligation_of_wire(w: String) -> DeviceCryptoObligation? {
-  match filter(device_crypto_obligations, o => device_crypto_obligation_wire(o: o) == w).first() {
+fn device_crypto_obligation_of_wire(w: String) -> gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation? {
+  match filter(gunbc.auth.approval_device_crypto_realization.device_crypto_obligations, o => device_crypto_obligation_wire(o: o) == w).first() {
     Present { value: o } => Present { value: o }
     Absent => none
   }
@@ -898,49 +870,49 @@ fn device_crypto_obligation_of_wire(w: String) -> DeviceCryptoObligation? {
 
 type DeviceCryptoEchoedAnswer {
   answer: DeviceCryptoAnswer
-  echo: DeviceCryptoHandlerReceipt
+  echo: gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt
 }
 
-fn device_crypto_echoed_answer_json(a: DeviceCryptoAnswer, receipt: DeviceCryptoHandlerReceipt) -> String {
-  serialize_json(v: json_object(members: fold(payload_members(p: a.payload), init: [
-    json_kv(key: "verdict", value: json_string(s: device_crypto_verdict_wire(v: a.verdict))),
-    json_kv(key: "arm", value: json_string(s: a.arm)),
-    json_kv(key: "handler_identity", value: json_string(s: receipt.handler_identity as String)),
-    json_kv(key: "exact_revision", value: json_string(s: receipt.exact_revision as String)),
-    json_kv(key: "covered", value: json_string(s: join(map(receipt.covered, o => device_crypto_obligation_wire(o: o)), ","))),
+fn device_crypto_echoed_answer_json(a: DeviceCryptoAnswer, receipt: gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: fold(payload_members(p: a.payload), init: [
+    extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: device_crypto_verdict_wire(v: a.verdict))),
+    extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: a.arm)),
+    extdeps.languages.json.emit.json_kv(key: "handler_identity", value: extdeps.languages.json.emit.json_string(s: receipt.handler_identity as String)),
+    extdeps.languages.json.emit.json_kv(key: "exact_revision", value: extdeps.languages.json.emit.json_string(s: receipt.exact_revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "covered", value: extdeps.languages.json.emit.json_string(s: join(map(receipt.covered, o => device_crypto_obligation_wire(o: o)), ","))),
   ], f: (acc, m) => acc |> list_push(m))))
 }
 
-fn covered_of_wire(w: String) -> WireDecode<List<DeviceCryptoObligation>> {
-  if w == "" { WireDecoded { value: [] } }
+fn covered_of_wire(w: String) -> gunbc.auth.approval_device_wire.WireDecode<std.types.List<gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation>> {
+  if w == "" { gunbc.auth.approval_device_wire.WireDecoded { value: [] } }
   else {
     let named = map(split(w, separator: ","), n => device_crypto_obligation_of_wire(w: n))
-    if count(flat_map(named, n => match n { Absent => [1] Present { value: _ } => [] })) > 0 { WireRefused { at: "covered", cause: "names an obligation the device-crypto population does not have" } }
-    else { WireDecoded { value: flat_map(named, n => match n { Present { value: o } => [o] Absent => [] }) } }
+    if count(flat_map(named, n => match n { Absent => [1] Present { value: _ } => [] })) > 0 { gunbc.auth.approval_device_wire.WireRefused { at: "covered", cause: "names an obligation the device-crypto population does not have" } }
+    else { gunbc.auth.approval_device_wire.WireDecoded { value: flat_map(named, n => match n { Present { value: o } => [o] Absent => [] }) } }
   }
 }
 
-fn decode_device_crypto_echoed_answer(text: String) -> WireDecode<DeviceCryptoEchoedAnswer> {
+fn decode_device_crypto_echoed_answer(text: String) -> gunbc.auth.approval_device_wire.WireDecode<DeviceCryptoEchoedAnswer> {
   match decode_device_crypto_answer(text: text) {
-    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-    WireDecoded { value: answer } =>
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+    gunbc.auth.approval_device_wire.WireDecoded { value: answer } =>
       match wire_parsed(text: text, allowed: echoed_allowed(own: ["verdict", "arm", "key", "message", "key_id", "public_key_point_b64url", "receipt_b64", "environment", "client_data", "counter", "f1", "f2"])) {
-        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-        WireDecoded { value: o } =>
-          match wire_string(obj: o, key: "handler_identity") {
-            WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-            WireDecoded { value: h } =>
-              match wire_string(obj: o, key: "exact_revision") {
-                WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                WireDecoded { value: r } =>
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+        gunbc.auth.approval_device_wire.WireDecoded { value: o } =>
+          match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "handler_identity") {
+            gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+            gunbc.auth.approval_device_wire.WireDecoded { value: h } =>
+              match gunbc.auth.approval_device_wire.wire_string(obj: o, key: "exact_revision") {
+                gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                gunbc.auth.approval_device_wire.WireDecoded { value: r } =>
                   match wire_text_opt(o: o, key: "covered") {
-                    WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                    WireDecoded { value: w } =>
+                    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                    gunbc.auth.approval_device_wire.WireDecoded { value: w } =>
                       match covered_of_wire(w: match w { Present { value: t } => t Absent => "" }) {
-                        WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
-                        WireDecoded { value: covered } => WireDecoded { value: DeviceCryptoEchoedAnswer {
+                        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c }
+                        gunbc.auth.approval_device_wire.WireDecoded { value: covered } => gunbc.auth.approval_device_wire.WireDecoded { value: DeviceCryptoEchoedAnswer {
                           answer: answer,
-                          echo: DeviceCryptoHandlerReceipt { handler_identity: h, exact_revision: r, covered: covered },
+                          echo: gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt { handler_identity: h, exact_revision: r, covered: covered },
                         } }
                       }
                   }
@@ -950,52 +922,52 @@ fn decode_device_crypto_echoed_answer(text: String) -> WireDecode<DeviceCryptoEc
   }
 }
 
-fn device_crypto_wire_refusal_body(at: NonEmptyStr, cause: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "refused_at", value: json_string(s: at as String)),
-    json_kv(key: "cause", value: json_string(s: cause as String)),
+fn device_crypto_wire_refusal_body(at: std.types.NonEmptyStr, cause: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "refused_at", value: extdeps.languages.json.emit.json_string(s: at as String)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause as String)),
   ]))
 }
 
 fn signature_check_request_json(c: SignatureCheck) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "key", value: verifying_key_json(k: c.key)),
-    json_kv(key: "signature", value: signature_bytes_json(b: c.signature)),
-    json_kv(key: "message", value: json_string(s: c.message as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "key", value: gunbc.auth.approval_device_wire.verifying_key_json(k: c.key)),
+    extdeps.languages.json.emit.json_kv(key: "signature", value: gunbc.auth.approval_device_wire.signature_bytes_json(b: c.signature)),
+    extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: c.message as String)),
   ]))
 }
 
 fn p256_multiple_request_json(m: P256Multiple) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "multiple", value: json_string(s: p256_multiple_wire(m: m) as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "multiple", value: extdeps.languages.json.emit.json_string(s: p256_multiple_wire(m: m) as String)),
   ]))
 }
 
-fn categories_text(cs: List<Int>) -> String {
+fn categories_text(cs: std.types.List<Int>) -> String {
   join(map(cs, n => to_string(value: n)), ",")
 }
 
-fn attestation_check_request_json(object_b64: NonEmptyStr, e: AttestationExpectation) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "object_b64", value: json_string(s: object_b64 as String)),
-    json_kv(key: "key_id", value: json_string(s: e.key_id as String)),
-    json_kv(key: "client_data", value: json_string(s: e.client_data as String)),
-    json_kv(key: "app_id", value: json_string(s: e.app_id as String)),
-    json_kv(key: "environment", value: json_string(s: app_attest_environment_wire(e: e.environment) as String)),
-    json_kv(key: "observed_at", value: json_string(s: e.observed_at as String)),
-    json_kv(key: "admitted_validation_categories", value: json_string(s: categories_text(cs: e.admitted_validation_categories))),
-    json_kv(key: "expected_bundle_version", value: json_string(s: e.expected_bundle_version as String)),
+fn attestation_check_request_json(object_b64: std.types.NonEmptyStr, e: extdeps.apple.app_attest.AttestationExpectation) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "object_b64", value: extdeps.languages.json.emit.json_string(s: object_b64 as String)),
+    extdeps.languages.json.emit.json_kv(key: "key_id", value: extdeps.languages.json.emit.json_string(s: e.key_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "client_data", value: extdeps.languages.json.emit.json_string(s: e.client_data as String)),
+    extdeps.languages.json.emit.json_kv(key: "app_id", value: extdeps.languages.json.emit.json_string(s: e.app_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "environment", value: extdeps.languages.json.emit.json_string(s: app_attest_environment_wire(e: e.environment) as String)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: e.observed_at as String)),
+    extdeps.languages.json.emit.json_kv(key: "admitted_validation_categories", value: extdeps.languages.json.emit.json_string(s: categories_text(cs: e.admitted_validation_categories))),
+    extdeps.languages.json.emit.json_kv(key: "expected_bundle_version", value: extdeps.languages.json.emit.json_string(s: e.expected_bundle_version as String)),
   ]))
 }
 
-fn assertion_check_request_json(object_b64: NonEmptyStr, e: AssertionExpectation) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "object_b64", value: json_string(s: object_b64 as String)),
-    json_kv(key: "key_id", value: json_string(s: e.key_id as String)),
-    json_kv(key: "public_key_point_b64url", value: json_string(s: e.public_key_point_b64url as String)),
-    json_kv(key: "client_data", value: json_string(s: e.client_data as String)),
-    json_kv(key: "app_id", value: json_string(s: e.app_id as String)),
-    json_kv(key: "admitted_validation_categories", value: json_string(s: categories_text(cs: e.admitted_validation_categories))),
-    json_kv(key: "expected_bundle_version", value: json_string(s: e.expected_bundle_version as String)),
+fn assertion_check_request_json(object_b64: std.types.NonEmptyStr, e: extdeps.apple.app_attest.AssertionExpectation) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "object_b64", value: extdeps.languages.json.emit.json_string(s: object_b64 as String)),
+    extdeps.languages.json.emit.json_kv(key: "key_id", value: extdeps.languages.json.emit.json_string(s: e.key_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "public_key_point_b64url", value: extdeps.languages.json.emit.json_string(s: e.public_key_point_b64url as String)),
+    extdeps.languages.json.emit.json_kv(key: "client_data", value: extdeps.languages.json.emit.json_string(s: e.client_data as String)),
+    extdeps.languages.json.emit.json_kv(key: "app_id", value: extdeps.languages.json.emit.json_string(s: e.app_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "admitted_validation_categories", value: extdeps.languages.json.emit.json_string(s: categories_text(cs: e.admitted_validation_categories))),
+    extdeps.languages.json.emit.json_kv(key: "expected_bundle_version", value: extdeps.languages.json.emit.json_string(s: e.expected_bundle_version as String)),
   ]))
 }

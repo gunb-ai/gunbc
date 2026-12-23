@@ -1,41 +1,14 @@
 module gunbc.live_deploy.retract_legs
 
-import gunbc.live_deploy.flex_aws_loop_unit { flex_aws_loop_unit_name, flex_aws_loop_unit_path, flex_aws_loop_hosted_by }
-import std.types { String, NonEmptyStr, Int }
-import std.optional { Absent, Optional, Present }
-import std.algebra { Cons, Empty, FreeSemigroup, list_append, non_empty_append, non_empty_singleton }
-import extdeps.tailscale.serve { TailscaleServeEndpoint, ScopedRemovalSupported, ScopedRemovalUnsupported, ScopedRemovalUnobserved }
-import extdeps.version.semver { semver_version_label }
-import gunbc.membership_reconcile { MemberEffect, EffectAdd, EffectReplace, EffectRemove, EffectsReady, ApplyRefused, EffectsOrRefusal, membership_effects }
-import gunbc.owned_directory { owned_directory_path, owned_directory_member }
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_dispatch_worktree_member, dashboard_attempt_state_member }
-import gunbc.live_deploy.lab_host_plan { LabPlanReady, LabPlanRefused, lab_plan_refusal_reason }
-import gunbc.live_deploy.emit { deployment_retract_plan }
-import gunbc.live_deploy.spec {
-  DeploymentSpec, DeploymentStep, DeploymentArtifactStep, ArtifactStep, Dependency,
-  ComposeOwned, UpsertOwned,
-  SystemdUnit, FleetConvergeTimerUnit, FabricStorageServeUnit, FabricStorageServeMapping, TailnetDoorServeUnit, AgentDoorServeUnit, OidcConfigArtifact,
-  ServeBinary, GunbcSourceTree, BeltEventPathUnit, TailscaleServeMapping, DeployedTreeRemoteUnit, PublicationHelperPathUnit, ApprovalBrokerFrontDoor, AttemptUnitDrainPathUnit,
-  deployment_fabric_storage_door_socket, deployment_fabric_storage_serve_endpoint, deployment_approval_broker_front_door_endpoints,
-  deployment_tailnet_door_unit_name, deployment_fabric_storage_unit_name,
-  deployment_agent_door_unit_name, deployment_attempt_unit_drain_path_unit_name, deployment_attempt_unit_drain_service_unit_path,
-  deployment_belt_exit_path_unit_name, deployment_belt_answer_path_unit_name, deployment_belt_credential_recovery_timer_unit_name,
-  deployment_retired_belt_timer_unit_name, deployment_retired_belt_timer_unit_path,
-  deployment_belt_answer_path_unit_path, deployment_belt_exit_drain_service_unit_path, deployment_belt_discovery_service_unit_path,
-  deployment_belt_credential_recovery_unit_path, deployment_belt_credential_recovery_timer_unit_path, deployment_belt_service_unit_path,
-  deployment_fleet_converge_timer_unit_name, deployment_fleet_converge_service_unit_path,
-  deployment_publication_path_unit_name, deployment_publication_timer_unit_name, deployment_publication_timer_unit_path, deployment_publication_service_unit_path,
-  deployment_tree_remote_unit_name, tree_sync_unit_path, deployment_slice_unit_path,
-}
 
 type DeployRetractLeg
-  = RetractServeOff { endpoint: TailscaleServeEndpoint }
-  | RetractDisableIfLoaded { unit: NonEmptyStr }
-  | RetractRemoveForce { paths: FreeSemigroup<NonEmptyStr> }
-  | RetractRemoveEmptyDirectory { path: NonEmptyStr }
-  | RetractRemoveRecursive { path: NonEmptyStr }
+  = RetractServeOff { endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint }
+  | RetractDisableIfLoaded { unit: std.types.NonEmptyStr }
+  | RetractRemoveForce { paths: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
+  | RetractRemoveEmptyDirectory { path: std.types.NonEmptyStr }
+  | RetractRemoveRecursive { path: std.types.NonEmptyStr }
   | RetractDaemonReload
-  | RetractUnitGoneReadback { unit: NonEmptyStr }
+  | RetractUnitGoneReadback { unit: std.types.NonEmptyStr }
 
 type DeployRetractPlan
   = RetractPlanReady { legs: List<DeployRetractLeg> }
@@ -53,26 +26,26 @@ fn deploy_retract_leg_step(leg: DeployRetractLeg) -> String {
   }
 }
 
-fn retract_semigroup_of(head: NonEmptyStr, rest: List<NonEmptyStr>) -> FreeSemigroup<NonEmptyStr> {
+fn retract_semigroup_of(head: std.types.NonEmptyStr, rest: List<std.types.NonEmptyStr>) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr> {
   match rest {
-    Empty => non_empty_singleton(item: head)
-    Cons { head: h, tail: t } => non_empty_append(left: non_empty_singleton(item: head), right: retract_semigroup_of(head: h, rest: t))
+    std.algebra.Empty => std.algebra.non_empty_singleton(item: head)
+    std.algebra.Cons { head: h, tail: t } => std.algebra.non_empty_append(left: std.algebra.non_empty_singleton(item: head), right: retract_semigroup_of(head: h, rest: t))
   }
 }
 
-fn retract_remove_files(head: NonEmptyStr, rest: List<NonEmptyStr>) -> DeployRetractLeg {
+fn retract_remove_files(head: std.types.NonEmptyStr, rest: List<std.types.NonEmptyStr>) -> DeployRetractLeg {
   RetractRemoveForce { paths: retract_semigroup_of(head: head, rest: rest) }
 }
 
-fn retract_disable_legs(units: List<NonEmptyStr>) -> List<DeployRetractLeg> {
+fn retract_disable_legs(units: List<std.types.NonEmptyStr>) -> List<DeployRetractLeg> {
   map(units, u => RetractDisableIfLoaded { unit: u })
 }
 
-fn retract_unit_teardown(units: List<NonEmptyStr>, head: NonEmptyStr, rest: List<NonEmptyStr>) -> List<DeployRetractLeg> {
+fn retract_unit_teardown(units: List<std.types.NonEmptyStr>, head: std.types.NonEmptyStr, rest: List<std.types.NonEmptyStr>) -> List<DeployRetractLeg> {
   concat(retract_disable_legs(units: units), [retract_remove_files(head: head, rest: rest), RetractDaemonReload])
 }
 
-fn retract_leftover_timer_legs(unit: NonEmptyStr, path: NonEmptyStr) -> List<DeployRetractLeg> {
+fn retract_leftover_timer_legs(unit: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> List<DeployRetractLeg> {
   [
     RetractDisableIfLoaded { unit: unit },
     retract_remove_files(head: path, rest: []),
@@ -81,116 +54,116 @@ fn retract_leftover_timer_legs(unit: NonEmptyStr, path: NonEmptyStr) -> List<Dep
   ]
 }
 
-fn retract_dispatch_root_paths(spec: DeploymentSpec) -> List<NonEmptyStr> {
+fn retract_dispatch_root_paths(spec: gunbc.live_deploy.spec.DeploymentSpec) -> List<std.types.NonEmptyStr> {
   map(
     filter(xs: spec.directories, predicate: t =>
-      (owned_directory_member(t: t) as String) == (dashboard_dispatch_worktree_member as String)
-        || (owned_directory_member(t: t) as String) == (dashboard_attempt_state_member as String)),
-    t => owned_directory_path(t: t),
+      (gunbc.owned_directory.owned_directory_member(t: t) as String) == (gunbc.roadmap.roadmap_dashboard_instance.dashboard_dispatch_worktree_member as String)
+        || (gunbc.owned_directory.owned_directory_member(t: t) as String) == (gunbc.roadmap.roadmap_dashboard_instance.dashboard_attempt_state_member as String)),
+    t => gunbc.owned_directory.owned_directory_path(t: t),
   )
 }
 
-fn deploy_retract_artifact_plan(art: DeploymentArtifactStep, spec: DeploymentSpec) -> DeployRetractPlan {
+fn deploy_retract_artifact_plan(art: gunbc.live_deploy.spec.DeploymentArtifactStep, spec: gunbc.live_deploy.spec.DeploymentSpec) -> DeployRetractPlan {
   match art.kind {
-    UpsertOwned { kind: TailscaleServeMapping } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.TailscaleServeMapping } =>
       RetractPlanReady { legs: [RetractServeOff { endpoint: spec.names.tailscale_serve_endpoint }] }
-    ComposeOwned { kind: FabricStorageServeMapping } =>
-      match deployment_fabric_storage_door_socket(spec: spec) {
-        Absent =>
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FabricStorageServeMapping } =>
+      match gunbc.live_deploy.spec.deployment_fabric_storage_door_socket(spec: spec) {
+        std.optional.Absent =>
           RetractPlanRefused {
             step: "fabric-storage-door",
             reason: join(["live-deploy retract refused: the fabric storage door socket is unknown for instance ", spec.instance_id as String, ", so its serve mapping cannot be taken down"], ""),
           }
-        Present { value: door_socket } =>
-          RetractPlanReady { legs: [RetractServeOff { endpoint: deployment_fabric_storage_serve_endpoint(door_socket: door_socket) }] }
+        std.optional.Present { value: door_socket } =>
+          RetractPlanReady { legs: [RetractServeOff { endpoint: gunbc.live_deploy.spec.deployment_fabric_storage_serve_endpoint(door_socket: door_socket) }] }
       }
-    UpsertOwned { kind: ApprovalBrokerFrontDoor } =>
-      RetractPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => RetractServeOff { endpoint: e }) }
-    ComposeOwned { kind: TailnetDoorServeUnit } =>
-      RetractPlanReady { legs: retract_unit_teardown(units: [deployment_tailnet_door_unit_name(names: spec.names)], head: art.path, rest: []) }
-    ComposeOwned { kind: AgentDoorServeUnit } =>
-      RetractPlanReady { legs: retract_unit_teardown(units: [deployment_agent_door_unit_name(names: spec.names)], head: art.path, rest: []) }
-    ComposeOwned { kind: FabricStorageServeUnit } =>
-      RetractPlanReady { legs: retract_unit_teardown(units: [deployment_fabric_storage_unit_name(names: spec.names)], head: art.path, rest: []) }
-    ComposeOwned { kind: SystemdUnit } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor } =>
+      RetractPlanReady { legs: map(gunbc.live_deploy.spec.deployment_approval_broker_front_door_endpoints(), e => RetractServeOff { endpoint: e }) }
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.TailnetDoorServeUnit } =>
+      RetractPlanReady { legs: retract_unit_teardown(units: [gunbc.live_deploy.spec.deployment_tailnet_door_unit_name(names: spec.names)], head: art.path, rest: []) }
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.AgentDoorServeUnit } =>
+      RetractPlanReady { legs: retract_unit_teardown(units: [gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: spec.names)], head: art.path, rest: []) }
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FabricStorageServeUnit } =>
+      RetractPlanReady { legs: retract_unit_teardown(units: [gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: spec.names)], head: art.path, rest: []) }
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.SystemdUnit } =>
       RetractPlanReady { legs: retract_unit_teardown(
-        units: concat([spec.service.unit_name], if flex_aws_loop_hosted_by(spec: spec) { [flex_aws_loop_unit_name] } else { [] }),
+        units: concat([spec.service.unit_name], if gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: spec) { [gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name] } else { [] }),
         head: art.path,
-        rest: if flex_aws_loop_hosted_by(spec: spec) { [flex_aws_loop_unit_path()] } else { [] },
+        rest: if gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: spec) { [gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_path()] } else { [] },
       ) }
-    UpsertOwned { kind: BeltEventPathUnit } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.BeltEventPathUnit } =>
       RetractPlanReady {
         legs: concat(
           concat(
             retract_disable_legs(units: [
-              deployment_belt_exit_path_unit_name(names: spec.names),
-              deployment_belt_answer_path_unit_name(names: spec.names),
-              deployment_belt_credential_recovery_timer_unit_name(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_credential_recovery_timer_unit_name(names: spec.names),
             ]),
             retract_leftover_timer_legs(
-              unit: deployment_retired_belt_timer_unit_name(names: spec.names),
-              path: deployment_retired_belt_timer_unit_path(names: spec.names),
+              unit: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: spec.names),
+              path: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_path(names: spec.names),
             ),
           ),
           [
             retract_remove_files(head: art.path, rest: [
-              deployment_belt_answer_path_unit_path(names: spec.names),
-              deployment_belt_exit_drain_service_unit_path(names: spec.names),
-              deployment_belt_discovery_service_unit_path(names: spec.names),
-              deployment_belt_credential_recovery_unit_path(names: spec.names),
-              deployment_belt_credential_recovery_timer_unit_path(names: spec.names),
-              deployment_belt_service_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_answer_path_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_discovery_service_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_credential_recovery_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_credential_recovery_timer_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_belt_service_unit_path(names: spec.names),
             ]),
             RetractDaemonReload,
           ],
         ),
       }
-    ComposeOwned { kind: FleetConvergeTimerUnit } =>
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FleetConvergeTimerUnit } =>
       RetractPlanReady {
         legs: retract_unit_teardown(
-          units: [deployment_fleet_converge_timer_unit_name(names: spec.names)],
+          units: [gunbc.live_deploy.spec.deployment_fleet_converge_timer_unit_name(names: spec.names)],
           head: art.path,
-          rest: [deployment_fleet_converge_service_unit_path(names: spec.names)],
+          rest: [gunbc.live_deploy.spec.deployment_fleet_converge_service_unit_path(names: spec.names)],
         ),
       }
-    UpsertOwned { kind: PublicationHelperPathUnit } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.PublicationHelperPathUnit } =>
       RetractPlanReady {
         legs: concat(
           concat(
-            retract_disable_legs(units: [deployment_publication_path_unit_name(names: spec.names)]),
+            retract_disable_legs(units: [gunbc.live_deploy.spec.deployment_publication_path_unit_name(names: spec.names)]),
             retract_leftover_timer_legs(
-              unit: deployment_publication_timer_unit_name(names: spec.names),
-              path: deployment_publication_timer_unit_path(names: spec.names),
+              unit: gunbc.live_deploy.spec.deployment_publication_timer_unit_name(names: spec.names),
+              path: gunbc.live_deploy.spec.deployment_publication_timer_unit_path(names: spec.names),
             ),
           ),
           [
-            retract_remove_files(head: art.path, rest: [deployment_publication_service_unit_path(names: spec.names)]),
+            retract_remove_files(head: art.path, rest: [gunbc.live_deploy.spec.deployment_publication_service_unit_path(names: spec.names)]),
             RetractDaemonReload,
           ],
         ),
       }
-    UpsertOwned { kind: AttemptUnitDrainPathUnit } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.AttemptUnitDrainPathUnit } =>
       RetractPlanReady {
         legs: retract_unit_teardown(
-          units: [deployment_attempt_unit_drain_path_unit_name(names: spec.names)],
+          units: [gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_name(names: spec.names)],
           head: art.path,
-          rest: [deployment_attempt_unit_drain_service_unit_path(names: spec.names)],
+          rest: [gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_path(names: spec.names)],
         ),
       }
-    UpsertOwned { kind: DeployedTreeRemoteUnit } =>
-      RetractPlanReady { legs: retract_unit_teardown(units: [deployment_tree_remote_unit_name(names: spec.names)], head: art.path, rest: []) }
-    UpsertOwned { kind: ServeBinary } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.DeployedTreeRemoteUnit } =>
+      RetractPlanReady { legs: retract_unit_teardown(units: [gunbc.live_deploy.spec.deployment_tree_remote_unit_name(names: spec.names)], head: art.path, rest: []) }
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ServeBinary } =>
       RetractPlanReady { legs: [retract_remove_files(head: art.path, rest: [])] }
-    ComposeOwned { kind: OidcConfigArtifact } =>
+    gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.OidcConfigArtifact } =>
       RetractPlanReady { legs: [retract_remove_files(head: art.path, rest: [])] }
-    UpsertOwned { kind: GunbcSourceTree } =>
+    gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.GunbcSourceTree } =>
       RetractPlanReady {
         legs: concat(
           map(retract_dispatch_root_paths(spec: spec), p => RetractRemoveEmptyDirectory { path: p }),
           [
-            retract_remove_files(head: tree_sync_unit_path(names: spec.names), rest: [
+            retract_remove_files(head: gunbc.live_deploy.spec.tree_sync_unit_path(names: spec.names), rest: [
               spec.names.tree_sync_env_path,
-              deployment_slice_unit_path(names: spec.names),
+              gunbc.live_deploy.spec.deployment_slice_unit_path(names: spec.names),
             ]),
             RetractDaemonReload,
             RetractRemoveRecursive { path: art.path },
@@ -200,23 +173,23 @@ fn deploy_retract_artifact_plan(art: DeploymentArtifactStep, spec: DeploymentSpe
   }
 }
 
-fn deploy_retract_effect_plan(effect: MemberEffect<DeploymentStep>, spec: DeploymentSpec) -> DeployRetractPlan {
+fn deploy_retract_effect_plan(effect: gunbc.membership_reconcile.MemberEffect<gunbc.live_deploy.spec.DeploymentStep>, spec: gunbc.live_deploy.spec.DeploymentSpec) -> DeployRetractPlan {
   match effect {
-    EffectRemove { from: step } =>
+    gunbc.membership_reconcile.EffectRemove { from: step } =>
       match step {
-        ArtifactStep { step: art } => deploy_retract_artifact_plan(art: art, spec: spec)
-        Dependency { step: _ } =>
+        gunbc.live_deploy.spec.ArtifactStep { step: art } => deploy_retract_artifact_plan(art: art, spec: spec)
+        gunbc.live_deploy.spec.Dependency { step: _ } =>
           RetractPlanRefused {
             step: "dependency-teardown",
             reason: "live-deploy retract refused: an EffectRemove of an ensured dependency reached the dispatch; a dependency is ensured, never torn down, so deployment_step_ownership or membership_effects is broken",
           }
       }
-    EffectReplace { from: _, to: _ } =>
+    gunbc.membership_reconcile.EffectReplace { from: _, to: _ } =>
       RetractPlanRefused {
         step: "replace",
         reason: "live-deploy retract refused: an EffectReplace reached the dispatch, but the retract pole desires nothing, so no replace can arise; a non-degenerate observed provider landed without its realization being modeled",
       }
-    EffectAdd { to: _ } =>
+    gunbc.membership_reconcile.EffectAdd { to: _ } =>
       RetractPlanRefused {
         step: "add",
         reason: "live-deploy retract refused: an EffectAdd reached the dispatch, but the retract pole desires nothing, so no add can arise",
@@ -224,49 +197,49 @@ fn deploy_retract_effect_plan(effect: MemberEffect<DeploymentStep>, spec: Deploy
   }
 }
 
-fn deploy_retract_effects_plan(effects: List<MemberEffect<DeploymentStep>>, spec: DeploymentSpec, legs: List<DeployRetractLeg>) -> DeployRetractPlan {
+fn deploy_retract_effects_plan(effects: List<gunbc.membership_reconcile.MemberEffect<gunbc.live_deploy.spec.DeploymentStep>>, spec: gunbc.live_deploy.spec.DeploymentSpec, legs: List<DeployRetractLeg>) -> DeployRetractPlan {
   match effects {
-    Empty => RetractPlanReady { legs: legs }
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => RetractPlanReady { legs: legs }
+    std.algebra.Cons { head: e, tail: rest } =>
       match deploy_retract_effect_plan(effect: e, spec: spec) {
         RetractPlanRefused { step: s, reason: r } => RetractPlanRefused { step: s, reason: r }
-        RetractPlanReady { legs: more } => deploy_retract_effects_plan(effects: rest, spec: spec, legs: list_append(left: legs, right: more))
+        RetractPlanReady { legs: more } => deploy_retract_effects_plan(effects: rest, spec: spec, legs: std.algebra.list_append(left: legs, right: more))
       }
   }
 }
 
-fn deploy_retract_membership_plan(membership: EffectsOrRefusal<DeploymentStep>, spec: DeploymentSpec) -> DeployRetractPlan {
+fn deploy_retract_membership_plan(membership: gunbc.membership_reconcile.EffectsOrRefusal<gunbc.live_deploy.spec.DeploymentStep>, spec: gunbc.live_deploy.spec.DeploymentSpec) -> DeployRetractPlan {
   match membership {
-    ApplyRefused { refusals: rs } =>
+    gunbc.membership_reconcile.ApplyRefused { refusals: rs } =>
       RetractPlanRefused {
         step: "wholesale",
         reason: join(["live-deploy retract refused WHOLESALE: the plan carried member teardown-refusals (a member the deploy does not own, or ownership unknown); the entire fold is refused rather than partially applied. refused-member-count=", to_string(count(rs))], ""),
       }
-    EffectsReady { effects: es } => deploy_retract_effects_plan(effects: es, spec: spec, legs: [])
+    gunbc.membership_reconcile.EffectsReady { effects: es } => deploy_retract_effects_plan(effects: es, spec: spec, legs: [])
   }
 }
 
-fn deploy_retract_plan_legs(spec: DeploymentSpec) -> DeployRetractPlan {
+fn deploy_retract_plan_legs(spec: gunbc.live_deploy.spec.DeploymentSpec) -> DeployRetractPlan {
   match spec.target.lab_plan {
-    LabPlanRefused { cause: c } =>
+    gunbc.live_deploy.lab_host_plan.LabPlanRefused { cause: c } =>
       RetractPlanRefused {
         step: "lab-plan",
-        reason: join(["live-deploy retract refused: lab plan refused (", lab_plan_refusal_reason(cause: c) as String, ") (gunbc.design_argument::fail_closed: refuse, never widen)"], ""),
+        reason: join(["live-deploy retract refused: lab plan refused (", gunbc.live_deploy.lab_host_plan.lab_plan_refusal_reason(cause: c) as String, ") (gunbc.design_argument::fail_closed: refuse, never widen)"], ""),
       }
-    LabPlanReady { host: _, os_package_manager: _, tailscale_client: _, git_path: _, jq_path: _, timeout_path: _, worker_sandbox: _ } =>
+    gunbc.live_deploy.lab_host_plan.LabPlanReady { host: _, os_package_manager: _, tailscale_client: _, git_path: _, jq_path: _, timeout_path: _, worker_sandbox: _ } =>
       match spec.target.tailscale_client {
-        ScopedRemovalUnsupported { observed: v } =>
+        extdeps.tailscale.serve.ScopedRemovalUnsupported { observed: v } =>
           RetractPlanRefused {
             step: "tailscale-client",
-            reason: join(["live-deploy retract refused: this target's tailscale client is ", semver_version_label(v: v), ", below the 1.52 release that introduced scoped `serve <flags> off`. Removing the serve mapping would require the node-global reset, which destroys every other deployment's routing on this host (gunbc.design_argument::fail_closed: refuse, never widen)"], ""),
+            reason: join(["live-deploy retract refused: this target's tailscale client is ", extdeps.version.semver.semver_version_label(v: v), ", below the 1.52 release that introduced scoped `serve <flags> off`. Removing the serve mapping would require the node-global reset, which destroys every other deployment's routing on this host (gunbc.design_argument::fail_closed: refuse, never widen)"], ""),
           }
-        ScopedRemovalUnobserved { reason: r } =>
+        extdeps.tailscale.serve.ScopedRemovalUnobserved { reason: r } =>
           RetractPlanRefused {
             step: "tailscale-client",
             reason: join(["live-deploy retract refused: this target's tailscale client version is UNOBSERVED (", r, "), so whether scoped `serve <flags> off` exists on it is unknown. An unobserved version is not a capable one (gunbc.design_argument::fail_closed: refuse, never widen)"], ""),
           }
-        ScopedRemovalSupported { observed: _ } =>
-          deploy_retract_membership_plan(membership: membership_effects(plan: deployment_retract_plan(spec: spec)), spec: spec)
+        extdeps.tailscale.serve.ScopedRemovalSupported { observed: _ } =>
+          deploy_retract_membership_plan(membership: gunbc.membership_reconcile.membership_effects(plan: gunbc.live_deploy.emit.deployment_retract_plan(spec: spec)), spec: spec)
       }
   }
 }

@@ -1,41 +1,37 @@
 module gunbc.stage0.stage0_cargo_manifest
 
-import std.types { List, String, Bool, Int }
-import std.algebra { trim, string_contains }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type CargoManifestBinParse
-  = CargoManifestBinsParsed { authored_relative_paths: List<String> }
+  = CargoManifestBinsParsed { authored_relative_paths: std.types.List<String> }
   | CargoManifestBinsParseRefused { detail: String }
 
 type CargoBinScan {
   in_root: Bool
   open: Bool
-  path: Optional<String>
-  paths: List<String>
-  refusal: Optional<String>
+  path: std.optional.Optional<String>
+  paths: std.types.List<String>
+  refusal: std.optional.Optional<String>
   line_no: Int
 }
 
 fn parse_stage0_cargo_manifest_bins(manifest: String) -> CargoManifestBinParse {
   let scanned = fold(
     split(s: manifest, delimiter: "\n"),
-    init: CargoBinScan { in_root: true, open: false, path: Absent, paths: [] as List<String>, refusal: Absent, line_no: 0 },
-    f: (st, line) => cargo_bin_scan_line(st: st, line: trim(line))
+    init: CargoBinScan { in_root: true, open: false, path: std.optional.Absent, paths: [] as std.types.List<String>, refusal: std.optional.Absent, line_no: 0 },
+    f: (st, line) => cargo_bin_scan_line(st: st, line: std.algebra.trim(line))
   )
   let closed = cargo_bin_close(st: scanned)
   match closed.refusal {
-    Present { value: why } => CargoManifestBinsParseRefused { detail: why }
-    Absent => CargoManifestBinsParsed { authored_relative_paths: closed.paths }
+    std.optional.Present { value: why } => CargoManifestBinsParseRefused { detail: why }
+    std.optional.Absent => CargoManifestBinsParsed { authored_relative_paths: closed.paths }
   }
 }
 
 fn cargo_bin_scan_line(st: CargoBinScan, line: String) -> CargoBinScan {
   match st.refusal {
-    Present { value: _ } => st
-    Absent => cargo_bin_read_line(
-      st: CargoBinScan { in_root: st.in_root, open: st.open, path: st.path, paths: st.paths, refusal: Absent, line_no: st.line_no + 1 },
+    std.optional.Present { value: _ } => st
+    std.optional.Absent => cargo_bin_read_line(
+      st: CargoBinScan { in_root: st.in_root, open: st.open, path: st.path, paths: st.paths, refusal: std.optional.Absent, line_no: st.line_no + 1 },
       line: line
     )
   }
@@ -44,7 +40,7 @@ fn cargo_bin_scan_line(st: CargoBinScan, line: String) -> CargoBinScan {
 fn cargo_bin_refuse(st: CargoBinScan, why: String) -> CargoBinScan {
   CargoBinScan {
     in_root: st.in_root, open: st.open, path: st.path, paths: st.paths,
-    refusal: Present { value: join(["Cargo manifest line ", to_string(value: st.line_no), ": ", why], "") },
+    refusal: std.optional.Present { value: join(["Cargo manifest line ", to_string(value: st.line_no), ": ", why], "") },
     line_no: st.line_no
   }
 }
@@ -55,7 +51,7 @@ fn cargo_bin_read_line(st: CargoBinScan, line: String) -> CargoBinScan {
   } else if line == "[[bin]]" {
     cargo_bin_open(st: cargo_bin_close(st: st))
   } else if starts_with(s: line, prefix: "[") {
-    if string_contains(s: line, pattern: "bin") {
+    if std.algebra.string_contains(s: line, pattern: "bin") {
       cargo_bin_refuse(st: st, why: "a header that names bin is read only in the form [[bin]]")
     } else {
       cargo_bin_leave(st: cargo_bin_close(st: st))
@@ -71,13 +67,13 @@ fn cargo_bin_read_line(st: CargoBinScan, line: String) -> CargoBinScan {
 
 fn cargo_bin_open(st: CargoBinScan) -> CargoBinScan {
   match st.refusal {
-    Present { value: _ } => st
-    Absent => CargoBinScan { in_root: false, open: true, path: Absent, paths: st.paths, refusal: Absent, line_no: st.line_no }
+    std.optional.Present { value: _ } => st
+    std.optional.Absent => CargoBinScan { in_root: false, open: true, path: std.optional.Absent, paths: st.paths, refusal: std.optional.Absent, line_no: st.line_no }
   }
 }
 
 fn cargo_bin_leave(st: CargoBinScan) -> CargoBinScan {
-  CargoBinScan { in_root: false, open: false, path: Absent, paths: st.paths, refusal: st.refusal, line_no: st.line_no }
+  CargoBinScan { in_root: false, open: false, path: std.optional.Absent, paths: st.paths, refusal: st.refusal, line_no: st.line_no }
 }
 
 fn cargo_bin_close(st: CargoBinScan) -> CargoBinScan {
@@ -85,12 +81,12 @@ fn cargo_bin_close(st: CargoBinScan) -> CargoBinScan {
     st
   } else {
     match st.refusal {
-      Present { value: _ } => st
-      Absent =>
+      std.optional.Present { value: _ } => st
+      std.optional.Absent =>
         match st.path {
-          Absent => cargo_bin_refuse(st: st, why: "[[bin]] table missing path")
-          Present { value: p } =>
-            CargoBinScan { in_root: false, open: false, path: Absent, paths: concat(st.paths, [p]), refusal: Absent, line_no: st.line_no }
+          std.optional.Absent => cargo_bin_refuse(st: st, why: "[[bin]] table missing path")
+          std.optional.Present { value: p } =>
+            CargoBinScan { in_root: false, open: false, path: std.optional.Absent, paths: concat(st.paths, [p]), refusal: std.optional.Absent, line_no: st.line_no }
         }
     }
   }
@@ -98,21 +94,21 @@ fn cargo_bin_close(st: CargoBinScan) -> CargoBinScan {
 
 fn cargo_bin_member(st: CargoBinScan, line: String) -> CargoBinScan {
   match split(s: line, delimiter: "=") {
-    Empty => cargo_bin_refuse(st: st, why: "a line inside a [[bin]] table is not key = value")
-    Cons { head: key, tail: rest } =>
+    std.algebra.Empty => cargo_bin_refuse(st: st, why: "a line inside a [[bin]] table is not key = value")
+    std.algebra.Cons { head: key, tail: rest } =>
       match rest {
-        Empty => cargo_bin_refuse(st: st, why: "a line inside a [[bin]] table is not key = value")
-        Cons { head: _, tail: _ } =>
-          if trim(key) != "path" {
+        std.algebra.Empty => cargo_bin_refuse(st: st, why: "a line inside a [[bin]] table is not key = value")
+        std.algebra.Cons { head: _, tail: _ } =>
+          if std.algebra.trim(key) != "path" {
             st
           } else {
             match st.path {
-              Present { value: _ } => cargo_bin_refuse(st: st, why: "[[bin]] table names path twice")
-              Absent =>
-                match cargo_bin_basic_string(value: trim(join(rest, "="))) {
-                  Absent => cargo_bin_refuse(st: st, why: "[[bin]] path value must be a one-line TOML basic string with no escape")
-                  Present { value: p } =>
-                    CargoBinScan { in_root: false, open: true, path: Present { value: p }, paths: st.paths, refusal: Absent, line_no: st.line_no }
+              std.optional.Present { value: _ } => cargo_bin_refuse(st: st, why: "[[bin]] table names path twice")
+              std.optional.Absent =>
+                match cargo_bin_basic_string(value: std.algebra.trim(join(rest, "="))) {
+                  std.optional.Absent => cargo_bin_refuse(st: st, why: "[[bin]] path value must be a one-line TOML basic string with no escape")
+                  std.optional.Present { value: p } =>
+                    CargoBinScan { in_root: false, open: true, path: std.optional.Present { value: p }, paths: st.paths, refusal: std.optional.Absent, line_no: st.line_no }
                 }
             }
           }
@@ -120,15 +116,15 @@ fn cargo_bin_member(st: CargoBinScan, line: String) -> CargoBinScan {
   }
 }
 
-fn cargo_bin_basic_string(value: String) -> Optional<String> {
+fn cargo_bin_basic_string(value: String) -> std.optional.Optional<String> {
   match split(s: value, delimiter: "\"") {
-    Cons { head: before, tail: Cons { head: inner, tail: Cons { head: after, tail: Empty } } } =>
-      if before == "" && !string_contains(s: inner, pattern: "\\") && (trim(after) == "" || starts_with(s: trim(after), prefix: "#")) {
-        Present { value: inner }
+    std.algebra.Cons { head: before, tail: std.algebra.Cons { head: inner, tail: std.algebra.Cons { head: after, tail: std.algebra.Empty } } } =>
+      if before == "" && !std.algebra.string_contains(s: inner, pattern: "\\") && (std.algebra.trim(after) == "" || starts_with(s: std.algebra.trim(after), prefix: "#")) {
+        std.optional.Present { value: inner }
       } else {
-        Absent
+        std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
@@ -138,8 +134,8 @@ data stage0_package_root: String = "src/v1/stage0/"
 
 data stage0_source_dir_relative_to_package: String = "src/"
 
-data stage0_cargo_bin_paths_observation_ref: DeclarationRef = DeclarationRef {
+data stage0_cargo_bin_paths_observation_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.stage0.stage0_rust_host_observation",
   decl_name: "current_stage0_rust_source_observation",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }

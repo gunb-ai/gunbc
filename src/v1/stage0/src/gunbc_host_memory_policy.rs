@@ -12,9 +12,6 @@ use self::MemoryEnvelopeGrain::*;
 use self::MemoryEnvelopeRefusalCause::*;
 use self::MemoryEnvelopeRequirement::*;
 use self::UnmeasuredRoot::*;
-pub use crate::std_nat::Nat;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -22,38 +19,38 @@ use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
-pub fn stall_minimum_wall_ms() -> Nat {
+pub fn stall_minimum_wall_ms() -> i64 {
     thread_local! {
-        static CACHED: Nat = {
+        static CACHED: i64 = {
             30000
         };
     }
-    CACHED.with(|c: &Nat| c.clone())
+    CACHED.with(|c: &i64| c.clone())
 }
 
-pub fn stall_faults_per_minute() -> Nat {
+pub fn stall_faults_per_minute() -> i64 {
     thread_local! {
-        static CACHED: Nat = {
+        static CACHED: i64 = {
             6000
         };
     }
-    CACHED.with(|c: &Nat| c.clone())
+    CACHED.with(|c: &i64| c.clone())
 }
 
-pub fn stall_cpu_floor_basis_points() -> Nat {
+pub fn stall_cpu_floor_basis_points() -> i64 {
     thread_local! {
-        static CACHED: Nat = {
+        static CACHED: i64 = {
             2000
         };
     }
-    CACHED.with(|c: &Nat| c.clone())
+    CACHED.with(|c: &i64| c.clone())
 }
 
-pub fn stall_window_open(wall_ms: Nat) -> bool {
+pub fn stall_window_open(wall_ms: i64) -> bool {
     (wall_ms.clone() < stall_minimum_wall_ms())
 }
 
-pub fn stall_is_page_thrash(faults_per_minute: Nat, cpu_basis_points: Nat) -> bool {
+pub fn stall_is_page_thrash(faults_per_minute: i64, cpu_basis_points: i64) -> bool {
     ((faults_per_minute.clone() > stall_faults_per_minute())
         && (cpu_basis_points.clone() < stall_cpu_floor_basis_points()))
 }

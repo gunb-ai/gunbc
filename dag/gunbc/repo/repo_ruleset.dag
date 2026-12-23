@@ -1,122 +1,13 @@
 module gunbc.repo.repo_ruleset
 
-import extdeps.github.auth { github_rest }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.types { HttpStatus, NonEmptyStr }
-import std.error_primitives { Never }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.repository { gunbc_repository }
-import gunbc.witness.witness_floor_workflow { witness_floor_workflow_job_id, witness_floor_lane_timeout }
-import gunbc.required_ci_contract_epoch { required_ci_context_name }
-import gunbc.witness.witness_floor_lanes { required_lanes_roster }
-import std.measure { Minute, minute, minute_count, measure_add, MergeQueueEntryCount, merge_queue_entry_count, merge_queue_entry_count_value }
-import gunbc.ensure {
-  EnsurePolicy,
-  EnsureMayApply,
-  EnsureObservation,
-  EnsureObserved,
-  EnsureInaccessible,
-  EnsurePlan,
-  EnsurePlanAvailable,
-  EnsurePlanUnavailable,
-  ensure_decide,
-}
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import extdeps.github.actions { github_actions_app_integration_id }
-import extdeps.github.rulesets
-import extdeps.github.rulesets {
-  RequiredStatusCheckWire,
-  RulesetRuleWire,
-  RulesetConditionsWire,
-  RulesetRuleType,
-  CreationRule,
-  DeletionRule,
-  NonFastForwardRule,
-  RequiredLinearHistoryRule,
-  RequiredStatusChecksRule,
-  RulesetEnforcement,
-  RulesetActive,
-  RulesetTarget,
-  BranchTarget,
-  ReaderBypassStanding,
-  ThisReaderCannotBypass,
-  ThisReaderCanBypassPullRequestsOnly,
-  ThisReaderCanBypassAlways,
-  UnrecognizedReaderBypassStanding,
-  reader_bypass_standing_wire_label,
-  BypassActorRosterObservation,
-  BypassRosterObserved,
-  BypassRosterUnavailable,
-  RulesetBypassActor,
-  bypass_roster_unavailable_from_get,
-  RequiredStatusCheckStanding,
-  NoRequiredStatusChecksRule,
-  RequiredStatusChecks,
-  RequiredStatusChecksParametersIncomplete,
-  MultipleRequiredStatusChecksRules,
-  merge_queue_rule,
-  required_status_check_standing,
-  MergeQueueStanding,
-  NoMergeQueueRule,
-  MergeQueueConfigured,
-  MultipleMergeQueueRules,
-  MergeQueueParametersIncomplete,
-  MergeQueueGroupingStrategy,
-  AllGreenGrouping,
-  MergeQueueMergeMethod,
-  QueueSquash,
-  merge_queue_standing,
-  RulesetRuleParametersWire,
-  rule_is_merge_queue,
-  merge_queue_missing_fields,
-  merge_queue_str,
-  merge_queue_int,
-  merge_queue_grouping_strategy_wire_label,
-  merge_queue_merge_method_wire_label,
-  ruleset_rule_types,
-  MergeQueueRule,
-  ruleset_rule_type_wire_label,
-  ruleset_enforcement_wire_label,
-  ruleset_target_wire_label,
-  parse_ruleset_enforcement,
-  parse_ruleset_target,
-  parse_reader_bypass_standing,
-  github_ruleset_bypass_actor_type_repository_role,
-  github_ruleset_bypass_mode_always,
-  github_repository_role_id_maintain,
-  required_status_check_row,
-  required_status_checks_rule,
-  parameterless_rule,
-  ref_name_conditions,
-  default_branch_ref_alias,
-}
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestRefusal,
-  RestStatusRefused,
-  RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause,
-  RestBodyUndecodable,
-}
-import std.optional { Absent, Present }
-import extdeps.github.github { Repository }
-import std.algebra { non_empty_to_list }
-import std.goal_assessment {
-  ObservationAttempt, ObservationEstablished, ObservationRefused,
-  GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-  GoalInspected, GoalObservationRefused,
-  assess_by_deviations_and_unknowns,
-  inspect_goal,
-}
 
 data gunbc_passing_ci_ruleset_id: Int = 16178731
 data gunbc_passing_ci_ruleset_name: String = "passing CI"
 
 fn witness_floor_required_check_identities() -> List<String> {
   append(
-    [witness_floor_workflow_job_id],
-    items: map(non_empty_to_list(xs: required_lanes_roster()), lane => lane.job_id),
+    [gunbc.witness.witness_floor_workflow.witness_floor_workflow_job_id],
+    items: map(std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.required_lanes_roster()), lane => lane.job_id),
   )
 }
 
@@ -129,33 +20,33 @@ fn required_contexts_declaration_refusals(contexts: List<String>) -> List<String
 }
 
 fn desired_required_contexts() -> List<String> {
-  [required_ci_context_name as String]
+  [gunbc.required_ci_contract_epoch.required_ci_context_name as String]
 }
 
-data desired_ruleset_enforcement: RulesetEnforcement = RulesetActive
-data desired_ruleset_target: RulesetTarget = BranchTarget
+data desired_ruleset_enforcement: extdeps.github.rulesets.RulesetEnforcement = extdeps.github.rulesets.RulesetActive
+data desired_ruleset_target: extdeps.github.rulesets.RulesetTarget = extdeps.github.rulesets.BranchTarget
 
 data desired_strict_required_status_checks_policy: Bool = false
 data desired_do_not_enforce_on_create: Bool = false
 
-data desired_ruleset_bypass_standing: ReaderBypassStanding = ThisReaderCannotBypass
+data desired_ruleset_bypass_standing: extdeps.github.rulesets.ReaderBypassStanding = extdeps.github.rulesets.ThisReaderCannotBypass
 
-fn desired_ruleset_rule_types() -> List<RulesetRuleType> {
-  ruleset_rule_types(rules: desired_ruleset_rules())
+fn desired_ruleset_rule_types() -> List<extdeps.github.rulesets.RulesetRuleType> {
+  extdeps.github.rulesets.ruleset_rule_types(rules: desired_ruleset_rules())
 }
 
-fn desired_required_status_checks() -> List<RequiredStatusCheckWire> {
+fn desired_required_status_checks() -> List<extdeps.github.rulesets.RequiredStatusCheckWire> {
   map(desired_required_contexts(), c =>
-    required_status_check_row(context: c, integration_id: github_actions_app_integration_id))
+    extdeps.github.rulesets.required_status_check_row(context: c, integration_id: extdeps.github.actions.github_actions_app_integration_id))
 }
 
-fn desired_ruleset_rules_without_queue() -> List<RulesetRuleWire> {
+fn desired_ruleset_rules_without_queue() -> List<extdeps.github.rulesets.RulesetRuleWire> {
   [
-    parameterless_rule(t: CreationRule),
-    parameterless_rule(t: DeletionRule),
-    parameterless_rule(t: NonFastForwardRule),
-    parameterless_rule(t: RequiredLinearHistoryRule),
-    required_status_checks_rule(
+    extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.CreationRule),
+    extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.DeletionRule),
+    extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.NonFastForwardRule),
+    extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.RequiredLinearHistoryRule),
+    extdeps.github.rulesets.required_status_checks_rule(
       checks: desired_required_status_checks(),
       strict: desired_strict_required_status_checks_policy,
       do_not_enforce_on_create: desired_do_not_enforce_on_create,
@@ -163,7 +54,7 @@ fn desired_ruleset_rules_without_queue() -> List<RulesetRuleWire> {
   ]
 }
 
-fn desired_ruleset_rules() -> List<RulesetRuleWire> {
+fn desired_ruleset_rules() -> List<extdeps.github.rulesets.RulesetRuleWire> {
   match desired_merge_queue {
     MergeQueueUnsigned { proposal: _, awaiting: _ } => desired_ruleset_rules_without_queue()
     MergeQueueSignedOff { policy: p, ruling: _ } =>
@@ -171,8 +62,8 @@ fn desired_ruleset_rules() -> List<RulesetRuleWire> {
   }
 }
 
-fn merge_queue_rule_from_policy(policy: MergeQueuePolicy) -> RulesetRuleWire {
-  merge_queue_rule(
+fn merge_queue_rule_from_policy(policy: MergeQueuePolicy) -> extdeps.github.rulesets.RulesetRuleWire {
+  extdeps.github.rulesets.merge_queue_rule(
     grouping_strategy: policy.grouping_strategy,
     merge_method: policy.merge_method,
     check_response_timeout: policy.check_response_timeout,
@@ -183,72 +74,72 @@ fn merge_queue_rule_from_policy(policy: MergeQueuePolicy) -> RulesetRuleWire {
   )
 }
 
-fn desired_ruleset_conditions() -> RulesetConditionsWire {
-  ref_name_conditions(include: [default_branch_ref_alias], exclude: [])
+fn desired_ruleset_conditions() -> extdeps.github.rulesets.RulesetConditionsWire {
+  extdeps.github.rulesets.ref_name_conditions(include: [extdeps.github.rulesets.default_branch_ref_alias], exclude: [])
 }
 
 type MergeQueuePolicy {
-  grouping_strategy: MergeQueueGroupingStrategy
-  merge_method: MergeQueueMergeMethod
-  check_response_timeout: Minute
-  max_entries_to_build: MergeQueueEntryCount
-  max_entries_to_merge: MergeQueueEntryCount
-  min_entries_to_merge: MergeQueueEntryCount
-  min_entries_to_merge_wait: Minute
+  grouping_strategy: extdeps.github.rulesets.MergeQueueGroupingStrategy
+  merge_method: extdeps.github.rulesets.MergeQueueMergeMethod
+  check_response_timeout: std.measure.Minute
+  max_entries_to_build: std.measure.MergeQueueEntryCount
+  max_entries_to_merge: std.measure.MergeQueueEntryCount
+  min_entries_to_merge: std.measure.MergeQueueEntryCount
+  min_entries_to_merge_wait: std.measure.Minute
 }
 
 type MergeQueueDesire
-  = MergeQueueUnsigned { proposal: MergeQueuePolicy, awaiting: DissolutionCondition }
-  | MergeQueueSignedOff { policy: MergeQueuePolicy, ruling: NonEmptyStr }
+  = MergeQueueUnsigned { proposal: MergeQueuePolicy, awaiting: std.dissolution.DissolutionCondition }
+  | MergeQueueSignedOff { policy: MergeQueuePolicy, ruling: std.types.NonEmptyStr }
 
 type BypassRosterDesire
-  = BypassRosterUnsigned { awaiting: DissolutionCondition }
+  = BypassRosterUnsigned { awaiting: std.dissolution.DissolutionCondition }
   | BypassRosterSignedOff {
-      actors: List<RulesetBypassActor>,
-      ruling: NonEmptyStr,
-      restoration: DissolutionCondition,
+      actors: List<extdeps.github.rulesets.RulesetBypassActor>,
+      ruling: std.types.NonEmptyStr,
+      restoration: std.dissolution.DissolutionCondition,
     }
 
-data merge_queue_response_margin: Minute = minute(count: 30)
+data merge_queue_response_margin: std.measure.Minute = std.measure.minute(count: 30)
 
-fn merge_queue_check_response_timeout() -> Minute {
-  measure_add(a: witness_floor_lane_timeout, b: merge_queue_response_margin)
+fn merge_queue_check_response_timeout() -> std.measure.Minute {
+  std.measure.measure_add(a: gunbc.witness.witness_floor_workflow.witness_floor_lane_timeout, b: merge_queue_response_margin)
 }
 
 fn merge_queue_timeout_below_floor(policy: MergeQueuePolicy) -> Bool {
-  minute_count(policy.check_response_timeout) <= minute_count(witness_floor_lane_timeout)
+  std.measure.minute_count(policy.check_response_timeout) <= std.measure.minute_count(gunbc.witness.witness_floor_workflow.witness_floor_lane_timeout)
 }
 
 fn merge_queue_floor_aligned_policy() -> MergeQueuePolicy {
   MergeQueuePolicy {
-    grouping_strategy: AllGreenGrouping,
-    merge_method: QueueSquash,
+    grouping_strategy: extdeps.github.rulesets.AllGreenGrouping,
+    merge_method: extdeps.github.rulesets.QueueSquash,
     check_response_timeout: merge_queue_check_response_timeout(),
-    max_entries_to_build: merge_queue_entry_count(count: 5),
-    max_entries_to_merge: merge_queue_entry_count(count: 8),
-    min_entries_to_merge: merge_queue_entry_count(count: 2),
-    min_entries_to_merge_wait: minute(count: 10),
+    max_entries_to_build: std.measure.merge_queue_entry_count(count: 5),
+    max_entries_to_merge: std.measure.merge_queue_entry_count(count: 8),
+    min_entries_to_merge: std.measure.merge_queue_entry_count(count: 2),
+    min_entries_to_merge_wait: std.measure.minute(count: 10),
   }
 }
 
 data desired_merge_queue: MergeQueueDesire = MergeQueueSignedOff {
   policy: merge_queue_floor_aligned_policy(),
-  ruling: "Operator direction 2026-09-17: batch the queue -- build 5, merge groups of 2 to 8, wait 10 minutes for the minimum -- and keep ALLGREEN, so a group lands only when every entry in it passed rather than only the group head. The timeout stays merge_queue_check_response_timeout (the floor lane's own envelope plus a margin) and NOT the 90 the live rule carries: 90 is below that envelope, so a required run that is merely slow is dequeued as if it had failed. Supersedes the 2026-09-13 direction that set build 3 / merge 1 / wait 1. Re-derive live parameters with github.Rulesets.Get / verify, not a transcribed GET snapshot." as NonEmptyStr,
+  ruling: "Operator direction 2026-09-17: batch the queue -- build 5, merge groups of 2 to 8, wait 10 minutes for the minimum -- and keep ALLGREEN, so a group lands only when every entry in it passed rather than only the group head. The timeout stays merge_queue_check_response_timeout (the floor lane's own envelope plus a margin) and NOT the 90 the live rule carries: 90 is below that envelope, so a required run that is merely slow is dequeued as if it had failed. Supersedes the 2026-09-13 direction that set build 3 / merge 1 / wait 1. Re-derive live parameters with github.Rulesets.Get / verify, not a transcribed GET snapshot." as std.types.NonEmptyStr,
 }
 
 data desired_bypass_roster: BypassRosterDesire = BypassRosterSignedOff {
   actors: [
-    RulesetBypassActor {
-      actor_type: github_ruleset_bypass_actor_type_repository_role,
-      actor_id: github_repository_role_id_maintain,
-      bypass_mode: github_ruleset_bypass_mode_always,
+    extdeps.github.rulesets.RulesetBypassActor {
+      actor_type: extdeps.github.rulesets.github_ruleset_bypass_actor_type_repository_role,
+      actor_id: extdeps.github.rulesets.github_repository_role_id_maintain,
+      bypass_mode: extdeps.github.rulesets.github_ruleset_bypass_mode_always,
     }
   ],
-  ruling: "Operator emergency path; a bypass merge is a landing the composed run cannot vouch for — recorded, not forbidden. royal-eagle-761 2026-09-13: keep Maintain always-allow as desired until the operator rules to drop it, so the first converge is a Noop rather than stripping the path." as NonEmptyStr,
-  restoration: unbound_dissolution(description: "Operator ruling to drop Maintain always-allow from the passing-CI ruleset. Until that ruling this grant stays desired so Apply does not revoke a path the operator already enabled."),
+  ruling: "Operator emergency path; a bypass merge is a landing the composed run cannot vouch for — recorded, not forbidden. royal-eagle-761 2026-09-13: keep Maintain always-allow as desired until the operator rules to drop it, so the first converge is a Noop rather than stripping the path." as std.types.NonEmptyStr,
+  restoration: std.dissolution.unbound_dissolution(description: "Operator ruling to drop Maintain always-allow from the passing-CI ruleset. Until that ruling this grant stays desired so Apply does not revoke a path the operator already enabled."),
 }
 
-fn desired_bypass_actors() -> List<RulesetBypassActor> {
+fn desired_bypass_actors() -> List<extdeps.github.rulesets.RulesetBypassActor> {
   match desired_bypass_roster {
     BypassRosterUnsigned { awaiting: _ } => []
     BypassRosterSignedOff { actors: as_, ruling: _, restoration: _ } => as_
@@ -257,7 +148,7 @@ fn desired_bypass_actors() -> List<RulesetBypassActor> {
 
 type RepositoryRulesetGoal sole_constructor {
   policy: MergeQueuePolicy?
-  rules: List<RulesetRuleWire>
+  rules: List<extdeps.github.rulesets.RulesetRuleWire>
 }
 
 fn desired_repo_ruleset_goal() -> RepositoryRulesetGoal {
@@ -270,14 +161,14 @@ fn desired_repo_ruleset_goal() -> RepositoryRulesetGoal {
 fn desired_merge_queue_policy() -> MergeQueuePolicy? {
   match desired_merge_queue {
     MergeQueueUnsigned { proposal: _, awaiting: _ } => none
-    MergeQueueSignedOff { policy: p, ruling: _ } => Present { value: p }
+    MergeQueueSignedOff { policy: p, ruling: _ } => std.optional.Present { value: p }
   }
 }
 
-fn desired_merge_queue_standing() -> MergeQueueStanding {
+fn desired_merge_queue_standing() -> extdeps.github.rulesets.MergeQueueStanding {
   match desired_merge_queue_policy() {
-    Absent => NoMergeQueueRule
-    Present { value: p } => MergeQueueConfigured {
+    std.optional.Absent => extdeps.github.rulesets.NoMergeQueueRule
+    std.optional.Present { value: p } => extdeps.github.rulesets.MergeQueueConfigured {
       grouping_strategy: p.grouping_strategy,
       merge_method: p.merge_method,
       check_response_timeout: p.check_response_timeout,
@@ -290,36 +181,36 @@ fn desired_merge_queue_standing() -> MergeQueueStanding {
 }
 
 type RulesetReadRefusal
-  = RulesetReadStatusRefused { status: HttpStatus, body: String }
-  | RulesetReadTransportRefused { cause: NonEmptyStr }
-  | RulesetReadBodyUndecodable { status: HttpStatus, cause: NonEmptyStr }
+  = RulesetReadStatusRefused { status: std.types.HttpStatus, body: String }
+  | RulesetReadTransportRefused { cause: std.types.NonEmptyStr }
+  | RulesetReadBodyUndecodable { status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
 
 type RulesetObservation
   = RulesetObserved {
       name: String
-      enforcement: RulesetEnforcement
-      target: RulesetTarget
-      bypass: ReaderBypassStanding
+      enforcement: extdeps.github.rulesets.RulesetEnforcement
+      target: extdeps.github.rulesets.RulesetTarget
+      bypass: extdeps.github.rulesets.ReaderBypassStanding
       include: List<String>
       exclude: List<String>
-      rule_types: List<RulesetRuleType>
-      standing: RequiredStatusCheckStanding
-      merge_queue: MergeQueueStanding
-      bypass_roster: BypassActorRosterObservation
+      rule_types: List<extdeps.github.rulesets.RulesetRuleType>
+      standing: extdeps.github.rulesets.RequiredStatusCheckStanding
+      merge_queue: extdeps.github.rulesets.MergeQueueStanding
+      bypass_roster: extdeps.github.rulesets.BypassActorRosterObservation
     }
   | RulesetUnreadable { cause: RulesetReadRefusal }
 
-fn read_refusal_of_outcome(outcome: RestRefusal) -> RulesetReadRefusal {
+fn read_refusal_of_outcome(outcome: extdeps.transports.rest.RestRefusal) -> RulesetReadRefusal {
   match outcome {
-    RestStatusRefused { status: s, body: b } =>
+    extdeps.transports.rest.RestStatusRefused { status: s, body: b } =>
       RulesetReadStatusRefused { status: s, body: b }
-    RestTransportRefused { cause: c } =>
+    extdeps.transports.rest.RestTransportRefused { cause: c } =>
       RulesetReadTransportRefused { cause: c }
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let c = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let c = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       RulesetReadTransportRefused { cause: c }
     }
-    RestBodyUndecodable { status: s, cause: c } =>
+    extdeps.transports.rest.RestBodyUndecodable { status: s, cause: c } =>
       RulesetReadBodyUndecodable { status: s, cause: c }
   }
 }
@@ -336,29 +227,29 @@ fn render_read_refusal(cause: RulesetReadRefusal) -> String {
 }
 
 fn observe_repo_ruleset(owner: String, repo: String, ruleset_id: Int) -> RulesetObservation {
-  let read = github_rest(call: token => github.Rulesets.Get(
+  let read = extdeps.github.auth.github_rest(call: token => extdeps.github.rulesets.github.Rulesets.Get(
     auth_token: token,
     owner: owner,
     repo: repo,
     ruleset_id: ruleset_id,
   ))
   match read {
-    RestRefused { refusal } => RulesetUnreadable { cause: read_refusal_of_outcome(outcome: refusal) }
-    RestAnswered { answer: r } => RulesetObserved {
+    extdeps.transports.rest.RestRefused { refusal } => RulesetUnreadable { cause: read_refusal_of_outcome(outcome: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: r } => RulesetObserved {
       name: r.name,
-      enforcement: parse_ruleset_enforcement(raw: r.enforcement),
-      target: parse_ruleset_target(raw: r.target),
-      bypass: parse_reader_bypass_standing(raw: r.current_user_can_bypass),
+      enforcement: extdeps.github.rulesets.parse_ruleset_enforcement(raw: r.enforcement),
+      target: extdeps.github.rulesets.parse_ruleset_target(raw: r.target),
+      bypass: extdeps.github.rulesets.parse_reader_bypass_standing(raw: r.current_user_can_bypass),
       include: r.conditions.ref_name.include,
       exclude: r.conditions.ref_name.exclude,
-      rule_types: ruleset_rule_types(rules: r.rules),
-      standing: required_status_check_standing(rules: r.rules),
-      merge_queue: merge_queue_standing(rules: r.rules),
+      rule_types: extdeps.github.rulesets.ruleset_rule_types(rules: r.rules),
+      standing: extdeps.github.rulesets.required_status_check_standing(rules: r.rules),
+      merge_queue: extdeps.github.rulesets.merge_queue_standing(rules: r.rules),
       bypass_roster: match r.bypass_actors {
-        Absent => bypass_roster_unavailable_from_get(
+        std.optional.Absent => extdeps.github.rulesets.bypass_roster_unavailable_from_get(
           reader: "the credential this module's github.Rulesets.Get runs as"
         )
-        Present { value: actors } => BypassRosterObserved { actors: actors }
+        std.optional.Present { value: actors } => extdeps.github.rulesets.BypassRosterObserved { actors: actors }
       },
     }
   }
@@ -390,39 +281,39 @@ type RulesetDivergence
   | MergeQueueParametersUnreadable { missing: List<String> }
   | MergeQueueSettingDrift { setting: String, observed: String, desired: String }
 
-fn enforcement_divergences(observed: RulesetEnforcement) -> List<RulesetDivergence> {
-  let label = ruleset_enforcement_wire_label(e: observed)
-  if label == ruleset_enforcement_wire_label(e: desired_ruleset_enforcement) {
+fn enforcement_divergences(observed: extdeps.github.rulesets.RulesetEnforcement) -> List<RulesetDivergence> {
+  let label = extdeps.github.rulesets.ruleset_enforcement_wire_label(e: observed)
+  if label == extdeps.github.rulesets.ruleset_enforcement_wire_label(e: desired_ruleset_enforcement) {
     []
   } else {
     [RulesetEnforcementDrift { observed: label }]
   }
 }
 
-fn target_divergences(observed: RulesetTarget) -> List<RulesetDivergence> {
-  let label = ruleset_target_wire_label(t: observed)
-  if label == ruleset_target_wire_label(t: desired_ruleset_target) {
+fn target_divergences(observed: extdeps.github.rulesets.RulesetTarget) -> List<RulesetDivergence> {
+  let label = extdeps.github.rulesets.ruleset_target_wire_label(t: observed)
+  if label == extdeps.github.rulesets.ruleset_target_wire_label(t: desired_ruleset_target) {
     []
   } else {
     [RulesetTargetDrift { observed: label }]
   }
 }
 
-fn bypass_divergences(observed: ReaderBypassStanding) -> List<RulesetDivergence> {
+fn bypass_divergences(observed: extdeps.github.rulesets.ReaderBypassStanding) -> List<RulesetDivergence> {
   match observed {
-    ThisReaderCannotBypass => []
-    ThisReaderCanBypassPullRequestsOnly =>
-      [RulesetBypassGranted { observed: reader_bypass_standing_wire_label(b: observed) }]
-    ThisReaderCanBypassAlways =>
-      [RulesetBypassGranted { observed: reader_bypass_standing_wire_label(b: observed) }]
-    UnrecognizedReaderBypassStanding { raw: r } => [ReaderBypassStandingUnrecognized { raw: r }]
+    extdeps.github.rulesets.ThisReaderCannotBypass => []
+    extdeps.github.rulesets.ThisReaderCanBypassPullRequestsOnly =>
+      [RulesetBypassGranted { observed: extdeps.github.rulesets.reader_bypass_standing_wire_label(b: observed) }]
+    extdeps.github.rulesets.ThisReaderCanBypassAlways =>
+      [RulesetBypassGranted { observed: extdeps.github.rulesets.reader_bypass_standing_wire_label(b: observed) }]
+    extdeps.github.rulesets.UnrecognizedReaderBypassStanding { raw: r } => [ReaderBypassStandingUnrecognized { raw: r }]
   }
 }
 
-fn rule_presence_divergences(observed: List<RulesetRuleType>) -> List<RulesetDivergence> {
+fn rule_presence_divergences(observed: List<extdeps.github.rulesets.RulesetRuleType>) -> List<RulesetDivergence> {
   fold(desired_ruleset_rule_types(), init: [], f: fn(acc, wanted) {
-    let label = ruleset_rule_type_wire_label(t: wanted)
-    if any(observed, o => ruleset_rule_type_wire_label(t: o) == label) {
+    let label = extdeps.github.rulesets.ruleset_rule_type_wire_label(t: wanted)
+    if any(observed, o => extdeps.github.rulesets.ruleset_rule_type_wire_label(t: o) == label) {
       acc
     } else {
       append(acc, items: [RulesetRuleAbsent { rule: label }])
@@ -430,10 +321,10 @@ fn rule_presence_divergences(observed: List<RulesetRuleType>) -> List<RulesetDiv
   })
 }
 
-fn rule_unexpected_divergences(observed: List<RulesetRuleType>) -> List<RulesetDivergence> {
+fn rule_unexpected_divergences(observed: List<extdeps.github.rulesets.RulesetRuleType>) -> List<RulesetDivergence> {
   fold(observed, init: [], f: fn(acc, got) {
-    let label = ruleset_rule_type_wire_label(t: got)
-    if any(desired_ruleset_rule_types(), w => ruleset_rule_type_wire_label(t: w) == label) {
+    let label = extdeps.github.rulesets.ruleset_rule_type_wire_label(t: got)
+    if any(desired_ruleset_rule_types(), w => extdeps.github.rulesets.ruleset_rule_type_wire_label(t: w) == label) {
       acc
     } else {
       append(acc, items: [RulesetRuleUnexpected { rule: label }])
@@ -441,18 +332,18 @@ fn rule_unexpected_divergences(observed: List<RulesetRuleType>) -> List<RulesetD
   })
 }
 
-fn bypass_actor_identity(a: RulesetBypassActor) -> String {
+fn bypass_actor_identity(a: extdeps.github.rulesets.RulesetBypassActor) -> String {
   concat(concat(concat(a.actor_type, "/"), to_string(a.actor_id)), concat(" mode=", a.bypass_mode))
 }
 
-fn bypass_actor_eq(a: RulesetBypassActor, b: RulesetBypassActor) -> Bool {
+fn bypass_actor_eq(a: extdeps.github.rulesets.RulesetBypassActor, b: extdeps.github.rulesets.RulesetBypassActor) -> Bool {
   a.actor_type == b.actor_type && a.actor_id == b.actor_id && a.bypass_mode == b.bypass_mode
 }
 
-fn bypass_actor_unexpected_divergences(roster: BypassActorRosterObservation) -> List<RulesetDivergence> {
+fn bypass_actor_unexpected_divergences(roster: extdeps.github.rulesets.BypassActorRosterObservation) -> List<RulesetDivergence> {
   match roster {
-    BypassRosterUnavailable { reader: _, cause: _ } => []
-    BypassRosterObserved { actors: as_ } =>
+    extdeps.github.rulesets.BypassRosterUnavailable { reader: _, cause: _ } => []
+    extdeps.github.rulesets.BypassRosterObserved { actors: as_ } =>
       append(
         fold(as_, init: [], f: fn(acc, got) {
           if any(desired_bypass_actors(), w => bypass_actor_eq(a: w, b: got)) {
@@ -478,8 +369,8 @@ type SignedProjectionRefusal
   | ProjectedQueueAmbiguous { count: Int }
   | ProjectedQueueSettingDrift { field: String, declared: String, projected: String }
 
-fn projected_queue_drift(policy: MergeQueuePolicy, rules: List<RulesetRuleWire>) -> List<SignedProjectionRefusal> {
-  let matched = filter(rules, r => rule_is_merge_queue(rule: r))
+fn projected_queue_drift(policy: MergeQueuePolicy, rules: List<extdeps.github.rulesets.RulesetRuleWire>) -> List<SignedProjectionRefusal> {
+  let matched = filter(rules, r => extdeps.github.rulesets.rule_is_merge_queue(rule: r))
   if length(matched) == 0 {
     [NoQueueRuleProjected]
   } else {
@@ -488,9 +379,9 @@ fn projected_queue_drift(policy: MergeQueuePolicy, rules: List<RulesetRuleWire>)
     } else {
       fold(matched, init: [], f: fn(_, rule) {
         match rule.parameters {
-          Absent => [ProjectedQueueParametersIncomplete { missing: ["parameters"] }]
-          Present { value: p } =>
-            let missing = merge_queue_missing_fields(p: p)
+          std.optional.Absent => [ProjectedQueueParametersIncomplete { missing: ["parameters"] }]
+          std.optional.Present { value: p } =>
+            let missing = extdeps.github.rulesets.merge_queue_missing_fields(p: p)
             if length(missing) > 0 {
               [ProjectedQueueParametersIncomplete { missing: missing }]
             } else {
@@ -502,42 +393,42 @@ fn projected_queue_drift(policy: MergeQueuePolicy, rules: List<RulesetRuleWire>)
   }
 }
 
-fn projected_queue_field_drift(policy: MergeQueuePolicy, p: RulesetRuleParametersWire) -> List<SignedProjectionRefusal> {
+fn projected_queue_field_drift(policy: MergeQueuePolicy, p: extdeps.github.rulesets.RulesetRuleParametersWire) -> List<SignedProjectionRefusal> {
   concat_lists([
     drift_str(
       field: "grouping_strategy",
-      declared: merge_queue_grouping_strategy_wire_label(g: policy.grouping_strategy),
-      projected: merge_queue_str(v: p.grouping_strategy),
+      declared: extdeps.github.rulesets.merge_queue_grouping_strategy_wire_label(g: policy.grouping_strategy),
+      projected: extdeps.github.rulesets.merge_queue_str(v: p.grouping_strategy),
     ),
     drift_str(
       field: "merge_method",
-      declared: merge_queue_merge_method_wire_label(m: policy.merge_method),
-      projected: merge_queue_str(v: p.merge_method),
+      declared: extdeps.github.rulesets.merge_queue_merge_method_wire_label(m: policy.merge_method),
+      projected: extdeps.github.rulesets.merge_queue_str(v: p.merge_method),
     ),
     drift_int(
       field: "check_response_timeout_minutes",
-      declared: minute_count(policy.check_response_timeout),
-      projected: merge_queue_int(v: p.check_response_timeout_minutes),
+      declared: std.measure.minute_count(policy.check_response_timeout),
+      projected: extdeps.github.rulesets.merge_queue_int(v: p.check_response_timeout_minutes),
     ),
     drift_int(
       field: "max_entries_to_build",
-      declared: merge_queue_entry_count_value(policy.max_entries_to_build),
-      projected: merge_queue_int(v: p.max_entries_to_build),
+      declared: std.measure.merge_queue_entry_count_value(policy.max_entries_to_build),
+      projected: extdeps.github.rulesets.merge_queue_int(v: p.max_entries_to_build),
     ),
     drift_int(
       field: "max_entries_to_merge",
-      declared: merge_queue_entry_count_value(policy.max_entries_to_merge),
-      projected: merge_queue_int(v: p.max_entries_to_merge),
+      declared: std.measure.merge_queue_entry_count_value(policy.max_entries_to_merge),
+      projected: extdeps.github.rulesets.merge_queue_int(v: p.max_entries_to_merge),
     ),
     drift_int(
       field: "min_entries_to_merge",
-      declared: merge_queue_entry_count_value(policy.min_entries_to_merge),
-      projected: merge_queue_int(v: p.min_entries_to_merge),
+      declared: std.measure.merge_queue_entry_count_value(policy.min_entries_to_merge),
+      projected: extdeps.github.rulesets.merge_queue_int(v: p.min_entries_to_merge),
     ),
     drift_int(
       field: "min_entries_to_merge_wait_minutes",
-      declared: minute_count(policy.min_entries_to_merge_wait),
-      projected: merge_queue_int(v: p.min_entries_to_merge_wait_minutes),
+      declared: std.measure.minute_count(policy.min_entries_to_merge_wait),
+      projected: extdeps.github.rulesets.merge_queue_int(v: p.min_entries_to_merge_wait_minutes),
     ),
   ])
 }
@@ -570,33 +461,33 @@ fn render_signed_projection_refusal(r: SignedProjectionRefusal) -> String {
 
 fn signed_desire_projection_refusal_for(
   policy: MergeQueuePolicy?,
-  rules: List<RulesetRuleWire>,
-) -> NonEmptyStr? {
+  rules: List<extdeps.github.rulesets.RulesetRuleWire>,
+) -> std.types.NonEmptyStr? {
   match policy {
-    Absent =>
-      if length(filter(rules, r => rule_is_merge_queue(rule: r))) == 0 {
+    std.optional.Absent =>
+      if length(filter(rules, r => extdeps.github.rulesets.rule_is_merge_queue(rule: r))) == 0 {
         none
       } else {
-        Present {
-          value: "the merge queue is unsigned but the desired projection carries a merge_queue rule, so the goal states this dimension two ways and WHICH ONE IS THE DESIRE is undetermined" as NonEmptyStr
+        std.optional.Present {
+          value: "the merge queue is unsigned but the desired projection carries a merge_queue rule, so the goal states this dimension two ways and WHICH ONE IS THE DESIRE is undetermined" as std.types.NonEmptyStr
         }
       }
-    Present { value: p } => {
+    std.optional.Present { value: p } => {
       let drift = projected_queue_drift(policy: p, rules: rules)
       if length(drift) == 0 {
         none
       } else {
-        Present { value: concat(
+        std.optional.Present { value: concat(
           "the merge queue is signed off but the desired projection does not carry the signed policy, so the goal states this dimension two ways and which one is the desire is undetermined. ",
           join(map(drift, d => render_signed_projection_refusal(r: d)), "; "),
-        ) as NonEmptyStr }
+        ) as std.types.NonEmptyStr }
       }
     }
   }
 }
 
 fn ref_name_divergences(include: List<String>, exclude: List<String>) -> List<RulesetDivergence> {
-  let want = [default_branch_ref_alias]
+  let want = [extdeps.github.rulesets.default_branch_ref_alias]
   let include_ok = length(include) == length(want)
     && all(want, w => any(include, i => i == w))
   let head = if include_ok { [] } else { [RefNameIncludeDrift { observed: include }] }
@@ -638,14 +529,14 @@ fn context_roster_divergences(
   }
 }
 
-fn standing_divergences(standing: RequiredStatusCheckStanding) -> List<RulesetDivergence> {
+fn standing_divergences(standing: extdeps.github.rulesets.RequiredStatusCheckStanding) -> List<RulesetDivergence> {
   match standing {
-    NoRequiredStatusChecksRule => [RequiredStatusChecksRuleAbsent]
-    MultipleRequiredStatusChecksRules { count: n } =>
+    extdeps.github.rulesets.NoRequiredStatusChecksRule => [RequiredStatusChecksRuleAbsent]
+    extdeps.github.rulesets.MultipleRequiredStatusChecksRules { count: n } =>
       [RequiredStatusChecksRuleAmbiguous { count: n }]
-    RequiredStatusChecks { contexts: c, strict: s, do_not_enforce_on_create: d } =>
+    extdeps.github.rulesets.RequiredStatusChecks { contexts: c, strict: s, do_not_enforce_on_create: d } =>
       context_roster_divergences(contexts: c, strict: s, do_not_enforce_on_create: d)
-    RequiredStatusChecksParametersIncomplete { missing: ms } =>
+    extdeps.github.rulesets.RequiredStatusChecksParametersIncomplete { missing: ms } =>
       [RequiredStatusChecksParametersUnreadable { missing: ms }]
   }
 }
@@ -660,66 +551,66 @@ fn setting_drift(setting: String, observed: String, desired: String) -> List<Rul
 
 fn merge_queue_setting_drifts(
   policy: MergeQueuePolicy,
-  grouping: MergeQueueGroupingStrategy,
-  method: MergeQueueMergeMethod,
-  timeout: Minute,
-  build: MergeQueueEntryCount,
-  merge_max: MergeQueueEntryCount,
-  merge_min: MergeQueueEntryCount,
-  wait: Minute,
+  grouping: extdeps.github.rulesets.MergeQueueGroupingStrategy,
+  method: extdeps.github.rulesets.MergeQueueMergeMethod,
+  timeout: std.measure.Minute,
+  build: std.measure.MergeQueueEntryCount,
+  merge_max: std.measure.MergeQueueEntryCount,
+  merge_min: std.measure.MergeQueueEntryCount,
+  wait: std.measure.Minute,
 ) -> List<RulesetDivergence> {
   fold(
     [
       setting_drift(
         setting: "merge_method",
-        observed: merge_queue_merge_method_wire_label(m: method),
-        desired: merge_queue_merge_method_wire_label(m: policy.merge_method),
+        observed: extdeps.github.rulesets.merge_queue_merge_method_wire_label(m: method),
+        desired: extdeps.github.rulesets.merge_queue_merge_method_wire_label(m: policy.merge_method),
       ),
       setting_drift(
         setting: "check_response_timeout_minutes",
-        observed: to_string(minute_count(timeout)),
-        desired: to_string(minute_count(policy.check_response_timeout)),
+        observed: to_string(std.measure.minute_count(timeout)),
+        desired: to_string(std.measure.minute_count(policy.check_response_timeout)),
       ),
       setting_drift(
         setting: "max_entries_to_build",
-        observed: to_string(merge_queue_entry_count_value(build)),
-        desired: to_string(merge_queue_entry_count_value(policy.max_entries_to_build)),
+        observed: to_string(std.measure.merge_queue_entry_count_value(build)),
+        desired: to_string(std.measure.merge_queue_entry_count_value(policy.max_entries_to_build)),
       ),
       setting_drift(
         setting: "max_entries_to_merge",
-        observed: to_string(merge_queue_entry_count_value(merge_max)),
-        desired: to_string(merge_queue_entry_count_value(policy.max_entries_to_merge)),
+        observed: to_string(std.measure.merge_queue_entry_count_value(merge_max)),
+        desired: to_string(std.measure.merge_queue_entry_count_value(policy.max_entries_to_merge)),
       ),
       setting_drift(
         setting: "min_entries_to_merge",
-        observed: to_string(merge_queue_entry_count_value(merge_min)),
-        desired: to_string(merge_queue_entry_count_value(policy.min_entries_to_merge)),
+        observed: to_string(std.measure.merge_queue_entry_count_value(merge_min)),
+        desired: to_string(std.measure.merge_queue_entry_count_value(policy.min_entries_to_merge)),
       ),
       setting_drift(
         setting: "min_entries_to_merge_wait_minutes",
-        observed: to_string(minute_count(wait)),
-        desired: to_string(minute_count(policy.min_entries_to_merge_wait)),
+        observed: to_string(std.measure.minute_count(wait)),
+        desired: to_string(std.measure.minute_count(policy.min_entries_to_merge_wait)),
       ),
     ],
     init: setting_drift(
       setting: "grouping_strategy",
-      observed: merge_queue_grouping_strategy_wire_label(g: grouping),
-      desired: merge_queue_grouping_strategy_wire_label(g: policy.grouping_strategy),
+      observed: extdeps.github.rulesets.merge_queue_grouping_strategy_wire_label(g: grouping),
+      desired: extdeps.github.rulesets.merge_queue_grouping_strategy_wire_label(g: policy.grouping_strategy),
     ),
     f: fn(acc, more) { append(acc, items: more) },
   )
 }
 
-fn merge_queue_divergences(policy: MergeQueuePolicy?, observed: MergeQueueStanding) -> List<RulesetDivergence> {
+fn merge_queue_divergences(policy: MergeQueuePolicy?, observed: extdeps.github.rulesets.MergeQueueStanding) -> List<RulesetDivergence> {
   match observed {
-    MultipleMergeQueueRules { count: n } => [MergeQueueRuleAmbiguous { count: n }]
-    MergeQueueParametersIncomplete { missing: ms } => [MergeQueueParametersUnreadable { missing: ms }]
-    NoMergeQueueRule =>
+    extdeps.github.rulesets.MultipleMergeQueueRules { count: n } => [MergeQueueRuleAmbiguous { count: n }]
+    extdeps.github.rulesets.MergeQueueParametersIncomplete { missing: ms } => [MergeQueueParametersUnreadable { missing: ms }]
+    extdeps.github.rulesets.NoMergeQueueRule =>
       match policy {
-        Absent => []
-        Present { value: _ } => [MergeQueueRuleAbsent]
+        std.optional.Absent => []
+        std.optional.Present { value: _ } => [MergeQueueRuleAbsent]
       }
-    MergeQueueConfigured {
+    extdeps.github.rulesets.MergeQueueConfigured {
       grouping_strategy: g,
       merge_method: m,
       check_response_timeout: t,
@@ -729,11 +620,11 @@ fn merge_queue_divergences(policy: MergeQueuePolicy?, observed: MergeQueueStandi
       min_entries_to_merge_wait: w,
     } =>
       match policy {
-        Absent => [MergeQueueUndeclared {
-          grouping_strategy: merge_queue_grouping_strategy_wire_label(g: g),
-          merge_method: merge_queue_merge_method_wire_label(m: m),
+        std.optional.Absent => [MergeQueueUndeclared {
+          grouping_strategy: extdeps.github.rulesets.merge_queue_grouping_strategy_wire_label(g: g),
+          merge_method: extdeps.github.rulesets.merge_queue_merge_method_wire_label(m: m),
         }]
-        Present { value: p } => merge_queue_setting_drifts(
+        std.optional.Present { value: p } => merge_queue_setting_drifts(
           policy: p,
           grouping: g,
           method: m,
@@ -758,14 +649,14 @@ fn name_divergences(observed: String) -> List<RulesetDivergence> {
 fn observed_ruleset_divergences_for(
   goal: RepositoryRulesetGoal,
   name: String,
-  enforcement: RulesetEnforcement,
-  target: RulesetTarget,
-  bypass: ReaderBypassStanding,
+  enforcement: extdeps.github.rulesets.RulesetEnforcement,
+  target: extdeps.github.rulesets.RulesetTarget,
+  bypass: extdeps.github.rulesets.ReaderBypassStanding,
   include: List<String>,
   exclude: List<String>,
-  rule_types: List<RulesetRuleType>,
-  standing: RequiredStatusCheckStanding,
-  merge_queue: MergeQueueStanding,
+  rule_types: List<extdeps.github.rulesets.RulesetRuleType>,
+  standing: extdeps.github.rulesets.RequiredStatusCheckStanding,
+  merge_queue: extdeps.github.rulesets.MergeQueueStanding,
 ) -> List<RulesetDivergence> {
   fold(
     [
@@ -858,15 +749,15 @@ fn observation_divergences(goal: RepositoryRulesetGoal, observation: RulesetObse
   }
 }
 
-fn observed_required_checks(standing: RequiredStatusCheckStanding) -> List<RequiredStatusCheckWire> {
+fn observed_required_checks(standing: extdeps.github.rulesets.RequiredStatusCheckStanding) -> List<extdeps.github.rulesets.RequiredStatusCheckWire> {
   match standing {
-    NoRequiredStatusChecksRule => []
-    MultipleRequiredStatusChecksRules { count: _ } => []
-    RequiredStatusChecksParametersIncomplete { missing: _ } => []
-    RequiredStatusChecks { contexts: c, strict: _, do_not_enforce_on_create: _ } =>
-      map(c, ctx => required_status_check_row(
+    extdeps.github.rulesets.NoRequiredStatusChecksRule => []
+    extdeps.github.rulesets.MultipleRequiredStatusChecksRules { count: _ } => []
+    extdeps.github.rulesets.RequiredStatusChecksParametersIncomplete { missing: _ } => []
+    extdeps.github.rulesets.RequiredStatusChecks { contexts: c, strict: _, do_not_enforce_on_create: _ } =>
+      map(c, ctx => extdeps.github.rulesets.required_status_check_row(
         context: ctx,
-        integration_id: github_actions_app_integration_id,
+        integration_id: extdeps.github.actions.github_actions_app_integration_id,
       ))
   }
 }
@@ -907,8 +798,8 @@ fn converged_evidence_of(
       writes_applied: writes,
       removals_applied: removals,
       required_contexts: map(observed_required_checks(standing: st), c => c.context),
-      enforcement: ruleset_enforcement_wire_label(e: e),
-      reader_cannot_bypass: match b { ThisReaderCannotBypass => true ThisReaderCanBypassPullRequestsOnly => false ThisReaderCanBypassAlways => false UnrecognizedReaderBypassStanding { raw: _ } => false },
+      enforcement: extdeps.github.rulesets.ruleset_enforcement_wire_label(e: e),
+      reader_cannot_bypass: match b { extdeps.github.rulesets.ThisReaderCannotBypass => true extdeps.github.rulesets.ThisReaderCanBypassPullRequestsOnly => false extdeps.github.rulesets.ThisReaderCanBypassAlways => false extdeps.github.rulesets.UnrecognizedReaderBypassStanding { raw: _ } => false },
     }
   }
 }
@@ -918,14 +809,14 @@ type RulesetReadRequest sole_constructor {
 }
 
 type RulesetUnknown
-  = RulesetBypassRosterUnobservable { reader: NonEmptyStr, detail: NonEmptyStr }
-  | RulesetMergeQueueDesireSelfInconsistent { detail: NonEmptyStr }
+  = RulesetBypassRosterUnobservable { reader: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | RulesetMergeQueueDesireSelfInconsistent { detail: std.types.NonEmptyStr }
 
-fn ruleset_unknowns(roster: BypassActorRosterObservation) -> List<RulesetUnknown> {
+fn ruleset_unknowns(roster: extdeps.github.rulesets.BypassActorRosterObservation) -> List<RulesetUnknown> {
   match roster {
-    BypassRosterUnavailable { reader: r, cause: c } =>
+    extdeps.github.rulesets.BypassRosterUnavailable { reader: r, cause: c } =>
       [RulesetBypassRosterUnobservable { reader: r, detail: c }]
-    BypassRosterObserved { actors: _ } => []
+    extdeps.github.rulesets.BypassRosterObserved { actors: _ } => []
   }
 }
 
@@ -950,8 +841,8 @@ fn observation_unknowns(observation: RulesetObservation) -> List<RulesetUnknown>
 fn ruleset_assess(
   goal: RepositoryRulesetGoal,
   observed: RulesetObservation,
-) -> GoalAssessment<RepoRulesetConvergedEvidence, RulesetDivergence, RulesetUnknown, Never> {
-  assess_by_deviations_and_unknowns(
+) -> std.goal_assessment.GoalAssessment<RepoRulesetConvergedEvidence, RulesetDivergence, RulesetUnknown, std.error_primitives.Never> {
+  std.goal_assessment.assess_by_deviations_and_unknowns(
     evidence: converged_evidence_of(writes: 0, removals: 0, observation: observed),
     deviations: observation_divergences(goal: goal, observation: observed),
     unknowns: append(
@@ -963,26 +854,26 @@ fn ruleset_assess(
 
 fn merge_queue_desire_unknowns(
   policy: MergeQueuePolicy?,
-  rules: List<RulesetRuleWire>,
+  rules: List<extdeps.github.rulesets.RulesetRuleWire>,
 ) -> List<RulesetUnknown> {
   match signed_desire_projection_refusal_for(policy: policy, rules: rules) {
-    Absent => []
-    Present { value: detail } =>
+    std.optional.Absent => []
+    std.optional.Present { value: detail } =>
       [RulesetMergeQueueDesireSelfInconsistent { detail: detail }]
   }
 }
 
 fn observe_repo_ruleset_attempt(
-  subject: Repository,
+  subject: extdeps.github.github.Repository,
   request: RulesetReadRequest,
-) -> ObservationAttempt<RulesetObservation, RulesetReadRefusal> {
+) -> std.goal_assessment.ObservationAttempt<RulesetObservation, RulesetReadRefusal> {
   let observed = observe_repo_ruleset(
     owner: subject.owner,
     repo: subject.name,
     ruleset_id: request.ruleset_id,
   )
   match observed {
-    RulesetUnreadable { cause: cause } => ObservationRefused { cause: cause }
+    RulesetUnreadable { cause: cause } => std.goal_assessment.ObservationRefused { cause: cause }
     RulesetObserved {
       name: _,
       enforcement: _,
@@ -994,7 +885,7 @@ fn observe_repo_ruleset_attempt(
       standing: _,
       merge_queue: _,
       bypass_roster: _,
-    } => ObservationEstablished { observed: observed }
+    } => std.goal_assessment.ObservationEstablished { observed: observed }
   }
 }
 
@@ -1022,52 +913,52 @@ fn render_unknowns(us: List<RulesetUnknown>) -> String {
   join(map(us, u => render_unknown(u: u)), "; ")
 }
 
-fn verify() -> ProcessExit {
-  match inspect_goal(
-    subject: gunbc_repository,
+fn verify() -> std.process.ProcessExit {
+  match std.goal_assessment.inspect_goal(
+    subject: gunbc.repository.gunbc_repository,
     goal: desired_repo_ruleset_goal(),
     request: RulesetReadRequest { ruleset_id: gunbc_passing_ci_ruleset_id },
     observe: observe_repo_ruleset_attempt,
     assess: ruleset_assess,
   ) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => ExitSuccess
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: cause } =>
-      exit_failure(reason: concat("repo ruleset verify refused: ", render_read_refusal(cause: cause)))
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations: ds } } =>
-      exit_failure(reason: concat(
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } => std.process.ExitSuccess
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: cause } =>
+      std.process.exit_failure(reason: concat("repo ruleset verify refused: ", render_read_refusal(cause: cause)))
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
+      std.process.exit_failure(reason: concat(
         "repo ruleset verify refused: the live ruleset has drifted from the desired projection -- ",
-        render_divergences(ds: non_empty_to_list(xs: ds)),
+        render_divergences(ds: std.algebra.non_empty_to_list(xs: ds)),
       ))
-    GoalInspected {
+    std.goal_assessment.GoalInspected {
       subject: _,
       goal: _,
       request: _,
       observed: _,
-      assessment: GoalIndeterminate { known_deviations: ds, unknowns: us },
+      assessment: std.goal_assessment.GoalIndeterminate { known_deviations: ds, unknowns: us },
     } =>
-      exit_failure(reason: join(
+      std.process.exit_failure(reason: join(
         [
           "repo ruleset verify refused: the live ruleset could not be fully assessed -- ",
-          render_unknowns(us: non_empty_to_list(xs: us)),
+          render_unknowns(us: std.algebra.non_empty_to_list(xs: us)),
           if length(ds) == 0 { "" } else { concat(" -- and it has ALSO drifted: ", render_divergences(ds: ds)) },
         ],
         "",
       ))
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalAssessmentRefused { cause: _ } } =>
-      exit_failure(reason: "repo ruleset verify refused: unreachable assessment refusal")
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalAssessmentRefused { cause: _ } } =>
+      std.process.exit_failure(reason: "repo ruleset verify refused: unreachable assessment refusal")
   }
 }
 
 type RepoRulesetApplyPlan sole_constructor {
   ruleset_id: Int
-  rules: List<RulesetRuleWire>
-  bypass_actors: List<RulesetBypassActor>
+  rules: List<extdeps.github.rulesets.RulesetRuleWire>
+  bypass_actors: List<extdeps.github.rulesets.RulesetBypassActor>
 }
 
 fn passing_ci_ruleset_observation() -> RulesetObservation {
   observe_repo_ruleset(
-    owner: gunbc_repository.owner,
-    repo: gunbc_repository.name,
+    owner: gunbc.repository.gunbc_repository.owner,
+    repo: gunbc.repository.gunbc_repository.name,
     ruleset_id: gunbc_passing_ci_ruleset_id,
   )
 }
@@ -1088,10 +979,10 @@ fn ruleset_observation_satisfies_goal(observed: RulesetObservation) -> Bool {
       bypass_roster: _,
     } =>
       match ruleset_assess(goal: desired_repo_ruleset_goal(), observed: observed) {
-        GoalSatisfied { evidence: _ } => true
-        GoalDiverged { deviations: _ } => false
-        GoalIndeterminate { known_deviations: _, unknowns: _ } => false
-        GoalAssessmentRefused { cause: _ } => false
+        std.goal_assessment.GoalSatisfied { evidence: _ } => true
+        std.goal_assessment.GoalDiverged { deviations: _ } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: _ } => false
       }
   }
 }
@@ -1112,23 +1003,23 @@ fn ruleset_observation_mismatch_reason(observed: RulesetObservation) -> String {
       bypass_roster: _,
     } =>
       match ruleset_assess(goal: desired_repo_ruleset_goal(), observed: observed) {
-        GoalSatisfied { evidence: _ } => "live ruleset already equals the declaration"
-        GoalDiverged { deviations: ds } => render_divergences(ds: non_empty_to_list(xs: ds))
-        GoalIndeterminate { known_deviations: ds, unknowns: us } => join(
+        std.goal_assessment.GoalSatisfied { evidence: _ } => "live ruleset already equals the declaration"
+        std.goal_assessment.GoalDiverged { deviations: ds } => render_divergences(ds: std.algebra.non_empty_to_list(xs: ds))
+        std.goal_assessment.GoalIndeterminate { known_deviations: ds, unknowns: us } => join(
           [
-            render_unknowns(us: non_empty_to_list(xs: us)),
+            render_unknowns(us: std.algebra.non_empty_to_list(xs: us)),
             if length(ds) == 0 { "" } else { concat(" -- ", render_divergences(ds: ds)) },
           ],
           "",
         )
-        GoalAssessmentRefused { cause: _ } => "unreachable assessment refusal"
+        std.goal_assessment.GoalAssessmentRefused { cause: _ } => "unreachable assessment refusal"
       }
   }
 }
 
-fn ensure_observation_of_ruleset(observed: RulesetObservation) -> EnsureObservation<RulesetObservation> {
+fn ensure_observation_of_ruleset(observed: RulesetObservation) -> gunbc.ensure.EnsureObservation<RulesetObservation> {
   match observed {
-    RulesetUnreadable { cause: c } => EnsureInaccessible { reason: render_read_refusal(cause: c) }
+    RulesetUnreadable { cause: c } => gunbc.ensure.EnsureInaccessible { reason: render_read_refusal(cause: c) }
     RulesetObserved {
       name: _,
       enforcement: _,
@@ -1140,16 +1031,16 @@ fn ensure_observation_of_ruleset(observed: RulesetObservation) -> EnsureObservat
       standing: _,
       merge_queue: _,
       bypass_roster: _,
-    } => EnsureObserved { evidence: observed }
+    } => gunbc.ensure.EnsureObserved { evidence: observed }
   }
 }
 
-fn undetermined_desire_put_reason(policy: MergeQueuePolicy?, rules: List<RulesetRuleWire>) -> String? {
+fn undetermined_desire_put_reason(policy: MergeQueuePolicy?, rules: List<extdeps.github.rulesets.RulesetRuleWire>) -> String? {
   let us = merge_queue_desire_unknowns(policy: policy, rules: rules)
   if length(us) == 0 {
     none
   } else {
-    Present {
+    std.optional.Present {
       value: concat(
         "refusing to PUT: the desire is undetermined -- ",
         render_unknowns(us: us),
@@ -1158,7 +1049,7 @@ fn undetermined_desire_put_reason(policy: MergeQueuePolicy?, rules: List<Ruleset
   }
 }
 
-fn repo_ruleset_ensure_plan(observed: RulesetObservation) -> EnsurePlan<RepoRulesetApplyPlan> {
+fn repo_ruleset_ensure_plan(observed: RulesetObservation) -> gunbc.ensure.EnsurePlan<RepoRulesetApplyPlan> {
   repo_ruleset_ensure_plan_for(
     observed: observed,
     policy: desired_merge_queue_policy(),
@@ -1169,11 +1060,11 @@ fn repo_ruleset_ensure_plan(observed: RulesetObservation) -> EnsurePlan<RepoRule
 fn repo_ruleset_ensure_plan_for(
   observed: RulesetObservation,
   policy: MergeQueuePolicy?,
-  rules: List<RulesetRuleWire>,
-) -> EnsurePlan<RepoRulesetApplyPlan> {
+  rules: List<extdeps.github.rulesets.RulesetRuleWire>,
+) -> gunbc.ensure.EnsurePlan<RepoRulesetApplyPlan> {
   let declared_bad = required_contexts_declaration_refusals(contexts: desired_required_contexts())
   if length(declared_bad) > 0 {
-    EnsurePlanUnavailable {
+    gunbc.ensure.EnsurePlanUnavailable {
       reason: concat(
         "declared required check absent from the required-lane roster: ",
         join(declared_bad, ", "),
@@ -1184,11 +1075,11 @@ fn repo_ruleset_ensure_plan_for(
       policy: policy,
       rules: rules,
     ) {
-      Present { value: why } => EnsurePlanUnavailable { reason: why }
-      Absent =>
+      std.optional.Present { value: why } => gunbc.ensure.EnsurePlanUnavailable { reason: why }
+      std.optional.Absent =>
         match observed {
       RulesetUnreadable { cause: c } =>
-        EnsurePlanUnavailable { reason: render_read_refusal(cause: c) }
+        gunbc.ensure.EnsurePlanUnavailable { reason: render_read_refusal(cause: c) }
       RulesetObserved {
         name: _,
         enforcement: _,
@@ -1202,8 +1093,8 @@ fn repo_ruleset_ensure_plan_for(
         bypass_roster: roster,
       } =>
         match roster {
-          BypassRosterUnavailable { reader: r, cause: c } =>
-            EnsurePlanUnavailable {
+          extdeps.github.rulesets.BypassRosterUnavailable { reader: r, cause: c } =>
+            gunbc.ensure.EnsurePlanUnavailable {
               reason: join(
                 [
                   "refusing to PUT the ruleset while bypass_actors are unobservable (",
@@ -1214,12 +1105,12 @@ fn repo_ruleset_ensure_plan_for(
                 "",
               )
             }
-          BypassRosterObserved { actors: _ } => {
+          extdeps.github.rulesets.BypassRosterObserved { actors: _ } => {
             let destroy = divergences_a_put_would_destroy(
               ds: observation_divergences(goal: desired_repo_ruleset_goal(), observation: observed),
             )
             if length(destroy) > 0 {
-              EnsurePlanUnavailable {
+              gunbc.ensure.EnsurePlanUnavailable {
                 reason: concat(
                   "refusing to PUT: whole-ruleset apply would delete undeclared live state -- ",
                   render_divergences(ds: destroy),
@@ -1268,23 +1159,23 @@ fn divergences_a_put_would_destroy(ds: List<RulesetDivergence>) -> List<RulesetD
   filter(ds, d => put_would_destroy_undeclared_or_unread_live_state(d: d))
 }
 
-fn merge_queue_put_plan() -> EnsurePlan<RepoRulesetApplyPlan> {
+fn merge_queue_put_plan() -> gunbc.ensure.EnsurePlan<RepoRulesetApplyPlan> {
   match desired_merge_queue_policy() {
-    Absent =>
-      EnsurePlanAvailable {
+    std.optional.Absent =>
+      gunbc.ensure.EnsurePlanAvailable {
         plan: RepoRulesetApplyPlan {
           ruleset_id: gunbc_passing_ci_ruleset_id,
           rules: desired_ruleset_rules(),
           bypass_actors: desired_bypass_actors(),
         }
       }
-    Present { value: p } =>
+    std.optional.Present { value: p } =>
       if merge_queue_timeout_below_floor(policy: p) {
-        EnsurePlanUnavailable {
+        gunbc.ensure.EnsurePlanUnavailable {
           reason: "refusing to PUT a merge_queue check_response_timeout at or below the floor lane envelope",
         }
       } else {
-        EnsurePlanAvailable {
+        gunbc.ensure.EnsurePlanAvailable {
           plan: RepoRulesetApplyPlan {
             ruleset_id: gunbc_passing_ci_ruleset_id,
             rules: desired_ruleset_rules(),
@@ -1295,7 +1186,7 @@ fn merge_queue_put_plan() -> EnsurePlan<RepoRulesetApplyPlan> {
   }
 }
 
-fn repo_ruleset_ensure_decision(observed: RulesetObservation) -> UpsertDecision<RepoRulesetApplyPlan> {
+fn repo_ruleset_ensure_decision(observed: RulesetObservation) -> std.upsert_decision.UpsertDecision<RepoRulesetApplyPlan> {
   repo_ruleset_ensure_decision_for(
     observed: observed,
     policy: desired_merge_queue_policy(),
@@ -1306,10 +1197,10 @@ fn repo_ruleset_ensure_decision(observed: RulesetObservation) -> UpsertDecision<
 fn repo_ruleset_ensure_decision_for(
   observed: RulesetObservation,
   policy: MergeQueuePolicy?,
-  rules: List<RulesetRuleWire>,
-) -> UpsertDecision<RepoRulesetApplyPlan> {
-  ensure_decide(
-    policy: EnsureMayApply,
+  rules: List<extdeps.github.rulesets.RulesetRuleWire>,
+) -> std.upsert_decision.UpsertDecision<RepoRulesetApplyPlan> {
+  gunbc.ensure.ensure_decide(
+    policy: gunbc.ensure.EnsureMayApply,
     observation: ensure_observation_of_ruleset(observed: observed),
     observation_satisfies: ruleset_observation_satisfies_goal(observed: observed),
     mismatch_reason: ruleset_observation_mismatch_reason(observed: observed),
@@ -1318,39 +1209,39 @@ fn repo_ruleset_ensure_decision_for(
 }
 
 fn apply_repo_ruleset_plan(plan: RepoRulesetApplyPlan) -> RulesetReadRefusal? {
-  match github_rest(call: token => github.Rulesets.Update(
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.rulesets.github.Rulesets.Update(
     auth_token: token,
-    owner: gunbc_repository.owner,
-    repo: gunbc_repository.name,
+    owner: gunbc.repository.gunbc_repository.owner,
+    repo: gunbc.repository.gunbc_repository.name,
     ruleset_id: plan.ruleset_id,
     name: gunbc_passing_ci_ruleset_name,
-    target: ruleset_target_wire_label(t: desired_ruleset_target),
-    enforcement: ruleset_enforcement_wire_label(e: desired_ruleset_enforcement),
+    target: extdeps.github.rulesets.ruleset_target_wire_label(t: desired_ruleset_target),
+    enforcement: extdeps.github.rulesets.ruleset_enforcement_wire_label(e: desired_ruleset_enforcement),
     conditions: desired_ruleset_conditions(),
     rules: plan.rules,
     bypass_actors: plan.bypass_actors,
   )) {
-    RestAnswered { answer: _ } => none
-    RestRefused { refusal } => Present { value: read_refusal_of_outcome(outcome: refusal) }
+    extdeps.transports.rest.RestAnswered { answer: _ } => none
+    extdeps.transports.rest.RestRefused { refusal } => std.optional.Present { value: read_refusal_of_outcome(outcome: refusal) }
   }
 }
 
-fn converge() -> ProcessExit {
+fn converge() -> std.process.ProcessExit {
   let before = passing_ci_ruleset_observation()
   match repo_ruleset_ensure_decision(observed: before) {
-    Noop => ExitSuccess
-    Refuse { reason: why } =>
-      exit_failure(reason: concat("repo ruleset converge refused: ", why as String))
-    Apply { plan: plan } =>
+    std.upsert_decision.Noop => std.process.ExitSuccess
+    std.upsert_decision.Refuse { reason: why } =>
+      std.process.exit_failure(reason: concat("repo ruleset converge refused: ", why as String))
+    std.upsert_decision.Apply { plan: plan } =>
       match apply_repo_ruleset_plan(plan: plan) {
-        Present { value: cause } =>
-          exit_failure(reason: concat("repo ruleset converge apply refused: ", render_read_refusal(cause: cause)))
-        Absent => {
+        std.optional.Present { value: cause } =>
+          std.process.exit_failure(reason: concat("repo ruleset converge apply refused: ", render_read_refusal(cause: cause)))
+        std.optional.Absent => {
           let after = passing_ci_ruleset_observation()
           if ruleset_observation_satisfies_goal(observed: after) {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: concat(
+            std.process.exit_failure(reason: concat(
               "repo ruleset converge refused: readback did not match the declaration after Apply -- ",
               ruleset_observation_mismatch_reason(observed: after),
             ))

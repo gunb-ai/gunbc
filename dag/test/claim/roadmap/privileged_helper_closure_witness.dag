@@ -1,56 +1,42 @@
 module test.claim.roadmap.privileged_helper_closure_witness
 
-import std.types { String, List }
-import std.algebra { FreeMonoid, contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.text { string_eq }
-import v2.lens.module_graph {
-  KeyedImportFoldComplete,
-  KeyedImportFoldRefused,
-  ModuleDeclarationFact,
-  ModuleDependencyEdge,
-  dependency_closure,
-  import_closure_live,
-  no_paths
-}
-import gunbc.roadmap.privileged_helper_closure { privileged_helper_closure_excludes_forbidden }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data fixture_nodes: List<ModuleDeclarationFact> = [
-  ModuleDeclarationFact { module: "fx.root_split", path: "fx/root_split.dag" },
-  ModuleDeclarationFact { module: "fx.confinement", path: "fx/confinement.dag" },
-  ModuleDeclarationFact { module: "fx.root_bad", path: "fx/root_bad.dag" },
-  ModuleDeclarationFact { module: "fx.mid", path: "fx/mid.dag" },
-  ModuleDeclarationFact { module: "gunbc.roadmap.roadmap_dispatch_actuator", path: "dag/gunbc/roadmap/roadmap_dispatch_actuator.dag" }
+data fixture_nodes: std.types.List<v2.lens.module_graph.ModuleDeclarationFact> = [
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.root_split", path: "fx/root_split.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.confinement", path: "fx/confinement.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.root_bad", path: "fx/root_bad.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.mid", path: "fx/mid.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "gunbc.roadmap.roadmap_dispatch_actuator", path: "dag/gunbc/roadmap/roadmap_dispatch_actuator.dag" }
 ]
 
-data fixture_edges: List<ModuleDependencyEdge> = [
-  ModuleDependencyEdge { path: "fx/root_split.dag", target_module: "fx.confinement", target_declared: true },
-  ModuleDependencyEdge { path: "fx/root_bad.dag", target_module: "fx.mid", target_declared: true },
-  ModuleDependencyEdge { path: "fx/mid.dag", target_module: "gunbc.roadmap.roadmap_dispatch_actuator", target_declared: true }
+data fixture_edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge> = [
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/root_split.dag", target_module: "fx.confinement", target_declared: true },
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/root_bad.dag", target_module: "fx.mid", target_declared: true },
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/mid.dag", target_module: "gunbc.roadmap.roadmap_dispatch_actuator", target_declared: true }
 ]
 
-fn fixture_closure(entry: String) -> FreeMonoid<String> {
-  dependency_closure(entry_path: entry, edges: fixture_edges, nodes: fixture_nodes)
+fn fixture_closure(entry: String) -> std.algebra.FreeMonoid<String> {
+  v2.lens.module_graph.dependency_closure(entry_path: entry, edges: fixture_edges, nodes: fixture_nodes)
 }
 
 test fn a_root_entry_that_reaches_the_dispatch_actuator_is_refused() -> Bool {
-  !privileged_helper_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/root_bad.dag"))
+  !gunbc.roadmap.privileged_helper_closure.privileged_helper_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/root_bad.dag"))
 }
 
 test fn a_root_entry_that_imports_only_the_confinement_module_is_admitted() -> Bool {
-  privileged_helper_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/root_split.dag"))
+  gunbc.roadmap.privileged_helper_closure.privileged_helper_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/root_split.dag"))
 }
 
 test fn the_real_launch_helper_closure_excludes_the_dispatch_brain() -> Bool {
-  let closure = match import_closure_live(
+  let closure = match v2.lens.module_graph.import_closure_live(
     entry_path: "dag/gunbc/roadmap/attempt_system_unit_launch.dag",
     pool_roots: ["dag", "src/v2"]
   ) {
-    KeyedImportFoldRefused { module: _, cause: _ } => no_paths
-    KeyedImportFoldComplete { paths: p } => p
+    v2.lens.module_graph.KeyedImportFoldRefused { module: _, cause: _ } => v2.lens.module_graph.no_paths
+    v2.lens.module_graph.KeyedImportFoldComplete { paths: p } => p
   }
-  privileged_helper_closure_excludes_forbidden(closure: closure)
-    && contains(xs: closure, item: "dag/gunbc/roadmap/dispatch_worker_unit_confinement.dag", eq: string_eq)
+  gunbc.roadmap.privileged_helper_closure.privileged_helper_closure_excludes_forbidden(closure: closure)
+    && std.algebra.contains(xs: closure, item: "dag/gunbc/roadmap/dispatch_worker_unit_confinement.dag", eq: v2.std.text.string_eq)
 }

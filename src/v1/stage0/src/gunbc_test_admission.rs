@@ -9,15 +9,12 @@ use self::TestExecutionModeRefusal::*;
 use self::TestSourceRootRefusal::*;
 use self::TestSourceRootsAdmission::*;
 pub use crate::extdeps_bazel_label::Label;
-use crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget;
-pub use crate::extdeps_bazel_target_pattern::{target_pattern_within, TargetPattern};
+pub use crate::extdeps_bazel_target_pattern::TargetPattern;
+use crate::extdeps_bazel_target_pattern::TargetPattern::*;
 pub use crate::gunbc_test_operands::TestOperandSelection;
-use crate::gunbc_test_operands::TestOperandSelection::{
-    TestOperandsEmpty, TestOperandsRefused, TestOperandsSelected,
-};
+use crate::gunbc_test_operands::TestOperandSelection::*;
 pub use crate::std_execution_mode::ExecutionMode;
-use crate::std_execution_mode::ExecutionMode::{Hermetic, Record, Wet};
-pub use crate::std_types::{Bool, List};
+use crate::std_execution_mode::ExecutionMode::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -72,7 +69,8 @@ pub fn admit_resolvable_exact_targets(
             .cloned()
             .fold(
                 c.clone(),
-                |acc: Rc<Vec<Rc<TargetPattern>>>, l: Rc<Label>| {
+                |acc: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>,
+                 l: Rc<crate::extdeps_bazel_label::Label>| {
                     Rc::new(v1_rt::append(
                         acc,
                         Rc::new(TargetPattern::SingleTarget { label: l.clone() }),
@@ -184,9 +182,13 @@ pub enum TestExecutionModeRefusal {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum TestExecutionModeAdmission {
-    TestExecutionModeGranted { mode: ExecutionMode },
+    TestExecutionModeGranted {
+        mode: crate::std_execution_mode::ExecutionMode,
+    },
     TestExecutionModeGrantedUnspelled,
-    TestExecutionModeDenied { cause: Rc<TestExecutionModeRefusal> },
+    TestExecutionModeDenied {
+        cause: Rc<TestExecutionModeRefusal>,
+    },
 }
 
 pub fn admit_test_execution_mode(
@@ -566,17 +568,5 @@ pub fn binary_freshness_rendered(f: Rc<BinaryFreshness>) -> String {
             ),
             r.clone(),
         ),
-    }
-}
-
-pub fn test_execution_mode_default(is_claim: bool, dry_run: bool) -> ExecutionMode {
-    if is_claim.clone() {
-        ExecutionMode::Hermetic
-    } else {
-        if dry_run.clone() {
-            ExecutionMode::Hermetic
-        } else {
-            ExecutionMode::Wet
-        }
     }
 }

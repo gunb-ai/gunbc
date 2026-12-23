@@ -4,10 +4,7 @@
 use self::DissolutionCondition::*;
 use self::DissolutionStatus::*;
 use self::DissolutionTrigger::*;
-pub use crate::std_decl_ref::{
-    declaration_ref_display_key, declaration_ref_in_list, DeclarationRef,
-};
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -20,15 +17,15 @@ use std::rc::Rc;
 pub enum DissolutionTrigger {
     DeclarationAppears {
         #[serde(rename = "ref")]
-        ref_: Rc<DeclarationRef>,
+        ref_: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     DeclarationRetires {
         #[serde(rename = "ref")]
-        ref_: Rc<DeclarationRef>,
+        ref_: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 impl DissolutionTrigger {
-    pub fn ref_(&self) -> Rc<DeclarationRef> {
+    pub fn ref_(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             DissolutionTrigger::DeclarationAppears { ref_: __val, .. } => __val.clone(),
             DissolutionTrigger::DeclarationRetires { ref_: __val, .. } => __val.clone(),
@@ -39,8 +36,12 @@ impl DissolutionTrigger {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum DissolutionCondition {
-    BoundDissolution { trigger: Rc<DissolutionTrigger> },
-    UnboundDissolution { description: NonEmptyStr },
+    BoundDissolution {
+        trigger: Rc<DissolutionTrigger>,
+    },
+    UnboundDissolution {
+        description: crate::std_types::NonEmptyStr,
+    },
 }
 
 #[derive(

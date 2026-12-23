@@ -1,0 +1,145 @@
+module test.claim.qualified_imports.list_pattern_witness
+
+test fn a_list_produced_by_split_matches_its_qualified_constructors() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module split_list\nfn front(s: String) -> String {\n  match split(s: s, delimiter: \":\") {\n    std.algebra.Cons { head: h, tail: t } => match t {\n      std.algebra.Empty => h\n      std.algebra.Cons { head: next, tail: _ } => next\n    }\n    std.algebra.Empty => \"\"\n  }\n}\n"
+      )
+    ),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_list_alias_accepts_a_nested_empty_pattern() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module alias_list\nfn singleton(xs: std.types.List<Int>) -> Bool {\n  match xs {\n    std.algebra.Cons { head: _, tail: std.algebra.Empty } => true\n    _ => false\n  }\n}\n"
+      )
+    ),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_second_cons_still_resolves_the_empty_tail_by_its_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module pair_list\nfn pair(xs: std.types.List<Int>) -> Bool {\n  match xs {\n    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Empty } } => true\n    _ => false\n  }\n}\n"
+      )
+    ),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn foreign_constructors_with_identical_leaves_still_fail() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module other_list\ntype Counterfeit = Empty | Cons { head: Int, tail: Counterfeit }\nfn front(xs: Counterfeit) -> String {\n  match xs {\n    std.algebra.Cons { head: _, tail: _ } => \"wrong\"\n    std.algebra.Empty => \"wrong\"\n  }\n}\n"
+      )
+    ),
+    classes: ["VariantNotFound"],
+    k: 1
+  )
+}
+
+test fn indexing_the_qualified_standard_list_returns_its_optional_element() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module list_read\nfn get(xs: std.types.List<String>, i: Int) -> String { match xs[i] { Present { value: v } => v  Absent => \"\" } }\n"
+      )
+    ),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_foreign_list_has_no_standard_index_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module foreign_list\ntype List<T> { item: T }\nfn get(xs: foreign_list.List<String>, i: Int) -> String? { xs[i] }\n"
+      )
+    ),
+    diagnostic_class: "InternalError",
+    subject_name: "indexing is only supported for String, keyed collection, and list values",
+    k: 1
+  )
+}
+
+test fn the_qualified_list_cast_has_the_same_rust_carrier_as_the_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module path_list\ntype Scan { paths: std.types.List<String> }\nfn start() -> Scan { Scan { paths: [] as std.types.List<String> } }\n"
+      )
+    ),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_qualified_list_cast_cannot_change_the_element_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module path_kind\ntype Scan { paths: std.types.List<String> }\nfn start() -> Scan { Scan { paths: [1] as std.types.List<String> } }\n"
+      )
+    ),
+    classes: ["CastRealizationRefused"],
+    k: 1
+  )
+}
+
+test fn a_foreign_list_is_not_the_literal_carrier() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        content: "module other_paths\ntype List<T> { item: T }\ntype Scan { paths: other_paths.List<String> }\nfn start() -> Scan { Scan { paths: [\"row\"] as other_paths.List<String> } }\n"
+      )
+    ),
+    classes: ["CastRealizationRefused"],
+    k: 1
+  )
+}
+
+test fn a_concrete_list_field_does_not_make_the_return_type_generic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/types.dag",
+          content: "module std.types\ntype List<element> = std.algebra.FreeMonoid<element>\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/algebra.dag",
+          content: "module std.algebra\ntype FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "consumer.dag",
+          content: "module consumer\ntype Edge { id: Int }\ntype Graph { edges: std.types.List<Edge> }\nfn begin() -> Graph { Graph { edges: [] } }\n"
+        )
+      ],
+      entry: "consumer.dag"
+    ),
+    emitted_file: "src/consumer.rs",
+    includes: ["fn begin() -> Rc<Graph>", "pub edges: Rc<Vec<Edge>>"],
+    excludes: ["Graph<element>", "compile_error!"]
+  )
+}

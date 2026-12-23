@@ -1,22 +1,9 @@
 module extdeps.systemd
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import std.algebra { trim, length }
-import std.nat { Nat }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, Microsecond, microsecond, microsecond_count, Second, second_count,
-  HardwareThreadCount, hardware_thread_count_value,
-  milli_per_unit, micro_per_unit, seconds_per_minute, minutes_per_hour,
-}
-import std.checked_arithmetic { checked_int_magnitude, CheckedNat, CheckedNatReady, CheckedNatOverflow }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.systemd.systemd_contracts { systemd_unit_active_state_wire_contract }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/systemctl.1.html#is-active"
   }
 }
@@ -29,7 +16,7 @@ type SystemdUnitActiveState
   | Reloading
   | Failed
 
-data systemd_parse_label_derivation_debt: List<NonEmptyStr> = [
+data systemd_parse_label_derivation_debt: std.types.List<std.types.NonEmptyStr> = [
   "dissolve-on: when contract-driven derivation is available (gunbc.design_argument::single_authority single authority), derive parse/label from wire contract instead of hand-rolling",
 ]
 
@@ -108,81 +95,81 @@ type SystemdUnitProperty
   | FailureActionProperty
   | LimitFSIZEProperty
 
-fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
+fn systemd_unit_property_wire(property: SystemdUnitProperty) -> std.types.NonEmptyStr {
   match property {
-    MemoryMax => "MemoryMax" as NonEmptyStr
-    MemorySwapMax => "MemorySwapMax" as NonEmptyStr
-    MemoryHigh => "MemoryHigh" as NonEmptyStr
-    CPUWeight => "CPUWeight" as NonEmptyStr
-    CPUQuota => "CPUQuota" as NonEmptyStr
-    CPUQuotaPerSecUSec => "CPUQuotaPerSecUSec" as NonEmptyStr
-    MemoryCurrent => "MemoryCurrent" as NonEmptyStr
-    MemoryPeak => "MemoryPeak" as NonEmptyStr
-    MemoryEventsProperty => "MemoryEvents" as NonEmptyStr
-    TasksMax => "TasksMax" as NonEmptyStr
-    TasksCurrent => "TasksCurrent" as NonEmptyStr
-    ControlGroup => "ControlGroup" as NonEmptyStr
-    SliceProperty => "Slice" as NonEmptyStr
-    PartOf => "PartOf" as NonEmptyStr
-    ActiveEnterTimestampMonotonic => "ActiveEnterTimestampMonotonic" as NonEmptyStr
-    ActiveState => "ActiveState" as NonEmptyStr
-    MainPID => "MainPID" as NonEmptyStr
-    LoadState => "LoadState" as NonEmptyStr
-    UnitFileState => "UnitFileState" as NonEmptyStr
-    SubState => "SubState" as NonEmptyStr
-    Result => "Result" as NonEmptyStr
-    ExecMainStatus => "ExecMainStatus" as NonEmptyStr
-    ExecStartProperty => "ExecStart" as NonEmptyStr
-    ExecStopProperty => "ExecStop" as NonEmptyStr
-    ExecStopPostProperty => "ExecStopPost" as NonEmptyStr
-    User => "User" as NonEmptyStr
-    WorkingDirectoryProperty => "WorkingDirectory" as NonEmptyStr
-    RuntimeDirectoryProperty => "RuntimeDirectory" as NonEmptyStr
-    Unit => "Unit" as NonEmptyStr
-    NextElapseUSecMonotonic => "NextElapseUSecMonotonic" as NonEmptyStr
-    AccuracyUSec => "AccuracyUSec" as NonEmptyStr
-    TimersMonotonic => "TimersMonotonic" as NonEmptyStr
-    ExecMainStartTimestampMonotonic => "ExecMainStartTimestampMonotonic" as NonEmptyStr
-    ExecMainExitTimestampMonotonic => "ExecMainExitTimestampMonotonic" as NonEmptyStr
-    NeedDaemonReload => "NeedDaemonReload" as NonEmptyStr
-    IdProperty => "Id" as NonEmptyStr
-    KillModeProperty => "KillMode" as NonEmptyStr
-    ExitTypeProperty => "ExitType" as NonEmptyStr
-    EnvironmentProperty => "Environment" as NonEmptyStr
-    EnvironmentFilesProperty => "EnvironmentFiles" as NonEmptyStr
-    PassEnvironmentProperty => "PassEnvironment" as NonEmptyStr
-    AfterProperty => "After" as NonEmptyStr
-    WantsProperty => "Wants" as NonEmptyStr
-    InvocationIDProperty => "InvocationID" as NonEmptyStr
-    FragmentPathProperty => "FragmentPath" as NonEmptyStr
-    DropInPathsProperty => "DropInPaths" as NonEmptyStr
-    StandardInputProperty => "StandardInput" as NonEmptyStr
-    StandardOutputProperty => "StandardOutput" as NonEmptyStr
-    StandardErrorProperty => "StandardError" as NonEmptyStr
-    ProtectSystemProperty => "ProtectSystem" as NonEmptyStr
-    ProtectHomeProperty => "ProtectHome" as NonEmptyStr
-    PrivateTmpProperty => "PrivateTmp" as NonEmptyStr
-    ReadWritePathsProperty => "ReadWritePaths" as NonEmptyStr
-    BindPathsProperty => "BindPaths" as NonEmptyStr
-    ReadOnlyPathsProperty => "ReadOnlyPaths" as NonEmptyStr
-    InaccessiblePathsProperty => "InaccessiblePaths" as NonEmptyStr
-    PrivateNetworkProperty => "PrivateNetwork" as NonEmptyStr
-    DynamicUserProperty => "DynamicUser" as NonEmptyStr
-    RemainAfterExitProperty => "RemainAfterExit" as NonEmptyStr
-    RuntimeMaxSecProperty => "RuntimeMaxSec" as NonEmptyStr
-    CollectModeProperty => "CollectMode" as NonEmptyStr
-    JobProperty => "Job" as NonEmptyStr
-    NoNewPrivilegesProperty => "NoNewPrivileges" as NonEmptyStr
-    RestrictSUIDSGIDProperty => "RestrictSUIDSGID" as NonEmptyStr
-    UMaskProperty => "UMask" as NonEmptyStr
-    DelegateProperty => "Delegate" as NonEmptyStr
-    RestartProperty => "Restart" as NonEmptyStr
-    TimeoutStopSecProperty => "TimeoutStopSec" as NonEmptyStr
-    TimeoutStartSecProperty => "TimeoutStartSec" as NonEmptyStr
-    ExecConditionProperty => "ExecCondition" as NonEmptyStr
-    SuccessActionProperty => "SuccessAction" as NonEmptyStr
-    FailureActionProperty => "FailureAction" as NonEmptyStr
-    LimitFSIZEProperty => "LimitFSIZE" as NonEmptyStr
+    MemoryMax => "MemoryMax" as std.types.NonEmptyStr
+    MemorySwapMax => "MemorySwapMax" as std.types.NonEmptyStr
+    MemoryHigh => "MemoryHigh" as std.types.NonEmptyStr
+    CPUWeight => "CPUWeight" as std.types.NonEmptyStr
+    CPUQuota => "CPUQuota" as std.types.NonEmptyStr
+    CPUQuotaPerSecUSec => "CPUQuotaPerSecUSec" as std.types.NonEmptyStr
+    MemoryCurrent => "MemoryCurrent" as std.types.NonEmptyStr
+    MemoryPeak => "MemoryPeak" as std.types.NonEmptyStr
+    MemoryEventsProperty => "MemoryEvents" as std.types.NonEmptyStr
+    TasksMax => "TasksMax" as std.types.NonEmptyStr
+    TasksCurrent => "TasksCurrent" as std.types.NonEmptyStr
+    ControlGroup => "ControlGroup" as std.types.NonEmptyStr
+    SliceProperty => "Slice" as std.types.NonEmptyStr
+    PartOf => "PartOf" as std.types.NonEmptyStr
+    ActiveEnterTimestampMonotonic => "ActiveEnterTimestampMonotonic" as std.types.NonEmptyStr
+    ActiveState => "ActiveState" as std.types.NonEmptyStr
+    MainPID => "MainPID" as std.types.NonEmptyStr
+    LoadState => "LoadState" as std.types.NonEmptyStr
+    UnitFileState => "UnitFileState" as std.types.NonEmptyStr
+    SubState => "SubState" as std.types.NonEmptyStr
+    Result => "Result" as std.types.NonEmptyStr
+    ExecMainStatus => "ExecMainStatus" as std.types.NonEmptyStr
+    ExecStartProperty => "ExecStart" as std.types.NonEmptyStr
+    ExecStopProperty => "ExecStop" as std.types.NonEmptyStr
+    ExecStopPostProperty => "ExecStopPost" as std.types.NonEmptyStr
+    User => "User" as std.types.NonEmptyStr
+    WorkingDirectoryProperty => "WorkingDirectory" as std.types.NonEmptyStr
+    RuntimeDirectoryProperty => "RuntimeDirectory" as std.types.NonEmptyStr
+    Unit => "Unit" as std.types.NonEmptyStr
+    NextElapseUSecMonotonic => "NextElapseUSecMonotonic" as std.types.NonEmptyStr
+    AccuracyUSec => "AccuracyUSec" as std.types.NonEmptyStr
+    TimersMonotonic => "TimersMonotonic" as std.types.NonEmptyStr
+    ExecMainStartTimestampMonotonic => "ExecMainStartTimestampMonotonic" as std.types.NonEmptyStr
+    ExecMainExitTimestampMonotonic => "ExecMainExitTimestampMonotonic" as std.types.NonEmptyStr
+    NeedDaemonReload => "NeedDaemonReload" as std.types.NonEmptyStr
+    IdProperty => "Id" as std.types.NonEmptyStr
+    KillModeProperty => "KillMode" as std.types.NonEmptyStr
+    ExitTypeProperty => "ExitType" as std.types.NonEmptyStr
+    EnvironmentProperty => "Environment" as std.types.NonEmptyStr
+    EnvironmentFilesProperty => "EnvironmentFiles" as std.types.NonEmptyStr
+    PassEnvironmentProperty => "PassEnvironment" as std.types.NonEmptyStr
+    AfterProperty => "After" as std.types.NonEmptyStr
+    WantsProperty => "Wants" as std.types.NonEmptyStr
+    InvocationIDProperty => "InvocationID" as std.types.NonEmptyStr
+    FragmentPathProperty => "FragmentPath" as std.types.NonEmptyStr
+    DropInPathsProperty => "DropInPaths" as std.types.NonEmptyStr
+    StandardInputProperty => "StandardInput" as std.types.NonEmptyStr
+    StandardOutputProperty => "StandardOutput" as std.types.NonEmptyStr
+    StandardErrorProperty => "StandardError" as std.types.NonEmptyStr
+    ProtectSystemProperty => "ProtectSystem" as std.types.NonEmptyStr
+    ProtectHomeProperty => "ProtectHome" as std.types.NonEmptyStr
+    PrivateTmpProperty => "PrivateTmp" as std.types.NonEmptyStr
+    ReadWritePathsProperty => "ReadWritePaths" as std.types.NonEmptyStr
+    BindPathsProperty => "BindPaths" as std.types.NonEmptyStr
+    ReadOnlyPathsProperty => "ReadOnlyPaths" as std.types.NonEmptyStr
+    InaccessiblePathsProperty => "InaccessiblePaths" as std.types.NonEmptyStr
+    PrivateNetworkProperty => "PrivateNetwork" as std.types.NonEmptyStr
+    DynamicUserProperty => "DynamicUser" as std.types.NonEmptyStr
+    RemainAfterExitProperty => "RemainAfterExit" as std.types.NonEmptyStr
+    RuntimeMaxSecProperty => "RuntimeMaxSec" as std.types.NonEmptyStr
+    CollectModeProperty => "CollectMode" as std.types.NonEmptyStr
+    JobProperty => "Job" as std.types.NonEmptyStr
+    NoNewPrivilegesProperty => "NoNewPrivileges" as std.types.NonEmptyStr
+    RestrictSUIDSGIDProperty => "RestrictSUIDSGID" as std.types.NonEmptyStr
+    UMaskProperty => "UMask" as std.types.NonEmptyStr
+    DelegateProperty => "Delegate" as std.types.NonEmptyStr
+    RestartProperty => "Restart" as std.types.NonEmptyStr
+    TimeoutStopSecProperty => "TimeoutStopSec" as std.types.NonEmptyStr
+    TimeoutStartSecProperty => "TimeoutStartSec" as std.types.NonEmptyStr
+    ExecConditionProperty => "ExecCondition" as std.types.NonEmptyStr
+    SuccessActionProperty => "SuccessAction" as std.types.NonEmptyStr
+    FailureActionProperty => "FailureAction" as std.types.NonEmptyStr
+    LimitFSIZEProperty => "LimitFSIZE" as std.types.NonEmptyStr
   }
 }
 
@@ -272,9 +259,9 @@ fn systemd_path_list_entry_wire(path: String, missing_ok: Bool) -> String {
   if missing_ok { join([systemd_path_missing_ok_prefix, path], "") } else { path }
 }
 
-data systemd_unit_load_state_not_found_wire: NonEmptyStr = "not-found" as NonEmptyStr
+data systemd_unit_load_state_not_found_wire: std.types.NonEmptyStr = "not-found" as std.types.NonEmptyStr
 
-data systemd_unit_load_state_masked_wire: NonEmptyStr = "masked" as NonEmptyStr
+data systemd_unit_load_state_masked_wire: std.types.NonEmptyStr = "masked" as std.types.NonEmptyStr
 
 type SystemdUnitLoadState
   = UnitLoaded
@@ -292,49 +279,49 @@ fn parse_systemd_unit_load_state(raw: String) -> SystemdUnitLoadState? {
   else { none } } } } }
 }
 
-data systemd_memory_max_property: NonEmptyStr = systemd_unit_property_wire(property: MemoryMax)
+data systemd_memory_max_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: MemoryMax)
 
-data systemd_memory_swap_max_property: NonEmptyStr = systemd_unit_property_wire(property: MemorySwapMax)
+data systemd_memory_swap_max_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: MemorySwapMax)
 
-data systemd_memory_high_property: NonEmptyStr = systemd_unit_property_wire(property: MemoryHigh)
+data systemd_memory_high_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: MemoryHigh)
 
-data systemd_cpu_weight_property: NonEmptyStr = systemd_unit_property_wire(property: CPUWeight)
+data systemd_cpu_weight_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: CPUWeight)
 
-data systemd_cpu_quota_property: NonEmptyStr = systemd_unit_property_wire(property: CPUQuota)
+data systemd_cpu_quota_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: CPUQuota)
 
-data systemd_cpu_quota_per_sec_property: NonEmptyStr = systemd_unit_property_wire(property: CPUQuotaPerSecUSec)
+data systemd_cpu_quota_per_sec_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: CPUQuotaPerSecUSec)
 
-data systemd_memory_current_property: NonEmptyStr = systemd_unit_property_wire(property: MemoryCurrent)
+data systemd_memory_current_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: MemoryCurrent)
 
-data systemd_tasks_max_property: NonEmptyStr = systemd_unit_property_wire(property: TasksMax)
+data systemd_tasks_max_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: TasksMax)
 
-data systemd_tasks_current_property: NonEmptyStr = systemd_unit_property_wire(property: TasksCurrent)
+data systemd_tasks_current_property: std.types.NonEmptyStr = systemd_unit_property_wire(property: TasksCurrent)
 
 type SystemdTimeSpanPart {
-  value: Nat
+  value: std.nat.Nat
   unit: String
 }
 
-fn systemd_time_span_unit_usec(unit: String) -> Nat? {
+fn systemd_time_span_unit_usec(unit: String) -> std.nat.Nat? {
   if unit == "usec" || unit == "us" {
-    let one: Nat = 1
+    let one: std.nat.Nat = 1
     Present { value: one }
   }
-  else if unit == "msec" || unit == "ms" { Present { value: milli_per_unit() } }
+  else if unit == "msec" || unit == "ms" { Present { value: std.measure.milli_per_unit() } }
   else if unit == "seconds" || unit == "second" || unit == "sec" || unit == "s" || unit == "" {
-    Present { value: micro_per_unit() }
+    Present { value: std.measure.micro_per_unit() }
   }
   else if unit == "minutes" || unit == "minute" || unit == "min" || unit == "m" {
-    Present { value: seconds_per_minute() * micro_per_unit() }
+    Present { value: std.measure.seconds_per_minute() * std.measure.micro_per_unit() }
   }
   else if unit == "hours" || unit == "hour" || unit == "hr" || unit == "h" {
-    Present { value: minutes_per_hour() * seconds_per_minute() * micro_per_unit() }
+    Present { value: std.measure.minutes_per_hour() * std.measure.seconds_per_minute() * std.measure.micro_per_unit() }
   }
   else { none }
 }
 
 fn systemd_time_span_split(part: String) -> SystemdTimeSpanPart? {
-  let scan = fold(chars(text: part), init: 0, f: (n, c) =>
+  let scan = fold(std.host_text.chars(text: part), init: 0, f: (n, c) =>
     if n < 0 { n } else if c >= 48 && c <= 57 { n + 1 } else { 0 - n - 1 })
   let digits = if scan < 0 { 0 - scan - 1 } else { scan }
   if digits == 0 {
@@ -346,9 +333,9 @@ fn systemd_time_span_split(part: String) -> SystemdTimeSpanPart? {
         if v < 0 {
           none
         } else {
-          match checked_int_magnitude(a: v) {
-            CheckedNatOverflow { cause: _ } => none
-            CheckedNatReady { value: n } =>
+          match std.checked_arithmetic.checked_int_magnitude(a: v) {
+            std.checked_arithmetic.CheckedNatOverflow { cause: _ } => none
+            std.checked_arithmetic.CheckedNatReady { value: n } =>
               Present { value: SystemdTimeSpanPart { value: n, unit: substring(s: part, start: digits, end: string_length(s: part)) } }
           }
         }
@@ -356,13 +343,13 @@ fn systemd_time_span_split(part: String) -> SystemdTimeSpanPart? {
   }
 }
 
-fn systemd_time_span_of_seconds(d: Second) -> NonEmptyStr {
-  join([to_string(second_count(s: d)), "s"], "") as NonEmptyStr
+fn systemd_time_span_of_seconds(d: std.measure.Second) -> std.types.NonEmptyStr {
+  join([to_string(std.measure.second_count(s: d)), "s"], "") as std.types.NonEmptyStr
 }
 
-fn systemd_duration_usec(text: String) -> Microsecond? {
-  let parts = filter(split(s: trim(s: text), delimiter: " "), p => p != "")
-  if length(xs: parts) == 0 {
+fn systemd_duration_usec(text: String) -> std.measure.Microsecond? {
+  let parts = filter(split(s: std.algebra.trim(s: text), delimiter: " "), p => p != "")
+  if std.algebra.length(xs: parts) == 0 {
     none
   } else {
     let total = fold(parts, init: Present { value: 0 }, f: (acc, part) =>
@@ -380,28 +367,28 @@ fn systemd_duration_usec(text: String) -> Microsecond? {
       })
     match total {
       Absent => none
-      Present { value: n } => Present { value: microsecond(count: n) }
+      Present { value: n } => Present { value: std.measure.microsecond(count: n) }
     }
   }
 }
 
 type SystemdCpuQuotaPerSec
   = CpuQuotaUnbounded
-  | CpuQuotaPerSec { usec: Microsecond }
+  | CpuQuotaPerSec { usec: std.measure.Microsecond }
   | CpuQuotaAbsent
   | CpuQuotaUndecodable { raw: String }
 
-fn systemd_cpu_quota_per_sec_of_threads(threads: HardwareThreadCount) -> Microsecond {
-  microsecond(count: hardware_thread_count_value(t: threads) * micro_per_unit())
+fn systemd_cpu_quota_per_sec_of_threads(threads: std.measure.HardwareThreadCount) -> std.measure.Microsecond {
+  std.measure.microsecond(count: std.measure.hardware_thread_count_value(t: threads) * std.measure.micro_per_unit())
 }
 
-fn systemd_cpu_quota_per_sec_magnitude_identity(usec: Microsecond) -> String {
-  to_string(microsecond_count(m: usec))
+fn systemd_cpu_quota_per_sec_magnitude_identity(usec: std.measure.Microsecond) -> String {
+  to_string(std.measure.microsecond_count(m: usec))
 }
 
 fn parse_systemd_cpu_quota_per_sec_show(raw: String) -> SystemdCpuQuotaPerSec {
-  if trim(s: raw) == "" { CpuQuotaAbsent }
-  else if trim(s: raw) == "infinity" { CpuQuotaUnbounded }
+  if std.algebra.trim(s: raw) == "" { CpuQuotaAbsent }
+  else if std.algebra.trim(s: raw) == "infinity" { CpuQuotaUnbounded }
   else {
     match systemd_duration_usec(text: raw) {
       Present { value: u } => CpuQuotaPerSec { usec: u }
@@ -423,14 +410,14 @@ fn systemd_cpu_quota_per_sec_identity(q: SystemdCpuQuotaPerSec) -> String? {
 
 type SystemdCgroupMemoryLimit
   = MemoryLimitUnbounded
-  | MemoryLimitBytes { bytes: ByteSize }
+  | MemoryLimitBytes { bytes: std.measure.ByteSize }
   | MemoryLimitAbsent
 
 fn parse_systemd_memory_limit_show(raw: String) -> SystemdCgroupMemoryLimit {
   if raw == "" { MemoryLimitAbsent }
   else { if raw == "infinity" { MemoryLimitUnbounded }
   else { match parse_int(s: raw) {
-    Present { value: n } => MemoryLimitBytes { bytes: byte_size(count: n) }
+    Present { value: n } => MemoryLimitBytes { bytes: std.measure.byte_size(count: n) }
     Absent => MemoryLimitAbsent
   } } }
 }
@@ -438,7 +425,7 @@ fn parse_systemd_memory_limit_show(raw: String) -> SystemdCgroupMemoryLimit {
 fn systemd_memory_limit_wire_label(lim: SystemdCgroupMemoryLimit) -> String {
   match lim {
     MemoryLimitUnbounded => "infinity"
-    MemoryLimitBytes { bytes: b } => to_string(byte_size_count(b: b))
+    MemoryLimitBytes { bytes: b } => to_string(std.measure.byte_size_count(b: b))
     MemoryLimitAbsent => ""
   }
 }
@@ -529,14 +516,14 @@ fn systemd_unit_load_state_cannot_start(s: SystemdUnitLoadState) -> Bool {
 }
 
 type SystemdUnitStatus {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   active_state: SystemdUnitActiveState
 }
 
-data systemd_binary_directory: NonEmptyStr = "/usr/bin" as NonEmptyStr
+data systemd_binary_directory: std.types.NonEmptyStr = "/usr/bin" as std.types.NonEmptyStr
 
-fn systemd_binary_path(name: NonEmptyStr) -> NonEmptyStr {
-  join([systemd_binary_directory as String, "/", name as String], "") as NonEmptyStr
+fn systemd_binary_path(name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([systemd_binary_directory as String, "/", name as String], "") as std.types.NonEmptyStr
 }
 
 fn systemd_name_component_is_escaped(component: String) -> Bool {
@@ -544,14 +531,14 @@ fn systemd_name_component_is_escaped(component: String) -> Bool {
 }
 
 type SystemdSliceCgroupPath
-  = SliceCgroupPath { path: NonEmptyStr }
+  = SliceCgroupPath { path: std.types.NonEmptyStr }
   | SliceNameNotASlice { spelling: String }
 
 data systemd_slice_suffix: String = ".slice"
 
 data systemd_root_slice_name: String = "-.slice"
 
-fn systemd_slice_ancestor_names(stem: String) -> List<String> {
+fn systemd_slice_ancestor_names(stem: String) -> std.types.List<String> {
   fold(split(s: stem, delimiter: "-"), init: [], f: (acc, segment) =>
     match acc.last() {
       Absent => [segment]
@@ -559,7 +546,7 @@ fn systemd_slice_ancestor_names(stem: String) -> List<String> {
     })
 }
 
-fn systemd_slice_cgroup_path(mount_point: NonEmptyStr, slice: NonEmptyStr) -> SystemdSliceCgroupPath {
+fn systemd_slice_cgroup_path(mount_point: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> SystemdSliceCgroupPath {
   let name = slice as String
   if name == systemd_root_slice_name {
     SliceCgroupPath { path: mount_point }
@@ -575,17 +562,29 @@ fn systemd_slice_cgroup_path(mount_point: NonEmptyStr, slice: NonEmptyStr) -> Sy
           systemd_slice_ancestor_names(stem: stem),
           init: mount_point as String,
           f: (acc, ancestor) => join([acc, "/", ancestor, systemd_slice_suffix], ""),
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
     }
   }
 }
 
-data systemd_unit_name_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_unit_name_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/systemd.unit.5.html"
   }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.systemd",
+      decl_name: "SystemdUnitActiveState",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [systemd_unit_name_authority]
 }
 
 data systemd_unit_name_max_length: Int = 255
@@ -621,7 +620,7 @@ fn systemd_unit_name_char_admitted(cp: Int) -> Bool {
 }
 
 fn systemd_unit_name_first_disallowed(stem: String) -> String? {
-  match fold(chars(text: stem), init: SystemdUnitNameCharsWalking { index: 0 }, f: (acc, cp) =>
+  match fold(std.host_text.chars(text: stem), init: SystemdUnitNameCharsWalking { index: 0 }, f: (acc, cp) =>
     match acc {
       SystemdUnitNameCharHit { index: i } => SystemdUnitNameCharHit { index: i }
       SystemdUnitNameCharsWalking { index: i } =>
@@ -636,9 +635,9 @@ fn systemd_unit_name_first_disallowed(stem: String) -> String? {
   }
 }
 
-fn systemd_unit_name_wire(name: SystemdUnitName) -> NonEmptyStr {
+fn systemd_unit_name_wire(name: SystemdUnitName) -> std.types.NonEmptyStr {
   match name.kind {
-    ServiceUnit => join([name.stem, systemd_service_unit_suffix], "") as NonEmptyStr
+    ServiceUnit => join([name.stem, systemd_service_unit_suffix], "") as std.types.NonEmptyStr
   }
 }
 

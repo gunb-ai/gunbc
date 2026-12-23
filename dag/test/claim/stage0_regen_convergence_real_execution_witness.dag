@@ -1,19 +1,16 @@
 module test.claim.stage0_regen_convergence_real_execution_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.rust.cargo_build
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data regen_stage0_success_marker: String = "regen_divergence_count=0"
 
 test fn a_real_regen_stage0_verify_run_reports_zero_divergence() -> Bool {
-  let run = cargo.Build.Run(package: "v1-compiler", bin: "regen_stage0", args: ["--verify"])
+  let run = extdeps.rust.cargo_build.cargo.Build.Run(package: "v1-compiler", bin: "regen_stage0", args: ["--verify"])
   run.success && string_contains(s: run.stdout, pattern: regen_stage0_success_marker)
 }
 
 test fn w_RED_an_unrecognized_flag_does_not_report_the_success_marker() -> Bool {
-  let run = cargo.Build.Run(package: "v1-compiler", bin: "regen_stage0", args: ["--this-flag-does-not-exist"])
+  let run = extdeps.rust.cargo_build.cargo.Build.Run(package: "v1-compiler", bin: "regen_stage0", args: ["--this-flag-does-not-exist"])
   !run.success && !string_contains(s: run.stdout, pattern: regen_stage0_success_marker)
 }

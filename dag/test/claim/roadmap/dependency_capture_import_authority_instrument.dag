@@ -1,23 +1,16 @@
 module test.claim.roadmap.dependency_capture_import_authority_instrument
 
-import std.algebra { fold_list, string_contains, trim }
-import std.import_statement { ImportStatementParseRefused, ImportStatementsParsed, import_statement_parse_cause_label }
-import std.types { Bool, String, List }
-import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
-import gunbc.roadmap.roadmap_belt_actuate { belt_exec, ExecOk, ExecFailed, ExecRefused }
-import v2.workflow.parsed_import_statement_production { parsed_import_statements_live }
-import v2.lens.module_graph { dependency_resolution_facts_at_live, module_declaration_facts_at_live, module_graph_exclude_substrings }
 
 data fixture_root: String = "test/fixture_roots/dependency_capture_import_spellings"
 
 fn root_dag() -> String { concat(fixture_root, "/dag") }
 fn fixture_path(name: String) -> String { concat(concat(root_dag(), "/witness/"), concat(name, ".dag")) }
 
-fn git_text(repo_root: String, args: List<String>) -> String {
-  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: repo_root) {
-    ExecOk { stdout } => stdout
-    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
-    ExecRefused { program: _, reason: _ } => ""
+fn git_text(repo_root: String, args: std.types.List<String>) -> String {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "git", args: args), workdir: repo_root) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout } => stdout
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => ""
   }
 }
 
@@ -26,8 +19,8 @@ fn fixture_source(repo_root: String, revision: String, name: String) -> String {
 }
 
 fn fixture_bytes_are_current(repo_root: String, revision: String, name: String) -> Bool {
-  let blob = trim(s: git_text(repo_root: repo_root, args: ["rev-parse", concat(concat(revision, ":"), fixture_path(name))]))
-  let working = trim(s: git_text(repo_root: repo_root, args: ["hash-object", "--", fixture_path(name)]))
+  let blob = std.algebra.trim(s: git_text(repo_root: repo_root, args: ["rev-parse", concat(concat(revision, ":"), fixture_path(name))]))
+  let working = std.algebra.trim(s: git_text(repo_root: repo_root, args: ["hash-object", "--", fixture_path(name)]))
   blob != "" && working != "" && blob == working
 }
 
@@ -35,8 +28,8 @@ fn bytes_note(repo_root: String, revision: String, name: String) -> String {
   concat(" [same bytes: ", concat(if fixture_bytes_are_current(repo_root: repo_root, revision: revision, name: name) { "yes" } else { "NO -- the two readers were handed different specimens" }, "]"))
 }
 
-fn show_names(xs: List<String>) -> String {
-  concat("[", concat(fold_list(xs, "", bar_snoc), "]"))
+fn show_names(xs: std.types.List<String>) -> String {
+  concat("[", concat(std.algebra.fold_list(xs, "", bar_snoc), "]"))
 }
 
 fn bar_snoc(acc: String, x: String) -> String { concat(acc, concat(x, "|")) }
@@ -44,19 +37,19 @@ fn bar_snoc(acc: String, x: String) -> String { concat(acc, concat(x, "|")) }
 fn parser_line(repo_root: String, revision: String, name: String) -> String {
   let file = fixture_path(name: name)
   let source = fixture_source(repo_root: repo_root, revision: revision, name: name)
-  match parsed_import_statements_live(file: file, source: source) {
-    ImportStatementsParsed { statements: s } => concat("parser=statements ", show_names(map(s, st => st.imported_module)))
-    ImportStatementParseRefused { cause: c } => concat("parser=REFUSED ", import_statement_parse_cause_label(cause: c) as String)
+  match v2.workflow.parsed_import_statement_production.parsed_import_statements_live(file: file, source: source) {
+    std.import_statement.ImportStatementsParsed { statements: s } => concat("parser=statements ", show_names(map(s, st => st.imported_module)))
+    std.import_statement.ImportStatementParseRefused { cause: c } => concat("parser=REFUSED ", std.import_statement.import_statement_parse_cause_label(cause: c) as String)
   }
 }
 
-fn capture_line(roots: List<String>, importer: String) -> String {
-  let edges = dependency_resolution_facts_at_live(roots, importer, module_graph_exclude_substrings)
+fn capture_line(roots: std.types.List<String>, importer: String) -> String {
+  let edges = v2.lens.module_graph.dependency_resolution_facts_at_live(roots, importer, v2.lens.module_graph.module_graph_exclude_substrings)
   concat("capture=edges ", show_names(map(edges, e => e.target_module)))
 }
 
 fn declaration_line(module_path: String) -> String {
-  let facts = module_declaration_facts_at_live([root_dag()], module_path)
+  let facts = v2.lens.module_graph.module_declaration_facts_at_live([root_dag()], module_path)
   if count(facts) == 0 {
     concat("module_declaration_facts_at_live(", concat(module_path, ") = NO FACTS"))
   } else {
@@ -68,8 +61,8 @@ fn line(label: String, parser: String, capture: String, note: String) -> String 
   concat(label, concat(" | ", concat(parser, concat(" | ", concat(capture, note)))))
 }
 
-fn join_lines(lines: List<String>) -> String {
-  fold_list(lines, "", line_join)
+fn join_lines(lines: std.types.List<String>) -> String {
+  std.algebra.fold_list(lines, "", line_join)
 }
 
 fn line_join(acc: String, x: String) -> String {
@@ -102,7 +95,7 @@ fn delimiter_evidence(repo_root: String, revision: String) -> String {
 
 fn quote_line(source: String) -> String {
   let lines = split(s: source, delimiter: "\n")
-  let hits = filter(lines, l => string_contains(s: l, pattern: "witness.target"))
+  let hits = filter(lines, l => std.algebra.string_contains(s: l, pattern: "witness.target"))
   if count(hits) == 1 {
     escape_whitespace(first_of(hits))
   } else {
@@ -110,10 +103,10 @@ fn quote_line(source: String) -> String {
   }
 }
 
-fn first_of(xs: List<String>) -> String {
-  fold_list(xs, "", (acc, x) => if acc == "" { x } else { acc })
+fn first_of(xs: std.types.List<String>) -> String {
+  std.algebra.fold_list(xs, "", (acc, x) => if acc == "" { x } else { acc })
 }
 
 fn escape_whitespace(s: String) -> String {
-  fold_list(split(s: s, delimiter: "\t"), "", (acc, part) => if acc == "" { part } else { concat(acc, concat("<TAB>", part)) })
+  std.algebra.fold_list(split(s: s, delimiter: "\t"), "", (acc, part) => if acc == "" { part } else { concat(acc, concat("<TAB>", part)) })
 }

@@ -1,29 +1,22 @@
 module v2.test.claim.parse.admit_callers_trailing_comma
 
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn admit_source(list: String) -> String {
   "module probe.admit\n\nfn sealed(n: Int) -> Int\n  admit_callers: [" + list + "]\n  = n\n"
 }
 
-fn admit_parse(text: String) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: ^admit_trailing_comma_probe, prepared: dag_prepared_lex()),
+fn admit_parse(text: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: ^admit_trailing_comma_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
@@ -32,8 +25,8 @@ fn admit_parse(text: String) -> Outcome<Node> {
 
 fn admit_parses(list: String) -> Bool {
   match admit_parse(text: admit_source(list: list)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

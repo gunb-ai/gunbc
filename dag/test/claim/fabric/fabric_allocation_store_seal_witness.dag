@@ -1,16 +1,12 @@
 module test.claim.fabric.fabric_allocation_store_seal_witness
 
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
 
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: hostile), control: gunbc.compile_census_probe.total_blocking_census(source: safe), holds: holds)
 }
 
 data forged_store_literal_source: String = "module probe_allocation_store_literal\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(s: FabricAllocationStore) -> FabricAllocationStore {\n  FabricAllocationStore { root: s.root }\n}\n"
@@ -33,37 +29,37 @@ data operator_tree_source: String = "module probe_allocation_operator_tree\nimpo
 
 data operator_tree_baseline_source: String = "module probe_allocation_operator_tree_baseline\nimport std.types { NonEmptyStr, String }\nimport std.process { ProcessExit }\nimport gunbc.instruments.fabric_control_plane_live_probe { fci1_disposable_release }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test fn a_forged_allocation_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_allocation_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_allocation_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_allocation_store_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn an_allocation_store_from_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: literal_path_store_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
+test fn an_allocation_store_from_a_literal_path_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: literal_path_store_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn the_deleted_root_authority_does_not_resolve() -> ProcessExit {
-  census_exit(blocking_delta(hostile: deleted_root_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn the_deleted_root_authority_does_not_resolve() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: deleted_root_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn a_bare_root_is_not_an_allocation_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: bare_root_as_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
+test fn a_bare_root_is_not_an_allocation_store() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: bare_root_as_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn the_lawful_allocation_mint_route_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_allocation_mint_route_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: lawful_store_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_store_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_store_source, subject: "FabricAllocationStore"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn the_plain_hold_library_over_a_literal_path_is_accepted_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: plain_hold_literal_path_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
+test fn the_plain_hold_library_over_a_literal_path_is_accepted_today() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: plain_hold_literal_path_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
 }
 
-test fn an_operator_handed_tree_mints_an_allocation_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: operator_tree_source, safe: operator_tree_baseline_source, holds: fn(n) { n <= 0 }))
+test fn an_operator_handed_tree_mints_an_allocation_store_today() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: operator_tree_source, safe: operator_tree_baseline_source, holds: fn(n) { n <= 0 }))
 }

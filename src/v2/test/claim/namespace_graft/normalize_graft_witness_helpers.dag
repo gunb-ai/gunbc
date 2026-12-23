@@ -1,140 +1,98 @@
 module v2.test.claim.namespace_graft.normalize_graft_witness_helpers
 
-import v2.compiler.normalize { bind_retention_free, normalize, normalize_node }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  qualified_name_from_graft_spine,
-  namespace_graft_node_is_module_body,
-  service_payload_node_is_marked
-}
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node {
-  ComputationNode,
-  Conj,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  symbol_intern_lexeme,
-  well_formed
-}
-import v2.compiler.namespace_graft {
-  module_header_containment_graft,
-  namespace_graft_is_metadata_edge,
-  namespace_graft_is_module_shell
-}
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.resource_declaration {
-  resource_contract_acquire_label,
-  resource_contract_expires_label,
-  resource_contract_kind_label,
-  resource_contract_mode_label,
-  resource_contract_release_label,
-  resource_contract_root_label
-}
-import v2.std.service_realization_labels { realization_root_label }
 
-import v2.compiler.ingested_fixture_arrows { ingested_add_module_source }
 
-data ng_norm_module_source: String = ingested_add_module_source
+data ng_norm_module_source: String = v2.compiler.ingested_fixture_arrows.ingested_add_module_source
 
-fn ng_norm_parsed_root() -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(
+fn ng_norm_parsed_root() -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(
     text: ng_norm_module_source,
     file: ^ng_norm_probe_file,
     rules: lm.lex
   ) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } => Present { value: artifact.tree }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.Present { value: artifact.tree }
       }
   }
 }
 
-fn ng_norm_normalized_root() -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(
+fn ng_norm_normalized_root() -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(
     text: ng_norm_module_source,
     file: ^ng_norm_probe_file,
     rules: lm.lex
   ) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } =>
-          match normalize(parse_tree: artifact.tree) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: normalized, diagnostics: _ } => Present { value: normalized.root }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } => std.optional.Present { value: normalized.root }
           }
       }
   }
 }
 
-fn ng_norm_grafted_tree_has_no_metadata_edges(node: Node) -> Bool {
+fn ng_norm_grafted_tree_has_no_metadata_edges(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(node.children, init: true, f: fn(ok, edge) {
         if !ok {
           false
         } else {
-          if namespace_graft_is_metadata_edge(e: edge) { false } else { ng_norm_grafted_tree_has_no_metadata_edges(node: edge.target) }
+          if v2.compiler.namespace_graft.namespace_graft_is_metadata_edge(e: edge) { false } else { ng_norm_grafted_tree_has_no_metadata_edges(node: edge.target) }
         }
       })
-    ComputationNode { behavior: _ } => true
-    TypeNode { connective: _ } => true
+    v2.std.node.ComputationNode { behavior: _ } => true
+    v2.std.node.TypeNode { connective: _ } => true
   }
 }
 
 fn ng_norm_manual_graft_on_parsed_module_holds() -> Bool {
   match ng_norm_parsed_root() {
-    Present { value: parsed } =>
-      match module_header_containment_graft(root: parsed) {
-        Accepted { value: grafted, diagnostics: _ } =>
-          namespace_graft_is_module_shell(root: grafted)
-        Rejected { diagnostics: _ } => false
+    std.optional.Present { value: parsed } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: parsed) {
+        v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } =>
+          v2.compiler.namespace_graft.namespace_graft_is_module_shell(root: grafted)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn ng_norm_well_formed_after_manual_graft_holds() -> Bool {
   match ng_norm_parsed_root() {
-    Present { value: parsed } =>
-      match module_header_containment_graft(root: parsed) {
-        Accepted { value: grafted, diagnostics: _ } => well_formed(n: grafted)
-        Rejected { diagnostics: _ } => false
+    std.optional.Present { value: parsed } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: parsed) {
+        v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } => v2.std.node.well_formed(n: grafted)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn ng_norm_normalize_accepts_holds() -> Bool {
-  let lm = dag_language_model()
-  match tokenize(
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(
     text: ng_norm_module_source,
     file: ^ng_norm_probe_file,
     rules: lm.lex
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: artifact, diagnostics: _ } =>
-          match normalize(parse_tree: artifact.tree) {
-            Accepted { value: _, diagnostics: _ } => true
-            Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
       }
   }
@@ -142,59 +100,59 @@ fn ng_norm_normalize_accepts_holds() -> Bool {
 
 fn ng_norm_manual_qn_on_parsed_holds() -> Bool {
   match ng_norm_parsed_root() {
-    Present { value: parsed } =>
-      match module_header_containment_graft(root: parsed) {
-        Accepted { value: grafted, diagnostics: _ } =>
-          match qualified_name_from_graft_spine(root: grafted) {
-            Accepted { value: qn, diagnostics: _ } =>
-              qualified_name_to_dotted_string(qn: qn) == "m"
-            Rejected { diagnostics: _ } => false
+    std.optional.Present { value: parsed } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: parsed) {
+        v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_graft_spine(root: grafted) {
+            v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+              v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == "m"
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn ng_norm_normalize_applies_on_parsed_module_holds() -> Bool {
   match ng_norm_normalized_root() {
-    Present { value: root } => namespace_graft_is_module_shell(root: root)
-    Absent => false
+    std.optional.Present { value: root } => v2.compiler.namespace_graft.namespace_graft_is_module_shell(root: root)
+    std.optional.Absent => false
   }
 }
 
 fn ng_norm_graft_after_normalize_body_holds() -> Bool {
   match ng_norm_normalized_root() {
-    Present { value: normalized } =>
-      match module_header_containment_graft(root: normalized) {
-        Accepted { value: grafted, diagnostics: _ } =>
-          match qualified_name_from_graft_spine(root: grafted) {
-            Accepted { value: qn, diagnostics: _ } =>
-              qualified_name_to_dotted_string(qn: qn) == "m"
-            Rejected { diagnostics: _ } => false
+    std.optional.Present { value: normalized } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: normalized) {
+        v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_graft_spine(root: grafted) {
+            v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+              v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == "m"
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn ng_norm_normalize_qn_round_trip_holds() -> Bool {
   match ng_norm_normalized_root() {
-    Present { value: root } =>
-      match qualified_name_from_graft_spine(root: root) {
-        Accepted { value: qn, diagnostics: _ } =>
-          qualified_name_to_dotted_string(qn: qn) == "m"
-        Rejected { diagnostics: _ } => false
+    std.optional.Present { value: root } =>
+      match v2.extdeps.languages.dag.qualified_name_from_graft_spine(root: root) {
+        v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+          v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == "m"
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn ng_norm_normalize_output_has_zero_metadata_edges_holds() -> Bool {
   match ng_norm_normalized_root() {
-    Present { value: root } => ng_norm_grafted_tree_has_no_metadata_edges(node: root)
-    Absent => false
+    std.optional.Present { value: root } => ng_norm_grafted_tree_has_no_metadata_edges(node: root)
+    std.optional.Absent => false
   }
 }
 
@@ -208,60 +166,60 @@ data rcc_service_realized_source: String = "module m\nimport std.types { Int, Un
 
 data rcc_repeated_resource_source: String = "module m\nimport std.types { Int }\nresource AllocationCounter {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n}\nresource AllocationCounter {\n  kind: Capability\n  mode: ReadWrite\n  acquire {}\n  release {}\n}\n"
 
-fn rcc_lowered(text: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: text, file: ^rcc_probe_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } =>
-          match bind_retention_free(o: normalize_node(n: artifact.tree)) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: lowered, diagnostics: _ } => Present { value: lowered }
+fn rcc_lowered(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: text, file: ^rcc_probe_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.normalize.bind_retention_free(o: v2.compiler.normalize.normalize_node(n: artifact.tree)) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: lowered, diagnostics: _ } => std.optional.Present { value: lowered }
           }
       }
   }
 }
 
-fn rcc_grafted(text: String) -> Optional<Node> {
+fn rcc_grafted(text: String) -> std.optional.Optional<v2.std.node.Node> {
   match rcc_lowered(text: text) {
-    Absent => Absent
-    Present { value: lowered } =>
-      match module_header_containment_graft(root: lowered) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: grafted, diagnostics: _ } => Present { value: grafted }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: lowered } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: lowered) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } => std.optional.Present { value: grafted }
       }
   }
 }
 
-fn rcc_graft_refuses_with(text: String, reason: Symbol) -> Bool {
+fn rcc_graft_refuses_with(text: String, reason: v2.std.node.Symbol) -> Bool {
   match rcc_lowered(text: text) {
-    Absent => false
-    Present { value: lowered } =>
-      match module_header_containment_graft(root: lowered) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => d.head.reason == reason
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: lowered) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
       }
   }
 }
 
-fn rcc_member_subtree(node: Node, name: Symbol, fuel: Int) -> Optional<Node> {
+fn rcc_member_subtree(node: v2.std.node.Node, name: v2.std.node.Symbol, fuel: Int) -> std.optional.Optional<v2.std.node.Node> {
   if fuel <= 0 {
-    Absent
+    std.optional.Absent
   } else {
-    fold(node.children, init: Absent, f: fn(acc, e) {
+    fold(node.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: found } => Present { value: found }
-        Absent =>
+        std.optional.Present { value: found } => std.optional.Present { value: found }
+        std.optional.Absent =>
           match e.label {
-            Authored { name: n } =>
+            v2.std.node.Authored { name: n } =>
               if n == name {
-                Present { value: e.target }
+                std.optional.Present { value: e.target }
               } else {
                 rcc_member_subtree(node: e.target, name: name, fuel: fuel - 1)
               }
-            Positional => rcc_member_subtree(node: e.target, name: name, fuel: fuel - 1)
+            v2.std.node.Positional => rcc_member_subtree(node: e.target, name: name, fuel: fuel - 1)
             StructuralLabel { label: _ } => rcc_member_subtree(node: e.target, name: name, fuel: fuel - 1)
           }
       }
@@ -269,21 +227,21 @@ fn rcc_member_subtree(node: Node, name: Symbol, fuel: Int) -> Optional<Node> {
   }
 }
 
-fn rcc_has_member(node: Node, name: Symbol, fuel: Int) -> Bool {
+fn rcc_has_member(node: v2.std.node.Node, name: v2.std.node.Symbol, fuel: Int) -> Bool {
   match rcc_member_subtree(node: node, name: name, fuel: fuel) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn rcc_has_payload_carrying(node: Node, member: Symbol, fuel: Int) -> Bool {
+fn rcc_has_payload_carrying(node: v2.std.node.Node, member: v2.std.node.Symbol, fuel: Int) -> Bool {
   if fuel <= 0 {
     false
   } else {
     fold(node.children, init: false, f: fn(acc, e) {
       if acc {
         true
-      } else if service_payload_node_is_marked(node: e.target) {
+      } else if v2.extdeps.languages.dag.service_payload_node_is_marked(node: e.target) {
         rcc_has_member(node: e.target, name: member, fuel: fuel)
       } else {
         rcc_has_payload_carrying(node: e.target, member: member, fuel: fuel - 1)
@@ -294,25 +252,25 @@ fn rcc_has_payload_carrying(node: Node, member: Symbol, fuel: Int) -> Bool {
 
 fn rcc_resource_module_grafts_holds() -> Bool {
   match rcc_grafted(text: rcc_resource_source) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn rcc_resource_contract_carries_every_admitted_entry_holds() -> Bool {
   match rcc_grafted(text: rcc_resource_source) {
-    Absent => false
-    Present { value: grafted } =>
-      match rcc_member_subtree(node: grafted, name: resource_contract_root_label(), fuel: 12) {
-        Absent => false
-        Present { value: mirror } =>
-          match rcc_member_subtree(node: mirror, name: symbol_intern_lexeme(lexeme: "AllocationCounter"), fuel: 12) {
-            Absent => false
-            Present { value: contract } =>
-              rcc_has_member(node: contract, name: resource_contract_kind_label(), fuel: 8)
-                && rcc_has_member(node: contract, name: resource_contract_mode_label(), fuel: 8)
-                && rcc_has_member(node: contract, name: resource_contract_acquire_label(), fuel: 8)
-                && rcc_has_member(node: contract, name: resource_contract_release_label(), fuel: 8)
+    std.optional.Absent => false
+    std.optional.Present { value: grafted } =>
+      match rcc_member_subtree(node: grafted, name: v2.std.resource_declaration.resource_contract_root_label(), fuel: 12) {
+        std.optional.Absent => false
+        std.optional.Present { value: mirror } =>
+          match rcc_member_subtree(node: mirror, name: v2.std.node.symbol_intern_lexeme(lexeme: "AllocationCounter"), fuel: 12) {
+            std.optional.Absent => false
+            std.optional.Present { value: contract } =>
+              rcc_has_member(node: contract, name: v2.std.resource_declaration.resource_contract_kind_label(), fuel: 8)
+                && rcc_has_member(node: contract, name: v2.std.resource_declaration.resource_contract_mode_label(), fuel: 8)
+                && rcc_has_member(node: contract, name: v2.std.resource_declaration.resource_contract_acquire_label(), fuel: 8)
+                && rcc_has_member(node: contract, name: v2.std.resource_declaration.resource_contract_release_label(), fuel: 8)
           }
       }
   }
@@ -320,50 +278,50 @@ fn rcc_resource_contract_carries_every_admitted_entry_holds() -> Bool {
 
 fn rcc_resource_contract_carries_authored_expiry_only_holds() -> Bool {
   match rcc_grafted(text: rcc_capability_source) {
-    Absent => false
-    Present { value: capability_body } =>
+    std.optional.Absent => false
+    std.optional.Present { value: capability_body } =>
       match rcc_grafted(text: rcc_resource_source) {
-        Absent => false
-        Present { value: contract_body } =>
-          rcc_has_member(node: capability_body, name: resource_contract_expires_label(), fuel: 16)
-            && !rcc_has_member(node: contract_body, name: resource_contract_expires_label(), fuel: 16)
+        std.optional.Absent => false
+        std.optional.Present { value: contract_body } =>
+          rcc_has_member(node: capability_body, name: v2.std.resource_declaration.resource_contract_expires_label(), fuel: 16)
+            && !rcc_has_member(node: contract_body, name: v2.std.resource_declaration.resource_contract_expires_label(), fuel: 16)
       }
   }
 }
 
 fn rcc_resource_capability_reaches_the_body_holds() -> Bool {
   match rcc_grafted(text: rcc_capability_source) {
-    Absent => false
-    Present { value: grafted } =>
-      rcc_has_payload_carrying(node: grafted, member: symbol_intern_lexeme(lexeme: "probe"), fuel: 16)
+    std.optional.Absent => false
+    std.optional.Present { value: grafted } =>
+      rcc_has_payload_carrying(node: grafted, member: v2.std.node.symbol_intern_lexeme(lexeme: "probe"), fuel: 16)
   }
 }
 
 fn rcc_service_interface_reaches_the_body_holds() -> Bool {
   match rcc_grafted(text: rcc_service_interface_source) {
-    Absent => false
-    Present { value: grafted } =>
-      rcc_has_payload_carrying(node: grafted, member: symbol_intern_lexeme(lexeme: "Run"), fuel: 16)
+    std.optional.Absent => false
+    std.optional.Present { value: grafted } =>
+      rcc_has_payload_carrying(node: grafted, member: v2.std.node.symbol_intern_lexeme(lexeme: "Run"), fuel: 16)
   }
 }
 
 fn rcc_service_realization_mirror_still_arrives_holds() -> Bool {
   match rcc_grafted(text: rcc_service_realized_source) {
-    Absent => false
-    Present { value: grafted } =>
-      rcc_has_member(node: grafted, name: realization_root_label(), fuel: 16)
-        && rcc_has_payload_carrying(node: grafted, member: symbol_intern_lexeme(lexeme: "Run"), fuel: 16)
+    std.optional.Absent => false
+    std.optional.Present { value: grafted } =>
+      rcc_has_member(node: grafted, name: v2.std.service_realization_labels.realization_root_label(), fuel: 16)
+        && rcc_has_payload_carrying(node: grafted, member: v2.std.node.symbol_intern_lexeme(lexeme: "Run"), fuel: 16)
   }
 }
 
 fn rcc_kept_payload_is_not_a_module_body_holds() -> Bool {
   match rcc_lowered(text: rcc_capability_source) {
-    Absent => false
-    Present { value: lowered } =>
-      match rcc_member_subtree(node: lowered, name: symbol_intern_lexeme(lexeme: "Filesystem"), fuel: 12) {
-        Absent => false
-        Present { value: payload } =>
-          service_payload_node_is_marked(node: payload) && !namespace_graft_node_is_module_body(node: payload)
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
+      match rcc_member_subtree(node: lowered, name: v2.std.node.symbol_intern_lexeme(lexeme: "Filesystem"), fuel: 12) {
+        std.optional.Absent => false
+        std.optional.Present { value: payload } =>
+          v2.extdeps.languages.dag.service_payload_node_is_marked(node: payload) && !v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: payload)
       }
   }
 }

@@ -1,24 +1,20 @@
 module extdeps.standards.rfc_1951
 
-import std.types { Int, List }
-import std.optional { Absent, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc1951#section-3.2.6"
   }
 }
 
-data rfc_1951_length_base: List<Int> = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
-data rfc_1951_length_extra: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+data rfc_1951_length_base: std.types.List<Int> = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+data rfc_1951_length_extra: std.types.List<Int> = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
 data rfc_1951_max_run: Int = 258
 data rfc_1951_end_of_block: Int = 256
 
 type Rfc1951Bits {
-  out: List<Int>
+  out: std.types.List<Int>
   acc: Int
   n: Int
 }
@@ -55,10 +51,10 @@ fn rfc_1951_push_symbol(b: Rfc1951Bits, v: Int) -> Rfc1951Bits {
   }
 }
 
-fn rfc_1951_at(xs: List<Int>, i: Int) -> Int {
+fn rfc_1951_at(xs: std.types.List<Int>, i: Int) -> Int {
   match get(xs, i) {
-    Present { value } => value
-    Absent => 0
+    std.optional.Present { value } => value
+    std.optional.Absent => 0
   }
 }
 
@@ -101,7 +97,7 @@ fn rfc_1951_run_step(st: Rfc1951RunFold, o: Int) -> Rfc1951RunFold {
   }
 }
 
-fn rfc_1951_fixed_stream(octets: List<Int>) -> List<Int> {
+fn rfc_1951_fixed_stream(octets: std.types.List<Int>) -> std.types.List<Int> {
   let opened = rfc_1951_push_bits(b: rfc_1951_push_bits(b: Rfc1951Bits { out: [], acc: 0, n: 0 }, v: 1, width: 1), v: 1, width: 2)
   let folded = fold(octets, init: Rfc1951RunFold { bits: opened, prev: -1, run: 0 }, f: (st, o) => rfc_1951_run_step(st: st, o: o))
   let closed = rfc_1951_push_symbol(b: rfc_1951_flush(st: folded), v: rfc_1951_end_of_block)

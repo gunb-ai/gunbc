@@ -1,120 +1,36 @@
 module test.claim.review_sheet_batch_actuator_witness
 
-import std.types { Bool, String, NonEmptyStr, List, Int }
-import gunbc.review_sheet_projection {
-  ReviewColumn,
-  DerivedField,
-  OperatorEntered,
-  ListingStanding,
-  DerivedErasureMark,
-  ReviewSheetSchema,
-  ReviewSheetProjection,
-  ProjectionRow,
-  DerivedCell,
-  ReviewSheetWritePlan,
-  DerivedCellWrite,
-  AppendCellRun,
-  AppendListingRow,
-  ReviewSheetConverged,
-  ReviewSheetNeedsWrite,
-  ReviewSheetConflict,
-  ReviewSheetUnreadable,
-  listing_standing_label,
-  StandingObserved,
-  A1Column,
-  A1Cell,
-  A1RowSpan,
-  a1_cell_wire,
-  a1_row_span_wire,
-}
-import gunbc.review_sheet_sheets {
-  TabBoundWritePlan,
-  lower_write_plan,
-  WritePlanLowered,
-  WritePlanUnlowerable,
-  WritePlanRefusal,
-  EmptyWritePlan,
-  TabTitleUnquotable,
-  PatchMalformed,
-  PatchColumnUnreadable,
-  PatchRowBelowOrigin,
-  AppendRunMalformed,
-  AppendRunRowBelowOrigin,
-  AppendRunSpanNotOneRow,
-  AppendRunOffListingRow,
-  AppendRunSpanColumnUnreadable,
-  AppendRunWidthMismatch,
-  review_sheet_ensure_assess,
-  review_sheet_get_values_request,
-  ReviewSheetEnsureAssessment,
-  ReviewSheetRequestRejected,
-  ReviewSheetReadbackRejected,
-  ReviewSheetProjectionClassified,
-}
-import gunbc.review_sheet_batch_actuator {
-  batch_values_request,
-  BatchRequestBuilt,
-  BatchRequestUnlowerable,
-  BatchMutationStanding,
-  BatchMayHaveCommitted,
-  BatchDidNotCommit,
-  BatchCommitStanding,
-  BatchCommitted,
-  BatchCommitAmbiguous,
-  BatchNonCommitStanding,
-  BatchRefused,
-  BatchNotIssued,
-  write_dispatch,
-  ReadbackOwed,
-  ReceiptSettled,
-  review_sheet_write_receipt,
-  WriteVerifiedConverged,
-  WriteUnverified,
-  WriteNotCommitted,
-}
-import extdeps.google.sheets { ValueRange, ValueRangeWrite, InputRaw, InputUserEntered }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  row_count,
-  selector_located,
-  severity_blocking,
-  single_module_fixture,
-  measure_occurrences
+
+fn cell(letter: String, row: Int) -> gunbc.review_sheet_projection.A1Cell {
+  gunbc.review_sheet_projection.A1Cell { column: gunbc.review_sheet_projection.A1Column { letter: letter as std.types.NonEmptyStr }, row: row }
 }
 
-fn cell(letter: String, row: Int) -> A1Cell {
-  A1Cell { column: A1Column { letter: letter as NonEmptyStr }, row: row }
+fn span(start_letter: String, end_letter: String, row: Int) -> gunbc.review_sheet_projection.A1RowSpan {
+  gunbc.review_sheet_projection.A1RowSpan { start: cell(letter: start_letter, row: row), end: cell(letter: end_letter, row: row) }
 }
 
-fn span(start_letter: String, end_letter: String, row: Int) -> A1RowSpan {
-  A1RowSpan { start: cell(letter: start_letter, row: row), end: cell(letter: end_letter, row: row) }
-}
-
-fn patch(listing_id: String, letter: String, row: Int, value: String) -> DerivedCellWrite {
-  DerivedCellWrite {
-    listing_id: listing_id as NonEmptyStr,
-    column: "title" as NonEmptyStr,
+fn patch(listing_id: String, letter: String, row: Int, value: String) -> gunbc.review_sheet_projection.DerivedCellWrite {
+  gunbc.review_sheet_projection.DerivedCellWrite {
+    listing_id: listing_id as std.types.NonEmptyStr,
+    column: "title" as std.types.NonEmptyStr,
     a1: cell(letter: letter, row: row),
     value: value,
   }
 }
 
-fn run(start_letter: String, end_letter: String, row: Int, cells: List<String>) -> AppendCellRun {
-  AppendCellRun { a1: span(start_letter: start_letter, end_letter: end_letter, row: row), cells: cells, columns: [] }
+fn run(start_letter: String, end_letter: String, row: Int, cells: std.types.List<String>) -> gunbc.review_sheet_projection.AppendCellRun {
+  gunbc.review_sheet_projection.AppendCellRun { a1: span(start_letter: start_letter, end_letter: end_letter, row: row), cells: cells, columns: [] }
 }
 
-fn append_listing_row(listing_id: String, sheet_row: Int, runs: List<AppendCellRun>) -> AppendListingRow {
-  AppendListingRow { listing_id: listing_id as NonEmptyStr, sheet_row: sheet_row, runs: runs }
+fn append_listing_row(listing_id: String, sheet_row: Int, runs: std.types.List<gunbc.review_sheet_projection.AppendCellRun>) -> gunbc.review_sheet_projection.AppendListingRow {
+  gunbc.review_sheet_projection.AppendListingRow { listing_id: listing_id as std.types.NonEmptyStr, sheet_row: sheet_row, runs: runs }
 }
 
-fn bound(tab: String, patches: List<DerivedCellWrite>, appends: List<AppendListingRow>) -> TabBoundWritePlan {
-  TabBoundWritePlan { tab: tab as NonEmptyStr, plan: ReviewSheetWritePlan { patches: patches, appends: appends } }
+fn bound(tab: String, patches: std.types.List<gunbc.review_sheet_projection.DerivedCellWrite>, appends: std.types.List<gunbc.review_sheet_projection.AppendListingRow>) -> gunbc.review_sheet_sheets.TabBoundWritePlan {
+  gunbc.review_sheet_sheets.TabBoundWritePlan { tab: tab as std.types.NonEmptyStr, plan: gunbc.review_sheet_projection.ReviewSheetWritePlan { patches: patches, appends: appends } }
 }
 
-fn w_full_plan() -> TabBoundWritePlan {
+fn w_full_plan() -> gunbc.review_sheet_sheets.TabBoundWritePlan {
   bound(
     tab: "Review",
     patches: [patch(listing_id: "L1", letter: "B", row: 2, value: "alpha"), patch(listing_id: "L2", letter: "B", row: 3, value: "beta")],
@@ -125,40 +41,40 @@ fn w_full_plan() -> TabBoundWritePlan {
   )
 }
 
-fn values_wire(rows: List<List<String>>) -> String {
+fn values_wire(rows: std.types.List<std.types.List<String>>) -> String {
   join(map(rows, r => join(r, ",")), ";")
 }
 
-fn range_wire(vr: ValueRangeWrite) -> String {
+fn range_wire(vr: extdeps.google.sheets.ValueRangeWrite) -> String {
   join([vr.range, "=", values_wire(rows: vr.values)], "")
 }
 
-fn expected_wires(b: TabBoundWritePlan) -> List<String> {
+fn expected_wires(b: gunbc.review_sheet_sheets.TabBoundWritePlan) -> std.types.List<String> {
   concat(
-    map(b.plan.patches, w => join(["'", b.tab as String, "'!", a1_cell_wire(cell: w.a1), "=", w.value], "")),
+    map(b.plan.patches, w => join(["'", b.tab as String, "'!", gunbc.review_sheet_projection.a1_cell_wire(cell: w.a1), "=", w.value], "")),
     fold(b.plan.appends, init: [], f: fn(acc, row) {
-      concat(acc, map(row.runs, r => join(["'", b.tab as String, "'!", a1_row_span_wire(span: r.a1), "=", join(r.cells, ",")], "")))
+      concat(acc, map(row.runs, r => join(["'", b.tab as String, "'!", gunbc.review_sheet_projection.a1_row_span_wire(span: r.a1), "=", join(r.cells, ",")], "")))
     }),
   )
 }
 
-fn occurrences(wires: List<String>, wire: String) -> Int {
+fn occurrences(wires: std.types.List<String>, wire: String) -> Int {
   count(filter(wires, w => w == wire))
 }
 
-fn is_identity_join(expected: List<String>, lowered: List<String>) -> Bool {
+fn is_identity_join(expected: std.types.List<String>, lowered: std.types.List<String>) -> Bool {
   all(expected, e => occurrences(wires: lowered, wire: e) == 1)
     && all(lowered, l => occurrences(wires: expected, wire: l) == 1)
 }
 
 test fn lowering_covers_patches_and_append_runs_as_an_identity_join() -> Bool {
   let b = w_full_plan()
-  match lower_write_plan(bound: b) {
-    WritePlanLowered { ranges: rs } =>
+  match gunbc.review_sheet_sheets.lower_write_plan(bound: b) {
+    gunbc.review_sheet_sheets.WritePlanLowered { ranges: rs } =>
       count(rs) == 4
         && is_identity_join(expected: expected_wires(b: b), lowered: map(rs, r => range_wire(vr: r)))
         && all(rs, r => r.majorDimension == "ROWS")
-    WritePlanUnlowerable { refusals: _ } => false
+    gunbc.review_sheet_sheets.WritePlanUnlowerable { refusals: _ } => false
   }
 }
 
@@ -170,37 +86,37 @@ test fn the_identity_join_rejects_a_dropped_and_a_duplicated_range() -> Bool {
     && is_identity_join(expected: e, lowered: ["c", "a", "b"])
 }
 
-fn refusal_tag(r: WritePlanRefusal) -> String {
+fn refusal_tag(r: gunbc.review_sheet_sheets.WritePlanRefusal) -> String {
   match r {
-    EmptyWritePlan => "empty"
-    TabTitleUnquotable { title: t } => join(["tab:", t as String], "")
-    PatchMalformed { listing_id: id, a1: c, defect: d } =>
-      join(["patch:", id as String, ":", a1_cell_wire(cell: c), ":", match d {
-        PatchColumnUnreadable => "column-unreadable"
-        PatchRowBelowOrigin => "row-below-origin"
+    gunbc.review_sheet_sheets.EmptyWritePlan => "empty"
+    gunbc.review_sheet_sheets.TabTitleUnquotable { title: t } => join(["tab:", t as String], "")
+    gunbc.review_sheet_sheets.PatchMalformed { listing_id: id, a1: c, defect: d } =>
+      join(["patch:", id as String, ":", gunbc.review_sheet_projection.a1_cell_wire(cell: c), ":", match d {
+        gunbc.review_sheet_sheets.PatchColumnUnreadable => "column-unreadable"
+        gunbc.review_sheet_sheets.PatchRowBelowOrigin => "row-below-origin"
       }], "")
-    AppendRunMalformed { listing_id: id, span: s, defect: d } =>
-      join(["append:", id as String, ":", a1_row_span_wire(span: s), ":", match d {
-        AppendRunRowBelowOrigin => "row-below-origin"
-        AppendRunSpanNotOneRow => "not-one-row"
-        AppendRunOffListingRow { sheet_row: r } => join(["off-row-", to_string(r)], "")
-        AppendRunSpanColumnUnreadable => "column-unreadable"
-        AppendRunWidthMismatch { cell_count: c, span_width: w } => join(["width-", to_string(c), "-of-", to_string(w)], "")
+    gunbc.review_sheet_sheets.AppendRunMalformed { listing_id: id, span: s, defect: d } =>
+      join(["append:", id as String, ":", gunbc.review_sheet_projection.a1_row_span_wire(span: s), ":", match d {
+        gunbc.review_sheet_sheets.AppendRunRowBelowOrigin => "row-below-origin"
+        gunbc.review_sheet_sheets.AppendRunSpanNotOneRow => "not-one-row"
+        gunbc.review_sheet_sheets.AppendRunOffListingRow { sheet_row: r } => join(["off-row-", to_string(r)], "")
+        gunbc.review_sheet_sheets.AppendRunSpanColumnUnreadable => "column-unreadable"
+        gunbc.review_sheet_sheets.AppendRunWidthMismatch { cell_count: c, span_width: w } => join(["width-", to_string(c), "-of-", to_string(w)], "")
       }], "")
   }
 }
 
-fn sole_refusal_tag(b: TabBoundWritePlan) -> String {
+fn sole_refusal_tag(b: gunbc.review_sheet_sheets.TabBoundWritePlan) -> String {
   match sole_refusal(b: b) {
     Present { value: r } => refusal_tag(r: r)
     Absent => "<not a sole refusal>"
   }
 }
 
-fn sole_refusal(b: TabBoundWritePlan) -> WritePlanRefusal? {
-  match lower_write_plan(bound: b) {
-    WritePlanLowered { ranges: _ } => none
-    WritePlanUnlowerable { refusals: rs } =>
+fn sole_refusal(b: gunbc.review_sheet_sheets.TabBoundWritePlan) -> gunbc.review_sheet_sheets.WritePlanRefusal? {
+  match gunbc.review_sheet_sheets.lower_write_plan(bound: b) {
+    gunbc.review_sheet_sheets.WritePlanLowered { ranges: _ } => none
+    gunbc.review_sheet_sheets.WritePlanUnlowerable { refusals: rs } =>
       if count(rs) == 1 { rs |> first } else { none }
   }
 }
@@ -224,11 +140,11 @@ test fn lowering_refuses_a_run_off_its_listing_row() -> Bool {
 }
 
 test fn lowering_refuses_a_run_spanning_two_rows() -> Bool {
-  let two_rows = A1RowSpan { start: cell(letter: "A", row: 4), end: cell(letter: "B", row: 5) }
+  let two_rows = gunbc.review_sheet_projection.A1RowSpan { start: cell(letter: "A", row: 4), end: cell(letter: "B", row: 5) }
   let b = bound(
     tab: "Review",
     patches: [],
-    appends: [append_listing_row(listing_id: "L3", sheet_row: 4, runs: [AppendCellRun { a1: two_rows, cells: ["L3", "gamma"], columns: [] }])],
+    appends: [append_listing_row(listing_id: "L3", sheet_row: 4, runs: [gunbc.review_sheet_projection.AppendCellRun { a1: two_rows, cells: ["L3", "gamma"], columns: [] }])],
   )
   sole_refusal_tag(b: b) == "append:L3:A4:B5:not-one-row"
 }
@@ -244,13 +160,13 @@ test fn lowering_refuses_a_tab_title_it_cannot_qualify() -> Bool {
 
 test fn a_space_titled_tab_lowers_to_a_quoted_range() -> Bool {
   let b = bound(tab: "Buyer Review", patches: [patch(listing_id: "L1", letter: "B", row: 2, value: "alpha")], appends: [])
-  match lower_write_plan(bound: b) {
-    WritePlanLowered { ranges: rs } =>
+  match gunbc.review_sheet_sheets.lower_write_plan(bound: b) {
+    gunbc.review_sheet_sheets.WritePlanLowered { ranges: rs } =>
       match rs |> first {
         Present { value: vr } => vr.range == "'Buyer Review'!B2" && count(rs) == 1
         Absent => false
       }
-    WritePlanUnlowerable { refusals: _ } => false
+    gunbc.review_sheet_sheets.WritePlanUnlowerable { refusals: _ } => false
   }
 }
 
@@ -288,9 +204,9 @@ test fn a_malformed_patch_refuses_the_whole_plan_beside_a_good_append() -> Bool 
     patches: [patch(listing_id: "L1", letter: "B", row: 0, value: "alpha")],
     appends: [append_listing_row(listing_id: "L3", sheet_row: 4, runs: [run(start_letter: "A", end_letter: "C", row: 4, cells: ["L3", "gamma", "Observed"])])],
   )
-  match batch_values_request(spreadsheet_id: "sheet-1" as NonEmptyStr, bound: b) {
-    BatchRequestBuilt { request: _ } => false
-    BatchRequestUnlowerable { refusals: rs } => count(rs) == 1
+  match gunbc.review_sheet_batch_actuator.batch_values_request(spreadsheet_id: "sheet-1" as std.types.NonEmptyStr, bound: b) {
+    gunbc.review_sheet_batch_actuator.BatchRequestBuilt { request: _ } => false
+    gunbc.review_sheet_batch_actuator.BatchRequestUnlowerable { refusals: rs } => count(rs) == 1
   }
 }
 
@@ -303,236 +219,236 @@ test fn lowering_reports_every_refusal_it_found() -> Bool {
       run(start_letter: "E", end_letter: "E", row: 5, cells: ["x"]),
     ])],
   )
-  match lower_write_plan(bound: b) {
-    WritePlanLowered { ranges: _ } => false
-    WritePlanUnlowerable { refusals: rs } => count(rs) == 2
+  match gunbc.review_sheet_sheets.lower_write_plan(bound: b) {
+    gunbc.review_sheet_sheets.WritePlanLowered { ranges: _ } => false
+    gunbc.review_sheet_sheets.WritePlanUnlowerable { refusals: rs } => count(rs) == 2
   }
 }
 
 test fn batch_request_carries_every_range_of_the_plan_in_one_call() -> Bool {
   let b = w_full_plan()
-  match batch_values_request(spreadsheet_id: "sheet-1" as NonEmptyStr, bound: b) {
-    BatchRequestBuilt { request: req } =>
+  match gunbc.review_sheet_batch_actuator.batch_values_request(spreadsheet_id: "sheet-1" as std.types.NonEmptyStr, bound: b) {
+    gunbc.review_sheet_batch_actuator.BatchRequestBuilt { request: req } =>
       (req.spreadsheet_id as String) == "sheet-1"
         && count(req.data) == 4
         && is_identity_join(expected: expected_wires(b: b), lowered: map(req.data, r => range_wire(vr: r)))
         && match req.value_input_option {
-          InputRaw => true
-          InputUserEntered => false
+          extdeps.google.sheets.InputRaw => true
+          extdeps.google.sheets.InputUserEntered => false
         }
-    BatchRequestUnlowerable { refusals: _ } => false
+    gunbc.review_sheet_batch_actuator.BatchRequestUnlowerable { refusals: _ } => false
   }
 }
 
 test fn batch_request_is_not_built_from_an_unlowerable_plan() -> Bool {
-  match batch_values_request(spreadsheet_id: "sheet-1" as NonEmptyStr, bound: bound(tab: "Review", patches: [], appends: [])) {
-    BatchRequestBuilt { request: _ } => false
-    BatchRequestUnlowerable { refusals: rs } => count(rs) == 1
+  match gunbc.review_sheet_batch_actuator.batch_values_request(spreadsheet_id: "sheet-1" as std.types.NonEmptyStr, bound: bound(tab: "Review", patches: [], appends: [])) {
+    gunbc.review_sheet_batch_actuator.BatchRequestBuilt { request: _ } => false
+    gunbc.review_sheet_batch_actuator.BatchRequestUnlowerable { refusals: rs } => count(rs) == 1
   }
 }
 
-fn w_schema() -> ReviewSheetSchema {
-  ReviewSheetSchema {
-    identity_column: "listing_id" as NonEmptyStr,
+fn w_schema() -> gunbc.review_sheet_projection.ReviewSheetSchema {
+  gunbc.review_sheet_projection.ReviewSheetSchema {
+    identity_column: "listing_id" as std.types.NonEmptyStr,
     columns: [
-      ReviewColumn { name: "title" as NonEmptyStr, kind: DerivedField { source_field: "title" as NonEmptyStr } },
-      ReviewColumn { name: "standing" as NonEmptyStr, kind: ListingStanding },
-      ReviewColumn { name: "judgement" as NonEmptyStr, kind: OperatorEntered },
-      ReviewColumn { name: "erasure" as NonEmptyStr, kind: DerivedErasureMark },
+      gunbc.review_sheet_projection.ReviewColumn { name: "title" as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.DerivedField { source_field: "title" as std.types.NonEmptyStr } },
+      gunbc.review_sheet_projection.ReviewColumn { name: "standing" as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.ListingStanding },
+      gunbc.review_sheet_projection.ReviewColumn { name: "judgement" as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.OperatorEntered },
+      gunbc.review_sheet_projection.ReviewColumn { name: "erasure" as std.types.NonEmptyStr, kind: gunbc.review_sheet_projection.DerivedErasureMark },
     ]
   }
 }
 
-fn w_row(listing_id: String, title: String) -> ProjectionRow {
-  ProjectionRow {
-    listing_id: listing_id as NonEmptyStr,
-    derived: [DerivedCell { column: "title" as NonEmptyStr, value: title }],
+fn w_row(listing_id: String, title: String) -> gunbc.review_sheet_projection.ProjectionRow {
+  gunbc.review_sheet_projection.ProjectionRow {
+    listing_id: listing_id as std.types.NonEmptyStr,
+    derived: [gunbc.review_sheet_projection.DerivedCell { column: "title" as std.types.NonEmptyStr, value: title }],
   }
 }
 
-fn w_projection() -> ReviewSheetProjection {
-  ReviewSheetProjection { schema: w_schema(), rows: [w_row(listing_id: "L1", title: "alpha"), w_row(listing_id: "L2", title: "beta")] }
+fn w_projection() -> gunbc.review_sheet_projection.ReviewSheetProjection {
+  gunbc.review_sheet_projection.ReviewSheetProjection { schema: w_schema(), rows: [w_row(listing_id: "L1", title: "alpha"), w_row(listing_id: "L2", title: "beta")] }
 }
 
-fn w_headers() -> List<String> {
+fn w_headers() -> std.types.List<String> {
   ["listing_id", "title", "standing", "judgement", "erasure"]
 }
 
-fn observed_row(listing_id: String, title: String) -> List<String> {
-  [listing_id, title, listing_standing_label(state: StandingObserved), "", ""]
+fn observed_row(listing_id: String, title: String) -> std.types.List<String> {
+  [listing_id, title, gunbc.review_sheet_projection.listing_standing_label(state: gunbc.review_sheet_projection.StandingObserved), "", ""]
 }
 
-fn w_readback(rows: List<List<String>>) -> ValueRange {
-  ValueRange {
+fn w_readback(rows: std.types.List<std.types.List<String>>) -> extdeps.google.sheets.ValueRange {
+  extdeps.google.sheets.ValueRange {
     range: "Review!A1:E",
     majorDimension: Present { value: "ROWS" },
     values: Present { value: concat([w_headers()], rows) },
   }
 }
 
-fn w_assess(rows: List<List<String>>) -> ReviewSheetEnsureAssessment {
-  review_sheet_ensure_assess(
-    requested: review_sheet_get_values_request(tab: "Review" as NonEmptyStr),
+fn w_assess(rows: std.types.List<std.types.List<String>>) -> gunbc.review_sheet_sheets.ReviewSheetEnsureAssessment {
+  gunbc.review_sheet_sheets.review_sheet_ensure_assess(
+    requested: gunbc.review_sheet_sheets.review_sheet_get_values_request(tab: "Review" as std.types.NonEmptyStr),
     range: w_readback(rows: rows),
     projection: w_projection(),
     erasures: [],
   )
 }
 
-fn converged_rows() -> List<List<String>> {
+fn converged_rows() -> std.types.List<std.types.List<String>> {
   [observed_row(listing_id: "L1", title: "alpha"), observed_row(listing_id: "L2", title: "beta")]
 }
 
-fn committed() -> BatchCommitStanding {
-  BatchCommitted { total_updated_cells: Present { value: 4 } }
+fn committed() -> gunbc.review_sheet_batch_actuator.BatchCommitStanding {
+  gunbc.review_sheet_batch_actuator.BatchCommitted { total_updated_cells: Present { value: 4 } }
 }
 
-fn ambiguous() -> BatchCommitStanding {
-  BatchCommitAmbiguous { detail: "no response arrived for a mutation" as NonEmptyStr }
+fn ambiguous() -> gunbc.review_sheet_batch_actuator.BatchCommitStanding {
+  gunbc.review_sheet_batch_actuator.BatchCommitAmbiguous { detail: "no response arrived for a mutation" as std.types.NonEmptyStr }
 }
 
-fn refused() -> BatchNonCommitStanding {
-  BatchRefused { status: 400, body: "bad range" }
+fn refused() -> gunbc.review_sheet_batch_actuator.BatchNonCommitStanding {
+  gunbc.review_sheet_batch_actuator.BatchRefused { status: 400, body: "bad range" }
 }
 
-fn not_issued() -> BatchNonCommitStanding {
-  BatchNotIssued { refusals: [EmptyWritePlan] }
+fn not_issued() -> gunbc.review_sheet_batch_actuator.BatchNonCommitStanding {
+  gunbc.review_sheet_batch_actuator.BatchNotIssued { refusals: [gunbc.review_sheet_sheets.EmptyWritePlan] }
 }
 
 test fn the_fixture_readback_classifies_as_converged() -> Bool {
   match w_assess(rows: converged_rows()) {
-    ReviewSheetProjectionClassified { observed: _, tab: _, classification: ReviewSheetConverged } => true
-    ReviewSheetProjectionClassified { observed: _, tab: _, classification: _ } => false
-    ReviewSheetRequestRejected { cause: _ } => false
-    ReviewSheetReadbackRejected { reason: _ } => false
+    gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: _, tab: _, classification: gunbc.review_sheet_projection.ReviewSheetConverged } => true
+    gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: _, tab: _, classification: _ } => false
+    gunbc.review_sheet_sheets.ReviewSheetRequestRejected { cause: _ } => false
+    gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: _ } => false
   }
 }
 
 test fn a_converged_readback_after_a_committed_write_is_verified() -> Bool {
-  match review_sheet_write_receipt(commit: committed(), readback_assessment: w_assess(rows: converged_rows())) {
-    WriteVerifiedConverged { commit: c, observed: o } =>
+  match gunbc.review_sheet_batch_actuator.review_sheet_write_receipt(commit: committed(), readback_assessment: w_assess(rows: converged_rows())) {
+    gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: c, observed: o } =>
       count(o.rows) == 2
         && match c {
-          BatchCommitted { total_updated_cells: _ } => true
-          BatchCommitAmbiguous { detail: _ } => false
+          gunbc.review_sheet_batch_actuator.BatchCommitted { total_updated_cells: _ } => true
+          gunbc.review_sheet_batch_actuator.BatchCommitAmbiguous { detail: _ } => false
         }
-    WriteUnverified { commit: _, readback_assessment: _ } => false
-    WriteNotCommitted { cause: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: _ } => false
   }
 }
 
 test fn a_readback_missing_a_range_is_unverified_with_the_assessment() -> Bool {
-  match review_sheet_write_receipt(
+  match gunbc.review_sheet_batch_actuator.review_sheet_write_receipt(
     commit: committed(),
     readback_assessment: w_assess(rows: [observed_row(listing_id: "L1", title: "alpha")]),
   ) {
-    WriteUnverified { commit: _, readback_assessment: a } =>
+    gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: a } =>
       match a {
-        ReviewSheetProjectionClassified { observed: _, tab: _, classification: c } =>
+        gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: _, tab: _, classification: c } =>
           match c {
-            ReviewSheetNeedsWrite { plan: p } =>
+            gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: p } =>
               count(p.patches) == 0
                 && count(p.appends) == 1
                 && match p.appends |> first {
                   Present { value: row } => (row.listing_id as String) == "L2" && row.sheet_row == 3
                   Absent => false
                 }
-            ReviewSheetConverged => false
-            ReviewSheetConflict { conflict: _ } => false
-            ReviewSheetUnreadable { reason: _ } => false
+            gunbc.review_sheet_projection.ReviewSheetConverged => false
+            gunbc.review_sheet_projection.ReviewSheetConflict { conflict: _ } => false
+            gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: _ } => false
           }
-        ReviewSheetRequestRejected { cause: _ } => false
-        ReviewSheetReadbackRejected { reason: _ } => false
+        gunbc.review_sheet_sheets.ReviewSheetRequestRejected { cause: _ } => false
+        gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: _ } => false
       }
-    WriteVerifiedConverged { commit: _, observed: _ } => false
-    WriteNotCommitted { cause: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: _, observed: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: _ } => false
   }
 }
 
 test fn a_conflicting_readback_is_unverified() -> Bool {
-  match review_sheet_write_receipt(
+  match gunbc.review_sheet_batch_actuator.review_sheet_write_receipt(
     commit: committed(),
     readback_assessment: w_assess(rows: [observed_row(listing_id: "L1", title: "someone else's title"), observed_row(listing_id: "L2", title: "beta")]),
   ) {
-    WriteUnverified { commit: _, readback_assessment: a } =>
+    gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: a } =>
       match a {
-        ReviewSheetProjectionClassified { observed: _, tab: _, classification: ReviewSheetConflict { conflict: _ } } => true
-        ReviewSheetProjectionClassified { observed: _, tab: _, classification: _ } => false
-        ReviewSheetRequestRejected { cause: _ } => false
-        ReviewSheetReadbackRejected { reason: _ } => false
+        gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: _, tab: _, classification: gunbc.review_sheet_projection.ReviewSheetConflict { conflict: _ } } => true
+        gunbc.review_sheet_sheets.ReviewSheetProjectionClassified { observed: _, tab: _, classification: _ } => false
+        gunbc.review_sheet_sheets.ReviewSheetRequestRejected { cause: _ } => false
+        gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: _ } => false
       }
-    WriteVerifiedConverged { commit: _, observed: _ } => false
-    WriteNotCommitted { cause: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: _, observed: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: _ } => false
   }
 }
 
 test fn a_rejected_readback_is_unverified_not_a_success() -> Bool {
-  match review_sheet_write_receipt(
+  match gunbc.review_sheet_batch_actuator.review_sheet_write_receipt(
     commit: committed(),
-    readback_assessment: ReviewSheetReadbackRejected { reason: "values.get refused with status 429" as NonEmptyStr },
+    readback_assessment: (gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: "values.get refused with status 429" as std.types.NonEmptyStr }),
   ) {
-    WriteUnverified { commit: _, readback_assessment: ReviewSheetReadbackRejected { reason: r } } =>
+    gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: gunbc.review_sheet_sheets.ReviewSheetReadbackRejected { reason: r } } =>
       (r as String) == "values.get refused with status 429"
-    WriteUnverified { commit: _, readback_assessment: _ } => false
-    WriteVerifiedConverged { commit: _, observed: _ } => false
-    WriteNotCommitted { cause: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: _, observed: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: _ } => false
   }
 }
 
 test fn an_ambiguous_commit_with_a_converged_readback_is_verified_and_keeps_the_ambiguity() -> Bool {
-  match review_sheet_write_receipt(commit: ambiguous(), readback_assessment: w_assess(rows: converged_rows())) {
-    WriteVerifiedConverged { commit: BatchCommitAmbiguous { detail: d }, observed: _ } =>
+  match gunbc.review_sheet_batch_actuator.review_sheet_write_receipt(commit: ambiguous(), readback_assessment: w_assess(rows: converged_rows())) {
+    gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: gunbc.review_sheet_batch_actuator.BatchCommitAmbiguous { detail: d }, observed: _ } =>
       (d as String) == "no response arrived for a mutation"
-    WriteVerifiedConverged { commit: _, observed: _ } => false
-    WriteUnverified { commit: _, readback_assessment: _ } => false
-    WriteNotCommitted { cause: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: _, observed: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: _ } => false
+    gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: _ } => false
   }
 }
 
 fn dispatch_tag(d: WriteDispatch) -> String {
   match d {
-    ReadbackOwed { commit: c } =>
+    gunbc.review_sheet_batch_actuator.ReadbackOwed { commit: c } =>
       match c {
-        BatchCommitted { total_updated_cells: _ } => "readback-owed:committed"
-        BatchCommitAmbiguous { detail: _ } => "readback-owed:ambiguous"
+        gunbc.review_sheet_batch_actuator.BatchCommitted { total_updated_cells: _ } => "readback-owed:committed"
+        gunbc.review_sheet_batch_actuator.BatchCommitAmbiguous { detail: _ } => "readback-owed:ambiguous"
       }
-    ReceiptSettled { receipt: r } =>
+    gunbc.review_sheet_batch_actuator.ReceiptSettled { receipt: r } =>
       match r {
-        WriteNotCommitted { cause: k } =>
+        gunbc.review_sheet_batch_actuator.WriteNotCommitted { cause: k } =>
           match k {
-            BatchRefused { status: st, body: _ } => join(["settled:not-committed:refused-", to_string(st)], "")
-            BatchNotIssued { refusals: rs } => join(["settled:not-committed:not-issued-", to_string(count(rs))], "")
+            gunbc.review_sheet_batch_actuator.BatchRefused { status: st, body: _ } => join(["settled:not-committed:refused-", to_string(st)], "")
+            gunbc.review_sheet_batch_actuator.BatchNotIssued { refusals: rs } => join(["settled:not-committed:not-issued-", to_string(count(rs))], "")
           }
-        WriteVerifiedConverged { commit: _, observed: _ } => "settled:verified"
-        WriteUnverified { commit: _, readback_assessment: _ } => "settled:unverified"
+        gunbc.review_sheet_batch_actuator.WriteVerifiedConverged { commit: _, observed: _ } => "settled:verified"
+        gunbc.review_sheet_batch_actuator.WriteUnverified { commit: _, readback_assessment: _ } => "settled:unverified"
       }
   }
 }
 
 test fn a_committed_write_owes_a_readback() -> Bool {
-  dispatch_tag(d: write_dispatch(standing: BatchMayHaveCommitted { commit: committed() })) == "readback-owed:committed"
+  dispatch_tag(d: gunbc.review_sheet_batch_actuator.write_dispatch(standing: gunbc.review_sheet_batch_actuator.BatchMayHaveCommitted { commit: committed() })) == "readback-owed:committed"
 }
 
 test fn an_ambiguous_write_owes_a_readback_exactly_as_a_committed_one() -> Bool {
-  dispatch_tag(d: write_dispatch(standing: BatchMayHaveCommitted { commit: ambiguous() })) == "readback-owed:ambiguous"
+  dispatch_tag(d: gunbc.review_sheet_batch_actuator.write_dispatch(standing: gunbc.review_sheet_batch_actuator.BatchMayHaveCommitted { commit: ambiguous() })) == "readback-owed:ambiguous"
 }
 
 test fn a_refused_write_is_settled_not_committed_without_a_readback() -> Bool {
-  dispatch_tag(d: write_dispatch(standing: BatchDidNotCommit { cause: refused() })) == "settled:not-committed:refused-400"
+  dispatch_tag(d: gunbc.review_sheet_batch_actuator.write_dispatch(standing: gunbc.review_sheet_batch_actuator.BatchDidNotCommit { cause: refused() })) == "settled:not-committed:refused-400"
 }
 
 test fn a_not_issued_write_is_settled_not_committed_without_a_readback() -> Bool {
-  dispatch_tag(d: write_dispatch(standing: BatchDidNotCommit { cause: not_issued() })) == "settled:not-committed:not-issued-1"
+  dispatch_tag(d: gunbc.review_sheet_batch_actuator.write_dispatch(standing: gunbc.review_sheet_batch_actuator.BatchDidNotCommit { cause: not_issued() })) == "settled:not-committed:not-issued-1"
 }
 
 data outside_caller_of_the_wire_fn_source: String = "module probe_batch_wire_outside_caller\nimport std.types { NonEmptyStr, String }\nimport std.resources { Network }\nimport extdeps.google.sheets { ValueRangeWrite, InputRaw }\nimport gunbc.review_sheet_batch_actuator { BatchValuesRequest, BatchMutationStanding, issue_batch_request }\nfn probe_forge(spreadsheet_id: NonEmptyStr) -> BatchMutationStanding uses net: Network {\n  issue_batch_request(request: BatchValuesRequest { spreadsheet_id: spreadsheet_id, value_input_option: InputRaw, data: [ValueRangeWrite { range: \"Review!Z99\", majorDimension: \"ROWS\", values: [[\"forged\"]] }] })\n}\n"
 
 data outside_caller_of_the_plan_fn_source: String = "module probe_batch_plan_outside_caller\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.review_sheet_sheets { TabBoundWritePlan }\nimport gunbc.review_sheet_batch_actuator { BatchMutationStanding, perform_batch_write }\nfn probe_plan(spreadsheet_id: NonEmptyStr, bound: TabBoundWritePlan) -> BatchMutationStanding uses net: Network {\n  perform_batch_write(spreadsheet_id: spreadsheet_id, bound: bound)\n}\n"
 
-test fn an_outside_module_calling_the_wire_fn_is_refused_at_that_callee() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_wire_fn_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn an_outside_module_calling_the_wire_fn_is_refused_at_that_callee() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outside_caller_of_the_wire_fn_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn an_outside_module_calling_the_plan_fn_is_not_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_plan_fn_source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn an_outside_module_calling_the_plan_fn_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outside_caller_of_the_plan_fn_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

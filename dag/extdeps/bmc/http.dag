@@ -1,80 +1,72 @@
 module extdeps.bmc.http
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, RealizationDispatch, Scaffold }
-import std.types { Bool, Int, NonEmptyStr, Secret, Unit }
-import std.resources { Network }
-import std.measure { Second, second_count }
-import std.optional { Optional, Present, Absent }
 
 type BmcPositiveSeconds sole_constructor {
-  words: NonEmptyStr
+  words: std.types.NonEmptyStr
 }
 
 type BmcPositivePair
   = BmcPairOk { left: BmcPositiveSeconds, right: BmcPositiveSeconds }
-  | BmcPairEmpty { which: NonEmptyStr }
+  | BmcPairEmpty { which: std.types.NonEmptyStr }
 
-fn bmc_positive_seconds_of(value: Second) -> Optional<BmcPositiveSeconds> {
-  if second_count(s: value) == 0 {
-    Absent
+fn bmc_positive_seconds_of(value: std.measure.Second) -> std.optional.Optional<BmcPositiveSeconds> {
+  if std.measure.second_count(s: value) == 0 {
+    std.optional.Absent
   } else {
-    Present { value: BmcPositiveSeconds { words: to_string(second_count(s: value)) as NonEmptyStr } }
+    std.optional.Present { value: BmcPositiveSeconds { words: to_string(std.measure.second_count(s: value)) as std.types.NonEmptyStr } }
   }
 }
 
-fn bmc_positive_pair(budget_left: Second, budget_right: Second, left_name: NonEmptyStr, right_name: NonEmptyStr) -> BmcPositivePair {
+fn bmc_positive_pair(budget_left: std.measure.Second, budget_right: std.measure.Second, left_name: std.types.NonEmptyStr, right_name: std.types.NonEmptyStr) -> BmcPositivePair {
   match bmc_positive_seconds_of(value: budget_left) {
-    Absent => BmcPairEmpty { which: left_name }
-    Present { value: left } => match bmc_positive_seconds_of(value: budget_right) {
-      Absent => BmcPairEmpty { which: right_name }
-      Present { value: right } => BmcPairOk { left: left, right: right }
+    std.optional.Absent => BmcPairEmpty { which: left_name }
+    std.optional.Present { value: left } => match bmc_positive_seconds_of(value: budget_right) {
+      std.optional.Absent => BmcPairEmpty { which: right_name }
+      std.optional.Present { value: right } => BmcPairOk { left: left, right: right }
     }
   }
 }
 
-fn http_bmc_checked_budget_pair(budget_connect: Second, budget_max: Second) -> BmcPositivePair {
-  bmc_positive_pair(budget_left: budget_connect, budget_right: budget_max, left_name: "connect-timeout" as NonEmptyStr, right_name: "max-time" as NonEmptyStr)
+fn http_bmc_checked_budget_pair(budget_connect: std.measure.Second, budget_max: std.measure.Second) -> BmcPositivePair {
+  bmc_positive_pair(budget_left: budget_connect, budget_right: budget_max, left_name: "connect-timeout" as std.types.NonEmptyStr, right_name: "max-time" as std.types.NonEmptyStr)
 }
 
-fn bmc_positive_seconds_words(duration: BmcPositiveSeconds) -> NonEmptyStr {
+fn bmc_positive_seconds_words(duration: BmcPositiveSeconds) -> std.types.NonEmptyStr {
   duration.words
 }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.dmtf.org/standards/redfish"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.http",
       decl_name: "redfish.Http",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data redfish_http_hardwired_transport_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data redfish_http_hardwired_transport_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.bmc.http",
     decl_name: "redfish.Http",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 service redfish.Http {
 
   operation GetServiceRoot {
-    requires Network
-    input { bmc_host: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -87,8 +79,8 @@ service redfish.Http {
   }
 
   operation ProbeServiceRoot {
-    requires Network
-    input { bmc_host: NonEmptyStr, write_out: String }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, write_out: String }
     output {
       body: String from "stdout",
       transport_stderr: String from "stderr",
@@ -105,8 +97,8 @@ service redfish.Http {
   }
 
   operation GetManagers {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -119,8 +111,8 @@ service redfish.Http {
   }
 
   operation GetManager {
-    requires Network
-    input { bmc_host: NonEmptyStr, manager_id: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, manager_id: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -133,8 +125,8 @@ service redfish.Http {
   }
 
   operation GetSystem {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -147,8 +139,8 @@ service redfish.Http {
   }
 
   operation GetChassisSensors {
-    requires Network
-    input { bmc_host: NonEmptyStr, chassis_id: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, chassis_id: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -161,8 +153,8 @@ service redfish.Http {
   }
 
   operation GetPower {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -175,8 +167,8 @@ service redfish.Http {
   }
 
   operation GetThermal {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -189,8 +181,8 @@ service redfish.Http {
   }
 
   operation GetChassisThermal {
-    requires Network
-    input { bmc_host: NonEmptyStr, chassis_id: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, chassis_id: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -203,8 +195,8 @@ service redfish.Http {
   }
 
   operation GetChassisSensor {
-    requires Network
-    input { bmc_host: NonEmptyStr, chassis_id: NonEmptyStr, sensor_id: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, chassis_id: std.types.NonEmptyStr, sensor_id: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -217,8 +209,8 @@ service redfish.Http {
   }
 
   operation GetSystemEventLogEntries {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -231,8 +223,8 @@ service redfish.Http {
   }
 
   operation GetAccounts {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -245,8 +237,8 @@ service redfish.Http {
   }
 
   operation GetAccount {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, account_id: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, account_id: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -259,8 +251,8 @@ service redfish.Http {
   }
 
   operation CreateAccount {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, request_body: Secret }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, request_body: Secret }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--netrc-file", "{netrc_file}", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-", "https://{bmc_host}/redfish/v1/AccountService/Accounts"]
@@ -273,8 +265,8 @@ service redfish.Http {
   }
 
   operation SetAccountPassword {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, account_id: NonEmptyStr, request_body: Secret }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, account_id: std.types.NonEmptyStr, request_body: Secret }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--netrc-file", "{netrc_file}", "-X", "PATCH", "-H", "Content-Type: application/json", "--data-binary", "@-", "https://{bmc_host}/redfish/v1/AccountService/Accounts/{account_id}"]
@@ -287,8 +279,8 @@ service redfish.Http {
   }
 
   operation SetOneShotUefiCd {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_locator: NonEmptyStr, body: String, write_out: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, system_locator: std.types.NonEmptyStr, body: String, write_out: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { status: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--disable", "--globoff", "--silent", "--fail-with-body", "--proto", "=https", "--noproxy", "*", "--max-time", "{max_seconds}", "--netrc-file", "{netrc_file}", "--request", "PATCH", "--header", "Content-Type: application/json", "--data-binary", "{body}", "--output", "/dev/null", "--write-out", "{write_out}", "https://{bmc_host}{system_locator}"]
@@ -300,8 +292,8 @@ service redfish.Http {
   }
 
   operation ReadOneShotSystem {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_locator: NonEmptyStr, write_out: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, system_locator: std.types.NonEmptyStr, write_out: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", status: String from "stderr", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -314,8 +306,8 @@ service redfish.Http {
   }
 
   operation SetBootSourceOverride {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_id: NonEmptyStr, request_body_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, system_id: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--netrc-file", "{netrc_file}", "-X", "PATCH", "-H", "Content-Type: application/json", "--data", "@{request_body_file}", "https://{bmc_host}/redfish/v1/Systems/{system_id}"]
@@ -327,8 +319,8 @@ service redfish.Http {
   }
 
   operation ResetSystem {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_id: NonEmptyStr, request_body_file: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, system_id: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--netrc-file", "{netrc_file}", "-X", "POST", "-H", "Content-Type: application/json", "--data", "@{request_body_file}", "https://{bmc_host}/redfish/v1/Systems/{system_id}/Actions/ComputerSystem.Reset"]
@@ -340,8 +332,8 @@ service redfish.Http {
   }
 
   operation GetResourceByPath {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, odata_path: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, odata_path: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output {
       body: String from "stdout",
       transport_stderr: String from "stderr",
@@ -359,8 +351,8 @@ service redfish.Http {
   }
 
   operation GetResourceByPathWithStatus {
-    requires Network
-    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, odata_path: NonEmptyStr, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds, write_out: String }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, netrc_file: std.types.NonEmptyStr, odata_path: std.types.NonEmptyStr, connect_time: BmcPositiveSeconds, max_time: BmcPositiveSeconds, write_out: String }
     output {
       stdout_text: String from "stdout",
       transport_stderr: String from "stderr",

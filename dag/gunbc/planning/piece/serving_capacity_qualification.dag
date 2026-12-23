@@ -1,19 +1,18 @@
 module gunbc.planning.piece.serving_capacity_qualification
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
 
-data serving_capacity_qualification_witness_module: NewModule = new_module(path: "test.claim.serving.serving_capacity_qualification_witness")
+data serving_capacity_qualification_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.serving_capacity_qualification_witness")
 
-data serving_capacity_qualification: Piece = Piece {
-  id: pid(s: "serving-capacity-qualification"),
-  identity: minted(s: "rn_PW3S88PGJQRNEP1YQR05YH1M1K"),
-  owner: FleetOwner,
+data serving_capacity_qualification: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "serving-capacity-qualification"),
+  identity: gunbc.planning.piece.minted(s: "rn_PW3S88PGJQRNEP1YQR05YH1M1K"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "Each serving engine is qualified per stream from its own measured readings",
-  produces: [changes(module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "serving_capacity_shape"), creates(module_path: serving_capacity_qualification_witness_module)],
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "serving_capacity_shape"), gunbc.planning.piece.creates(module_path: serving_capacity_qualification_witness_module)],
   delivers: [],
   needs: [],
   checks: [
-    owed_tests(module_path: serving_capacity_qualification_witness_module),
-    seed_tests(module_path: "test.claim.serving.serving_capacity_anchor_witness", anchor: "the_shipped_anchors_derive_the_fleet_shape"),
+    gunbc.planning.piece.owed_tests(module_path: serving_capacity_qualification_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.serving.serving_capacity_anchor_witness", anchor: "the_shipped_anchors_derive_the_fleet_shape"),
   ],
 }

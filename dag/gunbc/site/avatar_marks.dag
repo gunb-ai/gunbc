@@ -1,48 +1,44 @@
 module gunbc.site.avatar_marks
 
-import std.types { String, Bool }
-import std.markup { Fragment, Element, attr }
-import std.optional { Absent }
-import gunbc.design.brand_mark { BrandMark, RobotMark, Stencil, UnderpaintedStencil, brand_mark, brand_mark_figure }
 
-data avatar_robot: BrandMark = brand_mark(kind: RobotMark)
+data avatar_robot: gunbc.design.brand_mark.BrandMark = gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.RobotMark)
 
-data avatar_robot_without_antenna: BrandMark = BrandMark {
+data avatar_robot_without_antenna: gunbc.design.brand_mark.BrandMark = gunbc.design.brand_mark.BrandMark {
   shell: avatar_robot.shell,
   left_eye: avatar_robot.left_eye,
   right_eye: avatar_robot.right_eye,
   mouth: avatar_robot.mouth,
-  antenna: Absent,
+  antenna: std.optional.Absent,
 }
 
-fn avatar_robot_face(mark: BrandMark, opaque: Bool = false) -> Fragment {
-  Element { tag: "g", attributes: [], children: brand_mark_figure(mark: mark, treatment: if opaque { UnderpaintedStencil { underpaint: "var(--surface)" } } else { Stencil }) }
+fn avatar_robot_face(mark: gunbc.design.brand_mark.BrandMark, opaque: Bool = false) -> std.markup.Fragment {
+  std.markup.Element { tag: "g", attributes: [], children: gunbc.design.brand_mark.brand_mark_figure(mark: mark, treatment: if opaque { gunbc.design.brand_mark.UnderpaintedStencil { underpaint: "var(--surface)" } } else { gunbc.design.brand_mark.Stencil }) }
 }
 
-fn unknown_avatar_svg(class_name: String, label: String) -> Fragment {
-  Element { tag: "svg", attributes: [attr(name: "class", value: class_name), attr(name: "viewBox", value: "0 0 64 64"), attr(name: "role", value: "img"), attr(name: "aria-label", value: label)], children: [
-    Element { tag: "g", attributes: [attr(name: "transform", value: "translate(11 20) scale(.035)")], children: [avatar_robot_face(mark: avatar_robot_without_antenna)] },
-    Element { tag: "g", attributes: [attr(name: "transform", value: "rotate(-10 33 13)")], children: [
-      Element { tag: "path", attributes: [attr(name: "d", value: "M28 10 C28 4 39 4 39 10 C39 14 33 14 33 18"), attr(name: "fill", value: "none"), attr(name: "stroke", value: "currentColor"), attr(name: "stroke-width", value: "3.4"), attr(name: "stroke-linecap", value: "round")], children: [] },
-      Element { tag: "circle", attributes: [attr(name: "cx", value: "33"), attr(name: "cy", value: "22"), attr(name: "r", value: "1.8"), attr(name: "fill", value: "currentColor")], children: [] },
+fn unknown_avatar_svg(class_name: String, label: String) -> std.markup.Fragment {
+  std.markup.Element { tag: "svg", attributes: [std.markup.attr(name: "class", value: class_name), std.markup.attr(name: "viewBox", value: "0 0 64 64"), std.markup.attr(name: "role", value: "img"), std.markup.attr(name: "aria-label", value: label)], children: [
+    std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: "translate(11 20) scale(.035)")], children: [avatar_robot_face(mark: avatar_robot_without_antenna)] },
+    std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: "rotate(-10 33 13)")], children: [
+      std.markup.Element { tag: "path", attributes: [std.markup.attr(name: "d", value: "M28 10 C28 4 39 4 39 10 C39 14 33 14 33 18"), std.markup.attr(name: "fill", value: "none"), std.markup.attr(name: "stroke", value: "currentColor"), std.markup.attr(name: "stroke-width", value: "3.4"), std.markup.attr(name: "stroke-linecap", value: "round")], children: [] },
+      std.markup.Element { tag: "circle", attributes: [std.markup.attr(name: "cx", value: "33"), std.markup.attr(name: "cy", value: "22"), std.markup.attr(name: "r", value: "1.8"), std.markup.attr(name: "fill", value: "currentColor")], children: [] },
     ] },
   ] }
 }
 
-fn group_avatar_svg(class_name: String, label: String) -> Fragment {
-  Element { tag: "svg", attributes: [attr(name: "class", value: class_name), attr(name: "viewBox", value: "0 0 64 64"), attr(name: "role", value: "img"), attr(name: "aria-label", value: label)], children: [
-    Element { tag: "g", attributes: [attr(name: "transform", value: "translate(3 14) rotate(-10 17 17) scale(.028)"), attr(name: "color", value: "color-mix(in srgb, currentColor 72%, var(--surface))")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
-    Element { tag: "g", attributes: [attr(name: "transform", value: "translate(28 14) rotate(10 17 17) scale(.028)"), attr(name: "color", value: "color-mix(in srgb, currentColor 86%, var(--surface))")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
-    Element { tag: "g", attributes: [attr(name: "transform", value: "translate(15 30) scale(.029)")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
+fn group_avatar_svg(class_name: String, label: String) -> std.markup.Fragment {
+  std.markup.Element { tag: "svg", attributes: [std.markup.attr(name: "class", value: class_name), std.markup.attr(name: "viewBox", value: "0 0 64 64"), std.markup.attr(name: "role", value: "img"), std.markup.attr(name: "aria-label", value: label)], children: [
+    std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: "translate(3 14) rotate(-10 17 17) scale(.028)"), std.markup.attr(name: "color", value: "color-mix(in srgb, currentColor 72%, var(--surface))")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
+    std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: "translate(28 14) rotate(10 17 17) scale(.028)"), std.markup.attr(name: "color", value: "color-mix(in srgb, currentColor 86%, var(--surface))")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
+    std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: "translate(15 30) scale(.029)")], children: [avatar_robot_face(mark: avatar_robot, opaque: true)] },
   ] }
 }
 
-fn unassigned_avatar() -> Fragment {
-  Element { tag: "span", attributes: [attr(name: "class", value: "site-avatar site-avatar-unassigned"), attr(name: "data-avatar", value: "unassigned"), attr(name: "title", value: "Choose an assignee")], children: [
-    Element { tag: "svg", attributes: [attr(name: "class", value: "site-avatar-default-mark"), attr(name: "viewBox", value: "0 0 24 24"), attr(name: "role", value: "img"), attr(name: "aria-label", value: "Unassigned")], children: [
-      Element { tag: "circle", attributes: [attr(name: "cx", value: "12"), attr(name: "cy", value: "12"), attr(name: "r", value: "8"), attr(name: "fill", value: "none"), attr(name: "stroke", value: "currentColor"), attr(name: "stroke-width", value: "1.5")], children: [] },
-      Element { tag: "path", attributes: [attr(name: "d", value: "M10 9.5 C10 7.2 14 7.2 14 9.5 C14 11 12 11 12 13"), attr(name: "fill", value: "none"), attr(name: "stroke", value: "currentColor"), attr(name: "stroke-width", value: "1.5"), attr(name: "stroke-linecap", value: "round")], children: [] },
-      Element { tag: "circle", attributes: [attr(name: "cx", value: "12"), attr(name: "cy", value: "15.5"), attr(name: "r", value: ".8"), attr(name: "fill", value: "currentColor")], children: [] },
+fn unassigned_avatar() -> std.markup.Fragment {
+  std.markup.Element { tag: "span", attributes: [std.markup.attr(name: "class", value: "site-avatar site-avatar-unassigned"), std.markup.attr(name: "data-avatar", value: "unassigned"), std.markup.attr(name: "title", value: "Choose an assignee")], children: [
+    std.markup.Element { tag: "svg", attributes: [std.markup.attr(name: "class", value: "site-avatar-default-mark"), std.markup.attr(name: "viewBox", value: "0 0 24 24"), std.markup.attr(name: "role", value: "img"), std.markup.attr(name: "aria-label", value: "Unassigned")], children: [
+      std.markup.Element { tag: "circle", attributes: [std.markup.attr(name: "cx", value: "12"), std.markup.attr(name: "cy", value: "12"), std.markup.attr(name: "r", value: "8"), std.markup.attr(name: "fill", value: "none"), std.markup.attr(name: "stroke", value: "currentColor"), std.markup.attr(name: "stroke-width", value: "1.5")], children: [] },
+      std.markup.Element { tag: "path", attributes: [std.markup.attr(name: "d", value: "M10 9.5 C10 7.2 14 7.2 14 9.5 C14 11 12 11 12 13"), std.markup.attr(name: "fill", value: "none"), std.markup.attr(name: "stroke", value: "currentColor"), std.markup.attr(name: "stroke-width", value: "1.5"), std.markup.attr(name: "stroke-linecap", value: "round")], children: [] },
+      std.markup.Element { tag: "circle", attributes: [std.markup.attr(name: "cx", value: "12"), std.markup.attr(name: "cy", value: "15.5"), std.markup.attr(name: "r", value: ".8"), std.markup.attr(name: "fill", value: "currentColor")], children: [] },
     ] },
   ] }
 }

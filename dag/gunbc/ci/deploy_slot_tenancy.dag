@@ -1,67 +1,56 @@
 module gunbc.ci.deploy_slot_tenancy
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import extdeps.access.posix { FileMode, FileOwnership, file_mode_class_bits }
-import gunbc.file_access { path_ancestor_prefixes }
-import extdeps.github.actions_jit_runner { JitRunnerGroupId }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact }
-import gunbc.runner.runner_group_restriction_observation {
-  MicrovmRunnerGroupStanding, RunnerGroupRestrictedToWorkflow, RunnerGroupRestrictionRefused,
-}
-import gunbc.ci.deploy_route_requirement { DeployRouteJobTenancy, SharesJobUidWithPullRequestJobs, SoleTenantOfJobUid }
 
-data deploy_slot_runner_group_name: NonEmptyStr = "gunbc-deploy"
+data deploy_slot_runner_group_name: std.types.NonEmptyStr = "gunbc-deploy"
 
-data deploy_slot_job_user: NonEmptyStr = "ghdeploy"
+data deploy_slot_job_user: std.types.NonEmptyStr = "ghdeploy"
 
-fn deploy_slot_selected_workflow() -> NonEmptyStr {
+fn deploy_slot_selected_workflow() -> std.types.NonEmptyStr {
   join([
-    gunbc_repository.full_name as String, "/",
-    artifact_path(a: FleetConvergeYamlArtifact),
-    "@refs/heads/", gunbc_repository.default_branch as String,
-  ], "") as NonEmptyStr
+    gunbc.repository.gunbc_repository.full_name as String, "/",
+    gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.FleetConvergeYamlArtifact),
+    "@refs/heads/", gunbc.repository.gunbc_repository.default_branch as String,
+  ], "") as std.types.NonEmptyStr
 }
 
 type RunnerGroupEnsureReceipt {
-  run_id: NonEmptyStr
-  observed_at: NonEmptyStr
-  name: NonEmptyStr
-  group: JitRunnerGroupId
-  selected_workflow: NonEmptyStr
+  run_id: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  group: extdeps.github.actions_jit_runner.JitRunnerGroupId
+  selected_workflow: std.types.NonEmptyStr
 }
 
 data deploy_slot_runner_group_ensure_receipt: RunnerGroupEnsureReceipt = RunnerGroupEnsureReceipt {
   run_id: "40812313878",
   observed_at: "2026-10-29",
   name: "gunbc-deploy",
-  group: JitRunnerGroupId { value: 10 },
+  group: extdeps.github.actions_jit_runner.JitRunnerGroupId { value: 10 },
   selected_workflow: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
 }
 
-fn deploy_slot_runner_group_id(receipt: RunnerGroupEnsureReceipt) -> JitRunnerGroupId? {
+fn deploy_slot_runner_group_id(receipt: RunnerGroupEnsureReceipt) -> extdeps.github.actions_jit_runner.JitRunnerGroupId? {
   if (receipt.name as String) == (deploy_slot_runner_group_name as String)
     && (receipt.selected_workflow as String) == (deploy_slot_selected_workflow() as String) {
-    Present { value: receipt.group }
+    std.optional.Present { value: receipt.group }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 type DeploySlotPathReading
-  = DeploySlotPathRead { path: NonEmptyStr, directory: Bool, ownership: FileOwnership, mode: FileMode }
-  | DeploySlotPathAbsent { path: NonEmptyStr }
-  | DeploySlotPathUnread { path: NonEmptyStr, reason: String }
+  = DeploySlotPathRead { path: std.types.NonEmptyStr, directory: Bool, ownership: extdeps.access.posix.FileOwnership, mode: extdeps.access.posix.FileMode }
+  | DeploySlotPathAbsent { path: std.types.NonEmptyStr }
+  | DeploySlotPathUnread { path: std.types.NonEmptyStr, reason: String }
 
 type DeploySlotJobUserIdentity
-  = DeploySlotJobUserRead { user: NonEmptyStr, uid: Int, gids: List<Int> }
-  | DeploySlotJobUserUnread { user: NonEmptyStr, reason: String }
+  = DeploySlotJobUserRead { user: std.types.NonEmptyStr, uid: Int, gids: std.types.List<Int> }
+  | DeploySlotJobUserUnread { user: std.types.NonEmptyStr, reason: String }
 
 type DeploySlotPrivacy
   = DeploySlotPathsPrivate
-  | DeploySlotPathReachable { path: NonEmptyStr, user: NonEmptyStr }
-  | DeploySlotPrivacyUnread { subject: NonEmptyStr, reason: String }
+  | DeploySlotPathReachable { path: std.types.NonEmptyStr, user: std.types.NonEmptyStr }
+  | DeploySlotPrivacyUnread { subject: std.types.NonEmptyStr, reason: String }
   | DeploySlotPrivacyNotYetObserved
 
 fn deploy_slot_privacy_holds(p: DeploySlotPrivacy) -> Bool {
@@ -82,8 +71,8 @@ fn deploy_slot_privacy_text(p: DeploySlotPrivacy) -> String {
   }
 }
 
-fn deploy_slot_path_reading_at(readings: List<DeploySlotPathReading>, path: String) -> DeploySlotPathReading {
-  fold(readings, init: DeploySlotPathUnread { path: path as NonEmptyStr, reason: "no reading was taken of this path" }, f: (acc, r) =>
+fn deploy_slot_path_reading_at(readings: std.types.List<DeploySlotPathReading>, path: String) -> DeploySlotPathReading {
+  fold(readings, init: DeploySlotPathUnread { path: path as std.types.NonEmptyStr, reason: "no reading was taken of this path" }, f: (acc, r) =>
     match r {
       DeploySlotPathRead { path: p, directory: _, ownership: _, mode: _ } => if (p as String) == path { r } else { acc }
       DeploySlotPathAbsent { path: p } => if (p as String) == path { r } else { acc }
@@ -91,48 +80,48 @@ fn deploy_slot_path_reading_at(readings: List<DeploySlotPathReading>, path: Stri
     })
 }
 
-fn deploy_slot_user_reaches(chain: List<DeploySlotPathReading>, uid: Int, gids: List<Int>) -> Bool? {
+fn deploy_slot_user_reaches(chain: std.types.List<DeploySlotPathReading>, uid: Int, gids: std.types.List<Int>) -> Bool? {
   let leaf_index = count(chain) - 1
-  fold(enumerate(chain), init: Present { value: true }, f: (acc, pair) =>
+  fold(enumerate(chain), init: std.optional.Present { value: true }, f: (acc, pair) =>
     match acc {
-      Absent => none
-      Present { value: so_far } =>
+      std.optional.Absent => none
+      std.optional.Present { value: so_far } =>
         match pair.second {
           DeploySlotPathUnread { path: _, reason: _ } => none
-          DeploySlotPathAbsent { path: _ } => Present { value: false }
+          DeploySlotPathAbsent { path: _ } => std.optional.Present { value: false }
           DeploySlotPathRead { path: _, directory: dir, ownership: o, mode: m } => {
-            let bits = file_mode_class_bits(mode: m, caller_is_owner: o.uid == uid, caller_in_group: any(gids, g => g == o.gid))
+            let bits = extdeps.access.posix.file_mode_class_bits(mode: m, caller_is_owner: o.uid == uid, caller_in_group: any(gids, g => g == o.gid))
             let allowed = if uid == 0 { true }
               else if pair.first < leaf_index { bits.execute }
               else if dir { bits.read || bits.execute }
               else { bits.read }
-            Present { value: so_far && allowed }
+            std.optional.Present { value: so_far && allowed }
           }
         }
     })
 }
 
-fn deploy_slot_first_unread(chain: List<DeploySlotPathReading>) -> DeploySlotPrivacy? {
+fn deploy_slot_first_unread(chain: std.types.List<DeploySlotPathReading>) -> DeploySlotPrivacy? {
   fold(chain, init: none, f: (acc, r) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match r {
-          DeploySlotPathUnread { path: p, reason: why } => Present { value: DeploySlotPrivacyUnread { subject: p, reason: why } }
+          DeploySlotPathUnread { path: p, reason: why } => std.optional.Present { value: DeploySlotPrivacyUnread { subject: p, reason: why } }
           DeploySlotPathRead { path: _, directory: _, ownership: _, mode: _ } => none
           DeploySlotPathAbsent { path: _ } => none
         }
     })
 }
 
-fn deploy_slot_privacy(private_paths: List<NonEmptyStr>, readings: List<DeploySlotPathReading>, others: List<DeploySlotJobUserIdentity>) -> DeploySlotPrivacy {
+fn deploy_slot_privacy(private_paths: std.types.List<std.types.NonEmptyStr>, readings: std.types.List<DeploySlotPathReading>, others: std.types.List<DeploySlotJobUserIdentity>) -> DeploySlotPrivacy {
   fold(private_paths, init: DeploySlotPathsPrivate, f: (acc, p) =>
     match acc {
       DeploySlotPathsPrivate => {
-        let chain = map(concat(path_ancestor_prefixes(path: p as String), [p as String]), q => deploy_slot_path_reading_at(readings: readings, path: q))
+        let chain = map(concat(gunbc.file_access.path_ancestor_prefixes(path: p as String), [p as String]), q => deploy_slot_path_reading_at(readings: readings, path: q))
         match deploy_slot_first_unread(chain: chain) {
-          Present { value: unread } => unread
-          Absent =>
+          std.optional.Present { value: unread } => unread
+          std.optional.Absent =>
             fold(others, init: DeploySlotPathsPrivate, f: (per_user, u) =>
               match per_user {
                 DeploySlotPathsPrivate =>
@@ -140,8 +129,8 @@ fn deploy_slot_privacy(private_paths: List<NonEmptyStr>, readings: List<DeploySl
                     DeploySlotJobUserUnread { user: name, reason: why } => DeploySlotPrivacyUnread { subject: name, reason: why }
                     DeploySlotJobUserRead { user: name, uid: uid, gids: gids } =>
                       match deploy_slot_user_reaches(chain: chain, uid: uid, gids: gids) {
-                        Absent => DeploySlotPrivacyUnread { subject: p, reason: "a path in its chain was not read" }
-                        Present { value: reaches } => if reaches { DeploySlotPathReachable { path: p, user: name } } else { DeploySlotPathsPrivate }
+                        std.optional.Absent => DeploySlotPrivacyUnread { subject: p, reason: "a path in its chain was not read" }
+                        std.optional.Present { value: reaches } => if reaches { DeploySlotPathReachable { path: p, user: name } } else { DeploySlotPathsPrivate }
                       }
                   }
                 _ => per_user
@@ -154,12 +143,12 @@ fn deploy_slot_privacy(private_paths: List<NonEmptyStr>, readings: List<DeploySl
 
 type DeploySlotHostReading
   = DeploySlotHostRead {
-      unit: NonEmptyStr,
-      deploy_slot_job_user: NonEmptyStr,
-      other_slot_job_users: List<NonEmptyStr>,
+      unit: std.types.NonEmptyStr,
+      deploy_slot_job_user: std.types.NonEmptyStr,
+      other_slot_job_users: std.types.List<std.types.NonEmptyStr>,
       privacy: DeploySlotPrivacy,
     }
-  | DeploySlotHostUnread { unit: NonEmptyStr, cause: String }
+  | DeploySlotHostUnread { unit: std.types.NonEmptyStr, cause: String }
 
 fn deploy_slot_host_walls_hold(r: DeploySlotHostReading) -> Bool {
   match r {
@@ -186,14 +175,14 @@ fn deploy_slot_host_reading_line(r: DeploySlotHostReading) -> String {
 }
 
 type DeploySlotReading {
-  group: MicrovmRunnerGroupStanding
+  group: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding
   host: DeploySlotHostReading
 }
 
-fn deploy_slot_observed_tenancy(reading: DeploySlotReading) -> DeployRouteJobTenancy {
+fn deploy_slot_observed_tenancy(reading: DeploySlotReading) -> gunbc.ci.deploy_route_requirement.DeployRouteJobTenancy {
   match reading.group {
-    RunnerGroupRestrictionRefused { name: _, cause: _ } => SharesJobUidWithPullRequestJobs
-    RunnerGroupRestrictedToWorkflow { restriction: _ } =>
-      if deploy_slot_host_walls_hold(r: reading.host) { SoleTenantOfJobUid } else { SharesJobUidWithPullRequestJobs }
+    gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefused { name: _, cause: _ } => gunbc.ci.deploy_route_requirement.SharesJobUidWithPullRequestJobs
+    gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictedToWorkflow { restriction: _ } =>
+      if deploy_slot_host_walls_hold(r: reading.host) { gunbc.ci.deploy_route_requirement.SoleTenantOfJobUid } else { gunbc.ci.deploy_route_requirement.SharesJobUidWithPullRequestJobs }
   }
 }

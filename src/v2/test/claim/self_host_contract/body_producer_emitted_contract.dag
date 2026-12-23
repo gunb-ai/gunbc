@@ -1,35 +1,32 @@
 module v2.test.claim.self_host_contract.body_producer_emitted_contract
 
-import v2.compiler.body_producer { body_producer_dispatch_structured_body, produce_arrow_with_structured_body }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Node, Edge, Positional, Atom, Arrow, TypeNode, ComputationNode, Transform, Value, node_synthetic, NotADeclaration }
 
-fn bpc_transform_body() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
-    children: [Edge {
-      label: Positional,
-      target: node_synthetic(kind: ComputationNode { behavior: Value }, children: []),
-      declaration: NotADeclaration
+fn bpc_transform_body() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: []),
+      declaration: v2.std.node.NotADeclaration
     }]
   )
 }
 
-fn bpc_atom_body() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^residual } }, children: [])
+fn bpc_atom_body() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^residual } }, children: [])
 }
 
-fn bpc_arrow_signature() -> Node {
-  node_synthetic(kind: TypeNode { connective: Arrow }, children: [])
+fn bpc_arrow_signature() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow }, children: [])
 }
 
 type BpcReading = BpcAccepted | BpcRefusedAsResolvedShape | BpcRefusedOtherwise
 
-fn bpc_reading(outcome: Outcome<Node>) -> BpcReading {
+fn bpc_reading(outcome: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> BpcReading {
   match outcome {
-    Accepted { value: _, diagnostics: _ } => BpcAccepted
-    Rejected { diagnostics: d } =>
-      if diagnostics_fatal_reason(d: d) == ^body_producer_reason_resolved_shape {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => BpcAccepted
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_producer_reason_resolved_shape {
         BpcRefusedAsResolvedShape
       } else {
         BpcRefusedOtherwise
@@ -37,12 +34,12 @@ fn bpc_reading(outcome: Outcome<Node>) -> BpcReading {
   }
 }
 
-fn bpc_produce(body: Node) -> BpcReading {
-  bpc_reading(outcome: produce_arrow_with_structured_body(signature: bpc_arrow_signature(), structured_body: body))
+fn bpc_produce(body: v2.std.node.Node) -> BpcReading {
+  bpc_reading(outcome: v2.compiler.body_producer.produce_arrow_with_structured_body(signature: bpc_arrow_signature(), structured_body: body))
 }
 
-fn bpc_dispatch(body: Node) -> BpcReading {
-  bpc_reading(outcome: body_producer_dispatch_structured_body(body: body))
+fn bpc_dispatch(body: v2.std.node.Node) -> BpcReading {
+  bpc_reading(outcome: v2.compiler.body_producer.body_producer_dispatch_structured_body(body: body))
 }
 
 fn body_producer_emitted_contract_holds(inject_fault: Bool) -> Bool {

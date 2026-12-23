@@ -1,34 +1,21 @@
 module extdeps.bmc.phosphor_fan_control
 
-import std.types { Bool, List, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority {
-  CitedFigureStanding,
-  CitedToAuthority,
-  ExternalAuthority,
-  ExternalModelScope,
-  ExternalSubjectRef,
-  TranscribedUncited,
-  cited_figure_read_obligation,
-}
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openbmc/phosphor-fan-presence/tree/master/control"
   }
 }
 
-data phosphor_fan_control_authority: ExternalAuthority = extdeps_external_authority_anchor
+data phosphor_fan_control_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.phosphor_fan_control",
       decl_name: "phosphor_fan_zone_policy_contract",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: phosphor_fan_control_authority,
@@ -40,19 +27,19 @@ type PhosphorFanFailsafeCondition
   | ZoneSensorNonFunctional
   | ZoneSensorOwnerLost
 
-data phosphor_fan_zone_policy_contract: NonEmptyStr = "openbmc/phosphor-fan-presence control: a zone holds its configured failsafe target while any dependency is unavailable, non-functional or owner-lost, and resumes sensor tracking only once every dependency has returned"
+data phosphor_fan_zone_policy_contract: std.types.NonEmptyStr = "openbmc/phosphor-fan-presence control: a zone holds its configured failsafe target while any dependency is unavailable, non-functional or owner-lost, and resumes sensor tracking only once every dependency has returned"
 
-data phosphor_fan_failsafe_duty_standing: CitedFigureStanding = TranscribedUncited { read_obligation: "no fleet-wide failsafe duty is published for phosphor-fan control; the target is per-build zone configuration and is read from the host's own fan config through extdeps.bmc.openbmc_fan_control, never asserted at family grain here" }
+data phosphor_fan_failsafe_duty_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "no fleet-wide failsafe duty is published for phosphor-fan control; the target is per-build zone configuration and is read from the host's own fan config through extdeps.bmc.openbmc_fan_control, never asserted at family grain here" }
 
-fn phosphor_fan_failsafe_duty_read_obligation() -> NonEmptyStr? {
-  cited_figure_read_obligation(standing: phosphor_fan_failsafe_duty_standing)
+fn phosphor_fan_failsafe_duty_read_obligation() -> std.types.NonEmptyStr? {
+  extdeps.external_authority.cited_figure_read_obligation(standing: phosphor_fan_failsafe_duty_standing)
 }
 
-fn phosphor_fan_zone_enters_failsafe(conditions: List<PhosphorFanFailsafeCondition>) -> Bool {
+fn phosphor_fan_zone_enters_failsafe(conditions: std.types.List<PhosphorFanFailsafeCondition>) -> Bool {
   conditions.length() > 0
 }
 
-fn phosphor_fan_failsafe_condition_label(condition: PhosphorFanFailsafeCondition) -> NonEmptyStr {
+fn phosphor_fan_failsafe_condition_label(condition: PhosphorFanFailsafeCondition) -> std.types.NonEmptyStr {
   match condition {
     ZoneSensorUnavailable => "ZoneSensorUnavailable"
     ZoneSensorNonFunctional => "ZoneSensorNonFunctional"
@@ -60,4 +47,4 @@ fn phosphor_fan_failsafe_condition_label(condition: PhosphorFanFailsafeCondition
   }
 }
 
-data phosphor_fan_control_first_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when an OpenBMC-family host's policy layer supplies a product.fan_policy_standing ConvergeRouteBound whose authority is phosphor_fan_zone_policy_contract, as gunbc.machine_intake.fan_observe supplies the MegaRAC authority today via gunbc.fleet.fleet_fan_converge_routes fan_observation_authority_for_family; until then this module's only executing consumer is test.claim.fan_policy_standing_witness. An OpenBMC host merely joining the fleet does not retire this row - one reaching this standing does.")
+data phosphor_fan_control_first_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when an OpenBMC-family host's policy layer supplies a product.fan_policy_standing ConvergeRouteBound whose authority is phosphor_fan_zone_policy_contract, as gunbc.machine_intake.fan_observe supplies the MegaRAC authority today via gunbc.fleet.fleet_fan_converge_routes fan_observation_authority_for_family; until then this module's only executing consumer is test.claim.fan_policy_standing_witness. An OpenBMC host merely joining the fleet does not retire this row - one reaching this standing does.")

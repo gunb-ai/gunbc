@@ -1,70 +1,36 @@
 module gunbc.host.host_primary_network
 
-import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
-import std.algebra { trim }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse, upsert_decision_label }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size_count }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_intent_network { host_lan_address }
-import extdeps.network.mac { Eui48Address, render_mac_address, parse_mac_address, MacParsed, MacParseFailed, mac_addresses_are_equal }
-import extdeps.netplan.netplan {
-  netplan_config_dir, NetplanRenderer, NetplanDocument, NetplanEthernet, MatchByMacAddress, render_netplan_document,
-  NetplanDocumentRendering, NetplanDocumentRendered, NetplanDocumentRefused, netplan_document_rendering_wire,
-}
-import extdeps.cloud_init.cloud_init { cloud_init_network_config_disabled_text }
-import extdeps.iproute2.ip_show {
-  ip_oneline_records, ip_link_record, ip_addr4_record, ip_default_route4_record,
-  IpLinkRecord,
-}
-import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWrite, RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
-import gunbc.runner.runner_host_file_converge {
-  FleetHostFileDesired, FleetHostFileStanding, HostFileIdentical, HostFileDiffers, HostFileAbsent, HostFileUnobservable,
-  fleet_host_file_scope,
-}
-import gunbc.host.host_primary_network_desired {
-  PrimaryAddressing, PrimaryDhcp4, PrimaryAttachment, PrimaryOnRecordedLan, PrimaryBehindSiteRouter,
-  HostPrimaryNetworkDesired, srv1_primary_network_desired, host_primary_network_rows,
-}
-import gunbc.fleet.site_router_site { SiteRouterSite, site_router_lan_prefix, site_router_lan_host, site_router_lan_admits_host_address }
-import extdeps.network.ipv4 { parse_ipv4_interface_address, Ipv4CidrParsed, Ipv4CidrParseFailed, render_ipv4_address }
-import extdeps.systemd.resolved { resolvectl_dns_global_ipv4_servers, resolvectl_dns_link_ipv4_servers }
-import gunbc.host.host_primary_network_observed {
-  OperatorHandNetworkChange, HandChangeReadFromJournal, HandChangeAttestedUnread,
-  srv1_primary_network_receipt_2026_10_25, srv1_hand_move_to_1g, hand_network_change_for,
-  UplinkFaultBet, uplink_fault_bets_on,
-}
 
 
 type PrimaryNetworkRow {
-  desired: HostPrimaryNetworkDesired
+  desired: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired
   netplan_text: String
 }
 
 type PrimaryNetworkRowStanding
   = PrimaryRowDeclared { row: PrimaryNetworkRow }
-  | PrimaryRowRenderRefused { host: HostIdentity, cause: NonEmptyStr }
-  | PrimaryRowAwaitingRead { change: OperatorHandNetworkChange, read_obligation: NonEmptyStr }
-  | PrimaryRowUnmodeled { host: HostIdentity }
+  | PrimaryRowRenderRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | PrimaryRowAwaitingRead { change: gunbc.host.host_primary_network_observed.OperatorHandNetworkChange, read_obligation: std.types.NonEmptyStr }
+  | PrimaryRowUnmodeled { host: product.host_identity.HostIdentity }
 
-fn primary_network_row_of(d: HostPrimaryNetworkDesired) -> PrimaryNetworkRowStanding {
+fn primary_network_row_of(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> PrimaryNetworkRowStanding {
   match primary_network_netplan_rendering(d: d) {
-    NetplanDocumentRendered { text: t } => PrimaryRowDeclared { row: PrimaryNetworkRow { desired: d, netplan_text: t } }
-    NetplanDocumentRefused { path: p, reason: why } =>
-      PrimaryRowRenderRefused { host: d.host, cause: join(["the row's netplan document was refused at ", p, ": ", why], "") as NonEmptyStr }
+    extdeps.netplan.netplan.NetplanDocumentRendered { text: t } => PrimaryRowDeclared { row: PrimaryNetworkRow { desired: d, netplan_text: t } }
+    extdeps.netplan.netplan.NetplanDocumentRefused { path: p, reason: why } =>
+      PrimaryRowRenderRefused { host: d.host, cause: join(["the row's netplan document was refused at ", p, ": ", why], "") as std.types.NonEmptyStr }
   }
 }
 
-fn primary_network_row_for(host: HostIdentity) -> PrimaryNetworkRowStanding {
-  match first(filter(host_primary_network_rows, r => host_identity_eq(a: r.host, b: host))) {
+fn primary_network_row_for(host: product.host_identity.HostIdentity) -> PrimaryNetworkRowStanding {
+  match first(filter(gunbc.host.host_primary_network_desired.host_primary_network_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host))) {
     Present { value: d } => primary_network_row_of(d: d)
     Absent =>
-      match hand_network_change_for(host: host) {
+      match gunbc.host.host_primary_network_observed.hand_network_change_for(host: host) {
         Absent => PrimaryRowUnmodeled { host: host }
         Present { value: c } =>
           match c.standing {
-            HandChangeAttestedUnread { read_obligation: o } => PrimaryRowAwaitingRead { change: c, read_obligation: o }
-            HandChangeReadFromJournal { commands: _, written_files: _, applied_by: _ } => PrimaryRowUnmodeled { host: host }
+            gunbc.host.host_primary_network_observed.HandChangeAttestedUnread { read_obligation: o } => PrimaryRowAwaitingRead { change: c, read_obligation: o }
+            gunbc.host.host_primary_network_observed.HandChangeReadFromJournal { commands: _, written_files: _, applied_by: _ } => PrimaryRowUnmodeled { host: host }
           }
       }
   }
@@ -72,31 +38,31 @@ fn primary_network_row_for(host: HostIdentity) -> PrimaryNetworkRowStanding {
 
 type PrimaryNicAdmission
   = PrimaryNicAdmitted
-  | PrimaryNicRefusedOpenBets { bets: List<UplinkFaultBet> }
+  | PrimaryNicRefusedOpenBets { bets: std.types.List<gunbc.host.host_primary_network_observed.UplinkFaultBet> }
 
-fn primary_nic_admission(d: HostPrimaryNetworkDesired) -> PrimaryNicAdmission {
-  let bets = uplink_fault_bets_on(nic: d.nic)
+fn primary_nic_admission(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> PrimaryNicAdmission {
+  let bets = gunbc.host.host_primary_network_observed.uplink_fault_bets_on(nic: d.nic)
   if length(bets) == 0 { PrimaryNicAdmitted } else { PrimaryNicRefusedOpenBets { bets: bets } }
 }
 
-data primary_network_netplan_id: NonEmptyStr = "gunbc-primary" as NonEmptyStr
-data primary_network_netplan_file_name: NonEmptyStr = "50-gunbc-primary-network.yaml" as NonEmptyStr
+data primary_network_netplan_id: std.types.NonEmptyStr = "gunbc-primary" as std.types.NonEmptyStr
+data primary_network_netplan_file_name: std.types.NonEmptyStr = "50-gunbc-primary-network.yaml" as std.types.NonEmptyStr
 
-fn primary_network_netplan_path() -> FilePath {
-  join([netplan_config_dir as String, "/", primary_network_netplan_file_name as String], "") as FilePath
+fn primary_network_netplan_path() -> std.types.FilePath {
+  join([extdeps.netplan.netplan.netplan_config_dir as String, "/", primary_network_netplan_file_name as String], "") as std.types.FilePath
 }
 
-fn primary_network_netplan_document(d: HostPrimaryNetworkDesired) -> NetplanDocument {
-  NetplanDocument {
+fn primary_network_netplan_document(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> extdeps.netplan.netplan.NetplanDocument {
+  extdeps.netplan.netplan.NetplanDocument {
     renderer: d.renderer,
     ethernets: [
-      NetplanEthernet {
+      extdeps.netplan.netplan.NetplanEthernet {
         id: primary_network_netplan_id,
-        selector: MatchByMacAddress { mac: d.nic },
+        selector: extdeps.netplan.netplan.MatchByMacAddress { mac: d.nic },
         addresses: [],
         mtu: Present { value: d.mtu },
-        dhcp4: match d.addressing { PrimaryDhcp4 { route_metric: _ } => true },
-        dhcp4_route_metric: match d.addressing { PrimaryDhcp4 { route_metric: m } => m },
+        dhcp4: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: _ } => true },
+        dhcp4_route_metric: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: m } => m },
         dhcp6: none,
         link_local: none,
         optional: false,
@@ -105,35 +71,35 @@ fn primary_network_netplan_document(d: HostPrimaryNetworkDesired) -> NetplanDocu
   }
 }
 
-fn primary_network_netplan_rendering(d: HostPrimaryNetworkDesired) -> NetplanDocumentRendering {
-  render_netplan_document(d: primary_network_netplan_document(d: d))
+fn primary_network_netplan_rendering(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> extdeps.netplan.netplan.NetplanDocumentRendering {
+  extdeps.netplan.netplan.render_netplan_document(d: primary_network_netplan_document(d: d))
 }
 
-fn primary_network_netplan_population(d: HostPrimaryNetworkDesired) -> List<NonEmptyStr> {
+fn primary_network_netplan_population(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired) -> std.types.List<std.types.NonEmptyStr> {
   [primary_network_netplan_file_name]
 }
 
-fn primary_network_netplan_file(r: PrimaryNetworkRow) -> FleetHostFileDesired {
-  FleetHostFileDesired {
-    subject: "primary-network-netplan" as NonEmptyStr,
+fn primary_network_netplan_file(r: PrimaryNetworkRow) -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+    subject: "primary-network-netplan" as std.types.NonEmptyStr,
     path: primary_network_netplan_path(),
-    scope: fleet_host_file_scope,
+    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
     content: r.netplan_text,
-    mode: RemoteFileModeOwnerReadWrite,
-    validation: NoValidation,
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite,
+    validation: gunbc.typed_remote_file_write.NoValidation,
   }
 }
 
-data primary_network_cloud_init_guard_path: NonEmptyStr = "/etc/cloud/cloud.cfg.d/99-zz-gunbc-network-config-disabled.cfg" as NonEmptyStr
+data primary_network_cloud_init_guard_path: std.types.NonEmptyStr = "/etc/cloud/cloud.cfg.d/99-zz-gunbc-network-config-disabled.cfg" as std.types.NonEmptyStr
 
-fn primary_network_cloud_init_guard() -> FleetHostFileDesired {
-  FleetHostFileDesired {
-    subject: "cloud-init-network-config-disabled" as NonEmptyStr,
-    path: primary_network_cloud_init_guard_path as FilePath,
-    scope: fleet_host_file_scope,
-    content: cloud_init_network_config_disabled_text as String,
-    mode: RemoteFileModeOwnerReadWriteWorldRead,
-    validation: NoValidation,
+fn primary_network_cloud_init_guard() -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+    subject: "cloud-init-network-config-disabled" as std.types.NonEmptyStr,
+    path: primary_network_cloud_init_guard_path as std.types.FilePath,
+    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
+    content: extdeps.cloud_init.cloud_init.cloud_init_network_config_disabled_text as String,
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+    validation: gunbc.typed_remote_file_write.NoValidation,
   }
 }
 
@@ -145,27 +111,27 @@ type PrimaryNetworkReads {
 }
 
 type PrimaryEffectiveVerdict
-  = PrimaryEffectiveHolds { device: NonEmptyStr }
+  = PrimaryEffectiveHolds { device: std.types.NonEmptyStr }
   | PrimaryNicNotPresent
-  | PrimaryNicNoCarrier { device: NonEmptyStr }
-  | PrimaryUplinkOnAnotherDevice { device: NonEmptyStr, default_device: NonEmptyStr }
+  | PrimaryNicNoCarrier { device: std.types.NonEmptyStr }
+  | PrimaryUplinkOnAnotherDevice { device: std.types.NonEmptyStr, default_device: std.types.NonEmptyStr }
   | PrimaryNoDefaultRoute
-  | PrimaryAddressDiverges { device: NonEmptyStr, held: List<String>, expected: String }
-  | PrimaryLeaseOutsideSiteLan { device: NonEmptyStr, held: List<String>, site_lan: NonEmptyStr }
-  | PrimaryGatewayNotSiteRouter { device: NonEmptyStr, gateway: String, router: NonEmptyStr }
-  | PrimaryGlobalResolversSet { servers: List<String> }
-  | PrimaryLinkResolversDiverge { device: NonEmptyStr, held: List<String>, expected: List<String> }
-  | PrimaryMtuDiverges { device: NonEmptyStr, held: ByteSize }
+  | PrimaryAddressDiverges { device: std.types.NonEmptyStr, held: std.types.List<String>, expected: String }
+  | PrimaryLeaseOutsideSiteLan { device: std.types.NonEmptyStr, held: std.types.List<String>, site_lan: std.types.NonEmptyStr }
+  | PrimaryGatewayNotSiteRouter { device: std.types.NonEmptyStr, gateway: String, router: std.types.NonEmptyStr }
+  | PrimaryGlobalResolversSet { servers: std.types.List<String> }
+  | PrimaryLinkResolversDiverge { device: std.types.NonEmptyStr, held: std.types.List<String>, expected: std.types.List<String> }
+  | PrimaryMtuDiverges { device: std.types.NonEmptyStr, held: std.measure.ByteSize }
   | PrimaryRouteMetricDiverges { held: Int? }
-  | PrimaryEffectiveUnjudged { cause: NonEmptyStr }
+  | PrimaryEffectiveUnjudged { cause: std.types.NonEmptyStr }
 
-fn link_holds_mac(r: IpLinkRecord, mac: Eui48Address) -> Bool {
+fn link_holds_mac(r: extdeps.iproute2.ip_show.IpLinkRecord, mac: extdeps.network.mac.Eui48Address) -> Bool {
   match r.ether {
     Absent => false
     Present { value: e } =>
-      match parse_mac_address(text: e) {
-        MacParsed { address: a } => mac_addresses_are_equal(left: a, right: mac)
-        MacParseFailed { error: _ } => false
+      match extdeps.network.mac.parse_mac_address(text: e) {
+        extdeps.network.mac.MacParsed { address: a } => extdeps.network.mac.mac_addresses_are_equal(left: a, right: mac)
+        extdeps.network.mac.MacParseFailed { error: _ } => false
       }
   }
 }
@@ -174,53 +140,53 @@ fn cidr_address_part(cidr: String) -> String {
   match first(split(s: cidr, delimiter: "/")) { Absent => ""  Present { value: a } => a }
 }
 
-fn optional_nat_matches_int(want: Nat?, held: Int?) -> Bool {
+fn optional_nat_matches_int(want: std.nat.Nat?, held: Int?) -> Bool {
   match want {
     Absent => true
     Present { value: w } => match held { Absent => false  Present { value: h } => h == w }
   }
 }
 
-fn primary_site_lan_holds(site: SiteRouterSite, cidr: String) -> Bool {
-  match parse_ipv4_interface_address(text: cidr) {
-    Ipv4CidrParsed { value: a } => site_router_lan_admits_host_address(site: site, held: a)
-    Ipv4CidrParseFailed { error: _ } => false
+fn primary_site_lan_holds(site: gunbc.fleet.site_router_site.SiteRouterSite, cidr: String) -> Bool {
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: cidr) {
+    extdeps.network.ipv4.Ipv4CidrParsed { value: a } => gunbc.fleet.site_router_site.site_router_lan_admits_host_address(site: site, held: a)
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
   }
 }
 
-fn primary_address_verdict(d: HostPrimaryNetworkDesired, device: NonEmptyStr, held: List<String>) -> PrimaryEffectiveVerdict? {
+fn primary_address_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, device: std.types.NonEmptyStr, held: std.types.List<String>) -> PrimaryEffectiveVerdict? {
   match d.attachment {
-    PrimaryOnRecordedLan =>
-      match host_lan_address(host: d.host) {
-        Absent => Present { value: PrimaryEffectiveUnjudged { cause: join(["the fleet records no LAN address for ", d.host as String, ", so the lease the NIC holds has nothing to be judged against"], "") as NonEmptyStr } }
+    gunbc.host.host_primary_network_desired.PrimaryOnRecordedLan =>
+      match gunbc.fleet.fleet_intent_network.host_lan_address(host: d.host) {
+        Absent => Present { value: PrimaryEffectiveUnjudged { cause: join(["the fleet records no LAN address for ", d.host as String, ", so the lease the NIC holds has nothing to be judged against"], "") as std.types.NonEmptyStr } }
         Present { value: lan } =>
           if any(held, c => cidr_address_part(cidr: c) == (lan as String)) { none }
           else { Present { value: PrimaryAddressDiverges { device: device, held: held, expected: lan as String } } }
       }
-    PrimaryBehindSiteRouter { site: site } =>
+    gunbc.host.host_primary_network_desired.PrimaryBehindSiteRouter { site: site } =>
       if any(held, c => primary_site_lan_holds(site: site, cidr: c)) { none }
-      else { Present { value: PrimaryLeaseOutsideSiteLan { device: device, held: held, site_lan: site_router_lan_prefix(site: site) } } }
+      else { Present { value: PrimaryLeaseOutsideSiteLan { device: device, held: held, site_lan: gunbc.fleet.site_router_site.site_router_lan_prefix(site: site) } } }
   }
 }
 
-fn primary_gateway_verdict(d: HostPrimaryNetworkDesired, device: NonEmptyStr, gateway: String) -> PrimaryEffectiveVerdict? {
+fn primary_gateway_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, device: std.types.NonEmptyStr, gateway: String) -> PrimaryEffectiveVerdict? {
   match d.attachment {
-    PrimaryOnRecordedLan => none
-    PrimaryBehindSiteRouter { site: site } =>
-      if gateway == (site_router_lan_host(site: site) as String) { none }
-      else { Present { value: PrimaryGatewayNotSiteRouter { device: device, gateway: gateway, router: site_router_lan_host(site: site) } } }
+    gunbc.host.host_primary_network_desired.PrimaryOnRecordedLan => none
+    gunbc.host.host_primary_network_desired.PrimaryBehindSiteRouter { site: site } =>
+      if gateway == (gunbc.fleet.site_router_site.site_router_lan_host(site: site) as String) { none }
+      else { Present { value: PrimaryGatewayNotSiteRouter { device: device, gateway: gateway, router: gunbc.fleet.site_router_site.site_router_lan_host(site: site) } } }
   }
 }
 
-fn primary_resolver_verdict(d: HostPrimaryNetworkDesired, device: NonEmptyStr, resolvers: String) -> PrimaryEffectiveVerdict {
-  let global = map(resolvectl_dns_global_ipv4_servers(stdout: resolvers), a => render_ipv4_address(addr: a) as String)
+fn primary_resolver_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, device: std.types.NonEmptyStr, resolvers: String) -> PrimaryEffectiveVerdict {
+  let global = map(extdeps.systemd.resolved.resolvectl_dns_global_ipv4_servers(stdout: resolvers), a => extdeps.network.ipv4.render_ipv4_address(addr: a) as String)
   if length(global) > 0 { PrimaryGlobalResolversSet { servers: global } }
   else {
     match d.attachment {
-      PrimaryOnRecordedLan => PrimaryEffectiveHolds { device: device }
-      PrimaryBehindSiteRouter { site: site } => {
-        let held = map(resolvectl_dns_link_ipv4_servers(stdout: resolvers, device: device), a => render_ipv4_address(addr: a) as String)
-        let expected = [site_router_lan_host(site: site) as String]
+      gunbc.host.host_primary_network_desired.PrimaryOnRecordedLan => PrimaryEffectiveHolds { device: device }
+      gunbc.host.host_primary_network_desired.PrimaryBehindSiteRouter { site: site } => {
+        let held = map(extdeps.systemd.resolved.resolvectl_dns_link_ipv4_servers(stdout: resolvers, device: device), a => extdeps.network.ipv4.render_ipv4_address(addr: a) as String)
+        let expected = [gunbc.fleet.site_router_site.site_router_lan_host(site: site) as String]
         if held == expected { PrimaryEffectiveHolds { device: device } }
         else { PrimaryLinkResolversDiverge { device: device, held: held, expected: expected } }
       }
@@ -228,15 +194,15 @@ fn primary_resolver_verdict(d: HostPrimaryNetworkDesired, device: NonEmptyStr, r
   }
 }
 
-fn primary_effective_verdict(d: HostPrimaryNetworkDesired, reads: PrimaryNetworkReads) -> PrimaryEffectiveVerdict {
-  let links = flat_map(ip_oneline_records(stdout: reads.links), ws => match ip_link_record(words: ws) { Present { value: r } => [r]  Absent => [] })
-  let addrs = flat_map(ip_oneline_records(stdout: reads.ipv4_addresses), ws => match ip_addr4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
-  let routes = flat_map(ip_oneline_records(stdout: reads.ipv4_default_route), ws => match ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+fn primary_effective_verdict(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, reads: PrimaryNetworkReads) -> PrimaryEffectiveVerdict {
+  let links = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.links), ws => match extdeps.iproute2.ip_show.ip_link_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+  let addrs = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_addresses), ws => match extdeps.iproute2.ip_show.ip_addr4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+  let routes = flat_map(extdeps.iproute2.ip_show.ip_oneline_records(stdout: reads.ipv4_default_route), ws => match extdeps.iproute2.ip_show.ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
   match first(filter(links, l => link_holds_mac(r: l, mac: d.nic))) {
     Absent => PrimaryNicNotPresent
     Present { value: link } =>
       if !link.carrier { PrimaryNicNoCarrier { device: link.name } }
-      else if byte_size_count(b: link.mtu) != byte_size_count(b: d.mtu) { PrimaryMtuDiverges { device: link.name, held: link.mtu } }
+      else if std.measure.byte_size_count(b: link.mtu) != std.measure.byte_size_count(b: d.mtu) { PrimaryMtuDiverges { device: link.name, held: link.mtu } }
       else {
         let held = map(filter(addrs, a => (a.name as String) == (link.name as String)), a => a.cidr)
         match primary_address_verdict(d: d, device: link.name, held: held) {
@@ -246,7 +212,7 @@ fn primary_effective_verdict(d: HostPrimaryNetworkDesired, reads: PrimaryNetwork
               Absent => PrimaryNoDefaultRoute
               Present { value: r } =>
                 if (r.device as String) != (link.name as String) { PrimaryUplinkOnAnotherDevice { device: link.name, default_device: r.device } }
-                else if !optional_nat_matches_int(want: match d.addressing { PrimaryDhcp4 { route_metric: m } => m }, held: r.metric) { PrimaryRouteMetricDiverges { held: r.metric } }
+                else if !optional_nat_matches_int(want: match d.addressing { gunbc.host.host_primary_network_desired.PrimaryDhcp4 { route_metric: m } => m }, held: r.metric) { PrimaryRouteMetricDiverges { held: r.metric } }
                 else {
                   match primary_gateway_verdict(d: d, device: link.name, gateway: r.gateway) {
                     Present { value: v } => v
@@ -260,38 +226,38 @@ fn primary_effective_verdict(d: HostPrimaryNetworkDesired, reads: PrimaryNetwork
 }
 
 type NetplanDirectoryListing
-  = NetplanDirectoryListed { names: List<String> }
-  | NetplanDirectoryUnread { cause: NonEmptyStr }
+  = NetplanDirectoryListed { names: std.types.List<String> }
+  | NetplanDirectoryUnread { cause: std.types.NonEmptyStr }
 
-fn netplan_yaml_names(listing_stdout: String) -> List<String> {
-  filter(map(split(s: listing_stdout, delimiter: "\n"), l => trim(s: l)), n => ends_with(s: n, suffix: ".yaml"))
+fn netplan_yaml_names(listing_stdout: String) -> std.types.List<String> {
+  filter(map(split(s: listing_stdout, delimiter: "\n"), l => std.algebra.trim(s: l)), n => ends_with(s: n, suffix: ".yaml"))
 }
 
 type PrimaryNetworkObservation {
   effective: PrimaryEffectiveVerdict
   directory: NetplanDirectoryListing
-  owned: FleetHostFileStanding
+  owned: gunbc.runner.runner_host_file_converge.FleetHostFileStanding
 }
 
 type PrimaryNetplanSwap {
-  foreign: List<String>
-  owned: FleetHostFileStanding
+  foreign: std.types.List<String>
+  owned: gunbc.runner.runner_host_file_converge.FleetHostFileStanding
 }
 
-fn primary_effective_refusal(v: PrimaryEffectiveVerdict) -> NonEmptyStr? {
+fn primary_effective_refusal(v: PrimaryEffectiveVerdict) -> std.types.NonEmptyStr? {
   match v {
     PrimaryEffectiveHolds { device: _ } => none
-    PrimaryNicNotPresent => Present { value: "no link carries the row's MAC" as NonEmptyStr }
-    PrimaryNicNoCarrier { device: dv } => Present { value: join(["the row's NIC ", dv as String, " has no carrier"], "") as NonEmptyStr }
-    PrimaryUplinkOnAnotherDevice { device: dv, default_device: o } => Present { value: join(["the default route leaves by ", o as String, ", not the row's NIC ", dv as String, "; moving the uplink is not this row's change"], "") as NonEmptyStr }
-    PrimaryNoDefaultRoute => Present { value: "the host has no IPv4 default route" as NonEmptyStr }
-    PrimaryAddressDiverges { device: dv, held: h, expected: e } => Present { value: join([dv as String, " holds [", join(h, ","), "], not the fleet's recorded ", e], "") as NonEmptyStr }
-    PrimaryLeaseOutsideSiteLan { device: dv, held: h, site_lan: l } => Present { value: join([dv as String, " holds [", join(h, ","), "], no host address in the site LAN ", l as String], "") as NonEmptyStr }
-    PrimaryGatewayNotSiteRouter { device: dv, gateway: g, router: rt } => Present { value: join(["the default route on ", dv as String, " leaves via ", g, ", not the site router ", rt as String], "") as NonEmptyStr }
-    PrimaryGlobalResolversSet { servers: sv } => Present { value: join(["systemd-resolved holds global DNS servers [", join(sv, ","), "] that no attached network handed out"], "") as NonEmptyStr }
-    PrimaryLinkResolversDiverge { device: dv, held: h, expected: e } => Present { value: join([dv as String, " resolves through [", join(h, ","), "], not [", join(e, ","), "]"], "") as NonEmptyStr }
-    PrimaryMtuDiverges { device: dv, held: m } => Present { value: join([dv as String, " runs mtu ", to_string(byte_size_count(b: m))], "") as NonEmptyStr }
-    PrimaryRouteMetricDiverges { held: m } => Present { value: join(["the default route's metric is ", match m { Absent => "unset"  Present { value: v } => to_string(v) }], "") as NonEmptyStr }
+    PrimaryNicNotPresent => Present { value: "no link carries the row's MAC" as std.types.NonEmptyStr }
+    PrimaryNicNoCarrier { device: dv } => Present { value: join(["the row's NIC ", dv as String, " has no carrier"], "") as std.types.NonEmptyStr }
+    PrimaryUplinkOnAnotherDevice { device: dv, default_device: o } => Present { value: join(["the default route leaves by ", o as String, ", not the row's NIC ", dv as String, "; moving the uplink is not this row's change"], "") as std.types.NonEmptyStr }
+    PrimaryNoDefaultRoute => Present { value: "the host has no IPv4 default route" as std.types.NonEmptyStr }
+    PrimaryAddressDiverges { device: dv, held: h, expected: e } => Present { value: join([dv as String, " holds [", join(h, ","), "], not the fleet's recorded ", e], "") as std.types.NonEmptyStr }
+    PrimaryLeaseOutsideSiteLan { device: dv, held: h, site_lan: l } => Present { value: join([dv as String, " holds [", join(h, ","), "], no host address in the site LAN ", l as String], "") as std.types.NonEmptyStr }
+    PrimaryGatewayNotSiteRouter { device: dv, gateway: g, router: rt } => Present { value: join(["the default route on ", dv as String, " leaves via ", g, ", not the site router ", rt as String], "") as std.types.NonEmptyStr }
+    PrimaryGlobalResolversSet { servers: sv } => Present { value: join(["systemd-resolved holds global DNS servers [", join(sv, ","), "] that no attached network handed out"], "") as std.types.NonEmptyStr }
+    PrimaryLinkResolversDiverge { device: dv, held: h, expected: e } => Present { value: join([dv as String, " resolves through [", join(h, ","), "], not [", join(e, ","), "]"], "") as std.types.NonEmptyStr }
+    PrimaryMtuDiverges { device: dv, held: m } => Present { value: join([dv as String, " runs mtu ", to_string(std.measure.byte_size_count(b: m))], "") as std.types.NonEmptyStr }
+    PrimaryRouteMetricDiverges { held: m } => Present { value: join(["the default route's metric is ", match m { Absent => "unset"  Present { value: v } => to_string(v) }], "") as std.types.NonEmptyStr }
     PrimaryEffectiveUnjudged { cause: c } => Present { value: c }
   }
 }
@@ -321,31 +287,31 @@ fn primary_effective_remedied_by_swap(v: PrimaryEffectiveVerdict) -> Bool {
   }
 }
 
-fn primary_owned_identical(owned: FleetHostFileStanding) -> Bool {
-  match owned { HostFileIdentical => true  _ => false }
+fn primary_owned_identical(owned: gunbc.runner.runner_host_file_converge.FleetHostFileStanding) -> Bool {
+  match owned { gunbc.runner.runner_host_file_converge.HostFileIdentical => true  _ => false }
 }
 
-fn plan_primary_network(d: HostPrimaryNetworkDesired, observation: PrimaryNetworkObservation) -> UpsertDecision<PrimaryNetplanSwap> {
+fn plan_primary_network(d: gunbc.host.host_primary_network_desired.HostPrimaryNetworkDesired, observation: PrimaryNetworkObservation) -> std.upsert_decision.UpsertDecision<PrimaryNetplanSwap> {
   match primary_nic_admission(d: d) {
     PrimaryNicRefusedOpenBets { bets: bs } =>
-      Refuse { reason: join(["the row's NIC ", render_mac_address(addr: d.nic) as String, " is blamed by ", to_string(length(bs)), " open bet(s)"], "") as NonEmptyStr }
+      std.upsert_decision.Refuse { reason: join(["the row's NIC ", extdeps.network.mac.render_mac_address(addr: d.nic) as String, " is blamed by ", to_string(length(bs)), " open bet(s)"], "") as std.types.NonEmptyStr }
     PrimaryNicAdmitted =>
       match observation.directory {
         NetplanDirectoryUnread { cause: c } =>
-          match primary_effective_refusal(v: observation.effective) { Present { value: why } => Refuse { reason: why }  Absent => Refuse { reason: c } }
+          match primary_effective_refusal(v: observation.effective) { Present { value: why } => std.upsert_decision.Refuse { reason: why }  Absent => std.upsert_decision.Refuse { reason: c } }
         NetplanDirectoryListed { names: names } => {
           let population = map(primary_network_netplan_population(d: d), n => n as String)
           let foreign = filter(names, n => !any(population, p => p == n))
           match observation.owned {
-            HostFileUnobservable { reason: r } => Refuse { reason: join(["the owned netplan file is unobservable: ", r], "") as NonEmptyStr }
+            gunbc.runner.runner_host_file_converge.HostFileUnobservable { reason: r } => std.upsert_decision.Refuse { reason: join(["the owned netplan file is unobservable: ", r], "") as std.types.NonEmptyStr }
             _ => {
               let swap_owed = length(foreign) > 0 || !primary_owned_identical(owned: observation.owned)
               let swap = PrimaryNetplanSwap { foreign: foreign, owned: observation.owned }
               match primary_effective_refusal(v: observation.effective) {
-                Absent => if swap_owed { Apply { plan: swap } } else { Noop }
+                Absent => if swap_owed { std.upsert_decision.Apply { plan: swap } } else { std.upsert_decision.Noop }
                 Present { value: why } =>
-                  if swap_owed && primary_effective_remedied_by_swap(v: observation.effective) { Apply { plan: swap } }
-                  else { Refuse { reason: why } }
+                  if swap_owed && primary_effective_remedied_by_swap(v: observation.effective) { std.upsert_decision.Apply { plan: swap } }
+                  else { std.upsert_decision.Refuse { reason: why } }
               }
             }
           }
@@ -354,11 +320,11 @@ fn plan_primary_network(d: HostPrimaryNetworkDesired, observation: PrimaryNetwor
   }
 }
 
-fn primary_network_plan_wire(p: UpsertDecision<PrimaryNetplanSwap>) -> String {
+fn primary_network_plan_wire(p: std.upsert_decision.UpsertDecision<PrimaryNetplanSwap>) -> String {
   match p {
-    Noop => upsert_decision_label(decision: p)
-    Apply { plan: s } =>
-      join([upsert_decision_label(decision: p), " owned=", match s.owned { HostFileIdentical => "identical"  HostFileDiffers => "differs"  HostFileAbsent => "absent"  HostFileUnobservable { reason: _ } => "unobservable" }, " foreign=[", join(s.foreign, ","), "]"], "")
-    Refuse { reason: c } => join([upsert_decision_label(decision: p), " ", c as String], "")
+    std.upsert_decision.Noop => std.upsert_decision.upsert_decision_label(decision: p)
+    std.upsert_decision.Apply { plan: s } =>
+      join([std.upsert_decision.upsert_decision_label(decision: p), " owned=", match s.owned { gunbc.runner.runner_host_file_converge.HostFileIdentical => "identical"  gunbc.runner.runner_host_file_converge.HostFileDiffers => "differs"  gunbc.runner.runner_host_file_converge.HostFileAbsent => "absent"  gunbc.runner.runner_host_file_converge.HostFileUnobservable { reason: _ } => "unobservable" }, " foreign=[", join(s.foreign, ","), "]"], "")
+    std.upsert_decision.Refuse { reason: c } => join([std.upsert_decision.upsert_decision_label(decision: p), " ", c as String], "")
   }
 }

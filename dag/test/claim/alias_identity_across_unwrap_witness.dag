@@ -1,48 +1,39 @@
 module test.claim.alias_identity_across_unwrap_witness
 
-import std.types { String, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn qualified_alias_emits_its_own_name() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_alias_qualified\n\nimport std.integer { NonNegativeInt }\n\nfn qual1() -> std.integer.NonNegativeInt {\n  60\n}\n"))
+fn qualified_alias_emits_its_own_name() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_alias_qualified\n\nimport std.integer { NonNegativeInt }\n\nfn qual1() -> std.integer.NonNegativeInt {\n  60\n}\n"))
 }
 
-fn bare_alias_emits_its_own_name() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_alias_bare\n\nimport std.nat { Nat }\n\nfn bare1() -> Nat {\n  60\n}\n"))
+fn bare_alias_emits_its_own_name() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_alias_bare\n\nimport std.nat { Nat }\n\nfn bare1() -> Nat {\n  60\n}\n"))
 }
 
-fn a_second_qualified_alias_emits_its_own_name() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_alias_second\n\nimport std.integer { IntPlatform }\n\nfn other() -> std.integer.IntPlatform {\n  60\n}\n"))
+fn a_second_qualified_alias_emits_its_own_name() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_alias_second\n\nimport std.integer { IntPlatform }\n\nfn other() -> std.integer.IntPlatform {\n  60\n}\n"))
 }
 
-fn a_direct_target_reference_stays_structural() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_alias_direct\n\nimport std.algebra { CommutativeSemiring }\nimport std.types { Int }\n\nfn direct(x: CommutativeSemiring<Int>) -> CommutativeSemiring<Int> {\n  x\n}\n"))
+fn a_direct_target_reference_stays_structural() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_alias_direct\n\nimport std.algebra { CommutativeSemiring }\nimport std.types { Int }\n\nfn direct(x: CommutativeSemiring<Int>) -> CommutativeSemiring<Int> {\n  x\n}\n"))
 }
 
-fn a_transparent_primitive_alias_still_unifies_with_its_target() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_alias_transparent\n\ntype AliasOfString = String\n\nfn short(k: AliasOfString) -> String {\n  if string_length(s: k) <= 8 {\n    k\n  } else {\n    \"x\"\n  }\n}\n"))
+fn a_transparent_primitive_alias_still_unifies_with_its_target() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_alias_transparent\n\ntype AliasOfString = String\n\nfn short(k: AliasOfString) -> String {\n  if string_length(s: k) <= 8 {\n    k\n  } else {\n    \"x\"\n  }\n}\n"))
 }
 
-test data a_transparent_primitive_alias_is_not_made_nominal: CompileFixtureRow =
-  row_with_emitted_text(a_transparent_primitive_alias_still_unifies_with_its_target(), "src/probe_alias_transparent.rs", ["pub fn short"], ["compile_error"])
+test data a_transparent_primitive_alias_is_not_made_nominal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(a_transparent_primitive_alias_still_unifies_with_its_target(), "src/probe_alias_transparent.rs", ["pub fn short"], ["compile_error"])
 
-test data a_qualified_alias_keeps_its_own_declaration_identity: CompileFixtureRow =
-  row_with_emitted_text(qualified_alias_emits_its_own_name(), "src/probe_alias_qualified.rs", ["-> NonNegativeInt"], ["CommutativeSemiring", "-> Nat", "-> i64"])
+test data a_qualified_alias_keeps_its_own_declaration_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(qualified_alias_emits_its_own_name(), "src/probe_alias_qualified.rs", ["-> NonNegativeInt"], ["CommutativeSemiring", "-> Nat", "-> i64"])
 
-test data the_bare_spelling_of_the_same_alias_is_unchanged: CompileFixtureRow =
-  row_with_emitted_text(bare_alias_emits_its_own_name(), "src/probe_alias_bare.rs", ["-> Nat"], ["CommutativeSemiring"])
+test data the_bare_spelling_of_the_same_alias_is_unchanged: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(bare_alias_emits_its_own_name(), "src/probe_alias_bare.rs", ["-> Nat"], ["CommutativeSemiring"])
 
-test data a_second_alias_still_emits_its_own_name_and_not_the_first: CompileFixtureRow =
-  row_with_emitted_text(a_second_qualified_alias_emits_its_own_name(), "src/probe_alias_second.rs", ["-> IntPlatform"], ["Compose"])
+test data a_second_alias_still_emits_its_own_name_and_not_the_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(a_second_qualified_alias_emits_its_own_name(), "src/probe_alias_second.rs", ["-> IntPlatform"], ["Compose"])
 
-test data a_direct_reference_to_the_alias_target_stays_structural: CompileFixtureRow =
-  row_with_emitted_text(a_direct_target_reference_stays_structural(), "src/probe_alias_direct.rs", ["CommutativeSemiring"], [])
+test data a_direct_reference_to_the_alias_target_stays_structural: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(a_direct_target_reference_stays_structural(), "src/probe_alias_direct.rs", ["CommutativeSemiring"], [])

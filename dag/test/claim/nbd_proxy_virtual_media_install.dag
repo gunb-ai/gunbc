@@ -1,114 +1,93 @@
 module test.claim.nbd_proxy_virtual_media_install
 
-import extdeps.bmc.virtual_media { NbdProxyWebsocatParams }
-import extdeps.bmc.types { BootTargetCd, BootTargetPxe }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget, same_boot_delivery_target }
-import gunbc.machine_intake.subject { MachineIntakeSubject, UnitKey, BoardUnitKey, qualification_subject_of }
-import extdeps.bmc.webui.nbd_proxy_serve { nbd_proxy_serve_systemd_realization_disposition }
-import extdeps.provisioning.ubuntu_seeded_install_media { ubuntu_seeded_install_media_built }
-import extdeps.tools.websocat { websocat_header_argv_word_dissolution_trigger }
-import gunbc.boot_artifact_delivery { BootControlByFirmwareBootOrder, BootDeliveryPlanned, BootDeliveryRefused, BootFromNetworkPxe, BootFromRemovableMedia, redfish_boot_target_of_control }
-import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.host.host_effect { Srv3NbdProxyServe }
-import gunbc.nbd_proxy_virtual_media_install { ActuatorArmNbdProxy, ActuatorBootDeliveryPlanIncoherent, OsInstallActuatorArm, os_install_actuator_plan_standing_for, ActuatorArmPxe, ActuatorBootOnce, ActuatorFirmwareUpdate, ActuatorNbdProxyServe, ActuatorBootOverrideVerified, ActuatorPlanReady, ActuatorPlanRealized, ActuatorPlanRefused, ActuatorPlanUnrealized, ActuatorPxeNetworkBootStaging, ActuatorRedfishInsertMedia, ActuatorStepsUnrealized, ActuatorStepActuatorHostUnsatisfiable, ActuatorStepImageUnresolved, ActuatorStepReady, ActuatorStepRealizationAbsent, ActuatorStepRefused, OsInstallActuatorStep, ActuatorStepRealization, actuator_plan_realization, actuator_step_realization, actuator_step_realization_under, os_install_actuator_steps, srv3_nbd_proxy_export_dissolution_trigger, srv3_nbd_proxy_export_placeholder, srv3_os_install_actuator_plan_standing }
-import gunbc.os_install_actuator_selection { srv3_install_target_bmc_address, ActuatorSelected, ActuatorUnsatisfiable, OsInstallActuatorSelection, srv3_os_install_actuator_selection }
-import gunbc.provisioning.seeded_install_media_publish { SeededImageNotBuilt, SeededImageRecordDiverged, SeededImageRecordedImageAbsent, SeededImageResolution, SeededImageResolved, SeededImageUnobservable }
-import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_input_for }
-import std.algebra { string_contains, length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr }
-import test.fixture.boot_delivery_plans { incoherent_pxe_solution, pxe_solution, intake_subject, attempt_two, network_target, pxe_plan, removable_media_plan, assembly, firmware_manifest }
-import test.fixture.nbd_install_actuator { nbd_fixture_recipient, nbd_fixture_params, nbd_plan_for }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn actuator_steps_fixture(arm: OsInstallActuatorArm) -> List<OsInstallActuatorStep> {
-  let plan = match arm { ActuatorArmPxe => pxe_plan  _ => nbd_plan_for(recipient: nbd_fixture_recipient) }
-  os_install_actuator_steps(plan: plan, arm: arm, export: srv3_nbd_proxy_export_placeholder)
+fn actuator_steps_fixture(arm: gunbc.nbd_proxy_virtual_media_install.OsInstallActuatorArm) -> std.types.List<gunbc.nbd_proxy_virtual_media_install.OsInstallActuatorStep> {
+  let plan = match arm { gunbc.nbd_proxy_virtual_media_install.ActuatorArmPxe => test.fixture.boot_delivery_plans.pxe_plan  _ => test.fixture.nbd_install_actuator.nbd_plan_for(recipient: test.fixture.nbd_install_actuator.nbd_fixture_recipient) }
+  gunbc.nbd_proxy_virtual_media_install.os_install_actuator_steps(plan: plan, arm: arm, export: gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_placeholder)
 }
 
 test fn a_contradictory_plan_yields_no_actuator_plan() -> Bool {
-  match os_install_actuator_plan_standing_for(solution: incoherent_pxe_solution, export: srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
-    ActuatorPlanRefused { cause: ActuatorBootDeliveryPlanIncoherent { cause: _ } } => true
+  match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_plan_standing_for(solution: test.fixture.boot_delivery_plans.incoherent_pxe_solution, export: gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorBootDeliveryPlanIncoherent { cause: _ } } => true
     _ => false
   }
 }
 
 test fn a_coherent_plan_is_not_refused_as_incoherent() -> Bool {
-  match os_install_actuator_plan_standing_for(solution: pxe_solution, export: srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
-    ActuatorPlanRefused { cause: ActuatorBootDeliveryPlanIncoherent { cause: _ } } => false
+  match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_plan_standing_for(solution: test.fixture.boot_delivery_plans.pxe_solution, export: gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorBootDeliveryPlanIncoherent { cause: _ } } => false
     _ => true
   }
 }
 
-data srv3_seeded_user_data_fixture: NonEmptyStr = "#cloud-config\nautoinstall:\n  identity:\n    hostname: srv3\n" as NonEmptyStr
+data srv3_seeded_user_data_fixture: std.types.NonEmptyStr = "#cloud-config\nautoinstall:\n  identity:\n    hostname: srv3\n" as std.types.NonEmptyStr
 
-data srv3_resolved_image_fixture: SeededImageResolution = SeededImageResolved {
-  built: ubuntu_seeded_install_media_built(
-    input: srv3_seeded_install_media_input_for(user_data_body: srv3_seeded_user_data_fixture),
+data srv3_resolved_image_fixture: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution = gunbc.provisioning.seeded_install_media_publish.SeededImageResolved {
+  built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(
+    input: gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media_input_for(user_data_body: srv3_seeded_user_data_fixture),
     output_digest: "abababababababababababababababababababababababababababababababab",
   ),
   path: "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso",
 }
 
 test fn install_boot_target_follows_arm_not_hardcoded_pxe() -> Bool {
-  match srv3_boot_delivery_solution {
-    BootDeliveryRefused { cause: _ } => true
-    BootDeliveryPlanned { plan: _ } => false
+  match gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => true
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
-    && redfish_boot_target_of_control(control: BootFromRemovableMedia) == BootTargetCd
-    && redfish_boot_target_of_control(control: BootFromNetworkPxe) == BootTargetPxe
-    && redfish_boot_target_of_control(control: BootFromRemovableMedia) == BootTargetCd
+    && gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: gunbc.boot_artifact_delivery.BootFromRemovableMedia) == extdeps.bmc.types.BootTargetCd
+    && gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: gunbc.boot_artifact_delivery.BootFromNetworkPxe) == extdeps.bmc.types.BootTargetPxe
+    && gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: gunbc.boot_artifact_delivery.BootFromRemovableMedia) == extdeps.bmc.types.BootTargetCd
 }
 
 test fn srv3_actuator_plan_is_solve_driven_and_follows_the_refusal() -> Bool {
-  match srv3_os_install_actuator_plan_standing(image: srv3_resolved_image_fixture) {
-    ActuatorPlanRefused { cause: _ } => true
-    ActuatorPlanReady { plan: _ } => false
-    ActuatorBootOverrideVerified {} => false
+  match gunbc.nbd_proxy_virtual_media_install.srv3_os_install_actuator_plan_standing(image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanRefused { cause: _ } => true
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanReady { plan: _ } => false
+    gunbc.nbd_proxy_virtual_media_install.ActuatorBootOverrideVerified {} => false
   }
 }
 
 test fn nbd_proxy_actuator_steps_serve_and_stage_the_requested_boot() -> Bool {
-  let steps = actuator_steps_fixture(arm: ActuatorArmNbdProxy { params: nbd_fixture_params })
-  length(xs: steps) == 2
+  let steps = actuator_steps_fixture(arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmNbdProxy { params: test.fixture.nbd_install_actuator.nbd_fixture_params })
+  std.algebra.length(xs: steps) == 2
     && match steps.first() {
-      Present { value: ActuatorNbdProxyServe { params: p, export: _, recipient: t } } =>
-        p.ws_path == nbd_fixture_params.ws_path && same_boot_delivery_target(left: t, right: nbd_fixture_recipient)
+      Present { value: gunbc.nbd_proxy_virtual_media_install.ActuatorNbdProxyServe { params: p, export: _, recipient: t } } =>
+        p.ws_path == test.fixture.nbd_install_actuator.nbd_fixture_params.ws_path && gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: test.fixture.nbd_install_actuator.nbd_fixture_recipient)
       _ => false
     }
     && match steps.skip(n: 1).first() {
-      Present { value: ActuatorBootOnce { recipient: t, control: c, route: r } } =>
-        same_boot_delivery_target(left: t, right: nbd_fixture_recipient)
-          && c == BootFromRemovableMedia && r == removable_media_plan.boot_control_route
+      Present { value: gunbc.nbd_proxy_virtual_media_install.ActuatorBootOnce { recipient: t, control: c, route: r } } =>
+        gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: test.fixture.nbd_install_actuator.nbd_fixture_recipient)
+          && c == gunbc.boot_artifact_delivery.BootFromRemovableMedia && r == test.fixture.boot_delivery_plans.removable_media_plan.boot_control_route
       _ => false
     }
 }
 
 test fn a_network_addressed_pxe_target_carries_its_firmware_boot_order_obligation() -> Bool {
-  let steps = actuator_steps_fixture(arm: ActuatorArmPxe)
-  length(xs: steps) == 2
+  let steps = actuator_steps_fixture(arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmPxe)
+  std.algebra.length(xs: steps) == 2
     && match steps.first() {
-      Present { value: ActuatorPxeNetworkBootStaging } => true
+      Present { value: gunbc.nbd_proxy_virtual_media_install.ActuatorPxeNetworkBootStaging } => true
       _ => false
     }
     && match steps.skip(n: 1).first() {
-      Present { value: ActuatorBootOnce { recipient: t, control: BootFromNetworkPxe, route: BootControlByFirmwareBootOrder } } =>
-        same_boot_delivery_target(left: t, right: network_target)
+      Present { value: gunbc.nbd_proxy_virtual_media_install.ActuatorBootOnce { recipient: t, control: gunbc.boot_artifact_delivery.BootFromNetworkPxe, route: gunbc.boot_artifact_delivery.BootControlByFirmwareBootOrder } } =>
+        gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: test.fixture.boot_delivery_plans.network_target)
       _ => false
     }
 }
 
-fn pending_boot_matches_recipient(recipient: BootDeliveryTarget) -> Bool {
-  let solution = BootDeliveryPlanned { plan: nbd_plan_for(recipient: recipient) }
-  match os_install_actuator_plan_standing_for(solution: solution, export: srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
-    ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } } =>
+fn pending_boot_matches_recipient(recipient: gunbc.machine_intake.access.BootDeliveryTarget) -> Bool {
+  let solution = gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: test.fixture.nbd_install_actuator.nbd_plan_for(recipient: recipient) }
+  match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_plan_standing_for(solution: solution, export: gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepsUnrealized { refusals: rs } } =>
       any(rs, r => match r {
-        ActuatorStepRealizationAbsent { step: ActuatorBootOnce { recipient: t, control: c, route: r } } =>
-          same_boot_delivery_target(left: t, right: recipient) && c == BootFromRemovableMedia && r == removable_media_plan.boot_control_route
+        gunbc.nbd_proxy_virtual_media_install.ActuatorStepRealizationAbsent { step: gunbc.nbd_proxy_virtual_media_install.ActuatorBootOnce { recipient: t, control: c, route: r } } =>
+          gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: recipient) && c == gunbc.boot_artifact_delivery.BootFromRemovableMedia && r == test.fixture.boot_delivery_plans.removable_media_plan.boot_control_route
         _ => false
       })
     _ => false
@@ -116,152 +95,152 @@ fn pending_boot_matches_recipient(recipient: BootDeliveryTarget) -> Bool {
 }
 
 test fn boot_handoff_carries_the_admitted_controller_and_attempt_and_cannot_reset() -> Bool {
-  let other_unit = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: "board-B" }, assembly: assembly, firmware: firmware_manifest)
-  let first = MachineIntakeSubject { subject: other_unit, attempt_id: intake_subject.attempt_id }
-  let second = MachineIntakeSubject { subject: other_unit, attempt_id: attempt_two }
-  let other_controller = BmcControllerEndpoint { host: "192.0.2.22" }
-  pending_boot_matches_recipient(recipient: nbd_fixture_recipient)
-    && pending_boot_matches_recipient(recipient: ControllerAddressedTarget { subject: first, endpoint: other_controller })
-    && pending_boot_matches_recipient(recipient: ControllerAddressedTarget { subject: second, endpoint: other_controller })
+  let other_unit = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "board-B" }, assembly: test.fixture.boot_delivery_plans.assembly, firmware: test.fixture.boot_delivery_plans.firmware_manifest)
+  let first = gunbc.machine_intake.subject.MachineIntakeSubject { subject: other_unit, attempt_id: test.fixture.boot_delivery_plans.intake_subject.attempt_id }
+  let second = gunbc.machine_intake.subject.MachineIntakeSubject { subject: other_unit, attempt_id: test.fixture.boot_delivery_plans.attempt_two }
+  let other_controller = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.0.2.22" }
+  pending_boot_matches_recipient(recipient: test.fixture.nbd_install_actuator.nbd_fixture_recipient)
+    && pending_boot_matches_recipient(recipient: gunbc.machine_intake.access.ControllerAddressedTarget { subject: first, endpoint: other_controller })
+    && pending_boot_matches_recipient(recipient: gunbc.machine_intake.access.ControllerAddressedTarget { subject: second, endpoint: other_controller })
 }
 
 test fn another_controller_cannot_use_the_srv3_nbd_actuator_grant() -> Bool {
-  let other = ControllerAddressedTarget {
-    subject: intake_subject, endpoint: BmcControllerEndpoint { host: "192.0.2.22" },
+  let other = gunbc.machine_intake.access.ControllerAddressedTarget {
+    subject: test.fixture.boot_delivery_plans.intake_subject, endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.0.2.22" },
   }
-  match os_install_actuator_plan_standing_for(solution: BootDeliveryPlanned { plan: nbd_plan_for(recipient: other) }, export: srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
-    ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } } =>
+  match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_plan_standing_for(solution: (gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: test.fixture.nbd_install_actuator.nbd_plan_for(recipient: other) }), export: gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepsUnrealized { refusals: rs } } =>
       any(rs, r => match r {
-        ActuatorStepActuatorHostUnsatisfiable { step: ActuatorNbdProxyServe { recipient: t }, reason } =>
-          same_boot_delivery_target(left: t, right: other) && reason == "the installed NBD proxy selection and session lease cover only the srv3 controller"
+        gunbc.nbd_proxy_virtual_media_install.ActuatorStepActuatorHostUnsatisfiable { step: gunbc.nbd_proxy_virtual_media_install.ActuatorNbdProxyServe { recipient: t }, reason } =>
+          gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: other) && reason == "the installed NBD proxy selection and session lease cover only the srv3 controller"
         _ => false
       })
     _ => false
   }
 }
 
-fn fixture_nbd_realization(recipient: BootDeliveryTarget, params: NbdProxyWebsocatParams) -> ActuatorStepRealization {
-  actuator_step_realization_under(
-    step: ActuatorNbdProxyServe { recipient: recipient, params: params, export: srv3_nbd_proxy_export_placeholder },
-    selection: ActuatorSelected { host: srv1_host },
+fn fixture_nbd_realization(recipient: gunbc.machine_intake.access.BootDeliveryTarget, params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams) -> gunbc.nbd_proxy_virtual_media_install.ActuatorStepRealization {
+  gunbc.nbd_proxy_virtual_media_install.actuator_step_realization_under(
+    step: gunbc.nbd_proxy_virtual_media_install.ActuatorNbdProxyServe { recipient: recipient, params: params, export: gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_placeholder },
+    selection: gunbc.os_install_actuator_selection.ActuatorSelected { host: gunbc.fleet.fleet_intent.srv1_host },
     image: srv3_resolved_image_fixture,
   )
 }
 
 test fn a_network_recipient_has_no_nbd_actuator_realization() -> Bool {
-  match fixture_nbd_realization(recipient: network_target, params: nbd_fixture_params) {
-    ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: ActuatorNbdProxyServe { recipient } } } =>
-      same_boot_delivery_target(left: recipient, right: network_target)
+  match fixture_nbd_realization(recipient: test.fixture.boot_delivery_plans.network_target, params: test.fixture.nbd_install_actuator.nbd_fixture_params) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepRealizationAbsent { step: gunbc.nbd_proxy_virtual_media_install.ActuatorNbdProxyServe { recipient } } } =>
+      gunbc.machine_intake.access.same_boot_delivery_target(left: recipient, right: test.fixture.boot_delivery_plans.network_target)
     _ => false
   }
 }
 
-fn outside_nbd_grant(params: NbdProxyWebsocatParams) -> Bool {
-  match fixture_nbd_realization(recipient: nbd_fixture_recipient, params: params) {
-    ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { reason, step: ActuatorNbdProxyServe { params: rejected } } } =>
+fn outside_nbd_grant(params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams) -> Bool {
+  match fixture_nbd_realization(recipient: test.fixture.nbd_install_actuator.nbd_fixture_recipient, params: params) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepActuatorHostUnsatisfiable { reason, step: gunbc.nbd_proxy_virtual_media_install.ActuatorNbdProxyServe { params: rejected } } } =>
       reason == "the selected NBD session, port or websocket path is outside the actuator grant" && rejected == params
     _ => false
   }
 }
 
 test fn a_changed_nbd_session_port_or_path_is_outside_the_actuator_grant() -> Bool {
-  let p = nbd_fixture_params
-  outside_nbd_grant(params: NbdProxyWebsocatParams { local_nbd_port: p.local_nbd_port, ws_path: p.ws_path, session_token: "other-session" })
-    && outside_nbd_grant(params: NbdProxyWebsocatParams { local_nbd_port: 10810, ws_path: p.ws_path, session_token: p.session_token })
-    && outside_nbd_grant(params: NbdProxyWebsocatParams { local_nbd_port: p.local_nbd_port, ws_path: "/other-slot", session_token: p.session_token })
+  let p = test.fixture.nbd_install_actuator.nbd_fixture_params
+  outside_nbd_grant(params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams { local_nbd_port: p.local_nbd_port, ws_path: p.ws_path, session_token: "other-session" })
+    && outside_nbd_grant(params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams { local_nbd_port: 10810, ws_path: p.ws_path, session_token: p.session_token })
+    && outside_nbd_grant(params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams { local_nbd_port: p.local_nbd_port, ws_path: "/other-slot", session_token: p.session_token })
 }
 
 test fn nbd_proxy_serve_step_maps_to_actuator_host_shell_intent() -> Bool {
-  let steps = actuator_steps_fixture(arm: ActuatorArmNbdProxy { params: nbd_fixture_params })
+  let steps = actuator_steps_fixture(arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmNbdProxy { params: test.fixture.nbd_install_actuator.nbd_fixture_params })
   let first_step_ready = match steps.first() {
     Absent => false
     Present { value: first_step } =>
-      match actuator_step_realization(step: first_step, image: srv3_resolved_image_fixture) {
-        ActuatorStepReady { intent: intent } =>
+      match gunbc.nbd_proxy_virtual_media_install.actuator_step_realization(step: first_step, image: srv3_resolved_image_fixture) {
+        gunbc.nbd_proxy_virtual_media_install.ActuatorStepReady { intent: intent } =>
           match intent.target {
             HostOs { node: h } =>
-              match srv3_os_install_actuator_selection {
-                ActuatorSelected { host: selected } => h == selected
-                ActuatorUnsatisfiable { reason: _ } => false
+              match gunbc.os_install_actuator_selection.srv3_os_install_actuator_selection {
+                gunbc.os_install_actuator_selection.ActuatorSelected { host: selected } => h == selected
+                gunbc.os_install_actuator_selection.ActuatorUnsatisfiable { reason: _ } => false
               }
             _ => false
           }
             && match intent.effect {
-              Srv3NbdProxyServe { intent: _, lease_key: _ } => true
+              gunbc.host.host_effect.Srv3NbdProxyServe { intent: _, lease_key: _ } => true
               _ => false
             }
-        ActuatorStepRefused { cause: _ } => false
+        gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: _ } => false
       }
   }
   first_step_ready
-    && match nbd_proxy_serve_systemd_realization_disposition {
+    && match extdeps.bmc.webui.nbd_proxy_serve.nbd_proxy_serve_systemd_realization_disposition {
       Terminal { reason: why } =>
-        string_contains(s: why, pattern: "transient-unit realization dispatch")
-          && string_contains(s: why, pattern: "websocat_header_argv_word_dissolution_trigger")
+        std.algebra.string_contains(s: why, pattern: "transient-unit realization dispatch")
+          && std.algebra.string_contains(s: why, pattern: "websocat_header_argv_word_dissolution_trigger")
       Scaffold { dissolves_to: _, bind: _ } => false
     }
 }
 
 test fn nbd_proxy_placeholder_scaffolds_carry_dissolve_on_markers() -> Bool {
-  match srv3_nbd_proxy_export_dissolution_trigger {
+  match gunbc.nbd_proxy_virtual_media_install.srv3_nbd_proxy_export_dissolution_trigger {
     Scaffold { dissolves_to: _, bind: _ } => true
     Terminal { reason: _ } => false
   }
 }
 
 test fn unrealized_actuator_steps_refuse_rather_than_reporting_absent() -> Bool {
-  match actuator_step_realization(step: ActuatorRedfishInsertMedia, image: srv3_resolved_image_fixture) {
-    ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: _ } } => true
+  match gunbc.nbd_proxy_virtual_media_install.actuator_step_realization(step: gunbc.nbd_proxy_virtual_media_install.ActuatorRedfishInsertMedia, image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepRealizationAbsent { step: _ } } => true
     _ => false
   }
-    && match actuator_step_realization(step: ActuatorPxeNetworkBootStaging, image: srv3_resolved_image_fixture) {
-         ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: _ } } => true
+    && match gunbc.nbd_proxy_virtual_media_install.actuator_step_realization(step: gunbc.nbd_proxy_virtual_media_install.ActuatorPxeNetworkBootStaging, image: srv3_resolved_image_fixture) {
+         gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepRealizationAbsent { step: _ } } => true
          _ => false
        }
-    && match actuator_step_realization(step: ActuatorFirmwareUpdate, image: srv3_resolved_image_fixture) {
-         ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: _ } } => true
+    && match gunbc.nbd_proxy_virtual_media_install.actuator_step_realization(step: gunbc.nbd_proxy_virtual_media_install.ActuatorFirmwareUpdate, image: srv3_resolved_image_fixture) {
+         gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepRealizationAbsent { step: _ } } => true
          _ => false
        }
 }
 
 test fn plan_with_unrealized_steps_is_refused_and_names_them() -> Bool {
-  match actuator_plan_realization(
-    steps: actuator_steps_fixture(arm: ActuatorArmPxe),
+  match gunbc.nbd_proxy_virtual_media_install.actuator_plan_realization(
+    steps: actuator_steps_fixture(arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmPxe),
     image: srv3_resolved_image_fixture,
   ) {
-    ActuatorPlanUnrealized { refusals: rs } => length(xs: rs) == 2
-    ActuatorPlanRealized { intents: _ } => false
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanUnrealized { refusals: rs } => std.algebra.length(xs: rs) == 2
+    gunbc.nbd_proxy_virtual_media_install.ActuatorPlanRealized { intents: _ } => false
   }
 }
 
-fn nbd_serve_step_refuses_image(step: OsInstallActuatorStep, image: SeededImageResolution) -> Bool {
-  match actuator_step_realization_under(step: step, selection: ActuatorSelected { host: srv1_host }, image: image) {
-    ActuatorStepRefused { cause: ActuatorStepImageUnresolved { step: _, reason: _ } } => true
+fn nbd_serve_step_refuses_image(step: gunbc.nbd_proxy_virtual_media_install.OsInstallActuatorStep, image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution) -> Bool {
+  match gunbc.nbd_proxy_virtual_media_install.actuator_step_realization_under(step: step, selection: (gunbc.os_install_actuator_selection.ActuatorSelected { host: gunbc.fleet.fleet_intent.srv1_host }), image: image) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: gunbc.nbd_proxy_virtual_media_install.ActuatorStepImageUnresolved { step: _, reason: _ } } => true
     _ => false
   }
 }
 
 test fn nbd_serve_step_serves_the_resolved_image_and_refuses_an_unresolved_one() -> Bool {
-  let selection = ActuatorSelected { host: srv1_host }
-  match actuator_steps_fixture(arm: ActuatorArmNbdProxy { params: nbd_fixture_params }).first() {
+  let selection = gunbc.os_install_actuator_selection.ActuatorSelected { host: gunbc.fleet.fleet_intent.srv1_host }
+  match actuator_steps_fixture(arm: (gunbc.nbd_proxy_virtual_media_install.ActuatorArmNbdProxy { params: test.fixture.nbd_install_actuator.nbd_fixture_params })).first() {
     Absent => false
     Present { value: step } => nbd_serve_step_claims_hold(step: step, selection: selection)
   }
 }
 
-fn nbd_serve_step_claims_hold(step: OsInstallActuatorStep, selection: OsInstallActuatorSelection) -> Bool {
-  let served = match actuator_step_realization_under(step: step, selection: selection, image: srv3_resolved_image_fixture) {
-    ActuatorStepReady { intent: i } =>
+fn nbd_serve_step_claims_hold(step: gunbc.nbd_proxy_virtual_media_install.OsInstallActuatorStep, selection: gunbc.os_install_actuator_selection.OsInstallActuatorSelection) -> Bool {
+  let served = match gunbc.nbd_proxy_virtual_media_install.actuator_step_realization_under(step: step, selection: selection, image: srv3_resolved_image_fixture) {
+    gunbc.nbd_proxy_virtual_media_install.ActuatorStepReady { intent: i } =>
       match i.effect {
-        Srv3NbdProxyServe { intent: nbd, lease_key: _ } =>
-          nbd.bmc_host == srv3_install_target_bmc_address && nbd.ws_path == nbd_fixture_params.ws_path && nbd.iso_path == "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso"
+        gunbc.host.host_effect.Srv3NbdProxyServe { intent: nbd, lease_key: _ } =>
+          nbd.bmc_host == gunbc.os_install_actuator_selection.srv3_install_target_bmc_address && nbd.ws_path == test.fixture.nbd_install_actuator.nbd_fixture_params.ws_path && nbd.iso_path == "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso"
         _ => false
       }
-    ActuatorStepRefused { cause: _ } => false
+    gunbc.nbd_proxy_virtual_media_install.ActuatorStepRefused { cause: _ } => false
   }
   served
-    && nbd_serve_step_refuses_image(step: step, image: SeededImageNotBuilt { record_path: "/var/lib/gunbc/artifacts/.x.built" })
-    && nbd_serve_step_refuses_image(step: step, image: SeededImageRecordDiverged { path: "/var/lib/gunbc/artifacts/x.iso", recorded: "ab", observed: "cd" })
-    && nbd_serve_step_refuses_image(step: step, image: SeededImageRecordedImageAbsent { path: "/var/lib/gunbc/artifacts/x.iso", recorded: "ab" })
-    && nbd_serve_step_refuses_image(step: step, image: SeededImageUnobservable { reason: "record unreadable" })
+    && nbd_serve_step_refuses_image(step: step, image: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: "/var/lib/gunbc/artifacts/.x.built" })
+    && nbd_serve_step_refuses_image(step: step, image: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: "/var/lib/gunbc/artifacts/x.iso", recorded: "ab", observed: "cd" })
+    && nbd_serve_step_refuses_image(step: step, image: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: "/var/lib/gunbc/artifacts/x.iso", recorded: "ab" })
+    && nbd_serve_step_refuses_image(step: step, image: gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: "record unreadable" })
 }

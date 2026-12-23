@@ -1,21 +1,7 @@
 module test.claim.target_invocation_test_mode_admission_witness
 
-import gunbc.test_admission {
-  TestBatchRoute, ClaimBatch, NativeBatch, InstrumentRegistryBatch, MixedBatch, NoOperandsSelected,
-  TestModeFlags, TestExecutionModeAdmission,
-  TestExecutionModeGranted, TestExecutionModeGrantedUnspelled, TestExecutionModeDenied,
-  admit_test_execution_mode, test_selection_batch_route, test_execution_mode_refusal_rendered,
-  test_execution_mode_default, BinaryFreshness, BinaryFresh, BinaryStale, BinaryFreshnessUndecided,
-  binary_freshness_refused, binary_freshness_rendered,
-}
-import gunbc.test_operands { TestOperandSelection, admit_test_operands }
-import extdeps.bazel.target_pattern { TargetPattern, SubtreeTargets }
-import extdeps.bazel.label { PackagePath }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn flags(
   hermetic: Bool,
@@ -27,8 +13,8 @@ fn flags(
   store_nonblank: Bool,
   source_roots_nonempty: Bool,
   fixture_store: String
-) -> TestModeFlags {
-  TestModeFlags {
+) -> gunbc.test_admission.TestModeFlags {
+  gunbc.test_admission.TestModeFlags {
     hermetic: hermetic,
     wet: wet,
     record: record,
@@ -41,7 +27,7 @@ fn flags(
   }
 }
 
-fn no_flags() -> TestModeFlags {
+fn no_flags() -> gunbc.test_admission.TestModeFlags {
   flags(
     hermetic: false,
     wet: false,
@@ -55,43 +41,43 @@ fn no_flags() -> TestModeFlags {
   )
 }
 
-fn admission_word(admission: TestExecutionModeAdmission) -> String {
+fn admission_word(admission: gunbc.test_admission.TestExecutionModeAdmission) -> String {
   match admission {
-    TestExecutionModeGranted { mode: _ } => "granted"
-    TestExecutionModeGrantedUnspelled => "granted_unspelled"
-    TestExecutionModeDenied { cause: _ } => "denied"
+    gunbc.test_admission.TestExecutionModeGranted { mode: _ } => "granted"
+    gunbc.test_admission.TestExecutionModeGrantedUnspelled => "granted_unspelled"
+    gunbc.test_admission.TestExecutionModeDenied { cause: _ } => "denied"
   }
 }
 
-fn granted_mode(admission: TestExecutionModeAdmission) -> String {
+fn granted_mode(admission: gunbc.test_admission.TestExecutionModeAdmission) -> String {
   match admission {
-    TestExecutionModeGranted { mode: m } =>
+    gunbc.test_admission.TestExecutionModeGranted { mode: m } =>
       match m {
-        Hermetic => "hermetic"
-        Wet => "wet"
-        Record => "record"
+        std.execution_mode.Hermetic => "hermetic"
+        std.execution_mode.Wet => "wet"
+        std.execution_mode.Record => "record"
       }
     _ => "ungranted"
   }
 }
 
-fn denial_text(admission: TestExecutionModeAdmission) -> String {
+fn denial_text(admission: gunbc.test_admission.TestExecutionModeAdmission) -> String {
   match admission {
-    TestExecutionModeDenied { cause: c } => test_execution_mode_refusal_rendered(cause: c)
+    gunbc.test_admission.TestExecutionModeDenied { cause: c } => gunbc.test_admission.test_execution_mode_refusal_rendered(cause: c)
     _ => ""
   }
 }
 
-fn native_universe() -> TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
+fn native_universe() -> extdeps.bazel.target_pattern.TargetPattern {
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2" as std.types.NonEmptyStr] } }
 }
 
-fn claim_universe() -> TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
+fn claim_universe() -> extdeps.bazel.target_pattern.TargetPattern {
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["test" as std.types.NonEmptyStr, "claim" as std.types.NonEmptyStr] } }
 }
 
-fn selection(operands: List<String>) -> TestOperandSelection {
-  admit_test_operands(
+fn selection(operands: std.types.List<String>) -> gunbc.test_operands.TestOperandSelection {
+  gunbc.test_operands.admit_test_operands(
     operands: operands,
     native_universe: native_universe(),
     claim_universe: claim_universe()
@@ -99,7 +85,7 @@ fn selection(operands: List<String>) -> TestOperandSelection {
 }
 
 test fn a_claim_batch_spelling_hermetic_is_granted_hermetic() -> Bool {
-  granted_mode(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  granted_mode(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: true,
       wet: false,
       record: false,
@@ -113,7 +99,7 @@ test fn a_claim_batch_spelling_hermetic_is_granted_hermetic() -> Bool {
 }
 
 test fn a_claim_batch_spelling_wet_is_granted_wet() -> Bool {
-  granted_mode(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  granted_mode(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: true,
       record: false,
@@ -127,7 +113,7 @@ test fn a_claim_batch_spelling_wet_is_granted_wet() -> Bool {
 }
 
 test fn a_claim_batch_spelling_record_with_a_store_is_granted_record() -> Bool {
-  granted_mode(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  granted_mode(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: false,
       record: true,
@@ -141,11 +127,11 @@ test fn a_claim_batch_spelling_record_with_a_store_is_granted_record() -> Bool {
 }
 
 test fn a_claim_batch_spelling_no_mode_is_granted_unspelled() -> Bool {
-  admission_word(admission: admit_test_execution_mode(batch: ClaimBatch, flags: no_flags())) == "granted_unspelled"
+  admission_word(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: no_flags())) == "granted_unspelled"
 }
 
 test fn a_claim_batch_spelling_two_mode_flags_refuses_naming_both() -> Bool {
-  let admission = admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  let admission = gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: true,
       wet: true,
       record: false,
@@ -161,7 +147,7 @@ test fn a_claim_batch_spelling_two_mode_flags_refuses_naming_both() -> Bool {
 }
 
 test fn record_and_wet_are_two_modes_and_not_one_combination() -> Bool {
-  denial_text(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: true,
       record: true,
@@ -175,7 +161,7 @@ test fn record_and_wet_are_two_modes_and_not_one_combination() -> Bool {
 }
 
 test fn dry_run_with_wet_refuses_because_a_mocked_wet_claim_observes_nothing() -> Bool {
-  let admission = admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  let admission = gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: true,
       record: false,
@@ -191,7 +177,7 @@ test fn dry_run_with_wet_refuses_because_a_mocked_wet_claim_observes_nothing() -
 }
 
 test fn dry_run_with_record_refuses_because_a_mocked_batch_has_nothing_to_record() -> Bool {
-  denial_text(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: false,
       record: true,
@@ -205,7 +191,7 @@ test fn dry_run_with_record_refuses_because_a_mocked_batch_has_nothing_to_record
 }
 
 test fn record_without_a_fixture_store_refuses_naming_the_option_it_wants() -> Bool {
-  let admission = admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  let admission = gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: false,
       record: true,
@@ -221,7 +207,7 @@ test fn record_without_a_fixture_store_refuses_naming_the_option_it_wants() -> B
 }
 
 test fn a_fixture_store_without_a_mode_refuses_naming_both_modes() -> Bool {
-  denial_text(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: false,
       record: false,
@@ -235,7 +221,7 @@ test fn a_fixture_store_without_a_mode_refuses_naming_both_modes() -> Bool {
 }
 
 test fn a_blank_fixture_store_is_not_a_store_for_records() -> Bool {
-  admission_word(admission: admit_test_execution_mode(batch: ClaimBatch, flags: flags(
+  admission_word(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: flags(
       hermetic: false,
       wet: false,
       record: true,
@@ -248,12 +234,12 @@ test fn a_blank_fixture_store_is_not_a_store_for_records() -> Bool {
     ))) == "denied"
 }
 
-fn other_batch() -> TestBatchRoute {
-  NativeBatch
+fn other_batch() -> gunbc.test_admission.TestBatchRoute {
+  gunbc.test_admission.NativeBatch
 }
 
 test fn every_claim_route_option_refuses_on_a_native_batch_naming_itself() -> Bool {
-  denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+  denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: true,
       wet: false,
       record: false,
@@ -264,7 +250,7 @@ test fn every_claim_route_option_refuses_on_a_native_batch_naming_itself() -> Bo
       source_roots_nonempty: false,
       fixture_store: ""
     ))) == "--hermetic is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
-    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+    && denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: false,
       wet: true,
       record: false,
@@ -275,7 +261,7 @@ test fn every_claim_route_option_refuses_on_a_native_batch_naming_itself() -> Bo
       source_roots_nonempty: false,
       fixture_store: ""
     ))) == "--wet is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
-    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+    && denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: false,
       wet: false,
       record: true,
@@ -289,7 +275,7 @@ test fn every_claim_route_option_refuses_on_a_native_batch_naming_itself() -> Bo
 }
 
 test fn the_native_batch_refuses_the_first_spelled_option_in_order() -> Bool {
-  denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+  denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: false,
       wet: false,
       record: false,
@@ -300,7 +286,7 @@ test fn the_native_batch_refuses_the_first_spelled_option_in_order() -> Bool {
       source_roots_nonempty: true,
       fixture_store: ""
     ))) == "--fixture-store is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
-    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+    && denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: false,
       wet: false,
       record: false,
@@ -311,7 +297,7 @@ test fn the_native_batch_refuses_the_first_spelled_option_in_order() -> Bool {
       source_roots_nonempty: true,
       fixture_store: ""
     ))) == "--source-root is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
-    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+    && denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: false,
       wet: false,
       record: false,
@@ -322,7 +308,7 @@ test fn the_native_batch_refuses_the_first_spelled_option_in_order() -> Bool {
       source_roots_nonempty: false,
       fixture_store: ""
     ))) == "--eval-step-standing is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"
-    && denial_text(admission: admit_test_execution_mode(batch: other_batch(), flags: flags(
+    && denial_text(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: flags(
       hermetic: false,
       wet: false,
       record: false,
@@ -336,87 +322,87 @@ test fn the_native_batch_refuses_the_first_spelled_option_in_order() -> Bool {
 }
 
 test fn a_native_batch_with_nothing_spelled_is_granted_unspelled() -> Bool {
-  admission_word(admission: admit_test_execution_mode(batch: other_batch(), flags: no_flags())) == "granted_unspelled"
+  admission_word(admission: gunbc.test_admission.admit_test_execution_mode(batch: other_batch(), flags: no_flags())) == "granted_unspelled"
 }
 
 test fn the_batch_route_reads_the_folded_selection() -> Bool {
-  match test_selection_batch_route(selection: selection(["//test/claim/target_invocation_test_mode_admission_witness:a_claim"])) {
-    ClaimBatch => true
+  match gunbc.test_admission.test_selection_batch_route(selection: selection(["//test/claim/target_invocation_test_mode_admission_witness:a_claim"])) {
+    gunbc.test_admission.ClaimBatch => true
     _ => false
   }
-    && match test_selection_batch_route(selection: selection(["//v2/compiler/plan:plan_node"])) {
-      NativeBatch => true
+    && match gunbc.test_admission.test_selection_batch_route(selection: selection(["//v2/compiler/plan:plan_node"])) {
+      gunbc.test_admission.NativeBatch => true
       _ => false
     }
 }
 
 test fn an_exact_only_batch_reports_the_registry_count() -> Bool {
-  match test_selection_batch_route(selection: selection(["//gunbc/instruments:self-host"])) {
-    InstrumentRegistryBatch { exact: n } => n == 1
+  match gunbc.test_admission.test_selection_batch_route(selection: selection(["//gunbc/instruments:self-host"])) {
+    gunbc.test_admission.InstrumentRegistryBatch { exact: n } => n == 1
     _ => false
   }
 }
 
 test fn a_batch_spanning_two_universes_is_mixed() -> Bool {
-  match test_selection_batch_route(selection: selection(["//test/claim/target_invocation_test_mode_admission_witness:a_claim", "//v2/compiler/plan:plan_node"])) {
-    MixedBatch { native: n, claim: c, exact: e } => n == 1 && c == 1 && e == 0
+  match gunbc.test_admission.test_selection_batch_route(selection: selection(["//test/claim/target_invocation_test_mode_admission_witness:a_claim", "//v2/compiler/plan:plan_node"])) {
+    gunbc.test_admission.MixedBatch { native: n, claim: c, exact: e } => n == 1 && c == 1 && e == 0
     _ => false
   }
 }
 
 test fn a_selection_that_named_nothing_is_no_operands_selected() -> Bool {
-  match test_selection_batch_route(selection: selection([])) {
-    NoOperandsSelected => true
+  match gunbc.test_admission.test_selection_batch_route(selection: selection([])) {
+    gunbc.test_admission.NoOperandsSelected => true
     _ => false
   }
 }
 
 test fn an_unspelled_claim_batch_asks_the_model_and_it_answers_hermetic() -> Bool {
-  granted_mode(admission: TestExecutionModeGranted {
-    mode: test_execution_mode_default(is_claim: true, dry_run: false)
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: true, dry_run: false)
   }) == "hermetic"
 }
 
 test fn an_unspelled_claim_batch_under_dry_run_answers_hermetic() -> Bool {
-  granted_mode(admission: TestExecutionModeGranted {
-    mode: test_execution_mode_default(is_claim: true, dry_run: true)
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: true, dry_run: true)
   }) == "hermetic"
 }
 
 test fn an_unspelled_ordinary_run_asks_the_model_and_it_answers_wet() -> Bool {
-  granted_mode(admission: TestExecutionModeGranted {
-    mode: test_execution_mode_default(is_claim: false, dry_run: false)
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: false, dry_run: false)
   }) == "wet"
 }
 
 test fn an_unspelled_dry_run_answers_hermetic() -> Bool {
-  granted_mode(admission: TestExecutionModeGranted {
-    mode: test_execution_mode_default(is_claim: false, dry_run: true)
+  granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: false, dry_run: true)
   }) == "hermetic"
 }
 
 test fn a_claim_route_unspelled_admission_and_the_default_agree_on_hermetic() -> Bool {
-  let unspelled = admission_word(admission: admit_test_execution_mode(batch: ClaimBatch, flags: no_flags())) == "granted_unspelled"
-  let decided = granted_mode(admission: TestExecutionModeGranted {
-    mode: test_execution_mode_default(is_claim: true, dry_run: false)
+  let unspelled = admission_word(admission: gunbc.test_admission.admit_test_execution_mode(batch: gunbc.test_admission.ClaimBatch, flags: no_flags())) == "granted_unspelled"
+  let decided = granted_mode(admission: gunbc.test_admission.TestExecutionModeGranted {
+    mode: gunbc.test_admission.test_execution_mode_default(is_claim: true, dry_run: false)
   }) == "hermetic"
   unspelled && decided
 }
 
 test fn a_stale_binary_is_refused_before_any_producer_and_says_which_slice() -> Bool {
-  let stale: BinaryFreshness = BinaryStale { binary: "gunbc", carried: "carried-slice", checkout: "checkout-slice" }
-  binary_freshness_refused(f: stale)
-    && starts_with(s: binary_freshness_rendered(f: stale), prefix: "gunbc test: REFUSED cause=StaleBinary")
+  let stale: gunbc.test_admission.BinaryFreshness = gunbc.test_admission.BinaryStale { binary: "gunbc", carried: "carried-slice", checkout: "checkout-slice" }
+  gunbc.test_admission.binary_freshness_refused(f: stale)
+    && starts_with(s: gunbc.test_admission.binary_freshness_rendered(f: stale), prefix: "gunbc test: REFUSED cause=StaleBinary")
 }
 
 test fn an_underivable_build_slice_is_refused_and_not_granted() -> Bool {
-  let undecided: BinaryFreshness = BinaryFreshnessUndecided { binary: "gunbc", reason: "no build slice to compare" }
-  binary_freshness_refused(f: undecided)
-    && starts_with(s: binary_freshness_rendered(f: undecided), prefix: "gunbc test: REFUSED cause=BinaryFreshnessUndecided")
+  let undecided: gunbc.test_admission.BinaryFreshness = gunbc.test_admission.BinaryFreshnessUndecided { binary: "gunbc", reason: "no build slice to compare" }
+  gunbc.test_admission.binary_freshness_refused(f: undecided)
+    && starts_with(s: gunbc.test_admission.binary_freshness_rendered(f: undecided), prefix: "gunbc test: REFUSED cause=gunbc.test_admission.BinaryFreshnessUndecided")
 }
 
 test fn a_binary_matching_this_checkouts_build_slice_is_granted_the_run() -> Bool {
-  let fresh: BinaryFreshness = BinaryFresh { binary: "gunbc", identity: "checkout-slice" }
-  !binary_freshness_refused(f: fresh)
-    && starts_with(s: binary_freshness_rendered(f: fresh), prefix: "gunbc test: binary fresh")
+  let fresh: gunbc.test_admission.BinaryFreshness = gunbc.test_admission.BinaryFresh { binary: "gunbc", identity: "checkout-slice" }
+  !gunbc.test_admission.binary_freshness_refused(f: fresh)
+    && starts_with(s: gunbc.test_admission.binary_freshness_rendered(f: fresh), prefix: "gunbc test: binary fresh")
 }

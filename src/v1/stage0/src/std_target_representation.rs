@@ -6,9 +6,7 @@ use self::ExactBindingResolution::*;
 use self::VariantParentIdentity::*;
 use self::VariantParentKey::*;
 use self::VariantValueRealization::*;
-pub use crate::std_decl_ref::{declaration_ref_eq, DeclarationRef};
-pub use crate::std_kernel_type_name::KernelTypeName;
-pub use crate::std_types::{Bool, List, NonEmptyStr};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -18,7 +16,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceTypeTargetBinding<R: Clone> {
-    pub source: Rc<DeclarationRef>,
+    pub source: Rc<crate::std_decl_ref::DeclarationRef>,
     pub representation: R,
     pub _phantom: std::marker::PhantomData<R>,
 }
@@ -26,8 +24,8 @@ pub struct SourceTypeTargetBinding<R: Clone> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RepresentationSpelling<R: Clone> {
     pub representation: R,
-    pub reference_position: NonEmptyStr,
-    pub grounding_position: NonEmptyStr,
+    pub reference_position: crate::std_types::NonEmptyStr,
+    pub grounding_position: crate::std_types::NonEmptyStr,
     pub _phantom: std::marker::PhantomData<R>,
 }
 
@@ -42,7 +40,7 @@ pub enum ExactBindingResolution<R: Clone> {
         candidate_count: i64,
     },
     ExactSourceIdentityUnavailable {
-        cause: NonEmptyStr,
+        cause: crate::std_types::NonEmptyStr,
     },
 }
 
@@ -128,20 +126,20 @@ pub fn representation_spelling_for<R: Clone>(
 #[serde(tag = "_variant")]
 pub enum CheckpointRowDisposition {
     MigratedToExactBinding {
-        bindings: Rc<Vec<Rc<DeclarationRef>>>,
+        bindings: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
     },
     ProvenUniqueKernelBinding {
-        proof: NonEmptyStr,
+        proof: crate::std_types::NonEmptyStr,
     },
     StillBareNameDebt {
-        reason: NonEmptyStr,
-        restoration_trigger: NonEmptyStr,
+        reason: crate::std_types::NonEmptyStr,
+        restoration_trigger: crate::std_types::NonEmptyStr,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CheckpointRowMigration {
-    pub dag_name: NonEmptyStr,
+    pub dag_name: crate::std_types::NonEmptyStr,
     pub disposition: Rc<CheckpointRowDisposition>,
 }
 
@@ -183,15 +181,19 @@ pub fn checkpoint_row_migration_for(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RepresentationValue<R: Clone> {
     pub representation: R,
-    pub value_spelling: NonEmptyStr,
+    pub value_spelling: crate::std_types::NonEmptyStr,
     pub _phantom: std::marker::PhantomData<R>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum VariantParentKey {
-    VariantParentDeclaration { declaration: Rc<DeclarationRef> },
-    VariantParentKernelType { kernel_name: Rc<KernelTypeName> },
+    VariantParentDeclaration {
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    VariantParentKernelType {
+        kernel_name: Rc<crate::std_kernel_type_name::KernelTypeName>,
+    },
 }
 
 pub fn variant_parent_key_eq(a: Rc<VariantParentKey>, b: Rc<VariantParentKey>) -> bool {
@@ -244,7 +246,7 @@ pub fn variant_parent_key_label(k: Rc<VariantParentKey>) -> String {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceVariantTargetValue<R: Clone> {
     pub parent: Rc<VariantParentKey>,
-    pub variant: NonEmptyStr,
+    pub variant: crate::std_types::NonEmptyStr,
     pub value: Rc<RepresentationValue<R>>,
     pub _phantom: std::marker::PhantomData<R>,
 }
@@ -252,8 +254,12 @@ pub struct SourceVariantTargetValue<R: Clone> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum VariantParentIdentity {
-    VariantParentIdentified { key: Rc<VariantParentKey> },
-    VariantParentUnrecovered { cause: NonEmptyStr },
+    VariantParentIdentified {
+        key: Rc<VariantParentKey>,
+    },
+    VariantParentUnrecovered {
+        cause: crate::std_types::NonEmptyStr,
+    },
     VariantParentBeforeInference,
 }
 
@@ -261,20 +267,20 @@ pub enum VariantParentIdentity {
 #[serde(tag = "_variant")]
 pub enum VariantValueRealization {
     VariantRealizesAsTargetValue {
-        value_spelling: NonEmptyStr,
+        value_spelling: crate::std_types::NonEmptyStr,
     },
     VariantRealizesStructurally,
     VariantTargetValueUnbound {
         parent: Rc<VariantParentKey>,
-        variant: NonEmptyStr,
+        variant: crate::std_types::NonEmptyStr,
     },
     VariantTargetValueAmbiguous {
         parent: Rc<VariantParentKey>,
-        variant: NonEmptyStr,
+        variant: crate::std_types::NonEmptyStr,
         candidate_count: i64,
     },
     VariantParentIdentityUnavailable {
-        cause: NonEmptyStr,
+        cause: crate::std_types::NonEmptyStr,
     },
 }
 

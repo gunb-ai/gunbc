@@ -1,90 +1,34 @@
 module gunbc.review_sheet_legacy_extent_producer
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-  filesystem_read_outcome,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParse,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  JsonValue,
-  JsonFieldRead,
-  FieldAbsent,
-  FieldRead,
-  FieldMalformed,
-  json_field_string,
-}
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestReadExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.drive
-import gunbc.review_sheet_drive_converge {
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SheetDuplicated,
-  SheetSearchIncomplete,
-  SheetPageIncomplete,
-  SheetSearchUnreadable,
-  spreadsheet_from_file_list,
-  review_sheet_marker_query,
-}
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  LegacyFileSelection,
-  LegacyExtentEvidence,
-  LegacyExtentAbsentByOperator,
-  LegacySearchObserved,
-  LegacyExtentUnresolved,
-  LegacySearchVisibilityBasis,
-  PositiveFindEstablishesVisibility,
-  SearchVisibilityUnresolved,
-}
 
-fn legacy_search_visibility_basis(o: ReviewSpreadsheetObservation) -> LegacySearchVisibilityBasis {
+fn legacy_search_visibility_basis(o: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation) -> gunbc.review_sheet_identity.LegacySearchVisibilityBasis {
   match o {
-    SheetObservedOne { file_id: _ } => PositiveFindEstablishesVisibility
-    SheetDuplicated { file_ids: _ } => PositiveFindEstablishesVisibility
-    SheetAbsent =>
-      SearchVisibilityUnresolved {
-        cause: "the superseded-marker search returned no rows, which establishes only that the requesting OAuth application received none; that field is private to the requesting application and nothing in this corpus observes which application this token was obtained for" as NonEmptyStr,
+    gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: _ } => gunbc.review_sheet_identity.PositiveFindEstablishesVisibility
+    gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: _ } => gunbc.review_sheet_identity.PositiveFindEstablishesVisibility
+    gunbc.review_sheet_drive_converge.SheetAbsent =>
+      gunbc.review_sheet_identity.SearchVisibilityUnresolved {
+        cause: "the superseded-marker search returned no rows, which establishes only that the requesting OAuth application received none; that field is private to the requesting application and nothing in this corpus observes which application this token was obtained for" as std.types.NonEmptyStr,
       }
-    SheetSearchIncomplete =>
-      SearchVisibilityUnresolved {
-        cause: "Drive reported incompleteSearch for the superseded marker, so this client did not finish looking and its visibility was never exercised" as NonEmptyStr,
+    gunbc.review_sheet_drive_converge.SheetSearchIncomplete =>
+      gunbc.review_sheet_identity.SearchVisibilityUnresolved {
+        cause: "Drive reported incompleteSearch for the superseded marker, so this client did not finish looking and its visibility was never exercised" as std.types.NonEmptyStr,
       }
-    SheetPageIncomplete { next_page_token: _ } =>
-      SearchVisibilityUnresolved {
-        cause: "the superseded-marker listing is one page of several, so this client has not seen the whole result set" as NonEmptyStr,
+    gunbc.review_sheet_drive_converge.SheetPageIncomplete { next_page_token: _ } =>
+      gunbc.review_sheet_identity.SearchVisibilityUnresolved {
+        cause: "the superseded-marker listing is one page of several, so this client has not seen the whole result set" as std.types.NonEmptyStr,
       }
-    SheetSearchUnreadable { reason: r } =>
-      SearchVisibilityUnresolved {
-        cause: join(["the superseded-marker search could not be read: ", r as String], "") as NonEmptyStr,
+    gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: r } =>
+      gunbc.review_sheet_identity.SearchVisibilityUnresolved {
+        cause: join(["the superseded-marker search could not be read: ", r as String], "") as std.types.NonEmptyStr,
       }
   }
 }
 
 fn legacy_search_evidence(
-  subject: ReviewSheetIdentitySubject,
-  observed: ReviewSpreadsheetObservation,
-) -> LegacyExtentEvidence {
-  LegacySearchObserved {
+  subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
+  observed: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
+) -> gunbc.review_sheet_identity.LegacyExtentEvidence {
+  gunbc.review_sheet_identity.LegacySearchObserved {
     subject: subject,
     observation: observed,
     visibility_basis: legacy_search_visibility_basis(o: observed),
@@ -92,44 +36,44 @@ fn legacy_search_evidence(
 }
 
 fn read_superseded_marker_extent(
-  subject: ReviewSheetIdentitySubject,
-) -> LegacyExtentEvidence uses net: Network {
-  match drive.Files.ListFiles(
+  subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
+) -> gunbc.review_sheet_identity.LegacyExtentEvidence uses net: Network {
+  match extdeps.google.drive.drive.Files.ListFiles(
     drive_id: subject.drive_id as String,
-    query: review_sheet_marker_query(
+    query: gunbc.review_sheet_drive_converge.review_sheet_marker_query(
       marker_field: subject.superseded_marker_field,
       marker_value: subject.marker_value,
     ),
   ) {
-    RestAnswered { answer: read } =>
-      legacy_search_evidence(subject: subject, observed: spreadsheet_from_file_list(list: read.list))
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestAnswered { answer: read } =>
+      legacy_search_evidence(subject: subject, observed: gunbc.review_sheet_drive_converge.spreadsheet_from_file_list(list: read.list))
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         legacy_search_evidence(
           subject: subject,
-          observed: SheetSearchUnreadable {
-            reason: join(["superseded-marker files.list refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          observed: gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+            reason: join(["superseded-marker files.list refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
           },
         )
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         legacy_search_evidence(
           subject: subject,
-          observed: SheetSearchUnreadable {
-            reason: join(["superseded-marker files.list never reached Drive: ", cause as String], "") as NonEmptyStr
+          observed: gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+            reason: join(["superseded-marker files.list never reached Drive: ", cause as String], "") as std.types.NonEmptyStr
           },
         )
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         legacy_search_evidence(
           subject: subject,
-          observed: SheetSearchUnreadable {
-            reason: join(["superseded-marker files.list answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+          observed: gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+            reason: join(["superseded-marker files.list answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
           },
         )
-      RestExchangeCommitAmbiguous { detail } =>
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         legacy_search_evidence(
           subject: subject,
-          observed: SheetSearchUnreadable {
-            reason: join(["superseded-marker files.list reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+          observed: gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+            reason: join(["superseded-marker files.list reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
           },
         )
     }
@@ -151,28 +95,28 @@ data review_sheet_legacy_declaration_selected_value: String = "selected"
 data review_sheet_legacy_declaration_file_id_member: String = "file_id"
 
 type OperatorLegacyDeclaration
-  = OperatorDeclaredLegacyAbsent { subject: ReviewSheetIdentitySubject, basis: NonEmptyStr }
-  | OperatorDeclaredLegacyFileSelected { selection: LegacyFileSelection }
-  | OperatorLegacyDeclarationUnavailable { cause: NonEmptyStr }
+  = OperatorDeclaredLegacyAbsent { subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject, basis: std.types.NonEmptyStr }
+  | OperatorDeclaredLegacyFileSelected { selection: gunbc.review_sheet_identity.LegacyFileSelection }
+  | OperatorLegacyDeclarationUnavailable { cause: std.types.NonEmptyStr }
 
 fn legacy_declaration_member_text(
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
   member: String,
-) -> JsonFieldRead<String> {
-  json_field_string(obj: doc, key: member)
+) -> extdeps.languages.json.parse.JsonFieldRead<String> {
+  extdeps.languages.json.parse.json_field_string(obj: doc, key: member)
 }
 
 fn legacy_declaration_missing(member: String, detail: String) -> OperatorLegacyDeclaration {
   OperatorLegacyDeclarationUnavailable {
-    cause: join(["the operator declaration's ", member, " member ", detail], "") as NonEmptyStr,
+    cause: join(["the operator declaration's ", member, " member ", detail], "") as std.types.NonEmptyStr,
   }
 }
 
-fn legacy_declaration_from_document(doc: JsonValue) -> OperatorLegacyDeclaration {
+fn legacy_declaration_from_document(doc: extdeps.languages.json.emit.JsonValue) -> OperatorLegacyDeclaration {
   match legacy_declaration_member_text(doc: doc, member: review_sheet_legacy_declaration_extent_member) {
-    FieldAbsent => legacy_declaration_missing(member: review_sheet_legacy_declaration_extent_member, detail: "is absent")
-    FieldMalformed { cause: c } => legacy_declaration_missing(member: review_sheet_legacy_declaration_extent_member, detail: c)
-    FieldRead { value: extent } =>
+    extdeps.languages.json.parse.FieldAbsent => legacy_declaration_missing(member: review_sheet_legacy_declaration_extent_member, detail: "is absent")
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => legacy_declaration_missing(member: review_sheet_legacy_declaration_extent_member, detail: c)
+    extdeps.languages.json.parse.FieldRead { value: extent } =>
       if extent == review_sheet_legacy_declaration_absent_value {
         legacy_declaration_absent_from_document(doc: doc)
       } else if extent == review_sheet_legacy_declaration_selected_value {
@@ -192,26 +136,26 @@ fn legacy_declaration_from_document(doc: JsonValue) -> OperatorLegacyDeclaration
               "\", and reading an unadmitted value as the nearest admitted one is how a declaration comes to settle an extent nobody declared settled",
             ],
             "",
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         }
       }
   }
 }
 
-fn legacy_declaration_absent_from_document(doc: JsonValue) -> OperatorLegacyDeclaration {
+fn legacy_declaration_absent_from_document(doc: extdeps.languages.json.emit.JsonValue) -> OperatorLegacyDeclaration {
   match legacy_declaration_member_text(doc: doc, member: review_sheet_legacy_declaration_basis_member) {
-    FieldAbsent => legacy_declaration_missing(member: review_sheet_legacy_declaration_basis_member, detail: "is absent")
-    FieldMalformed { cause: c } => legacy_declaration_missing(member: review_sheet_legacy_declaration_basis_member, detail: c)
-    FieldRead { value: basis } =>
+    extdeps.languages.json.parse.FieldAbsent => legacy_declaration_missing(member: review_sheet_legacy_declaration_basis_member, detail: "is absent")
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => legacy_declaration_missing(member: review_sheet_legacy_declaration_basis_member, detail: c)
+    extdeps.languages.json.parse.FieldRead { value: basis } =>
       if basis == "" {
         legacy_declaration_missing(member: review_sheet_legacy_declaration_basis_member, detail: "is empty; a declaration with no stated basis is an assertion with nothing behind it")
       } else {
-        legacy_declaration_with_basis(doc: doc, basis: basis as NonEmptyStr)
+        legacy_declaration_with_basis(doc: doc, basis: basis as std.types.NonEmptyStr)
       }
   }
 }
 
-fn legacy_declaration_with_basis(doc: JsonValue, basis: NonEmptyStr) -> OperatorLegacyDeclaration {
+fn legacy_declaration_with_basis(doc: extdeps.languages.json.emit.JsonValue, basis: std.types.NonEmptyStr) -> OperatorLegacyDeclaration {
   match legacy_declaration_subject(doc: doc) {
     LegacyDeclaredSubjectUnreadable { cause: c } => OperatorLegacyDeclarationUnavailable { cause: c }
     LegacyDeclaredSubject { subject: s } =>
@@ -219,7 +163,7 @@ fn legacy_declaration_with_basis(doc: JsonValue, basis: NonEmptyStr) -> Operator
   }
 }
 
-fn legacy_declaration_selected_from_document(doc: JsonValue) -> OperatorLegacyDeclaration {
+fn legacy_declaration_selected_from_document(doc: extdeps.languages.json.emit.JsonValue) -> OperatorLegacyDeclaration {
   match legacy_declaration_required_nonempty(doc: doc, member: review_sheet_legacy_declaration_file_id_member) {
     LegacyDeclaredMemberUnreadable { cause: c } => OperatorLegacyDeclarationUnavailable { cause: c }
     LegacyDeclaredMember { text: file_id } =>
@@ -230,7 +174,7 @@ fn legacy_declaration_selected_from_document(doc: JsonValue) -> OperatorLegacyDe
             LegacyDeclaredSubjectUnreadable { cause: c } => OperatorLegacyDeclarationUnavailable { cause: c }
             LegacyDeclaredSubject { subject: s } =>
               OperatorDeclaredLegacyFileSelected {
-                selection: LegacyFileSelection { subject: s, file_id: file_id, basis: basis }
+                selection: gunbc.review_sheet_identity.LegacyFileSelection { subject: s, file_id: file_id, basis: basis }
               }
           }
       }
@@ -238,10 +182,10 @@ fn legacy_declaration_selected_from_document(doc: JsonValue) -> OperatorLegacyDe
 }
 
 type LegacyDeclarationSubjectReading
-  = LegacyDeclaredSubject { subject: ReviewSheetIdentitySubject }
-  | LegacyDeclaredSubjectUnreadable { cause: NonEmptyStr }
+  = LegacyDeclaredSubject { subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject }
+  | LegacyDeclaredSubjectUnreadable { cause: std.types.NonEmptyStr }
 
-fn legacy_declaration_subject(doc: JsonValue) -> LegacyDeclarationSubjectReading {
+fn legacy_declaration_subject(doc: extdeps.languages.json.emit.JsonValue) -> LegacyDeclarationSubjectReading {
   match legacy_declaration_required_nonempty(doc: doc, member: review_sheet_legacy_declaration_drive_id_member) {
     LegacyDeclaredMemberUnreadable { cause: c } => LegacyDeclaredSubjectUnreadable { cause: c }
     LegacyDeclaredMember { text: drive_id } =>
@@ -258,7 +202,7 @@ fn legacy_declaration_subject(doc: JsonValue) -> LegacyDeclarationSubjectReading
                     LegacyDeclaredMemberUnreadable { cause: c } => LegacyDeclaredSubjectUnreadable { cause: c }
                     LegacyDeclaredMember { text: superseded_field } =>
                       LegacyDeclaredSubject {
-                        subject: ReviewSheetIdentitySubject {
+                        subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
                           drive_id: drive_id,
                           marker_key: marker_key,
                           marker_value: marker_value,
@@ -274,63 +218,63 @@ fn legacy_declaration_subject(doc: JsonValue) -> LegacyDeclarationSubjectReading
 }
 
 type LegacyDeclarationMemberReading
-  = LegacyDeclaredMember { text: NonEmptyStr }
-  | LegacyDeclaredMemberUnreadable { cause: NonEmptyStr }
+  = LegacyDeclaredMember { text: std.types.NonEmptyStr }
+  | LegacyDeclaredMemberUnreadable { cause: std.types.NonEmptyStr }
 
-fn legacy_declaration_required_nonempty(doc: JsonValue, member: String) -> LegacyDeclarationMemberReading {
+fn legacy_declaration_required_nonempty(doc: extdeps.languages.json.emit.JsonValue, member: String) -> LegacyDeclarationMemberReading {
   match legacy_declaration_member_text(doc: doc, member: member) {
-    FieldAbsent =>
+    extdeps.languages.json.parse.FieldAbsent =>
       LegacyDeclaredMemberUnreadable {
-        cause: join(["the operator declaration's ", member, " member is absent"], "") as NonEmptyStr
+        cause: join(["the operator declaration's ", member, " member is absent"], "") as std.types.NonEmptyStr
       }
-    FieldMalformed { cause: c } =>
+    extdeps.languages.json.parse.FieldMalformed { cause: c } =>
       LegacyDeclaredMemberUnreadable {
-        cause: join(["the operator declaration's ", member, " member ", c], "") as NonEmptyStr
+        cause: join(["the operator declaration's ", member, " member ", c], "") as std.types.NonEmptyStr
       }
-    FieldRead { value: text } =>
+    extdeps.languages.json.parse.FieldRead { value: text } =>
       if text == "" {
         LegacyDeclaredMemberUnreadable {
-          cause: join(["the operator declaration's ", member, " member is empty"], "") as NonEmptyStr
+          cause: join(["the operator declaration's ", member, " member is empty"], "") as std.types.NonEmptyStr
         }
       } else {
-        LegacyDeclaredMember { text: text as NonEmptyStr }
+        LegacyDeclaredMember { text: text as std.types.NonEmptyStr }
       }
   }
 }
 
 fn legacy_declaration_from_text(text: String) -> OperatorLegacyDeclaration {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       OperatorLegacyDeclarationUnavailable {
-        cause: join(["the operator declaration is ", json_document_gap_text(gap: gap)], "") as NonEmptyStr
+        cause: join(["the operator declaration is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") as std.types.NonEmptyStr
       }
-    JsonDocumentParsed { value: doc } => legacy_declaration_from_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => legacy_declaration_from_document(doc: doc)
   }
 }
 
 fn read_operator_legacy_declaration(
   path: String,
 ) -> OperatorLegacyDeclaration uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } =>
       OperatorLegacyDeclarationUnavailable {
-        cause: join(["no operator declaration could be read at ", path, ": ", e], "") as NonEmptyStr
+        cause: join(["no operator declaration could be read at ", path, ": ", e], "") as std.types.NonEmptyStr
       }
-    FilesystemReadSucceeded { content: text } => legacy_declaration_from_text(text: text)
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => legacy_declaration_from_text(text: text)
   }
 }
 
 fn operator_declaration_evidence(
   declaration: OperatorLegacyDeclaration,
-  subject: ReviewSheetIdentitySubject,
-  search_cause: NonEmptyStr,
-) -> LegacyExtentEvidence {
+  subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
+  search_cause: std.types.NonEmptyStr,
+) -> gunbc.review_sheet_identity.LegacyExtentEvidence {
   match declaration {
     OperatorDeclaredLegacyAbsent { subject: declared, basis: b } =>
-      LegacyExtentAbsentByOperator { subject: declared, basis: b }
+      gunbc.review_sheet_identity.LegacyExtentAbsentByOperator { subject: declared, basis: b }
     OperatorDeclaredLegacyFileSelected { selection: sel } =>
-      LegacyExtentUnresolved {
+      gunbc.review_sheet_identity.LegacyExtentUnresolved {
         subject: subject,
         cause: join(
           [
@@ -340,28 +284,28 @@ fn operator_declaration_evidence(
             ", and a selection settles no extent -- its consumer is the declared-id admission, not this evidence carrier",
           ],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
     OperatorLegacyDeclarationUnavailable { cause: c } =>
-      LegacyExtentUnresolved {
+      gunbc.review_sheet_identity.LegacyExtentUnresolved {
         subject: subject,
-        cause: join([search_cause as String, "; and ", c as String], "") as NonEmptyStr,
+        cause: join([search_cause as String, "; and ", c as String], "") as std.types.NonEmptyStr,
       }
   }
 }
 
 fn review_sheet_legacy_extent(
-  subject: ReviewSheetIdentitySubject,
+  subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject,
   declaration: OperatorLegacyDeclaration,
-) -> LegacyExtentEvidence uses net: Network {
+) -> gunbc.review_sheet_identity.LegacyExtentEvidence uses net: Network {
   let searched = read_superseded_marker_extent(subject: subject)
   match searched {
-    LegacyExtentAbsentByOperator { subject: _, basis: _ } => searched
-    LegacyExtentUnresolved { subject: _, cause: _ } => searched
-    LegacySearchObserved { subject: _, observation: o, visibility_basis: v } =>
+    gunbc.review_sheet_identity.LegacyExtentAbsentByOperator { subject: _, basis: _ } => searched
+    gunbc.review_sheet_identity.LegacyExtentUnresolved { subject: _, cause: _ } => searched
+    gunbc.review_sheet_identity.LegacySearchObserved { subject: _, observation: o, visibility_basis: v } =>
       match v {
-        PositiveFindEstablishesVisibility => searched
-        SearchVisibilityUnresolved { cause: c } =>
+        gunbc.review_sheet_identity.PositiveFindEstablishesVisibility => searched
+        gunbc.review_sheet_identity.SearchVisibilityUnresolved { cause: c } =>
           operator_declaration_evidence(
             declaration: declaration,
             subject: subject,

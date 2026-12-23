@@ -1,83 +1,64 @@
 module v2.test.claim.where_predicate_binding
 
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve {
-  Admission,
-  ResolutionSubject
-}
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority {
-  DagSourceReadWitness,
-  SourceRootIngest
-}
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data wpb_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data wpb_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^where_predicate_binding_artifact,
   file_path: "src/v2/pilot/where_predicate_binding_pilot.dag"
 }
 
-fn wpb_ingest_for(src: String) -> SourceRootIngest {
-  Cons {
-    head: DagSourceReadWitness {
-      source: Medium { carried: src, fidelity: Lossless },
+fn wpb_ingest_for(src: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
       artifact: wpb_artifact,
       compilation_unit: ^where_predicate_binding_cu,
-      source_root: V2Tree
+      source_root: v2.std.cross_tree.import_model.V2Tree
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-fn wpb_admission() -> Admission {
-  Admission {
-    subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } },
-    imports: Empty
+fn wpb_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } },
+    imports: std.algebra.Empty
   }
 }
 
-fn wpb_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(ingest: wpb_ingest_for(src: src), admission: wpb_admission(), lm: dag_language_model())
+fn wpb_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(ingest: wpb_ingest_for(src: src), admission: wpb_admission(), lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn wpb_outcome_accepts(o: Outcome<ResolvedTree>) -> Bool {
+fn wpb_outcome_accepts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn wpb_outcome_refuses_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn wpb_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
-fn wpb_resolved_declared() -> Outcome<ResolvedTree> {
+fn wpb_resolved_declared() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   wpb_assemble(src: "module p\n\ntype T = Int where wpb_positive\n\nfn wpb_positive(value: Int) -> Bool {\n  true\n}\n\nfn f() -> Int {\n  1\n}\n")
 }
 
-fn wpb_resolved_undeclared() -> Outcome<ResolvedTree> {
+fn wpb_resolved_undeclared() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   wpb_assemble(src: "module p\n\ntype T = Int where wpb_missing\n\nfn f() -> Int {\n  1\n}\n")
 }
 
-fn wpb_resolved_labelled_then_undeclared() -> Outcome<ResolvedTree> {
+fn wpb_resolved_labelled_then_undeclared() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   wpb_assemble(src: "module p\n\ntype T = Int where wpb_at_least(min: 0), wpb_missing\n\nfn wpb_at_least(value: Int, min: Int) -> Bool {\n  true\n}\n\nfn f() -> Int {\n  1\n}\n")
 }
 
-fn wpb_resolved_labelled_and_marker() -> Outcome<ResolvedTree> {
+fn wpb_resolved_labelled_and_marker() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   wpb_assemble(src: "module p\n\ntype wpb_brand = Nominal {}\n\ntype T = Int where wpb_at_least(min: 0, max: 9), wpb_brand(\"T\")\n\nfn wpb_at_least(value: Int, min: Int, max: Int) -> Bool {\n  true\n}\n\nfn f() -> Int {\n  1\n}\n")
 }
 

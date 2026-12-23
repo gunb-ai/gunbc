@@ -1,76 +1,58 @@
 module extdeps.systems.gigabyte_xh23_vg0_aaj1
 
-import std.types { NonEmptyStr, List }
-import std.measure { watt }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor.gigabyte { gigabyte }
-import extdeps.storage.types { PcieLink, Gen5 }
-import extdeps.systems.types {
-  SuperchipServerCatalogRow,
-  ServerPowerSupplies,
-  SupplyOutputRating,
-  SuppliesOnePlusOne,
-  StorageBay,
-  ExpansionSlot,
-  SystemNetworkPort,
-  WiredEthernet,
-}
-import extdeps.systems.nvidia_gh200 { nvidia_gh200_624gb_hbm3e_catalog }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.gigabyte.com/FileList/DataSheet/XH23-VG0-AAJ1_datasheet_v1.2.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.gigabyte_xh23_vg0_aaj1",
       decl_name: "gigabyte_xh23_vg0_aaj1",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data gigabyte_xh23_standing_obligation: NonEmptyStr = "read Gigabyte's XH23-VG0-AAJ1 datasheet or product page (the datasheet URL answered 404 on 2026-10-04) and confirm: the 144GB HBM3e configuration, the 1000 W module support, the supplies' output at each AC input range (the listing's 2000W names none), the 2.5in bays' PCIe lane width, the BMC and management LAN, dimensions, fans and operating temperature" as NonEmptyStr
+data gigabyte_xh23_standing_obligation: std.types.NonEmptyStr = "read Gigabyte's XH23-VG0-AAJ1 datasheet or product page (the datasheet URL answered 404 on 2026-10-04) and confirm: the 144GB HBM3e configuration, the 1000 W module support, the supplies' output at each AC input range (the listing's 2000W names none), the 2.5in bays' PCIe lane width, the BMC and management LAN, dimensions, fans and operating temperature" as std.types.NonEmptyStr
 
-data gigabyte_xh23_vg0_aaj1: SuperchipServerCatalogRow = SuperchipServerCatalogRow {
-  vendor: gigabyte,
+data gigabyte_xh23_vg0_aaj1: extdeps.systems.types.SuperchipServerCatalogRow = extdeps.systems.types.SuperchipServerCatalogRow {
+  vendor: extdeps.vendor.gigabyte.gigabyte,
   model: "XH23-VG0-AAJ1",
   form_factor: "2U NVIDIA MGX, single GH200",
   dimensions: Absent,
-  supported_superchips: [nvidia_gh200_624gb_hbm3e_catalog],
+  supported_superchips: [extdeps.systems.nvidia_gh200.nvidia_gh200_624gb_hbm3e_catalog],
   announced_superchips: [],
-  module_power_ceiling: nvidia_gh200_624gb_hbm3e_catalog.module_power_ceiling,
+  module_power_ceiling: extdeps.systems.nvidia_gh200.nvidia_gh200_624gb_hbm3e_catalog.module_power_ceiling,
   carrier: Absent,
-  power_supplies: ServerPowerSupplies {
+  power_supplies: extdeps.systems.types.ServerPowerSupplies {
     form: "80 PLUS Titanium",
     count: 2,
-    redundancy: SuppliesOnePlusOne,
-    output_ratings: [SupplyOutputRating { input: Absent, output: watt(count: 2000) }],
+    redundancy: extdeps.systems.types.SuppliesOnePlusOne,
+    output_ratings: [extdeps.systems.types.SupplyOutputRating { input: Absent, output: std.measure.watt(count: 2000) }],
   },
   management: Absent,
   host_network: [
-    SystemNetworkPort { medium: WiredEthernet, product_name: "Intel X550-AT2", bandwidth: none },
-    SystemNetworkPort { medium: WiredEthernet, product_name: "Intel X550-AT2", bandwidth: none },
+    extdeps.systems.types.SystemNetworkPort { medium: extdeps.systems.types.WiredEthernet, product_name: "Intel X550-AT2", bandwidth: none },
+    extdeps.systems.types.SystemNetworkPort { medium: extdeps.systems.types.WiredEthernet, product_name: "Intel X550-AT2", bandwidth: none },
   ],
   storage_bays: [
-    StorageBay { count: 4, form_factor: "2.5in Gen5 NVMe", link: Absent, placement: "front" },
-    StorageBay { count: 2, form_factor: "M.2", link: Present { value: PcieLink { generation: Gen5, lane_count: 4 } }, placement: "internal" },
+    extdeps.systems.types.StorageBay { count: 4, form_factor: "2.5in Gen5 NVMe", link: Absent, placement: "front" },
+    extdeps.systems.types.StorageBay { count: 2, form_factor: "M.2", link: Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 4 } }, placement: "internal" },
   ],
   expansion_slots: [
-    ExpansionSlot { count: 3, mechanical: "FHFL", link: PcieLink { generation: Gen5, lane_count: 16 }, intended_for: Present { value: "NVIDIA BlueField-3 DPUs among others" } },
+    extdeps.systems.types.ExpansionSlot { count: 3, mechanical: "FHFL", link: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 }, intended_for: Present { value: "NVIDIA BlueField-3 DPUs among others" } },
   ],
   front_panel: [],
   fans: Absent,
   operating_temperature: Absent,
   non_operating_temperature: Absent,
   non_operating_humidity: Absent,
-  figure_standing: TranscribedUncited { read_obligation: gigabyte_xh23_standing_obligation },
+  figure_standing: extdeps.external_authority.TranscribedUncited { read_obligation: gigabyte_xh23_standing_obligation },
 }

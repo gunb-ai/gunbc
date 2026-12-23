@@ -1,36 +1,22 @@
 module gunbc.ci_workflow_source_read
 
-import std.types { Bool, CommitSha, commit_sha_text_holds, Int, NonEmptyStr, String, Secret }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused,
-  classify_rest_refusal, RestExchangeRefusal,
-  RestReadExchange,
-}
-import extdeps.github.code_search {
-  CodeSearchPage, CodeSearchHit, CodeSearchRepository, code_search_hits_read,
-}
-import extdeps.github.repository_contents {
-  RepositoryFileContent, contents_base64_encoding, contents_absent_encoding,
-  contents_api_inline_ceiling, contents_api_supported_ceiling,
-}
-import std.measure { byte_size_count }
 
 type CodeSearchPageRead
-  = CodeSearchPageComplete { page: CodeSearchPage, hits_read: Int }
-  | CodeSearchPageTruncated { page: CodeSearchPage, hits_read: Int, cause: NonEmptyStr }
-  | CodeSearchPageRefused { performance: RestExchangeRefusal }
+  = CodeSearchPageComplete { page: extdeps.github.code_search.CodeSearchPage, hits_read: Int }
+  | CodeSearchPageTruncated { page: extdeps.github.code_search.CodeSearchPage, hits_read: Int, cause: std.types.NonEmptyStr }
+  | CodeSearchPageRefused { performance: extdeps.transports.rest.RestExchangeRefusal }
 
-data code_search_truncation_cause: NonEmptyStr = "GitHub returned incomplete_results: true for this page, meaning its own search timed out and returned what it had. The number of hits NOT returned is not reported and cannot be derived, so any population counted from this page is a lower bound of unknown tightness and may not be described as a census."
+data code_search_truncation_cause: std.types.NonEmptyStr = "GitHub returned incomplete_results: true for this page, meaning its own search timed out and returned what it had. The number of hits NOT returned is not reported and cannot be derived, so any population counted from this page is a lower bound of unknown tightness and may not be described as a census."
 
-fn classify_code_search_page(page: CodeSearchPage) -> CodeSearchPageRead {
+fn classify_code_search_page(page: extdeps.github.code_search.CodeSearchPage) -> CodeSearchPageRead {
   if page.incomplete_results {
     CodeSearchPageTruncated {
       page: page,
-      hits_read: code_search_hits_read(page: page),
+      hits_read: extdeps.github.code_search.code_search_hits_read(page: page),
       cause: code_search_truncation_cause,
     }
   } else {
-    CodeSearchPageComplete { page: page, hits_read: code_search_hits_read(page: page) }
+    CodeSearchPageComplete { page: page, hits_read: extdeps.github.code_search.code_search_hits_read(page: page) }
   }
 }
 
@@ -40,10 +26,10 @@ fn perform_code_search_page(
   per_page: Int,
   page: Int,
 ) -> CodeSearchPageRead {
-  match github.CodeSearch.SearchCode(auth_token: auth_token, q: q, per_page: per_page, page: page) {
-    RestAnswered { answer } => classify_code_search_page(page: answer.page)
-    RestRefused { refusal } => CodeSearchPageRefused {
-      performance: classify_rest_refusal(standing: RestReadExchange { refusal: refusal }),
+  match extdeps.github.code_search.github.CodeSearch.SearchCode(auth_token: auth_token, q: q, per_page: per_page, page: page) {
+    extdeps.transports.rest.RestAnswered { answer } => classify_code_search_page(page: answer.page)
+    extdeps.transports.rest.RestRefused { refusal } => CodeSearchPageRefused {
+      performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal }),
     }
   }
 }
@@ -52,7 +38,7 @@ type WorkflowSourceRequest {
   owner: String
   repo: String
   path: String
-  ref: CommitSha
+  ref: std.types.CommitSha
 }
 
 fn request_repository_full_name(r: WorkflowSourceRequest) -> String {
@@ -60,25 +46,25 @@ fn request_repository_full_name(r: WorkflowSourceRequest) -> String {
 }
 
 type WorkflowSourceRead
-  = WorkflowSourceObserved { request: WorkflowSourceRequest, file: RepositoryFileContent }
-  | WorkflowSourceTooLargeForContentsApi { file: RepositoryFileContent, cause: NonEmptyStr }
-  | WorkflowSourceEncodingUnrecognized { file: RepositoryFileContent, cause: NonEmptyStr }
-  | WorkflowSourceRefused { performance: RestExchangeRefusal }
+  = WorkflowSourceObserved { request: WorkflowSourceRequest, file: extdeps.github.repository_contents.RepositoryFileContent }
+  | WorkflowSourceTooLargeForContentsApi { file: extdeps.github.repository_contents.RepositoryFileContent, cause: std.types.NonEmptyStr }
+  | WorkflowSourceEncodingUnrecognized { file: extdeps.github.repository_contents.RepositoryFileContent, cause: std.types.NonEmptyStr }
+  | WorkflowSourceRefused { performance: extdeps.transports.rest.RestExchangeRefusal }
 
-fn workflow_source_too_large_cause() -> NonEmptyStr {
+fn workflow_source_too_large_cause() -> std.types.NonEmptyStr {
   join(["the contents endpoint answered 200 with encoding 'none' and an empty content string, which is what it does for a file above the ",
-    to_string(byte_size_count(b: contents_api_inline_ceiling)),
+    to_string(std.measure.byte_size_count(b: extdeps.github.repository_contents.contents_api_inline_ceiling)),
     "-byte band it will inline. The file was NOT read, and this is not a repository without a workflow. Re-read it through the git blob endpoint before recording anything about its jobs - and note that above ",
-    to_string(byte_size_count(b: contents_api_supported_ceiling)),
+    to_string(std.measure.byte_size_count(b: extdeps.github.repository_contents.contents_api_supported_ceiling)),
     " bytes this endpoint serves nothing at all, which arrives as a REST refusal rather than through this arm."], "")
 }
 
-data workflow_source_unknown_encoding_cause: NonEmptyStr = "the contents endpoint answered 200 with an encoding this reader does not model; the bytes were not decoded and nothing may be concluded about the file's contents."
+data workflow_source_unknown_encoding_cause: std.types.NonEmptyStr = "the contents endpoint answered 200 with an encoding this reader does not model; the bytes were not decoded and nothing may be concluded about the file's contents."
 
-fn classify_workflow_source(request: WorkflowSourceRequest, file: RepositoryFileContent) -> WorkflowSourceRead {
-  if file.encoding == contents_base64_encoding {
+fn classify_workflow_source(request: WorkflowSourceRequest, file: extdeps.github.repository_contents.RepositoryFileContent) -> WorkflowSourceRead {
+  if file.encoding == extdeps.github.repository_contents.contents_base64_encoding {
     WorkflowSourceObserved { request: request, file: file }
-  } else if file.encoding == contents_absent_encoding {
+  } else if file.encoding == extdeps.github.repository_contents.contents_absent_encoding {
     WorkflowSourceTooLargeForContentsApi { file: file, cause: workflow_source_too_large_cause() }
   } else {
     WorkflowSourceEncodingUnrecognized { file: file, cause: workflow_source_unknown_encoding_cause }
@@ -90,14 +76,14 @@ fn perform_workflow_source_read(
   owner: String,
   repo: String,
   path: String,
-  ref: CommitSha,
+  ref: std.types.CommitSha,
 ) -> WorkflowSourceRead {
   let request = WorkflowSourceRequest { owner: owner, repo: repo, path: path, ref: ref }
-  match github.RepositoryContents.GetContent(
+  match extdeps.github.repository_contents.github.RepositoryContents.GetContent(
     auth_token: auth_token, owner: owner, repo: repo, path: path, ref: ref) {
-    RestAnswered { answer } => classify_workflow_source(request: request, file: answer.file)
-    RestRefused { refusal } => WorkflowSourceRefused {
-      performance: classify_rest_refusal(standing: RestReadExchange { refusal: refusal }),
+    extdeps.transports.rest.RestAnswered { answer } => classify_workflow_source(request: request, file: answer.file)
+    extdeps.transports.rest.RestRefused { refusal } => WorkflowSourceRefused {
+      performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal }),
     }
   }
 }
@@ -106,7 +92,7 @@ type WorkflowSourceIdentity {
   repository_full_name: String
   repository_id: Int
   repository_is_fork: Bool
-  ref: CommitSha
+  ref: std.types.CommitSha
   workflow_path: String
   blob_sha: String
 }
@@ -118,12 +104,12 @@ type SubjectDisagreement
 
 type HitCanonicalization
   = HitCanonicalized { identity: WorkflowSourceIdentity }
-  | HitFileUnreadable { repository_full_name: String, path: String, cause: NonEmptyStr }
-  | HitSubjectsDisagree { repository_full_name: String, path: String, disagreement: SubjectDisagreement, cause: NonEmptyStr }
-  | HitRefNotExact { repository_full_name: String, path: String, ref: CommitSha, cause: NonEmptyStr }
-  | HitReadRefused { repository_full_name: String, path: String, performance: RestExchangeRefusal }
+  | HitFileUnreadable { repository_full_name: String, path: String, cause: std.types.NonEmptyStr }
+  | HitSubjectsDisagree { repository_full_name: String, path: String, disagreement: SubjectDisagreement, cause: std.types.NonEmptyStr }
+  | HitRefNotExact { repository_full_name: String, path: String, ref: std.types.CommitSha, cause: std.types.NonEmptyStr }
+  | HitReadRefused { repository_full_name: String, path: String, performance: extdeps.transports.rest.RestExchangeRefusal }
 
-fn canonicalize_hit(hit: CodeSearchHit, read: WorkflowSourceRead) -> HitCanonicalization {
+fn canonicalize_hit(hit: extdeps.github.code_search.CodeSearchHit, read: WorkflowSourceRead) -> HitCanonicalization {
   match read {
     WorkflowSourceObserved { request, file } =>
       if request_repository_full_name(r: request) != hit.repository.full_name {
@@ -146,7 +132,7 @@ fn canonicalize_hit(hit: CodeSearchHit, read: WorkflowSourceRead) -> HitCanonica
           cause: join(["the file was requested at ", request.path, " and the response reports ", file.path,
             "; the identity's workflow_path is built from the RESPONSE, so minting it would key an observation to a file the request did not ask for. Three subjects have to agree - the hit, the request, and the response - and checking only the first two leaves the third free to differ."], ""),
         }
-      } else if commit_sha_text_holds(head: request.ref as String) == false {
+      } else if std.types.commit_sha_text_holds(head: request.ref as String) == false {
         HitRefNotExact {
           repository_full_name: hit.repository.full_name, path: hit.path,
           ref: request.ref,

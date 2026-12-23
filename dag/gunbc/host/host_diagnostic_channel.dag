@@ -1,8 +1,5 @@
 module gunbc.host.host_diagnostic_channel
 
-import std.types { Bool, EpochMs, List, NonEmptyStr }
-import std.nat { Nat }
-import product.host_identity { HostIdentity }
 
 type DiagnosticAuthority
   = RedfishMessageRegistry
@@ -19,17 +16,17 @@ type DiagnosticTransport
   | BmcJournalViaSsh
 
 type DiagnosticDecodability
-  = DecodableFromPublishedRegistry { registry: NonEmptyStr }
+  = DecodableFromPublishedRegistry { registry: std.types.NonEmptyStr }
   | OpaqueStableIdentifier
   | UnstructuredProse
 
 type HostDiagnostic {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   authority: DiagnosticAuthority
   transport: DiagnosticTransport
   decodability: DiagnosticDecodability
-  raw: NonEmptyStr
-  observed_at: EpochMs
+  raw: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
 }
 
 type DiagnosticChannelReachability
@@ -54,8 +51,8 @@ fn diagnostic_channel_reachability(
 
 type DiagnosticProjectionStanding
   = ProjectionPresentAndPopulated
-  | ProjectionUnavailableOrIncomplete { projection: NonEmptyStr }
-  | SourceConfirmedAbsent { source: NonEmptyStr, evidence: NonEmptyStr }
+  | ProjectionUnavailableOrIncomplete { projection: std.types.NonEmptyStr }
+  | SourceConfirmedAbsent { source: std.types.NonEmptyStr, evidence: std.types.NonEmptyStr }
 
 fn projection_absence_establishes_source_absence() -> Bool {
   false

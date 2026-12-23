@@ -1,17 +1,10 @@
 module test.claim.native_variant_realization_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data native_bool_arms_emit_the_carrier_values: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.native_bool_arm_probe\nimport std.types { Bool }\nfn probe(a: Bool, b: Bool) -> Bool {\n  match a {\n    True => b\n    False => False\n  }\n}\nfn probe_top() -> Bool { True }\n")), "src/test_claim_native_bool_arm_probe.rs", ["true => ", "false => false"], ["Bool::True", "Bool::False"])
+test data native_bool_arms_emit_the_carrier_values: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.native_bool_arm_probe\nimport std.types { Bool }\nfn probe(a: Bool, b: Bool) -> Bool {\n  match a {\n    True => b\n    False => False\n  }\n}\nfn probe_top() -> Bool { True }\n")), "src/test_claim_native_bool_arm_probe.rs", ["true => ", "false => false"], ["Bool::True", "Bool::False"])
 
-test data local_coproduct_with_true_false_arms_keeps_its_enum: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.local_verdict_arm_probe\ntype Verdict = True | False\nfn probe(a: Verdict) -> Verdict {\n  match a {\n    True => False\n    False => True\n  }\n}\n")), "src/test_claim_local_verdict_arm_probe.rs", ["Verdict::True", "Verdict::False"], ["true => ", "false => "])
+test data local_coproduct_with_true_false_arms_keeps_its_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.local_verdict_arm_probe\ntype Verdict = True | False\nfn probe(a: Verdict) -> Verdict {\n  match a {\n    True => False\n    False => True\n  }\n}\n")), "src/test_claim_local_verdict_arm_probe.rs", ["Verdict::True", "Verdict::False"], ["true => ", "false => "])

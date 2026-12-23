@@ -1,63 +1,5 @@
 module gunbc.live_deploy.pre_swap_admission
 
-import std.types { String, Bool, Int, NonEmptyStr, GitRef, List }
-import std.algebra { trim, string_contains }
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { content_hash_tagged_structural, content_hash_atom }
-import gunbc.live_deploy.desired {
-  DesiredDeployment,
-  selected_deployment_spec,
-  desired_deployment_roster,
-  instance_id_text,
-}
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_serve_source_roots }
-import gunbc.live_deploy.emit {
-  live_deploy_ingress_argv_segments,
-  live_deploy_ingress_limit_argv_segments,
-  live_deploy_serve_unit_ingress_args,
-  ingress_limit_ms,
-}
-import gunbc.http_ingress {
-  HttpIngressListener,
-  HttpIngressUnixSocket,
-  http_ingress_unix_socket_mode,
-  http_ingress_binding_arguments,
-}
-import gunbc.instruments.host_prelude { witness_bin_release_path }
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.actions_run_binding {
-  json_required_string_member,
-  JsonStringMemberFound,
-  JsonStringMemberRefused,
-}
-import gunbc.fleet.fleet_converge_receipt {
-  receipt_int_member,
-  ReceiptIntFound,
-  ReceiptIntRefused,
-}
-import extdeps.gunbc
-import extdeps.shell
-import extdeps.git
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sha256sum {
-  sha256sum_file_digest_via_shell,
-  Sha256FileDigest,
-  Sha256FileDigestUnavailable,
-}
-import extdeps.languages.json.emit { JsonValue, json_kv, json_string, json_object, json_array, JsonArray, JsonString, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_field, JsonFieldRead, FieldRead,
-}
-import extdeps.git.inspect {
-  merge_base_outcome,
-  MergeBaseOutcome,
-  MergeBaseReported,
-  NoCommonAncestor,
-  MergeBaseRefused,
-}
 
 type TargetBranchAdmission
   = TargetBranchAdmitted
@@ -65,16 +7,16 @@ type TargetBranchAdmission
 
 type ServeEntryCompileVerdict
   = ServeEntryCompileAdmitted
-  | ServeEntryCompileBlocked { blocking: Int, diagnostics: List<String> }
+  | ServeEntryCompileBlocked { blocking: Int, diagnostics: std.types.List<String> }
   | ServeEntryCompileUnobserved { detail: String }
 
 type PreSwapAdmission
   = PreSwapAdmitted
   | PreSwapRefused { reason: String }
 
-fn target_branch_admission(admitted: NonEmptyStr, observed: String) -> TargetBranchAdmission {
-  let required = trim(s: admitted as String)
-  let seen = trim(s: observed)
+fn target_branch_admission(admitted: std.types.NonEmptyStr, observed: String) -> TargetBranchAdmission {
+  let required = std.algebra.trim(s: admitted as String)
+  let seen = std.algebra.trim(s: observed)
   if seen != "" && seen == required {
     TargetBranchAdmitted
   } else {
@@ -99,7 +41,7 @@ fn serve_entry_compile_verdict_of(exit_success: Bool, exit_code: Int, stderr: St
   } else {
     ServeEntryCompileUnobserved { detail: join([
       "the serve-entry compile exited ",
-      int_to_decimal_string(value: exit_code),
+      std.integer.int_to_decimal_string(value: exit_code),
       " with no error line",
     ], "") }
   }
@@ -107,39 +49,39 @@ fn serve_entry_compile_verdict_of(exit_success: Bool, exit_code: Int, stderr: St
 
 data serve_entry_blocking_lines_shown: Int = 8
 
-fn serve_entry_blocking_summary(diagnostics: List<String>) -> String {
+fn serve_entry_blocking_summary(diagnostics: std.types.List<String>) -> String {
   let shown = diagnostics.take(n: serve_entry_blocking_lines_shown)
   let hidden = count(diagnostics) - count(shown)
   if hidden > 0 {
-    join([join(shown, "; "), "; and ", int_to_decimal_string(value: hidden), " more"], "")
+    join([join(shown, "; "), "; and ", std.integer.int_to_decimal_string(value: hidden), " more"], "")
   } else {
     join(shown, "; ")
   }
 }
 
-fn serve_entry_compile_args(roots: List<String>, entry: String, out_dir: String) -> List<String> {
+fn serve_entry_compile_args(roots: std.types.List<String>, entry: String, out_dir: String) -> std.types.List<String> {
   concat(
     concat(["compile"], fold(roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))),
     ["--entry", entry, "--output-dir", out_dir, "--target", "dag"],
   )
 }
 
-fn observe_serve_entry_compile_clean(repo_root: String, bin_path: String, roots: List<String>, entry: String) -> ServeEntryCompileVerdict {
-  let path = trim(s: entry)
+fn observe_serve_entry_compile_clean(repo_root: String, bin_path: String, roots: std.types.List<String>, entry: String) -> ServeEntryCompileVerdict {
+  let path = std.algebra.trim(s: entry)
   if path == "" {
     ServeEntryCompileUnobserved { detail: "serve entry path is empty" }
   } else {
-    let tmp = shell.Mktemp.Dir()
+    let tmp = extdeps.shell.shell.Mktemp.Dir()
     if !tmp.success {
       ServeEntryCompileUnobserved { detail: "no scratch directory for the serve-entry compile output" }
     } else {
-      let run = gunbc.WitnessBin.Run(
+      let run = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: repo_root,
         bin_path: bin_path,
         args: serve_entry_compile_args(roots: roots, entry: path, out_dir: concat(tmp.path as String, "/out")),
-        expect: OutcomeIsData,
+        expect: gunbc.output_policy.OutcomeIsData,
       )
-      let _ = shell.Remove.RecursiveForce(path: tmp.path)
+      let _ = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
       serve_entry_compile_verdict_of(exit_success: run.success, exit_code: run.exit_code, stderr: run.stderr)
     }
   }
@@ -149,14 +91,14 @@ fn serve_entry_probe_socket_path(tmp_dir: String) -> String {
   join([tmp_dir, "/absent/serve.sock"], "")
 }
 
-fn serve_entry_bind_probe_listener(socket_path: String) -> HttpIngressListener {
-  HttpIngressUnixSocket { path: socket_path as NonEmptyStr, mode: http_ingress_unix_socket_mode }
+fn serve_entry_bind_probe_listener(socket_path: String) -> gunbc.http_ingress.HttpIngressListener {
+  gunbc.http_ingress.HttpIngressUnixSocket { path: socket_path as std.types.NonEmptyStr, mode: gunbc.http_ingress.http_ingress_unix_socket_mode }
 }
 
 fn serve_entry_reached_bind(stderr: String, socket_path: String) -> Bool {
   let marked = filter(
     split(s: stderr, sep: "\n"),
-    l => starts_with(s: trim(s: l), prefix: "REFUSED: ingress binding:") && string_contains(s: l, pattern: socket_path),
+    l => starts_with(s: std.algebra.trim(s: l), prefix: "REFUSED: ingress binding:") && std.algebra.string_contains(s: l, pattern: socket_path),
   )
   count(marked) > 0
 }
@@ -172,21 +114,21 @@ fn serve_command_verdict_of(exit_success: Bool, exit_code: Int, stderr: String, 
   } else {
     ServeEntryCompileUnobserved { detail: join([
       "the served command exited ",
-      int_to_decimal_string(value: exit_code),
+      std.integer.int_to_decimal_string(value: exit_code),
       " with no bind refusal and no error line (a refusal short of the bind stage, e.g. an un-realized --arg handler or an unloaded read-fold)",
     ], "") }
   }
 }
 
 fn serve_entry_run_args(
-  roots: List<String>, entry: String, binding_function: String, handler: String,
-  listener: HttpIngressListener, release_revision: String, cpu_limit_ms: Int?, wall_limit_ms: Int?,
-) -> List<String> {
+  roots: std.types.List<String>, entry: String, binding_function: String, handler: String,
+  listener: gunbc.http_ingress.HttpIngressListener, release_revision: String, cpu_limit_ms: Int?, wall_limit_ms: Int?,
+) -> std.types.List<String> {
   concat(
     concat(["run"], fold(roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))),
     concat(
       ["--entry", entry, "--function", binding_function],
-      http_ingress_binding_arguments(
+      gunbc.http_ingress.http_ingress_binding_arguments(
         handler: handler, listener: listener, release_revision: release_revision,
         cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
       ),
@@ -195,21 +137,21 @@ fn serve_entry_run_args(
 }
 
 fn observe_served_command_reaches_bind(
-  repo_root: String, bin_path: String, roots: List<String>, spec: DeploymentSpec,
+  repo_root: String, bin_path: String, roots: std.types.List<String>, spec: gunbc.live_deploy.spec.DeploymentSpec,
   release_revision: String, stderr_sink: String,
 ) -> ServeEntryCompileVerdict {
   let svc = spec.service
-  let path = trim(s: svc.serve_entry as String)
+  let path = std.algebra.trim(s: svc.serve_entry as String)
   if path == "" {
     ServeEntryCompileUnobserved { detail: "serve entry path is empty" }
   } else {
-    let tmp = shell.Mktemp.Dir()
+    let tmp = extdeps.shell.shell.Mktemp.Dir()
     if !tmp.success {
       ServeEntryCompileUnobserved { detail: "no scratch directory for the served-command bind probe" }
     } else {
       let socket_path = serve_entry_probe_socket_path(tmp_dir: tmp.path as String)
-      let args = live_deploy_serve_unit_ingress_args(service: svc)
-      let run = gunbc.WitnessBin.Run(
+      let args = gunbc.live_deploy.emit.live_deploy_serve_unit_ingress_args(service: svc)
+      let run = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: repo_root,
         bin_path: bin_path,
         args: serve_entry_run_args(
@@ -219,30 +161,30 @@ fn observe_served_command_reaches_bind(
           handler: args.handler as String,
           listener: serve_entry_bind_probe_listener(socket_path: socket_path),
           release_revision: release_revision,
-          cpu_limit_ms: ingress_limit_ms(limit: svc.serve_cpu_limit),
-          wall_limit_ms: ingress_limit_ms(limit: svc.serve_wall_limit),
+          cpu_limit_ms: gunbc.live_deploy.emit.ingress_limit_ms(limit: svc.serve_cpu_limit),
+          wall_limit_ms: gunbc.live_deploy.emit.ingress_limit_ms(limit: svc.serve_wall_limit),
         ),
-        expect: OutcomeIsData,
+        expect: gunbc.output_policy.OutcomeIsData,
       )
       if stderr_sink != "" {
-        let _ = Filesystem.Write(path: stderr_sink, content: run.stderr)
+        let _ = extdeps.filesystem.filesystem_io.Filesystem.Write(path: stderr_sink, content: run.stderr)
       }
-      let _ = shell.Remove.RecursiveForce(path: tmp.path)
+      let _ = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
       serve_command_verdict_of(exit_success: run.success, exit_code: run.exit_code, stderr: run.stderr, socket_path: socket_path)
     }
   }
 }
 
 fn observe_checkout_head_hex() -> String {
-  trim(s: git.Inspect.HeadCommit(expect: OutcomeIsData).sha as String)
+  std.algebra.trim(s: extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.OutcomeIsData).sha as String)
 }
 
 fn observe_checkout_branch() -> String {
-  trim(s: git.Core.CurrentBranch().branch)
+  std.algebra.trim(s: extdeps.git.git.Core.CurrentBranch().branch)
 }
 
-fn origin_tracking_ref(branch: NonEmptyStr) -> GitRef {
-  join(["refs/remotes/origin/", branch as String], "") as GitRef
+fn origin_tracking_ref(branch: std.types.NonEmptyStr) -> std.types.GitRef {
+  join(["refs/remotes/origin/", branch as String], "") as std.types.GitRef
 }
 
 type CheckoutBranchForAdmission
@@ -252,14 +194,14 @@ type CheckoutBranchForAdmission
 
 fn detached_head_on_admitted_branch(
   head: String,
-  admitted: NonEmptyStr,
-  outcome: MergeBaseOutcome,
+  admitted: std.types.NonEmptyStr,
+  outcome: extdeps.git.inspect.MergeBaseOutcome,
 ) -> CheckoutBranchForAdmission {
-  let h = trim(s: head)
+  let h = std.algebra.trim(s: head)
   let b = admitted as String
   match outcome {
-    MergeBaseReported { base_hex } => {
-      let base = trim(s: base_hex)
+    extdeps.git.inspect.MergeBaseReported { base_hex } => {
+      let base = std.algebra.trim(s: base_hex)
       if h != "" && base == h {
         DetachedHeadOnAdmittedBranch { head: h, branch: b }
       } else {
@@ -278,7 +220,7 @@ fn detached_head_on_admitted_branch(
         }
       }
     }
-    NoCommonAncestor =>
+    extdeps.git.inspect.NoCommonAncestor =>
       DetachedHeadNotOnAdmittedBranch {
         head: h,
         branch: b,
@@ -290,7 +232,7 @@ fn detached_head_on_admitted_branch(
           " share no merge base",
         ], ""),
       }
-    MergeBaseRefused { exit_code, stderr } =>
+    extdeps.git.inspect.MergeBaseRefused { exit_code, stderr } =>
       DetachedHeadNotOnAdmittedBranch {
         head: h,
         branch: b,
@@ -300,9 +242,9 @@ fn detached_head_on_admitted_branch(
           "' and ",
           origin_tracking_ref(branch: admitted) as String,
           " refused (exit ",
-          int_to_decimal_string(value: exit_code),
+          std.integer.int_to_decimal_string(value: exit_code),
           "): ",
-          trim(s: stderr),
+          std.algebra.trim(s: stderr),
         ], ""),
       }
   }
@@ -310,11 +252,11 @@ fn detached_head_on_admitted_branch(
 
 fn checkout_branch_for_admission(
   named: String,
-  admitted: NonEmptyStr,
+  admitted: std.types.NonEmptyStr,
   head: String,
-  outcome: MergeBaseOutcome,
+  outcome: extdeps.git.inspect.MergeBaseOutcome,
 ) -> CheckoutBranchForAdmission {
-  let seen = trim(s: named)
+  let seen = std.algebra.trim(s: named)
   if seen != "" && seen != "HEAD" {
     CheckoutNamedBranch { branch: seen }
   } else {
@@ -322,32 +264,32 @@ fn checkout_branch_for_admission(
   }
 }
 
-fn observe_detached_merge_base(admitted: NonEmptyStr) -> MergeBaseOutcome {
-  let root = git.Inspect.Toplevel()
-  let probe = git.Inspect.MergeBase(
-    repository_path: trim(s: root.path as String),
-    left: "HEAD" as GitRef,
+fn observe_detached_merge_base(admitted: std.types.NonEmptyStr) -> extdeps.git.inspect.MergeBaseOutcome {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  let probe = extdeps.git.inspect.git.Inspect.MergeBase(
+    repository_path: std.algebra.trim(s: root.path as String),
+    left: "HEAD" as std.types.GitRef,
     right: origin_tracking_ref(branch: admitted),
-    expect: OutcomeIsData,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
-  merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr)
+  extdeps.git.inspect.merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr)
 }
 
-fn observe_checkout_for_admission(admitted: NonEmptyStr) -> CheckoutBranchForAdmission {
+fn observe_checkout_for_admission(admitted: std.types.NonEmptyStr) -> CheckoutBranchForAdmission {
   let named = observe_checkout_branch()
   if named != "" && named != "HEAD" {
     checkout_branch_for_admission(
       named: named,
       admitted: admitted,
       head: "",
-      outcome: NoCommonAncestor,
+      outcome: extdeps.git.inspect.NoCommonAncestor,
     )
   } else {
-    let head = git.Inspect.HeadCommit(expect: OutcomeIsData)
+    let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.OutcomeIsData)
     checkout_branch_for_admission(
       named: named,
       admitted: admitted,
-      head: trim(s: head.sha as String),
+      head: std.algebra.trim(s: head.sha as String),
       outcome: observe_detached_merge_base(admitted: admitted),
     )
   }
@@ -355,7 +297,7 @@ fn observe_checkout_for_admission(admitted: NonEmptyStr) -> CheckoutBranchForAdm
 
 fn pre_swap_from_checkout(
   standing: CheckoutBranchForAdmission,
-  admitted: NonEmptyStr,
+  admitted: std.types.NonEmptyStr,
   compile: ServeEntryCompileVerdict,
 ) -> PreSwapAdmission {
   match standing {
@@ -369,7 +311,7 @@ fn pre_swap_from_checkout(
 }
 
 fn live_deploy_pre_swap_admission(
-  admitted: NonEmptyStr,
+  admitted: std.types.NonEmptyStr,
   observed_branch: String,
   compile: ServeEntryCompileVerdict,
 ) -> PreSwapAdmission {
@@ -382,7 +324,7 @@ fn live_deploy_pre_swap_admission(
           PreSwapRefused {
             reason: join([
               "live_deploy: ServeEntryCompileBlocked — the candidate serve entry has ",
-              int_to_decimal_string(value: blocking),
+              std.integer.int_to_decimal_string(value: blocking),
               " blocking diagnostic(s): ",
               serve_entry_blocking_summary(diagnostics: diagnostics),
               "; nothing was mutated",
@@ -400,7 +342,7 @@ fn live_deploy_pre_swap_admission(
   }
 }
 
-fn live_deploy_pre_swap_for_deployment(deployment: DesiredDeployment, verdict_dir: String) -> PreSwapAdmission {
+fn live_deploy_pre_swap_for_deployment(deployment: gunbc.live_deploy.desired.DesiredDeployment, verdict_dir: String) -> PreSwapAdmission {
   pre_swap_from_checkout(
     standing: observe_checkout_for_admission(admitted: deployment.admitted_branch),
     admitted: deployment.admitted_branch,
@@ -433,92 +375,92 @@ type ServeEntryVerdictRecord {
 }
 
 type ServeEntryVerdictDocumentDecode
-  = ServeEntryVerdictDocumentDecoded { rows: List<ServeEntryVerdictRecord> }
+  = ServeEntryVerdictDocumentDecoded { rows: std.types.List<ServeEntryVerdictRecord> }
   | ServeEntryVerdictSchemaMismatch { expected: String, seen: String }
   | ServeEntryVerdictUndecoded { detail: String }
 
 fn serve_entry_verdict_row_address(subject_host: String, instance_id: String) -> String {
-  join([trim(s: subject_host), ":", trim(s: instance_id)], "")
+  join([std.algebra.trim(s: subject_host), ":", std.algebra.trim(s: instance_id)], "")
 }
 
-fn serve_entry_verdict_row_address_of(row: DesiredDeployment) -> String {
+fn serve_entry_verdict_row_address_of(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {
   serve_entry_verdict_row_address(
     subject_host: row.target.host.identity as String,
-    instance_id: instance_id_text(id: row.instance.instance_id),
+    instance_id: gunbc.live_deploy.desired.instance_id_text(id: row.instance.instance_id),
   )
 }
 
-fn serve_entry_argv_identity_text(spec: DeploymentSpec) -> String {
+fn serve_entry_argv_identity_text(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
   let svc = spec.service
-  let args = live_deploy_serve_unit_ingress_args(service: svc)
+  let args = gunbc.live_deploy.emit.live_deploy_serve_unit_ingress_args(service: svc)
   join(concat(
-    live_deploy_ingress_argv_segments(
+    gunbc.live_deploy.emit.live_deploy_ingress_argv_segments(
       entry: svc.serve_entry,
       binding_function: args.binding_function,
       handler: args.handler,
       listener: args.listener,
     ),
-    live_deploy_ingress_limit_argv_segments(cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit),
+    gunbc.live_deploy.emit.live_deploy_ingress_limit_argv_segments(cpu_limit: svc.serve_cpu_limit, wall_limit: svc.serve_wall_limit),
   ), "")
 }
 
 fn serve_entry_argv_digest_of_text(text: String) -> String {
-  content_hash_tagged_structural(
-    tag: "live-deploy-serve-argv-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: text as NonEmptyStr),
+  std.content_hash.content_hash_tagged_structural(
+    tag: "live-deploy-serve-argv-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: text as std.types.NonEmptyStr),
   ).digest as String
 }
 
-fn serve_entry_argv_digest(spec: DeploymentSpec) -> String {
+fn serve_entry_argv_digest(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
   serve_entry_argv_digest_of_text(text: serve_entry_argv_identity_text(spec: spec))
 }
 
-fn serve_entry_verdict_row_json(record: ServeEntryVerdictRecord) -> JsonValue {
+fn serve_entry_verdict_row_json(record: ServeEntryVerdictRecord) -> extdeps.languages.json.emit.JsonValue {
   let address_members = [
-    json_kv(key: "subject_host", value: json_string(s: record.subject_host)),
-    json_kv(key: "instance_id", value: json_string(s: record.instance_id)),
+    extdeps.languages.json.emit.json_kv(key: "subject_host", value: extdeps.languages.json.emit.json_string(s: record.subject_host)),
+    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: record.instance_id)),
   ]
   let identity_members = [
-    json_kv(key: "source_revision", value: json_string(s: record.source_revision)),
-    json_kv(key: "entry", value: json_string(s: record.entry)),
-    json_kv(key: "argv_digest", value: json_string(s: record.argv_digest)),
-    json_kv(key: "compiler_bin_sha256_hex", value: json_string(s: record.compiler_bin_sha256_hex)),
+    extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: record.source_revision)),
+    extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: record.entry)),
+    extdeps.languages.json.emit.json_kv(key: "argv_digest", value: extdeps.languages.json.emit.json_string(s: record.argv_digest)),
+    extdeps.languages.json.emit.json_kv(key: "compiler_bin_sha256_hex", value: extdeps.languages.json.emit.json_string(s: record.compiler_bin_sha256_hex)),
   ]
   let compile_members = match record.compile {
     ServeEntryCompileAdmitted => [
-      json_kv(key: "compile_arm", value: json_string(s: "admitted")),
+      extdeps.languages.json.emit.json_kv(key: "compile_arm", value: extdeps.languages.json.emit.json_string(s: "admitted")),
     ]
     ServeEntryCompileBlocked { blocking, diagnostics } => [
-      json_kv(key: "compile_arm", value: json_string(s: "blocked")),
-      json_kv(key: "compile_blocking", value: json_string(s: int_to_decimal_string(value: blocking))),
-      json_kv(key: "compile_diagnostics", value: json_array(elements: map(diagnostics, d => json_string(s: d)))),
+      extdeps.languages.json.emit.json_kv(key: "compile_arm", value: extdeps.languages.json.emit.json_string(s: "blocked")),
+      extdeps.languages.json.emit.json_kv(key: "compile_blocking", value: extdeps.languages.json.emit.json_string(s: std.integer.int_to_decimal_string(value: blocking))),
+      extdeps.languages.json.emit.json_kv(key: "compile_diagnostics", value: extdeps.languages.json.emit.json_array(elements: map(diagnostics, d => extdeps.languages.json.emit.json_string(s: d)))),
     ]
     ServeEntryCompileUnobserved { detail } => [
-      json_kv(key: "compile_arm", value: json_string(s: "unobserved")),
-      json_kv(key: "compile_detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_kv(key: "compile_arm", value: extdeps.languages.json.emit.json_string(s: "unobserved")),
+      extdeps.languages.json.emit.json_kv(key: "compile_detail", value: extdeps.languages.json.emit.json_string(s: detail)),
     ]
   }
-  json_object(members: concat(concat(address_members, identity_members), compile_members))
+  extdeps.languages.json.emit.json_object(members: concat(concat(address_members, identity_members), compile_members))
 }
 
-fn serve_entry_verdict_document_json(rows: List<ServeEntryVerdictRecord>) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: serve_entry_verdict_schema)),
-    json_kv(key: "rows", value: json_array(elements: map(rows, r => serve_entry_verdict_row_json(record: r)))),
+fn serve_entry_verdict_document_json(rows: std.types.List<ServeEntryVerdictRecord>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: serve_entry_verdict_schema)),
+    extdeps.languages.json.emit.json_kv(key: "rows", value: extdeps.languages.json.emit.json_array(elements: map(rows, r => serve_entry_verdict_row_json(record: r)))),
   ])
 }
 
 type ServeEntryVerdictDiagnostics
-  = DiagnosticsRead { diagnostics: List<String> }
+  = DiagnosticsRead { diagnostics: std.types.List<String> }
   | DiagnosticsRefused { reason: String }
 
-fn serve_entry_verdict_diagnostic_list(elements: List<JsonValue>) -> ServeEntryVerdictDiagnostics {
-  fold(elements, init: DiagnosticsRead { diagnostics: [] as List<String> }, f: (acc, e) =>
+fn serve_entry_verdict_diagnostic_list(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> ServeEntryVerdictDiagnostics {
+  fold(elements, init: DiagnosticsRead { diagnostics: [] as std.types.List<String> }, f: (acc, e) =>
     match acc {
       DiagnosticsRefused { reason } => DiagnosticsRefused { reason: reason }
       DiagnosticsRead { diagnostics } =>
         match e {
-          JsonString { value } => DiagnosticsRead { diagnostics: concat(diagnostics, [value]) }
+          extdeps.languages.json.emit.JsonString { value } => DiagnosticsRead { diagnostics: concat(diagnostics, [value]) }
           _ => DiagnosticsRefused { reason: "a compile diagnostics entry is not a string" }
         }
     })
@@ -532,15 +474,15 @@ type ServeEntryVerdictCompileDecode
   = CompileDecoded { compile: ServeEntryCompileVerdict }
   | CompileUndecoded { detail: String }
 
-fn serve_entry_verdict_compile_decode(arm: String, doc: JsonValue) -> ServeEntryVerdictCompileDecode {
+fn serve_entry_verdict_compile_decode(arm: String, doc: extdeps.languages.json.emit.JsonValue) -> ServeEntryVerdictCompileDecode {
   if arm == "admitted" {
     CompileDecoded { compile: ServeEntryCompileAdmitted }
   } else if arm == "blocked" {
-    match receipt_int_member(doc: doc, key: "compile_blocking") {
-      ReceiptIntRefused { reason } => CompileUndecoded { detail: reason }
-      ReceiptIntFound { value: blocking } =>
-        match json_field(obj: doc, key: "compile_diagnostics") {
-          FieldRead { value: JsonArray { elements } } =>
+    match gunbc.fleet.fleet_converge_receipt.receipt_int_member(doc: doc, key: "compile_blocking") {
+      gunbc.fleet.fleet_converge_receipt.ReceiptIntRefused { reason } => CompileUndecoded { detail: reason }
+      gunbc.fleet.fleet_converge_receipt.ReceiptIntFound { value: blocking } =>
+        match extdeps.languages.json.parse.json_field(obj: doc, key: "compile_diagnostics") {
+          extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements } } =>
             match serve_entry_verdict_diagnostic_list(elements: elements) {
               DiagnosticsRead { diagnostics } =>
                 CompileDecoded { compile: ServeEntryCompileBlocked { blocking: blocking, diagnostics: diagnostics } }
@@ -550,9 +492,9 @@ fn serve_entry_verdict_compile_decode(arm: String, doc: JsonValue) -> ServeEntry
         }
     }
   } else if arm == "unobserved" {
-    match json_required_string_member(doc: doc, key: "compile_detail") {
-      JsonStringMemberRefused { reason } => CompileUndecoded { detail: reason }
-      JsonStringMemberFound { value: detail } =>
+    match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "compile_detail") {
+      gunbc.actions_run_binding.JsonStringMemberRefused { reason } => CompileUndecoded { detail: reason }
+      gunbc.actions_run_binding.JsonStringMemberFound { value: detail } =>
         CompileDecoded { compile: ServeEntryCompileUnobserved { detail: detail } }
     }
   } else {
@@ -562,28 +504,28 @@ fn serve_entry_verdict_compile_decode(arm: String, doc: JsonValue) -> ServeEntry
   }
 }
 
-fn serve_entry_verdict_row_decode(doc: JsonValue) -> ServeEntryVerdictRowDecode {
-  match json_required_string_member(doc: doc, key: "subject_host") {
-    JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row subject_host is ", reason], "") }
-    JsonStringMemberFound { value: subject_host } =>
-      match json_required_string_member(doc: doc, key: "instance_id") {
-        JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row instance_id is ", reason], "") }
-        JsonStringMemberFound { value: instance_id } =>
-          match json_required_string_member(doc: doc, key: "source_revision") {
-            JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-            JsonStringMemberFound { value: source_revision } =>
-              match json_required_string_member(doc: doc, key: "entry") {
-                JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                JsonStringMemberFound { value: entry } =>
-                  match json_required_string_member(doc: doc, key: "argv_digest") {
-                    JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                    JsonStringMemberFound { value: argv_digest } =>
-                      match json_required_string_member(doc: doc, key: "compiler_bin_sha256_hex") {
-                        JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                        JsonStringMemberFound { value: compiler_bin_sha256_hex } =>
-                          match json_required_string_member(doc: doc, key: "compile_arm") {
-                            JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
-                            JsonStringMemberFound { value: arm } =>
+fn serve_entry_verdict_row_decode(doc: extdeps.languages.json.emit.JsonValue) -> ServeEntryVerdictRowDecode {
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "subject_host") {
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row subject_host is ", reason], "") }
+    gunbc.actions_run_binding.JsonStringMemberFound { value: subject_host } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "instance_id") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: join(["verdict row instance_id is ", reason], "") }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: instance_id } =>
+          match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "source_revision") {
+            gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+            gunbc.actions_run_binding.JsonStringMemberFound { value: source_revision } =>
+              match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "entry") {
+                gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                gunbc.actions_run_binding.JsonStringMemberFound { value: entry } =>
+                  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "argv_digest") {
+                    gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                    gunbc.actions_run_binding.JsonStringMemberFound { value: argv_digest } =>
+                      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "compiler_bin_sha256_hex") {
+                        gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                        gunbc.actions_run_binding.JsonStringMemberFound { value: compiler_bin_sha256_hex } =>
+                          match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "compile_arm") {
+                            gunbc.actions_run_binding.JsonStringMemberRefused { reason } => RowUndecoded { detail: reason }
+                            gunbc.actions_run_binding.JsonStringMemberFound { value: arm } =>
                               match serve_entry_verdict_compile_decode(arm: arm, doc: doc) {
                                 CompileUndecoded { detail } => RowUndecoded { detail: detail }
                                 CompileDecoded { compile } =>
@@ -609,21 +551,21 @@ fn serve_entry_verdict_row_decode(doc: JsonValue) -> ServeEntryVerdictRowDecode 
 }
 
 fn serve_entry_verdict_document_decode(raw: String) -> ServeEntryVerdictDocumentDecode {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap } =>
-      ServeEntryVerdictUndecoded { detail: join(["verdict document is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_required_string_member(doc: doc, key: "schema") {
-        JsonStringMemberRefused { reason } => ServeEntryVerdictUndecoded { detail: reason }
-        JsonStringMemberFound { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      ServeEntryVerdictUndecoded { detail: join(["verdict document is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason } => ServeEntryVerdictUndecoded { detail: reason }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
           if schema != serve_entry_verdict_schema {
             ServeEntryVerdictSchemaMismatch { expected: serve_entry_verdict_schema, seen: schema }
           } else {
-            match json_field(obj: doc, key: "rows") {
-              FieldRead { value: JsonArray { elements } } =>
+            match extdeps.languages.json.parse.json_field(obj: doc, key: "rows") {
+              extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements } } =>
                 fold(
                   elements,
-                  init: ServeEntryVerdictDocumentDecoded { rows: [] as List<ServeEntryVerdictRecord> },
+                  init: ServeEntryVerdictDocumentDecoded { rows: [] as std.types.List<ServeEntryVerdictRecord> },
                   f: (acc, e) => match acc {
                     ServeEntryVerdictSchemaMismatch { expected, seen } =>
                       ServeEntryVerdictSchemaMismatch { expected: expected, seen: seen }
@@ -685,7 +627,7 @@ type ServeEntryVerdictRowSelect
   | RowMissing { subject_host: String, instance_id: String }
 
 fn serve_entry_verdict_row_select(
-  rows: List<ServeEntryVerdictRecord>,
+  rows: std.types.List<ServeEntryVerdictRecord>,
   subject_host: String,
   instance_id: String,
 ) -> ServeEntryVerdictRowSelect {
@@ -710,8 +652,8 @@ type ServeEntryVerdictRosterAdmission
   | RosterRowForeign { subject_host: String, instance_id: String }
 
 fn serve_entry_verdict_roster_admission(
-  rows: List<ServeEntryVerdictRecord>,
-  roster: List<DesiredDeployment>,
+  rows: std.types.List<ServeEntryVerdictRecord>,
+  roster: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>,
 ) -> ServeEntryVerdictRosterAdmission {
   fold(
     rows,
@@ -757,8 +699,8 @@ fn admit_plan_serve_entry_record(
 }
 
 fn admit_plan_serve_entry_verdict(
-  rows: List<ServeEntryVerdictRecord>,
-  roster: List<DesiredDeployment>,
+  rows: std.types.List<ServeEntryVerdictRecord>,
+  roster: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>,
   subject_host: String,
   instance_id: String,
   expected_source_revision: String,
@@ -811,10 +753,10 @@ fn serve_entry_verdict_as_compile_verdict(consumption: ServeEntryVerdictConsumpt
   }
 }
 
-fn observe_plan_serve_entry_verdict(deployment: DesiredDeployment, verdict_dir: String) -> ServeEntryCompileVerdict {
-  let spec = selected_deployment_spec(row: deployment)
+fn observe_plan_serve_entry_verdict(deployment: gunbc.live_deploy.desired.DesiredDeployment, verdict_dir: String) -> ServeEntryCompileVerdict {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
   let path = serve_entry_verdict_path(verdict_dir: verdict_dir)
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     serve_entry_verdict_as_compile_verdict(
       consumption: ConsumedAbsent { detail: join(["could not read ", path, ": ", read.error], "") },
@@ -828,22 +770,22 @@ fn observe_plan_serve_entry_verdict(deployment: DesiredDeployment, verdict_dir: 
       ServeEntryVerdictUndecoded { detail } =>
         serve_entry_verdict_as_compile_verdict(consumption: ConsumedAbsent { detail: detail })
       ServeEntryVerdictDocumentDecoded { rows } => {
-        let root = git.Inspect.Toplevel()
-        let bin = witness_bin_release_path(root: root.path as String, bin_name: "gunbc")
-        match sha256sum_file_digest_via_shell(path: bin as NonEmptyStr) {
-          Sha256FileDigestUnavailable { path: wanted, reason } =>
+        let root = extdeps.git.inspect.git.Inspect.Toplevel()
+        let bin = gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path as String, bin_name: "gunbc")
+        match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: bin as std.types.NonEmptyStr) {
+          extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: wanted, reason } =>
             serve_entry_verdict_as_compile_verdict(
               consumption: ConsumedAbsent {
                 detail: join(["the release binary the swap admits (", wanted as String, ") has no readable digest: ", reason], ""),
               },
             )
-          Sha256FileDigest { digest } =>
+          extdeps.tools.sha256sum.Sha256FileDigest { digest } =>
             serve_entry_verdict_as_compile_verdict(
               consumption: admit_plan_serve_entry_verdict(
                 rows: rows,
-                roster: desired_deployment_roster(),
+                roster: gunbc.live_deploy.desired.desired_deployment_roster(),
                 subject_host: deployment.target.host.identity as String,
-                instance_id: instance_id_text(id: deployment.instance.instance_id),
+                instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id),
                 expected_source_revision: observe_checkout_head_hex(),
                 expected_entry: spec.service.serve_entry as String,
                 expected_argv_digest: serve_entry_argv_digest(spec: spec),
@@ -874,10 +816,10 @@ fn serve_entry_verdict_dir_refusal_text(dir: String, reason: String) -> String {
 
 fn probe_serve_entry_verdict_dir(verdict_dir: String) -> ServeEntryVerdictDirAdmission {
   let probe_path = join([verdict_dir, "/.serve_entry_verdict.probe"], "")
-  let probe = Filesystem.Write(path: probe_path, content: "")
+  let probe = extdeps.filesystem.filesystem_io.Filesystem.Write(path: probe_path, content: "")
   let admission = serve_entry_verdict_dir_admission(dir: verdict_dir, probe_success: probe.success, probe_error: probe.error)
   if probe.success {
-    let _ = Filesystem.Delete(path: probe_path)
+    let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: probe_path)
     admission
   } else {
     admission

@@ -1,205 +1,172 @@
 module gunbc.cloudflare.r2_staged_transfer
 
-import std.types { String, NonEmptyStr, Bool, Int, FilePath, HttpStatus, http_status_of }
-import std.delivery { Delivery, Answered, settled_by_answer, proven_not_sent, uncertain, is_open }
-import extdeps.ietf.http_semantics { http_status_is_success }
-import std.algebra { trim }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.shell
-import extdeps.shell.exec { ProcessObservation }
-import extdeps.exec.command { LocalExec }
-import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
-import extdeps.tools.curl { curl_sigv4_s3_upload_command, curl_sigv4_s3_download_command, curl_aws_sigv4_cli_tool, curl_s3_entity_tag_cli_tool, S3TransferReport, ReportStatus, ReportStatusAndEntityTag }
-import extdeps.object_storage { ObjectEntityTag, ObjectPutPrecondition, PutUnconditional, PutIfAbsent, PutIfMatch }
-import std.optional { Present, Absent }
-import gunbc.host.host_cli_dependency {
-  observe_host_cli_dependency,
-  HostCliDependencyPresent,
-  HostCliDependencyAbsent,
-}
-import extdeps.cloudflare.r2 {
-  R2ObjectLocator,
-  r2_object_url,
-  r2_s3_endpoint_host,
-  r2_s3_sigv4_region,
-}
-import gunbc.command_runner { run_shell_command_observe }
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.auth.netrc_binding { netrc_binding_path }
-import gunbc.cloudflare.r2_s3_netrc {
-  R2S3NetrcPlaced,
-  R2S3NetrcRefused,
-  R2S3NetrcRefusedResidueRemains,
-  place_r2_s3_netrc,
-  shred_r2_s3_netrc,
-}
 
 type S3TransferAnswer
-  = S3Answered { status: HttpStatus, tag: ObjectEntityTag? }
-  | S3NotAnswered { cause: NonEmptyStr }
+  = S3Answered { status: std.types.HttpStatus, tag: extdeps.object_storage.ObjectEntityTag? }
+  | S3NotAnswered { cause: std.types.NonEmptyStr }
 
 fn s3_stdout_line(stdout: String, index: Int) -> String {
   match split(s: stdout, delimiter: "\n").skip(index).first() {
-    Present { value: l } => trim(s: l)
-    Absent => ""
+    std.optional.Present { value: l } => std.algebra.trim(s: l)
+    std.optional.Absent => ""
   }
 }
 
-fn s3_entity_tag_of(stdout: String) -> ObjectEntityTag? {
+fn s3_entity_tag_of(stdout: String) -> extdeps.object_storage.ObjectEntityTag? {
   let raw = s3_stdout_line(stdout: stdout, index: 1)
-  if raw == "" { none } else { Present { value: ObjectEntityTag { value: raw as NonEmptyStr } } }
+  if raw == "" { none } else { std.optional.Present { value: extdeps.object_storage.ObjectEntityTag { value: raw as std.types.NonEmptyStr } } }
 }
 
-fn classify_s3_transfer(observation: ProcessObservation) -> S3TransferAnswer {
+fn classify_s3_transfer(observation: extdeps.shell.exec.ProcessObservation) -> S3TransferAnswer {
   let code = s3_stdout_line(stdout: observation.stdout, index: 0)
   if code == "000" {
     S3NotAnswered {
-      cause: concat("no HTTP status was received from the store: ", trim(s: observation.stderr)) as NonEmptyStr,
+      cause: concat("no HTTP status was received from the store: ", std.algebra.trim(s: observation.stderr)) as std.types.NonEmptyStr,
     }
   } else {
     match parse_int(s: code) {
-      Absent =>
+      std.optional.Absent =>
         S3NotAnswered {
-          cause: join(["the transport printed no HTTP status (exit ", to_string(observation.exit_code), "): ", trim(s: observation.stderr)], "") as NonEmptyStr,
+          cause: join(["the transport printed no HTTP status (exit ", to_string(observation.exit_code), "): ", std.algebra.trim(s: observation.stderr)], "") as std.types.NonEmptyStr,
         }
-      Present { value: n } =>
-        match http_status_of(n: n) {
-          Absent =>
+      std.optional.Present { value: n } =>
+        match std.types.http_status_of(n: n) {
+          std.optional.Absent =>
             S3NotAnswered {
-              cause: join(["the transport printed a status outside HTTP's range: ", code], "") as NonEmptyStr,
+              cause: join(["the transport printed a status outside HTTP's range: ", code], "") as std.types.NonEmptyStr,
             }
-          Present { value: status } => S3Answered { status: status, tag: s3_entity_tag_of(stdout: observation.stdout) }
+          std.optional.Present { value: status } => S3Answered { status: status, tag: s3_entity_tag_of(stdout: observation.stdout) }
         }
     }
   }
 }
 
-data s3_status_not_found: HttpStatus = 404
+data s3_status_not_found: std.types.HttpStatus = 404
 
-data s3_status_precondition_failed: HttpStatus = 412
+data s3_status_precondition_failed: std.types.HttpStatus = 412
 
 type R2PutAnswer
-  = R2ObjectStored { tag: ObjectEntityTag? }
+  = R2ObjectStored { tag: extdeps.object_storage.ObjectEntityTag? }
   | R2ObjectAlreadyPresent
   | R2ObjectTagMoved
-  | R2PutStoreRefused { cause: NonEmptyStr }
+  | R2PutStoreRefused { cause: std.types.NonEmptyStr }
 
-type R2PutVerdict = Delivery<R2PutAnswer, NonEmptyStr>
+type R2PutVerdict = std.delivery.Delivery<R2PutAnswer, std.types.NonEmptyStr>
 
 fn r2_put_verdict_needs_readback(verdict: R2PutVerdict) -> Bool {
-  is_open(d: verdict)
+  std.delivery.is_open(d: verdict)
     || match verdict {
-         Answered { answer: R2ObjectAlreadyPresent, running: _ } => true
+         std.delivery.Answered { answer: R2ObjectAlreadyPresent, running: _ } => true
          _ => false
        }
 }
 
-fn classify_r2_put(precondition: ObjectPutPrecondition, answer: S3TransferAnswer, stderr: String) -> R2PutVerdict {
+fn classify_r2_put(precondition: extdeps.object_storage.ObjectPutPrecondition, answer: S3TransferAnswer, stderr: String) -> R2PutVerdict {
   match answer {
     S3NotAnswered { cause: cause } =>
-      uncertain(cause: concat("the PUT may have committed, no verdict was received; reconcile by fetching the key: ", cause as String) as NonEmptyStr)
+      std.delivery.uncertain(cause: concat("the PUT may have committed, no verdict was received; reconcile by fetching the key: ", cause as String) as std.types.NonEmptyStr)
     S3Answered { status: status, tag: tag } =>
-      if http_status_is_success(status: status) {
-        settled_by_answer(answer: R2ObjectStored { tag: tag })
+      if extdeps.ietf.http_semantics.http_status_is_success(status: status) {
+        std.delivery.settled_by_answer(answer: R2ObjectStored { tag: tag })
       } else if status == s3_status_precondition_failed {
         match precondition {
-          PutIfAbsent => settled_by_answer(answer: R2ObjectAlreadyPresent)
-          PutIfMatch { tag: _ } => settled_by_answer(answer: R2ObjectTagMoved)
-          PutUnconditional => settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" as NonEmptyStr })
+          extdeps.object_storage.PutIfAbsent => std.delivery.settled_by_answer(answer: R2ObjectAlreadyPresent)
+          extdeps.object_storage.PutIfMatch { tag: _ } => std.delivery.settled_by_answer(answer: R2ObjectTagMoved)
+          extdeps.object_storage.PutUnconditional => std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" as std.types.NonEmptyStr })
         }
-      } else if mutation_status_is_commit_ambiguous(status: status) {
-        uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", trim(s: stderr)], "") as NonEmptyStr)
+      } else if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
+        std.delivery.uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr)
       } else {
-        settled_by_answer(answer: R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status), ": ", trim(s: stderr)], "") as NonEmptyStr })
+        std.delivery.settled_by_answer(answer: R2PutStoreRefused { cause: join(["the store refused the PUT with ", to_string(status), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr })
       }
   }
 }
 
 type R2FetchVerdict
-  = R2FetchStagedAt { staged_path: NonEmptyStr, tag: ObjectEntityTag? }
+  = R2FetchStagedAt { staged_path: std.types.NonEmptyStr, tag: extdeps.object_storage.ObjectEntityTag? }
   | R2FetchAbsent
-  | R2FetchRefused { cause: NonEmptyStr }
-  | R2FetchUnanswered { cause: NonEmptyStr }
+  | R2FetchRefused { cause: std.types.NonEmptyStr }
+  | R2FetchUnanswered { cause: std.types.NonEmptyStr }
 
-fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: NonEmptyStr, stderr: String) -> R2FetchVerdict {
+fn classify_r2_fetch(answer: S3TransferAnswer, staged_path: std.types.NonEmptyStr, stderr: String) -> R2FetchVerdict {
   match answer {
     S3NotAnswered { cause: cause } => R2FetchUnanswered { cause: cause }
     S3Answered { status: status, tag: tag } =>
-      if http_status_is_success(status: status) {
+      if extdeps.ietf.http_semantics.http_status_is_success(status: status) {
         R2FetchStagedAt { staged_path: staged_path, tag: tag }
       } else if status == s3_status_not_found {
         R2FetchAbsent
       } else {
         R2FetchRefused {
-          cause: join(["the store refused the GET with ", to_string(status), ": ", trim(s: stderr)], "") as NonEmptyStr,
+          cause: join(["the store refused the GET with ", to_string(status), ": ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr,
         }
       }
   }
 }
 
 type R2TransferTarget {
-  locator: R2ObjectLocator
-  access_key_id: NonEmptyStr
-  token_value: SecretRef
-  precondition: ObjectPutPrecondition
-  report: S3TransferReport
+  locator: extdeps.cloudflare.r2.R2ObjectLocator
+  access_key_id: std.types.NonEmptyStr
+  token_value: extdeps.cloud.gcp.secret_ref.SecretRef
+  precondition: extdeps.object_storage.ObjectPutPrecondition
+  report: extdeps.tools.curl.S3TransferReport
 }
 
 type WriteCredentialCustody
   = WriteCredentialShredded
-  | WriteCredentialResidueRemains { cause: NonEmptyStr }
+  | WriteCredentialResidueRemains { cause: std.types.NonEmptyStr }
 
 type R2Put {
   verdict: R2PutVerdict
   credential: WriteCredentialCustody
 }
 
-data credential_residue_cause: NonEmptyStr = "the write credential's private directory could not be removed; credential material may remain and requires cleanup"
+data credential_residue_cause: std.types.NonEmptyStr = "the write credential's private directory could not be removed; credential material may remain and requires cleanup"
 
 type R2TransportStanding
   = R2TransportPresent
-  | R2TransportAbsent { cause: NonEmptyStr }
+  | R2TransportAbsent { cause: std.types.NonEmptyStr }
 
-fn r2_transport_present(report: S3TransferReport) -> R2TransportStanding {
-  match observe_host_cli_dependency(tool: match report { ReportStatus => curl_aws_sigv4_cli_tool  ReportStatusAndEntityTag => curl_s3_entity_tag_cli_tool }) {
-    HostCliDependencyAbsent { absence: absence } =>
+fn r2_transport_present(report: extdeps.tools.curl.S3TransferReport) -> R2TransportStanding {
+  match gunbc.host.host_cli_dependency.observe_host_cli_dependency(tool: match report { extdeps.tools.curl.ReportStatus => extdeps.tools.curl.curl_aws_sigv4_cli_tool  extdeps.tools.curl.ReportStatusAndEntityTag => extdeps.tools.curl.curl_s3_entity_tag_cli_tool }) {
+    gunbc.host.host_cli_dependency.HostCliDependencyAbsent { absence: absence } =>
       R2TransportAbsent {
-        cause: join(["THE TRANSPORT IS NOT ON THIS HOST: ", absence.tool as String, " (", absence.hint, ")"], "") as NonEmptyStr,
+        cause: join(["THE TRANSPORT IS NOT ON THIS HOST: ", absence.tool as String, " (", absence.hint, ")"], "") as std.types.NonEmptyStr,
       }
-    HostCliDependencyPresent => R2TransportPresent
+    gunbc.host.host_cli_dependency.HostCliDependencyPresent => R2TransportPresent
   }
 }
 
-fn put_refused_before_transfer(cause: NonEmptyStr) -> R2Put {
-  R2Put { verdict: proven_not_sent(cause: cause), credential: WriteCredentialShredded }
+fn put_refused_before_transfer(cause: std.types.NonEmptyStr) -> R2Put {
+  R2Put { verdict: std.delivery.proven_not_sent(cause: cause), credential: WriteCredentialShredded }
 }
 
-fn r2_put_staged_file(target: R2TransferTarget, local_path: FilePath, token_source: AccessTokenSource) -> R2Put {
+fn r2_put_staged_file(target: R2TransferTarget, local_path: std.types.FilePath, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> R2Put {
   match r2_transport_present(report: target.report) {
     R2TransportAbsent { cause: cause } => put_refused_before_transfer(cause: cause)
     R2TransportPresent =>
-      match place_r2_s3_netrc(
-        host: r2_s3_endpoint_host(endpoint: target.locator.endpoint) as NonEmptyStr,
+      match gunbc.cloudflare.r2_s3_netrc.place_r2_s3_netrc(
+        host: extdeps.cloudflare.r2.r2_s3_endpoint_host(endpoint: target.locator.endpoint) as std.types.NonEmptyStr,
         access_key_id: target.access_key_id,
         token_value: target.token_value,
         token_source: token_source,
       ) {
-        R2S3NetrcRefused { cause: cause } => put_refused_before_transfer(cause: cause)
-        R2S3NetrcRefusedResidueRemains { cause: cause } =>
-          R2Put { verdict: proven_not_sent(cause: cause), credential: WriteCredentialResidueRemains { cause: cause } }
-        R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
-          let observed = run_shell_command_observe(
-            command: curl_sigv4_s3_upload_command(
-              url: r2_object_url(locator: target.locator),
+        gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => put_refused_before_transfer(cause: cause)
+        gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } =>
+          R2Put { verdict: std.delivery.proven_not_sent(cause: cause), credential: WriteCredentialResidueRemains { cause: cause } }
+        gunbc.cloudflare.r2_s3_netrc.R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
+          let observed = gunbc.command_runner.run_shell_command_observe(
+            command: extdeps.tools.curl.curl_sigv4_s3_upload_command(
+              url: extdeps.cloudflare.r2.r2_object_url(locator: target.locator),
               local_path: local_path as String,
-              netrc_path: netrc_binding_path(binding: binding),
-              sigv4_region: r2_s3_sigv4_region,
+              netrc_path: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding),
+              sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region,
               precondition: target.precondition,
               report: target.report,
             ),
-            transport: LocalExec,
+            transport: extdeps.exec.command.LocalExec,
           )
-          let shredded = shred_r2_s3_netrc(workspace: workspace)
+          let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
           R2Put {
             verdict: classify_r2_put(precondition: target.precondition, answer: classify_s3_transfer(observation: observed), stderr: observed.stderr),
             credential: if shredded { WriteCredentialShredded } else { WriteCredentialResidueRemains { cause: credential_residue_cause } },
@@ -219,20 +186,20 @@ fn r2_put_is_clean(put: R2Put) -> Bool {
 type R2StagingCustody
   = R2StagingNotCreated
   | R2StagingRemoved
-  | R2StagingResidue { path: NonEmptyStr }
+  | R2StagingResidue { path: std.types.NonEmptyStr }
 
-fn r2_release_staging(dir: NonEmptyStr) -> R2StagingCustody {
-  if shell.Remove.RecursiveForce(path: dir as FilePath).success { R2StagingRemoved } else { R2StagingResidue { path: dir } }
+fn r2_release_staging(dir: std.types.NonEmptyStr) -> R2StagingCustody {
+  if extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success { R2StagingRemoved } else { R2StagingResidue { path: dir } }
 }
 
 type R2Fetch
-  = R2FetchStaged { staged_path: NonEmptyStr, staging_dir: NonEmptyStr, tag: ObjectEntityTag? }
+  = R2FetchStaged { staged_path: std.types.NonEmptyStr, staging_dir: std.types.NonEmptyStr, tag: extdeps.object_storage.ObjectEntityTag? }
   | R2FetchObjectAbsent { staging: R2StagingCustody }
-  | R2FetchStoreRefused { cause: NonEmptyStr, staging: R2StagingCustody }
-  | R2FetchTransportUnanswered { cause: NonEmptyStr, staging: R2StagingCustody }
-  | R2FetchLocalFailure { cause: NonEmptyStr, staging: R2StagingCustody }
+  | R2FetchStoreRefused { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
+  | R2FetchTransportUnanswered { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
+  | R2FetchLocalFailure { cause: std.types.NonEmptyStr, staging: R2StagingCustody }
 
-fn r2_fetch_of_verdict(verdict: R2FetchVerdict, staging_dir: NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
+fn r2_fetch_of_verdict(verdict: R2FetchVerdict, staging_dir: std.types.NonEmptyStr, released: R2StagingCustody) -> R2Fetch {
   match verdict {
     R2FetchStagedAt { staged_path: p, tag: t } => R2FetchStaged { staged_path: p, staging_dir: staging_dir, tag: t }
     R2FetchAbsent => R2FetchObjectAbsent { staging: released }
@@ -252,36 +219,36 @@ fn r2_fetch_retains_staging(verdict: R2FetchVerdict) -> Bool {
 
 data r2_staged_object_basename: String = "object"
 
-fn r2_fetch_into_staging(target: R2TransferTarget, token_source: AccessTokenSource) -> R2Fetch {
+fn r2_fetch_into_staging(target: R2TransferTarget, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> R2Fetch {
   match r2_transport_present(report: target.report) {
     R2TransportAbsent { cause: cause } => R2FetchLocalFailure { cause: cause, staging: R2StagingNotCreated }
     R2TransportPresent => {
-      let staging = shell.Mktemp.Dir()
+      let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
         R2FetchLocalFailure { cause: "no private directory could be minted to stage the store's bytes, so nothing was fetched", staging: R2StagingNotCreated }
       } else {
-        let dir = staging.path as NonEmptyStr
-        let staged_path = join([dir as String, "/", r2_staged_object_basename], "") as NonEmptyStr
-        match place_r2_s3_netrc(
-          host: r2_s3_endpoint_host(endpoint: target.locator.endpoint) as NonEmptyStr,
+        let dir = staging.path as std.types.NonEmptyStr
+        let staged_path = join([dir as String, "/", r2_staged_object_basename], "") as std.types.NonEmptyStr
+        match gunbc.cloudflare.r2_s3_netrc.place_r2_s3_netrc(
+          host: extdeps.cloudflare.r2.r2_s3_endpoint_host(endpoint: target.locator.endpoint) as std.types.NonEmptyStr,
           access_key_id: target.access_key_id,
           token_value: target.token_value,
           token_source: token_source,
         ) {
-          R2S3NetrcRefused { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
-          R2S3NetrcRefusedResidueRemains { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
-          R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
-            let observed = run_shell_command_observe(
-              command: curl_sigv4_s3_download_command(
-                url: r2_object_url(locator: target.locator),
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: cause } => R2FetchLocalFailure { cause: cause, staging: r2_release_staging(dir: dir) }
+          gunbc.cloudflare.r2_s3_netrc.R2S3NetrcPlaced { binding: binding, workspace: workspace } => {
+            let observed = gunbc.command_runner.run_shell_command_observe(
+              command: extdeps.tools.curl.curl_sigv4_s3_download_command(
+                url: extdeps.cloudflare.r2.r2_object_url(locator: target.locator),
                 destination: staged_path as String,
-                netrc_path: netrc_binding_path(binding: binding),
-                sigv4_region: r2_s3_sigv4_region,
+                netrc_path: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding),
+                sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region,
                 report: target.report,
               ),
-              transport: LocalExec,
+              transport: extdeps.exec.command.LocalExec,
             )
-            let shredded = shred_r2_s3_netrc(workspace: workspace)
+            let shredded = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
             if shredded == false {
               R2FetchLocalFailure { cause: "the read credential's private directory could not be removed after the GET; credential material may remain and requires cleanup, and the fetch is not reported as staged", staging: r2_release_staging(dir: dir) }
             } else {

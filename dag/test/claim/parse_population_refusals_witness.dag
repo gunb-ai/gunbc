@@ -1,35 +1,32 @@
 module test.claim.parse_population_refusals_witness
 
-import std.types { String, Bool, Int, List }
-import gunbc.parse_population_refusals { RefusalClass, parse_population_declared_refusal_classes }
-import gunbc.rung_drop.standing { standing_rung_drops }
 
-data control_class_naming_no_drop: RefusalClass = RefusalClass {
+data control_class_naming_no_drop: gunbc.parse_population_refusals.RefusalClass = gunbc.parse_population_refusals.RefusalClass {
   drop: "control.no.such.drop",
   cause: "parse_g0_tokens_remain",
   keys: ["dag:control/one.dag"]
 }
 
-data control_classes_sharing_a_module: List<RefusalClass> = [
-  RefusalClass { drop: "control.one", cause: "parse_g0_tokens_remain", keys: ["dag:control/one.dag", "dag:control/two.dag"] },
-  RefusalClass { drop: "control.two", cause: "parse_declaration_marker_not_test", keys: ["dag:control/two.dag"] }
+data control_classes_sharing_a_module: std.types.List<gunbc.parse_population_refusals.RefusalClass> = [
+  gunbc.parse_population_refusals.RefusalClass { drop: "control.one", cause: "parse_g0_tokens_remain", keys: ["dag:control/one.dag", "dag:control/two.dag"] },
+  gunbc.parse_population_refusals.RefusalClass { drop: "control.two", cause: "parse_declaration_marker_not_test", keys: ["dag:control/two.dag"] }
 ]
 
-data control_class_without_members: RefusalClass = RefusalClass {
+data control_class_without_members: gunbc.parse_population_refusals.RefusalClass = gunbc.parse_population_refusals.RefusalClass {
   drop: "control.empty.class",
   cause: "parse_g0_tokens_remain",
   keys: []
 }
 
-fn standing_drop_identities() -> List<String> {
-  map(standing_rung_drops(), d => (d.identity as String))
+fn standing_drop_identities() -> std.types.List<String> {
+  map(gunbc.rung_drop.standing.standing_rung_drops(), d => (d.identity as String))
 }
 
-fn class_names_a_standing_drop(group: RefusalClass, standing: List<String>) -> Bool {
+fn class_names_a_standing_drop(group: gunbc.parse_population_refusals.RefusalClass, standing: std.types.List<String>) -> Bool {
   any(standing, identity => identity == group.drop)
 }
 
-fn drop_has_a_class(identity: String, classes: List<RefusalClass>) -> Bool {
+fn drop_has_a_class(identity: String, classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>) -> Bool {
   any(classes, group => group.drop == identity)
 }
 
@@ -37,20 +34,20 @@ fn is_population_parse_drop(identity: String) -> Bool {
   identity.starts_with(prefix: "population_parse_")
 }
 
-fn class_has_members(group: RefusalClass) -> Bool {
+fn class_has_members(group: gunbc.parse_population_refusals.RefusalClass) -> Bool {
   length(xs: group.keys) > 0
 }
 
-fn classes_naming(classes: List<RefusalClass>, key: String) -> Int {
+fn classes_naming(classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>, key: String) -> Int {
   length(xs: filter(classes, group => any(group.keys, member => member == key)))
 }
 
-fn every_member_is_in_one_class(classes: List<RefusalClass>) -> Bool {
+fn every_member_is_in_one_class(classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>) -> Bool {
   all(classes, group => all(group.keys, key => classes_naming(classes: classes, key: key) == 1))
 }
 
 test fn every_declared_class_names_a_standing_rung_drop() -> Bool {
-  all(parse_population_declared_refusal_classes(), group => class_names_a_standing_drop(group: group, standing: standing_drop_identities()))
+  all(gunbc.parse_population_refusals.parse_population_declared_refusal_classes(), group => class_names_a_standing_drop(group: group, standing: standing_drop_identities()))
 }
 
 test fn a_class_naming_no_rostered_drop_is_not_accepted() -> Bool {
@@ -60,17 +57,17 @@ test fn a_class_naming_no_rostered_drop_is_not_accepted() -> Bool {
 test fn every_standing_population_parse_drop_has_a_class() -> Bool {
   all(
     filter(standing_drop_identities(), identity => is_population_parse_drop(identity: identity)),
-    identity => drop_has_a_class(identity: identity, classes: parse_population_declared_refusal_classes())
+    identity => drop_has_a_class(identity: identity, classes: gunbc.parse_population_refusals.parse_population_declared_refusal_classes())
   )
 }
 
 test fn a_standing_population_parse_drop_without_a_class_is_not_accepted() -> Bool {
-  let no_classes: List<RefusalClass> = []
+  let no_classes: std.types.List<gunbc.parse_population_refusals.RefusalClass> = []
   drop_has_a_class(identity: "population_parse_control", classes: no_classes) == false
 }
 
 test fn every_declared_class_has_members() -> Bool {
-  all(parse_population_declared_refusal_classes(), group => class_has_members(group: group))
+  all(gunbc.parse_population_refusals.parse_population_declared_refusal_classes(), group => class_has_members(group: group))
 }
 
 test fn a_class_without_members_is_not_accepted() -> Bool {
@@ -78,7 +75,7 @@ test fn a_class_without_members_is_not_accepted() -> Bool {
 }
 
 test fn every_declared_module_is_in_exactly_one_class() -> Bool {
-  every_member_is_in_one_class(classes: parse_population_declared_refusal_classes())
+  every_member_is_in_one_class(classes: gunbc.parse_population_refusals.parse_population_declared_refusal_classes())
 }
 
 test fn a_module_named_by_two_classes_is_not_accepted() -> Bool {

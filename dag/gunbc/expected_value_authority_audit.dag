@@ -1,44 +1,40 @@
 module gunbc.expected_value_authority_audit
 
-import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import gunbc.semantic_conformance { PrimarySemanticAuthority }
 
 type AuditDerivationBasis
   = DerivedFromReferenceClosure {
-      relation_producer: DeclarationRef
+      relation_producer: std.decl_ref.DeclarationRef
     }
   | DerivedFromAuthoredAuthorityBinding {
-      binding_producer: DeclarationRef
+      binding_producer: std.decl_ref.DeclarationRef
     }
-  | BasisUnavailable { reason: NonEmptyStr }
+  | BasisUnavailable { reason: std.types.NonEmptyStr }
 
 type ExpectedValueOrigin
   = IndependentOfImplementation {
-      authority: PrimarySemanticAuthority,
-      judged_against_closure: DeclarationRef
+      authority: gunbc.semantic_conformance.PrimarySemanticAuthority,
+      judged_against_closure: std.decl_ref.DeclarationRef
     }
   | DerivedThroughEvaluatorUnderTest {
-      deriving_producer: DeclarationRef,
-      judged_against_closure: DeclarationRef
+      deriving_producer: std.decl_ref.DeclarationRef,
+      judged_against_closure: std.decl_ref.DeclarationRef
     }
-  | OriginUnmeasured { reason: NonEmptyStr }
+  | OriginUnmeasured { reason: std.types.NonEmptyStr }
 
 type AuditRow {
-  claim: DeclarationRef
+  claim: std.decl_ref.DeclarationRef
   origin: ExpectedValueOrigin
   basis: AuditDerivationBasis
 }
 
 type AuditPartition
-  = PartitionUnmeasured { subject_universe: NonEmptyStr, blocked_on: NonEmptyStr }
+  = PartitionUnmeasured { subject_universe: std.types.NonEmptyStr, blocked_on: std.types.NonEmptyStr }
   | PartitionMeasured {
-      rows: List<AuditRow>,
-      subject_universe: NonEmptyStr,
-      measured_revision: CommitSha,
-      producer: DeclarationRef,
-      command: NonEmptyStr
+      rows: std.types.List<AuditRow>,
+      subject_universe: std.types.NonEmptyStr,
+      measured_revision: std.types.CommitSha,
+      producer: std.decl_ref.DeclarationRef,
+      command: std.types.NonEmptyStr
     }
 
 fn partition_is_measured(p: AuditPartition) -> Bool {
@@ -71,8 +67,8 @@ fn origin_is_unmeasured(o: ExpectedValueOrigin) -> Bool {
 }
 
 type AuditRefusalCause
-  = RowClaimsOriginWithoutBasis { claim: DeclarationRef }
-  | RowDuplicated { claim: DeclarationRef }
+  = RowClaimsOriginWithoutBasis { claim: std.decl_ref.DeclarationRef }
+  | RowDuplicated { claim: std.decl_ref.DeclarationRef }
   | MeasuredPartitionCarriesNoRows
 
 fn basis_is_available(b: AuditDerivationBasis) -> Bool {
@@ -83,13 +79,13 @@ fn basis_is_available(b: AuditDerivationBasis) -> Bool {
   }
 }
 
-fn claim_occurrence_count(rows: List<AuditRow>, claim: DeclarationRef) -> Int {
+fn claim_occurrence_count(rows: std.types.List<AuditRow>, claim: std.decl_ref.DeclarationRef) -> Int {
   fold(rows, init: 0, f: fn(acc, r) {
-    if declaration_ref_eq(a: r.claim, b: claim) { acc + 1 } else { acc }
+    if std.decl_ref.declaration_ref_eq(a: r.claim, b: claim) { acc + 1 } else { acc }
   })
 }
 
-fn audit_row_refusal_causes(rows: List<AuditRow>) -> List<AuditRefusalCause> {
+fn audit_row_refusal_causes(rows: std.types.List<AuditRow>) -> std.types.List<AuditRefusalCause> {
   fold(rows, init: [], f: fn(acc, r) {
     if !basis_is_available(b: r.basis) && !origin_is_unmeasured(o: r.origin) {
       concat(acc, [RowClaimsOriginWithoutBasis { claim: r.claim }])
@@ -103,7 +99,7 @@ fn audit_row_refusal_causes(rows: List<AuditRow>) -> List<AuditRefusalCause> {
   })
 }
 
-fn audit_partition_refusal_causes(p: AuditPartition) -> List<AuditRefusalCause> {
+fn audit_partition_refusal_causes(p: AuditPartition) -> std.types.List<AuditRefusalCause> {
   match p {
     PartitionUnmeasured { subject_universe: _, blocked_on: _ } => []
     PartitionMeasured {
@@ -113,7 +109,7 @@ fn audit_partition_refusal_causes(p: AuditPartition) -> List<AuditRefusalCause> 
       producer: _,
       command: _
     } =>
-      if length(xs: rows) == 0 {
+      if std.algebra.length(xs: rows) == 0 {
         [MeasuredPartitionCarriesNoRows]
       } else {
         audit_row_refusal_causes(rows: rows)
@@ -121,13 +117,13 @@ fn audit_partition_refusal_causes(p: AuditPartition) -> List<AuditRefusalCause> 
   }
 }
 
-fn count_rows_with_origin_independent(rows: List<AuditRow>, want_independent: Bool) -> Int {
+fn count_rows_with_origin_independent(rows: std.types.List<AuditRow>, want_independent: Bool) -> Int {
   fold(rows, init: 0, f: fn(acc, r) {
     if origin_is_independent(o: r.origin) == want_independent { acc + 1 } else { acc }
   })
 }
 
 data v2_test_claim_expected_value_partition: AuditPartition = PartitionUnmeasured {
-  subject_universe: "every enrolled v2 test.claim under src/v2/test/claim" as NonEmptyStr,
-  blocked_on: "a reference-closure relation able to decide, for a named test.claim's expected-side expression, whether every producer it reaches lies inside the subject's own implementation closure; v2.lens.reference_deps is the nearest existing producer of that relation. The lane is additionally under a model-work-only gate that forbids corpus-wide measurement until released." as NonEmptyStr,
+  subject_universe: "every enrolled v2 test.claim under src/v2/test/claim" as std.types.NonEmptyStr,
+  blocked_on: "a reference-closure relation able to decide, for a named test.claim's expected-side expression, whether every producer it reaches lies inside the subject's own implementation closure; v2.lens.reference_deps is the nearest existing producer of that relation. The lane is additionally under a model-work-only gate that forbids corpus-wide measurement until released." as std.types.NonEmptyStr,
 }

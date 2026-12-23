@@ -1,16 +1,13 @@
 module gunbc.census_rendered_pair_seed_growth
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth { SeedGrowthJustification }
-import std.decl_ref { DeclarationRef, NamedField, WholeDeclaration }
 
-data census_rendered_pair_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+data census_rendered_pair_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "RenderedPair", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "CompileDiagnosticCensusRow", field: NamedField { field_name: "rendered_pair" } }
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "RenderedPair", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "CompileDiagnosticCensusRow", field: std.decl_ref.NamedField { field_name: "rendered_pair" } }
   ],
   reason: "The pair lives in the host because the census is a host builtin and the diagnostic population is a host type: v1.std.core CompilerDiagnostic declares expected and got as String fields on exactly the pair-bearing variants, and the ONLY authority that names those variants is a total match over that type -- which is hand Rust by the same law that put compile_clean_diagnostic_histogram_key there (gunbc.recurring_failure_mode.regen_candidate_reverts_hand_authored_mirror forbids hand items in the generated mirrors, so the extractor cannot sit beside them in the emitted file). The fold asks the pair question per group after grouping, so Uniform/Varied/Absent is a property of a group's CLASS, established by the extractor's totality, never by per-diagnostic data. REJECTED alternatives: (a) a String pair field -- re-invents the diagnostic text as an untyped string the witness would have to parse, the medium-as-string class gunbc.design_argument::single_authority refuses; (b) a three-arm enum without Absent -- would force every pairless class to fabricate a pair, which is inventing output the compiler did not produce; (c) putting the distinct-pair LIST on Varied -- what a group hides is HOW MANY pairs it merged, and the count is the property the census row needs (the individual pairs of a varied group belong to the diagnostic, not to the aggregate).",
-  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Same trigger as gunbc.fixture_render_selection_seed_growth: when compile_dag_diagnostic_census is a MODELED operation rather than a host builtin, the diagnostic population is a modeled type, its pair-bearing variants are modeled fields, and this fold, its extractor, and this receipt's enum are substrate work -- delete the rows then and migrate the witnesses with the instrument.",
   current_boundary: "The histogram match identifies rendered pairs. The census fold counts distinct pairs per class, subject and severity. The interpreter projects Uniform or Varied to the model."
 }

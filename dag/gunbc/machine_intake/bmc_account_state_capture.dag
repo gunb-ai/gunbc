@@ -1,55 +1,41 @@
 module gunbc.machine_intake.bmc_account_state_capture
 
-import std.types { Bool, List, NonEmptyStr, String }
-import gunbc.machine_intake.bmc_secure {
-  BmcSuppliedAccountStateTransport, BmcSuppliedResponse, BmcBreakGlassReading,
-  BreakGlassUnmaterializable,
-  BmcRedfishAccountCensusReading, BmcRedfishCensusServed, BmcRedfishCensusUnmodeled, BmcRedfishAccountCensusEntry,
-}
-import gunbc.machine_intake.bmc_account_state_parsers {
-  ipmi_authenticated_census_read, IpmiCensusAccepted, IpmiCensusAuthenticationRefused, IpmiCensusUnreadable,
-  redfish_account_names_from_collection, AccountsCollectionRead, AccountsCollectionUnreadable,
-  redfish_account_service_lockout_from_body,
-  ipmi_lan_threshold_from_print,
-  redfish_service_root_verdict_from_body, ServiceRootServed, ServiceRootNotServed, ServiceRootUnrecognized,
-}
-import extdeps.bmc.ipmi_channel { IpmiChannelCensusMember, IpmiChannelNumber, IpmiUserChannelAccess, ipmi_controller_channel_census }
 
 type BmcAccountStateCaptures {
-  channel: IpmiChannelNumber
-  channel_members: List<IpmiChannelCensusMember>
-  redfish_census: BmcRedfishAccountCensusReading
-  census_answer: BmcSuppliedResponse
-  redfish_accounts_answer: BmcSuppliedResponse
-  redfish_surface_answer: BmcSuppliedResponse
-  account_service_answer: BmcSuppliedResponse
-  lan_config_answer: BmcSuppliedResponse
+  channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber
+  channel_members: std.types.List<extdeps.bmc.ipmi_channel.IpmiChannelCensusMember>
+  redfish_census: gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading
+  census_answer: gunbc.machine_intake.bmc_secure.BmcSuppliedResponse
+  redfish_accounts_answer: gunbc.machine_intake.bmc_secure.BmcSuppliedResponse
+  redfish_surface_answer: gunbc.machine_intake.bmc_secure.BmcSuppliedResponse
+  account_service_answer: gunbc.machine_intake.bmc_secure.BmcSuppliedResponse
+  lan_config_answer: gunbc.machine_intake.bmc_secure.BmcSuppliedResponse
 }
 
 type BmcAccountStateCaptureRefusal
-  = UserAccessRowsUndecodable { detail: NonEmptyStr }
-  | AccountsCollectionUndecodableWhileServed { detail: NonEmptyStr }
-  | CensusNamesDisagreeWithCollection { detail: NonEmptyStr }
-  | ServedCensusClaimedWithoutSurface { detail: NonEmptyStr }
-  | RedfishSurfaceUndecodable { detail: NonEmptyStr }
+  = UserAccessRowsUndecodable { detail: std.types.NonEmptyStr }
+  | AccountsCollectionUndecodableWhileServed { detail: std.types.NonEmptyStr }
+  | CensusNamesDisagreeWithCollection { detail: std.types.NonEmptyStr }
+  | ServedCensusClaimedWithoutSurface { detail: std.types.NonEmptyStr }
+  | RedfishSurfaceUndecodable { detail: std.types.NonEmptyStr }
 
 type BmcAccountStateCaptureOutcome
-  = CapturedTransportAssembled { transport: BmcSuppliedAccountStateTransport }
+  = CapturedTransportAssembled { transport: gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport }
   | CapturedTransportUndecodable { cause: BmcAccountStateCaptureRefusal }
 
-fn name_present(names: List<String>, target: String) -> Bool {
+fn name_present(names: std.types.List<String>, target: String) -> Bool {
   names.any(n => n == target)
 }
 
-fn every_entry_name_in_collection(entries: List<BmcRedfishAccountCensusEntry>, names: List<String>) -> Bool {
+fn every_entry_name_in_collection(entries: std.types.List<gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry>, names: std.types.List<String>) -> Bool {
   entries.all(e => name_present(names: names, target: e.name))
 }
 
-fn every_collection_name_in_entries(names: List<String>, entries: List<BmcRedfishAccountCensusEntry>) -> Bool {
+fn every_collection_name_in_entries(names: std.types.List<String>, entries: std.types.List<gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry>) -> Bool {
   names.all(n => entry_named_present(entries: entries, target: n))
 }
 
-fn entry_named_present(entries: List<BmcRedfishAccountCensusEntry>, target: String) -> Bool {
+fn entry_named_present(entries: std.types.List<gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry>, target: String) -> Bool {
   entries.any(e => e.name == target)
 }
 
@@ -59,11 +45,11 @@ fn assemble_account_state_transport(captures: BmcAccountStateCaptures) -> BmcAcc
     decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_live", decl_name: "bmc_account_state_live_read"),
   ]
 {
-  match redfish_service_root_verdict_from_body(body: captures.redfish_surface_answer.response) {
-    ServiceRootUnrecognized { detail: d } =>
+  match gunbc.machine_intake.bmc_account_state_parsers.redfish_service_root_verdict_from_body(body: captures.redfish_surface_answer.response) {
+    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootUnrecognized { detail: d } =>
       CapturedTransportUndecodable { cause: RedfishSurfaceUndecodable { detail: d } }
-    ServiceRootServed => assemble_break_glass(captures: captures, surface_served: true)
-    ServiceRootNotServed { detail: _ } => assemble_break_glass(captures: captures, surface_served: false)
+    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootServed => assemble_break_glass(captures: captures, surface_served: true)
+    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootNotServed { detail: _ } => assemble_break_glass(captures: captures, surface_served: false)
   }
 }
 
@@ -71,28 +57,28 @@ fn assemble_break_glass(captures: BmcAccountStateCaptures, surface_served: Bool)
   assemble_rows(
     captures: captures,
     surface_served: surface_served,
-    bg: BreakGlassUnmaterializable { detail: "break-glass is the managed generation on this board; no separate user-test was captured" as NonEmptyStr }
+    bg: gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: "break-glass is the managed generation on this board; no separate user-test was captured" as std.types.NonEmptyStr }
   )
 }
 
-fn assemble_rows(captures: BmcAccountStateCaptures, surface_served: Bool, bg: BmcBreakGlassReading) -> BmcAccountStateCaptureOutcome {
-  match ipmi_authenticated_census_read(text: captures.census_answer.response, channel: captures.channel) {
-    IpmiCensusUnreadable { detail: d } =>
+fn assemble_rows(captures: BmcAccountStateCaptures, surface_served: Bool, bg: gunbc.machine_intake.bmc_secure.BmcBreakGlassReading) -> BmcAccountStateCaptureOutcome {
+  match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: captures.census_answer.response, channel: captures.channel) {
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusUnreadable { detail: d } =>
       CapturedTransportUndecodable { cause: UserAccessRowsUndecodable { detail: d } }
-    IpmiCensusAccepted { rows: rows } =>
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAccepted { rows: rows } =>
       assemble_build(captures: captures, surface_served: surface_served, bg: bg, managed_accepted: true, user_access: rows)
-    IpmiCensusAuthenticationRefused { detail: _ } =>
+    gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } =>
       assemble_build(captures: captures, surface_served: surface_served, bg: bg, managed_accepted: false, user_access: [])
   }
 }
 
-fn assemble_build(captures: BmcAccountStateCaptures, surface_served: Bool, bg: BmcBreakGlassReading, managed_accepted: Bool, user_access: List<IpmiUserChannelAccess>) -> BmcAccountStateCaptureOutcome {
+fn assemble_build(captures: BmcAccountStateCaptures, surface_served: Bool, bg: gunbc.machine_intake.bmc_secure.BmcBreakGlassReading, managed_accepted: Bool, user_access: std.types.List<extdeps.bmc.ipmi_channel.IpmiUserChannelAccess>) -> BmcAccountStateCaptureOutcome {
   match census_for(body: captures.redfish_accounts_answer.response, surface_served: surface_served, supplied: captures.redfish_census) {
     CensusRefused { cause: c } => CapturedTransportUndecodable { cause: c }
     CensusBuilt { reading: reading } =>
       CapturedTransportAssembled {
-        transport: BmcSuppliedAccountStateTransport {
-          census: ipmi_controller_channel_census(members: captures.channel_members, user_access: user_access),
+        transport: gunbc.machine_intake.bmc_secure.BmcSuppliedAccountStateTransport {
+          census: extdeps.bmc.ipmi_channel.ipmi_controller_channel_census(members: captures.channel_members, user_access: user_access),
           census_answer: captures.census_answer,
           redfish_census_answer: captures.redfish_accounts_answer,
           account_service_answer: captures.account_service_answer,
@@ -102,8 +88,8 @@ fn assemble_build(captures: BmcAccountStateCaptures, surface_served: Bool, bg: B
           redfish_census: reading,
           redfish_surface_served: surface_served,
           redfish_surface_answer: captures.redfish_surface_answer,
-          account_service: redfish_account_service_lockout_from_body(body: captures.account_service_answer.response),
-          lan_threshold: ipmi_lan_threshold_from_print(text: captures.lan_config_answer.response, channel: captures.channel),
+          account_service: gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: captures.account_service_answer.response),
+          lan_threshold: gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(text: captures.lan_config_answer.response, channel: captures.channel),
           break_glass: bg,
         }
       }
@@ -111,31 +97,31 @@ fn assemble_build(captures: BmcAccountStateCaptures, surface_served: Bool, bg: B
 }
 
 type CensusAssembly
-  = CensusBuilt { reading: BmcRedfishAccountCensusReading }
+  = CensusBuilt { reading: gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading }
   | CensusRefused { cause: BmcAccountStateCaptureRefusal }
 
-fn census_for(body: String, surface_served: Bool, supplied: BmcRedfishAccountCensusReading) -> CensusAssembly {
+fn census_for(body: String, surface_served: Bool, supplied: gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading) -> CensusAssembly {
   if !surface_served {
     match supplied {
-      BmcRedfishCensusServed { accounts: _ } =>
-        CensusRefused { cause: ServedCensusClaimedWithoutSurface { detail: "the driver supplied a Served Redfish census but the service-root probe body is not a Redfish surface" as NonEmptyStr } }
-      _ => CensusBuilt { reading: BmcRedfishCensusUnmodeled }
+      gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: _ } =>
+        CensusRefused { cause: ServedCensusClaimedWithoutSurface { detail: "the driver supplied a Served Redfish census but the service-root probe body is not a Redfish surface" as std.types.NonEmptyStr } }
+      _ => CensusBuilt { reading: gunbc.machine_intake.bmc_secure.BmcRedfishCensusUnmodeled }
     }
   } else {
-    match redfish_account_names_from_collection(body: body) {
-      AccountsCollectionUnreadable { detail: d } =>
+    match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_names_from_collection(body: body) {
+      gunbc.machine_intake.bmc_account_state_parsers.AccountsCollectionUnreadable { detail: d } =>
         CensusRefused { cause: AccountsCollectionUndecodableWhileServed { detail: d } }
-      AccountsCollectionRead { names: names } =>
+      gunbc.machine_intake.bmc_account_state_parsers.AccountsCollectionRead { names: names } =>
         match supplied {
-          BmcRedfishCensusUnmodeled =>
-            CensusRefused { cause: CensusNamesDisagreeWithCollection { detail: "Redfish is served and the collection lists accounts, but the supplied census is Unmodeled" as NonEmptyStr } }
+          gunbc.machine_intake.bmc_secure.BmcRedfishCensusUnmodeled =>
+            CensusRefused { cause: CensusNamesDisagreeWithCollection { detail: "Redfish is served and the collection lists accounts, but the supplied census is Unmodeled" as std.types.NonEmptyStr } }
           BmcRedfishCensusRefused { detail: d } =>
             CensusRefused { cause: CensusNamesDisagreeWithCollection { detail: d } }
-          BmcRedfishCensusServed { accounts: accounts } =>
+          gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: accounts } =>
             if every_entry_name_in_collection(entries: accounts, names: names) && every_collection_name_in_entries(names: names, entries: accounts) {
               CensusBuilt { reading: supplied }
             } else {
-              CensusRefused { cause: CensusNamesDisagreeWithCollection { detail: "the supplied census account set does not match the Accounts collection body" as NonEmptyStr } }
+              CensusRefused { cause: CensusNamesDisagreeWithCollection { detail: "the supplied census account set does not match the Accounts collection body" as std.types.NonEmptyStr } }
             }
         }
     }

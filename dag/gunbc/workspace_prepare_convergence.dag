@@ -1,97 +1,75 @@
 module gunbc.workspace_prepare_convergence
 
-import gunbc.clock_read { clock_now_probed_at }
-import extdeps.clock { clock_timestamp_to_unix_secs, ClockTimestampObserved, ClockTimestampRefused }
 
-import std.types { String, NonEmptyStr, List, Timestamp, EpochSecs }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, fabric_identity_eq }
-import product.fabric.demand { BuyTerms, debt_payoff_objective }
-import product.fabric.selection { ResourceBudgetPolicy }
-import product.fabric.supply { GrantDuration }
-import product.fabric.budget { MoneyAccount }
-import product.fabric.provider_route { ProviderRouteFacts, CompliancePostureRevision }
-import product.fabric.provider_admission { RouteScopeSanction, ProviderUseScope }
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.route_readiness { RouteExercise, RouteReadinessRequirement }
-import product.fabric.candidate_field { FieldRequest }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore }
-import gunbc.workspace_allocation { WorkspaceRequest }
-import gunbc.workspace_allocation_reservation { workspace_demand }
-import gunbc.workspace_allocation_supply { workspace_candidate_field, workspace_supply_from_field }
-import gunbc.workspace_offer_producer { WorkspaceOfferTerms, WorkspaceHostOfferAdmission, workspace_offer_from_admission, WorkspaceOfferProduced, WorkspaceOfferUnmet }
-import gunbc.workspace_preparation { workspace_prepare_recorded_intent, WorkspacePreparationRecorded, WorkspacePreparationUnmet }
-import gunbc.workspace_allocation_convergence { WorkspaceConvergenceObservation, WorkspaceConvergenceObserved, WorkspaceConvergenceUnobserved, workspace_convergence_observe }
 
 type WorkspacePreparationEvidence {
-  admission: WorkspaceHostOfferAdmission
-  terms: WorkspaceOfferTerms
-  route_facts: ProviderRouteFacts
+  admission: gunbc.workspace_offer_producer.WorkspaceHostOfferAdmission
+  terms: gunbc.workspace_offer_producer.WorkspaceOfferTerms
+  route_facts: product.fabric.provider_route.ProviderRouteFacts
 }
 type WorkspacePreparationPolicy {
-  resource_budget: ResourceBudgetPolicy<NonEmptyStr>
-  sanctions: List<RouteScopeSanction>
-  active: CompliancePostureRevision
-  scope: ProviderUseScope<NonEmptyStr>
-  decision_receipt: DeclarationRef
-  exercises: List<RouteExercise>
-  readiness: RouteReadinessRequirement<NonEmptyStr>
-  buy: BuyTerms
-  initial_account: MoneyAccount
-  duration: GrantDuration
+  resource_budget: product.fabric.selection.ResourceBudgetPolicy<std.types.NonEmptyStr>
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>
+  active: product.fabric.provider_route.CompliancePostureRevision
+  scope: product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr>
+  decision_receipt: std.decl_ref.DeclarationRef
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>
+  readiness: product.fabric.route_readiness.RouteReadinessRequirement<std.types.NonEmptyStr>
+  buy: product.fabric.demand.BuyTerms
+  initial_account: product.fabric.budget.MoneyAccount
+  duration: product.fabric.supply.GrantDuration
 }
-type WorkspaceProducedField { offers: List<FieldRequest<NonEmptyStr>>, routes: List<OfferRouteRow<NonEmptyStr>>, unmet: List<NonEmptyStr> }
+type WorkspaceProducedField { offers: std.types.List<product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr>>, routes: std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>>, unmet: std.types.List<std.types.NonEmptyStr> }
 
-fn workspace_prepare_convergence_at_observed_clock(store: FabricStorageBinding, cells: FabricAllocationStore,
-  request: WorkspaceRequest, attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  evidence: List<WorkspacePreparationEvidence>, policy: WorkspacePreparationPolicy,
-  submitted_at: Timestamp, now: Timestamp, at: EpochSecs) -> WorkspaceConvergenceObservation
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_prepare_convergence", decl_name: "workspace_prepare_convergence_from_observations")]
+fn workspace_prepare_convergence_at_observed_clock(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  request: gunbc.workspace_allocation.WorkspaceRequest, attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  evidence: std.types.List<WorkspacePreparationEvidence>, policy: WorkspacePreparationPolicy,
+  submitted_at: std.types.Timestamp, now: std.types.Timestamp, at: std.types.EpochSecs) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_prepare_convergence", decl_name: "workspace_prepare_convergence_from_observations")]
 {
-  let admitted_demand = workspace_demand(request: request, submitted_at: submitted_at, buy: policy.buy, objective: debt_payoff_objective)
-  if !fabric_identity_eq(left: policy.scope.demand, right: admitted_demand.id)
-    || !fabric_identity_eq(left: policy.scope.work, right: admitted_demand.work) {
-    WorkspaceConvergenceUnobserved { reason: "provider-use policy scope belongs to another demand or Work" }
+  let admitted_demand = gunbc.workspace_allocation_reservation.workspace_demand(request: request, submitted_at: submitted_at, buy: policy.buy, objective: product.fabric.demand.debt_payoff_objective)
+  if !product.fabric.identity.fabric_identity_eq(left: policy.scope.demand, right: admitted_demand.id)
+    || !product.fabric.identity.fabric_identity_eq(left: policy.scope.work, right: admitted_demand.work) {
+    gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "provider-use policy scope belongs to another demand or Work" }
   } else {
   let produced = fold(evidence, init: WorkspaceProducedField { offers: [], routes: [], unmet: [] }, f: (acc, sample) =>
-    match workspace_offer_from_admission(admission: sample.admission, request: request, terms: sample.terms, now: now) {
-      WorkspaceOfferUnmet { reason: detail } => WorkspaceProducedField { offers: acc.offers, routes: acc.routes, unmet: acc.unmet + [detail] }
-      WorkspaceOfferProduced { request: offered } => WorkspaceProducedField { offers: acc.offers + [offered],
-        routes: acc.routes + [OfferRouteRow { offer: offered.offer.id, facts: sample.route_facts }], unmet: acc.unmet }
+    match gunbc.workspace_offer_producer.workspace_offer_from_admission(admission: sample.admission, request: request, terms: sample.terms, now: now) {
+      gunbc.workspace_offer_producer.WorkspaceOfferUnmet { reason: detail } => WorkspaceProducedField { offers: acc.offers, routes: acc.routes, unmet: acc.unmet + [detail] }
+      gunbc.workspace_offer_producer.WorkspaceOfferProduced { request: offered } => WorkspaceProducedField { offers: acc.offers + [offered],
+        routes: acc.routes + [product.fabric.offer_route.OfferRouteRow { offer: offered.offer.id, facts: sample.route_facts }], unmet: acc.unmet }
     })
-  if produced.offers.count() == 0 { WorkspaceConvergenceUnobserved { reason: concat("no commissioned eligible workspace offers: ", join(map(produced.unmet, fact => fact as String), "; ")) } }
+  if produced.offers.count() == 0 { gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: concat("no commissioned eligible workspace offers: ", join(map(produced.unmet, fact => fact as String), "; ")) } }
   else {
-    let field = workspace_candidate_field(request: request, routes: produced.routes, sanctions: policy.sanctions, active: policy.active,
+    let field = gunbc.workspace_allocation_supply.workspace_candidate_field(request: request, routes: produced.routes, sanctions: policy.sanctions, active: policy.active,
       scope: policy.scope, decision_receipt: policy.decision_receipt, exercises: policy.exercises, readiness: policy.readiness,
       at: at, offers: produced.offers)
-    let supply = workspace_supply_from_field(field: field, admitted_slots: map(evidence, sample => sample.admission.slot))
-    match workspace_prepare_recorded_intent(store: store, cells: cells, request: request,
+    let supply = gunbc.workspace_allocation_supply.workspace_supply_from_field(field: field, admitted_slots: map(evidence, sample => sample.admission.slot))
+    match gunbc.workspace_preparation.workspace_prepare_recorded_intent(store: store, cells: cells, request: request,
       demand: admitted_demand, attempt: attempt,
       supply: supply.supply, resource_policy: policy.resource_budget, duration: policy.duration, initial_account: policy.initial_account) {
-      WorkspacePreparationUnmet { reason: detail } => WorkspaceConvergenceUnobserved { reason: detail }
-      WorkspacePreparationRecorded { plan: _ } => workspace_convergence_observe(store: store, owner: request.owner, idempotency_key: request.idempotency_key)
+      gunbc.workspace_preparation.WorkspacePreparationUnmet { reason: detail } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: detail }
+      gunbc.workspace_preparation.WorkspacePreparationRecorded { plan: _ } => gunbc.workspace_allocation_convergence.workspace_convergence_observe(store: store, owner: request.owner, idempotency_key: request.idempotency_key)
     }
   }
   }
 }
 
 
-fn workspace_prepare_convergence_from_observations(store: FabricStorageBinding, cells: FabricAllocationStore,
-  request: WorkspaceRequest, attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  evidence: List<WorkspacePreparationEvidence>, policy: WorkspacePreparationPolicy,
-  submitted_at: Timestamp) -> WorkspaceConvergenceObservation {
-  match workspace_convergence_observe(store: store, owner: request.owner, idempotency_key: request.idempotency_key) {
-    WorkspaceConvergenceObserved { basis: already_planned } => if already_planned.allocation.request == request {
-      WorkspaceConvergenceObserved { basis: already_planned }
-    } else { WorkspaceConvergenceUnobserved { reason: "supplied request differs from the durable planned request" } }
-    WorkspaceConvergenceUnobserved { reason: _ } => match clock_now_probed_at() {
-      Absent => WorkspaceConvergenceUnobserved { reason: "preparation clock is unavailable" }
-      Present { value: observed_now } => match clock_timestamp_to_unix_secs(timestamp: observed_now as Timestamp) {
-        ClockTimestampRefused { detail: cause } => WorkspaceConvergenceUnobserved { reason: cause }
-        ClockTimestampObserved { epoch_secs: epoch } => workspace_prepare_convergence_at_observed_clock(store: store, cells: cells,
+fn workspace_prepare_convergence_from_observations(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  request: gunbc.workspace_allocation.WorkspaceRequest, attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  evidence: std.types.List<WorkspacePreparationEvidence>, policy: WorkspacePreparationPolicy,
+  submitted_at: std.types.Timestamp) -> gunbc.workspace_allocation_convergence.WorkspaceConvergenceObservation {
+  match gunbc.workspace_allocation_convergence.workspace_convergence_observe(store: store, owner: request.owner, idempotency_key: request.idempotency_key) {
+    gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis: already_planned } => if already_planned.allocation.request == request {
+      gunbc.workspace_allocation_convergence.WorkspaceConvergenceObserved { basis: already_planned }
+    } else { gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "supplied request differs from the durable planned request" } }
+    gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: _ } => match gunbc.clock_read.clock_now_probed_at() {
+      Absent => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: "preparation clock is unavailable" }
+      Present { value: observed_now } => match extdeps.clock.clock_timestamp_to_unix_secs(timestamp: observed_now as std.types.Timestamp) {
+        extdeps.clock.ClockTimestampRefused { detail: cause } => gunbc.workspace_allocation_convergence.WorkspaceConvergenceUnobserved { reason: cause }
+        extdeps.clock.ClockTimestampObserved { epoch_secs: epoch } => workspace_prepare_convergence_at_observed_clock(store: store, cells: cells,
           request: request, attempt: attempt, evidence: evidence, policy: policy, submitted_at: submitted_at,
-          now: observed_now as Timestamp, at: epoch)
+          now: observed_now as std.types.Timestamp, at: epoch)
       }
     }
   }

@@ -1,54 +1,19 @@
 module gunbc.serving.router_dev_policy
 
-import gunbc.serving.strata_names { StrataNames, srv3_strata_names, srv4_strata_names, strata_card_group }
-import std.optional { Optional, Present, Absent }
-import std.types { String, Int, Bool, List, Port, NonEmptyStr, Timestamp }
-import std.nat { Nat }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingCardClass, ServingCardRow, rtx_2000_ada_sm89_card_class, srv3_card_0, srv3_card_1, srv4_card_0, srv4_card_1 }
-import gunbc.serving.serving_capacity_anchor { ServingCapacityShape, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefused, ShapeThroughputUnread, ShapeAnchorContextShorterThanPolicy, ShapeColdPrefillUnread, serving_shape_refusal_message }
-import gunbc.serving.serving_replica_profile { srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, replica_shape_named, srv3_qwen4_card_profile, srv4_qwen4_card_profile, h11_strata_profile, replica_admission_named, ServingReplicaProfile }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import extdeps.uri { uri_https, uri_wire }
-import extdeps.languages.lua.emit { lua_short_string_literal }
-import extdeps.currency.currency { CurrencyCode, Usd, currency_alphabetic_code }
-import std.measure { second, second_count, ByteSize, byte_size_count, mebibyte, mebibyte_to_byte_size, Second, money_amount_micro, money_amount_micro_count, token_count_value }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.serving.strata_ada_pair_cell { srv3_strata_ada_pair_plan }
-import std.algebra { list_append }
-import std.list { distinct_by_key }
-import extdeps.systemd.resolved { resolved_stub_listener_address }
-import std.integer { int_to_decimal_string }
-import std.content_hash { sha256_hex_of_text }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.serving.router_proxy_config { router_request_body_limit, router_request_body_buffer }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_int, json_string, json_array, json_object, json_bool, serialize_json }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.proxy.openresty {
-  NginxDirective, NginxToken, NginxVariable, WorkerProcesses, EventsBlock, HttpBlock, AccessLogOff, ServerBlock, LocationBlock, ExactMatch,
-  PrefixMatch, ListenTlsOn, SslCertificate, SslCertificateKey, SetEmptyVariable, SetLiteral, ProxyHttpVersion11, ProxyBufferingDirective,
-  ProxyRequestBufferingDirective, ProxyNextUpstreamDirective, ProxyReadTimeout, ProxySetHeader, HeaderFromVariable,
-  HeaderPrefixedVariable, ProxySslServerNameOn, ProxySslName, ProxySslVerifyOn, ProxySslVerifyDepth, ProxySslTrustedCertificate,
-  ProxyPassSchemeAndHostVariables, LuaPhaseBlock, InitPhase, AccessPhase, ContentPhase, HeaderFilterPhase, LogPhase, LuaSharedDict, ProxyBufferingOff,
-  ProxyRequestBufferingOff, ProxyNextUpstreamOff, ClientMaxBodySize, ClientBodyBufferSize, Resolver, nginx_token, nginx_variable, render_nginx_directives,
-}
 
-fn tok(text: String) -> NginxToken? { nginx_token(text: text) }
-fn var(text: String) -> NginxVariable? { nginx_variable(text: text) }
+fn tok(text: String) -> extdeps.proxy.openresty.NginxToken? { extdeps.proxy.openresty.nginx_token(text: text) }
+fn var(text: String) -> extdeps.proxy.openresty.NginxVariable? { extdeps.proxy.openresty.nginx_variable(text: text) }
 
 type RouterDevComparisonQuote {
   model: String
   quantization: String
   reference_model: String
-  currency: CurrencyCode
+  currency: extdeps.currency.currency.CurrencyCode
   input_per_million: MoneyAmountMicro
   cached_per_million: MoneyAmountMicro
   output_per_million: MoneyAmountMicro
-  authority: ExternalAuthority
-  read_on: Timestamp
+  authority: extdeps.external_authority.ExternalAuthority
+  read_on: std.types.Timestamp
   estimated: Bool
   method: String
 }
@@ -56,29 +21,29 @@ type RouterDevComparisonQuote {
 data comparison_token_unit: String = "per_million_tokens"
 
 fn money_micro_text(a: MoneyAmountMicro) -> String {
-  to_string(money_amount_micro_count(m: a))
+  to_string(std.measure.money_amount_micro_count(m: a))
 }
 
 fn bool_text(b: Bool) -> String { if b { "true" } else { "false" } }
 
 fn router_dev_comparison_row_line(q: RouterDevComparisonQuote) -> String {
-  "ROUTER_COMPARISON[" + lua_short_string_literal(s: q.model) + "] = \{model=" + lua_short_string_literal(s: q.model)
-    + ", quantization=" + lua_short_string_literal(s: q.quantization)
-    + ", reference_model=" + lua_short_string_literal(s: q.reference_model)
+  "ROUTER_COMPARISON[" + extdeps.languages.lua.emit.lua_short_string_literal(s: q.model) + "] = \{model=" + extdeps.languages.lua.emit.lua_short_string_literal(s: q.model)
+    + ", quantization=" + extdeps.languages.lua.emit.lua_short_string_literal(s: q.quantization)
+    + ", reference_model=" + extdeps.languages.lua.emit.lua_short_string_literal(s: q.reference_model)
     + ", input_micro=" + money_micro_text(a: q.input_per_million)
     + ", cached_micro=" + money_micro_text(a: q.cached_per_million)
     + ", output_micro=" + money_micro_text(a: q.output_per_million)
     + ", estimated=" + bool_text(b: q.estimated)
-    + ", currency=" + lua_short_string_literal(s: currency_alphabetic_code(c: q.currency))
-    + ", unit=" + lua_short_string_literal(s: comparison_token_unit)
-    + ", source=" + lua_short_string_literal(s: uri_wire(uri: q.authority.uri) as String)
-    + ", read_on=" + lua_short_string_literal(s: q.read_on as String)
-    + ", method=" + lua_short_string_literal(s: q.method) + "\}"
+    + ", currency=" + extdeps.languages.lua.emit.lua_short_string_literal(s: extdeps.currency.currency.currency_alphabetic_code(c: q.currency))
+    + ", unit=" + extdeps.languages.lua.emit.lua_short_string_literal(s: comparison_token_unit)
+    + ", source=" + extdeps.languages.lua.emit.lua_short_string_literal(s: extdeps.uri.uri_wire(uri: q.authority.uri) as String)
+    + ", read_on=" + extdeps.languages.lua.emit.lua_short_string_literal(s: q.read_on as String)
+    + ", method=" + extdeps.languages.lua.emit.lua_short_string_literal(s: q.method) + "\}"
 }
 
-fn router_dev_comparison_lines() -> List<String> {
-  list_append(
-    left: list_append(
+fn router_dev_comparison_lines() -> std.types.List<String> {
+  std.algebra.list_append(
+    left: std.algebra.list_append(
       left: [
         "ROUTER_COMPARISON = \{}",
         "function router_comparison(model) return ROUTER_COMPARISON[model] end",
@@ -101,12 +66,12 @@ fn qwen3_flash_reference_quote(
     model: model,
     quantization: quantization,
     reference_model: "qwen/qwen3.8-flash",
-    currency: Usd,
-    input_per_million: money_amount_micro(count: 150000),
-    cached_per_million: money_amount_micro(count: 16000),
-    output_per_million: money_amount_micro(count: 470000),
-    authority: ExternalAuthority { uri: uri_https(locator: "openrouter.ai/api/v1/models/qwen/qwen3.8-flash/endpoints" as NonEmptyStr) },
-    read_on: "2026-10-26" as Timestamp,
+    currency: extdeps.currency.currency.Usd,
+    input_per_million: std.measure.money_amount_micro(count: 150000),
+    cached_per_million: std.measure.money_amount_micro(count: 16000),
+    output_per_million: std.measure.money_amount_micro(count: 470000),
+    authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: "openrouter.ai/api/v1/models/qwen/qwen3.8-flash/endpoints" as std.types.NonEmptyStr) },
+    read_on: "2026-10-26" as std.types.Timestamp,
     estimated: true,
     method: "Alibaba prompt, cached-prompt and output price proxy; vendor quantization is undisclosed. Cache discounts apply only to provider-reported cached tokens. Actual owned spend is zero.",
   }
@@ -120,18 +85,18 @@ fn qwen4_35b_a3b_reference_quote(
     model: model,
     quantization: quantization,
     reference_model: "qwen/qwen4-35b-a3b",
-    currency: Usd,
-    input_per_million: money_amount_micro(count: 60000),
-    cached_per_million: money_amount_micro(count: 3000),
-    output_per_million: money_amount_micro(count: 360000),
-    authority: ExternalAuthority { uri: uri_https(locator: "openrouter.ai/api/v1/models/qwen/qwen4-35b-a3b/endpoints" as NonEmptyStr) },
-    read_on: "2026-12-21" as Timestamp,
+    currency: extdeps.currency.currency.Usd,
+    input_per_million: std.measure.money_amount_micro(count: 60000),
+    cached_per_million: std.measure.money_amount_micro(count: 3000),
+    output_per_million: std.measure.money_amount_micro(count: 360000),
+    authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: "openrouter.ai/api/v1/models/qwen/qwen4-35b-a3b/endpoints" as std.types.NonEmptyStr) },
+    read_on: "2026-12-21" as std.types.Timestamp,
     estimated: true,
     method: "Alibaba prompt, cached-prompt and output price on OpenRouter, the vendor's own listing and the rate most providers there charge; vendor quantization is undisclosed. Cache discounts apply only to provider-reported cached tokens. Actual owned spend is zero.",
   }
 }
 
-fn router_dev_comparison_quotes() -> List<RouterDevComparisonQuote> {
+fn router_dev_comparison_quotes() -> std.types.List<RouterDevComparisonQuote> {
   [
     qwen3_flash_reference_quote(model: "Qwen3.8-Flash-Next", quantization: "nvfp4"),
     qwen3_flash_reference_quote(model: "qwen3.8-flash-next-iq3_s", quantization: "iq3_s"),
@@ -140,8 +105,8 @@ fn router_dev_comparison_quotes() -> List<RouterDevComparisonQuote> {
   ]
 }
 
-fn router_dev_init_lines(state_dir: String, model_alias: String) -> List<String> {
-  list_append(left: router_dev_comparison_lines(), right: [
+fn router_dev_init_lines(state_dir: String, model_alias: String) -> std.types.List<String> {
+  std.algebra.list_append(left: router_dev_comparison_lines(), right: [
     "local cjson = require('cjson.safe')",
     "local dir = '" + state_dir + "'",
     "local state = ngx.shared.router_state",
@@ -185,7 +150,7 @@ fn router_dev_init_lines(state_dir: String, model_alias: String) -> List<String>
   ])
 }
 
-fn router_dev_models_lines() -> List<String> {
+fn router_dev_models_lines() -> std.types.List<String> {
   [
     "local cjson = require('cjson.safe')",
     "local h = ngx.var.http_authorization or ''",
@@ -215,7 +180,7 @@ fn router_dev_models_lines() -> List<String> {
   ]
 }
 
-fn router_dev_row_lines() -> List<String> {
+fn router_dev_row_lines() -> std.types.List<String> {
   [
     "local owner_of = \{}",
     "for _, u in ipairs(ROUTER_UPSTREAMS) do owner_of[u.name] = u.name end",
@@ -248,8 +213,8 @@ fn router_dev_row_lines() -> List<String> {
   ]
 }
 
-fn router_dev_access_lines() -> List<String> {
-  list_append(left: router_dev_row_lines(), right: [
+fn router_dev_access_lines() -> std.types.List<String> {
+  std.algebra.list_append(left: router_dev_row_lines(), right: [
     "local cjson = require('cjson.safe')",
     "local function refuse(status, kind, msg) ngx.status = status ngx.header['Content-Type'] = 'application/json' ngx.say(cjson.encode(\{error = \{message = msg, type = kind}})) return ngx.exit(status) end",
     "local h = ngx.var.http_authorization or ''",
@@ -283,7 +248,7 @@ fn router_dev_access_lines() -> List<String> {
     "  local first = state:get('pending:' .. ROUTER_ALIAS .. '|' .. session)",
     "  for _, u in ipairs(ROUTER_UPSTREAMS) do local t = state:get('pending:' .. u.model .. '|' .. session) if t and (not first or t < first) then first = t end end",
     "  clear_pending()",
-    "  state:set('pending:' .. tostring(body.model) .. '|' .. session, first or ngx.now(), " + to_string(second_count(s: router_dev_pending_ttl())) + ")",
+    "  state:set('pending:' .. tostring(body.model) .. '|' .. session, first or ngx.now(), " + to_string(std.measure.second_count(s: router_dev_pending_ttl())) + ")",
     "end",
     "local candidates = \{}",
     "for _, u in ipairs(ROUTER_UPSTREAMS) do",
@@ -331,11 +296,11 @@ fn router_dev_access_lines() -> List<String> {
     "local function serve(pick, session, out, effort)",
     "  ngx.ctx.route = pick",
     "  clear_pending()",
-    "  state:set('seen:' .. session, ngx.now(), " + to_string(second_count(s: router_dev_binding_ttl())) + ")",
+    "  state:set('seen:' .. session, ngx.now(), " + to_string(std.measure.second_count(s: router_dev_binding_ttl())) + ")",
     "  ngx.req.set_header('X-Pool-Session', session)",
     "  ngx.req.set_header('X-Session-Id', session)",
     "  if pick.path_prefix and pick.path_prefix ~= '' then ngx.req.set_uri(pick.path_prefix .. ngx.var.uri, false) end",
-    "  state:set('session:' .. session, pick.name, " + to_string(second_count(s: router_dev_binding_ttl())) + ")",
+    "  state:set('session:' .. session, pick.name, " + to_string(std.measure.second_count(s: router_dev_binding_ttl())) + ")",
     "  if effort ~= nil then ngx.ctx.effort = effort end",
     "  if out ~= raw then ngx.req.set_body_data(out) end",
     "  ngx.var.up = pick.host .. ':' .. tostring(pick.port)",
@@ -395,7 +360,7 @@ fn router_dev_access_lines() -> List<String> {
   ])
 }
 
-fn router_dev_header_lines() -> List<String> {
+fn router_dev_header_lines() -> std.types.List<String> {
   [
     "local u = ngx.ctx.route",
     "if u then",
@@ -425,11 +390,11 @@ fn router_usage_key_root() -> String { "meter:v2:" }
 
 fn router_route_key_root() -> String { router_usage_key_root() + "route:" }
 
-fn router_dev_pending_ttl() -> Second { second(count: 150) }
+fn router_dev_pending_ttl() -> std.measure.Second { std.measure.second(count: 150) }
 
-fn router_usage_frame_cap() -> ByteSize { mebibyte_to_byte_size(m: mebibyte(count: 2)) }
+fn router_usage_frame_cap() -> std.measure.ByteSize { std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2)) }
 
-fn router_dev_body_filter_lines() -> List<String> {
+fn router_dev_body_filter_lines() -> std.types.List<String> {
   [
     "if not ngx.ctx.route or ngx.status ~= 200 then return end",
     "if ngx.arg[2] then ngx.ctx.usage_complete = true end",
@@ -453,7 +418,7 @@ fn router_dev_body_filter_lines() -> List<String> {
     "end",
     "local chunk = ngx.arg[1] or ''",
     "local buf = (ngx.ctx.usage_buffer or '') .. chunk",
-    "if #buf > " + to_string(byte_size_count(b: router_usage_frame_cap())) + " then",
+    "if #buf > " + to_string(std.measure.byte_size_count(b: router_usage_frame_cap())) + " then",
     "  ngx.ctx.usage_error = 'usage frame exceeded the cap' ngx.ctx.usage_buffer = nil return",
     "end",
     "local content = ngx.var.upstream_http_content_type or ''",
@@ -479,7 +444,7 @@ fn router_dev_body_filter_lines() -> List<String> {
   ]
 }
 
-fn router_dev_log_lines() -> List<String> {
+fn router_dev_log_lines() -> std.types.List<String> {
   [
     "local state = ngx.shared.router_state",
     "state:incr('status:' .. tostring(ngx.status), 1, 0)",
@@ -515,18 +480,18 @@ fn router_dev_log_lines() -> List<String> {
     "  state:incr('active:' .. ngx.ctx.counted, -1, 0)",
     "  state:incr('upstream:' .. ngx.ctx.counted .. ':' .. tostring(ngx.status), 1, 0)",
     "  if ngx.status >= 500 or ngx.status == 401 or ngx.status == 403 then",
-    "    state:set('unavailable:' .. ngx.ctx.counted, true, " + to_string(second_count(s: router_dev_ejection())) + ")",
+    "    state:set('unavailable:' .. ngx.ctx.counted, true, " + to_string(std.measure.second_count(s: router_dev_ejection())) + ")",
     "  end",
     "end",
   ]
 }
 
-fn router_dev_ejection() -> Second { second(count: 30) }
+fn router_dev_ejection() -> std.measure.Second { std.measure.second(count: 30) }
 
-fn router_dev_binding_ttl() -> Second { second(count: 21600) }
+fn router_dev_binding_ttl() -> std.measure.Second { std.measure.second(count: 21600) }
 
-fn router_dev_trim_lines() -> List<String> {
-  list_append(left: router_dev_row_lines(), right: [
+fn router_dev_trim_lines() -> std.types.List<String> {
+  std.algebra.list_append(left: router_dev_row_lines(), right: [
     "local cjson = require('cjson.safe')",
     "local h = ngx.var.http_authorization or ''",
     "if not ROUTER_KEYS[(h:match('^Bearer%s+(.+)$') or '')] then ngx.status = 401 ngx.say('\{\"error\":\{\"message\":\"invalid api key\"}}') return end",
@@ -555,10 +520,10 @@ fn router_dev_trim_lines() -> List<String> {
   ])
 }
 
-fn router_dev_recent_use_window() -> Second { second(count: 600) }
+fn router_dev_recent_use_window() -> std.measure.Second { std.measure.second(count: 600) }
 
-fn router_dev_stats_lines() -> List<String> {
-  list_append(left: router_dev_row_lines(), right: [
+fn router_dev_stats_lines() -> std.types.List<String> {
+  std.algebra.list_append(left: router_dev_row_lines(), right: [
     "local cjson = require('cjson.safe')",
     "local h = ngx.var.http_authorization or ''",
     "if not ROUTER_KEYS[(h:match('^Bearer%s+(.+)$') or '')] then ngx.status = 401 ngx.say('\{\"error\":\{\"message\":\"invalid api key\",\"type\":\"authentication_error\"}}') return end",
@@ -661,7 +626,7 @@ fn router_dev_stats_lines() -> List<String> {
     "    up = owner_of[up] or up",
     "    local b = bound[up] or \{total = 0, seen_recent = 0}",
     "    b.total = b.total + 1",
-    "    if ngx.now() - (state:get('seen:' .. k:sub(9)) or 0) < " + to_string(second_count(s: router_dev_recent_use_window())) + " then b.seen_recent = b.seen_recent + 1 end",
+    "    if ngx.now() - (state:get('seen:' .. k:sub(9)) or 0) < " + to_string(std.measure.second_count(s: router_dev_recent_use_window())) + " then b.seen_recent = b.seen_recent + 1 end",
     "    bound[up] = b",
     "  end",
     "end",
@@ -731,7 +696,7 @@ fn router_dev_stats_lines() -> List<String> {
     "    local recent = 0",
     "    for _, k in ipairs(state:get_keys(0)) do",
     "      local b = k:sub(1, 8) == 'session:' and state:get(k)",
-    "      if b and (owner_of[b] or b) == u.name and ngx.now() - (state:get('seen:' .. k:sub(9)) or 0) < " + to_string(second_count(s: router_dev_recent_use_window())) + " then recent = recent + 1 end",
+    "      if b and (owner_of[b] or b) == u.name and ngx.now() - (state:get('seen:' .. k:sub(9)) or 0) < " + to_string(std.measure.second_count(s: router_dev_recent_use_window())) + " then recent = recent + 1 end",
     "    end",
     "    rented.rows[#rented.rows + 1] = \{name = u.name, active = active(u), seen_recent = recent}",
     "  end",
@@ -750,7 +715,7 @@ fn router_dev_stats_lines() -> List<String> {
 
 type RouterDevSite {
   listen_address: String
-  listen_port: Port
+  listen_port: std.types.Port
   state_dir: String
   model_alias: String
 }
@@ -759,72 +724,72 @@ type RouterDevConfig
   = RouterDevConfigRendered { text: String }
   | RouterDevConfigRefused { token: String }
 
-fn router_dev_location(up: NginxVariable, scheme: NginxVariable, key: NginxVariable, sni: NginxVariable, auth: NginxToken, host: NginxToken, bearer: NginxToken, http: NginxToken, ca: NginxToken, v1: NginxToken) -> NginxDirective {
-  LocationBlock { matching: PrefixMatch { path: v1 }, body: [
-    SetEmptyVariable { variable: up },
-    SetLiteral { variable: scheme, value: http },
-    SetEmptyVariable { variable: key },
-    SetEmptyVariable { variable: sni },
-    LuaPhaseBlock { phase: AccessPhase, lines: router_dev_access_lines() },
-    ProxyHttpVersion11,
-    ProxyBufferingDirective { value: ProxyBufferingOff },
-    ProxyRequestBufferingDirective { value: ProxyRequestBufferingOff },
-    ProxyNextUpstreamDirective { value: ProxyNextUpstreamOff },
-    ProxyReadTimeout { timeout: second(count: 3600) },
-    ProxySetHeader { header: auth, source: HeaderPrefixedVariable { prefix: bearer, variable: key } },
-    ProxySetHeader { header: host, source: HeaderFromVariable { variable: up } },
-    ProxySslServerNameOn,
-    ProxySslName { variable: sni },
-    ProxySslVerifyOn,
-    ProxySslVerifyDepth { depth: 1 },
-    ProxySslTrustedCertificate { path: ca },
-    ProxyPassSchemeAndHostVariables { scheme: scheme, host: up },
-    LuaPhaseBlock { phase: HeaderFilterPhase, lines: router_dev_header_lines() },
-    LuaPhaseBlock { phase: BodyFilterPhase, lines: router_dev_body_filter_lines() },
-    LuaPhaseBlock { phase: LogPhase, lines: router_dev_log_lines() },
+fn router_dev_location(up: extdeps.proxy.openresty.NginxVariable, scheme: extdeps.proxy.openresty.NginxVariable, key: extdeps.proxy.openresty.NginxVariable, sni: extdeps.proxy.openresty.NginxVariable, auth: extdeps.proxy.openresty.NginxToken, host: extdeps.proxy.openresty.NginxToken, bearer: extdeps.proxy.openresty.NginxToken, http: extdeps.proxy.openresty.NginxToken, ca: extdeps.proxy.openresty.NginxToken, v1: extdeps.proxy.openresty.NginxToken) -> extdeps.proxy.openresty.NginxDirective {
+  extdeps.proxy.openresty.LocationBlock { matching: extdeps.proxy.openresty.PrefixMatch { path: v1 }, body: [
+    extdeps.proxy.openresty.SetEmptyVariable { variable: up },
+    extdeps.proxy.openresty.SetLiteral { variable: scheme, value: http },
+    extdeps.proxy.openresty.SetEmptyVariable { variable: key },
+    extdeps.proxy.openresty.SetEmptyVariable { variable: sni },
+    extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.AccessPhase, lines: router_dev_access_lines() },
+    extdeps.proxy.openresty.ProxyHttpVersion11,
+    extdeps.proxy.openresty.ProxyBufferingDirective { value: extdeps.proxy.openresty.ProxyBufferingOff },
+    extdeps.proxy.openresty.ProxyRequestBufferingDirective { value: extdeps.proxy.openresty.ProxyRequestBufferingOff },
+    extdeps.proxy.openresty.ProxyNextUpstreamDirective { value: extdeps.proxy.openresty.ProxyNextUpstreamOff },
+    extdeps.proxy.openresty.ProxyReadTimeout { timeout: std.measure.second(count: 3600) },
+    extdeps.proxy.openresty.ProxySetHeader { header: auth, source: extdeps.proxy.openresty.HeaderPrefixedVariable { prefix: bearer, variable: key } },
+    extdeps.proxy.openresty.ProxySetHeader { header: host, source: extdeps.proxy.openresty.HeaderFromVariable { variable: up } },
+    extdeps.proxy.openresty.ProxySslServerNameOn,
+    extdeps.proxy.openresty.ProxySslName { variable: sni },
+    extdeps.proxy.openresty.ProxySslVerifyOn,
+    extdeps.proxy.openresty.ProxySslVerifyDepth { depth: 1 },
+    extdeps.proxy.openresty.ProxySslTrustedCertificate { path: ca },
+    extdeps.proxy.openresty.ProxyPassSchemeAndHostVariables { scheme: scheme, host: up },
+    extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.HeaderFilterPhase, lines: router_dev_header_lines() },
+    extdeps.proxy.openresty.LuaPhaseBlock { phase: BodyFilterPhase, lines: router_dev_body_filter_lines() },
+    extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.LogPhase, lines: router_dev_log_lines() },
   ] }
 }
 
-fn router_state_dict_size() -> ByteSize { mebibyte_to_byte_size(m: mebibyte(count: 10)) }
+fn router_state_dict_size() -> std.measure.ByteSize { std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 10)) }
 
 fn router_dev_config(site: RouterDevSite) -> RouterDevConfig {
-  match tok(text: site.state_dir) { Absent => RouterDevConfigRefused { token: "state_dir" } Present { value: _ } =>
-  match tok(text: site.model_alias) { Absent => RouterDevConfigRefused { token: "model_alias" } Present { value: _ } =>
-  match tok(text: site.listen_address) { Absent => RouterDevConfigRefused { token: "addr" } Present { value: addr } =>
-  match tok(text: site.state_dir + "/tls/cert.pem") { Absent => RouterDevConfigRefused { token: "cert" } Present { value: cert } =>
-  match tok(text: site.state_dir + "/tls/key.pem") { Absent => RouterDevConfigRefused { token: "certkey" } Present { value: certkey } =>
-  match tok(text: site.state_dir + "/upstream_ca.pem") { Absent => RouterDevConfigRefused { token: "ca" } Present { value: ca } =>
-  match tok(text: "router_state") { Absent => RouterDevConfigRefused { token: "dict" } Present { value: dict } =>
-  match tok(text: "/router/stats") { Absent => RouterDevConfigRefused { token: "stats" } Present { value: stats } =>
-  match tok(text: "/router/trim-bindings") { Absent => RouterDevConfigRefused { token: "trim" } Present { value: trim } =>
-  match tok(text: "/v1/models") { Absent => RouterDevConfigRefused { token: "models" } Present { value: models } =>
-  match tok(text: "/v1/") { Absent => RouterDevConfigRefused { token: "v1" } Present { value: v1 } =>
-  match tok(text: "Authorization") { Absent => RouterDevConfigRefused { token: "auth" } Present { value: auth } =>
-  match tok(text: "Host") { Absent => RouterDevConfigRefused { token: "host" } Present { value: host } =>
-  match tok(text: "Bearer") { Absent => RouterDevConfigRefused { token: "bearer" } Present { value: bearer } =>
-  match tok(text: "http") { Absent => RouterDevConfigRefused { token: "http" } Present { value: http } =>
-  match var(text: "up") { Absent => RouterDevConfigRefused { token: "up" } Present { value: up } =>
-  match var(text: "up_scheme") { Absent => RouterDevConfigRefused { token: "scheme" } Present { value: scheme } =>
-  match var(text: "up_key") { Absent => RouterDevConfigRefused { token: "key" } Present { value: key } =>
-  match var(text: "up_sni") { Absent => RouterDevConfigRefused { token: "sni" } Present { value: sni } =>
-  match tok(text: resolved_stub_listener_address as String) { Absent => RouterDevConfigRefused { token: "resolver" } Present { value: resolver } =>
-    RouterDevConfigRendered { text: render_nginx_directives(rows: [
-      WorkerProcesses { count: 1 },
-      EventsBlock,
-      HttpBlock { body: [
-        AccessLogOff,
-        Resolver { address: resolver },
-        ClientMaxBodySize { size: router_request_body_limit() },
-        ClientBodyBufferSize { size: router_request_body_buffer() },
-        LuaSharedDict { name: dict, size: router_state_dict_size() },
-        LuaPhaseBlock { phase: InitPhase, lines: router_dev_init_lines(state_dir: site.state_dir, model_alias: site.model_alias) },
-        ServerBlock { body: [
-          ListenTlsOn { address: addr, port: site.listen_port },
-          SslCertificate { path: cert },
-          SslCertificateKey { path: certkey },
-          LocationBlock { matching: ExactMatch { path: models }, body: [LuaPhaseBlock { phase: ContentPhase, lines: router_dev_models_lines() }, LuaPhaseBlock { phase: LogPhase, lines: router_dev_log_lines() }] },
-          LocationBlock { matching: ExactMatch { path: stats }, body: [LuaPhaseBlock { phase: ContentPhase, lines: router_dev_stats_lines() }] },
-          LocationBlock { matching: ExactMatch { path: trim }, body: [LuaPhaseBlock { phase: ContentPhase, lines: router_dev_trim_lines() }] },
+  match tok(text: site.state_dir) { std.optional.Absent => RouterDevConfigRefused { token: "state_dir" } std.optional.Present { value: _ } =>
+  match tok(text: site.model_alias) { std.optional.Absent => RouterDevConfigRefused { token: "model_alias" } std.optional.Present { value: _ } =>
+  match tok(text: site.listen_address) { std.optional.Absent => RouterDevConfigRefused { token: "addr" } std.optional.Present { value: addr } =>
+  match tok(text: site.state_dir + "/tls/cert.pem") { std.optional.Absent => RouterDevConfigRefused { token: "cert" } std.optional.Present { value: cert } =>
+  match tok(text: site.state_dir + "/tls/key.pem") { std.optional.Absent => RouterDevConfigRefused { token: "certkey" } std.optional.Present { value: certkey } =>
+  match tok(text: site.state_dir + "/upstream_ca.pem") { std.optional.Absent => RouterDevConfigRefused { token: "ca" } std.optional.Present { value: ca } =>
+  match tok(text: "router_state") { std.optional.Absent => RouterDevConfigRefused { token: "dict" } std.optional.Present { value: dict } =>
+  match tok(text: "/router/stats") { std.optional.Absent => RouterDevConfigRefused { token: "stats" } std.optional.Present { value: stats } =>
+  match tok(text: "/router/trim-bindings") { std.optional.Absent => RouterDevConfigRefused { token: "trim" } std.optional.Present { value: trim } =>
+  match tok(text: "/v1/models") { std.optional.Absent => RouterDevConfigRefused { token: "models" } std.optional.Present { value: models } =>
+  match tok(text: "/v1/") { std.optional.Absent => RouterDevConfigRefused { token: "v1" } std.optional.Present { value: v1 } =>
+  match tok(text: "Authorization") { std.optional.Absent => RouterDevConfigRefused { token: "auth" } std.optional.Present { value: auth } =>
+  match tok(text: "Host") { std.optional.Absent => RouterDevConfigRefused { token: "host" } std.optional.Present { value: host } =>
+  match tok(text: "Bearer") { std.optional.Absent => RouterDevConfigRefused { token: "bearer" } std.optional.Present { value: bearer } =>
+  match tok(text: "http") { std.optional.Absent => RouterDevConfigRefused { token: "http" } std.optional.Present { value: http } =>
+  match var(text: "up") { std.optional.Absent => RouterDevConfigRefused { token: "up" } std.optional.Present { value: up } =>
+  match var(text: "up_scheme") { std.optional.Absent => RouterDevConfigRefused { token: "scheme" } std.optional.Present { value: scheme } =>
+  match var(text: "up_key") { std.optional.Absent => RouterDevConfigRefused { token: "key" } std.optional.Present { value: key } =>
+  match var(text: "up_sni") { std.optional.Absent => RouterDevConfigRefused { token: "sni" } std.optional.Present { value: sni } =>
+  match tok(text: extdeps.systemd.resolved.resolved_stub_listener_address as String) { std.optional.Absent => RouterDevConfigRefused { token: "resolver" } std.optional.Present { value: resolver } =>
+    RouterDevConfigRendered { text: extdeps.proxy.openresty.render_nginx_directives(rows: [
+      extdeps.proxy.openresty.WorkerProcesses { count: 1 },
+      extdeps.proxy.openresty.EventsBlock,
+      extdeps.proxy.openresty.HttpBlock { body: [
+        extdeps.proxy.openresty.AccessLogOff,
+        extdeps.proxy.openresty.Resolver { address: resolver },
+        extdeps.proxy.openresty.ClientMaxBodySize { size: gunbc.serving.router_proxy_config.router_request_body_limit() },
+        extdeps.proxy.openresty.ClientBodyBufferSize { size: gunbc.serving.router_proxy_config.router_request_body_buffer() },
+        extdeps.proxy.openresty.LuaSharedDict { name: dict, size: router_state_dict_size() },
+        extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.InitPhase, lines: router_dev_init_lines(state_dir: site.state_dir, model_alias: site.model_alias) },
+        extdeps.proxy.openresty.ServerBlock { body: [
+          extdeps.proxy.openresty.ListenTlsOn { address: addr, port: site.listen_port },
+          extdeps.proxy.openresty.SslCertificate { path: cert },
+          extdeps.proxy.openresty.SslCertificateKey { path: certkey },
+          extdeps.proxy.openresty.LocationBlock { matching: extdeps.proxy.openresty.ExactMatch { path: models }, body: [extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.ContentPhase, lines: router_dev_models_lines() }, extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.LogPhase, lines: router_dev_log_lines() }] },
+          extdeps.proxy.openresty.LocationBlock { matching: extdeps.proxy.openresty.ExactMatch { path: stats }, body: [extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.ContentPhase, lines: router_dev_stats_lines() }] },
+          extdeps.proxy.openresty.LocationBlock { matching: extdeps.proxy.openresty.ExactMatch { path: trim }, body: [extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.ContentPhase, lines: router_dev_trim_lines() }] },
           router_dev_location(up: up, scheme: scheme, key: key, sni: sni, auth: auth, host: host, bearer: bearer, http: http, ca: ca, v1: v1),
         ] },
       ] },
@@ -840,16 +805,16 @@ fn router_dev_srv1_host_state_dir() -> String { "/home/briansrls/router" }
 
 fn router_dev_srv1_host_config_path() -> String { router_dev_srv1_host_state_dir() + "/nginx.conf" }
 
-fn router_dev_srv1_container_name() -> NonEmptyStr { "gunbc-router" as NonEmptyStr }
+fn router_dev_srv1_container_name() -> std.types.NonEmptyStr { "gunbc-router" as std.types.NonEmptyStr }
 
-fn router_dev_srv1_write_config() -> ProcessExit {
+fn router_dev_srv1_write_config() -> std.process.ProcessExit {
   match router_dev_first_party_refusal(fp: router_dev_first_party()) {
-    Present { value: refused } => refused
-    Absent => match router_dev_config(site: router_dev_srv1_site()) {
-    RouterDevConfigRefused { token: k } => ExitFailure { code: 1, reason: concat("refused token: ", k) }
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => match router_dev_config(site: router_dev_srv1_site()) {
+    RouterDevConfigRefused { token: k } => std.process.ExitFailure { code: 1, reason: concat("refused token: ", k) }
     RouterDevConfigRendered { text: t } => {
-        let w = Filesystem.Write(path: router_dev_srv1_host_config_path(), content: t)
-        if w.success { ExitSuccess } else { ExitFailure { code: 1, reason: concat("write failed: ", w.error) } }
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: router_dev_srv1_host_config_path(), content: t)
+        if w.success { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: concat("write failed: ", w.error) } }
       }
     }
   }
@@ -863,25 +828,25 @@ type RouterDevUpstream {
   name: String
   scheme: RouterUpstreamScheme
   host: String
-  port: Port
+  port: std.types.Port
   tls_name: String?
   model: String
   capacity: RouterDevCapacity
   max_model_len: Int
   path_prefix: String
-  retiring_names: List<String>
+  retiring_names: std.types.List<String>
   in_service: Bool
   retention: RouterDevRetention
-  effort_effects: List<RouterDevEffortRule>
-  capacity_rests_on: List<CitedFigureStanding>
+  effort_effects: std.types.List<RouterDevEffortRule>
+  capacity_rests_on: std.types.List<extdeps.external_authority.CitedFigureStanding>
 }
 
 type RouterDevCapacity
-  = OwnedCap { turns: Nat }
+  = OwnedCap { turns: std.nat.Nat }
 
 type RouterDevRetention
   = NoRetention
-  | RetentionAdmitted { conversations: Nat }
+  | RetentionAdmitted { conversations: std.nat.Nat }
 
 type RouterDevEffortEffect
   = | EffortRewriteTo { value: String }
@@ -892,29 +857,29 @@ type RouterDevEffortRule {
   effect: RouterDevEffortEffect
 }
 
-fn router_dev_effort_rule_value(r: RouterDevEffortRule) -> JsonValue {
+fn router_dev_effort_rule_value(r: RouterDevEffortRule) -> extdeps.languages.json.emit.JsonValue {
   match r.effect {
-    EffortRewriteTo { value: v } => json_object(members: [
-      json_kv(key: "client", value: json_string(s: r.client)),
-      json_kv(key: "to", value: json_string(s: v)),
+    EffortRewriteTo { value: v } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "client", value: extdeps.languages.json.emit.json_string(s: r.client)),
+      extdeps.languages.json.emit.json_kv(key: "to", value: extdeps.languages.json.emit.json_string(s: v)),
     ])
-    EffortDropThinking => json_object(members: [
-      json_kv(key: "client", value: json_string(s: r.client)),
-      json_kv(key: "drop_thinking", value: json_bool(b: true)),
+    EffortDropThinking => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "client", value: extdeps.languages.json.emit.json_string(s: r.client)),
+      extdeps.languages.json.emit.json_kv(key: "drop_thinking", value: extdeps.languages.json.emit.json_bool(b: true)),
     ])
   }
 }
 
-fn no_effort_rules() -> List<RouterDevEffortRule> { [] }
+fn no_effort_rules() -> std.types.List<RouterDevEffortRule> { [] }
 
-fn qwen3_effort_rules() -> List<RouterDevEffortRule> {
+fn qwen3_effort_rules() -> std.types.List<RouterDevEffortRule> {
   [
     RouterDevEffortRule { client: "high", effect: EffortRewriteTo { value: "xhigh" } },
     RouterDevEffortRule { client: "none", effect: EffortDropThinking },
   ]
 }
 
-fn iq3_s_effort_rules() -> List<RouterDevEffortRule> {
+fn iq3_s_effort_rules() -> std.types.List<RouterDevEffortRule> {
   [RouterDevEffortRule { client: "xhigh", effect: EffortRewriteTo { value: "high" } }]
 }
 
@@ -922,35 +887,35 @@ fn upstream_scheme_text(s: RouterUpstreamScheme) -> String {
   match s { UpstreamHttp => "http" UpstreamHttps => "https" }
 }
 
-fn router_dev_upstream_value(u: RouterDevUpstream) -> JsonValue {
-  let tls = match u.tls_name { Present { value: n } => [json_kv(key: "sni", value: json_string(s: n))] Absent => no_members() }
-  json_object(members: concat(concat(concat([
-    json_kv(key: "name", value: json_string(s: u.name)),
-    json_kv(key: "scheme", value: json_string(s: upstream_scheme_text(s: u.scheme))),
-    json_kv(key: "host", value: json_string(s: u.host)),
-    json_kv(key: "port", value: json_int(n: u.port as Int)),
+fn router_dev_upstream_value(u: RouterDevUpstream) -> extdeps.languages.json.emit.JsonValue {
+  let tls = match u.tls_name { std.optional.Present { value: n } => [extdeps.languages.json.emit.json_kv(key: "sni", value: extdeps.languages.json.emit.json_string(s: n))] std.optional.Absent => no_members() }
+  extdeps.languages.json.emit.json_object(members: concat(concat(concat([
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: u.name)),
+    extdeps.languages.json.emit.json_kv(key: "scheme", value: extdeps.languages.json.emit.json_string(s: upstream_scheme_text(s: u.scheme))),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: u.host)),
+    extdeps.languages.json.emit.json_kv(key: "port", value: extdeps.languages.json.emit.json_int(n: u.port as Int)),
   ], tls), [
-    json_kv(key: "model", value: json_string(s: u.model)),
-    json_kv(key: "max_model_len", value: json_int(n: u.max_model_len)),
-    json_kv(key: "path_prefix", value: json_string(s: u.path_prefix)),
-    json_kv(key: "retiring_names", value: json_array(elements: map(u.retiring_names, n => json_string(s: n)))),
-    json_kv(key: "effort_effects", value: json_array(elements: map(u.effort_effects, r => router_dev_effort_rule_value(r: r)))),
-    json_kv(key: "in_service", value: json_bool(b: u.in_service)),
+    extdeps.languages.json.emit.json_kv(key: "model", value: extdeps.languages.json.emit.json_string(s: u.model)),
+    extdeps.languages.json.emit.json_kv(key: "max_model_len", value: extdeps.languages.json.emit.json_int(n: u.max_model_len)),
+    extdeps.languages.json.emit.json_kv(key: "path_prefix", value: extdeps.languages.json.emit.json_string(s: u.path_prefix)),
+    extdeps.languages.json.emit.json_kv(key: "retiring_names", value: extdeps.languages.json.emit.json_array(elements: map(u.retiring_names, n => extdeps.languages.json.emit.json_string(s: n)))),
+    extdeps.languages.json.emit.json_kv(key: "effort_effects", value: extdeps.languages.json.emit.json_array(elements: map(u.effort_effects, r => router_dev_effort_rule_value(r: r)))),
+    extdeps.languages.json.emit.json_kv(key: "in_service", value: extdeps.languages.json.emit.json_bool(b: u.in_service)),
   ]), concat(concat(router_dev_capacity_members(c: u.capacity), router_dev_retention_members(r: u.retention)),
-    if count(u.capacity_rests_on) == 0 { no_members() } else { [json_kv(key: "capacity_rests_on", value: json_array(elements: map(standings_obligations(ss: u.capacity_rests_on), o => json_string(s: o))))] })))
+    if count(u.capacity_rests_on) == 0 { no_members() } else { [extdeps.languages.json.emit.json_kv(key: "capacity_rests_on", value: extdeps.languages.json.emit.json_array(elements: map(standings_obligations(ss: u.capacity_rests_on), o => extdeps.languages.json.emit.json_string(s: o))))] })))
 }
 
-fn no_members() -> List<JsonKeyValue> { [] }
+fn no_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> { [] }
 
-fn router_dev_capacity_members(c: RouterDevCapacity) -> List<JsonKeyValue> {
+fn router_dev_capacity_members(c: RouterDevCapacity) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match c {
-    OwnedCap { turns: n } => [json_kv(key: "overflow", value: json_bool(b: false)), json_kv(key: "cap", value: json_int(n: n as Int))]
+    OwnedCap { turns: n } => [extdeps.languages.json.emit.json_kv(key: "overflow", value: extdeps.languages.json.emit.json_bool(b: false)), extdeps.languages.json.emit.json_kv(key: "cap", value: extdeps.languages.json.emit.json_int(n: n as Int))]
   }
 }
 
-fn router_dev_retention_members(r: RouterDevRetention) -> List<JsonKeyValue> {
+fn router_dev_retention_members(r: RouterDevRetention) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match r {
-    RetentionAdmitted { conversations: n } => [json_kv(key: "retain", value: json_int(n: n as Int))]
+    RetentionAdmitted { conversations: n } => [extdeps.languages.json.emit.json_kv(key: "retain", value: extdeps.languages.json.emit.json_int(n: n as Int))]
     NoRetention => no_members()
   }
 }
@@ -960,42 +925,42 @@ type RouterDevShaped
   | RouterDevShapeRefused { reason: String }
 
 type RouterDevCapacityAdmission
-  = AdmitEstimatedCapacity { directive: NonEmptyStr }
+  = AdmitEstimatedCapacity { directive: std.types.NonEmptyStr }
   | AdmitDerivedCapacityOnly
 
 data router_dev_capacity_admission: RouterDevCapacityAdmission = AdmitEstimatedCapacity {
-  directive: "operator 2026-11-08: start with a heuristic anchor (100k context -> per-deployment throughput) and derive the router config from it" as NonEmptyStr,
+  directive: "operator 2026-11-08: start with a heuristic anchor (100k context -> per-deployment throughput) and derive the router config from it" as std.types.NonEmptyStr,
 }
 
-fn standings_obligations(ss: List<CitedFigureStanding>) -> List<String> {
-  fold(ss, init: [], f: (acc, s) => match cited_figure_read_obligation(standing: s) {
-    Present { value: o } => concat(acc, [o as String])
-    Absent => acc
+fn standings_obligations(ss: std.types.List<extdeps.external_authority.CitedFigureStanding>) -> std.types.List<String> {
+  fold(ss, init: [], f: (acc, s) => match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+    std.optional.Present { value: o } => concat(acc, [o as String])
+    std.optional.Absent => acc
   })
 }
 
-fn router_dev_shaped_under(shape: ServingCapacityShape, admission: RouterDevCapacityAdmission, row: fn(RouterDevCapacity, RouterDevRetention, List<CitedFigureStanding>) -> RouterDevUpstream) -> RouterDevShaped {
+fn router_dev_shaped_under(shape: gunbc.serving.serving_capacity_anchor.ServingCapacityShape, admission: RouterDevCapacityAdmission, row: fn(RouterDevCapacity, RouterDevRetention, std.types.List<extdeps.external_authority.CitedFigureStanding>) -> RouterDevUpstream) -> RouterDevShaped {
   match shape {
-    ServingShapeRefused { deployment: d, reason: r } => RouterDevShapeRefused { reason: concat("capacity shape refused for ", concat(d as String, concat(": ", serving_shape_refusal_message(reason: r)))) }
-    ServingShapeDerived { deployment: _, turns: t, held: h, bound: _, cold_reread: _ } => RouterDevShapedRow { row: row(OwnedCap { turns: t }, RetentionAdmitted { conversations: h }, []) }
-    ServingShapeEstimated { deployment: d, turns: t, held: h, bound: _, cold_reread: _, standings: ss } => match admission {
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: d, reason: r } => RouterDevShapeRefused { reason: concat("capacity shape refused for ", concat(d as String, concat(": ", gunbc.serving.serving_capacity_anchor.serving_shape_refusal_message(reason: r)))) }
+    gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: h, bound: _, cold_reread: _ } => RouterDevShapedRow { row: row(OwnedCap { turns: t }, RetentionAdmitted { conversations: h }, []) }
+    gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: d, turns: t, held: h, bound: _, cold_reread: _, standings: ss } => match admission {
       AdmitEstimatedCapacity { directive: _ } => RouterDevShapedRow { row: row(OwnedCap { turns: t }, RetentionAdmitted { conversations: h }, ss) }
       AdmitDerivedCapacityOnly => RouterDevShapeRefused { reason: concat("capacity shape for ", concat(d as String, concat(" is an estimate and this router admits only derived capacity; it rests on: ", join(standings_obligations(ss: ss), "; ")))) }
     }
   }
 }
 
-fn router_dev_shaped(shape: ServingCapacityShape, row: fn(RouterDevCapacity, RouterDevRetention, List<CitedFigureStanding>) -> RouterDevUpstream) -> RouterDevShaped {
+fn router_dev_shaped(shape: gunbc.serving.serving_capacity_anchor.ServingCapacityShape, row: fn(RouterDevCapacity, RouterDevRetention, std.types.List<extdeps.external_authority.CitedFigureStanding>) -> RouterDevUpstream) -> RouterDevShaped {
   router_dev_shaped_under(shape: shape, admission: router_dev_capacity_admission, row: row)
 }
 
-type RouterDevReplicaAnchor = AnchorStrataProfile { profile: ServingReplicaProfile }
+type RouterDevReplicaAnchor = AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile }
 
 fn router_dev_h11_group(bus: String) -> String {
   concat("h11-strata@", bus)
 }
 
-fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<String>) -> RouterDevReplicaNaming {
+fn router_dev_h11_naming(name: String, port: std.nat.Nat, bus: String, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
     group: router_dev_h11_group(bus: bus),
     name: name,
@@ -1003,46 +968,46 @@ fn router_dev_h11_naming(name: String, port: Nat, bus: String, retiring: List<St
     effort_effects: iq3_s_effort_rules(),
     scheme: UpstreamHttp,
     port: port,
-    tls_name: Absent,
-    anchor: AnchorStrataProfile { profile: h11_strata_profile(bus: bus) },
+    tls_name: std.optional.Absent,
+    anchor: AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.h11_strata_profile(bus: bus) },
     retiring: retiring,
   }
 }
 
-fn router_dev_replica_shape(n: RouterDevReplicaNaming, layout: ServingLayoutResult) -> ServingCapacityShape {
+fn router_dev_replica_shape(n: RouterDevReplicaNaming, layout: gunbc.serving.serving_layout.ServingLayoutResult) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
   match n.anchor {
     AnchorStrataProfile { profile: p } =>
-      replica_admission_named(p: p, layout: layout, deployment: n.name, group: n.group as NonEmptyStr)
+      gunbc.serving.serving_replica_profile.replica_admission_named(p: p, layout: layout, deployment: n.name, group: n.group as std.types.NonEmptyStr)
   }
 }
 
 fn router_dev_iq3_s_model() -> String {
-  srv3_strata_ada_pair_plan.kit_model_name as String
+  gunbc.serving.strata_ada_pair_cell.srv3_strata_ada_pair_plan.kit_model_name as String
 }
 
 fn router_dev_iq3_s_max_model_len() -> Int {
-  token_count_value(t: serving_fleet_context_cap) as Int
+  std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap) as Int
 }
 
 type RouterDevReplicaContribution
   = ReplicaRow { row: RouterDevUpstream }
-  | ReplicaUnread { naming: RouterDevReplicaNaming, cause: NonEmptyStr }
+  | ReplicaUnread { naming: RouterDevReplicaNaming, cause: std.types.NonEmptyStr }
   | ReplicaRefused { reason: String }
 
-fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLayoutResult, engine_host: String) -> RouterDevReplicaContribution {
+fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: gunbc.serving.serving_layout.ServingLayoutResult, engine_host: String) -> RouterDevReplicaContribution {
   let shape = router_dev_replica_shape(n: n, layout: layout)
   match shape {
-    ServingShapeRefused { deployment: _, reason: ShapeThroughputUnread } => ReplicaUnread {
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: gunbc.serving.serving_capacity_anchor.ShapeThroughputUnread } => ReplicaUnread {
       naming: n,
-      cause: "the anchor's aggregate throughput is unread: this host has never produced a throughput reading, so it is named and kept out of service until it serves" as NonEmptyStr,
+      cause: "the anchor's aggregate throughput is unread: this host has never produced a throughput reading, so it is named and kept out of service until it serves" as std.types.NonEmptyStr,
     }
-    ServingShapeRefused { deployment: _, reason: ShapeAnchorContextShorterThanPolicy } => ReplicaUnread {
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: gunbc.serving.serving_capacity_anchor.ShapeAnchorContextShorterThanPolicy } => ReplicaUnread {
       naming: n,
-      cause: "the anchor was read only at a context shorter than the policy's anchor context, so no capacity at the policy context is derivable from it: the replica is named and kept out of service until its throughput is read at the policy's anchor context" as NonEmptyStr,
+      cause: "the anchor was read only at a context shorter than the policy's anchor context, so no capacity at the policy context is derivable from it: the replica is named and kept out of service until its throughput is read at the policy's anchor context" as std.types.NonEmptyStr,
     }
-    ServingShapeRefused { deployment: _, reason: ShapeColdPrefillUnread } => ReplicaUnread {
+    gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: gunbc.serving.serving_capacity_anchor.ShapeColdPrefillUnread } => ReplicaUnread {
       naming: n,
-      cause: "the anchor's cold prefill rate is unread, so the cold re-read of a parked conversation cannot be priced: the replica is named and kept out of service until its cold prefill is read at the policy's anchor context" as NonEmptyStr,
+      cause: "the anchor's cold prefill rate is unread, so the cold re-read of a parked conversation cannot be priced: the replica is named and kept out of service until its cold prefill is read at the policy's anchor context" as std.types.NonEmptyStr,
     }
     _ => match router_dev_shaped(shape: shape, row: (cap, retention, rests) => RouterDevUpstream {
       name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
@@ -1058,14 +1023,14 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: ServingLay
   }
 }
 
-fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: NonEmptyStr, engine_host: String) -> RouterDevUpstream {
+fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: std.types.NonEmptyStr, engine_host: String) -> RouterDevUpstream {
   RouterDevUpstream {
     name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
     model: n.model, capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: n.retiring, in_service: false,
     retention: NoRetention,
     effort_effects: n.effort_effects,
-    capacity_rests_on: [TranscribedUncited { read_obligation: cause }],
+    capacity_rests_on: [extdeps.external_authority.TranscribedUncited { read_obligation: cause }],
   }
 }
 
@@ -1073,15 +1038,15 @@ type RouterDevReplicaNaming {
   group: String
   name: String
   model: String
-  effort_effects: List<RouterDevEffortRule>
+  effort_effects: std.types.List<RouterDevEffortRule>
   scheme: RouterUpstreamScheme
-  port: Port
+  port: std.types.Port
   tls_name: String?
   anchor: RouterDevReplicaAnchor
-  retiring: List<String>
+  retiring: std.types.List<String>
 }
 
-fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
+fn router_dev_h11_namings() -> std.types.List<RouterDevReplicaNaming> {
   [
     router_dev_h11_naming(name: "h11-05", port: 18081, bus: "85", retiring: ["h11-a16-0"]),
     router_dev_h11_naming(name: "h11-07", port: 18083, bus: "87", retiring: ["h11-a16-2"]),
@@ -1090,44 +1055,44 @@ fn router_dev_h11_namings() -> List<RouterDevReplicaNaming> {
   ]
 }
 
-fn router_dev_card_naming(names: StrataNames, class: ServingCardClass, row: ServingCardRow, profile: ServingReplicaProfile, retiring: List<String>) -> RouterDevReplicaNaming {
+fn router_dev_card_naming(names: gunbc.serving.strata_names.StrataNames, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
-    group: strata_card_group(names: names, bus: row.bus) as String,
+    group: gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus) as String,
     name: profile.id as String,
     model: class.launch.served_model_name as String,
     effort_effects: no_effort_rules(),
     scheme: UpstreamHttp,
     port: row.port,
-    tls_name: Absent,
+    tls_name: std.optional.Absent,
     anchor: AnchorStrataProfile { profile: profile },
     retiring: retiring,
   }
 }
 
-fn router_dev_srv3_namings() -> List<RouterDevReplicaNaming> {
+fn router_dev_srv3_namings() -> std.types.List<RouterDevReplicaNaming> {
   [
-    router_dev_card_naming(names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv3_card_0, profile: srv3_qwen4_card_profile(row: srv3_card_0), retiring: [srv3_strata_names.deployment as String, "h11-c1"]),
-    router_dev_card_naming(names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv3_card_1, profile: srv3_qwen4_card_profile(row: srv3_card_1), retiring: []),
+    router_dev_card_naming(names: gunbc.serving.strata_names.srv3_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv3_card_0, profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0), retiring: [gunbc.serving.strata_names.srv3_strata_names.deployment as String, "h11-c1"]),
+    router_dev_card_naming(names: gunbc.serving.strata_names.srv3_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv3_card_1, profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_1), retiring: []),
   ]
 }
 
-fn router_dev_srv4_namings() -> List<RouterDevReplicaNaming> {
+fn router_dev_srv4_namings() -> std.types.List<RouterDevReplicaNaming> {
   [
-    router_dev_card_naming(names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv4_card_0, profile: srv4_qwen4_card_profile(row: srv4_card_0), retiring: [srv4_strata_names.deployment as String]),
-    router_dev_card_naming(names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, row: srv4_card_1, profile: srv4_qwen4_card_profile(row: srv4_card_1), retiring: []),
+    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv4_card_0, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0), retiring: [gunbc.serving.strata_names.srv4_strata_names.deployment as String]),
+    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv4_card_1, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_1), retiring: []),
   ]
 }
 
 type RouterDevReplicaProjection
-  = RouterDevReplicaProjected { rows: List<RouterDevUpstream> }
+  = RouterDevReplicaProjected { rows: std.types.List<RouterDevUpstream> }
   | RouterDevReplicaRefused { reason: String }
 
-fn router_dev_replica_projection(host: HostIdentity, layout: ServingLayoutResult, namings: List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
-  match tailnet_host_from(machine: host) {
-    Absent => RouterDevReplicaRefused { reason: concat("router upstream refused: the machine ", concat(host as String, " has no tailnet name (it is not in the fleet machine registry, or it carries no canonical hostname), so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a LAN address — register the machine's hostname (gunbc.hostname_allocation) or take it off the router route")) }
-    Present { value: engine_host } => match layout {
-    ServingLayoutRefused { refusal: _ } => RouterDevReplicaRefused { reason: concat("the serving layout of ", concat(host as String, " is refused, so no row set can be derived for it")) }
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+fn router_dev_replica_projection(host: product.host_identity.HostIdentity, layout: gunbc.serving.serving_layout.ServingLayoutResult, namings: std.types.List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host) {
+    std.optional.Absent => RouterDevReplicaRefused { reason: concat("router upstream refused: the machine ", concat(host as String, " has no tailnet name (it is not in the fleet machine registry, or it carries no canonical hostname), so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a LAN address — register the machine's hostname (gunbc.hostname_allocation) or take it off the router route")) }
+    std.optional.Present { value: engine_host } => match layout {
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => RouterDevReplicaRefused { reason: concat("the serving layout of ", concat(host as String, " is refused, so no row set can be derived for it")) }
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
       fold(rs, init: RouterDevReplicaProjected { rows: [] }, f: (acc, c) =>
         match acc {
           RouterDevReplicaRefused { reason: r } => RouterDevReplicaRefused { reason: r }
@@ -1155,30 +1120,30 @@ fn router_dev_replica_projection(host: HostIdentity, layout: ServingLayoutResult
 }
 
 type RouterDevFirstParty
-  = RouterDevFirstPartyRows { rows: List<RouterDevUpstream> }
+  = RouterDevFirstPartyRows { rows: std.types.List<RouterDevUpstream> }
   | RouterDevFirstPartyRefused { reason: String }
 
 type RouterDevHostRoster {
-  host: HostIdentity
-  layout: ServingLayoutResult
-  namings: List<RouterDevReplicaNaming>
+  host: product.host_identity.HostIdentity
+  layout: gunbc.serving.serving_layout.ServingLayoutResult
+  namings: std.types.List<RouterDevReplicaNaming>
 }
 
-fn router_dev_host_roster() -> List<RouterDevHostRoster> {
+fn router_dev_host_roster() -> std.types.List<RouterDevHostRoster> {
   [
-    RouterDevHostRoster { host: operator_host_6ce85c, layout: host_6ce85c_layout, namings: router_dev_h11_namings() },
-    RouterDevHostRoster { host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: router_dev_h11_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, layout: gunbc.serving.serving_layout.srv3_layout, namings: router_dev_srv3_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, layout: gunbc.serving.serving_layout.srv4_layout, namings: router_dev_srv4_namings() },
   ]
 }
 
-fn router_dev_upstream_ports(roster: List<RouterDevHostRoster>) -> List<Port> {
-  let no_ports: List<Port> = []
+fn router_dev_upstream_ports(roster: std.types.List<RouterDevHostRoster>) -> std.types.List<std.types.Port> {
+  let no_ports: std.types.List<std.types.Port> = []
   let ports = fold(roster, init: no_ports, f: (acc, r) => concat(acc, map(r.namings, n => n.port)))
-  sort_by(distinct_by_key(ports, p => int_to_decimal_string(value: p as Int)), p => p as Int)
+  sort_by(std.list.distinct_by_key(ports, p => std.integer.int_to_decimal_string(value: p as Int)), p => p as Int)
 }
 
-fn router_dev_first_party_for_roster(roster: List<RouterDevHostRoster>) -> RouterDevFirstParty {
+fn router_dev_first_party_for_roster(roster: std.types.List<RouterDevHostRoster>) -> RouterDevFirstParty {
   match fold(roster, init: RouterDevFirstPartyRows { rows: [] }, f: (acc, r) =>
     match acc {
       RouterDevFirstPartyRefused { reason: rr } => RouterDevFirstPartyRefused { reason: rr }
@@ -1196,11 +1161,11 @@ fn router_dev_first_party_for_roster(roster: List<RouterDevHostRoster>) -> Route
   }
 }
 
-fn router_dev_first_party_for(h11: ServingLayoutResult, srv3: ServingLayoutResult, srv4: ServingLayoutResult) -> RouterDevFirstParty {
+fn router_dev_first_party_for(h11: gunbc.serving.serving_layout.ServingLayoutResult, srv3: gunbc.serving.serving_layout.ServingLayoutResult, srv4: gunbc.serving.serving_layout.ServingLayoutResult) -> RouterDevFirstParty {
   router_dev_first_party_for_roster([
-    RouterDevHostRoster { host: operator_host_6ce85c, layout: h11, namings: router_dev_h11_namings() },
-    RouterDevHostRoster { host: operator_host_srv3, layout: srv3, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: operator_host_srv4, layout: srv4, namings: router_dev_srv4_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: h11, namings: router_dev_h11_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, layout: srv3, namings: router_dev_srv3_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, layout: srv4, namings: router_dev_srv4_namings() },
   ])
 }
 
@@ -1208,12 +1173,12 @@ fn router_dev_first_party() -> RouterDevFirstParty {
   router_dev_first_party_for_roster(router_dev_host_roster())
 }
 
-fn router_dev_head_shaped() -> List<RouterDevShaped> {
-  match tailnet_host_from(machine: operator_host_srv1) {
-    Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(operator_host_srv1 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
-    Present { value: engine_host } => [
-      router_dev_shaped(shape: replica_shape_named(p: srv1_vllm_replica_0_profile, deployment: srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm", scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
-      router_dev_shaped(shape: replica_shape_named(p: srv1_vllm_replica_1_profile, deployment: srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm-1", scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
+fn router_dev_head_shaped() -> std.types.List<RouterDevShaped> {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
+    std.optional.Present { value: engine_host } => [
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm", scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
+      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm-1", scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
     ]
   }
 }
@@ -1231,71 +1196,71 @@ fn router_dev_first_party_head() -> RouterDevFirstParty {
 
 fn router_dev_first_party_json(fp: RouterDevFirstParty) -> String? {
   match fp {
-    RouterDevFirstPartyRows { rows: rs } => Present { value: serialize_json(v: json_array(elements: map(rs, u => router_dev_upstream_value(u: u)))) }
-    RouterDevFirstPartyRefused { reason: _ } => Absent
+    RouterDevFirstPartyRows { rows: rs } => std.optional.Present { value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: map(rs, u => router_dev_upstream_value(u: u)))) }
+    RouterDevFirstPartyRefused { reason: _ } => std.optional.Absent
   }
 }
 
-fn upstream_name_is_live(name: String, rows: List<RouterDevUpstream>) -> Bool {
+fn upstream_name_is_live(name: String, rows: std.types.List<RouterDevUpstream>) -> Bool {
   fold(rows, init: false, f: (found, u) => found || (u.in_service && u.name == name))
 }
 
-fn upstream_retiring_holders(name: String, rows: List<RouterDevUpstream>) -> Int {
+fn upstream_retiring_holders(name: String, rows: std.types.List<RouterDevUpstream>) -> Int {
   fold(rows, init: 0, f: (n, u) =>
     fold(u.retiring_names, init: n, f: (m, old) => if old == name { m + 1 } else { m }))
 }
 
-fn router_dev_retiring_name_conflict(rows: List<RouterDevUpstream>) -> String? {
-  fold(rows, init: Absent, f: (acc, u) =>
+fn router_dev_retiring_name_conflict(rows: std.types.List<RouterDevUpstream>) -> String? {
+  fold(rows, init: std.optional.Absent, f: (acc, u) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => fold(u.retiring_names, init: Absent, f: (inner, old) =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent => fold(u.retiring_names, init: std.optional.Absent, f: (inner, old) =>
         match inner {
-          Present { value: v } => Present { value: v }
-          Absent => if upstream_name_is_live(name: old, rows: rows) {
-            Present { value: concat("a retiring name is also a live upstream: ", old) }
+          std.optional.Present { value: v } => std.optional.Present { value: v }
+          std.optional.Absent => if upstream_name_is_live(name: old, rows: rows) {
+            std.optional.Present { value: concat("a retiring name is also a live upstream: ", old) }
           } else if upstream_retiring_holders(name: old, rows: rows) > 1 {
-            Present { value: concat("a retiring name is claimed by more than one row: ", old) }
-          } else { Absent }
+            std.optional.Present { value: concat("a retiring name is claimed by more than one row: ", old) }
+          } else { std.optional.Absent }
         })
     })
 }
 
-fn router_dev_row_refusal(rows: List<RouterDevUpstream>) -> ProcessExit? {
+fn router_dev_row_refusal(rows: std.types.List<RouterDevUpstream>) -> std.process.ProcessExit? {
   match router_dev_retiring_name_conflict(rows: rows) {
-    Present { value: why } => Present { value: ExitFailure { code: 1, reason: concat("refused upstream rows: ", why) } }
-    Absent => Absent
+    std.optional.Present { value: why } => std.optional.Present { value: std.process.ExitFailure { code: 1, reason: concat("refused upstream rows: ", why) } }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn router_dev_first_party_refusal(fp: RouterDevFirstParty) -> ProcessExit? {
+fn router_dev_first_party_refusal(fp: RouterDevFirstParty) -> std.process.ProcessExit? {
   match fp {
-    RouterDevFirstPartyRefused { reason: r } => Present { value: ExitFailure { code: 1, reason: concat("refused upstream rows: ", r) } }
+    RouterDevFirstPartyRefused { reason: r } => std.optional.Present { value: std.process.ExitFailure { code: 1, reason: concat("refused upstream rows: ", r) } }
     RouterDevFirstPartyRows { rows: rs } => router_dev_row_refusal(rows: rs)
   }
 }
 
-fn router_dev_srv1_write_first_party_upstreams() -> ProcessExit {
+fn router_dev_srv1_write_first_party_upstreams() -> std.process.ProcessExit {
   match router_dev_first_party_refusal(fp: router_dev_first_party()) {
-    Present { value: refused } => refused
-    Absent => match router_dev_first_party_json(fp: router_dev_first_party()) {
-      Absent => ExitFailure { code: 1, reason: "refused upstream rows: no first-party projection" }
-      Present { value: j } => {
-        let w = Filesystem.Write(path: router_dev_srv1_host_state_dir() + "/upstreams.first_party.json", content: j)
-        if w.success { ExitSuccess } else { ExitFailure { code: 1, reason: concat("write failed: ", w.error) } }
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => match router_dev_first_party_json(fp: router_dev_first_party()) {
+      std.optional.Absent => std.process.ExitFailure { code: 1, reason: "refused upstream rows: no first-party projection" }
+      std.optional.Present { value: j } => {
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: router_dev_srv1_host_state_dir() + "/upstreams.first_party.json", content: j)
+        if w.success { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: concat("write failed: ", w.error) } }
       }
     }
   }
 }
 
-fn router_dev_srv1_write_candidate() -> ProcessExit {
+fn router_dev_srv1_write_candidate() -> std.process.ProcessExit {
   match router_dev_first_party_refusal(fp: router_dev_first_party()) {
-    Present { value: refused } => refused
-    Absent => match router_dev_config(site: router_dev_srv1_site()) {
-    RouterDevConfigRefused { token: k } => ExitFailure { code: 1, reason: concat("refused token: ", k) }
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => match router_dev_config(site: router_dev_srv1_site()) {
+    RouterDevConfigRefused { token: k } => std.process.ExitFailure { code: 1, reason: concat("refused token: ", k) }
     RouterDevConfigRendered { text: t } => {
-        let w = Filesystem.Write(path: router_dev_srv1_host_state_dir() + "/nginx.candidate.conf", content: t)
-        if w.success { ExitSuccess } else { ExitFailure { code: 1, reason: concat("write failed: ", w.error) } }
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: router_dev_srv1_host_state_dir() + "/nginx.candidate.conf", content: t)
+        if w.success { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: concat("write failed: ", w.error) } }
       }
     }
   }
@@ -1304,77 +1269,77 @@ fn router_dev_srv1_write_candidate() -> ProcessExit {
 type RouterFileComparison
   = ByteIdenticalToRender
   | DeclaredDivergenceFromRender
-  | DigestIdentifiesTheFileOnly { why: NonEmptyStr }
+  | DigestIdentifiesTheFileOnly { why: std.types.NonEmptyStr }
 
 type RouterFileRenderAuthority
-  = RenderedBy { declaration: DeclarationRef, how_bytes_reach_the_host: NonEmptyStr }
-  | NotRenderedAnywhere { since: NonEmptyStr }
+  = RenderedBy { declaration: std.decl_ref.DeclarationRef, how_bytes_reach_the_host: std.types.NonEmptyStr }
+  | NotRenderedAnywhere { since: std.types.NonEmptyStr }
 
 type RouterInstalledFileObservation {
-  host_path: NonEmptyStr
-  read_on_utc: NonEmptyStr
-  read_context: NonEmptyStr
-  instrument: NonEmptyStr
-  sha256_computed_on_host: NonEmptyStr
+  host_path: std.types.NonEmptyStr
+  read_on_utc: std.types.NonEmptyStr
+  read_context: std.types.NonEmptyStr
+  instrument: std.types.NonEmptyStr
+  sha256_computed_on_host: std.types.NonEmptyStr
   rendered_by: RouterFileRenderAuthority
   comparison: RouterFileComparison
-  why_it_differs: NonEmptyStr
+  why_it_differs: std.types.NonEmptyStr
 }
 
 data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
-  host_path: "/home/briansrls/router/nginx.conf" as NonEmptyStr,
-  read_on_utc: "2026-11-25T06:10Z" as NonEmptyStr,
-  read_context: "The pass that recorded the 2026-11-24/25 fleet changes; the file's last hand edit was the 05:36 UTC rule of 2026-11-25." as NonEmptyStr,
-  instrument: "sha256sum over ssh on srv1, in the operator's home; the pass read the file's Lua bodies as text and the digests with the same command" as NonEmptyStr,
-  sha256_computed_on_host: "dbe82cd6d21b456b8d1626255f64890029e51bcfa43ec6d4daf2fb8e88d136c0" as NonEmptyStr,
+  host_path: "/home/briansrls/router/nginx.conf" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-25T06:10Z" as std.types.NonEmptyStr,
+  read_context: "The pass that recorded the 2026-11-24/25 fleet changes; the file's last hand edit was the 05:36 UTC rule of 2026-11-25." as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on srv1, in the operator's home; the pass read the file's Lua bodies as text and the digests with the same command" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "dbe82cd6d21b456b8d1626255f64890029e51bcfa43ec6d4daf2fb8e88d136c0" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
-    declaration: decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
-    how_bytes_reach_the_host: "router_dev_config at the router_dev_srv1_site; staged by router_dev_srv1_write_candidate and written in place by router_dev_srv1_write_config." as NonEmptyStr,
+    declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
+    how_bytes_reach_the_host: "router_dev_config at the router_dev_srv1_site; staged by router_dev_srv1_write_candidate and written in place by router_dev_srv1_write_config." as std.types.NonEmptyStr,
   },
   comparison: DeclaredDivergenceFromRender,
   why_it_differs: "The proxy on the host carries turn-admission and relocation behaviour this module does not render: an oldest-live-waiter-first fair queue, a long-wait escape, sideways moves allowed only on measured imbalance, a rule making a long wait stop overriding retain (2026-11-25 04:31 UTC), and a rule letting a waiter bound 600 s or longer take a free rented overflow slot (2026-11-25 05:36 UTC). Each is itemised in srv1_router_nginx_hand_edits_2026_11_24_25 with the backup it replaced, and the semantics are left to the scheduler class the operator asked for on 2026-11-25 rather than asserted here.",
 }
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
-  host_path: "/home/briansrls/router/upstreams.json" as NonEmptyStr,
-  read_on_utc: "2026-11-25T06:10Z" as NonEmptyStr,
-  read_context: "Same pass as the proxy read; the rows had been hand-edited at 19:56 and 20:09 UTC on 2026-11-24 and once more after the 22:03-22:05 read." as NonEmptyStr,
-  instrument: "sha256sum over ssh on srv1; the row fields were read as JSON text in the same pass" as NonEmptyStr,
-  sha256_computed_on_host: "92bd52eddd87dcfda969b926ffb23f1bc1109373fef8156fbddc1884139f7537" as NonEmptyStr,
+  host_path: "/home/briansrls/router/upstreams.json" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-25T06:10Z" as std.types.NonEmptyStr,
+  read_context: "Same pass as the proxy read; the rows had been hand-edited at 19:56 and 20:09 UTC on 2026-11-24 and once more after the 22:03-22:05 read." as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on srv1; the row fields were read as JSON text in the same pass" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "92bd52eddd87dcfda969b926ffb23f1bc1109373fef8156fbddc1884139f7537" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
-    declaration: decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
-    how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as NonEmptyStr,
+    declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
+    how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as std.types.NonEmptyStr,
   },
   comparison: DigestIdentifiesTheFileOnly {
-    why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows_2026_11_25." as NonEmptyStr,
+    why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows_2026_11_25." as std.types.NonEmptyStr,
   },
   why_it_differs: "Four live rows come from no render at all, and every retain on the host is a per-card cache capacity rather than the capacity anchor's derivation. See srv1_router_live_rows_2026_11_25 for each row's account, and srv1_router_rows_removed_at_the_2026_11_24_pass for the row that left.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
-  host_path: "/etc/systemd/system/gunbc-router.service" as NonEmptyStr,
-  read_on_utc: "2026-11-24T22:03Z" as NonEmptyStr,
-  read_context: "The boot pass read this unit during the 22:03-22:05Z window on 2026-11-24; read_on_utc records the window's start." as NonEmptyStr,
-  instrument: "sha256sum over ssh on srv1; the unit's text was read in the same pass and is what the two lines below summarise" as NonEmptyStr,
-  sha256_computed_on_host: "965a551b3d5422f9f8b32fee5082881b742ebac13a9248e5394dcf05333d89c0" as NonEmptyStr,
-  rendered_by: NotRenderedAnywhere { since: "created on the host 2026-11-23; it has never existed in any repo" as NonEmptyStr },
+  host_path: "/etc/systemd/system/gunbc-router.service" as std.types.NonEmptyStr,
+  read_on_utc: "2026-11-24T22:03Z" as std.types.NonEmptyStr,
+  read_context: "The boot pass read this unit during the 22:03-22:05Z window on 2026-11-24; read_on_utc records the window's start." as std.types.NonEmptyStr,
+  instrument: "sha256sum over ssh on srv1; the unit's text was read in the same pass and is what the two lines below summarise" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "965a551b3d5422f9f8b32fee5082881b742ebac13a9248e5394dcf05333d89c0" as std.types.NonEmptyStr,
+  rendered_by: NotRenderedAnywhere { since: "created on the host 2026-11-23; it has never existed in any repo" as std.types.NonEmptyStr },
   comparison: DigestIdentifiesTheFileOnly {
-    why: "Nothing renders it, so there is no render to be identical to. Its content is summarised here rather than duplicated: it starts the openresty container gunbc-router as User=briansrls in Group=docker after docker.service and network-online.target, adopts an already-running container before blocking on it (docker start then docker wait), stops it with docker stop -t 30, restarts on failure after 10 s with a burst allowance, and is WantedBy=multi-user.target." as NonEmptyStr,
+    why: "Nothing renders it, so there is no render to be identical to. Its content is summarised here rather than duplicated: it starts the openresty container gunbc-router as User=briansrls in Group=docker after docker.service and network-online.target, adopts an already-running container before blocking on it (docker start then docker wait), stops it with docker stop -t 30, restarts on failure after 10 s with a burst allowance, and is WantedBy=multi-user.target." as std.types.NonEmptyStr,
   },
   why_it_differs: "The unit is the boot-time counterpart of the hand-run deploy this module assumes: router_dev_srv1_write_config stages bytes into the state directory the container mounts, and nothing here starts the container that reads them. Until a router realization owns that start, the pool's availability after a reboot rests on a file no row produces.",
 }
 
 fn router_nginx_render_sha256() -> String {
   match router_dev_config(site: router_dev_srv1_site()) {
-    RouterDevConfigRendered { text: t } => sha256_hex_of_text(text: t)
+    RouterDevConfigRendered { text: t } => std.content_hash.sha256_hex_of_text(text: t)
     RouterDevConfigRefused { token: k } => concat("refused token: ", k)
   }
 }
 
 fn router_first_party_rows_render_sha256() -> String {
   match router_dev_first_party_json(fp: router_dev_first_party()) {
-    Present { value: j } => sha256_hex_of_text(text: j)
-    Absent => "refused upstream rows"
+    std.optional.Present { value: j } => std.content_hash.sha256_hex_of_text(text: j)
+    std.optional.Absent => "refused upstream rows"
   }
 }
 
@@ -1382,7 +1347,7 @@ fn router_nginx_divergence_is_declared_and_real() -> Bool {
   match router_dev_config(site: router_dev_srv1_site()) {
     RouterDevConfigRefused { token: _ } => false
     RouterDevConfigRendered { text: t } =>
-      (sha256_hex_of_text(text: t) != srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
+      (std.content_hash.sha256_hex_of_text(text: t) != srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
         && match srv1_router_nginx_conf_observation.comparison {
           DeclaredDivergenceFromRender => true
           _ => false
@@ -1393,160 +1358,160 @@ fn router_nginx_divergence_is_declared_and_real() -> Bool {
 type RouterLiveRowStanding
   = RowMatchesRender
   | RowDivergesFromRender {
-      diverging_fields: List<NonEmptyStr>,
-      why: NonEmptyStr,
+      diverging_fields: std.types.List<std.types.NonEmptyStr>,
+      why: std.types.NonEmptyStr,
     }
   | RowNoRenderProduces {
-      why: NonEmptyStr,
-      owner: NonEmptyStr,
+      why: std.types.NonEmptyStr,
+      owner: std.types.NonEmptyStr,
     }
 
 type RouterLiveRow {
-  name: NonEmptyStr
-  live_cap: Nat
-  live_retain: Nat
+  name: std.types.NonEmptyStr
+  live_cap: std.nat.Nat
+  live_retain: std.nat.Nat
   standing: RouterLiveRowStanding
 }
 
-data srv1_router_live_rows_2026_11_25: List<RouterLiveRow> = [
+data srv1_router_live_rows_2026_11_25: std.types.List<RouterLiveRow> = [
   RouterLiveRow {
-    name: "srv1-vllm" as NonEmptyStr,
+    name: "srv1-vllm" as std.types.NonEmptyStr,
     live_cap: 4,
     live_retain: 28,
     standing: RowDivergesFromRender {
-      diverging_fields: ["retain" as NonEmptyStr],
-      why: "The render derives retain from srv1_vllm_replica_shape (16 at this writing); the host holds 28, the card's measured cache capacity -- 97-98% warm at 27-28 live sessions and 70% at 42, from vLLM's /metrics counters vllm:prefix_cache_\{hits,queries}_total and vllm:external_prefix_cache_\{hits,queries}_total sampled twice and differenced under live traffic, and the LMCache log on srv1 (~/lil/serve/serve.log, ~/lil/serve-gpu1/serve.log). The anchor's own read obligations (its capacity_rests_on lines) are still open, so the operator set the number the warm-cache measurement supports. What should replace both figures -- admission by cache capacity, kept within it -- is the real fabric scheduler the operator asked for on 2026-11-25 (gunbc.design_ruling::turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25; implementation is class B5)." as NonEmptyStr,
+      diverging_fields: ["retain" as std.types.NonEmptyStr],
+      why: "The render derives retain from srv1_vllm_replica_shape (16 at this writing); the host holds 28, the card's measured cache capacity -- 97-98% warm at 27-28 live sessions and 70% at 42, from vLLM's /metrics counters vllm:prefix_cache_\{hits,queries}_total and vllm:external_prefix_cache_\{hits,queries}_total sampled twice and differenced under live traffic, and the LMCache log on srv1 (~/lil/serve/serve.log, ~/lil/serve-gpu1/serve.log). The anchor's own read obligations (its capacity_rests_on lines) are still open, so the operator set the number the warm-cache measurement supports. What should replace both figures -- admission by cache capacity, kept within it -- is the real fabric scheduler the operator asked for on 2026-11-25 (gunbc.design_ruling::turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25; implementation is class B5)." as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: "srv1-vllm-1" as NonEmptyStr,
+    name: "srv1-vllm-1" as std.types.NonEmptyStr,
     live_cap: 4,
     live_retain: 28,
     standing: RowDivergesFromRender {
-      diverging_fields: ["retain" as NonEmptyStr],
-      why: "As srv1-vllm: the second RTX PRO 6000 replica carries the same measured cache capacity, 28, against the anchor-derived 16, read the same way on the same day (~/lil/serve-gpu1/serve.log). Its replica was additionally stopped 01:31-04:49 UTC on 2026-11-25 for the Hyperflare trial and had its LMCache disk tier deleted by the operator's decision, so its warm rate is refilling and the 28 is a target measured before that deletion, not a rate read after it." as NonEmptyStr,
+      diverging_fields: ["retain" as std.types.NonEmptyStr],
+      why: "As srv1-vllm: the second RTX PRO 6000 replica carries the same measured cache capacity, 28, against the anchor-derived 16, read the same way on the same day (~/lil/serve-gpu1/serve.log). Its replica was additionally stopped 01:31-04:49 UTC on 2026-11-25 for the Hyperflare trial and had its LMCache disk tier deleted by the operator's decision, so its warm rate is refilling and the 28 is a target measured before that deletion, not a rate read after it." as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: srv3_strata_names.deployment,
+    name: gunbc.serving.strata_names.srv3_strata_names.deployment,
     live_cap: 2,
     live_retain: 16,
     standing: RowNoRenderProduces {
-      why: "srv3 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv3_layout): the render produces srv3-strata-0 and srv3-strata-1, one Qwen4 replica per RTX 2000 Ada card, and carries srv3-strata as card 0's retiring name. This live row names the retired single engine across both cards (strata-pool.service, stopped and disabled by the operator); it stands on the live router until the router cutover, which waits on the operator" as NonEmptyStr,
-      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as NonEmptyStr,
+      why: "srv3 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv3_layout): the render produces srv3-strata-0 and srv3-strata-1, one Qwen4 replica per RTX 2000 Ada card, and carries srv3-strata as card 0's retiring name. This live row names the retired single engine across both cards (strata-pool.service, stopped and disabled by the operator); it stands on the live router until the router cutover, which waits on the operator" as std.types.NonEmptyStr,
+      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: srv4_strata_names.deployment,
+    name: gunbc.serving.strata_names.srv4_strata_names.deployment,
     live_cap: 1,
     live_retain: 8,
     standing: RowNoRenderProduces {
-      why: "srv4 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv4_layout): the render produces srv4-strata-0 and srv4-strata-1 and carries srv4-strata as card 0's retiring name. This live row names the retired daily engine across both cards (gunbc-srv4-daily-engine, stopped and disabled by the operator) at an address srv4 no longer holds; it stands on the live router until the router cutover, which waits on the operator" as NonEmptyStr,
-      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as NonEmptyStr,
+      why: "srv4 is laid out per card since 2026-12-20 (gunbc.serving.serving_layout srv4_layout): the render produces srv4-strata-0 and srv4-strata-1 and carries srv4-strata as card 0's retiring name. This live row names the retired daily engine across both cards (gunbc-srv4-daily-engine, stopped and disabled by the operator) at an address srv4 no longer holds; it stands on the live router until the router cutover, which waits on the operator" as std.types.NonEmptyStr,
+      owner: "the live ~/router/upstreams.json on srv1, as the 2026-11-25 pass read it; no declaration renders this row any longer" as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: "h11-03" as NonEmptyStr,
+    name: "h11-03" as std.types.NonEmptyStr,
     live_cap: 1,
     live_retain: 4,
     standing: RowNoRenderProduces {
-      why: "router_dev_h11_namings names one row per card as host_6ce85c_layout grants them, and those names are the buses 85, 87, 88 and c8. The host runs engines this module names no row for: h11-03 and h11-83 are live, and no naming row, layout grant or anchor produces either. Its retain, 4, is the engine's own --conversation-cache-slots 4 (cfg-83.json, appended 2026-11-24), a card configuration fact the h11 anchor has never read; the cap, 1, happens to match the shape an A16 engine would get, which is coincidence and not a render." as NonEmptyStr,
-      owner: "the operator's hand edit of ~/router/upstreams.json on srv1; no declaration in any repo produces this row (the pass that found it recorded the file's backups by name, the earliest being upstreams.json.bak-before-fair-queue-20261124T085152Z)" as NonEmptyStr,
+      why: "router_dev_h11_namings names one row per card as host_6ce85c_layout grants them, and those names are the buses 85, 87, 88 and c8. The host runs engines this module names no row for: h11-03 and h11-83 are live, and no naming row, layout grant or anchor produces either. Its retain, 4, is the engine's own --conversation-cache-slots 4 (cfg-83.json, appended 2026-11-24), a card configuration fact the h11 anchor has never read; the cap, 1, happens to match the shape an A16 engine would get, which is coincidence and not a render." as std.types.NonEmptyStr,
+      owner: "the operator's hand edit of ~/router/upstreams.json on srv1; no declaration in any repo produces this row (the pass that found it recorded the file's backups by name, the earliest being upstreams.json.bak-before-fair-queue-20261124T085152Z)" as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: "h11-83" as NonEmptyStr,
+    name: "h11-83" as std.types.NonEmptyStr,
     live_cap: 1,
     live_retain: 4,
     standing: RowNoRenderProduces {
-      why: "As h11-03: bus 83 is not among the named buses, so nothing renders this row either. Its engine was restarted at 21:35 UTC on 2026-11-24 after the second surge-strip trip and came back on its own; its --conversation-cache-mib 8192 / --conversation-cache-slots 4 arguments were appended the same day, and are recorded in gunbc.serving.serving_host_memory's h11 conversation-cache rows." as NonEmptyStr,
-      owner: "the operator's hand edit of ~/router/upstreams.json on srv1; no declaration in any repo produces this row" as NonEmptyStr,
+      why: "As h11-03: bus 83 is not among the named buses, so nothing renders this row either. Its engine was restarted at 21:35 UTC on 2026-11-24 after the second surge-strip trip and came back on its own; its --conversation-cache-mib 8192 / --conversation-cache-slots 4 arguments were appended the same day, and are recorded in gunbc.serving.serving_host_memory's h11 conversation-cache rows." as std.types.NonEmptyStr,
+      owner: "the operator's hand edit of ~/router/upstreams.json on srv1; no declaration in any repo produces this row" as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: "ken" as NonEmptyStr,
+    name: "ken" as std.types.NonEmptyStr,
     live_cap: 2,
     live_retain: 6,
     standing: RowNoRenderProduces {
-      why: "ken (gunbc.fleet.fleet_host_identity::operator_host_e2d4b7) is in no RouterDevHostRoster: router_dev_host_roster carries srv1's head and the three first-party serving hosts, so no projection can emit a row for ken at all -- a live row for it is a row the model cannot produce, not a row it produces wrongly. Its retain, 6, is the six conversation-cache slots its engines were trimmed to on 2026-11-19; its cap, 2, is a hand figure against three T10s that the 2026-11-24 clock sweep found to be power-bound." as NonEmptyStr,
-      owner: "the operator's hand edit of ~/router/upstreams.json on srv1 (backup upstreams.json.bak-before-ken-cap2-20261124T200945Z, which lowered this row's cap to 2)" as NonEmptyStr,
+      why: "ken (gunbc.fleet.fleet_host_identity::operator_host_e2d4b7) is in no RouterDevHostRoster: router_dev_host_roster carries srv1's head and the three first-party serving hosts, so no projection can emit a row for ken at all -- a live row for it is a row the model cannot produce, not a row it produces wrongly. Its retain, 6, is the six conversation-cache slots its engines were trimmed to on 2026-11-19; its cap, 2, is a hand figure against three T10s that the 2026-11-24 clock sweep found to be power-bound." as std.types.NonEmptyStr,
+      owner: "the operator's hand edit of ~/router/upstreams.json on srv1 (backup upstreams.json.bak-before-ken-cap2-20261124T200945Z, which lowered this row's cap to 2)" as std.types.NonEmptyStr,
     },
   },
   RouterLiveRow {
-    name: "aws-i-03948dff6672bba2e" as NonEmptyStr,
+    name: "aws-i-03948dff6672bba2e" as std.types.NonEmptyStr,
     live_cap: 4,
     live_retain: 8,
     standing: RowNoRenderProduces {
-      why: "A rented overflow instance, added to the live file by the rental-loop session rather than by this module. The render deliberately keeps rentals out of the first-party set (router_dev_srv1_write_first_party_upstreams writes only first-party rows, keyless, and an upstream's overflow flag is false in every row it projects), and ctrl owns the rental side. Since 2026-11-25 05:36 UTC a waiter bound 600 s or longer may take a free rented slot, which makes this row part of the admission path -- and the rental loop's model of the router still assumes bound sessions never move, which is the pricing question raised beside it." as NonEmptyStr,
-      owner: "the rental-loop session; it added this row on 2026-11-24/25 and answers for retiring or repricing it. This module records that it exists and what it holds, and claims no authority over it." as NonEmptyStr,
+      why: "A rented overflow instance, added to the live file by the rental-loop session rather than by this module. The render deliberately keeps rentals out of the first-party set (router_dev_srv1_write_first_party_upstreams writes only first-party rows, keyless, and an upstream's overflow flag is false in every row it projects), and ctrl owns the rental side. Since 2026-11-25 05:36 UTC a waiter bound 600 s or longer may take a free rented slot, which makes this row part of the admission path -- and the rental loop's model of the router still assumes bound sessions never move, which is the pricing question raised beside it." as std.types.NonEmptyStr,
+      owner: "the rental-loop session; it added this row on 2026-11-24/25 and answers for retiring or repricing it. This module records that it exists and what it holds, and claims no authority over it." as std.types.NonEmptyStr,
     },
   },
 ]
 
-data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: List<NonEmptyStr> = [
-  "h11-05" as NonEmptyStr,
-  "h11-07" as NonEmptyStr,
-  "h11-08" as NonEmptyStr,
-  "h11-88" as NonEmptyStr,
-  "srv3-strata-0" as NonEmptyStr,
-  "srv3-strata-1" as NonEmptyStr,
-  "srv4-strata-0" as NonEmptyStr,
-  "srv4-strata-1" as NonEmptyStr,
+data srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25: std.types.List<std.types.NonEmptyStr> = [
+  "h11-05" as std.types.NonEmptyStr,
+  "h11-07" as std.types.NonEmptyStr,
+  "h11-08" as std.types.NonEmptyStr,
+  "h11-88" as std.types.NonEmptyStr,
+  "srv3-strata-0" as std.types.NonEmptyStr,
+  "srv3-strata-1" as std.types.NonEmptyStr,
+  "srv4-strata-0" as std.types.NonEmptyStr,
+  "srv4-strata-1" as std.types.NonEmptyStr,
 ]
 
 type RouterRemovedRow {
-  name: NonEmptyStr
-  removed_at_utc: NonEmptyStr
-  backup: NonEmptyStr
-  reason: NonEmptyStr
+  name: std.types.NonEmptyStr
+  removed_at_utc: std.types.NonEmptyStr
+  backup: std.types.NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
-data srv1_router_rows_removed_at_the_2026_11_24_pass: List<RouterRemovedRow> = [
+data srv1_router_rows_removed_at_the_2026_11_24_pass: std.types.List<RouterRemovedRow> = [
   RouterRemovedRow {
-    name: "h11-t10" as NonEmptyStr,
-    removed_at_utc: "2026-11-24T09:30:43Z" as NonEmptyStr,
-    backup: "upstreams.json.bak-before-h11-t10-off-20261124T093043Z, left beside the live file in ~/router on srv1" as NonEmptyStr,
+    name: "h11-t10" as std.types.NonEmptyStr,
+    removed_at_utc: "2026-11-24T09:30:43Z" as std.types.NonEmptyStr,
+    backup: "upstreams.json.bak-before-h11-t10-off-20261124T093043Z, left beside the live file in ~/router on srv1" as std.types.NonEmptyStr,
     reason: "The T10 engine it routed to was stopped and its unit disabled the same morning (h11-strata-t10.service inactive and disabled since ~09:30 UTC), so the row was routing turns to an engine that no longer answers. Nothing in this module ever produced the row, so removing it narrows the gap instead of widening one; the card's cap and clock state, and the fact that the model cannot express the unit that applies it, are in gunbc.integration_concern.h11ssl_unit3_t10_cap_applied_by_a_unit_the_model_cannot_express.",
   },
 ]
 
 type RouterHandEditRecord {
-  change: NonEmptyStr
-  applied_utc: NonEmptyStr
-  backup: NonEmptyStr
-  observed_by: NonEmptyStr
+  change: std.types.NonEmptyStr
+  applied_utc: std.types.NonEmptyStr
+  backup: std.types.NonEmptyStr
+  observed_by: std.types.NonEmptyStr
 }
 
-data srv1_router_nginx_hand_edits_2026_11_24_25: List<RouterHandEditRecord> = [
+data srv1_router_nginx_hand_edits_2026_11_24_25: std.types.List<RouterHandEditRecord> = [
   RouterHandEditRecord {
-    change: "oldest-live-waiter-first fair queue added to the admission path" as NonEmptyStr,
-    applied_utc: "2026-11-24T08:51:52Z" as NonEmptyStr,
-    backup: "nginx.conf.bak-before-fair-queue-20261124T085152Z" as NonEmptyStr,
-    observed_by: "the pass read the file's text and digests over ssh; the ordering itself was established on the host from live waiters, not from a repo row" as NonEmptyStr,
+    change: "oldest-live-waiter-first fair queue added to the admission path" as std.types.NonEmptyStr,
+    applied_utc: "2026-11-24T08:51:52Z" as std.types.NonEmptyStr,
+    backup: "nginx.conf.bak-before-fair-queue-20261124T085152Z" as std.types.NonEmptyStr,
+    observed_by: "the pass read the file's text and digests over ssh; the ordering itself was established on the host from live waiters, not from a repo row" as std.types.NonEmptyStr,
   },
   RouterHandEditRecord {
-    change: "fast-poll liveness fix" as NonEmptyStr,
-    applied_utc: "2026-11-24T09:26:17Z" as NonEmptyStr,
-    backup: "nginx.conf.bak-before-fastpoll-liveness-20261124T092617Z" as NonEmptyStr,
-    observed_by: "same pass" as NonEmptyStr,
+    change: "fast-poll liveness fix" as std.types.NonEmptyStr,
+    applied_utc: "2026-11-24T09:26:17Z" as std.types.NonEmptyStr,
+    backup: "nginx.conf.bak-before-fastpoll-liveness-20261124T092617Z" as std.types.NonEmptyStr,
+    observed_by: "same pass" as std.types.NonEmptyStr,
   },
   RouterHandEditRecord {
-    change: "sideways (lateral) moves restricted to measured imbalance, keyed on own_waiters" as NonEmptyStr,
-    applied_utc: "2026-11-24T19:01:08Z" as NonEmptyStr,
-    backup: "nginx.conf.bak-before-lateral-imbalance-only-20261124T190108Z" as NonEmptyStr,
-    observed_by: "same pass" as NonEmptyStr,
+    change: "sideways (lateral) moves restricted to measured imbalance, keyed on own_waiters" as std.types.NonEmptyStr,
+    applied_utc: "2026-11-24T19:01:08Z" as std.types.NonEmptyStr,
+    backup: "nginx.conf.bak-before-lateral-imbalance-only-20261124T190108Z" as std.types.NonEmptyStr,
+    observed_by: "same pass" as std.types.NonEmptyStr,
   },
   RouterHandEditRecord {
-    change: "RESPECT RETAIN: a long wait no longer overrides retain, and the 600 s bound move and the fair-queue eligibility check respect it too" as NonEmptyStr,
-    applied_utc: "2026-11-25T04:31Z" as NonEmptyStr,
-    backup: "nginx.conf.bak-before-respect-retain-*, the timestamped suffix the pass did not transcribe; the file is beside the live one in ~/router on srv1" as NonEmptyStr,
-    observed_by: "the pass that recorded the final digests; the retain figures it protects are the per-card cache capacities in srv1_router_live_rows_2026_11_25" as NonEmptyStr,
+    change: "RESPECT RETAIN: a long wait no longer overrides retain, and the 600 s bound move and the fair-queue eligibility check respect it too" as std.types.NonEmptyStr,
+    applied_utc: "2026-11-25T04:31Z" as std.types.NonEmptyStr,
+    backup: "nginx.conf.bak-before-respect-retain-*, the timestamped suffix the pass did not transcribe; the file is beside the live one in ~/router on srv1" as std.types.NonEmptyStr,
+    observed_by: "the pass that recorded the final digests; the retain figures it protects are the per-card cache capacities in srv1_router_live_rows_2026_11_25" as std.types.NonEmptyStr,
   },
   RouterHandEditRecord {
-    change: "RENTED TOO: a bound waiter of 600 s or more may take a free rented (overflow) slot" as NonEmptyStr,
-    applied_utc: "2026-11-25T05:36Z" as NonEmptyStr,
-    backup: "nginx.conf.bak-before-longwait-rented-*, the timestamped suffix the pass did not transcribe" as NonEmptyStr,
-    observed_by: "the same pass. This rule makes the rented row part of the admission path, which is why that row's owner is named in srv1_router_live_rows_2026_11_25." as NonEmptyStr,
+    change: "RENTED TOO: a bound waiter of 600 s or more may take a free rented (overflow) slot" as std.types.NonEmptyStr,
+    applied_utc: "2026-11-25T05:36Z" as std.types.NonEmptyStr,
+    backup: "nginx.conf.bak-before-longwait-rented-*, the timestamped suffix the pass did not transcribe" as std.types.NonEmptyStr,
+    observed_by: "the same pass. This rule makes the rented row part of the admission path, which is why that row's owner is named in srv1_router_live_rows_2026_11_25." as std.types.NonEmptyStr,
   },
 ]
 
@@ -1559,34 +1524,34 @@ fn every_live_row_is_accounted_for() -> Bool {
     })
 }
 
-fn live_rows_no_render_produces() -> List<RouterLiveRow> {
+fn live_rows_no_render_produces() -> std.types.List<RouterLiveRow> {
   srv1_router_live_rows_2026_11_25.filter(r => match r.standing {
     RowNoRenderProduces { why: _, owner: _ } => true
     _ => false
   })
 }
 
-fn rendered_row_named(name: NonEmptyStr) -> RouterDevUpstream? {
+fn rendered_row_named(name: std.types.NonEmptyStr) -> RouterDevUpstream? {
   match router_dev_first_party() {
-    RouterDevFirstPartyRefused { reason: _ } => Absent
+    RouterDevFirstPartyRefused { reason: _ } => std.optional.Absent
     RouterDevFirstPartyRows { rows: rs } => rs.filter(u => u.name == (name as String)).first()
   }
 }
 
-fn upstream_cap_count(u: RouterDevUpstream) -> Nat {
+fn upstream_cap_count(u: RouterDevUpstream) -> std.nat.Nat {
   match u.capacity {
     OwnedCap { turns: t } => t
   }
 }
 
-fn upstream_retain_count(u: RouterDevUpstream) -> Nat {
+fn upstream_retain_count(u: RouterDevUpstream) -> std.nat.Nat {
   match u.retention {
     NoRetention => 0
     RetentionAdmitted { conversations: n } => n
   }
 }
 
-fn live_row_named(name: NonEmptyStr) -> RouterLiveRow? {
+fn live_row_named(name: std.types.NonEmptyStr) -> RouterLiveRow? {
   srv1_router_live_rows_2026_11_25.filter(r => r.name == (name as String)).first()
 }
 
@@ -1594,21 +1559,21 @@ fn every_diverging_live_row_agrees_with_the_projection() -> Bool {
   fold(srv1_router_live_rows_2026_11_25, init: true, f: (ok, r) =>
     ok && match r.standing {
       RowMatchesRender => match rendered_row_named(name: r.name) {
-        Absent => false
-        Present { value: u } => upstream_cap_count(u: u) == r.live_cap && upstream_retain_count(u: u) == r.live_retain
+        std.optional.Absent => false
+        std.optional.Present { value: u } => upstream_cap_count(u: u) == r.live_cap && upstream_retain_count(u: u) == r.live_retain
       }
       RowDivergesFromRender { diverging_fields: fields, why: _ } => match rendered_row_named(name: r.name) {
-        Absent => false
-        Present { value: u } => fold(fields, init: true, f: (all, field) =>
-          all && if field == ("cap" as NonEmptyStr) {
+        std.optional.Absent => false
+        std.optional.Present { value: u } => fold(fields, init: true, f: (all, field) =>
+          all && if field == ("cap" as std.types.NonEmptyStr) {
             upstream_cap_count(u: u) != r.live_cap
-          } else if field == ("retain" as NonEmptyStr) {
+          } else if field == ("retain" as std.types.NonEmptyStr) {
             upstream_retain_count(u: u) != r.live_retain
           } else { false })
       }
       RowNoRenderProduces { why: _, owner: _ } => match rendered_row_named(name: r.name) {
-        Present { value: _ } => false
-        Absent => true
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
     })
 }

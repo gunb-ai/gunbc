@@ -1,16 +1,7 @@
 module test.claim.std_staircase_witness
 
-import std.integer { int_to_decimal_string }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, List, Int, NonEmptyStr }
-import std.staircase {
-  StepVerdict, StepStops, StepContinues,
-  StaircaseOutcome, StaircaseStopped, StaircaseCompleted, StaircaseRefused,
-  StaircasePlanEmpty, StaircasePlanLevelDuplicated,
-  run_staircase,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type Reading {
   level: Int
@@ -21,40 +12,40 @@ type Reading {
 type TestStop
   = StopRuleFailed { level: Int }
   | StopAccumulatedPast { level: Int, sum: Int }
-  | StopMissing { level: Int, cause: NonEmptyStr }
+  | StopMissing { level: Int, cause: std.types.NonEmptyStr }
 
 fn at(level: Int, ok: Bool, value: Int) -> Reading { Reading { level: level, ok: ok, value: value } }
 
-fn int_key(l: Int) -> String { int_to_decimal_string(value: l) }
+fn int_key(l: Int) -> String { std.integer.int_to_decimal_string(value: l) }
 
 fn reading_level(r: Reading) -> Int { r.level }
 
-fn missing(l: Int, cause: NonEmptyStr) -> TestStop { StopMissing { level: l, cause: cause } }
+fn missing(l: Int, cause: std.types.NonEmptyStr) -> TestStop { StopMissing { level: l, cause: cause } }
 
-fn rule(acc: Int, level: Int, r: Reading) -> StepVerdict<TestStop, Int> {
-  if !r.ok { StepStops { stop: StopRuleFailed { level: level } } }
-  else if acc > 10 { StepStops { stop: StopAccumulatedPast { level: level, sum: acc } } }
-  else { StepContinues { acc: acc + r.value } }
+fn rule(acc: Int, level: Int, r: Reading) -> std.staircase.StepVerdict<TestStop, Int> {
+  if !r.ok { std.staircase.StepStops { stop: StopRuleFailed { level: level } } }
+  else if acc > 10 { std.staircase.StepStops { stop: StopAccumulatedPast { level: level, sum: acc } } }
+  else { std.staircase.StepContinues { acc: acc + r.value } }
 }
 
-fn run(plan: List<Int>, readings: List<Reading>) -> StaircaseOutcome<Int, TestStop> {
-  run_staircase(plan: plan, readings: readings, level_key: int_key, reading_level: reading_level, init: 0, stop_of: rule, missing: missing)
+fn run(plan: std.types.List<Int>, readings: std.types.List<Reading>) -> std.staircase.StaircaseOutcome<Int, TestStop> {
+  std.staircase.run_staircase(plan: plan, readings: readings, level_key: int_key, reading_level: reading_level, init: 0, stop_of: rule, missing: missing)
 }
 
-fn completed_at(o: StaircaseOutcome<Int, TestStop>, level: Int) -> Bool {
-  match o { StaircaseCompleted { last_sustained: l } => l == level _ => false }
+fn completed_at(o: std.staircase.StaircaseOutcome<Int, TestStop>, level: Int) -> Bool {
+  match o { std.staircase.StaircaseCompleted { last_sustained: l } => l == level _ => false }
 }
 
-fn stopped_by_rule_at(o: StaircaseOutcome<Int, TestStop>, last: Int, level: Int) -> Bool {
+fn stopped_by_rule_at(o: std.staircase.StaircaseOutcome<Int, TestStop>, last: Int, level: Int) -> Bool {
   match o {
-    StaircaseStopped { last_sustained: Present { value: l }, stop: StopRuleFailed { level: s } } => l == last && s == level
+    std.staircase.StaircaseStopped { last_sustained: Present { value: l }, stop: StopRuleFailed { level: s } } => l == last && s == level
     _ => false
   }
 }
 
-fn stopped_missing_at(o: StaircaseOutcome<Int, TestStop>, last: Int, level: Int) -> Bool {
+fn stopped_missing_at(o: std.staircase.StaircaseOutcome<Int, TestStop>, last: Int, level: Int) -> Bool {
   match o {
-    StaircaseStopped { last_sustained: Present { value: l }, stop: StopMissing { level: s, cause: _ } } => l == last && s == level
+    std.staircase.StaircaseStopped { last_sustained: Present { value: l }, stop: StopMissing { level: s, cause: _ } } => l == last && s == level
     _ => false
   }
 }
@@ -74,22 +65,22 @@ test fn a_missing_or_duplicated_reading_stops_through_the_missing_arm() -> Bool 
 
 test fn the_accumulator_carries_from_one_level_to_the_next() -> Bool {
   match run(plan: [1, 2, 4], readings: [at(level: 1, ok: true, value: 6), at(level: 2, ok: true, value: 6), at(level: 4, ok: true, value: 1)]) {
-    StaircaseStopped { last_sustained: Present { value: l }, stop: StopAccumulatedPast { level: s, sum: sum } } => l == 2 && s == 4 && sum == 12
+    std.staircase.StaircaseStopped { last_sustained: Present { value: l }, stop: StopAccumulatedPast { level: s, sum: sum } } => l == 2 && s == 4 && sum == 12
     _ => false
   }
 }
 
 test fn an_empty_or_duplicated_plan_is_refused() -> Bool {
-  (match run(plan: [], readings: [at(level: 1, ok: true, value: 1)]) { StaircaseRefused { refusal: StaircasePlanEmpty } => true _ => false })
+  (match run(plan: [], readings: [at(level: 1, ok: true, value: 1)]) { std.staircase.StaircaseRefused { refusal: std.staircase.StaircasePlanEmpty } => true _ => false })
     && (match run(plan: [1, 2, 2], readings: [at(level: 1, ok: true, value: 1), at(level: 2, ok: true, value: 1)]) {
-      StaircaseRefused { refusal: StaircasePlanLevelDuplicated { level: d } } => d == 2
+      std.staircase.StaircaseRefused { refusal: std.staircase.StaircasePlanLevelDuplicated { level: d } } => d == 2
       _ => false
     })
 }
 
 test fn a_stop_at_the_first_level_sustains_nothing() -> Bool {
   match run(plan: [1, 2], readings: [at(level: 1, ok: false, value: 1), at(level: 2, ok: true, value: 1)]) {
-    StaircaseStopped { last_sustained: Absent, stop: StopRuleFailed { level: s } } => s == 1
+    std.staircase.StaircaseStopped { last_sustained: Absent, stop: StopRuleFailed { level: s } } => s == 1
     _ => false
   }
 }

@@ -1,48 +1,29 @@
 module test.claim.printer_store_old_bytes_wet_witness
 
-import std.algebra { non_empty_singleton }
-import extdeps.shell
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef }
-import std.durable_compare_and_set { CasObservedReadable, CasObservedUnreadable, CasReadablePresent, CasReadableAbsent }
-import gunbc.durable_cas_file_store { slot_observe }
-import gunbc.durable_exclusive_hold_file_store { file_hold_acquire, file_hold_release_assess, file_hold_release_commit, FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable }
-import gunbc.host_state_root { HostStateTree, isolated_host_state_tree }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity }
-import gunbc.fleet.print_request { PrintRequest, request_record_name }
-import gunbc.fleet.printer_workflow_artifact { printer_starts_path }
-import gunbc.fleet.print_record_stores { print_request_store, PrintRequestStoreReady, PrintRequestStoreUnready, print_request_path, print_request_read, RecordPresent, RecordAbsent, RecordRefused, print_completion_store, PrintCompletionStoreReady, PrintCompletionStoreUnready, print_completion_path, print_completion_presence, CompletionListed, CompletionNotListed, CompletionPresenceUnreadable }
-import gunbc.fleet.printer_actuation { printer_start_claims, PrinterStartClaimsReady, PrinterStartClaimsUnready, printer_start_claim_path, printer_start_claim_listed, printer_start_claim_version, start_claim_evidence_prefix, printer_start_claim_commit, PrinterStartClaimed, PrinterStartClaimRefused }
-import product.printed_chassis.assembly_inventory_store { cassette_inventory_store, CassetteInventoryStoreReady, CassetteInventoryStoreUnready, cassette_inventory_path, inventory_slot }
-import product.printing.cad_runtime_store { cad_runtime_store, CadRuntimeStoreReady, CadRuntimeStoreUnready, print_runtime_path, cad_environment_publication, CadEnvironmentPublished, CadEnvironmentNotBuilt, CadEnvironmentUnpublished, CadEnvironmentMarkerWrong, CadEnvironmentStoreUnreadable, cad_environment_prefix, cad_environment_ready_marker }
-import product.printing.cad_runtime_spec { cad_runtime_spec, cad_runtime_spec_text }
 
-fn fresh_tree() -> HostStateTree? {
-  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_printer_oldbytes.XXXXXX").path
-  let tree = isolated_host_state_tree(dir: dir as NonEmptyStr)
-  let made = [printer_starts_path(tree: tree) as String, print_request_path(tree: tree) as String, print_completion_path(tree: tree) as String, printer_start_claim_path(tree: tree) as String, cassette_inventory_path(tree: tree) as String]
-  if all(made, d => shell.Mkdir.Parents(path: d as FilePath).success) { Present { value: tree } } else { none }
+fn fresh_tree() -> gunbc.host_state_root.HostStateTree? {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_printer_oldbytes.XXXXXX").path
+  let tree = gunbc.host_state_root.isolated_host_state_tree(dir: dir as std.types.NonEmptyStr)
+  let made = [gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: tree) as String, gunbc.fleet.print_record_stores.print_request_path(tree: tree) as String, gunbc.fleet.print_record_stores.print_completion_path(tree: tree) as String, gunbc.fleet.printer_actuation.printer_start_claim_path(tree: tree) as String, product.printed_chassis.assembly_inventory_store.cassette_inventory_path(tree: tree) as String]
+  if all(made, d => extdeps.shell.shell.Mkdir.Parents(path: d as std.types.FilePath).success) { std.optional.Present { value: tree } } else { none }
 }
 
-fn plant(tree: HostStateTree, name: String, content: String) -> Bool {
-  Filesystem.WriteCreateNew(path: join([printer_starts_path(tree: tree) as String, "/", name], ""), content: content).success
+fn plant(tree: gunbc.host_state_root.HostStateTree, name: String, content: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: tree) as String, "/", name], ""), content: content).success
 }
 
 data v3_record_bytes: String = "{\"schema\": \"gunbc.print-request-record.v3\", \"request_id\": \"nimble-stag-233-r09-p1-cycler-print-1\", \"root\": \"residential-cassette\", \"plate\": \"p1\", \"recipe\": \"a1-mini-petg-functional-v2-platecycler\", \"printer\": \"printer-01\", \"source_revision\": \"c2540e672803bcd88d967021e65c7698f104d696\", \"artifact_location\": \"/var/lib/gunbc/print-runs/d9ab592aac7841e4f96955ba6eff2f85a1c558fbd19c2127c78ee94fcaae3429.request.json-shell-2026-12-13T12:26:48Z/plate.3mf\", \"artifact_sha256\": \"9cbdd645774e7e7cfa001f7ae6fc5a8fe99c063634f6971c88a675a8cd30e225\", \"attempt_id\": \"print-attempt-75a0112e7dbe71dd48b2d70fb0b7f80d1a98ea045871eee6dd44109fe8eefd37\"}"
 
 test fn o_an_old_request_record_reads_through_the_request_store() -> Bool {
   match fresh_tree() {
-    Absent => false
-    Present { value: tree } => {
-      let request = PrintRequest { request_id: "nimble-stag-233-r09-p1-cycler-print-1" as NonEmptyStr, root: "residential-cassette" as NonEmptyStr, plates: non_empty_singleton(item: "p1" as NonEmptyStr), recipe: "a1-mini-petg-functional-v2-platecycler" as NonEmptyStr, printer: "printer-01" as PhysicalAssetIdentity }
-      let planted = Filesystem.WriteCreateNew(path: join([print_request_path(tree: tree) as String, "/", request_record_name(request_id: request.request_id)], ""), content: v3_record_bytes).success
-      match print_request_store(tree: tree) {
-        PrintRequestStoreUnready { detail: _ } => false
-        PrintRequestStoreReady { store: store } => {
-          let read = match print_request_read(store: store, request: request) { RecordPresent { record: r } => r.attempt_id as String == "print-attempt-75a0112e7dbe71dd48b2d70fb0b7f80d1a98ea045871eee6dd44109fe8eefd37" RecordAbsent => false RecordRefused { cause: _ } => false }
+    std.optional.Absent => false
+    std.optional.Present { value: tree } => {
+      let request = gunbc.fleet.print_request.PrintRequest { request_id: "nimble-stag-233-r09-p1-cycler-print-1" as std.types.NonEmptyStr, root: "residential-cassette" as std.types.NonEmptyStr, plates: std.algebra.non_empty_singleton(item: "p1" as std.types.NonEmptyStr), recipe: "a1-mini-petg-functional-v2-platecycler" as std.types.NonEmptyStr, printer: "printer-01" as product.placement_supply.PhysicalAssetIdentity }
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([gunbc.fleet.print_record_stores.print_request_path(tree: tree) as String, "/", gunbc.fleet.print_request.request_record_name(request_id: request.request_id)], ""), content: v3_record_bytes).success
+      match gunbc.fleet.print_record_stores.print_request_store(tree: tree) {
+        gunbc.fleet.print_record_stores.PrintRequestStoreUnready { detail: _ } => false
+        gunbc.fleet.print_record_stores.PrintRequestStoreReady { store: store } => {
+          let read = match gunbc.fleet.print_record_stores.print_request_read(store: store, request: request) { gunbc.fleet.print_record_stores.RecordPresent { record: r } => r.attempt_id as String == "print-attempt-75a0112e7dbe71dd48b2d70fb0b7f80d1a98ea045871eee6dd44109fe8eefd37" gunbc.fleet.print_record_stores.RecordAbsent => false gunbc.fleet.print_record_stores.RecordRefused { cause: _ } => false }
           planted && read
         }
       }
@@ -52,18 +33,18 @@ test fn o_an_old_request_record_reads_through_the_request_store() -> Bool {
 
 test fn o_an_old_cad_ready_marker_is_published_through_the_cad_store() -> Bool {
   match fresh_tree() {
-    Absent => false
-    Present { value: tree } => match cad_runtime_store(tree: tree) {
-      CadRuntimeStoreUnready { detail: _ } => false
-      CadRuntimeStoreReady { store: store } => {
-        let prefix = cad_environment_prefix(store: store, spec: cad_runtime_spec)
-        let planted = shell.Mkdir.Parents(path: prefix as FilePath).success && Filesystem.WriteCreateNew(path: join([prefix, "/", cad_environment_ready_marker], ""), content: cad_runtime_spec_text(spec: cad_runtime_spec)).success
-        planted && match cad_environment_publication(store: store, spec: cad_runtime_spec) {
-          CadEnvironmentPublished => true
-          CadEnvironmentNotBuilt => false
-          CadEnvironmentUnpublished { prefix: _ } => false
-          CadEnvironmentMarkerWrong { prefix: _ } => false
-          CadEnvironmentStoreUnreadable { reason: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: tree } => match product.printing.cad_runtime_store.cad_runtime_store(tree: tree) {
+      product.printing.cad_runtime_store.CadRuntimeStoreUnready { detail: _ } => false
+      product.printing.cad_runtime_store.CadRuntimeStoreReady { store: store } => {
+        let prefix = product.printing.cad_runtime_store.cad_environment_prefix(store: store, spec: product.printing.cad_runtime_spec.cad_runtime_spec)
+        let planted = extdeps.shell.shell.Mkdir.Parents(path: prefix as std.types.FilePath).success && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([prefix, "/", product.printing.cad_runtime_store.cad_environment_ready_marker], ""), content: product.printing.cad_runtime_spec.cad_runtime_spec_text(spec: product.printing.cad_runtime_spec.cad_runtime_spec)).success
+        planted && match product.printing.cad_runtime_store.cad_environment_publication(store: store, spec: product.printing.cad_runtime_spec.cad_runtime_spec) {
+          product.printing.cad_runtime_store.CadEnvironmentPublished => true
+          product.printing.cad_runtime_store.CadEnvironmentNotBuilt => false
+          product.printing.cad_runtime_store.CadEnvironmentUnpublished { prefix: _ } => false
+          product.printing.cad_runtime_store.CadEnvironmentMarkerWrong { prefix: _ } => false
+          product.printing.cad_runtime_store.CadEnvironmentStoreUnreadable { reason: _ } => false
         }
       }
     }

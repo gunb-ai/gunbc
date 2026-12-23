@@ -1,113 +1,95 @@
 module gunbc.fabric.fabric_storage_wire
 
-import gunbc.auth.request_api_key { RequestApiKeyUser }
-import std.types { String, NonEmptyStr, Int, List }
-import std.durable_compare_and_set {
-  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, CasUnreadableSlot,
-  CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused, CasUnreadableObservationBoundExceeded,
-  cas_generation_count,
-}
-import std.content_hash { serialize_content_hash, content_hash_from_structural_digest }
-import extdeps.tailscale.identity { TailnetIdentity, TailnetUser, TailnetIdentityAbsent }
-import std.fabric_storage {
-  FabricObjectRef, FabricObject, FabricStoredObject, fabric_object_ref_wire, fabric_object_ref_of_wire, fabric_object_preimage, fabric_object_ref_of, fabric_object_ref_eq,
-  fabric_objects_decode_stream,
-  FabricHeadReading, FabricHeadAbsent, FabricHeadAt, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
-  FabricStorageFault, FabricStoreUnreachable, FabricStoreRefused, FabricObjectMissing, FabricObjectCorrupt, FabricReplyUndecodable, FabricHeadNameRefused, FabricWriterRefused, WriterLoginAbsent, WriterLoginUnrostered, WriterPeerUnrostered, WriterPeerUnattested, WriterPeerOutsidePartition,
-  FabricHeadRead, FabricHeadObserved, FabricHeadReadRefused,
-  FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused,
-}
 
 data fabric_storage_wire_protocol: String = "fabric_storage/1"
 
-fn wire_line(words: List<String>) -> String {
+fn wire_line(words: std.types.List<String>) -> String {
   join([fabric_storage_wire_protocol, " ", join(words, " ")], "")
 }
 
-fn ref_word(object: FabricObjectRef) -> String {
-  fabric_object_ref_wire(object: object) as String
+fn ref_word(object: std.fabric_storage.FabricObjectRef) -> String {
+  std.fabric_storage.fabric_object_ref_wire(object: object) as String
 }
 
-fn reading_words(reading: FabricHeadReading) -> List<String> {
+fn reading_words(reading: std.fabric_storage.FabricHeadReading) -> std.types.List<String> {
   match reading {
-    FabricHeadAbsent => ["absent"]
-    FabricHeadAt { object: o, generation: g } => ["at", ref_word(object: o), to_string(cas_generation_count(g: g))]
+    std.fabric_storage.FabricHeadAbsent => ["absent"]
+    std.fabric_storage.FabricHeadAt { object: o, generation: g } => ["at", ref_word(object: o), to_string(std.durable_compare_and_set.cas_generation_count(g: g))]
   }
 }
 
-fn expectation_words(expected: FabricHeadExpectation) -> List<String> {
+fn expectation_words(expected: std.fabric_storage.FabricHeadExpectation) -> std.types.List<String> {
   match expected {
-    ExpectHeadAbsent => ["absent"]
-    ExpectHeadAt { object: o } => ["at", ref_word(object: o)]
+    std.fabric_storage.ExpectHeadAbsent => ["absent"]
+    std.fabric_storage.ExpectHeadAt { object: o } => ["at", ref_word(object: o)]
   }
 }
 
-fn fault_words(fault: FabricStorageFault) -> List<String> {
+fn fault_words(fault: std.fabric_storage.FabricStorageFault) -> std.types.List<String> {
   match fault {
-    FabricStoreUnreachable { detail: d } => ["unreachable", d as String]
-    FabricObjectMissing { object: o } => ["missing", ref_word(object: o)]
-    FabricObjectCorrupt { object: o, detail: d } => ["corrupt", ref_word(object: o), d as String]
-    FabricReplyUndecodable { detail: d } => ["undecodable", d as String]
-    FabricHeadNameRefused { name: n } => ["name", n as String]
-    FabricWriterRefused { refusal: r } => match r {
-      WriterLoginAbsent => ["writer-absent"]
-      WriterLoginUnrostered { login: l } => ["writer-login", l as String]
-      WriterPeerUnrostered { account: a } => ["writer-peer", a as String]
-      WriterPeerUnattested => ["writer-unattested"]
-      WriterPeerOutsidePartition { account: a, head: h } => ["writer-partition", a as String, h as String]
+    std.fabric_storage.FabricStoreUnreachable { detail: d } => ["unreachable", d as String]
+    std.fabric_storage.FabricObjectMissing { object: o } => ["missing", ref_word(object: o)]
+    std.fabric_storage.FabricObjectCorrupt { object: o, detail: d } => ["corrupt", ref_word(object: o), d as String]
+    std.fabric_storage.FabricReplyUndecodable { detail: d } => ["undecodable", d as String]
+    std.fabric_storage.FabricHeadNameRefused { name: n } => ["name", n as String]
+    std.fabric_storage.FabricWriterRefused { refusal: r } => match r {
+      std.fabric_storage.WriterLoginAbsent => ["writer-absent"]
+      std.fabric_storage.WriterLoginUnrostered { login: l } => ["writer-login", l as String]
+      std.fabric_storage.WriterPeerUnrostered { account: a } => ["writer-peer", a as String]
+      std.fabric_storage.WriterPeerUnattested => ["writer-unattested"]
+      std.fabric_storage.WriterPeerOutsidePartition { account: a, head: h } => ["writer-partition", a as String, h as String]
     }
-    FabricStoreRefused { cause: c } =>
+    std.fabric_storage.FabricStoreRefused { cause: c } =>
       match c {
-        CasGenerationPublicationRefused { detail: d } => ["store-publish", d as String]
-        CasGenerationSpaceExhausted { head: h } => ["store-exhausted", to_string(h)]
-        CasSlotObservationRefused { cause: u } =>
+        std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } => ["store-publish", d as String]
+        std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } => ["store-exhausted", to_string(h)]
+        std.durable_compare_and_set.CasSlotObservationRefused { cause: u } =>
           match u {
-            CasUnreadableMalformed { detail: d } => ["store-malformed", d as String]
-            CasUnreadableContentMissing { referenced: h } => ["store-content-missing", serialize_content_hash(hash: h) as String]
-            CasUnreadableReadRefused { detail: d } => ["store-read-refused", d as String]
-            CasUnreadableObservationBoundExceeded { bound: b } => ["store-bound", to_string(b)]
+            std.durable_compare_and_set.CasUnreadableMalformed { detail: d } => ["store-malformed", d as String]
+            std.durable_compare_and_set.CasUnreadableContentMissing { referenced: h } => ["store-content-missing", std.content_hash.serialize_content_hash(hash: h) as String]
+            std.durable_compare_and_set.CasUnreadableReadRefused { detail: d } => ["store-read-refused", d as String]
+            std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: b } => ["store-bound", to_string(b)]
           }
       }
   }
 }
 
-fn fabric_storage_wire_head(read: FabricHeadRead) -> String {
+fn fabric_storage_wire_head(read: std.fabric_storage.FabricHeadRead) -> String {
   match read {
-    FabricHeadObserved { reading: r } => wire_line(words: concat(["head"], reading_words(reading: r)))
-    FabricHeadReadRefused { fault: f } => wire_line(words: concat(["head", "refused"], fault_words(fault: f)))
+    std.fabric_storage.FabricHeadObserved { reading: r } => wire_line(words: concat(["head"], reading_words(reading: r)))
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => wire_line(words: concat(["head", "refused"], fault_words(fault: f)))
   }
 }
 
-fn fabric_storage_wire_advance(advance: FabricHeadAdvance) -> String {
+fn fabric_storage_wire_advance(advance: std.fabric_storage.FabricHeadAdvance) -> String {
   match advance {
-    FabricHeadAdvanced { object: o, generation: g } => wire_line(words: ["advance", "advanced", ref_word(object: o), to_string(cas_generation_count(g: g))])
-    FabricHeadMoved { expected: e, observed: r } => wire_line(words: concat(concat(["advance", "moved"], expectation_words(expected: e)), concat(["observed"], reading_words(reading: r))))
-    FabricHeadAdvanceRefused { fault: f } => wire_line(words: concat(["advance", "refused"], fault_words(fault: f)))
+    std.fabric_storage.FabricHeadAdvanced { object: o, generation: g } => wire_line(words: ["advance", "advanced", ref_word(object: o), to_string(std.durable_compare_and_set.cas_generation_count(g: g))])
+    std.fabric_storage.FabricHeadMoved { expected: e, observed: r } => wire_line(words: concat(concat(["advance", "moved"], expectation_words(expected: e)), concat(["observed"], reading_words(reading: r))))
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => wire_line(words: concat(["advance", "refused"], fault_words(fault: f)))
   }
 }
 
-fn fabric_storage_wire_closure(read: FabricClosureRead) -> String {
+fn fabric_storage_wire_closure(read: std.fabric_storage.FabricClosureRead) -> String {
   match read {
-    FabricClosureRead { reading: r, newest_first: xs } =>
-      join([wire_line(words: concat(["closure", "read"], reading_words(reading: r))), "\n", join(map(xs, s => fabric_object_preimage(object: s.content) as String), "")], "")
-    FabricClosureBudgetExhausted { at: a, bound: b } => wire_line(words: ["closure", "exhausted", ref_word(object: a), to_string(b)])
-    FabricClosureRefused { fault: f } => wire_line(words: concat(["closure", "refused"], fault_words(fault: f)))
+    std.fabric_storage.FabricClosureRead { reading: r, newest_first: xs } =>
+      join([wire_line(words: concat(["closure", "read"], reading_words(reading: r))), "\n", join(map(xs, s => std.fabric_storage.fabric_object_preimage(object: s.content) as String), "")], "")
+    std.fabric_storage.FabricClosureBudgetExhausted { at: a, bound: b } => wire_line(words: ["closure", "exhausted", ref_word(object: a), to_string(b)])
+    std.fabric_storage.FabricClosureRefused { fault: f } => wire_line(words: concat(["closure", "refused"], fault_words(fault: f)))
   }
 }
 
 type FabricDoorPrincipal
-  = DoorProxied { identity: TailnetIdentity }
-  | DoorLocalPeer { user: NonEmptyStr }
-  | DoorApiKeyUser { verified: RequestApiKeyUser }
+  = DoorProxied { identity: extdeps.tailscale.identity.TailnetIdentity }
+  | DoorLocalPeer { user: std.types.NonEmptyStr }
+  | DoorApiKeyUser { verified: gunbc.auth.request_api_key.RequestApiKeyUser }
   | DoorUnattested
 
 fn fabric_storage_wire_identity(principal: FabricDoorPrincipal) -> String {
   match principal {
     DoorProxied { identity: i } =>
       match i {
-        TailnetUser { login: l } => wire_line(words: ["identity", "present", l as String])
-        TailnetIdentityAbsent => wire_line(words: ["identity", "absent"])
+        extdeps.tailscale.identity.TailnetUser { login: l } => wire_line(words: ["identity", "present", l as String])
+        extdeps.tailscale.identity.TailnetIdentityAbsent => wire_line(words: ["identity", "absent"])
       }
     DoorLocalPeer { user: u } => wire_line(words: ["identity", "local", u as String])
     DoorApiKeyUser { verified: _ } => wire_line(words: ["identity", "unattested"])
@@ -115,12 +97,12 @@ fn fabric_storage_wire_identity(principal: FabricDoorPrincipal) -> String {
   }
 }
 
-fn undecodable(line: String) -> FabricStorageFault {
-  FabricReplyUndecodable { detail: (if line == "" { "empty reply" } else { line }) as NonEmptyStr }
+fn undecodable(line: String) -> std.fabric_storage.FabricStorageFault {
+  std.fabric_storage.FabricReplyUndecodable { detail: (if line == "" { "empty reply" } else { line }) as std.types.NonEmptyStr }
 }
 
 type WireReply {
-  words: List<String>
+  words: std.types.List<String>
   line: String
   body: String
 }
@@ -135,31 +117,31 @@ fn wire_reply(text: String) -> WireReply? {
   }
 }
 
-fn word_at(ws: List<String>, i: Int) -> String {
+fn word_at(ws: std.types.List<String>, i: Int) -> String {
   match first(ws |> skip(n: i)) { Present { value: w } => w  Absent => "" }
 }
 
-fn rest_from(ws: List<String>, i: Int) -> String {
+fn rest_from(ws: std.types.List<String>, i: Int) -> String {
   join(ws |> skip(n: i), " ")
 }
 
-fn nonempty_or(text: String, fallback: String) -> NonEmptyStr {
-  (if text == "" { fallback } else { text }) as NonEmptyStr
+fn nonempty_or(text: String, fallback: String) -> std.types.NonEmptyStr {
+  (if text == "" { fallback } else { text }) as std.types.NonEmptyStr
 }
 
-fn decode_ref(word: String) -> FabricObjectRef? {
-  fabric_object_ref_of_wire(wire: word)
+fn decode_ref(word: String) -> std.fabric_storage.FabricObjectRef? {
+  std.fabric_storage.fabric_object_ref_of_wire(wire: word)
 }
 
-fn decode_reading(ws: List<String>, i: Int) -> FabricHeadReading? {
+fn decode_reading(ws: std.types.List<String>, i: Int) -> std.fabric_storage.FabricHeadReading? {
   match word_at(ws: ws, i: i) {
-    "absent" => Present { value: FabricHeadAbsent }
+    "absent" => Present { value: std.fabric_storage.FabricHeadAbsent }
     "at" =>
       match decode_ref(word: word_at(ws: ws, i: i + 1)) {
         Absent => none
         Present { value: o } =>
           match parse_int(s: word_at(ws: ws, i: i + 2)) {
-            Present { value: g } => if g >= 1 { Present { value: FabricHeadAt { object: o, generation: g } } } else { none }
+            Present { value: g } => if g >= 1 { Present { value: std.fabric_storage.FabricHeadAt { object: o, generation: g } } } else { none }
             Absent => none
           }
       }
@@ -167,140 +149,140 @@ fn decode_reading(ws: List<String>, i: Int) -> FabricHeadReading? {
   }
 }
 
-fn decode_fault(ws: List<String>, i: Int, line: String) -> FabricStorageFault {
+fn decode_fault(ws: std.types.List<String>, i: Int, line: String) -> std.fabric_storage.FabricStorageFault {
   let detail = rest_from(ws: ws, i: i + 1)
   match word_at(ws: ws, i: i) {
-    "missing" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => FabricObjectMissing { object: o }  Absent => undecodable(line: line) }
-    "corrupt" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => FabricObjectCorrupt { object: o, detail: nonempty_or(text: rest_from(ws: ws, i: i + 2), fallback: "unspecified") }  Absent => undecodable(line: line) }
-    "name" => FabricHeadNameRefused { name: nonempty_or(text: detail, fallback: "unnamed") }
-    "writer-absent" => if detail == "" { FabricWriterRefused { refusal: WriterLoginAbsent } } else { undecodable(line: line) }
-    "writer-unattested" => if detail == "" { FabricWriterRefused { refusal: WriterPeerUnattested } } else { undecodable(line: line) }
-    "writer-peer" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { FabricWriterRefused { refusal: WriterPeerUnrostered { account: word_at(ws: ws, i: i + 1) as NonEmptyStr } } } else { undecodable(line: line) }
-    "writer-partition" => if length(ws) == i + 3 && word_at(ws: ws, i: i + 1) != "" && word_at(ws: ws, i: i + 2) != "" { FabricWriterRefused { refusal: WriterPeerOutsidePartition { account: word_at(ws: ws, i: i + 1) as NonEmptyStr, head: word_at(ws: ws, i: i + 2) as NonEmptyStr } } } else { undecodable(line: line) }
-    "writer-login" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { FabricWriterRefused { refusal: WriterLoginUnrostered { login: word_at(ws: ws, i: i + 1) as NonEmptyStr } } } else { undecodable(line: line) }
-    "unreachable" => FabricStoreUnreachable { detail: nonempty_or(text: detail, fallback: "unspecified") }
-    "undecodable" => FabricReplyUndecodable { detail: nonempty_or(text: detail, fallback: "unspecified") }
-    "store-publish" => FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } }
-    "store-malformed" => FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableMalformed { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
-    "store-read-refused" => FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
-    "store-content-missing" => match content_hash_from_structural_digest(digest: detail) { Present { value: h } => FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableContentMissing { referenced: h } } }  Absent => undecodable(line: line) }
-    "store-exhausted" => match parse_int(s: detail) { Present { value: h } => FabricStoreRefused { cause: CasGenerationSpaceExhausted { head: h } }  Absent => undecodable(line: line) }
-    "store-bound" => match parse_int(s: detail) { Present { value: b } => FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableObservationBoundExceeded { bound: b } } }  Absent => undecodable(line: line) }
+    "missing" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => std.fabric_storage.FabricObjectMissing { object: o }  Absent => undecodable(line: line) }
+    "corrupt" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => std.fabric_storage.FabricObjectCorrupt { object: o, detail: nonempty_or(text: rest_from(ws: ws, i: i + 2), fallback: "unspecified") }  Absent => undecodable(line: line) }
+    "name" => std.fabric_storage.FabricHeadNameRefused { name: nonempty_or(text: detail, fallback: "unnamed") }
+    "writer-absent" => if detail == "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginAbsent } } else { undecodable(line: line) }
+    "writer-unattested" => if detail == "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested } } else { undecodable(line: line) }
+    "writer-peer" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
+    "writer-partition" => if length(ws) == i + 3 && word_at(ws: ws, i: i + 1) != "" && word_at(ws: ws, i: i + 2) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr, head: word_at(ws: ws, i: i + 2) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
+    "writer-login" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: word_at(ws: ws, i: i + 1) as std.types.NonEmptyStr } } } else { undecodable(line: line) }
+    "unreachable" => std.fabric_storage.FabricStoreUnreachable { detail: nonempty_or(text: detail, fallback: "unspecified") }
+    "undecodable" => std.fabric_storage.FabricReplyUndecodable { detail: nonempty_or(text: detail, fallback: "unspecified") }
+    "store-publish" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } }
+    "store-malformed" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
+    "store-read-refused" => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: nonempty_or(text: detail, fallback: "unspecified") } } }
+    "store-content-missing" => match std.content_hash.content_hash_from_structural_digest(digest: detail) { Present { value: h } => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: h } } }  Absent => undecodable(line: line) }
+    "store-exhausted" => match parse_int(s: detail) { Present { value: h } => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } }  Absent => undecodable(line: line) }
+    "store-bound" => match parse_int(s: detail) { Present { value: b } => std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: b } } }  Absent => undecodable(line: line) }
     _ => undecodable(line: line)
   }
 }
 
-fn fabric_storage_unwire_head(text: String) -> FabricHeadRead {
+fn fabric_storage_unwire_head(text: String) -> std.fabric_storage.FabricHeadRead {
   match wire_reply(text: text) {
-    Absent => FabricHeadReadRefused { fault: undecodable(line: text) }
+    Absent => std.fabric_storage.FabricHeadReadRefused { fault: undecodable(line: text) }
     Present { value: r } =>
-      if word_at(ws: r.words, i: 0) != "head" { FabricHeadReadRefused { fault: undecodable(line: r.line) } }
-      else if word_at(ws: r.words, i: 1) == "refused" { FabricHeadReadRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) } }
+      if word_at(ws: r.words, i: 0) != "head" { std.fabric_storage.FabricHeadReadRefused { fault: undecodable(line: r.line) } }
+      else if word_at(ws: r.words, i: 1) == "refused" { std.fabric_storage.FabricHeadReadRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) } }
       else {
         match decode_reading(ws: r.words, i: 1) {
-          Present { value: rd } => FabricHeadObserved { reading: rd }
-          Absent => FabricHeadReadRefused { fault: undecodable(line: r.line) }
+          Present { value: rd } => std.fabric_storage.FabricHeadObserved { reading: rd }
+          Absent => std.fabric_storage.FabricHeadReadRefused { fault: undecodable(line: r.line) }
         }
       }
   }
 }
 
-fn decode_expectation(ws: List<String>, i: Int) -> FabricHeadExpectation? {
+fn decode_expectation(ws: std.types.List<String>, i: Int) -> std.fabric_storage.FabricHeadExpectation? {
   match word_at(ws: ws, i: i) {
-    "absent" => Present { value: ExpectHeadAbsent }
-    "at" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => Present { value: ExpectHeadAt { object: o } }  Absent => none }
+    "absent" => Present { value: std.fabric_storage.ExpectHeadAbsent }
+    "at" => match decode_ref(word: word_at(ws: ws, i: i + 1)) { Present { value: o } => Present { value: std.fabric_storage.ExpectHeadAt { object: o } }  Absent => none }
     _ => none
   }
 }
 
-fn expectation_width(e: FabricHeadExpectation) -> Int {
-  match e { ExpectHeadAbsent => 1  ExpectHeadAt { object: _ } => 2 }
+fn expectation_width(e: std.fabric_storage.FabricHeadExpectation) -> Int {
+  match e { std.fabric_storage.ExpectHeadAbsent => 1  std.fabric_storage.ExpectHeadAt { object: _ } => 2 }
 }
 
-fn fabric_storage_unwire_advance(text: String) -> FabricHeadAdvance {
+fn fabric_storage_unwire_advance(text: String) -> std.fabric_storage.FabricHeadAdvance {
   match wire_reply(text: text) {
-    Absent => FabricHeadAdvanceRefused { fault: undecodable(line: text) }
+    Absent => std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: text) }
     Present { value: r } =>
-      if word_at(ws: r.words, i: 0) != "advance" { FabricHeadAdvanceRefused { fault: undecodable(line: r.line) } }
+      if word_at(ws: r.words, i: 0) != "advance" { std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) } }
       else {
         match word_at(ws: r.words, i: 1) {
-          "refused" => FabricHeadAdvanceRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) }
+          "refused" => std.fabric_storage.FabricHeadAdvanceRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) }
           "advanced" =>
             match decode_reading(ws: concat(["at"], r.words |> skip(n: 2)), i: 0) {
-              Present { value: FabricHeadAt { object: o, generation: g } } => FabricHeadAdvanced { object: o, generation: g }
-              Absent => FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
-              Present { value: _ } => FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
+              Present { value: std.fabric_storage.FabricHeadAt { object: o, generation: g } } => std.fabric_storage.FabricHeadAdvanced { object: o, generation: g }
+              Absent => std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
+              Present { value: _ } => std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
             }
           "moved" =>
             match decode_expectation(ws: r.words, i: 2) {
-              Absent => FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
+              Absent => std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
               Present { value: e } => {
                 let at = 2 + expectation_width(e: e)
-                if word_at(ws: r.words, i: at) != "observed" { FabricHeadAdvanceRefused { fault: undecodable(line: r.line) } }
+                if word_at(ws: r.words, i: at) != "observed" { std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) } }
                 else {
                   match decode_reading(ws: r.words, i: at + 1) {
-                    Present { value: o } => FabricHeadMoved { expected: e, observed: o }
-                    Absent => FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
+                    Present { value: o } => std.fabric_storage.FabricHeadMoved { expected: e, observed: o }
+                    Absent => std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
                   }
                 }
               }
             }
-          _ => FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
+          _ => std.fabric_storage.FabricHeadAdvanceRefused { fault: undecodable(line: r.line) }
         }
       }
   }
 }
 
-fn closure_stored(objs: List<FabricObject>) -> List<FabricStoredObject> {
-  map(objs, o => FabricStoredObject { object: fabric_object_ref_of(object: o), content: o })
+fn closure_stored(objs: std.types.List<std.fabric_storage.FabricObject>) -> std.types.List<std.fabric_storage.FabricStoredObject> {
+  map(objs, o => std.fabric_storage.FabricStoredObject { object: std.fabric_storage.fabric_object_ref_of(object: o), content: o })
 }
 
-fn closure_tip_matches(reading: FabricHeadReading, stored: List<FabricStoredObject>) -> Bool {
+fn closure_tip_matches(reading: std.fabric_storage.FabricHeadReading, stored: std.types.List<std.fabric_storage.FabricStoredObject>) -> Bool {
   match reading {
-    FabricHeadAbsent => length(stored) == 0
-    FabricHeadAt { object: h, generation: _ } =>
-      match first(stored) { Present { value: s } => fabric_object_ref_eq(a: s.object, b: h)  Absent => false }
+    std.fabric_storage.FabricHeadAbsent => length(stored) == 0
+    std.fabric_storage.FabricHeadAt { object: h, generation: _ } =>
+      match first(stored) { Present { value: s } => std.fabric_storage.fabric_object_ref_eq(a: s.object, b: h)  Absent => false }
   }
 }
 
-fn fabric_storage_unwire_closure(text: String) -> FabricClosureRead {
+fn fabric_storage_unwire_closure(text: String) -> std.fabric_storage.FabricClosureRead {
   match wire_reply(text: text) {
-    Absent => FabricClosureRefused { fault: undecodable(line: text) }
+    Absent => std.fabric_storage.FabricClosureRefused { fault: undecodable(line: text) }
     Present { value: r } =>
-      if word_at(ws: r.words, i: 0) != "closure" { FabricClosureRefused { fault: undecodable(line: r.line) } }
+      if word_at(ws: r.words, i: 0) != "closure" { std.fabric_storage.FabricClosureRefused { fault: undecodable(line: r.line) } }
       else {
         match word_at(ws: r.words, i: 1) {
-          "refused" => FabricClosureRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) }
+          "refused" => std.fabric_storage.FabricClosureRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) }
           "exhausted" =>
             match decode_ref(word: word_at(ws: r.words, i: 2)) {
-              Absent => FabricClosureRefused { fault: undecodable(line: r.line) }
-              Present { value: a } => match parse_int(s: word_at(ws: r.words, i: 3)) { Present { value: b } => FabricClosureBudgetExhausted { at: a, bound: b }  Absent => FabricClosureRefused { fault: undecodable(line: r.line) } }
+              Absent => std.fabric_storage.FabricClosureRefused { fault: undecodable(line: r.line) }
+              Present { value: a } => match parse_int(s: word_at(ws: r.words, i: 3)) { Present { value: b } => std.fabric_storage.FabricClosureBudgetExhausted { at: a, bound: b }  Absent => std.fabric_storage.FabricClosureRefused { fault: undecodable(line: r.line) } }
             }
           "read" =>
             match decode_reading(ws: r.words, i: 2) {
-              Absent => FabricClosureRefused { fault: undecodable(line: r.line) }
+              Absent => std.fabric_storage.FabricClosureRefused { fault: undecodable(line: r.line) }
               Present { value: rd } =>
-                match fabric_objects_decode_stream(text: r.body, acc: []) {
-                  Absent => FabricClosureRefused { fault: undecodable(line: "closure body is not a stream of fabric objects") }
+                match std.fabric_storage.fabric_objects_decode_stream(text: r.body, acc: []) {
+                  Absent => std.fabric_storage.FabricClosureRefused { fault: undecodable(line: "closure body is not a stream of fabric objects") }
                   Present { value: objs } => {
                     let stored = closure_stored(objs: objs)
-                    if closure_tip_matches(reading: rd, stored: stored) { FabricClosureRead { reading: rd, newest_first: stored } }
-                    else { FabricClosureRefused { fault: undecodable(line: "closure body does not begin at the head it names") } }
+                    if closure_tip_matches(reading: rd, stored: stored) { std.fabric_storage.FabricClosureRead { reading: rd, newest_first: stored } }
+                    else { std.fabric_storage.FabricClosureRefused { fault: undecodable(line: "closure body does not begin at the head it names") } }
                   }
                 }
             }
-          _ => FabricClosureRefused { fault: undecodable(line: r.line) }
+          _ => std.fabric_storage.FabricClosureRefused { fault: undecodable(line: r.line) }
         }
       }
   }
 }
 
 type FabricIdentityRead
-  = FabricIdentityPresented { identity: TailnetIdentity }
-  | FabricIdentityLocalPeer { user: NonEmptyStr }
+  = FabricIdentityPresented { identity: extdeps.tailscale.identity.TailnetIdentity }
+  | FabricIdentityLocalPeer { user: std.types.NonEmptyStr }
   | FabricIdentityUnattested
   | FabricIdentityUnproxied
-  | FabricIdentityReadRefused { fault: FabricStorageFault }
+  | FabricIdentityReadRefused { fault: std.fabric_storage.FabricStorageFault }
 
 fn fabric_storage_unwire_identity(text: String) -> FabricIdentityRead {
   match wire_reply(text: text) {
@@ -310,13 +292,13 @@ fn fabric_storage_unwire_identity(text: String) -> FabricIdentityRead {
       else if word_at(ws: r.words, i: 0) != "identity" { FabricIdentityReadRefused { fault: undecodable(line: r.line) } }
       else {
         match word_at(ws: r.words, i: 1) {
-          "absent" => if length(r.words) == 2 { FabricIdentityPresented { identity: TailnetIdentityAbsent } } else { FabricIdentityReadRefused { fault: undecodable(line: r.line) } }
+          "absent" => if length(r.words) == 2 { FabricIdentityPresented { identity: extdeps.tailscale.identity.TailnetIdentityAbsent } } else { FabricIdentityReadRefused { fault: undecodable(line: r.line) } }
           "unattested" => if length(r.words) == 2 { FabricIdentityUnattested } else { FabricIdentityReadRefused { fault: undecodable(line: r.line) } }
           "local" =>
-            if length(r.words) == 3 && word_at(ws: r.words, i: 2) != "" { FabricIdentityLocalPeer { user: word_at(ws: r.words, i: 2) as NonEmptyStr } }
+            if length(r.words) == 3 && word_at(ws: r.words, i: 2) != "" { FabricIdentityLocalPeer { user: word_at(ws: r.words, i: 2) as std.types.NonEmptyStr } }
             else { FabricIdentityReadRefused { fault: undecodable(line: r.line) } }
           "present" =>
-            if length(r.words) == 3 && word_at(ws: r.words, i: 2) != "" { FabricIdentityPresented { identity: TailnetUser { login: word_at(ws: r.words, i: 2) as NonEmptyStr } } }
+            if length(r.words) == 3 && word_at(ws: r.words, i: 2) != "" { FabricIdentityPresented { identity: extdeps.tailscale.identity.TailnetUser { login: word_at(ws: r.words, i: 2) as std.types.NonEmptyStr } } }
             else { FabricIdentityReadRefused { fault: undecodable(line: r.line) } }
           _ => FabricIdentityReadRefused { fault: undecodable(line: r.line) }
         }
