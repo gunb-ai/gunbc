@@ -3765,3 +3765,82 @@ mod sc267_reference_walker_twin_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod repeated_direct_call_known_answers {
+    use super::*;
+    use crate::v1_interpreter::{repeated_direct_call_findings, RepeatedDirectCallFinding};
+
+    const CASES: &str = "dag/test/fixture/repeated_direct_calls.dag";
+
+    /// The function each finding sits in, with its verdict and callee, in source order.
+    fn findings() -> Vec<(String, &'static str, String)> {
+        let source = std::fs::read_to_string(workspace_root().join(CASES)).expect("fixture");
+        let enclosing = |site: &str| {
+            let line: usize = site.rsplit(':').nth(1).unwrap().parse().unwrap();
+            source
+                .lines()
+                .take(line)
+                .filter_map(|l| l.strip_prefix("fn "))
+                .last()
+                .and_then(|l| l.split(['(', '<']).next())
+                .unwrap()
+                .to_string()
+        };
+        let leaf = |callee: String| callee.rsplit('.').next().unwrap().to_string();
+        let mut found = Vec::new();
+        let coverage = judge_each_module_once(
+            &["dag".to_string()],
+            &[CASES.to_string()],
+            &mut |ctx, admit| {
+                for finding in repeated_direct_call_findings(ctx, admit) {
+                    found.push(match finding {
+                        RepeatedDirectCallFinding::Repeated {
+                            callee,
+                            again,
+                            same_region,
+                            ..
+                        } => (
+                            enclosing(&again),
+                            if same_region {
+                                "repeated"
+                            } else {
+                                "some paths"
+                            },
+                            leaf(callee),
+                        ),
+                        RepeatedDirectCallFinding::Undecided { callee, site, .. } => {
+                            (enclosing(&site), "undecided", leaf(callee))
+                        }
+                    });
+                }
+            },
+        )
+        .expect("the fixture resolves");
+        assert!(coverage.blocked.is_empty(), "{:?}", coverage.blocked);
+        found
+    }
+
+    #[test]
+    fn every_known_answer_is_reported_and_no_accepted_case_is() {
+        let row = |at: &str, verdict, callee: &str| (at.to_string(), verdict, callee.to_string());
+        assert_eq!(
+            findings(),
+            vec![
+                row("yes_same_block", "repeated", "pure_of"),
+                row("yes_no_argument", "undecided", "box_size"),
+                row("yes_no_argument", "repeated", "ints"),
+                row("yes_no_argument", "undecided", "box_size"),
+                row("yes_named_order", "repeated", "two"),
+                row("paths_only", "some paths", "pure_of"),
+                row("yes_outer_after_inner_shadow", "repeated", "pure_of"),
+                row("yes_inside_lambda", "repeated", "pure_of"),
+                row("no_different_type_argument", "undecided", "empty_box"),
+                row("no_different_type_argument", "undecided", "empty_box"),
+                row("yes_same_type_argument", "undecided", "empty_box"),
+                row("yes_same_type_argument", "undecided", "empty_box"),
+                row("undecided_read", "undecided", "read_ok"),
+            ]
+        );
+    }
+}
