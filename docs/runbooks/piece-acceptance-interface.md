@@ -12,13 +12,23 @@ head in `head`, the full main SHA in `main`, and the active result roots as piec
 IDs in `active_results`. Resolve separate result identifiers to their producing
 pieces. Include every transitive dependency.
 
-Each entry of `pieces` has these fields.
+Each entry of `pieces` has these fields. A piece with operator approval
+obligations carries `approvals` as a list of their names. They are excluded
+from `tests` and from the acceptor brief. After all machine checks succeed,
+an outstanding approval goes to the operator through cannot_tell. A piece
+without any checks cannot start or enter judging. An approval-only piece
+goes directly to the operator after finishing. A changed name requires a
+new start even if the unchanged criteria digest still matches.
+
+The snapshot carries `max_ahead` from the plan. A value of zero requires
+accepted dependencies. A value of one admits a finished or judging direct
+dependency whose own dependencies have all been accepted.
 
 | Field | Meaning |
 | --- | --- |
 | id, name, output | Stable plan ID, neutral display name and required product |
 | dependencies, tests | Direct piece IDs and distinct required test names |
-| requirements_digest | Digest of the fixed name, output and tests |
+| requirements_digest | Existing roadmap_criteria_digest of outputs, dependencies and checks. Compare name separately |
 | state | open, started, finished, judging, accepted or cannot_tell |
 | worker, saved | Session binding and the immutable start snapshot with name, output, tests, requirements_digest, main and backlog flag |
 | backlog | True for work already started at cutover and awaiting its first snapshot |
