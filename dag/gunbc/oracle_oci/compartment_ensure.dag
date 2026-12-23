@@ -133,7 +133,7 @@ fn oci_compartment_standing_of(read: OciCompartmentRead) -> OciCompartmentStandi
       CompartmentsListed { compartments } =>
         match oci_live_namesakes(compartments: compartments).first() {
           Present { value: c } => CompartmentReady { id: c.id }
-          std.upsert_decision.Absent => CompartmentNotReady { cause: "a converged compartment read had no live compartment" }
+          std.optional.Absent => CompartmentNotReady { cause: "a converged compartment read had no live compartment" }
         }
       CompartmentReadInaccessible { status, body } => CompartmentNotReady { cause: "a converged classification came from an inaccessible read" }
       CompartmentReadRefused { cause } => CompartmentNotReady { cause: cause }

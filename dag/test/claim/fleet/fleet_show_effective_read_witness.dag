@@ -23,7 +23,7 @@ test fn witness_slice_cap_parse_infinity_is_unbounded() -> Bool {
 
 test fn witness_width_parse_empty_is_absent() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.parse_runner_width_active_count(raw: "") {
-    std.upsert_decision.Absent => true
+    std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
 }
@@ -31,7 +31,7 @@ test fn witness_width_parse_empty_is_absent() -> Bool {
 test fn witness_width_parse_count_is_typed() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.parse_runner_width_active_count(raw: "10") {
     std.optional.Present { value: n } => n == 10
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -45,16 +45,16 @@ test fn witness_oom_wire_parses_to_sixty_percent() -> Bool {
               wire: 2576980377,
               desired: desired
             )
-          std.upsert_decision.Absent => false
+          std.optional.Absent => false
         }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_oom_show_value_single_authority() -> Bool {
   match gunbc.oomd_install.gunbc_oomd_sessions_policy.managed_oom_memory_pressure_limit {
     std.optional.Present { value: limit } => extdeps.systemd.oomd.managed_oom_pressure_limit_show_value(p: limit) == 2576980377
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -64,9 +64,9 @@ test fn witness_oom_fixture_converges_to_policy_percent() -> Bool {
       match gunbc.oomd_install.gunbc_oomd_sessions_policy.managed_oom_memory_pressure_limit {
         std.optional.Present { value: desired } =>
           gunbc.fleet.fleet_show_effective_read.oom_pressure_limit_converge_verdict(read: read, desired: desired) == gunbc.host.host_converge.VerdictConverged
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -144,7 +144,7 @@ test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
       live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, k: w =>
         gunbc.fleet.fleet_show_effective_read.runner_width_converge_verdict(observed: read.active_count, desired: w)
           == gunbc.host.host_converge.Drifted)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -161,7 +161,7 @@ test fn witness_srv2_width_drifts_from_its_ruled_zero_count() -> Bool {
             && gunbc.fleet.fleet_show_effective_read.runner_width_converge_verdict(observed: read.active_count, desired: read.active_count)
                  != gunbc.host.host_converge.Drifted
       }
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -198,7 +198,7 @@ test fn witness_srv1_grounded_receipt_lists_every_fixture_runner_unit() -> Bool 
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1))
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 2))
         && gunbc.fleet.fleet_show_effective_read.grounded_receipt_has_observed_v0_knobs(r: r)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -209,7 +209,7 @@ test fn witness_srv2_grounded_receipt_lists_every_fixture_runner_unit() -> Bool 
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: "actions-runner@srv2-01.service")
         && gunbc.fleet.fleet_show_effective_read.fleet_receipt_lists_unit(receipt: r.effective, unit: "actions-runner@srv2-02.service")
         && gunbc.fleet.fleet_show_effective_read.grounded_receipt_has_observed_v0_knobs(r: r)
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -274,7 +274,7 @@ test fn witness_show_property_injection_metachar_refused() -> Bool {
     std.operation_argv.ArgvMaterialized { argv: argv } =>
       match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
         std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "allowlist")
-        std.upsert_decision.Absent => false
+        std.optional.Absent => false
       }
     std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }

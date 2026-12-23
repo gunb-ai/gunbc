@@ -355,7 +355,7 @@ fn codex_offer_provider_instance(inventory: gunbc.dispatch_selection.ProviderInv
   fold(inventory.offers, init: none, f: (acc, offer) =>
     match acc {
       std.optional.Present { value: _ } => acc
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         match offer {
           gunbc.dispatch_selection.OfferCodex { offer: o } => std.optional.Present { value: o.instance }
           gunbc.dispatch_selection.OfferClaude { offer: _ } => acc
@@ -372,7 +372,7 @@ fn codex_observed_inventory(instance: gunbc.roadmap.roadmap_dashboard_instance.H
       inventory: inventory,
       kind: extdeps.llm.cli_lifecycle.CodexCliProvider,
       standing: match codex_offer_provider_instance(inventory: inventory) {
-        std.upsert_decision.Absent => gunbc.provider_standing.ProviderStandingUnobserved { reason: "this instance's inventory declares no codex offer" as std.types.NonEmptyStr }
+        std.optional.Absent => gunbc.provider_standing.ProviderStandingUnobserved { reason: "this instance's inventory declares no codex offer" as std.types.NonEmptyStr }
         std.optional.Present { value: provider_instance } => gunbc.worker_turn_standing.codex_observed_standing_for_instance(instance: instance, provider: provider_instance)
       },
     ),
@@ -713,7 +713,7 @@ fn dispatch_attempt_subject_refusal(node_id: gunbc.planning.piece.MintedIdentity
 fn dispatch_attempt_identity_mint(store: gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStore, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String) -> DispatchAttemptIdentity {
   match dispatch_attempt_subject_refusal(node_id: node_id) {
     std.optional.Present { value: detail } => DispatchAttemptIdentityRefused { detail: detail }
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: 1) {
         gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: node_id, ordinal: ordinal), ordinal: ordinal }
         gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
@@ -728,7 +728,7 @@ fn dispatch_attempt_identity_mint_for_order(store: gunbc.roadmap.roadmap_attempt
 {
   match dispatch_attempt_subject_refusal(node_id: node_id) {
     std.optional.Present { value: detail } => DispatchAttemptIdentityRefused { detail: detail }
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_claim_first_for_order(store: store, node_id: node_id, minted_at: minted_at, order_id: order_id) {
         gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: gunbc.roadmap.roadmap_attempt_key.dispatch_attempt_key(identity: node_id, ordinal: ordinal), ordinal: ordinal }
         gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
@@ -756,7 +756,7 @@ fn dispatch_verification_checkout_path_for_instance(
 fn dispatch_actuator_selection_process_fingerprint(selection: DispatchActuatorSelection) -> std.types.NonEmptyStr? {
   match selection {
     DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint } => std.optional.Present { value: process_fingerprint }
-    DispatchActuatorSelectionRefused { reason: _ } => std.upsert_decision.Absent
+    DispatchActuatorSelectionRefused { reason: _ } => std.optional.Absent
   }
 }
 
@@ -974,12 +974,12 @@ fn dispatch_slot_fields(node: gunbc.roadmap.roadmap_model.RoadmapNode, repo: Str
   DispatchBriefFields {
     node_id: node.node,
     name: gunbc.roadmap.roadmap_status.node_title(item: node.line),
-    produces: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_status.ticket_outputs(t: t)  std.upsert_decision.Absent => "" },
-    needs: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_status.ticket_needs(t: t)  std.upsert_decision.Absent => "" },
-    checks: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_status.ticket_checks(t: t)  std.upsert_decision.Absent => "" },
+    produces: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_status.ticket_outputs(t: t)  std.optional.Absent => "" },
+    needs: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_status.ticket_needs(t: t)  std.optional.Absent => "" },
+    checks: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_status.ticket_checks(t: t)  std.optional.Absent => "" },
     paths: carrier_paths_label(carriers: node.carriers, repo: repo),
     commands_to_run: validation,
-    expected_artifact: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_dispatch_orientation.dispatch_expected_artifact(produces: t.produces)  std.upsert_decision.Absent => gunbc.roadmap.roadmap_dispatch_orientation.dispatch_expected_artifact(produces: []) },
+    expected_artifact: match ticket { std.optional.Present { value: t } => gunbc.roadmap.roadmap_dispatch_orientation.dispatch_expected_artifact(produces: t.produces)  std.optional.Absent => gunbc.roadmap.roadmap_dispatch_orientation.dispatch_expected_artifact(produces: []) },
   }
 }
 
@@ -1212,7 +1212,7 @@ fn dispatch_worker_run_role(run: DispatchWorkerRun) -> gunbc.roadmap.roadmap_att
 
 fn dispatch_worker_run_placement_ordinal(run: DispatchWorkerRun) -> Int? {
   match run {
-    DispatchWorkerResumed { ordinal } => if ordinal >= 1 { std.optional.Present { value: ordinal } } else { std.upsert_decision.Absent }
+    DispatchWorkerResumed { ordinal } => if ordinal >= 1 { std.optional.Present { value: ordinal } } else { std.optional.Absent }
     DispatchWorkerFirst => std.optional.Present { value: 0 }
     DispatchWorkerContinuedFrom { branch: _ } => std.optional.Present { value: 0 }
   }
@@ -1231,7 +1231,7 @@ fn claude_inner_argv_for_credential(
             gunbc.claude_code_credential.ClaudeCodeEnvWrapped { command } => DispatchProviderInnerArgvReady { argv: extdeps.exec.command.argv_words(command: command) }
             gunbc.claude_code_credential.ClaudeCodeEnvWrapRefused { reason } => ClaudeProviderCredentialUnbound { reason: reason }
           }
-        std.upsert_decision.Absent =>
+        std.optional.Absent =>
           ClaudeProviderCredentialUnbound {
             reason: join(["claude credential secret ", secret_ref.secret as String, " has no host custody in gunbc.claude_code_credential"], "") as std.types.NonEmptyStr,
           }
@@ -1332,7 +1332,7 @@ fn dispatch_provider_inner_argv_for_launch(
             }
           } else {
             match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
-              std.upsert_decision.Absent =>
+              std.optional.Absent =>
                 CodexProviderExecutableAbsent {
                   reason: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_refusal_detail(instance: instance) as std.types.NonEmptyStr,
                 }
@@ -1544,7 +1544,7 @@ fn dispatch_attempt_worker_git_entry_directories(instance: gunbc.roadmap.roadmap
 fn dispatch_git_owned_host_step_argv(command: extdeps.exec.command.ArgvCommand) -> HostExecArgv {
   let words = extdeps.exec.command.argv_words(command: command)
   match words.first() {
-    std.upsert_decision.Absent => HostExecArgv { program: "", args: [] }
+    std.optional.Absent => HostExecArgv { program: "", args: [] }
     std.optional.Present { value: program } => HostExecArgv { program: program, args: words.skip(n: 1) }
   }
 }
@@ -1699,7 +1699,7 @@ fn dispatch_systemd_unit_container_plan(
   worker_role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptUnitRole,
 ) -> DispatchSessionContainerPlan {
   match instance.toolchain.systemd_run {
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       DispatchSessionContainerUnavailable {
         step: unavailable_step,
         detail: join([
@@ -2095,7 +2095,7 @@ fn dispatch_spawn_commands_for_launch(
   let attempt_key = attempt.attempt_key
   let provider = prepared_attempt_provider(prepared: prepared)
   match dispatch_worker_run_admitted(run: run, provider: provider) {
-    std.upsert_decision.Absent => dispatch_spawn_commands_for_admitted_run(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: run)
+    std.optional.Absent => dispatch_spawn_commands_for_admitted_run(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: run)
     std.optional.Present { value: why } => DispatchSpawnRefused { step: "resume-provider" as std.types.NonEmptyStr, detail: why }
   }
 }
@@ -2299,7 +2299,7 @@ fn tmux_session_observation_for_scope(
   let scoped_name = scope.session_name as String
   let matched = entries |> filter(e => e.session_name == scoped_name)
   match matched.first() {
-    std.upsert_decision.Absent => SessionAbsent
+    std.optional.Absent => SessionAbsent
     std.optional.Present { value: e } =>
       SessionNameObserved {
         session_name: scope.session_name,
@@ -2462,7 +2462,7 @@ fn classify_dispatch_request_for_process_fingerprint(
   } else {
     match classify_dispatch_destination_gate(node: node) {
       std.optional.Present { value: refused } => refused
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         classify_dispatch_lease_after_destination(
           instance: instance,
           node: node,
@@ -2489,7 +2489,7 @@ fn classify_dispatch_request(
   } else {
     match classify_dispatch_destination_gate(node: node) {
       std.optional.Present { value: refused } => refused
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         match selection {
           DispatchActuatorSelectionRefused { reason } =>
             DispatchRefused { reason: reason }
@@ -2618,7 +2618,7 @@ fn dispatch_tmux_session_scope_for_live_session(sess: DispatchLiveSession) -> Tm
 fn dispatch_session_cleanup_for_live_session(sess: DispatchLiveSession) -> DispatchSessionCleanup {
   match dispatch_tmux_session_scope_for_live_session(sess: sess) {
     std.optional.Present { value: scope } => dispatch_session_cleanup(scope: scope, session: sess)
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       DispatchCleanupRefused {
         reason: "cleanup scope unavailable from session worker process evidence",
       }
@@ -2631,7 +2631,7 @@ fn dispatch_live_session_for_entry(
 ) -> DispatchLiveSession? {
   match dispatch_tmux_session_scope(node_id: session.node_id, selection: selection) {
     std.optional.Present { value: scope } => live_session_row(session: session, scope: scope)
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
   }
 }
 
@@ -2642,7 +2642,7 @@ fn append_present_live_session(
 ) -> std.types.List<DispatchLiveSession> {
   match dispatch_live_session_for_entry(session: session, selection: selection) {
     std.optional.Present { value: row } => concat(acc, [row])
-    std.upsert_decision.Absent => acc
+    std.optional.Absent => acc
   }
 }
 
@@ -2754,14 +2754,14 @@ fn dispatch_attempt_branches(git_output: String) -> DispatchAttemptBranches {
       NotADispatchAttemptBranch => acc
       DispatchAttemptBranchRefused { branch: _, detail } => DispatchAttemptBranchFold {
         attempts: acc.attempts,
-        first_refusal: match acc.first_refusal { std.optional.Present { value: first } => std.optional.Present { value: first }  std.upsert_decision.Absent => std.optional.Present { value: detail } },
+        first_refusal: match acc.first_refusal { std.optional.Present { value: first } => std.optional.Present { value: first }  std.optional.Absent => std.optional.Present { value: detail } },
         refused: acc.refused + 1,
       }
     },
   )
   match folded.first_refusal {
     std.optional.Present { value: detail } => DispatchAttemptBranchesRefused { detail: detail, refused: folded.refused }
-    std.upsert_decision.Absent => DispatchAttemptBranchesRead { attempts: folded.attempts }
+    std.optional.Absent => DispatchAttemptBranchesRead { attempts: folded.attempts }
   }
 }
 
@@ -2789,7 +2789,7 @@ type TmuxPaneEntry {
 fn parse_tmux_pane_line(line: String) -> TmuxPaneEntry? {
   let segs = split(s: line, delimiter: " ")
   match segs.first() {
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
     std.optional.Present { value: name } =>
       if count(segs) >= 2 && name != "" {
         std.optional.Present { value: TmuxPaneEntry {
@@ -2808,7 +2808,7 @@ fn parse_tmux_panes_output(output: String) -> std.types.List<TmuxPaneEntry> {
     init: [],
     f: (acc, line) => match parse_tmux_pane_line(line: line) {
       std.optional.Present { value: e } => append(acc, [e])
-      std.upsert_decision.Absent => acc
+      std.optional.Absent => acc
     },
   )
 }
@@ -2915,7 +2915,7 @@ fn attempt_unit_property(unit: std.types.NonEmptyStr, property: extdeps.systemd.
         }
       }
     }
-    std.upsert_decision.Absent => AttemptUnitUnreadable {
+    std.optional.Absent => AttemptUnitUnreadable {
       reason: join(["no launcher prefix claims ", unit as String, "; there is no manager to read it from"], ""),
     }
   }
@@ -2996,7 +2996,7 @@ fn worker_process_from_attempt_unit(
       match parse_int(text: status) {
         std.optional.Present { value: code } =>
           gunbc.worker_lifecycle.WorkerProcessExited { exit_code: code, last_command: unit as String }
-        std.upsert_decision.Absent =>
+        std.optional.Absent =>
           gunbc.worker_lifecycle.WorkerProcessUnobserved {
             reason: join([
               "unit ", unit as String, " has stopped but ExecMainStatus did not parse as an exit code: ",
@@ -3051,7 +3051,7 @@ fn worker_process_for_session(
     match matched.first() {
       std.optional.Present { value: pane } =>
         worker_process_from_attempt_pane(pane: pane)
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         gunbc.worker_lifecycle.WorkerProcessUnobserved {
           reason: "session was observed but no pane row was returned" as std.types.NonEmptyStr,
         }
@@ -3109,7 +3109,7 @@ fn dispatch_tmux_session_scope_for_recorded(
       std.optional.Present {
         value: dispatch_tmux_session_scope_for_process_fingerprint(node_id: node_id, process_fingerprint: r.fingerprint),
       }
-    std.upsert_decision.Absent => dispatch_tmux_session_scope(node_id: node_id, selection: selection)
+    std.optional.Absent => dispatch_tmux_session_scope(node_id: node_id, selection: selection)
   }
 }
 
@@ -3133,9 +3133,9 @@ fn append_present_live_session_with_process(
         ),
       ) {
         std.optional.Present { value: row } => concat(acc, [row])
-        std.upsert_decision.Absent => acc
+        std.optional.Absent => acc
       }
-    std.upsert_decision.Absent => acc
+    std.optional.Absent => acc
   }
 }
 

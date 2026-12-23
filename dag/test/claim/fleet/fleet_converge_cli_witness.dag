@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 fn converge_cli_drift_fixture_oid(hex: String) -> extdeps.git.object_store.GitObjectId {
   match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
     std.optional.Present { value: oid } => oid
-    std.upsert_decision.Absent => extdeps.git.object_store.git_null_sha1_object_id
+    std.optional.Absent => extdeps.git.object_store.git_null_sha1_object_id
   }
 }
 
@@ -19,7 +19,7 @@ test fn witness_converge_cli_drift_reason_does_not_prescribe_tree_only_sync() ->
         && !std.algebra.string_contains(s: reason, pattern: "tree-sync is the catch-up")
         && std.algebra.string_contains(s: reason, pattern: "1111111111111111111111111111111111111111")
         && std.algebra.string_contains(s: reason, pattern: "2222222222222222222222222222222222222222")
-    std.upsert_decision.Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -30,7 +30,7 @@ test fn witness_converge_cli_converged_standing_offers_no_remedy() -> Bool {
     })
   ) {
     std.optional.Present { value: _ } => false
-    std.upsert_decision.Absent => true
+    std.optional.Absent => true
   }
 }
 
@@ -38,7 +38,7 @@ test fn witness_converge_cli_srv1_routes_to_slice1_not_realize_frontier() -> Boo
   gunbc.fleet.fleet_converge_cli.converge_cli_routes_to_slice1(host: "srv1")
     && match gunbc.host.host_converge_slice1.host_converge_slice1_fixture_receipt() {
       std.optional.Present { value: receipt } => receipt.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
-      std.upsert_decision.Absent => false
+      std.optional.Absent => false
     }
 }
 
@@ -243,7 +243,7 @@ test fn witness_self_receipt_verdict_is_joint_never_false_converged() -> Bool {
     && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_cli.converge_cli_receipt_line(r: joint_unobs), pattern: "verdict=converged")
     && match gunbc.fleet.fleet_receipt_collector.parse_converge_receipt_line(line: gunbc.fleet.fleet_converge_cli.converge_cli_receipt_line(r: joint_unobs)) {
       std.optional.Present { value: parsed } => !gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: parsed)
-      std.upsert_decision.Absent => false
+      std.optional.Absent => false
     }
     && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_cli.converge_cli_revision_line(standing: gunbc.fleet.origin_main_revision_observe.RevisionConverged { revision: a }), pattern: "observed=")
     && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_cli.converge_cli_revision_line(standing: gunbc.fleet.origin_main_revision_observe.RevisionDrifted { desired: a, local: b }), pattern: "drift desired=")
@@ -267,7 +267,7 @@ test fn witness_converge_verdict_meet_is_total_over_every_pair() -> Bool {
 fn revision_fixture_oid(hex: String) -> extdeps.git.object_store.GitObjectId {
   match extdeps.git.object_store.git_sha1_object_id(hex: hex) {
     std.optional.Present { value: oid } => oid
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       extdeps.git.object_store.GitSha1ObjectId {
         digest: std.content_hash.Sha1Digest { hex: hex as std.content_hash.Sha1DigestHex },
       }
