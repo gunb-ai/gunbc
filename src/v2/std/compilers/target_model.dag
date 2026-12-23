@@ -1607,9 +1607,13 @@ type TargetOperatorShape
   | MethodIdent { ident: v2.std.node.Symbol }
   | OperandUnchanged
 
+type TargetOperatorAssociativity
+  = TargetOperatorAssociativityLeft
+  | TargetOperatorAssociativityNonAssociative
+
 type TargetOperatorGrouping {
   binding_power: Int
-  associativity: std.optional.Optional<v2.std.grammar.InfixAssociativity>
+  associativity: std.optional.Optional<TargetOperatorAssociativity>
 }
 
 type TargetOperatorRealization {
@@ -2630,11 +2634,11 @@ fn target_operator_grouping_binding_power_node(binding_power: Int) -> v2.std.nod
   )
 }
 
-fn target_operator_associativity_node(associativity: v2.std.grammar.InfixAssociativity) -> v2.std.node.Node {
+fn target_operator_associativity_node(associativity: TargetOperatorAssociativity) -> v2.std.node.Node {
   target_model_type_atom_node(
     identity: match associativity {
-      v2.std.grammar.InfixLeft => ^target_operator_associativity_left
-      v2.std.grammar.InfixNonAssociative => ^target_operator_associativity_non_associative
+      TargetOperatorAssociativityLeft => ^target_operator_associativity_left
+      TargetOperatorAssociativityNonAssociative => ^target_operator_associativity_non_associative
     }
   )
 }
@@ -2797,7 +2801,7 @@ fn target_operator_grouping_binding_power_value(
 
 fn target_operator_grouping_associativity_optional(
   wire: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.grammar.InfixAssociativity>> {
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<TargetOperatorAssociativity>> {
   match v2.std.node_query.find_named_child(root: wire, name: ^target_operator_grouping_field_associativity) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent())
@@ -2806,11 +2810,11 @@ fn target_operator_grouping_associativity_optional(
         v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
           if id == ^target_operator_associativity_left {
             v2.std.diagnostic.outcome_accepted(
-              value: std.optional.optional_present(value: v2.std.grammar.InfixLeft)
+              value: std.optional.optional_present(value: TargetOperatorAssociativityLeft)
             )
           } else if id == ^target_operator_associativity_non_associative {
             v2.std.diagnostic.outcome_accepted(
-              value: std.optional.optional_present(value: v2.std.grammar.InfixNonAssociative)
+              value: std.optional.optional_present(value: TargetOperatorAssociativityNonAssociative)
             )
           } else {
             v2.std.diagnostic.outcome_rejected(target_operator_realization_wire_malformed_diagnostic(row: wire))
@@ -6891,7 +6895,7 @@ fn target_value_expression_operand_needs_grouping(
                 } else {
                   at_right
                   || (enclosing.associativity
-                    != std.optional.optional_present(value: v2.std.grammar.InfixLeft))
+                    != std.optional.optional_present(value: TargetOperatorAssociativityLeft))
                 }
             }
           std.optional.Absent => true
