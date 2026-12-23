@@ -1,39 +1,18 @@
 module gunbc.fleet.fleet_site_locale
 
-import std.types { NonEmptyStr, Bool, List, Int }
-import product.placement_supply { SiteIdentity }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_physical_inventory { operator_site }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.spark.dgx_procurement {
-  DgxSparkRouterBinding,
-  SlotAssigned,
-  SlotUnassigned,
-  dgx_spark_router_bindings,
-}
-import extdeps.dhcp.v4 { DhcpLeaseObservation, StaticDhcpReservation, DynamicDhcpLease }
-import extdeps.posix.locale { PosixLocaleId, locale_en_us_utf8 }
-import extdeps.ietf.language_tag { LanguageTag, language_tag_en_us }
-import extdeps.iana.time_zone_database {
-  IanaTimeZoneId,
-  TzdataRelease,
-  zone_etc_utc,
-  zone_america_new_york,
-  tzdata_2026c,
-}
 
 type SiteCivilTimeFacts {
-  site: SiteIdentity
-  civil_time_zone: IanaTimeZoneId
-  civil_locale: PosixLocaleId
-  portal_language_tag: LanguageTag
+  site: product.placement_supply.SiteIdentity
+  civil_time_zone: extdeps.iana.time_zone_database.IanaTimeZoneId
+  civil_locale: extdeps.posix.locale.PosixLocaleId
+  portal_language_tag: extdeps.ietf.language_tag.LanguageTag
 }
 
 data operator_premises_civil_time: SiteCivilTimeFacts = SiteCivilTimeFacts {
-  site: operator_site,
-  civil_time_zone: zone_america_new_york,
-  civil_locale: locale_en_us_utf8,
-  portal_language_tag: language_tag_en_us,
+  site: gunbc.fleet.fleet_physical_inventory.operator_site,
+  civil_time_zone: extdeps.iana.time_zone_database.zone_america_new_york,
+  civil_locale: extdeps.posix.locale.locale_en_us_utf8,
+  portal_language_tag: extdeps.ietf.language_tag.language_tag_en_us,
 }
 
 type HostZonePolicy
@@ -44,94 +23,94 @@ type HostZonePolicy
 data fleet_host_zone_policy: HostZonePolicy = HostFollowsSiteCivilZone
 
 type ProvisionedTimeZone
-  = ProvisionedZone { zone: IanaTimeZoneId }
+  = ProvisionedZone { zone: extdeps.iana.time_zone_database.IanaTimeZoneId }
   | ZoneRefusedPolicyUnruled
 
 fn provisioned_time_zone(site: SiteCivilTimeFacts, policy: HostZonePolicy) -> ProvisionedTimeZone {
   match policy {
     HostFollowsSiteCivilZone => ProvisionedZone { zone: site.civil_time_zone }
-    HostRunsCoordinatedUniversalTime => ProvisionedZone { zone: zone_etc_utc }
+    HostRunsCoordinatedUniversalTime => ProvisionedZone { zone: extdeps.iana.time_zone_database.zone_etc_utc }
     HostZonePolicyUnruled => ZoneRefusedPolicyUnruled
   }
 }
 
-fn provisioned_locale(site: SiteCivilTimeFacts) -> PosixLocaleId {
+fn provisioned_locale(site: SiteCivilTimeFacts) -> extdeps.posix.locale.PosixLocaleId {
   site.civil_locale
 }
 
-fn provisioned_portal_language_tag(site: SiteCivilTimeFacts) -> LanguageTag {
+fn provisioned_portal_language_tag(site: SiteCivilTimeFacts) -> extdeps.ietf.language_tag.LanguageTag {
   site.portal_language_tag
 }
 
-data fleet_observed_tzdata_release: TzdataRelease = tzdata_2026c
+data fleet_observed_tzdata_release: extdeps.iana.time_zone_database.TzdataRelease = extdeps.iana.time_zone_database.tzdata_2026c
 
 
 type HostReachLabel
-  = ReachLabelFromReservation { label: NonEmptyStr }
+  = ReachLabelFromReservation { label: std.types.NonEmptyStr }
   | ReachLabelUnmodeled
 
-fn reservation_label_of_binding(b: DgxSparkRouterBinding) -> HostReachLabel {
+fn reservation_label_of_binding(b: gunbc.spark.dgx_procurement.DgxSparkRouterBinding) -> HostReachLabel {
   match b {
-    SlotUnassigned { identity: _ } => ReachLabelUnmodeled
-    SlotAssigned { identity: _, reservation: r, allocation: _ } =>
+    gunbc.spark.dgx_procurement.SlotUnassigned { identity: _ } => ReachLabelUnmodeled
+    gunbc.spark.dgx_procurement.SlotAssigned { identity: _, reservation: r, allocation: _ } =>
       match r.lease {
-        StaticDhcpReservation { reservation_label: l, status: _ } => ReachLabelFromReservation { label: l }
-        DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => ReachLabelUnmodeled
+        extdeps.dhcp.v4.StaticDhcpReservation { reservation_label: l, status: _ } => ReachLabelFromReservation { label: l }
+        extdeps.dhcp.v4.DynamicDhcpLease { client_hostname: _, lease_time_remaining: _, status: _ } => ReachLabelUnmodeled
       }
   }
 }
 
-fn reach_label_of(host: HostIdentity) -> HostReachLabel {
+fn reach_label_of(host: product.host_identity.HostIdentity) -> HostReachLabel {
   fold(
-    dgx_spark_router_bindings,
+    gunbc.spark.dgx_procurement.dgx_spark_router_bindings,
     init: ReachLabelUnmodeled,
     f: (acc, b) =>
       match b {
-        SlotUnassigned { identity: _ } => acc
-        SlotAssigned { identity: i, reservation: _, allocation: _ } =>
+        gunbc.spark.dgx_procurement.SlotUnassigned { identity: _ } => acc
+        gunbc.spark.dgx_procurement.SlotAssigned { identity: i, reservation: _, allocation: _ } =>
           if i == host { reservation_label_of_binding(b: b) } else { acc }
       }
   )
 }
 
 type ObservedHostZone {
-  host: HostIdentity
-  observed_zone: IanaTimeZoneId
+  host: product.host_identity.HostIdentity
+  observed_zone: extdeps.iana.time_zone_database.IanaTimeZoneId
 }
 
-data observed_host_zones: List<ObservedHostZone> = [
-  ObservedHostZone { host: operator_host_srv4, observed_zone: zone_etc_utc },
+data observed_host_zones: std.types.List<ObservedHostZone> = [
+  ObservedHostZone { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, observed_zone: extdeps.iana.time_zone_database.zone_etc_utc },
 ]
 
 type UnallocatedZoneObservation {
-  observed_through: NonEmptyStr
-  observed_zone: IanaTimeZoneId
+  observed_through: std.types.NonEmptyStr
+  observed_zone: extdeps.iana.time_zone_database.IanaTimeZoneId
 }
 
-data zone_observations_pending_host_allocation: List<UnallocatedZoneObservation> = [
-  UnallocatedZoneObservation { observed_through: "pi1" as NonEmptyStr, observed_zone: zone_america_new_york },
+data zone_observations_pending_host_allocation: std.types.List<UnallocatedZoneObservation> = [
+  UnallocatedZoneObservation { observed_through: "pi1" as std.types.NonEmptyStr, observed_zone: extdeps.iana.time_zone_database.zone_america_new_york },
 ]
 
 type HostSiteAssignment {
-  host: HostIdentity
-  site: SiteIdentity
+  host: product.host_identity.HostIdentity
+  site: product.placement_supply.SiteIdentity
 }
 
-data fleet_host_site_assignments: List<HostSiteAssignment> = [
-  HostSiteAssignment { host: operator_host_srv4, site: operator_site },
+data fleet_host_site_assignments: std.types.List<HostSiteAssignment> = [
+  HostSiteAssignment { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, site: gunbc.fleet.fleet_physical_inventory.operator_site },
 ]
 
 type SiteFactsSelection
   = SiteFactsAccepted
   | SiteAssignmentMissing
-  | SiteAssignmentAmbiguous { host: HostIdentity, count: Int }
-  | SiteFactsMismatch { assigned: SiteIdentity, supplied: SiteIdentity }
+  | SiteAssignmentAmbiguous { host: product.host_identity.HostIdentity, count: Int }
+  | SiteFactsMismatch { assigned: product.placement_supply.SiteIdentity, supplied: product.placement_supply.SiteIdentity }
 
-fn site_assignments_of_host(host: HostIdentity) -> Int {
+fn site_assignments_of_host(host: product.host_identity.HostIdentity) -> Int {
   fold(fleet_host_site_assignments, init: 0, f: (n, a) => if a.host == host { n + 1 } else { n })
 }
 
-fn select_site_facts(host: HostIdentity, facts: SiteCivilTimeFacts) -> SiteFactsSelection {
+fn select_site_facts(host: product.host_identity.HostIdentity, facts: SiteCivilTimeFacts) -> SiteFactsSelection {
   if site_assignments_of_host(host: host) == 0 {
     SiteAssignmentMissing
   } else {
@@ -158,7 +137,7 @@ fn select_site_facts(host: HostIdentity, facts: SiteCivilTimeFacts) -> SiteFacts
 
 type HostZoneConvergence
   = HostZoneConverged
-  | HostZoneDivergent { observed: IanaTimeZoneId, desired: IanaTimeZoneId }
+  | HostZoneDivergent { observed: extdeps.iana.time_zone_database.IanaTimeZoneId, desired: extdeps.iana.time_zone_database.IanaTimeZoneId }
   | HostZoneUndecidable
   | HostZoneSiteRefused { selection: SiteFactsSelection }
 
@@ -213,13 +192,13 @@ fn host_zone_census(site: SiteCivilTimeFacts, policy: HostZonePolicy) -> HostZon
 type HostZoneObservationSelection
   = HostZoneObservationMissing
   | HostZoneObservationUnique { observed: ObservedHostZone }
-  | HostZoneObservationAmbiguous { host: HostIdentity, count: Int }
+  | HostZoneObservationAmbiguous { host: product.host_identity.HostIdentity, count: Int }
 
-fn observations_of_host(host: HostIdentity) -> Int {
+fn observations_of_host(host: product.host_identity.HostIdentity) -> Int {
   fold(observed_host_zones, init: 0, f: (n, h) => if h.host == host { n + 1 } else { n })
 }
 
-fn select_host_observation(host: HostIdentity) -> HostZoneObservationSelection {
+fn select_host_observation(host: product.host_identity.HostIdentity) -> HostZoneObservationSelection {
   fold(
     observed_host_zones,
     init: HostZoneObservationMissing,
@@ -241,7 +220,7 @@ type HostZoneReading
   | HostZoneReadingVerdict { verdict: HostZoneConvergence }
 
 fn host_zone_disposition_of(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   site: SiteCivilTimeFacts,
   policy: HostZonePolicy,
 ) -> HostZoneReading {

@@ -1,37 +1,30 @@
 module extdeps.boards.asrock_altrad8ud_setup_varstore
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { list_find_first }
-import std.optional { Optional }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.linux.efivarfs { EfiVariableIdentity }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/BIOS/Server/ALTRAD8UD-1L2T(2.06)ROM.zip"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.asrock_altrad8ud_setup_varstore",
       decl_name: "ras_ifr_nv_data_variable",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data setup_firmware_bios_version: NonEmptyStr = "2.06"
+data setup_firmware_bios_version: std.types.NonEmptyStr = "2.06"
 
-data setup_firmware_board_name: NonEmptyStr = "ALTRAD8UD-1L2T"
+data setup_firmware_board_name: std.types.NonEmptyStr = "ALTRAD8UD-1L2T"
 
-data ras_ifr_nv_data_variable: EfiVariableIdentity = EfiVariableIdentity {
+data ras_ifr_nv_data_variable: extdeps.linux.efivarfs.EfiVariableIdentity = extdeps.linux.efivarfs.EfiVariableIdentity {
   name: "RasIfrNVData"
   vendor_guid: "7f07fb39-004f-4071-a3e3-15c9fbd490ca"
 }
@@ -39,16 +32,16 @@ data ras_ifr_nv_data_variable: EfiVariableIdentity = EfiVariableIdentity {
 data ras_ifr_nv_data_octet_count: Int = 47
 
 type SetupVarstoreCheckbox {
-  menu: NonEmptyStr
-  item: NonEmptyStr
+  menu: std.types.NonEmptyStr
+  item: std.types.NonEmptyStr
   offset: Int
   default_checked: Bool
 }
 
-data ras_menu: NonEmptyStr = "Advanced > RAS Configuration"
-data ras_pcie_aer_firmware_first_item: NonEmptyStr = "PCIe AER Firmware First"
+data ras_menu: std.types.NonEmptyStr = "Advanced > RAS Configuration"
+data ras_pcie_aer_firmware_first_item: std.types.NonEmptyStr = "PCIe AER Firmware First"
 
-data ras_setup_checkbox_rows: List<SetupVarstoreCheckbox> = [
+data ras_setup_checkbox_rows: std.types.List<SetupVarstoreCheckbox> = [
   SetupVarstoreCheckbox { menu: ras_menu, item: "Hardware EINJ", offset: 0, default_checked: false },
   SetupVarstoreCheckbox { menu: ras_menu, item: "DRAM EINJ No Trigger", offset: 1, default_checked: false },
   SetupVarstoreCheckbox { menu: ras_menu, item: "Enable BERT", offset: 2, default_checked: true },
@@ -58,6 +51,6 @@ data ras_setup_checkbox_rows: List<SetupVarstoreCheckbox> = [
   SetupVarstoreCheckbox { menu: ras_menu, item: "Processor OS-first", offset: 6, default_checked: false }
 ]
 
-fn ras_setup_checkbox_row(menu: String, item: String) -> Optional<SetupVarstoreCheckbox> {
-  list_find_first(ras_setup_checkbox_rows, r => (r.menu as String) == menu && (r.item as String) == item)
+fn ras_setup_checkbox_row(menu: String, item: String) -> std.optional.Optional<SetupVarstoreCheckbox> {
+  std.algebra.list_find_first(ras_setup_checkbox_rows, r => (r.menu as String) == menu && (r.item as String) == item)
 }

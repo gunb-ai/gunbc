@@ -1,340 +1,311 @@
 module test.claim.serving.serving_replica_configuration_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { string_contains }
-import std.measure {
-  PositiveMeasureCountBuilt, PositiveMeasureCountNonPositive, PositiveMeasureCountRefused, byte_size_count,
-  gibibyte, gibibyte_to_byte_size, permille_count, positive_measure_count_nat, token_count_value,
-}
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, declaration_ref_identity }
-import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import product.host_identity { host_identity_eq }
-import gunbc.serving.serving_capacity_anchor { ServingWarmSwap, SwapTierDisk, SwapTierHostRam, WarmSwapRestores }
-import gunbc.serving.serving_replica_profile {
-  FiguresUnmeasured, ServingReplicaProfile, srv1_vllm_replica_0_profile,
-}
-import extdeps.external_authority { TranscribedUncited }
-import gunbc.serving.serving_replica_configuration {
-  ReplicaConfiguration, configuration_expert_rungs, configuration_figures_refusal,
-  configuration_figures_resolved, configuration_host_charges, configuration_run_identity,
-  configuration_prefix_cache_capacity, configuration_warm_session_capacity,
-  host_configurations, prefix_cache_capacity_against, prefix_cache_pass_ratio, prefix_cache_ratio_denominator,
-  prefix_cache_ratio_permille,
-  replica_configuration_field, h11_pass_prefix_cache_ratio,
-  CapacityExceededByPopulation, CapacityFromAssumedRung, CapacityFromReadRung, CapacityHoldsPopulation,
-  CapacityUndetermined, WarmSessionCapacityFigure,
-  PopulationObserved, PopulationUnread, RatioEmptyOnPass, RatioObserved, RatioUnread,
-  srv1_pair_l1_l2_configuration, srv1_pair_l1_only_configuration, srv1_tp2_l1_l2_configuration,
-  srv3_per_card_configuration, srv4_per_card_configuration, per_card_configuration,
-  h11_four_engines_configuration, h11_two_engines_configuration,
-}
 
-fn all_on_host(host: HostIdentity, candidates: List<ReplicaConfiguration>) -> Bool {
-  fold(candidates, init: true, f: (acc, c) => acc && host_identity_eq(a: c.host, b: host))
+fn all_on_host(host: product.host_identity.HostIdentity, candidates: std.types.List<gunbc.serving.serving_replica_configuration.ReplicaConfiguration>) -> Bool {
+  fold(candidates, init: true, f: (acc, c) => acc && product.host_identity.host_identity_eq(a: c.host, b: host))
 }
 
 test fn the_field_is_per_host_with_its_configurations() -> Bool {
-  replica_configuration_field.length() == 7
-    && host_configurations(host: operator_host_srv1).length() == 3
-    && host_configurations(host: operator_host_srv3).length() == 1
-    && host_configurations(host: operator_host_srv4).length() == 1
-    && host_configurations(host: operator_host_6ce85c).length() == 2
-    && all_on_host(host: operator_host_srv1, candidates: host_configurations(host: operator_host_srv1))
+  gunbc.serving.serving_replica_configuration.replica_configuration_field.length() == 7
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).length() == 3
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).length() == 1
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).length() == 1
+    && gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c).length() == 2
+    && all_on_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, candidates: gunbc.serving.serving_replica_configuration.host_configurations(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
 }
 
 test fn srv1_candidates_are_the_three_shapes_it_could_run() -> Bool {
-  srv1_pair_l1_l2_configuration.id as String == "srv1-pair-l1-l2" as String
-    && srv1_pair_l1_only_configuration.id as String == "srv1-pair-l1-only" as String
-    && srv1_tp2_l1_l2_configuration.id as String == "srv1-tp2-l1-l2" as String
-    && srv1_pair_l1_l2_configuration.replica_count == 2
-    && srv1_tp2_l1_l2_configuration.replica_count == 1
+  gunbc.serving.serving_replica_configuration.srv1_pair_l1_l2_configuration.id as String == "srv1-pair-l1-l2" as String
+    && gunbc.serving.serving_replica_configuration.srv1_pair_l1_only_configuration.id as String == "srv1-pair-l1-only" as String
+    && gunbc.serving.serving_replica_configuration.srv1_tp2_l1_l2_configuration.id as String == "srv1-tp2-l1-l2" as String
+    && gunbc.serving.serving_replica_configuration.srv1_pair_l1_l2_configuration.replica_count == 2
+    && gunbc.serving.serving_replica_configuration.srv1_tp2_l1_l2_configuration.replica_count == 1
 }
 
 test fn deployed_candidates_reuse_the_roster_and_never_run_ones_say_so() -> Bool {
-  srv1_pair_l1_l2_configuration.replicas.length() == 2
-    && srv3_per_card_configuration.replicas.length() == 2
-    && srv3_per_card_configuration.replica_count == 2
-    && srv4_per_card_configuration.replicas.length() == 2
-    && h11_four_engines_configuration.replicas.length() == 4
-    && srv1_tp2_l1_l2_configuration.replicas.length() == 0
-    && h11_two_engines_configuration.replicas.length() == 2
+  gunbc.serving.serving_replica_configuration.srv1_pair_l1_l2_configuration.replicas.length() == 2
+    && gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.replicas.length() == 2
+    && gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.replica_count == 2
+    && gunbc.serving.serving_replica_configuration.srv4_per_card_configuration.replicas.length() == 2
+    && gunbc.serving.serving_replica_configuration.h11_four_engines_configuration.replicas.length() == 4
+    && gunbc.serving.serving_replica_configuration.srv1_tp2_l1_l2_configuration.replicas.length() == 0
+    && gunbc.serving.serving_replica_configuration.h11_two_engines_configuration.replicas.length() == 2
 }
 
 test fn the_ram_only_variant_is_the_pair_without_its_disk_tier() -> Bool {
-  srv1_pair_l1_l2_configuration.warm_ladder.length() == 2
-    && srv1_pair_l1_only_configuration.warm_ladder.length() == 1
-    && match srv1_pair_l1_only_configuration.warm_ladder.first() {
-      Present { value: r } => match r {
-        WarmSwapRestores { tier: SwapTierHostRam } => true
+  gunbc.serving.serving_replica_configuration.srv1_pair_l1_l2_configuration.warm_ladder.length() == 2
+    && gunbc.serving.serving_replica_configuration.srv1_pair_l1_only_configuration.warm_ladder.length() == 1
+    && match gunbc.serving.serving_replica_configuration.srv1_pair_l1_only_configuration.warm_ladder.first() {
+      std.optional.Present { value: r } => match r {
+        gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam } => true
         _ => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
 }
 
 test fn per_card_configurations_hold_no_host_tier() -> Bool {
-  srv3_per_card_configuration.warm_ladder.length() == 0
-    && srv4_per_card_configuration.warm_ladder.length() == 0
-    && configuration_expert_rungs(c: srv3_per_card_configuration).length() == 0
-    && configuration_expert_rungs(c: srv4_per_card_configuration).length() == 0
+  gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.warm_ladder.length() == 0
+    && gunbc.serving.serving_replica_configuration.srv4_per_card_configuration.warm_ladder.length() == 0
+    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration).length() == 0
+    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: gunbc.serving.serving_replica_configuration.srv4_per_card_configuration).length() == 0
 }
 
 test fn h11_candidates_refuse_to_charge_ram_they_have_not_read() -> Bool {
-  let four = configuration_host_charges(c: h11_four_engines_configuration)
-  let two = configuration_host_charges(c: h11_two_engines_configuration)
+  let four = gunbc.serving.serving_replica_configuration.configuration_host_charges(c: gunbc.serving.serving_replica_configuration.h11_four_engines_configuration)
+  let two = gunbc.serving.serving_replica_configuration.configuration_host_charges(c: gunbc.serving.serving_replica_configuration.h11_two_engines_configuration)
   match four.ram {
-    Absent => four.obligations.length() > 0
-      && match two.ram { Absent => two.obligations.length() > 0 Present { value: _ } => false }
-    Present { value: _ } => false
+    std.optional.Absent => four.obligations.length() > 0
+      && match two.ram { std.optional.Absent => two.obligations.length() > 0 std.optional.Present { value: _ } => false }
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn unmeasured_candidates_name_the_reading_they_need() -> Bool {
-  let unmeasured = per_card_configuration(host: operator_host_srv4, id: "fixture-unmeasured", figures: FiguresUnmeasured { obligation: "fixture: read one turn at 229376 tokens on this card" as NonEmptyStr })
-  (match configuration_figures_resolved(c: unmeasured) {
-    Absent => match configuration_figures_refusal(c: unmeasured) {
-      Present { value: reason } => string_contains(s: reason as String, pattern: "229376" as String)
-      Absent => false
+  let unmeasured = gunbc.serving.serving_replica_configuration.per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "fixture-unmeasured", figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: read one turn at 229376 tokens on this card" as std.types.NonEmptyStr })
+  (match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: unmeasured) {
+    std.optional.Absent => match gunbc.serving.serving_replica_configuration.configuration_figures_refusal(c: unmeasured) {
+      std.optional.Present { value: reason } => std.algebra.string_contains(s: reason as String, pattern: "229376" as String)
+      std.optional.Absent => false
     }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   })
-    && match configuration_figures_resolved(c: srv3_per_card_configuration) {
-      Present { value: f } => token_count_value(t: f.context) == 211447
-      Absent => false
+    && match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration) {
+      std.optional.Present { value: f } => std.measure.token_count_value(t: f.context) == 211447
+      std.optional.Absent => false
     }
 }
 
 test fn tp2_carries_its_150k_measurement() -> Bool {
-  match configuration_figures_resolved(c: srv1_tp2_l1_l2_configuration) {
-    Present { value: f } => token_count_value(t: f.context) == 150000
-    Absent => false
+  match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: gunbc.serving.serving_replica_configuration.srv1_tp2_l1_l2_configuration) {
+    std.optional.Present { value: f } => std.measure.token_count_value(t: f.context) == 150000
+    std.optional.Absent => false
   }
 }
 
 test fn never_run_candidates_still_carry_a_run_identity() -> Bool {
-  match configuration_run_identity(c: srv1_tp2_l1_l2_configuration) {
-    Present { value: want } => want.kv_cache_dtype as String == "fp8" as String
-    Absent => false
+  match gunbc.serving.serving_replica_configuration.configuration_run_identity(c: gunbc.serving.serving_replica_configuration.srv1_tp2_l1_l2_configuration) {
+    std.optional.Present { value: want } => want.kv_cache_dtype as String == "fp8" as String
+    std.optional.Absent => false
   }
 }
 
 test fn candidates_carry_their_hosts_expert_placement() -> Bool {
-  configuration_expert_rungs(c: h11_four_engines_configuration).length() == 1
-    && configuration_expert_rungs(c: srv1_pair_l1_l2_configuration).length() == 0
+  gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: gunbc.serving.serving_replica_configuration.h11_four_engines_configuration).length() == 1
+    && gunbc.serving.serving_replica_configuration.configuration_expert_rungs(c: gunbc.serving.serving_replica_configuration.srv1_pair_l1_l2_configuration).length() == 0
 }
 
 test fn the_warm_session_capacity_is_read_from_the_rows() -> Bool {
-  match configuration_warm_session_capacity(c: h11_four_engines_configuration) {
-    Present { value: four } => four.value == 8
+  match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.h11_four_engines_configuration) {
+    std.optional.Present { value: four } => four.value == 8
       && match four.basis {
-        CapacityFromReadRung { provenance: provenance } =>
-          string_contains(s: provenance as String, pattern: "cfg-87.json" as String)
-        CapacityFromAssumedRung { reason: _ } => false
+        gunbc.serving.serving_replica_configuration.CapacityFromReadRung { provenance: provenance } =>
+          std.algebra.string_contains(s: provenance as String, pattern: "cfg-87.json" as String)
+        gunbc.serving.serving_replica_configuration.CapacityFromAssumedRung { reason: _ } => false
       }
-      && match configuration_warm_session_capacity(c: h11_two_engines_configuration) {
-        Present { value: two } => two.value == 4
-        Absent => false
+      && match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.h11_two_engines_configuration) {
+        std.optional.Present { value: two } => two.value == 4
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_over_capacity_population_refuses_and_names_both_numbers() -> Bool {
-  let supplied_standing = TranscribedUncited { read_obligation: "witness-supplied: a population this claim invented to exercise the join" as NonEmptyStr }
-  let supplied_capacity = WarmSessionCapacityFigure {
+  let supplied_standing = extdeps.external_authority.TranscribedUncited { read_obligation: "witness-supplied: a population this claim invented to exercise the join" as std.types.NonEmptyStr }
+  let supplied_capacity = gunbc.serving.serving_replica_configuration.WarmSessionCapacityFigure {
     value: 4,
-    basis: CapacityFromAssumedRung { reason: "witness-supplied: an allowance, not a reading" as NonEmptyStr },
+    basis: gunbc.serving.serving_replica_configuration.CapacityFromAssumedRung { reason: "witness-supplied: an allowance, not a reading" as std.types.NonEmptyStr },
   }
-  match prefix_cache_capacity_against(sessions_admitted: 5, population_standing: supplied_standing, capacity: supplied_capacity) {
-    CapacityExceededByPopulation { sessions_admitted: admitted_held, warm_sessions: warm_held, population_standing: standing_held, capacity_basis: basis_held } =>
+  match gunbc.serving.serving_replica_configuration.prefix_cache_capacity_against(sessions_admitted: 5, population_standing: supplied_standing, capacity: supplied_capacity) {
+    gunbc.serving.serving_replica_configuration.CapacityExceededByPopulation { sessions_admitted: admitted_held, warm_sessions: warm_held, population_standing: standing_held, capacity_basis: basis_held } =>
       admitted_held == 5 && warm_held == 4
         && match standing_held {
-          TranscribedUncited { read_obligation: why } => string_contains(s: why as String, pattern: "witness-supplied" as String)
+          extdeps.external_authority.TranscribedUncited { read_obligation: why } => std.algebra.string_contains(s: why as String, pattern: "witness-supplied" as String)
           _ => false
         }
         && match basis_held {
-          CapacityFromAssumedRung { reason: _ } => true
-          CapacityFromReadRung { provenance: _ } => false
+          gunbc.serving.serving_replica_configuration.CapacityFromAssumedRung { reason: _ } => true
+          gunbc.serving.serving_replica_configuration.CapacityFromReadRung { provenance: _ } => false
         }
     _ => false
   }
-    && match prefix_cache_capacity_against(sessions_admitted: 4, population_standing: supplied_standing, capacity: supplied_capacity) {
-      CapacityHoldsPopulation { sessions_admitted: admitted_held, warm_sessions: warm_held, population_standing: _, capacity_basis: _ } =>
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_capacity_against(sessions_admitted: 4, population_standing: supplied_standing, capacity: supplied_capacity) {
+      gunbc.serving.serving_replica_configuration.CapacityHoldsPopulation { sessions_admitted: admitted_held, warm_sessions: warm_held, population_standing: _, capacity_basis: _ } =>
         admitted_held == 4 && warm_held == 4
       _ => false
     }
 }
 
 test fn the_field_joins_where_it_can_and_refuses_where_it_cannot() -> Bool {
-  match configuration_prefix_cache_capacity(c: h11_four_engines_configuration) {
-    CapacityHoldsPopulation { sessions_admitted: admitted_held, warm_sessions: warm_held, population_standing: standing_held, capacity_basis: basis_held } =>
+  match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: gunbc.serving.serving_replica_configuration.h11_four_engines_configuration) {
+    gunbc.serving.serving_replica_configuration.CapacityHoldsPopulation { sessions_admitted: admitted_held, warm_sessions: warm_held, population_standing: standing_held, capacity_basis: basis_held } =>
       admitted_held == 4 && warm_held == 8
         && match standing_held {
-          TranscribedUncited { read_obligation: why } => string_contains(s: why as String, pattern: "2026-11-21" as String)
+          extdeps.external_authority.TranscribedUncited { read_obligation: why } => std.algebra.string_contains(s: why as String, pattern: "2026-11-21" as String)
           _ => false
         }
         && match basis_held {
-          CapacityFromReadRung { provenance: provenance } => string_contains(s: provenance as String, pattern: "conversation-cache-mib" as String)
-          CapacityFromAssumedRung { reason: _ } => false
+          gunbc.serving.serving_replica_configuration.CapacityFromReadRung { provenance: provenance } => std.algebra.string_contains(s: provenance as String, pattern: "conversation-cache-mib" as String)
+          gunbc.serving.serving_replica_configuration.CapacityFromAssumedRung { reason: _ } => false
         }
     _ => false
   }
-    && match configuration_prefix_cache_capacity(c: srv3_per_card_configuration) {
-      CapacityUndetermined { obligations: obligations } => obligations.length() > 0
+    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration) {
+      gunbc.serving.serving_replica_configuration.CapacityUndetermined { obligations: obligations } => obligations.length() > 0
       _ => false
     }
-    && match configuration_prefix_cache_capacity(c: srv4_per_card_configuration) {
-      CapacityUndetermined { obligations: obligations } => obligations.length() > 0
+    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: gunbc.serving.serving_replica_configuration.srv4_per_card_configuration) {
+      gunbc.serving.serving_replica_configuration.CapacityUndetermined { obligations: obligations } => obligations.length() > 0
       _ => false
     }
 }
 
 test fn the_population_is_a_standing_on_every_candidate() -> Bool {
-  let unread = filter(replica_configuration_field, c => match c.concurrent_agents {
-    PopulationUnread { obligation: _ } => true
-    PopulationObserved { admitted_sessions: _, standing: _ } => false
+  let unread = filter(gunbc.serving.serving_replica_configuration.replica_configuration_field, c => match c.concurrent_agents {
+    gunbc.serving.serving_replica_configuration.PopulationUnread { obligation: _ } => true
+    gunbc.serving.serving_replica_configuration.PopulationObserved { admitted_sessions: _, standing: _ } => false
   })
-  replica_configuration_field.length() == 7 && unread.length() == 6
+  gunbc.serving.serving_replica_configuration.replica_configuration_field.length() == 7 && unread.length() == 6
 }
 
 test fn an_unrun_configuration_refuses_the_other_passes_observation() -> Bool {
-  match h11_two_engines_configuration.concurrent_agents {
-    PopulationUnread { obligation: obligation } =>
-      string_contains(s: obligation as String, pattern: "four-engine" as String)
-    PopulationObserved { admitted_sessions: _, standing: _ } => false
+  match gunbc.serving.serving_replica_configuration.h11_two_engines_configuration.concurrent_agents {
+    gunbc.serving.serving_replica_configuration.PopulationUnread { obligation: obligation } =>
+      std.algebra.string_contains(s: obligation as String, pattern: "four-engine" as String)
+    gunbc.serving.serving_replica_configuration.PopulationObserved { admitted_sessions: _, standing: _ } => false
   }
-    && match h11_two_engines_configuration.prefix_cache_ratio {
-      RatioUnread { obligation: obligation } =>
-        string_contains(s: obligation as String, pattern: "four-engine" as String)
-      RatioEmptyOnPass { pass: _, obligation: _ } => false
-      RatioObserved { counts: _, standing: _ } => false
+    && match gunbc.serving.serving_replica_configuration.h11_two_engines_configuration.prefix_cache_ratio {
+      gunbc.serving.serving_replica_configuration.RatioUnread { obligation: obligation } =>
+        std.algebra.string_contains(s: obligation as String, pattern: "four-engine" as String)
+      gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
     }
-    && match configuration_prefix_cache_capacity(c: h11_two_engines_configuration) {
-      CapacityUndetermined { obligations: obligations } =>
+    && match gunbc.serving.serving_replica_configuration.configuration_prefix_cache_capacity(c: gunbc.serving.serving_replica_configuration.h11_two_engines_configuration) {
+      gunbc.serving.serving_replica_configuration.CapacityUndetermined { obligations: obligations } =>
         obligations.length() == 1
-          && filter(obligations, o => string_contains(s: o as String, pattern: "four-engine" as String)).length() == 1
-      CapacityHoldsPopulation { sessions_admitted: _, warm_sessions: _, population_standing: _, capacity_basis: _ } => false
-      CapacityExceededByPopulation { sessions_admitted: _, warm_sessions: _, population_standing: _, capacity_basis: _ } => false
+          && filter(obligations, o => std.algebra.string_contains(s: o as String, pattern: "four-engine" as String)).length() == 1
+      gunbc.serving.serving_replica_configuration.CapacityHoldsPopulation { sessions_admitted: _, warm_sessions: _, population_standing: _, capacity_basis: _ } => false
+      gunbc.serving.serving_replica_configuration.CapacityExceededByPopulation { sessions_admitted: _, warm_sessions: _, population_standing: _, capacity_basis: _ } => false
     }
-    && match configuration_warm_session_capacity(c: h11_two_engines_configuration) {
-      Present { value: two } => two.value == 4
-      Absent => false
+    && match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.h11_two_engines_configuration) {
+      std.optional.Present { value: two } => two.value == 4
+      std.optional.Absent => false
     }
-    && match h11_four_engines_configuration.concurrent_agents {
-      PopulationObserved { admitted_sessions: sessions, standing: _ } => sessions == 4
-      PopulationUnread { obligation: _ } => false
+    && match gunbc.serving.serving_replica_configuration.h11_four_engines_configuration.concurrent_agents {
+      gunbc.serving.serving_replica_configuration.PopulationObserved { admitted_sessions: sessions, standing: _ } => sessions == 4
+      gunbc.serving.serving_replica_configuration.PopulationUnread { obligation: _ } => false
     }
 }
 
 test fn the_pass_ratio_is_carried_or_refused_never_absent_as_fine() -> Bool {
-  match h11_four_engines_configuration.prefix_cache_ratio {
-    RatioObserved { counts: counts, standing: _ } =>
+  match gunbc.serving.serving_replica_configuration.h11_four_engines_configuration.prefix_cache_ratio {
+    gunbc.serving.serving_replica_configuration.RatioObserved { counts: counts, standing: _ } =>
       counts.hits == 3 && counts.misses == 50
-        && positive_measure_count_nat(count: counts.total) == counts.hits + counts.misses
-    RatioEmptyOnPass { pass: _, obligation: _ } => false
-    RatioUnread { obligation: _ } => false
+        && std.measure.positive_measure_count_nat(count: counts.total) == counts.hits + counts.misses
+    gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
+    gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => false
   }
-    && match prefix_cache_ratio_permille(ratio: h11_four_engines_configuration.prefix_cache_ratio) {
-      Present { value: permille_value } => permille_count(p: permille_value) == 56
-      Absent => false
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_permille(ratio: gunbc.serving.serving_replica_configuration.h11_four_engines_configuration.prefix_cache_ratio) {
+      std.optional.Present { value: permille_value } => std.measure.permille_count(p: permille_value) == 56
+      std.optional.Absent => false
     }
-    && match srv3_per_card_configuration.prefix_cache_ratio {
-      RatioUnread { obligation: obligation } => string_contains(s: obligation as String, pattern: "hit" as String)
-      RatioEmptyOnPass { pass: _, obligation: _ } => false
-      RatioObserved { counts: _, standing: _ } => false
+    && match gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.prefix_cache_ratio {
+      gunbc.serving.serving_replica_configuration.RatioUnread { obligation: obligation } => std.algebra.string_contains(s: obligation as String, pattern: "hit" as String)
+      gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
     }
-    && match prefix_cache_ratio_denominator(hits: 0, misses: 0) {
-      PositiveMeasureCountRefused { cause: PositiveMeasureCountNonPositive { observed: observed } } => observed == 0
-      PositiveMeasureCountBuilt { count: _ } => false
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_denominator(hits: 0, misses: 0) {
+      std.measure.PositiveMeasureCountRefused { cause: std.measure.PositiveMeasureCountNonPositive { observed: observed } } => observed == 0
+      std.measure.PositiveMeasureCountBuilt { count: _ } => false
     }
-    && match prefix_cache_ratio_denominator(hits: 3, misses: 50) {
-      PositiveMeasureCountBuilt { count: count } => positive_measure_count_nat(count: count) == 53
-      PositiveMeasureCountRefused { cause: _ } => false
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_denominator(hits: 3, misses: 50) {
+      std.measure.PositiveMeasureCountBuilt { count: count } => std.measure.positive_measure_count_nat(count: count) == 53
+      std.measure.PositiveMeasureCountRefused { cause: _ } => false
     }
-    && match prefix_cache_ratio_permille(ratio: RatioEmptyOnPass {
-      pass: "witness-supplied: a completed pass whose hit column came back empty" as NonEmptyStr,
-      obligation: "read the engine's prefix counters over a named interval" as NonEmptyStr,
-    }) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_permille(ratio: (gunbc.serving.serving_replica_configuration.RatioEmptyOnPass {
+      pass: "witness-supplied: a completed pass whose hit column came back empty" as std.types.NonEmptyStr,
+      obligation: "read the engine's prefix counters over a named interval" as std.types.NonEmptyStr,
+    })) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 test fn per_card_hosts_state_no_host_warm_session_capacity() -> Bool {
-  match configuration_warm_session_capacity(c: srv3_per_card_configuration) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.srv3_per_card_configuration) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-    && match configuration_warm_session_capacity(c: srv4_per_card_configuration) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.serving.serving_replica_configuration.configuration_warm_session_capacity(c: gunbc.serving.serving_replica_configuration.srv4_per_card_configuration) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 test fn an_empty_pass_column_is_not_the_same_verdict_as_no_producer() -> Bool {
-  let empty_column = RatioEmptyOnPass {
-    pass: "witness-supplied: a completed pass whose hit column came back empty" as NonEmptyStr,
-    obligation: "read the engine's prefix counters over a named interval" as NonEmptyStr,
+  let empty_column = gunbc.serving.serving_replica_configuration.RatioEmptyOnPass {
+    pass: "witness-supplied: a completed pass whose hit column came back empty" as std.types.NonEmptyStr,
+    obligation: "read the engine's prefix counters over a named interval" as std.types.NonEmptyStr,
   }
-  let no_producer = RatioUnread { obligation: "witness-supplied: no pass carried the counters" as NonEmptyStr }
-  match prefix_cache_ratio_permille(ratio: empty_column) {
-    Absent => true
-    Present { value: _ } => false
+  let no_producer = gunbc.serving.serving_replica_configuration.RatioUnread { obligation: "witness-supplied: no pass carried the counters" as std.types.NonEmptyStr }
+  match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_permille(ratio: empty_column) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-    && match prefix_cache_ratio_permille(ratio: no_producer) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_permille(ratio: no_producer) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
     && match empty_column {
-      RatioEmptyOnPass { pass: pass_text, obligation: _ } => string_contains(s: pass_text as String, pattern: "empty" as String)
-      RatioUnread { obligation: _ } => false
-      RatioObserved { counts: _, standing: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: pass_text, obligation: _ } => std.algebra.string_contains(s: pass_text as String, pattern: "empty" as String)
+      gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
     }
     && match no_producer {
-      RatioUnread { obligation: _ } => true
-      RatioEmptyOnPass { pass: _, obligation: _ } => false
-      RatioObserved { counts: _, standing: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => true
+      gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
     }
-    && match srv3_per_card_configuration.concurrent_agents {
-      PopulationUnread { obligation: obligation } => string_contains(s: obligation as String, pattern: "fleet_host_truth_read" as String)
-      PopulationObserved { admitted_sessions: _, standing: _ } => false
+    && match gunbc.serving.serving_replica_configuration.srv3_per_card_configuration.concurrent_agents {
+      gunbc.serving.serving_replica_configuration.PopulationUnread { obligation: obligation } => std.algebra.string_contains(s: obligation as String, pattern: "fleet_host_truth_read" as String)
+      gunbc.serving.serving_replica_configuration.PopulationObserved { admitted_sessions: _, standing: _ } => false
     }
 }
 
 test fn an_empty_column_cannot_be_written_as_an_observed_ratio() -> Bool {
-  let carrying_a_ratio = filter(replica_configuration_field, c => match c.prefix_cache_ratio {
-    RatioObserved { counts: _, standing: _ } => true
-    RatioEmptyOnPass { pass: _, obligation: _ } => false
-    RatioUnread { obligation: _ } => false
+  let carrying_a_ratio = filter(gunbc.serving.serving_replica_configuration.replica_configuration_field, c => match c.prefix_cache_ratio {
+    gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => true
+    gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
+    gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => false
   })
-  let total_matches_its_counts = filter(replica_configuration_field, c => match c.prefix_cache_ratio {
-    RatioObserved { counts: counts, standing: _ } =>
-      positive_measure_count_nat(count: counts.total) == counts.hits + counts.misses
-    RatioEmptyOnPass { pass: _, obligation: _ } => true
-    RatioUnread { obligation: _ } => true
+  let total_matches_its_counts = filter(gunbc.serving.serving_replica_configuration.replica_configuration_field, c => match c.prefix_cache_ratio {
+    gunbc.serving.serving_replica_configuration.RatioObserved { counts: counts, standing: _ } =>
+      std.measure.positive_measure_count_nat(count: counts.total) == counts.hits + counts.misses
+    gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => true
+    gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => true
   })
-  carrying_a_ratio.length() == 1 && total_matches_its_counts.length() == replica_configuration_field.length()
-    && match h11_pass_prefix_cache_ratio {
-      RatioObserved { counts: counts, standing: _ } =>
-        positive_measure_count_nat(count: counts.total) == counts.hits + counts.misses
-          && positive_measure_count_nat(count: counts.total) == 53
-      RatioEmptyOnPass { pass: _, obligation: _ } => false
-      RatioUnread { obligation: _ } => false
+  carrying_a_ratio.length() == 1 && total_matches_its_counts.length() == gunbc.serving.serving_replica_configuration.replica_configuration_field.length()
+    && match gunbc.serving.serving_replica_configuration.h11_pass_prefix_cache_ratio {
+      gunbc.serving.serving_replica_configuration.RatioObserved { counts: counts, standing: _ } =>
+        std.measure.positive_measure_count_nat(count: counts.total) == counts.hits + counts.misses
+          && std.measure.positive_measure_count_nat(count: counts.total) == 53
+      gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: _, obligation: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => false
     }
-    && match prefix_cache_ratio_denominator(hits: 0, misses: 0) {
-      PositiveMeasureCountRefused { cause: PositiveMeasureCountNonPositive { observed: observed } } => observed == 0
-      PositiveMeasureCountBuilt { count: _ } => false
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_ratio_denominator(hits: 0, misses: 0) {
+      std.measure.PositiveMeasureCountRefused { cause: std.measure.PositiveMeasureCountNonPositive { observed: observed } } => observed == 0
+      std.measure.PositiveMeasureCountBuilt { count: _ } => false
     }
-    && match prefix_cache_pass_ratio(
+    && match gunbc.serving.serving_replica_configuration.prefix_cache_pass_ratio(
       hits: 0,
       misses: 0,
-      pass_label: "witness-supplied: a completed pass whose hit column came back empty" as NonEmptyStr,
-      empty_column_obligation: "read the engine's prefix counters over a named interval" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "witness-supplied: no counters at all" as NonEmptyStr },
+      pass_label: "witness-supplied: a completed pass whose hit column came back empty" as std.types.NonEmptyStr,
+      empty_column_obligation: "read the engine's prefix counters over a named interval" as std.types.NonEmptyStr,
+      standing: (extdeps.external_authority.TranscribedUncited { read_obligation: "witness-supplied: no counters at all" as std.types.NonEmptyStr }),
     ) {
-      RatioEmptyOnPass { pass: pass_text, obligation: _ } => string_contains(s: pass_text as String, pattern: "empty" as String)
-      RatioObserved { counts: _, standing: _ } => false
-      RatioUnread { obligation: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioEmptyOnPass { pass: pass_text, obligation: _ } => std.algebra.string_contains(s: pass_text as String, pattern: "empty" as String)
+      gunbc.serving.serving_replica_configuration.RatioObserved { counts: _, standing: _ } => false
+      gunbc.serving.serving_replica_configuration.RatioUnread { obligation: _ } => false
     }
 }

@@ -1,46 +1,36 @@
 module v1.compiler.normalize
 
-import v1.std.core {
-  Node, ErrorNode, NewlineIndex,
-  Resolved,
-  NoExprData,
-  make_error_node, module_items, authored_name_at,
-  NoConnective, ArityMismatch, ContainerSpellingUnrecognized,
-  ContainerSpellingVerdict, ContainerSpellingDeclared, NotAContainerSpelling,
-  ContainerSpellingUnknown, authored_container_spelling_verdict
-}
 
-import v1.compiler.resolve { ModuleGraph, ResolvedModule }
 
 type NormalizeResult {
-  graph: ModuleGraph
-  diagnostics: List<ErrorNode>
+  graph: v1.compiler.resolve.ModuleGraph
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn container_diagnostics_at(n: Node, module_name: String, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn container_diagnostics_at(n: v1.std.core.Node, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   match n.expr_data {
-    NoExprData =>
-      match authored_container_spelling_verdict(node: n, source_indices: source_indices) {
-        NotAContainerSpelling => []
-        ContainerSpellingUnknown { container_leaf: leaf } =>
-          [make_error_node(
-            diagnostic: ContainerSpellingUnrecognized {
-              name: authored_name_at(source_indices: source_indices, node: n), container_leaf: leaf, span: n.span
+    v1.std.core.NoExprData =>
+      match v1.std.core.authored_container_spelling_verdict(node: n, source_indices: source_indices) {
+        v1.std.core.NotAContainerSpelling => []
+        v1.std.core.ContainerSpellingUnknown { container_leaf: leaf } =>
+          [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.ContainerSpellingUnrecognized {
+              name: v1.std.core.authored_name_at(source_indices: source_indices, node: n), container_leaf: leaf, span: n.span
             },
             module_name: module_name
           )]
-        ContainerSpellingDeclared { arity: expected } =>
-          let name = authored_name_at(source_indices: source_indices, node: n)
+        v1.std.core.ContainerSpellingDeclared { arity: expected } =>
+          let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
           let got = n.children |> count
           let mismatch = if contains(name, ".") {
             got != expected
           } else {
-            got == 0 && (n.params |> count) == 0 && n.connective == NoConnective
+            got == 0 && (n.params |> count) == 0 && n.connective == v1.std.core.NoConnective
               && n.body == none && (n.uses |> count) == 0 && (n.properties |> count) == 0
           }
           if mismatch {
-            [make_error_node(
-              diagnostic: ArityMismatch { name: name, expected: expected, got: got, span: n.span },
+            [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.ArityMismatch { name: name, expected: expected, got: got, span: n.span },
               module_name: module_name
             )]
           } else { [] }
@@ -49,7 +39,7 @@ fn container_diagnostics_at(n: Node, module_name: String, source_indices: Map<St
   }
 }
 
-fn check_bare_containers(n: Node, module_name: String, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn check_bare_containers(n: v1.std.core.Node, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   let self_diags = container_diagnostics_at(n: n, module_name: module_name, source_indices: source_indices)
   let child_diags = flat_map(n.children, c => check_bare_containers(n: c, module_name: module_name, source_indices: source_indices))
   let param_diags = flat_map(n.params, p => check_bare_containers(n: p, module_name: module_name, source_indices: source_indices))
@@ -66,7 +56,7 @@ fn check_bare_containers(n: Node, module_name: String, source_indices: Map<Strin
   } else {
     match n.inferred {
       Present { value: inf } => match inf {
-        Resolved { node: rn } => check_bare_containers(n: rn, module_name: module_name, source_indices: source_indices)
+        v1.std.core.Resolved { node: rn } => check_bare_containers(n: rn, module_name: module_name, source_indices: source_indices)
         _ => []
       }
       Absent => []
@@ -77,12 +67,12 @@ fn check_bare_containers(n: Node, module_name: String, source_indices: Map<Strin
   flat_map([self_diags, child_diags, param_diags, type_ann_diags, inferred_diags, body_diags, uses_diags, prop_diags], d => d)
 }
 
-fn normalize_module_diagnostics(m: ResolvedModule, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
-  let module_name = authored_name_at(source_indices: source_indices, node: m.module)
-  flat_map(module_items(n: m.module), item => check_bare_containers(n: item, module_name: module_name, source_indices: source_indices))
+fn normalize_module_diagnostics(m: v1.compiler.resolve.ResolvedModule, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
+  let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
+  flat_map(v1.std.core.module_items(n: m.module), item => check_bare_containers(n: item, module_name: module_name, source_indices: source_indices))
 }
 
-fn normalize_graph(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>) -> NormalizeResult {
+fn normalize_graph(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>) -> NormalizeResult {
   let diags = flat_map(graph.modules, m => normalize_module_diagnostics(m: m, source_indices: source_indices))
   NormalizeResult {
     graph: graph,

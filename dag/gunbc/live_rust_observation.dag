@@ -1,38 +1,15 @@
 module gunbc.live_rust_observation
 
-import extdeps.github.actions_environment {
-  ActionsShaObservation,
-  ActionsShaObserved,
-  ActionsShaMissing,
-  ActionsShaEmpty,
-  github_sha_variable_name
-}
-import extdeps.shell
-import gunbc.stage0.stage0_rust_host_observation {
-  RustSourceHostObservation,
-  RustManifestObserved,
-  RustManifestReadRefused,
-  RustManifestParseRefused,
-  GitObservationRefused,
-  current_stage0_rust_source_observation
-}
-import gunbc.stage0.stage0_rust_source_lifecycle_scaffold {
-  RustSourceManifestStateVerdict,
-  rust_source_manifest_state_verdict
-}
-import std.types { CommitSha, Int, NonEmptyStr, String }
-import std.content_hash { Fnv1a64Structural }
-import std.algebra { length }
 
 type LiveRustObservationRequest {
-  expected_repository_revision: CommitSha
+  expected_repository_revision: std.types.CommitSha
 }
 
 type LiveObservationRefusalCause
   = LiveGitRefused { detail: String }
   | LiveManifestReadRefused { detail: String }
   | LiveManifestParseRefused { detail: String }
-  | LiveRevisionMismatch { expected: CommitSha, observed: CommitSha }
+  | LiveRevisionMismatch { expected: std.types.CommitSha, observed: std.types.CommitSha }
   | LiveExpectationMissing { detail: String }
   | LiveExpectationEmpty { detail: String }
   | LiveTrackedPopulationEmpty
@@ -40,13 +17,13 @@ type LiveObservationRefusalCause
   | LiveCargoTargetsEmpty
 
 type LiveRustObservationReceipt {
-  expected_repository_revision: CommitSha
-  observed_repository_revision: CommitSha
-  manifest_content_identity: Fnv1a64Structural
+  expected_repository_revision: std.types.CommitSha
+  observed_repository_revision: std.types.CommitSha
+  manifest_content_identity: std.content_hash.Fnv1a64Structural
   tracked_path_count: Int
   prior_path_count: Int
   cargo_target_count: Int
-  verdict: RustSourceManifestStateVerdict
+  verdict: gunbc.stage0.stage0_rust_source_lifecycle_scaffold.RustSourceManifestStateVerdict
 }
 
 type LiveRustObservationOutcome
@@ -59,16 +36,16 @@ type LiveRustObservationExpectation
 
 fn admit_live_rust_observation(
   request: LiveRustObservationRequest,
-  observation: RustSourceHostObservation
+  observation: gunbc.stage0.stage0_rust_host_observation.RustSourceHostObservation
 ) -> LiveRustObservationOutcome {
   match observation {
-    GitObservationRefused { detail: detail } =>
+    gunbc.stage0.stage0_rust_host_observation.GitObservationRefused { detail: detail } =>
       LiveObservationRefused { cause: LiveGitRefused { detail: detail } }
-    RustManifestReadRefused { detail: detail } =>
+    gunbc.stage0.stage0_rust_host_observation.RustManifestReadRefused { detail: detail } =>
       LiveObservationRefused { cause: LiveManifestReadRefused { detail: detail } }
-    RustManifestParseRefused { detail: detail } =>
+    gunbc.stage0.stage0_rust_host_observation.RustManifestParseRefused { detail: detail } =>
       LiveObservationRefused { cause: LiveManifestParseRefused { detail: detail } }
-    RustManifestObserved {
+    gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
       repository_revision: observed_revision,
       manifest_content_identity: identity,
       tracked_rust_repo_paths: tracked,
@@ -87,11 +64,11 @@ fn admit_live_rust_observation(
             observed: observed_revision
           }
         }
-      } else if length(xs: tracked) == 0 {
+      } else if std.algebra.length(xs: tracked) == 0 {
         LiveObservationRefused { cause: LiveTrackedPopulationEmpty }
-      } else if length(xs: prior) == 0 {
+      } else if std.algebra.length(xs: prior) == 0 {
         LiveObservationRefused { cause: LivePriorPopulationEmpty }
-      } else if length(xs: cargo) == 0 {
+      } else if std.algebra.length(xs: cargo) == 0 {
         LiveObservationRefused { cause: LiveCargoTargetsEmpty }
       } else {
         LiveObservationAdmitted {
@@ -99,38 +76,38 @@ fn admit_live_rust_observation(
             expected_repository_revision: request.expected_repository_revision,
             observed_repository_revision: observed_revision,
             manifest_content_identity: identity,
-            tracked_path_count: length(xs: tracked),
-            prior_path_count: length(xs: prior),
-            cargo_target_count: length(xs: cargo),
-            verdict: rust_source_manifest_state_verdict(observation: observation)
+            tracked_path_count: std.algebra.length(xs: tracked),
+            prior_path_count: std.algebra.length(xs: prior),
+            cargo_target_count: std.algebra.length(xs: cargo),
+            verdict: gunbc.stage0.stage0_rust_source_lifecycle_scaffold.rust_source_manifest_state_verdict(observation: observation)
           }
         }
       }
   }
 }
 
-fn current_actions_sha_observation() -> ActionsShaObservation {
-  let reading = shell.Env.Get(name: github_sha_variable_name as NonEmptyStr)
+fn current_actions_sha_observation() -> extdeps.github.actions_environment.ActionsShaObservation {
+  let reading = extdeps.shell.shell.Env.Get(name: extdeps.github.actions_environment.github_sha_variable_name as std.types.NonEmptyStr)
   match reading.value {
     Present { value: value } =>
       if value == "" {
-        ActionsShaEmpty { detail: "GITHUB_SHA was present but empty" }
+        extdeps.github.actions_environment.ActionsShaEmpty { detail: "GITHUB_SHA was present but empty" }
       } else {
-        ActionsShaObserved { sha: value as CommitSha }
+        extdeps.github.actions_environment.ActionsShaObserved { sha: value as std.types.CommitSha }
       }
-    Absent => ActionsShaMissing { detail: "GITHUB_SHA was not set" }
+    Absent => extdeps.github.actions_environment.ActionsShaMissing { detail: "GITHUB_SHA was not set" }
   }
 }
 
 fn live_rust_observation_expectation(
-  actions: ActionsShaObservation
+  actions: extdeps.github.actions_environment.ActionsShaObservation
 ) -> LiveRustObservationExpectation {
   match actions {
-    ActionsShaMissing { detail: detail } =>
+    extdeps.github.actions_environment.ActionsShaMissing { detail: detail } =>
       LiveExpectationRefused { cause: LiveExpectationMissing { detail: detail } }
-    ActionsShaEmpty { detail: detail } =>
+    extdeps.github.actions_environment.ActionsShaEmpty { detail: detail } =>
       LiveExpectationRefused { cause: LiveExpectationEmpty { detail: detail } }
-    ActionsShaObserved { sha: expected } =>
+    extdeps.github.actions_environment.ActionsShaObserved { sha: expected } =>
       LiveExpectationAdmitted {
         request: LiveRustObservationRequest { expected_repository_revision: expected }
       }
@@ -138,8 +115,8 @@ fn live_rust_observation_expectation(
 }
 
 fn admit_current_actions_rust_observation(
-  actions: ActionsShaObservation,
-  observation: RustSourceHostObservation
+  actions: extdeps.github.actions_environment.ActionsShaObservation,
+  observation: gunbc.stage0.stage0_rust_host_observation.RustSourceHostObservation
 ) -> LiveRustObservationOutcome {
   match live_rust_observation_expectation(actions: actions) {
     LiveExpectationRefused { cause: cause } => LiveObservationRefused { cause: cause }
@@ -157,7 +134,7 @@ fn live_rust_observation_wet() -> LiveRustObservationOutcome {
     LiveExpectationAdmitted { request: request } =>
       admit_live_rust_observation(
         request: request,
-        observation: current_stage0_rust_source_observation()
+        observation: gunbc.stage0.stage0_rust_host_observation.current_stage0_rust_source_observation()
       )
   }
 }

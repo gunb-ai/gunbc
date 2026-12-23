@@ -1,56 +1,10 @@
 module gunbc.typed_argv_exec
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { String, List, NonEmptyStr }
-import std.algebra { list_head, list_tail }
-import std.measure { second_count }
-import std.integer { int_to_decimal_string }
-import extdeps.ssh.session {
-  ssh_session_exec_result_from_service,
-  ssh_session_exec_portable_words,
-  ssh_session_exec_portable_words_with_stdin,
-  SshSessionExecResult,
-}
-import extdeps.ssh.session
-import extdeps.ssh.openssh_remote_command { openssh_server_version_argv }
-import extdeps.ssh.openssh_remote_command
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  FleetLegKind,
-  FleetSshExecutionContext,
-  SshTarget,
-  portable_remote_words,
-  shape_ssh_shell_exec, ssh_target_wire,
-  fleet_posix_quoted_leg,
-  PosixLoginShellProof,
-  PosixRemoteRouteStanding,
-  PosixRemoteRouteCovered,
-  PosixRemoteRouteUnmeasured,
-  PosixRemoteRouteUncovered,
-  posix_remote_route_standing,
-  posix_remote_route_refusal_text,
-  fleet_openssh_server_binary,
-  LoginShellStanding,
-  LoginShellUnreadable,
-  LoginShellPosix,
-  LoginShellNotPosix,
-  login_shell_standing,
-}
-import gunbc.fleet.fleet_bootstrap_principal_session {
-  exec_as_fleet_principal,
-  exec_fleet_remote_leg,
-  exec_as_fleet_principal_on_fresh_connection,
-  exec_as_fleet_principal_with_stdin,
-  BootstrapCredentialInRunEnvironment,
-  FleetPrincipalLegRan,
-  FleetPrincipalLegRefused,
-  FleetPrincipalLegOverran,
-}
 
 type TypedArgvExecOutcome =
-  | TypedArgvExecConverged { result: SshSessionExecResult }
-  | TypedArgvExecOverran { deadline: Second }
+  | TypedArgvExecConverged { result: extdeps.ssh.session.SshSessionExecResult }
+  | TypedArgvExecOverran { deadline: std.measure.Second }
   | TypedArgvExecRefused { reason: String }
 
 fn typed_argv_portable_argv_char_allowed(cp: Int) -> Bool {
@@ -92,7 +46,7 @@ fn typed_argv_shell_safe_refusal_token(token: String) -> String? {
   if typed_argv_portable_argv_token(token: token) {
     none
   } else {
-    Present {
+    std.optional.Present {
       value: concat(
         "typed_argv: argv token outside portable allowlist (fail-closed; ssh remote argv is shell-reinterpreted): ",
         token
@@ -101,61 +55,61 @@ fn typed_argv_shell_safe_refusal_token(token: String) -> String? {
   }
 }
 
-fn typed_argv_shell_safe_refusal_argv(argv: List<String>) -> String? {
-  match list_head(xs: argv) {
-    Present { value: token } =>
+fn typed_argv_shell_safe_refusal_argv(argv: std.types.List<String>) -> String? {
+  match std.algebra.list_head(xs: argv) {
+    std.optional.Present { value: token } =>
       match typed_argv_shell_safe_refusal_token(token: token) {
-        Present { value: why } => Present { value: why }
-        Absent =>
-          match list_tail(xs: argv) {
-            Present { value: rest } => typed_argv_shell_safe_refusal_argv(argv: rest)
-            Absent => none
+        std.optional.Present { value: why } => std.optional.Present { value: why }
+        std.optional.Absent =>
+          match std.algebra.list_tail(xs: argv) {
+            std.optional.Present { value: rest } => typed_argv_shell_safe_refusal_argv(argv: rest)
+            std.optional.Absent => none
           }
       }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
-fn typed_argv_exec_over_ssh(host: NonEmptyStr, argv: List<String>) -> TypedArgvExecOutcome {
+fn typed_argv_exec_over_ssh(host: std.types.NonEmptyStr, argv: std.types.List<String>) -> TypedArgvExecOutcome {
   match typed_argv_shell_safe_refusal_argv(argv: argv) {
-    Present { value: why } => TypedArgvExecRefused { reason: why }
-    Absent => TypedArgvExecConverged {
-      result: ssh_session_exec_portable_words(
-        client_args: shape_ssh_shell_exec(host: host, argv: argv),
-        wall_deadline: Absent,
+    std.optional.Present { value: why } => TypedArgvExecRefused { reason: why }
+    std.optional.Absent => TypedArgvExecConverged {
+      result: extdeps.ssh.session.ssh_session_exec_portable_words(
+        client_args: gunbc.fleet.fleet_known_hosts_anchor.shape_ssh_shell_exec(host: host, argv: argv),
+        wall_deadline: std.optional.Absent,
       ),
     }
   }
 }
 
 fn typed_argv_exec_over_ssh_with_stdin(
-  host: NonEmptyStr,
-  argv: List<String>,
+  host: std.types.NonEmptyStr,
+  argv: std.types.List<String>,
   stdin_payload: String,
 ) -> TypedArgvExecOutcome {
   match typed_argv_shell_safe_refusal_argv(argv: argv) {
-    Present { value: why } => TypedArgvExecRefused { reason: why }
-    Absent => TypedArgvExecConverged {
-      result: ssh_session_exec_portable_words_with_stdin(
-        client_args: shape_ssh_shell_exec(host: host, argv: argv),
+    std.optional.Present { value: why } => TypedArgvExecRefused { reason: why }
+    std.optional.Absent => TypedArgvExecConverged {
+      result: extdeps.ssh.session.ssh_session_exec_portable_words_with_stdin(
+        client_args: gunbc.fleet.fleet_known_hosts_anchor.shape_ssh_shell_exec(host: host, argv: argv),
         stdin_payload: stdin_payload,
-        wall_deadline: Absent,
+        wall_deadline: std.optional.Absent,
       ),
     }
   }
 }
 
-fn typed_argv_probe_over_ssh(host: NonEmptyStr, argv: List<String>) -> TypedArgvExecOutcome {
+fn typed_argv_probe_over_ssh(host: std.types.NonEmptyStr, argv: std.types.List<String>) -> TypedArgvExecOutcome {
   match typed_argv_shell_safe_refusal_argv(argv: argv) {
-    Present { value: why } => TypedArgvExecRefused { reason: why }
-    Absent => {
-      let result = ssh.Session.ExecPortableWords(
-        client_args: shape_ssh_shell_exec(host: host, argv: argv),
-        wall_deadline: Absent,
-        expect: OutcomeIsData,
+    std.optional.Present { value: why } => TypedArgvExecRefused { reason: why }
+    std.optional.Absent => {
+      let result = extdeps.ssh.session.ssh.Session.ExecPortableWords(
+        client_args: gunbc.fleet.fleet_known_hosts_anchor.shape_ssh_shell_exec(host: host, argv: argv),
+        wall_deadline: std.optional.Absent,
+        expect: gunbc.output_policy.OutcomeIsData,
       )
       TypedArgvExecConverged {
-        result: ssh_session_exec_result_from_service(
+        result: extdeps.ssh.session.ssh_session_exec_result_from_service(
           exit_code: result.exit_code,
           success: result.success,
           stdout: result.stdout,
@@ -167,133 +121,133 @@ fn typed_argv_probe_over_ssh(host: NonEmptyStr, argv: List<String>) -> TypedArgv
 }
 
 fn typed_argv_exec_over_fleet_ssh_fresh_connection(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  argv: List<String>,
-  kind: FleetLegKind,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  argv: std.types.List<String>,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> TypedArgvExecOutcome {
-  match portable_remote_words(raws: argv) {
-    Absent => TypedArgvExecRefused {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Absent => TypedArgvExecRefused {
       reason: concat(
         "remote words are not portable under the far-side shell re-parse, so the leg was NOT attempted for ",
-        ssh_target_wire(target: target) as String,
+        gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String,
       ),
     }
-    Present { value: words } =>
-      match exec_as_fleet_principal_on_fresh_connection(context: context, target: target, words: words, kind: kind) {
-        FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
-        FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
-        FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
+    std.optional.Present { value: words } =>
+      match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_on_fresh_connection(context: context, target: target, words: words, kind: kind) {
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
       }
   }
 }
 
 fn typed_argv_exec_over_fleet_ssh(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  argv: List<String>,
-  kind: FleetLegKind,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  argv: std.types.List<String>,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> TypedArgvExecOutcome {
-  match portable_remote_words(raws: argv) {
-    Absent => TypedArgvExecRefused {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Absent => TypedArgvExecRefused {
       reason: concat(
         "remote words are not portable under the far-side shell re-parse, so the leg was NOT attempted for ",
-        ssh_target_wire(target: target) as String,
+        gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String,
       ),
     }
-    Present { value: words } =>
-      match exec_as_fleet_principal(
+    std.optional.Present { value: words } =>
+      match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal(
         context: context, target: target, words: words,
-        credential: BootstrapCredentialInRunEnvironment,
+        credential: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialInRunEnvironment,
         kind: kind,
       ) {
-        FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
-        FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
-        FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
       }
   }
 }
 
 fn typed_argv_exec_over_fleet_ssh_with_stdin(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  argv: List<String>,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  argv: std.types.List<String>,
   stdin_payload: String,
-  kind: FleetLegKind,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> TypedArgvExecOutcome {
-  match portable_remote_words(raws: argv) {
-    Absent => TypedArgvExecRefused {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+    std.optional.Absent => TypedArgvExecRefused {
       reason: concat(
         "remote words are not portable under the far-side shell re-parse, so the leg was NOT attempted for ",
-        ssh_target_wire(target: target) as String,
+        gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String,
       ),
     }
-    Present { value: words } =>
-      match exec_as_fleet_principal_with_stdin(
+    std.optional.Present { value: words } =>
+      match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_with_stdin(
         context: context, target: target, words: words, stdin_payload: stdin_payload,
-        credential: BootstrapCredentialInRunEnvironment,
+        credential: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialInRunEnvironment,
         kind: kind,
       ) {
-        FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
-        FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
-        FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
       }
   }
 }
 
-fn read_fleet_login_shell(target: SshTarget, context: FleetSshExecutionContext) -> LoginShellStanding {
+fn read_fleet_login_shell(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.fleet.fleet_known_hosts_anchor.LoginShellStanding {
   match typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: ["getent", "passwd", target.principal as String], kind: ProbeLeg) {
-    TypedArgvExecRefused { reason: why } => LoginShellUnreadable { principal: target.principal, reason: why }
-    TypedArgvExecOverran { deadline: _ } => LoginShellUnreadable { principal: target.principal, reason: "the login-shell read overran its wall-clock deadline" }
-    TypedArgvExecConverged { result: r } => login_shell_standing(target: target, success: r.success, output: r.stdout)
+    TypedArgvExecRefused { reason: why } => gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: target.principal, reason: why }
+    TypedArgvExecOverran { deadline: _ } => gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: target.principal, reason: "the login-shell read overran its wall-clock deadline" }
+    TypedArgvExecConverged { result: r } => gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: target, success: r.success, output: r.stdout)
   }
 }
 
-fn read_posix_remote_route(target: SshTarget, context: FleetSshExecutionContext, proof: PosixLoginShellProof) -> PosixRemoteRouteStanding {
-  let client = openssh.Client.Version()
-  match typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: openssh_server_version_argv(binary: fleet_openssh_server_binary), kind: ProbeLeg) {
-    TypedArgvExecRefused { reason: why } => posix_remote_route_standing(proof: proof, client_success: client.success, client_output: client.stderr, server_success: false, server_output: why)
-    TypedArgvExecOverran { deadline: _ } => posix_remote_route_standing(proof: proof, client_success: client.success, client_output: client.stderr, server_success: false, server_output: "the server-version read overran its wall-clock deadline")
-    TypedArgvExecConverged { result: r } => posix_remote_route_standing(proof: proof, client_success: client.success, client_output: client.stderr, server_success: r.success, server_output: r.stderr)
+fn read_posix_remote_route(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, proof: gunbc.fleet.fleet_known_hosts_anchor.PosixLoginShellProof) -> gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteStanding {
+  let client = extdeps.ssh.openssh_remote_command.openssh.Client.Version()
+  match typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: extdeps.ssh.openssh_remote_command.openssh_server_version_argv(binary: gunbc.fleet.fleet_known_hosts_anchor.fleet_openssh_server_binary), kind: ProbeLeg) {
+    TypedArgvExecRefused { reason: why } => gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: proof, client_success: client.success, client_output: client.stderr, server_success: false, server_output: why)
+    TypedArgvExecOverran { deadline: _ } => gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: proof, client_success: client.success, client_output: client.stderr, server_success: false, server_output: "the server-version read overran its wall-clock deadline")
+    TypedArgvExecConverged { result: r } => gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: proof, client_success: client.success, client_output: client.stderr, server_success: r.success, server_output: r.stderr)
   }
 }
 
 fn typed_argv_exec_over_fleet_ssh_posix(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  argv: List<String>,
-  kind: FleetLegKind,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  argv: std.types.List<String>,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> TypedArgvExecOutcome {
   match read_fleet_login_shell(target: target, context: context) {
-    LoginShellUnreadable { principal: _, reason: r } => TypedArgvExecRefused { reason: concat("the target's login shell could not be read, so no word is quoted: ", r) }
-    LoginShellNotPosix { principal: _, shell: sh } => TypedArgvExecRefused { reason: concat("the target's login shell is not a POSIX sh, so no word is quoted: ", sh) }
-    LoginShellPosix { proof: shell } =>
+    gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: r } => TypedArgvExecRefused { reason: concat("the target's login shell could not be read, so no word is quoted: ", r) }
+    gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: sh } => TypedArgvExecRefused { reason: concat("the target's login shell is not a POSIX sh, so no word is quoted: ", sh) }
+    gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: shell } =>
       match read_posix_remote_route(target: target, context: context, proof: shell) {
-        PosixRemoteRouteUnmeasured { side: sd, reason: r } => TypedArgvExecRefused { reason: concat("no word is quoted: ", posix_remote_route_refusal_text(standing: PosixRemoteRouteUnmeasured { side: sd, reason: r })) }
-        PosixRemoteRouteUncovered { side: sd, release_name: rl } => TypedArgvExecRefused { reason: concat("no word is quoted: ", posix_remote_route_refusal_text(standing: PosixRemoteRouteUncovered { side: sd, release_name: rl })) }
-        PosixRemoteRouteCovered { route: route } =>
-          match fleet_posix_quoted_leg(route: route, argv: argv, kind: kind) {
-            Absent => TypedArgvExecRefused {
-              reason: concat("a remote word is empty or carries NUL, which no argv carries, so the leg was NOT attempted for ", ssh_target_wire(target: target) as String),
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: sd, reason: r } => TypedArgvExecRefused { reason: concat("no word is quoted: ", gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_refusal_text(standing: gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: sd, reason: r })) }
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: sd, release_name: rl } => TypedArgvExecRefused { reason: concat("no word is quoted: ", gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_refusal_text(standing: gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: sd, release_name: rl })) }
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteCovered { route: route } =>
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_posix_quoted_leg(route: route, argv: argv, kind: kind) {
+            std.optional.Absent => TypedArgvExecRefused {
+              reason: concat("a remote word is empty or carries NUL, which no argv carries, so the leg was NOT attempted for ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String),
             }
-            Present { value: leg } =>
-              match exec_fleet_remote_leg(
+            std.optional.Present { value: leg } =>
+              match gunbc.fleet.fleet_bootstrap_principal_session.exec_fleet_remote_leg(
                 context: context, leg: leg,
-                credential: BootstrapCredentialInRunEnvironment,
+                credential: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialInRunEnvironment,
               ) {
-                FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
-                FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
-                FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
+                gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => TypedArgvExecRefused { reason: why as String }
+                gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { deadline: d } => TypedArgvExecOverran { deadline: d }
+                gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } => TypedArgvExecConverged { result: r }
               }
           }
       }
   }
 }
 
-fn typed_argv_exec_overran_reason(leg_hint: String, deadline: Second) -> String {
+fn typed_argv_exec_overran_reason(leg_hint: String, deadline: std.measure.Second) -> String {
   concat(
     concat(
-      concat(leg_hint, concat(" leg overran its ", int_to_decimal_string(value: second_count(s: deadline)))),
+      concat(leg_hint, concat(" leg overran its ", std.integer.int_to_decimal_string(value: std.measure.second_count(s: deadline)))),
       "s wall-clock deadline; the process group was killed before the host answered",
     ),
     " -- an overrun is neither a refusal nor a completion",

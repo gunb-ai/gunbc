@@ -1,22 +1,5 @@
 module gunbc.host.host_memory_qualification
 
-import extdeps.board_authority { BoardAuthorityRef }
-import std.types { Bool, EpochMs, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize }
-import extdeps.boards.types { DimmPopulation }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_download_authority, asrock_altrad8ud_board_authority }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.cpu.ampere { ampere_altra_avl_authority, ampere_altra_avl_current_issue }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import extdeps.memory.types { DramModuleCatalogRow, JedecDdrGenerationCatalogRow }
-import extdeps.memory.training {
-  LrdimmDataBufferMrep,
-  MemoryTrainingStep,
-  capacity_reachable_as_dual_rank_registered,
-  module_executes_step,
-}
 
 type DimmClassSupport
   = ClassSupportedByBoard
@@ -25,35 +8,35 @@ type DimmClassSupport
 
 type SpecificPartQualification
   = ListedInVendorAvl {
-      avl_authority: ExternalAuthority
-      avl_issue: NonEmptyStr
+      avl_authority: extdeps.external_authority.ExternalAuthority
+      avl_issue: std.types.NonEmptyStr
     }
   | NotListedInVendorAvl {
-      avl_authority: ExternalAuthority
-      avl_issue: NonEmptyStr
+      avl_authority: extdeps.external_authority.ExternalAuthority
+      avl_issue: std.types.NonEmptyStr
     }
   | PartQualificationUnobserved
 
 type DdrTrainingOutcome
-  = TrainingOperational { dimm_mask: NonEmptyStr }
-  | TrainingFailed { detail: NonEmptyStr }
+  = TrainingOperational { dimm_mask: std.types.NonEmptyStr }
+  | TrainingFailed { detail: std.types.NonEmptyStr }
   | TrainingOutcomeUnobserved
 
 type HostBootOutcome
   = BootReachedOperatingSystem
-  | RepeatingFirmwareReset { token: NonEmptyStr, cycles: Nat }
+  | RepeatingFirmwareReset { token: std.types.NonEmptyStr, cycles: std.nat.Nat }
   | BootStalledWithoutReset
   | BootOutcomeUnobserved
 
 type HostMemoryStanding {
-  host: HostIdentity
-  part_number: NonEmptyStr
-  population: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  part_number: std.types.NonEmptyStr
+  population: std.types.List<std.types.NonEmptyStr>
   class_support: DimmClassSupport
   part_qualification: SpecificPartQualification
   training: DdrTrainingOutcome
   boot: HostBootOutcome
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
 }
 
 fn host_boot_is_established(standing: HostMemoryStanding) -> Bool {
@@ -68,18 +51,18 @@ fn host_boot_is_established(standing: HostMemoryStanding) -> Bool {
 type ExperimentVerdict
   = HypothesisSupported
   | HypothesisRefuted
-  | HypothesisWeakenedByIntervention { performed: NonEmptyStr, required: NonEmptyStr }
-  | ExperimentInconclusive { reason: NonEmptyStr }
+  | HypothesisWeakenedByIntervention { performed: std.types.NonEmptyStr, required: std.types.NonEmptyStr }
+  | ExperimentInconclusive { reason: std.types.NonEmptyStr }
 
 type CausalExperimentReceipt {
-  hypothesis: NonEmptyStr
-  intervention: NonEmptyStr
-  observation: NonEmptyStr
+  hypothesis: std.types.NonEmptyStr
+  intervention: std.types.NonEmptyStr
+  observation: std.types.NonEmptyStr
   verdict: ExperimentVerdict
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
 }
 
-data srv3_incident_experiments: List<CausalExperimentReceipt> = [
+data srv3_incident_experiments: std.types.List<CausalExperimentReceipt> = [
   CausalExperimentReceipt {
     hypothesis: "Old host firmware caused the DDR training failure",
     intervention: "BMC 2.07.00 -> 3.22.00, then BIOS 2.06 -> 3.10 (reference code 0ACRB_021)",
@@ -114,33 +97,33 @@ data srv3_incident_experiments: List<CausalExperimentReceipt> = [
 ]
 
 type TrainingEvidenceStanding
-  = DecodedFromPlatformSyndrome { register: NonEmptyStr }
-  | AssociatedByIdenticalSignature { signature: NonEmptyStr, source: ExternalAuthority }
+  = DecodedFromPlatformSyndrome { register: std.types.NonEmptyStr }
+  | AssociatedByIdenticalSignature { signature: std.types.NonEmptyStr, source: extdeps.external_authority.ExternalAuthority }
   | InferredFromSequencePosition
   | EvidenceUnobserved
 
 type PlatformTrainingFailure {
-  board: BoardAuthorityRef
-  step: MemoryTrainingStep
+  board: extdeps.board_authority.BoardAuthorityRef
+  step: extdeps.memory.training.MemoryTrainingStep
   standing: TrainingEvidenceStanding
-  observed_population: List<NonEmptyStr>
-  observed_at: EpochMs
+  observed_population: std.types.List<std.types.NonEmptyStr>
+  observed_at: std.types.EpochMs
 }
 
 type PartImplication
   = PartNotImplicated
-  | PartEvidenceUnresolved { step: MemoryTrainingStep }
+  | PartEvidenceUnresolved { step: extdeps.memory.training.MemoryTrainingStep }
   | PartSampleQualificationRequired {
-      step: MemoryTrainingStep
+      step: extdeps.memory.training.MemoryTrainingStep
       standing: TrainingEvidenceStanding
     }
   | PartImplicatedByFailingStep {
-      step: MemoryTrainingStep
+      step: extdeps.memory.training.MemoryTrainingStep
       standing: TrainingEvidenceStanding
     }
 
 fn implication_severity(
-  step: MemoryTrainingStep,
+  step: extdeps.memory.training.MemoryTrainingStep,
   standing: TrainingEvidenceStanding,
 ) -> PartImplication {
   match standing {
@@ -155,13 +138,13 @@ fn implication_severity(
 }
 
 fn implication_for_step(
-  candidate: DramModuleCatalogRow,
+  candidate: extdeps.memory.types.DramModuleCatalogRow,
   failure: PlatformTrainingFailure,
-  target_board: BoardAuthorityRef,
+  target_board: extdeps.board_authority.BoardAuthorityRef,
 ) -> PartImplication {
   if failure.board != target_board {
     PartNotImplicated
-  } else if module_executes_step(module: candidate, step: failure.step) {
+  } else if extdeps.memory.training.module_executes_step(module: candidate, step: failure.step) {
     implication_severity(step: failure.step, standing: failure.standing)
   } else {
     PartNotImplicated
@@ -169,9 +152,9 @@ fn implication_for_step(
 }
 
 fn part_implication(
-  candidate: DramModuleCatalogRow,
-  failures: List<PlatformTrainingFailure>,
-  target_board: BoardAuthorityRef,
+  candidate: extdeps.memory.types.DramModuleCatalogRow,
+  failures: std.types.List<PlatformTrainingFailure>,
+  target_board: extdeps.board_authority.BoardAuthorityRef,
 ) -> PartImplication {
   fold(
     failures,
@@ -213,13 +196,13 @@ fn part_implication(
 
 type TopologyPressure
   = CapacityReachableConventionally
-  | CapacityForcesExoticTopology { capacity_bytes: ByteSize }
+  | CapacityForcesExoticTopology { capacity_bytes: std.measure.ByteSize }
 
 fn topology_pressure(
-  candidate: DramModuleCatalogRow,
-  jedec: JedecDdrGenerationCatalogRow,
+  candidate: extdeps.memory.types.DramModuleCatalogRow,
+  jedec: extdeps.memory.types.JedecDdrGenerationCatalogRow,
 ) -> TopologyPressure {
-  if capacity_reachable_as_dual_rank_registered(module: candidate, jedec: jedec) {
+  if extdeps.memory.training.capacity_reachable_as_dual_rank_registered(module: candidate, jedec: jedec) {
     CapacityReachableConventionally
   } else {
     CapacityForcesExoticTopology { capacity_bytes: candidate.capacity_bytes }
@@ -227,24 +210,24 @@ fn topology_pressure(
 }
 
 data altrad8ud_mrep_failure_observation: PlatformTrainingFailure = PlatformTrainingFailure {
-  board: asrock_altrad8ud_board_authority,
-  step: LrdimmDataBufferMrep,
+  board: extdeps.boards.asrock_rack.asrock_altrad8ud_board_authority,
+  step: extdeps.memory.training.LrdimmDataBufferMrep,
   standing: AssociatedByIdenticalSignature {
     signature: "SK[0]: 00120001 / MC[0]: 00f100b4",
-    source: asrock_altrad8ud_download_authority,
+    source: extdeps.boards.asrock_rack.asrock_altrad8ud_download_authority,
   },
   observed_population: ["A1"],
   observed_at: 1786590000000,
 }
 
 data srv3_new_population_standing: HostMemoryStanding = HostMemoryStanding {
-  host: operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
   part_number: "M393A8G40D40-CRB0Q",
   population: ["DDR4_A1", "DDR4_B1", "DDR4_C1", "DDR4_D1", "DDR4_E1", "DDR4_F1", "DDR4_G1", "DDR4_H1"],
   class_support: ClassSupportedByBoard,
   part_qualification: NotListedInVendorAvl {
-    avl_authority: ampere_altra_avl_authority,
-    avl_issue: ampere_altra_avl_current_issue,
+    avl_authority: extdeps.cpu.ampere.ampere_altra_avl_authority,
+    avl_issue: extdeps.cpu.ampere.ampere_altra_avl_current_issue,
   },
   training: TrainingOutcomeUnobserved,
   boot: BootReachedOperatingSystem,
@@ -252,13 +235,13 @@ data srv3_new_population_standing: HostMemoryStanding = HostMemoryStanding {
 }
 
 data srv4_new_population_standing: HostMemoryStanding = HostMemoryStanding {
-  host: operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   part_number: "M393A8G40D40-CRB0Q",
   population: ["DDR4_A1", "DDR4_B1", "DDR4_C1", "DDR4_D1", "DDR4_E1", "DDR4_F1", "DDR4_G1", "DDR4_H1"],
   class_support: ClassSupportedByBoard,
   part_qualification: NotListedInVendorAvl {
-    avl_authority: ampere_altra_avl_authority,
-    avl_issue: ampere_altra_avl_current_issue,
+    avl_authority: extdeps.cpu.ampere.ampere_altra_avl_authority,
+    avl_issue: extdeps.cpu.ampere.ampere_altra_avl_current_issue,
   },
   training: TrainingOutcomeUnobserved,
   boot: BootReachedOperatingSystem,
@@ -266,13 +249,13 @@ data srv4_new_population_standing: HostMemoryStanding = HostMemoryStanding {
 }
 
 data srv2_failed_64gib_population_standing: HostMemoryStanding = HostMemoryStanding {
-  host: operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   part_number: "M393A8G40D40-CRB0Q",
   population: ["DDR4_A1", "DDR4_B1", "DDR4_C1", "DDR4_D1", "DDR4_E1", "DDR4_F1", "DDR4_G1", "DDR4_H1"],
   class_support: ClassSupportedByBoard,
   part_qualification: NotListedInVendorAvl {
-    avl_authority: ampere_altra_avl_authority,
-    avl_issue: ampere_altra_avl_current_issue,
+    avl_authority: extdeps.cpu.ampere.ampere_altra_avl_authority,
+    avl_issue: extdeps.cpu.ampere.ampere_altra_avl_current_issue,
   },
   training: TrainingOutcomeUnobserved,
   boot: RepeatingFirmwareReset { token: "Power.Error.Blackout (no firmware POST token reached; BootProgress remained Unspecified at epoch zero)", cycles: 3 },

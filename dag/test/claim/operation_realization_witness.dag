@@ -1,130 +1,74 @@
 module test.claim.operation_realization_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { list_append }
-import std.optional { Absent, Present }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.content_hash { sha256_digest_wire_form }
-import extdeps.crypto.sha2 { sha256_computed_digest }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant {
-  Read, Write, ServiceOpTree, NamespacePosition,
-  ModeledRealization, LifecycleByConstruction, Grant, Envelope,
-}
-import std.operation_argv { OperationRef }
-import v2.std.operation_realization {
-  OperationRealization, OperationBinding, OperationCall, OperationStep, DispatchRecord,
-  OperationObserved, OperationWorkerKilled, ShellObserved,
-  DispatchObserved, DispatchUnbound, DispatchHarnessFault, DispatchWorkerKilled, DispatchCallbackFailed,
-  HandlerFailed, AdvanceFailed,
-  virtual_clock_origin, modeled_realization_admitted_in,
-}
-import std.execution_mode { Hermetic, Wet, Record }
-import v2.std.witness_evaluation {
-  WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted,
-  evaluate_in_witness_frame, witness_diagnostic_rendered_reason, witness_evaluation_frame_active,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.transports.shell { ShellProcessExited }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import std.measure { Second, second, second_count }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.bmc.ipmi_chassis_control {
-  ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable,
-  chassis_observation, ipmitool_chassis_status_power_line,
-}
-import gunbc.machine_intake.oob_boot_handoff { read_chassis_power }
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import gunbc.bmc_model {
-  BmcWorld, BmcPowerOn, BmcPowerOff, BmcScheduledEvent, BmcAcPowerLost, bmc_power_is_on,
-  bmc_world, bmc_with_pending, bmc_with_power,
-  BmcBootOverride, BootOverrideNone, BootOverrideCdromEfiNextBoot, bmc_with_override,
-  BmcRecordSurfaces, BmcSdrRecord, bmc_with_record_surfaces,
-}
-import extdeps.bmc.ipmi_sdr { SdrTypeLine }
-import gunbc.machine_intake.bmc_fan_observation { observe_fan_round, FanObservationRound, SdrVerboseNotRequired, SdrVerboseCaptured }
-import gunbc.bmc_dry_realization {
-  bmc_dry_realization, bmc_ipmi_operation, bmc_chassis_power_control_handler,
-  bmc_lift, bmc_chassis_status_reply, bmc_bootparam_get_reply,
-  bmc_boot_options_clear_reply, BmcReplied, BmcRefused, BmcReplyFault,
-}
-import extdeps.bmc.ipmi_boot_selection {
-  ipmi_boot_flag_data_1_clear, ipmi_boot_flag_data_2_clear, ipmi_boot_flag_data_3_clear,
-  ipmi_boot_flag_data_4_clear, ipmi_boot_flag_data_5_clear, ipmi_boot_flags_clear_data_states_invalid,
-}
-import extdeps.bmc.ipmitool_observed_output {
-  bootdev_cdrom_echo_capture, ipmitool_bootdev_cdrom_reply_standing,
-}
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data realization_identity: NonEmptyStr = "bmc-dry-witness" as NonEmptyStr
+data realization_identity: std.types.NonEmptyStr = "bmc-dry-witness" as std.types.NonEmptyStr
 
-fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> Grant {
-  Grant {
+fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
     verb: verb
-    root: NamespacePosition { tree: ServiceOpTree { service: service }, path: [] }
-    binding: ModeledRealization { realization: realization_identity as String }
-    lifecycle: LifecycleByConstruction
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
   }
 }
 
-fn modeled_frame(realization: OperationRealization<BmcWorld>) -> WitnessEvaluationFrame<BmcWorld> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "operation-realization-witness", kind: SharedStateFrame }
+fn modeled_frame(realization: v2.std.operation_realization.OperationRealization<gunbc.bmc_model.BmcWorld>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.bmc_model.BmcWorld> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "operation-realization-witness", kind: std.materialization_ladder.SharedStateFrame }
       grants: [
-        modeled_grant(service: "diagnostic.ipmi.Tool", verb: Read),
-        modeled_grant(service: "diagnostic.ipmi.Tool", verb: Write),
-        modeled_grant(service: "sleep.Delay", verb: Write),
+        modeled_grant(service: "diagnostic.ipmi.Tool", verb: std.effect_grant.Read),
+        modeled_grant(service: "diagnostic.ipmi.Tool", verb: std.effect_grant.Write),
+        modeled_grant(service: "sleep.Delay", verb: std.effect_grant.Write),
       ]
     }
     rest_fixtures: []
-    realization: Present { value: realization }
+    realization: std.optional.Present { value: realization }
   }
 }
 
-fn world(power_on: Bool) -> BmcWorld {
-  bmc_world(power: if power_on { BmcPowerOn } else { BmcPowerOff })
+fn world(power_on: Bool) -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_world(power: if power_on { gunbc.bmc_model.BmcPowerOn } else { gunbc.bmc_model.BmcPowerOff })
 }
 
-fn read_power() -> ChassisPowerObservation {
-  read_chassis_power(bmc_host: "bmc.test.invalid" as NonEmptyStr, username: "operator" as NonEmptyStr, password_file: "/nonexistent/credential" as NonEmptyStr, cipher_suite: Absent)
+fn read_power() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation {
+  gunbc.machine_intake.oob_boot_handoff.read_chassis_power(bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr, username: "operator" as std.types.NonEmptyStr, password_file: "/nonexistent/credential" as std.types.NonEmptyStr, cipher_suite: std.optional.Absent)
 }
 
-fn power_control(action: NonEmptyStr) -> Bool {
-  diagnostic.ipmi.Tool.ChassisPowerControl(
-    bmc_host: "bmc.test.invalid" as NonEmptyStr,
-    username: "operator" as NonEmptyStr,
-    password_file: "/nonexistent/credential" as NonEmptyStr,
+fn power_control(action: std.types.NonEmptyStr) -> Bool {
+  extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisPowerControl(
+    bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr,
+    username: "operator" as std.types.NonEmptyStr,
+    password_file: "/nonexistent/credential" as std.types.NonEmptyStr,
     action: action,
-    deadline: "5s" as NonEmptyStr,
-    kill_after: "1s" as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent),
+    deadline: "5s" as std.types.NonEmptyStr,
+    kill_after: "1s" as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent),
   ).success
 }
 
-fn route_operations(route: List<DispatchRecord>) -> List<String> {
+fn route_operations(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
   map(route, r => r.invocation.at.operation)
 }
 
-fn observed_on(o: ChassisPowerObservation) -> Bool {
+fn observed_on(o: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> Bool {
   match o {
-    ChassisPowerRead { power_on: on } => on
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => on
     _ => false
   }
 }
 
-fn observed_off(o: ChassisPowerObservation) -> Bool {
+fn observed_off(o: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> Bool {
   match o {
-    ChassisPowerRead { power_on: on } => !on
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => !on
     _ => false
   }
 }
 
-fn every_record_observed(route: List<DispatchRecord>) -> Bool {
-  all(route, r => match r.outcome { DispatchObserved { observation: _ } => true _ => false })
+fn every_record_observed(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  all(route, r => match r.outcome { v2.std.operation_realization.DispatchObserved { observation: _ } => true _ => false })
 }
 
 fn refused_with(reason_part: String, result_reason: String) -> Bool {
@@ -132,49 +76,49 @@ fn refused_with(reason_part: String, result_reason: String) -> Bool {
 }
 
 test fn the_status_rendering_round_trips_through_the_production_decoder() -> Bool {
-  observed_on(o: chassis_observation(success: true, stdout: ipmitool_chassis_status_power_line(power_on: true)))
-    && observed_off(o: chassis_observation(success: true, stdout: ipmitool_chassis_status_power_line(power_on: false)))
+  observed_on(o: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_status_power_line(power_on: true)))
+    && observed_off(o: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_status_power_line(power_on: false)))
 }
 
 test fn a_dry_status_read_is_decoded_by_the_production_helper() -> Bool {
-  let off = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: virtual_clock_origin())),
+  let off = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { read_power() }
   )
-  let on = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  let on = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { read_power() }
   )
   (match off {
-    WitnessReturned { value, route } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
       observed_off(o: value) && route_operations(route: route) == ["ChassisStatus"] && every_record_observed(route: route)
         && all(route, r => r.realization == (realization_identity as String))
     _ => false
   }) && (match on {
-    WitnessReturned { value, route } => observed_on(o: value) && route_operations(route: route) == ["ChassisStatus"]
+    v2.std.witness_evaluation.WitnessReturned { value, route } => observed_on(o: value) && route_operations(route: route) == ["ChassisStatus"]
     _ => false
   })
 }
 
-fn unknown_status_handler(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
-  OperationObserved {
-    observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: "System Power         : unknown\n", stderr: "" } },
+fn unknown_status_handler(state: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "System Power         : unknown\n", stderr: "" } },
     state: state,
-    elapsed: second(count: 1),
+    elapsed: std.measure.second(count: 1),
   }
 }
 
 test fn an_unrecognised_rendering_reaches_the_decoders_own_refusal() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: true),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: unknown_status_handler }],
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: unknown_status_handler }],
     advance: fn(s, now) { s },
   }
-  match evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
-    WitnessReturned { value } => match value {
-      ChassisStatusUndecodable { cause: _ } => true
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => match value {
+      extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true
       _ => false
     }
     _ => false
@@ -182,70 +126,70 @@ test fn an_unrecognised_rendering_reaches_the_decoders_own_refusal() -> Bool {
 }
 
 test fn a_write_transitions_the_world_and_a_later_read_observes_it() -> Bool {
-  let result = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: virtual_clock_origin())),
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) {
       let before = read_power()
-      let accepted = power_control(action: "on" as NonEmptyStr)
+      let accepted = power_control(action: "on" as std.types.NonEmptyStr)
       let after = read_power()
       observed_off(o: before) && accepted && observed_on(o: after)
     }
   )
   match result {
-    WitnessReturned { value, route, state } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       value
         && route_operations(route: route) == ["ChassisStatus", "ChassisPowerControl", "ChassisStatus"]
         && map(route, r => r.ordinal) == [0, 1, 2]
-        && match state { Present { value: w } => bmc_power_is_on(world: w) Absent => false }
+        && match state { std.optional.Present { value: w } => gunbc.bmc_model.bmc_power_is_on(world: w) std.optional.Absent => false }
     _ => false
   }
 }
 
-fn loss_fired_and_none_pending(w: BmcWorld) -> Bool {
+fn loss_fired_and_none_pending(w: gunbc.bmc_model.BmcWorld) -> Bool {
   count(w.fired) == 1 && count(w.pending) == 0
 }
 
 test fn a_scheduled_event_fires_during_a_quiet_wait() -> Bool {
-  let initial = bmc_with_pending(world: bmc_world(power: BmcPowerOn), pending: [BmcScheduledEvent { at: second(count: 3), event: BmcAcPowerLost {} }], fired: [])
-  let result = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: initial, epoch: virtual_clock_origin())),
+  let initial = gunbc.bmc_model.bmc_with_pending(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn), pending: [gunbc.bmc_model.BmcScheduledEvent { at: std.measure.second(count: 3), event: gunbc.bmc_model.BmcAcPowerLost {} }], fired: [])
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: initial, epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) {
       let first = read_power()
-      let waited = sleep_delay_seconds_second_carrier_projection(duration: second(count: 5))
+      let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 5))
       let second_read = read_power()
       observed_on(o: first) && waited && observed_off(o: second_read)
     }
   )
   match result {
-    WitnessReturned { value, route, state } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       value
         && route_operations(route: route) == ["ChassisStatus", "Seconds", "ChassisStatus"]
-        && map(route, r => second_count(s: r.completed_at)) == [1, 6, 7]
-        && match state { Present { value: w } => loss_fired_and_none_pending(w: w) Absent => false }
+        && map(route, r => std.measure.second_count(s: r.completed_at)) == [1, 6, 7]
+        && match state { std.optional.Present { value: w } => loss_fired_and_none_pending(w: w) std.optional.Absent => false }
     _ => false
   }
 }
 
 test fn an_unbound_operation_refuses_and_is_not_mocked() -> Bool {
-  let result = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) {
       let first = read_power()
-      let sensors = diagnostic.ipmi.Tool.SensorList(bmc_host: "bmc.test.invalid" as NonEmptyStr, cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent))
+      let sensors = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SensorList(bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr, cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent))
       sensors.success
     }
   )
   match result {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "OperationNotBound", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "OperationNotBound", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && route_operations(route: route) == ["ChassisStatus", "SensorList"]
-        && match route.skip(n: 1).first() { Present { value: r } => match r.outcome { DispatchUnbound { cause: _ } => true _ => false } Absent => false }
+        && match route.skip(n: 1).first() { std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchUnbound { cause: _ } => true _ => false } std.optional.Absent => false }
     _ => false
   }
 }
 
 fn fru_capture_text() -> String {
-  Filesystem.Read(path: "artifacts/bmc/mtcollins1-boot-run-40264233543/mtcollins1-boot-fru-print-0-40264233543.txt").content
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: "artifacts/bmc/mtcollins1-boot-run-40264233543/mtcollins1-boot-fru-print-0-40264233543.txt").content
 }
 
 test fn the_fru_fixture_is_the_committed_capture_byte_for_byte() -> Bool {
@@ -253,154 +197,154 @@ test fn the_fru_fixture_is_the_committed_capture_byte_for_byte() -> Bool {
 }
 
 test fn the_fru_fixture_digest_is_the_cited_sha() -> Bool {
-  sha256_digest_wire_form(digest: sha256_computed_digest(message: bytes_octets(b: utf8_encode_bytes(s: ipmitool_fru_print_0_mt_collins))))
-    == "sha256:e3db166444d26c8a1a6ec44a398adc229f3b88b50e21c016aa8f5daf80dc3031" as NonEmptyStr
+  std.content_hash.sha256_digest_wire_form(digest: extdeps.crypto.sha2.sha256_computed_digest(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: ipmitool_fru_print_0_mt_collins))))
+    == "sha256:e3db166444d26c8a1a6ec44a398adc229f3b88b50e21c016aa8f5daf80dc3031" as std.types.NonEmptyStr
 }
 
 fn fru_print_0() -> String {
-  let r = diagnostic.ipmi.Tool.FruPrint(
-    bmc_host: "bmc.test.invalid" as NonEmptyStr,
-    username: "operator" as NonEmptyStr,
-    password_file: "/nonexistent/credential" as NonEmptyStr,
+  let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.FruPrint(
+    bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr,
+    username: "operator" as std.types.NonEmptyStr,
+    password_file: "/nonexistent/credential" as std.types.NonEmptyStr,
     fru_id: "0",
     deadline: "30",
     kill_after: "5",
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent),
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent),
   )
   if r.success { r.stdout } else { "" }
 }
 
 test fn a_bound_fru_print_zero_answers_the_committed_capture() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { fru_print_0() }
   ) {
-    WitnessReturned { value, route } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
       value == ipmitool_fru_print_0_mt_collins
         && route_operations(route: route) == ["FruPrint"]
         && match route.first() {
-          Present { value: r } => match r.outcome { DispatchObserved { observation: _ } => r.realization == (realization_identity as String) _ => false }
-          Absent => false
+          std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchObserved { observation: _ } => r.realization == (realization_identity as String) _ => false }
+          std.optional.Absent => false
         }
     _ => false
   }
 }
 
 fn fru_print_1() -> Bool {
-  let r = diagnostic.ipmi.Tool.FruPrint(
-    bmc_host: "bmc.test.invalid" as NonEmptyStr,
-    username: "operator" as NonEmptyStr,
-    password_file: "/nonexistent/credential" as NonEmptyStr,
+  let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.FruPrint(
+    bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr,
+    username: "operator" as std.types.NonEmptyStr,
+    password_file: "/nonexistent/credential" as std.types.NonEmptyStr,
     fru_id: "1",
     deadline: "30",
     kill_after: "5",
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent),
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent),
   )
   r.success
 }
 
 test fn a_fru_print_of_another_id_faults_rather_than_borrowing_the_board_capture() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { fru_print_1() }
   ) {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "harness fault", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "harness fault", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && route_operations(route: route) == ["FruPrint"]
         && match route.first() {
-          Present { value: r } => match r.outcome { DispatchHarnessFault { reason: _ } => true _ => false }
-          Absent => false
+          std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchHarnessFault { reason: _ } => true _ => false }
+          std.optional.Absent => false
         }
     _ => false
   }
 }
 
 test fn a_checkout_read_is_not_an_escape_from_the_frame() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { count(filesystem_read_checkout_probe()) > 0 }
   ) {
-    WitnessRefused { diagnostic } =>
-      refused_with(reason_part: "OperationUncovered", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } =>
+      refused_with(reason_part: "OperationUncovered", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
     _ => false
   }
 }
 
 fn filesystem_read_checkout_probe() -> String {
-  Filesystem.Read(path: "DESIGN.md").content
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: "DESIGN.md").content
 }
 
 test fn a_duplicate_binding_refuses_before_the_subject_runs() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: true),
-    epoch: virtual_clock_origin(),
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: bmc_chassis_power_control_handler },
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: bmc_chassis_power_control_handler },
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: gunbc.bmc_dry_realization.bmc_chassis_power_control_handler },
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: gunbc.bmc_dry_realization.bmc_chassis_power_control_handler },
     ],
     advance: fn(s, now) { s },
   }
-  match evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { true }) {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "binds one operation identity twice", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { true }) {
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "binds one operation identity twice", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && count(route) == 0
     _ => false
   }
 }
 
 test fn a_binding_to_an_undeclared_identity_refuses_before_the_subject_runs() -> Bool {
-  let misplaced = OperationRef { path: "dag/extdeps/bmc/ipmi_chassis_control.dag", service: "diagnostic.ipmi.Tool", operation: "ChassisStatus" }
-  let realization = OperationRealization {
+  let misplaced = std.operation_argv.OperationRef { path: "dag/extdeps/bmc/ipmi_chassis_control.dag", service: "diagnostic.ipmi.Tool", operation: "ChassisStatus" }
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: true),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding { at: misplaced, handler: unknown_status_handler }],
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding { at: misplaced, handler: unknown_status_handler }],
     advance: fn(s, now) { s },
   }
-  match evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { true }) {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "resolves to no declared operation", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { true }) {
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "resolves to no declared operation", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && count(route) == 0
     _ => false
   }
 }
 
-fn killed_after_power_on(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
-  OperationWorkerKilled { committed: true, state: bmc_with_power(world: state, power: BmcPowerOn) }
+fn killed_after_power_on(state: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld> {
+  v2.std.operation_realization.OperationWorkerKilled { committed: true, state: gunbc.bmc_model.bmc_with_power(world: state, power: gunbc.bmc_model.BmcPowerOn) }
 }
 
 test fn a_killed_worker_is_interrupted_and_a_resumed_attempt_reconciles() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: false),
-    epoch: virtual_clock_origin(),
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: fn(s, c) { OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: ipmitool_chassis_status_power_line(power_on: bmc_power_is_on(world: s)), stderr: "" } }, state: s, elapsed: second(count: 1) } } },
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: killed_after_power_on },
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: fn(s, c) { v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_status_power_line(power_on: gunbc.bmc_model.bmc_power_is_on(world: s)), stderr: "" } }, state: s, elapsed: std.measure.second(count: 1) } } },
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: killed_after_power_on },
     ],
     advance: fn(s, now) { s },
   }
-  let first = evaluate_in_witness_frame(
+  let first = v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: modeled_frame(realization: realization),
     subject: fn(_scope) {
       let before = read_power()
-      let accepted = power_control(action: "on" as NonEmptyStr)
+      let accepted = power_control(action: "on" as std.types.NonEmptyStr)
       accepted
     }
   )
   match first {
-    WitnessInterrupted { at, route, state, now } => {
-      let resumed = evaluate_in_witness_frame(
-        frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: state, epoch: now)),
+    v2.std.witness_evaluation.WitnessInterrupted { at, route, state, now } => {
+      let resumed = v2.std.witness_evaluation.evaluate_in_witness_frame(
+        frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: state, epoch: now)),
         subject: fn(_scope) { read_power() }
       )
       at.invocation.at.operation == "ChassisPowerControl"
-        && match at.outcome { DispatchWorkerKilled { committed: c } => c _ => false }
+        && match at.outcome { v2.std.operation_realization.DispatchWorkerKilled { committed: c } => c _ => false }
         && route_operations(route: route) == ["ChassisStatus", "ChassisPowerControl"]
-        && bmc_power_is_on(world: state)
+        && gunbc.bmc_model.bmc_power_is_on(world: state)
         && match resumed {
-          WitnessReturned { value, route } => observed_on(o: value) && route_operations(route: route) == ["ChassisStatus"]
+          v2.std.witness_evaluation.WitnessReturned { value, route } => observed_on(o: value) && route_operations(route: route) == ["ChassisStatus"]
           _ => false
         }
     }
@@ -408,113 +352,113 @@ test fn a_killed_worker_is_interrupted_and_a_resumed_attempt_reconciles() -> Boo
   }
 }
 
-fn effectful_status_handler(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
-  let waited = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
-  OperationObserved {
-    observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: ipmitool_chassis_status_power_line(power_on: waited), stderr: "" } },
+fn effectful_status_handler(state: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld> {
+  let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_status_power_line(power_on: waited), stderr: "" } },
     state: state,
-    elapsed: second(count: 1),
+    elapsed: std.measure.second(count: 1),
   }
 }
 
 test fn a_handler_that_issues_an_operation_refuses() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: true),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: effectful_status_handler }],
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: effectful_status_handler }],
     advance: fn(s, now) { s },
   }
-  match evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "handlers receive no effect context", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "handlers receive no effect context", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && only_record_failed_at(route: route, operation: "ChassisStatus", stage_is_handler: true)
     _ => false
   }
 }
 
 test fn the_realization_does_not_escape_its_frame() -> Bool {
-  let inside = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
-    subject: fn(_scope) { witness_evaluation_frame_active() }
+  let inside = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
+    subject: fn(_scope) { v2.std.witness_evaluation.witness_evaluation_frame_active() }
   )
-  (match inside { WitnessReturned { value } => value _ => false }) && !witness_evaluation_frame_active()
+  (match inside { v2.std.witness_evaluation.WitnessReturned { value } => value _ => false }) && !v2.std.witness_evaluation.witness_evaluation_frame_active()
 }
 
-fn only_record_failed_at(route: List<DispatchRecord>, operation: String, stage_is_handler: Bool) -> Bool {
+fn only_record_failed_at(route: std.types.List<v2.std.operation_realization.DispatchRecord>, operation: String, stage_is_handler: Bool) -> Bool {
   count(route) == 1 && all(route, r =>
     r.ordinal == 0 && r.invocation.at.operation == operation && match r.outcome {
-      DispatchCallbackFailed { stage, cause } => (match stage { HandlerFailed => stage_is_handler AdvanceFailed => !stage_is_handler }) && cause != ""
+      v2.std.operation_realization.DispatchCallbackFailed { stage, cause } => (match stage { v2.std.operation_realization.HandlerFailed => stage_is_handler v2.std.operation_realization.AdvanceFailed => !stage_is_handler }) && cause != ""
       _ => false
     })
 }
 
-fn throwing_status_handler(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
+fn throwing_status_handler(state: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld> {
   let zero = count(call.invocation.bindings) - count(call.invocation.bindings)
-  OperationObserved {
-    observation: ShellObserved { observation: ShellProcessExited { exit_code: 100 / zero, stdout: "", stderr: "" } },
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 100 / zero, stdout: "", stderr: "" } },
     state: state,
-    elapsed: second(count: 1),
+    elapsed: std.measure.second(count: 1),
   }
 }
 
 test fn a_throwing_handler_keeps_its_dispatch_record() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: true),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: throwing_status_handler }],
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: throwing_status_handler }],
     advance: fn(s, now) { s },
   }
-  match evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
-    WitnessRefused { diagnostic, route } =>
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
       only_record_failed_at(route: route, operation: "ChassisStatus", stage_is_handler: true)
-        && !refused_with(reason_part: "modeled operation realization refused", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+        && !refused_with(reason_part: "modeled operation realization refused", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
     _ => false
   }
 }
 
-fn advance_failing_after_origin(state: BmcWorld, now: Second) -> BmcWorld {
-  let moved = second_count(s: now) as Int
+fn advance_failing_after_origin(state: gunbc.bmc_model.BmcWorld, now: std.measure.Second) -> gunbc.bmc_model.BmcWorld {
+  let moved = std.measure.second_count(s: now) as Int
   if moved == 0 { state } else if 100 / (moved - moved) > 0 { state } else { state }
 }
 
 test fn a_failing_advance_keeps_its_dispatch_record() -> Bool {
-  let realization = OperationRealization {
+  let realization = v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: world(power_on: true),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: fn(s, c) { OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: ipmitool_chassis_status_power_line(power_on: true), stderr: "" } }, state: s, elapsed: second(count: 1) } } }],
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: fn(s, c) { v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: extdeps.bmc.ipmi_chassis_control.ipmitool_chassis_status_power_line(power_on: true), stderr: "" } }, state: s, elapsed: std.measure.second(count: 1) } } }],
     advance: advance_failing_after_origin,
   }
-  match evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
-    WitnessRefused { route } => only_record_failed_at(route: route, operation: "ChassisStatus", stage_is_handler: false)
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: modeled_frame(realization: realization), subject: fn(_scope) { read_power() }) {
+    v2.std.witness_evaluation.WitnessRefused { route } => only_record_failed_at(route: route, operation: "ChassisStatus", stage_is_handler: false)
     _ => false
   }
 }
 
 test fn a_nested_frame_cannot_open_inside_a_modeled_realization() -> Bool {
-  let other = OperationRealization {
-    identity: "another-realization" as NonEmptyStr,
+  let other = v2.std.operation_realization.OperationRealization {
+    identity: "another-realization" as std.types.NonEmptyStr,
     initial: world(power_on: false),
-    epoch: virtual_clock_origin(),
-    bindings: [OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: unknown_status_handler }],
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: unknown_status_handler }],
     advance: fn(s, now) { s },
   }
-  let result = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) {
       let before = read_power()
-      let bare = evaluate_in_witness_frame(
-        frame: WitnessEvaluationFrame { envelope: modeled_frame(realization: other).envelope, rest_fixtures: [], realization: none },
-        subject: fn(_s) { diagnostic.ipmi.Tool.SensorList(bmc_host: "bmc.test.invalid" as NonEmptyStr, cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent)).success }
+      let bare = v2.std.witness_evaluation.evaluate_in_witness_frame(
+        frame: v2.std.witness_evaluation.WitnessEvaluationFrame { envelope: modeled_frame(realization: other).envelope, rest_fixtures: [], realization: none },
+        subject: fn(_s) { extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SensorList(bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr, cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent)).success }
       )
-      let foreign = evaluate_in_witness_frame(
+      let foreign = v2.std.witness_evaluation.evaluate_in_witness_frame(
         frame: modeled_frame(realization: other),
         subject: fn(_s) { count(filesystem_read_checkout_probe()) > 0 }
       )
-      let same = evaluate_in_witness_frame(
-        frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: virtual_clock_origin())),
+      let same = v2.std.witness_evaluation.evaluate_in_witness_frame(
+        frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: v2.std.operation_realization.virtual_clock_origin())),
         subject: fn(_s) { observed_off(o: read_power()) }
       )
       let after = read_power()
@@ -525,81 +469,81 @@ test fn a_nested_frame_cannot_open_inside_a_modeled_realization() -> Bool {
     }
   )
   match result {
-    WitnessReturned { value, route } => value && route_operations(route: route) == ["ChassisStatus", "ChassisStatus"]
+    v2.std.witness_evaluation.WitnessReturned { value, route } => value && route_operations(route: route) == ["ChassisStatus", "ChassisStatus"]
     _ => false
   }
 }
 
 fn nested_frame_refused_before_its_subject<A, S>(r: v2.std.witness_evaluation.WitnessEvaluation<A, S>) -> Bool {
   match r {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "cannot open while a modeled operation realization is active", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "cannot open while a modeled operation realization is active", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && count(route) == 0
     _ => false
   }
 }
 
 test fn frames_are_independent_after_the_outer_scope_ends() -> Bool {
-  let outer = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  let outer = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { observed_on(o: read_power()) && observed_on(o: read_power()) }
   )
-  let plain = evaluate_in_witness_frame(
-    frame: WitnessEvaluationFrame { envelope: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())).envelope, rest_fixtures: [], realization: none },
+  let plain = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: v2.std.witness_evaluation.WitnessEvaluationFrame { envelope: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())).envelope, rest_fixtures: [], realization: none },
     subject: fn(_scope) { true }
   )
-  let fresh = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: virtual_clock_origin())),
+  let fresh = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: false), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { observed_off(o: read_power()) }
   )
-  (match outer { WitnessReturned { value } => value _ => false })
-    && (match plain { WitnessReturned { value } => value _ => false })
+  (match outer { v2.std.witness_evaluation.WitnessReturned { value } => value _ => false })
+    && (match plain { v2.std.witness_evaluation.WitnessReturned { value } => value _ => false })
     && (match fresh {
-      WitnessReturned { value, route } => value && map(route, r => second_count(s: r.completed_at)) == [1]
+      v2.std.witness_evaluation.WitnessReturned { value, route } => value && map(route, r => std.measure.second_count(s: r.completed_at)) == [1]
       _ => false
     })
 }
 
-fn loss_at_five() -> BmcWorld {
-  bmc_with_pending(world: bmc_world(power: BmcPowerOn), pending: [BmcScheduledEvent { at: second(count: 5), event: BmcAcPowerLost {} }], fired: [])
+fn loss_at_five() -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_pending(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn), pending: [gunbc.bmc_model.BmcScheduledEvent { at: std.measure.second(count: 5), event: gunbc.bmc_model.BmcAcPowerLost {} }], fired: [])
 }
 
-fn killed_without_commit(state: BmcWorld, call: OperationCall) -> OperationStep<BmcWorld> {
-  OperationWorkerKilled { committed: false, state: state }
+fn killed_without_commit(state: gunbc.bmc_model.BmcWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld> {
+  v2.std.operation_realization.OperationWorkerKilled { committed: false, state: state }
 }
 
 test fn a_resumed_attempt_keeps_the_interrupted_clock() -> Bool {
-  let uninterrupted = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: loss_at_five(), epoch: virtual_clock_origin())),
+  let uninterrupted = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: loss_at_five(), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) {
       let first = read_power()
-      let waited = sleep_delay_seconds_second_carrier_projection(duration: second(count: 4))
+      let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 4))
       observed_on(o: first) && waited && observed_off(o: read_power())
     }
   )
-  let dry = bmc_dry_realization(identity: realization_identity, initial: loss_at_five(), epoch: virtual_clock_origin())
-  let interrupted = evaluate_in_witness_frame(
-    frame: modeled_frame(realization: OperationRealization { identity: dry.identity, initial: dry.initial, epoch: dry.epoch, bindings: without_power_control(bindings: dry.bindings, extra: killed_without_commit), advance: dry.advance }),
+  let dry = gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: loss_at_five(), epoch: v2.std.operation_realization.virtual_clock_origin())
+  let interrupted = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: v2.std.operation_realization.OperationRealization { identity: dry.identity, initial: dry.initial, epoch: dry.epoch, bindings: without_power_control(bindings: dry.bindings, extra: killed_without_commit), advance: dry.advance }),
     subject: fn(_scope) {
       let first = read_power()
-      let waited = sleep_delay_seconds_second_carrier_projection(duration: second(count: 2))
-      power_control(action: "on" as NonEmptyStr)
+      let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 2))
+      power_control(action: "on" as std.types.NonEmptyStr)
     }
   )
-  (match uninterrupted { WitnessReturned { value } => value _ => false })
+  (match uninterrupted { v2.std.witness_evaluation.WitnessReturned { value } => value _ => false })
     && match interrupted {
-      WitnessInterrupted { at, state, now } => {
-        let resumed = evaluate_in_witness_frame(
-          frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: state, epoch: now)),
+      v2.std.witness_evaluation.WitnessInterrupted { at, state, now } => {
+        let resumed = v2.std.witness_evaluation.evaluate_in_witness_frame(
+          frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: state, epoch: now)),
           subject: fn(_scope) {
             let first = read_power()
-            let waited = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
+            let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
             observed_on(o: first) && waited && observed_off(o: read_power())
           }
         )
-        second_count(s: now) == 3 && second_count(s: at.dispatched_at) == 3
+        std.measure.second_count(s: now) == 3 && std.measure.second_count(s: at.dispatched_at) == 3
           && match resumed {
-            WitnessReturned { value, route } => value && map(route, r => second_count(s: r.completed_at)) == [4, 5, 6]
+            v2.std.witness_evaluation.WitnessReturned { value, route } => value && map(route, r => std.measure.second_count(s: r.completed_at)) == [4, 5, 6]
             _ => false
           }
       }
@@ -607,65 +551,65 @@ test fn a_resumed_attempt_keeps_the_interrupted_clock() -> Bool {
     }
 }
 
-fn without_power_control(bindings: List<OperationBinding<BmcWorld>>, extra: fn(BmcWorld, OperationCall) -> OperationStep<BmcWorld>) -> List<OperationBinding<BmcWorld>> {
-  list_append(
+fn without_power_control(bindings: std.types.List<v2.std.operation_realization.OperationBinding<gunbc.bmc_model.BmcWorld>>, extra: fn(gunbc.bmc_model.BmcWorld, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.bmc_model.BmcWorld>) -> std.types.List<v2.std.operation_realization.OperationBinding<gunbc.bmc_model.BmcWorld>> {
+  std.algebra.list_append(
     filter(bindings, b => b.at.operation != "ChassisPowerControl"),
-    OperationBinding { at: bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: extra },
+    v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisPowerControl"), handler: extra },
   )
 }
 
 test fn only_a_hermetic_run_admits_a_modeled_realization() -> Bool {
-  modeled_realization_admitted_in(mode: Hermetic)
-    && !modeled_realization_admitted_in(mode: Wet)
-    && !modeled_realization_admitted_in(mode: Record)
+  v2.std.operation_realization.modeled_realization_admitted_in(mode: std.execution_mode.Hermetic)
+    && !v2.std.operation_realization.modeled_realization_admitted_in(mode: std.execution_mode.Wet)
+    && !v2.std.operation_realization.modeled_realization_admitted_in(mode: std.execution_mode.Record)
 }
 
 fn boot_options_clear_with(boot_flag_data_1: String) -> Bool {
-  diagnostic.ipmi.Tool.ChassisBootOptionsClear(
-    bmc_host: "bmc.test.invalid" as NonEmptyStr,
-    username: "operator" as NonEmptyStr,
-    password_file: "/nonexistent/credential" as NonEmptyStr,
+  extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisBootOptionsClear(
+    bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr,
+    username: "operator" as std.types.NonEmptyStr,
+    password_file: "/nonexistent/credential" as std.types.NonEmptyStr,
     boot_flag_data_1: boot_flag_data_1,
-    boot_flag_data_2: ipmi_boot_flag_data_2_clear as String,
-    boot_flag_data_3: ipmi_boot_flag_data_3_clear as String,
-    boot_flag_data_4: ipmi_boot_flag_data_4_clear as String,
-    boot_flag_data_5: ipmi_boot_flag_data_5_clear as String,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent),
+    boot_flag_data_2: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_2_clear as String,
+    boot_flag_data_3: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_3_clear as String,
+    boot_flag_data_4: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_4_clear as String,
+    boot_flag_data_5: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_5_clear as String,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent),
   ).success
 }
 
 fn boot_options_clear() -> Bool {
-  boot_options_clear_with(boot_flag_data_1: ipmi_boot_flag_data_1_clear as String)
+  boot_options_clear_with(boot_flag_data_1: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_1_clear as String)
 }
 
 fn bootparam5_read() -> String {
-  let r = diagnostic.ipmi.Tool.ChassisBootParamGet(
-    bmc_host: "bmc.test.invalid" as NonEmptyStr,
-    username: "operator" as NonEmptyStr,
-    password_file: "/nonexistent/credential" as NonEmptyStr,
+  let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisBootParamGet(
+    bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr,
+    username: "operator" as std.types.NonEmptyStr,
+    password_file: "/nonexistent/credential" as std.types.NonEmptyStr,
     parameter: "5",
-    deadline: "5s" as NonEmptyStr,
-    kill_after: "1s" as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent),
+    deadline: "5s" as std.types.NonEmptyStr,
+    kill_after: "1s" as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent),
   )
   if r.success { r.stdout } else { "" }
 }
 
-fn override_is_cleared(w: BmcWorld?) -> Bool {
+fn override_is_cleared(w: gunbc.bmc_model.BmcWorld?) -> Bool {
   match w {
-    Present { value: world } => match world.boot_override {
-      BootOverrideNone => true
-      BootOverrideCdromEfiNextBoot => false
+    std.optional.Present { value: world } => match world.boot_override {
+      gunbc.bmc_model.BootOverrideNone => true
+      gunbc.bmc_model.BootOverrideCdromEfiNextBoot => false
       BootOverridePxeNextBoot => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn clearing_the_override_moves_the_world_and_the_read_after_it_says_so() -> Bool {
-  let seeded = bmc_with_override(world: world(power_on: true), over: BootOverrideCdromEfiNextBoot)
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: seeded, epoch: virtual_clock_origin())),
+  let seeded = gunbc.bmc_model.bmc_with_override(world: world(power_on: true), over: gunbc.bmc_model.BootOverrideCdromEfiNextBoot)
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: seeded, epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) {
       let before = bootparam5_read()
       let cleared = boot_options_clear()
@@ -677,7 +621,7 @@ test fn clearing_the_override_moves_the_world_and_the_read_after_it_says_so() ->
         && string_contains(s: after, pattern: "Boot Device Selector : No override")
     }
   ) {
-    WitnessReturned { value, route, state } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       value
         && route_operations(route: route) == ["ChassisBootParamGet", "ChassisBootOptionsClear", "ChassisBootParamGet"]
         && every_record_observed(route: route)
@@ -686,21 +630,21 @@ test fn clearing_the_override_moves_the_world_and_the_read_after_it_says_so() ->
   }
 }
 
-fn lying_clear_realization(initial: BmcWorld) -> OperationRealization<BmcWorld> {
-  OperationRealization {
+fn lying_clear_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.std.operation_realization.OperationRealization<gunbc.bmc_model.BmcWorld> {
+  v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: initial,
-    epoch: virtual_clock_origin(),
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: bmc_chassis_status_reply) },
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootParamGet"), handler: bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: bmc_bootparam_get_reply) },
-      OperationBinding {
-        at: bmc_ipmi_operation(operation: "ChassisBootOptionsClear"),
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: gunbc.bmc_dry_realization.bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: gunbc.bmc_dry_realization.bmc_chassis_status_reply) },
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootParamGet"), handler: gunbc.bmc_dry_realization.bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: gunbc.bmc_dry_realization.bmc_bootparam_get_reply) },
+      v2.std.operation_realization.OperationBinding {
+        at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootOptionsClear"),
         handler: fn(world, call) {
-          OperationObserved {
-            observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
+          v2.std.operation_realization.OperationObserved {
+            observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
             state: world,
-            elapsed: second(count: 1),
+            elapsed: std.measure.second(count: 1),
           }
         }
       },
@@ -710,8 +654,8 @@ fn lying_clear_realization(initial: BmcWorld) -> OperationRealization<BmcWorld> 
 }
 
 test fn a_clear_that_did_not_land_is_still_read_as_pending() -> Bool {
-  let seeded = bmc_with_override(world: world(power_on: true), over: BootOverrideCdromEfiNextBoot)
-  match evaluate_in_witness_frame(
+  let seeded = gunbc.bmc_model.bmc_with_override(world: world(power_on: true), over: gunbc.bmc_model.BootOverrideCdromEfiNextBoot)
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: modeled_frame(realization: lying_clear_realization(initial: seeded)),
     subject: fn(_scope) {
       let cleared = boot_options_clear()
@@ -719,7 +663,7 @@ test fn a_clear_that_did_not_land_is_still_read_as_pending() -> Bool {
       cleared && string_contains(s: after, pattern: "Boot parameter data: a014000000")
     }
   ) {
-    WitnessReturned { value, route, state } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       value
         && route_operations(route: route) == ["ChassisBootOptionsClear", "ChassisBootParamGet"]
         && !override_is_cleared(w: state)
@@ -728,49 +672,49 @@ test fn a_clear_that_did_not_land_is_still_read_as_pending() -> Bool {
 }
 
 test fn the_clear_is_the_specifications_write_and_no_other_bytes_are_sent() -> Bool {
-  ipmi_boot_flags_clear_data_states_invalid()
-    && match evaluate_in_witness_frame(
-      frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: bmc_with_override(world: world(power_on: true), over: BootOverrideCdromEfiNextBoot), epoch: virtual_clock_origin())),
+  extdeps.bmc.ipmi_boot_selection.ipmi_boot_flags_clear_data_states_invalid()
+    && match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: gunbc.bmc_model.bmc_with_override(world: world(power_on: true), over: gunbc.bmc_model.BootOverrideCdromEfiNextBoot), epoch: v2.std.operation_realization.virtual_clock_origin())),
       subject: fn(_scope) { boot_options_clear_with(boot_flag_data_1: "0x80") }
     ) {
-      WitnessRefused { diagnostic, route } =>
-        refused_with(reason_part: "boot-flag data other than the invalid flag bytes", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+      v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+        refused_with(reason_part: "boot-flag data other than the invalid flag bytes", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
           && route_operations(route: route) == ["ChassisBootOptionsClear"]
           && match route.first() {
-            Present { value: r } => match r.outcome { DispatchHarnessFault { reason: _ } => true _ => false }
-            Absent => false
+            std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchHarnessFault { reason: _ } => true _ => false }
+            std.optional.Absent => false
           }
       _ => false
     }
-    && (ipmitool_bootdev_cdrom_reply_standing.capture == bootdev_cdrom_echo_capture)
+    && (extdeps.bmc.ipmitool_observed_output.ipmitool_bootdev_cdrom_reply_standing.capture == extdeps.bmc.ipmitool_observed_output.bootdev_cdrom_echo_capture)
 }
 
-fn clear_prints_no_bytes_realization(initial: BmcWorld) -> OperationRealization<BmcWorld> {
-  OperationRealization {
+fn clear_prints_no_bytes_realization(initial: gunbc.bmc_model.BmcWorld) -> v2.std.operation_realization.OperationRealization<gunbc.bmc_model.BmcWorld> {
+  v2.std.operation_realization.OperationRealization {
     identity: realization_identity,
     initial: initial,
-    epoch: virtual_clock_origin(),
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisStatus"), handler: bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: bmc_chassis_status_reply) },
-      OperationBinding { at: bmc_ipmi_operation(operation: "ChassisBootParamGet"), handler: bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: bmc_bootparam_get_reply) },
-      OperationBinding {
-        at: bmc_ipmi_operation(operation: "ChassisBootOptionsClear"),
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus"), handler: gunbc.bmc_dry_realization.bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: gunbc.bmc_dry_realization.bmc_chassis_status_reply) },
+      v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootParamGet"), handler: gunbc.bmc_dry_realization.bmc_lift(get: fn(w) { w }, put: fn(w, next) { next }, reply: gunbc.bmc_dry_realization.bmc_bootparam_get_reply) },
+      v2.std.operation_realization.OperationBinding {
+        at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootOptionsClear"),
         handler: fn(world, call) {
-          match bmc_boot_options_clear_reply(world: world, call: call) {
-            BmcReplyFault { reason: r } => OperationHarnessFault { reason: r }
-            BmcRefused { exit_code: code, stderr: err, world: w } => OperationObserved {
-              observation: ShellObserved { observation: ShellProcessExited { exit_code: code, stdout: "", stderr: err } },
+          match gunbc.bmc_dry_realization.bmc_boot_options_clear_reply(world: world, call: call) {
+            gunbc.bmc_dry_realization.BmcReplyFault { reason: r } => OperationHarnessFault { reason: r }
+            gunbc.bmc_dry_realization.BmcRefused { exit_code: code, stderr: err, world: w } => v2.std.operation_realization.OperationObserved {
+              observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: "", stderr: err } },
               state: w,
-              elapsed: second(count: 1),
+              elapsed: std.measure.second(count: 1),
             }
-            BmcReplied { stdout: out, world: w } => if out == "" {
-              OperationObserved {
-                observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: out, stderr: "" } },
+            gunbc.bmc_dry_realization.BmcReplied { stdout: out, world: w } => if out == "" {
+              v2.std.operation_realization.OperationObserved {
+                observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: out, stderr: "" } },
                 state: w,
-                elapsed: second(count: 1),
+                elapsed: std.measure.second(count: 1),
               }
             } else {
-              OperationHarnessFault { reason: "the dry clear printed bytes; a raw Set System Boot Options echoes nothing, and the verdict of a clear is the parameter-5 readback" as NonEmptyStr }
+              OperationHarnessFault { reason: "the dry clear printed bytes; a raw Set System Boot Options echoes nothing, and the verdict of a clear is the parameter-5 readback" as std.types.NonEmptyStr }
             }
           }
         }
@@ -781,8 +725,8 @@ fn clear_prints_no_bytes_realization(initial: BmcWorld) -> OperationRealization<
 }
 
 test fn the_clear_prints_no_bytes_and_the_readback_says_whether_it_landed() -> Bool {
-  let seeded = bmc_with_override(world: world(power_on: true), over: BootOverrideCdromEfiNextBoot)
-  match evaluate_in_witness_frame(
+  let seeded = gunbc.bmc_model.bmc_with_override(world: world(power_on: true), over: gunbc.bmc_model.BootOverrideCdromEfiNextBoot)
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: modeled_frame(realization: clear_prints_no_bytes_realization(initial: seeded)),
     subject: fn(_scope) {
       let cleared = boot_options_clear()
@@ -790,7 +734,7 @@ test fn the_clear_prints_no_bytes_and_the_readback_says_whether_it_landed() -> B
       cleared && string_contains(s: after, pattern: "Boot parameter data: 0000000000")
     }
   ) {
-    WitnessReturned { value, route, state } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       value
         && route_operations(route: route) == ["ChassisBootOptionsClear", "ChassisBootParamGet"]
         && override_is_cleared(w: state)
@@ -799,64 +743,64 @@ test fn the_clear_prints_no_bytes_and_the_readback_says_whether_it_landed() -> B
 }
 
 fn sdr_elist_verbose_call() -> Bool {
-  let r = diagnostic.ipmi.Tool.SdrElistVerbose(
-    bmc_host: "bmc.test.invalid" as NonEmptyStr,
-    username: "operator" as NonEmptyStr,
-    password_file: "/nonexistent/credential" as NonEmptyStr,
+  let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SdrElistVerbose(
+    bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr,
+    username: "operator" as std.types.NonEmptyStr,
+    password_file: "/nonexistent/credential" as std.types.NonEmptyStr,
     deadline: "30",
     kill_after: "5",
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: Absent),
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent),
   )
   r.success
 }
 
 test fn a_dispatched_verbose_sdr_read_faults_with_the_grounding_reason() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: virtual_clock_origin())),
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: world(power_on: true), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { sdr_elist_verbose_call() }
   ) {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "no committed verbose SDR capture", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "no committed verbose SDR capture", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && route_operations(route: route) == ["SdrElistVerbose"]
         && match route.first() {
-          Present { value: r } => match r.outcome { DispatchHarnessFault { reason: _ } => true _ => false }
-          Absent => false
+          std.optional.Present { value: r } => match r.outcome { v2.std.operation_realization.DispatchHarnessFault { reason: _ } => true _ => false }
+          std.optional.Absent => false
         }
     _ => false
   }
 }
 
-fn unit_sdr_record(sensor_type: String, name: String, number: String, status: String, entity: String, reading: String) -> BmcSdrRecord {
-  BmcSdrRecord {
-    sensor_type: sensor_type as NonEmptyStr,
-    line: SdrTypeLine { name: name as NonEmptyStr, sensor_number: number as NonEmptyStr, status: status as NonEmptyStr, entity_id: entity as NonEmptyStr, reading_text: reading as NonEmptyStr },
+fn unit_sdr_record(sensor_type: String, name: String, number: String, status: String, entity: String, reading: String) -> gunbc.bmc_model.BmcSdrRecord {
+  gunbc.bmc_model.BmcSdrRecord {
+    sensor_type: sensor_type as std.types.NonEmptyStr,
+    line: extdeps.bmc.ipmi_sdr.SdrTypeLine { name: name as std.types.NonEmptyStr, sensor_number: number as std.types.NonEmptyStr, status: status as std.types.NonEmptyStr, entity_id: entity as std.types.NonEmptyStr, reading_text: reading as std.types.NonEmptyStr },
   }
 }
 
-fn fan_round_surface(temps: List<BmcSdrRecord>, fans: List<BmcSdrRecord>) -> BmcWorld {
-  bmc_with_record_surfaces(world: bmc_world(power: BmcPowerOn), surfaces: BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
+fn fan_round_surface(temps: std.types.List<gunbc.bmc_model.BmcSdrRecord>, fans: std.types.List<gunbc.bmc_model.BmcSdrRecord>) -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_record_surfaces(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOn), surfaces: gunbc.bmc_model.BmcRecordSurfaces { mc_info: none, sol_configuration: none, ethernet_interface: none, boot_options: none,
     manager_date_time: none,
     log_services: none,
     account_events: none,
     virtual_media: none,
     sensors: none,
-    ipmi_sdr: Present { value: concat(temps, fans) },
+    ipmi_sdr: std.optional.Present { value: concat(temps, fans) },
   })
 }
 
-fn fan_round_subject() -> FanObservationRound {
-  observe_fan_round(bmc_host: "bmc.test.invalid" as NonEmptyStr, username: "operator" as NonEmptyStr, password_file: "/nonexistent/credential" as NonEmptyStr, round_index: 0, cipher_suite: Absent, observed_at: "2026-10-31T00:00:00Z" as NonEmptyStr)
+fn fan_round_subject() -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+  gunbc.machine_intake.bmc_fan_observation.observe_fan_round(bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr, username: "operator" as std.types.NonEmptyStr, password_file: "/nonexistent/credential" as std.types.NonEmptyStr, round_index: 0, cipher_suite: std.optional.Absent, observed_at: "2026-10-31T00:00:00Z" as std.types.NonEmptyStr)
 }
 
 test fn a_round_whose_thermal_rows_all_decode_never_asks_for_the_verbose_read() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: fan_round_surface([unit_sdr_record("Temperature", "CPU0_Temp", "01h", "ok", "3.1", "45 degrees C")], [unit_sdr_record("Fan", "FAN4_0_Speed", "00h", "ok", "29.1", "5700 RPM")]), epoch: virtual_clock_origin())),
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: fan_round_surface([unit_sdr_record("Temperature", "CPU0_Temp", "01h", "ok", "3.1", "45 degrees C")], [unit_sdr_record("Fan", "FAN4_0_Speed", "00h", "ok", "29.1", "5700 RPM")]), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { fan_round_subject() }
   ) {
-    WitnessReturned { value, route } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
       route_operations(route: route) == ["ChassisStatus", "SdrTypeList", "SdrTypeList"]
         && match value.verbose {
-          SdrVerboseNotRequired => true
+          gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired => true
           _ => false
         }
     _ => false
@@ -864,12 +808,12 @@ test fn a_round_whose_thermal_rows_all_decode_never_asks_for_the_verbose_read() 
 }
 
 test fn a_round_left_with_an_unread_thermal_row_asks_for_the_verbose_read_in_the_same_round() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: modeled_frame(realization: bmc_dry_realization(identity: realization_identity, initial: fan_round_surface([unit_sdr_record("Temperature", "PSU2_Status", "EBh", "ok", "0.0", " ")], [unit_sdr_record("Fan", "FAN4_0_Speed", "00h", "ok", "29.1", "5700 RPM")]), epoch: virtual_clock_origin())),
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: modeled_frame(realization: gunbc.bmc_dry_realization.bmc_dry_realization(identity: realization_identity, initial: fan_round_surface([unit_sdr_record("Temperature", "PSU2_Status", "EBh", "ok", "0.0", " ")], [unit_sdr_record("Fan", "FAN4_0_Speed", "00h", "ok", "29.1", "5700 RPM")]), epoch: v2.std.operation_realization.virtual_clock_origin())),
     subject: fn(_scope) { fan_round_subject() }
   ) {
-    WitnessRefused { diagnostic, route } =>
-      refused_with(reason_part: "no committed verbose SDR capture", result_reason: witness_diagnostic_rendered_reason(diagnostic: diagnostic))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route } =>
+      refused_with(reason_part: "no committed verbose SDR capture", result_reason: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic))
         && route_operations(route: route) == ["ChassisStatus", "SdrTypeList", "SdrTypeList", "SdrElistVerbose"]
     _ => false
   }

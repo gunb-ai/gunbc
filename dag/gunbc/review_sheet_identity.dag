@@ -1,46 +1,33 @@
 module gunbc.review_sheet_identity
 
-import std.types { NonEmptyStr, String, List, Bool }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import gunbc.review_sheet_drive_converge {
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SheetDuplicated,
-  SheetSearchIncomplete,
-  SheetPageIncomplete,
-  SheetSearchUnreadable,
-}
 
 type ReviewSheetIdentitySubject {
-  drive_id: NonEmptyStr
-  marker_key: NonEmptyStr
-  marker_value: NonEmptyStr
-  current_marker_field: NonEmptyStr
-  superseded_marker_field: NonEmptyStr
+  drive_id: std.types.NonEmptyStr
+  marker_key: std.types.NonEmptyStr
+  marker_value: std.types.NonEmptyStr
+  current_marker_field: std.types.NonEmptyStr
+  superseded_marker_field: std.types.NonEmptyStr
 }
 
 
 type LegacySearchVisibilityBasis
   = PositiveFindEstablishesVisibility
-  | SearchVisibilityUnresolved { cause: NonEmptyStr }
+  | SearchVisibilityUnresolved { cause: std.types.NonEmptyStr }
 
 type LegacyFileSelection {
   subject: ReviewSheetIdentitySubject
-  file_id: NonEmptyStr
-  basis: NonEmptyStr
+  file_id: std.types.NonEmptyStr
+  basis: std.types.NonEmptyStr
 }
 
 type LegacyExtentEvidence
-  = LegacyExtentAbsentByOperator { subject: ReviewSheetIdentitySubject, basis: NonEmptyStr }
+  = LegacyExtentAbsentByOperator { subject: ReviewSheetIdentitySubject, basis: std.types.NonEmptyStr }
   | LegacySearchObserved {
       subject: ReviewSheetIdentitySubject,
-      observation: ReviewSpreadsheetObservation,
+      observation: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
       visibility_basis: LegacySearchVisibilityBasis,
     }
-  | LegacyExtentUnresolved { subject: ReviewSheetIdentitySubject, cause: NonEmptyStr }
+  | LegacyExtentUnresolved { subject: ReviewSheetIdentitySubject, cause: std.types.NonEmptyStr }
 
 fn legacy_extent_evidence_subject(e: LegacyExtentEvidence) -> ReviewSheetIdentitySubject {
   match e {
@@ -52,11 +39,11 @@ fn legacy_extent_evidence_subject(e: LegacyExtentEvidence) -> ReviewSheetIdentit
 
 type ReviewSheetIdentityDisposition
   = ReviewSheetIdentityAbsent
-  | ReviewSheetSingleLineage { file_id: NonEmptyStr }
-  | ReviewSheetLegacyOnlyLineage { file_id: NonEmptyStr }
-  | ReviewSheetConflictingLineages { current_file_ids: List<String>, legacy: LegacyExtentVerdict }
-  | CurrentMarkerObservedLegacyExtentUnresolved { file_id: NonEmptyStr, cause: NonEmptyStr }
-  | ReviewSheetIdentityUnreadable { cause: NonEmptyStr }
+  | ReviewSheetSingleLineage { file_id: std.types.NonEmptyStr }
+  | ReviewSheetLegacyOnlyLineage { file_id: std.types.NonEmptyStr }
+  | ReviewSheetConflictingLineages { current_file_ids: std.types.List<String>, legacy: LegacyExtentVerdict }
+  | CurrentMarkerObservedLegacyExtentUnresolved { file_id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ReviewSheetIdentityUnreadable { cause: std.types.NonEmptyStr }
 
 type ReviewSheetIdentityStanding sole_constructor {
   subject: ReviewSheetIdentitySubject
@@ -66,7 +53,7 @@ type ReviewSheetIdentityStanding sole_constructor {
 
 fn review_sheet_identity_standing(
   subject: ReviewSheetIdentitySubject,
-  current: ReviewSpreadsheetObservation,
+  current: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
   legacy: LegacyExtentEvidence,
 ) -> ReviewSheetIdentityStanding {
   if subject == legacy_extent_evidence_subject(e: legacy) {
@@ -79,7 +66,7 @@ fn review_sheet_identity_standing(
     ReviewSheetIdentityStanding {
       subject: subject,
       disposition: ReviewSheetIdentityUnreadable {
-        cause: "the legacy-extent evidence names a different identity subject, so it establishes nothing about this one" as NonEmptyStr,
+        cause: "the legacy-extent evidence names a different identity subject, so it establishes nothing about this one" as std.types.NonEmptyStr,
       },
       evidence: legacy,
     }
@@ -88,41 +75,41 @@ fn review_sheet_identity_standing(
 
 fn review_sheet_identity_standing_disposition(
   subject: ReviewSheetIdentitySubject,
-  current: ReviewSpreadsheetObservation,
+  current: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
   legacy: LegacyExtentEvidence,
 ) -> ReviewSheetIdentityDisposition {
   review_sheet_identity_standing(subject: subject, current: current, legacy: legacy).disposition
 }
 
 fn internal_disposition_over_matching_subject(
-  current: ReviewSpreadsheetObservation,
+  current: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
   legacy: LegacyExtentEvidence,
 ) -> ReviewSheetIdentityDisposition {
   match current {
-    SheetSearchUnreadable { reason: r } => ReviewSheetIdentityUnreadable { cause: r }
-    SheetSearchIncomplete =>
+    gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: r } => ReviewSheetIdentityUnreadable { cause: r }
+    gunbc.review_sheet_drive_converge.SheetSearchIncomplete =>
       ReviewSheetIdentityUnreadable {
-        cause: "Drive reported incompleteSearch for the current marker, so exactly-one is not established" as NonEmptyStr,
+        cause: "Drive reported incompleteSearch for the current marker, so exactly-one is not established" as std.types.NonEmptyStr,
       }
-    SheetPageIncomplete { next_page_token: _ } =>
+    gunbc.review_sheet_drive_converge.SheetPageIncomplete { next_page_token: _ } =>
       ReviewSheetIdentityUnreadable {
-        cause: "the current-marker listing is one page of several, so a second current-marked file may sit unread" as NonEmptyStr,
+        cause: "the current-marker listing is one page of several, so a second current-marked file may sit unread" as std.types.NonEmptyStr,
       }
-    SheetDuplicated { file_ids: ids } =>
+    gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: ids } =>
       ReviewSheetConflictingLineages {
         current_file_ids: ids,
         legacy: legacy_extent_verdict(evidence: legacy),
       }
-    SheetObservedOne { file_id: current_id } =>
+    gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: current_id } =>
       internal_disposition_over_current_hit(current_id: current_id, legacy: legacy)
-    SheetAbsent => internal_disposition_over_current_absence(legacy: legacy)
+    gunbc.review_sheet_drive_converge.SheetAbsent => internal_disposition_over_current_absence(legacy: legacy)
   }
 }
 
 type LegacyExtentVerdict
   = LegacyExtentSettledEmpty
-  | LegacyExtentFound { file_ids: List<String> }
-  | LegacyExtentUnsettled { cause: NonEmptyStr }
+  | LegacyExtentFound { file_ids: std.types.List<String> }
+  | LegacyExtentUnsettled { cause: std.types.NonEmptyStr }
 
 fn legacy_extent_verdict(evidence: LegacyExtentEvidence) -> LegacyExtentVerdict {
   match evidence {
@@ -130,22 +117,22 @@ fn legacy_extent_verdict(evidence: LegacyExtentEvidence) -> LegacyExtentVerdict 
     LegacyExtentUnresolved { subject: _, cause: c } => LegacyExtentUnsettled { cause: c }
     LegacySearchObserved { subject: _, observation: o, visibility_basis: v } =>
       match o {
-        SheetObservedOne { file_id: f } => LegacyExtentFound { file_ids: [f as String] }
-        SheetDuplicated { file_ids: ids } => LegacyExtentFound { file_ids: ids }
-        SheetSearchUnreadable { reason: r } => LegacyExtentUnsettled { cause: r }
-        SheetSearchIncomplete =>
+        gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: f } => LegacyExtentFound { file_ids: [f as String] }
+        gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: ids } => LegacyExtentFound { file_ids: ids }
+        gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: r } => LegacyExtentUnsettled { cause: r }
+        gunbc.review_sheet_drive_converge.SheetSearchIncomplete =>
           LegacyExtentUnsettled {
-            cause: "Drive reported incompleteSearch for the superseded marker, so the legacy extent is not established" as NonEmptyStr,
+            cause: "Drive reported incompleteSearch for the superseded marker, so the legacy extent is not established" as std.types.NonEmptyStr,
           }
-        SheetPageIncomplete { next_page_token: _ } =>
+        gunbc.review_sheet_drive_converge.SheetPageIncomplete { next_page_token: _ } =>
           LegacyExtentUnsettled {
-            cause: "the superseded-marker listing is one page of several, so the legacy extent is not established" as NonEmptyStr,
+            cause: "the superseded-marker listing is one page of several, so the legacy extent is not established" as std.types.NonEmptyStr,
           }
-        SheetAbsent =>
+        gunbc.review_sheet_drive_converge.SheetAbsent =>
           match v {
                 PositiveFindEstablishesVisibility =>
               LegacyExtentUnsettled {
-                cause: "the legacy search returned nothing and the only visibility basis on offer was a positive find, which this observation did not make" as NonEmptyStr,
+                cause: "the legacy search returned nothing and the only visibility basis on offer was a positive find, which this observation did not make" as std.types.NonEmptyStr,
               }
             SearchVisibilityUnresolved { cause: c } => LegacyExtentUnsettled { cause: c }
           }
@@ -154,7 +141,7 @@ fn legacy_extent_verdict(evidence: LegacyExtentEvidence) -> LegacyExtentVerdict 
 }
 
 fn internal_disposition_over_current_hit(
-  current_id: NonEmptyStr,
+  current_id: std.types.NonEmptyStr,
   legacy: LegacyExtentEvidence,
 ) -> ReviewSheetIdentityDisposition {
   match legacy_extent_verdict(evidence: legacy) {
@@ -183,16 +170,16 @@ fn internal_disposition_over_current_absence(
       match first(ids) {
         Present { value: only } =>
           if ids == [only] {
-            ReviewSheetLegacyOnlyLineage { file_id: only as NonEmptyStr }
+            ReviewSheetLegacyOnlyLineage { file_id: only as std.types.NonEmptyStr }
           } else {
             ReviewSheetConflictingLineages { current_file_ids: [], legacy: LegacyExtentFound { file_ids: ids } }
           }
         Absent =>
           ReviewSheetIdentityUnreadable {
-            cause: "the legacy extent reported a find with no file ids, which no producer should emit" as NonEmptyStr,
+            cause: "the legacy extent reported a find with no file ids, which no producer should emit" as std.types.NonEmptyStr,
           }
       }
   }
 }
 
-data review_sheet_identity_consumer_frontier_rows: List<FrontierRow> = []
+data review_sheet_identity_consumer_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = []

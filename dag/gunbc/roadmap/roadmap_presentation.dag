@@ -1,82 +1,6 @@
 module gunbc.roadmap.roadmap_presentation
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_nesting { RoadmapMembership, roadmap_memberships }
-import gunbc.roadmap.roadmap_issue_status {
-  IssueDisplayStatus, DisplayReady, DisplayAssigned, DisplayActive, DisplayReview, DisplayBlocked,
-  DisplayReturned, DisplayDone, DisplayRetired, DisplayUnknown,
-  issue_display_status_label, issue_display_status_sort_rank,
-}
-import std.types { Map }
-import gunbc.roadmap.roadmap_readiness {
-  ReadinessGap, NodeReadiness, ReadyToDispatch, NotReady, node_readiness, readiness_text, readiness_reason_text,
-  readiness_is_dispatchable, readiness_gap_blockers, readiness_text_with_retired, readiness_reason_text_with_retired,
-}
-import gunbc.roadmap.roadmap_project { node_project_membership_in, MembershipMember, RoadmapMembershipIndex, membership_index, project_member_ids_in }
 
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapNodeStanding, IssueAssignmentProjection, RoadmapStandings, StandingsUnobserved, NodeStandingRow,
-  NodeOpen, NodeClaimed, NodeInProgress, NodeBlocked, NodeHandedBack, NodeReadyForReview, NodeForked, NodeHistoryIncomplete,
-  NodeRetired, NodeAccepted, standing_for_node,
-}
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, Pointer,
-  roadmap_primary_parent,
-  RoadmapParent, TopLevel, UnderParent,
-  WorkItemDispatch, NotDispatchable, Dispatchable,
-  node_sizing_derivation, roadmap_node_minted_identity,
-}
-import gunbc.roadmap.roadmap_sizing {
-  NodeSizingDerivation, SizingDerived, SizingNotDerivable,
-  intricacy_label, volume_label,
-}
-import gunbc.roadmap.roadmap_status { ticket_outputs, ticket_needs, ticket_checks,
-  RoadmapItem, DerivableLine, AuthoredLine, PlainLine, TicketLine,
-  item_is_done,
-  line_ticket, TicketFields,
-}
-import gunbc.roadmap.roadmap_spawner {
-  node_is_spawnable, node_is_upcoming,
-  ReadinessGraph, readiness_graph, node_readiness_in_graph,
-}
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchIdentity, LaunchHostStanding, LaunchGraphStanding, LaunchAdmission, LaunchAdmitted, LaunchRefused, launch_admission, launch_admission_label, launch_admission_reason,
-}
-import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, launch_cause_label }
-import gunbc.roadmap.roadmap_provider_events {
-  provider_execution_activity,
-  ProviderEventsRefused, ProviderAwaitingSeat }
-import gunbc.auth.profile_projection { PrincipalProfile }
-import gunbc.roadmap.roadmap_fleet_components { spark_host_component_paths }
-import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegmentKind, WorkflowSegment, WorkflowSegmentState,
-  WorkflowSegmentPending, WorkflowSegmentActive, WorkflowSegmentComplete,
-  WorkflowSegmentFailed, WorkflowSegmentRefused, WorkflowSegmentStopped,
-  EnvironmentWorkflowSegment, WorkspaceWorkflowSegment, AgentWorkflowSegment,
-  SubmissionWorkflowSegment,
-  VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment,
-  GoalAuditWorkflowSegment,
-  workflow_segment_kind_label,
-  workflow_segment_state_key, workflow_segment_detail_bounded, workflow_segment_detail_entries,
-}
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
-import gunbc.roadmap.roadmap_workflow_command {
-  legacy_attempt_supersedable_label,
-  attempt_key_short_form,
-}
-import gunbc.workflow_reconcile { WorkflowReconcileReport }
-import extdeps.languages.json.emit {
-  JsonValue, json_object, json_kv, json_string, json_int, json_array,
-}
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence, WorkerProcessUnobserved, WorkerProcessAbsent,
-  WorkerProcessRunning, WorkerProcessExited, WorkerProcessSignaled,
-  worker_process_evidence_label,
-}
-import gunbc.harness.harness_throughput {
-  HarnessThroughput, HarnessRoundLedger, RoundsUnobserved, throughput_cell_text, harness_throughput_from_ledger,
-  RoundSegment, RoundSegmentKind, ReadRound, WriteRound, ReasonRound, UnmeasuredRound, round_segments,
-}
 
 type ActivityAttention
   = ActivityRoutine
@@ -91,7 +15,7 @@ type ActivityView
   = NoActiveWork
   | ActiveWork {
       summary: String
-      obligations: List<WorkflowSegment>
+      obligations: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>
       remaining_obligation_count: Int
       current_activity: String
       attention: ActivityAttention
@@ -101,7 +25,7 @@ type ActivityView
       summary: String
       located_reason: String
       evidence: List<ActivityEvidenceRow>
-      obligations: List<WorkflowSegment>
+      obligations: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>
     }
   | LegacySupersedableAttempt {
       summary: String
@@ -112,7 +36,7 @@ type ActivityView
   | CompletedWork {
       outcome: String
       evidence: List<ActivityEvidenceRow>
-      obligations: List<WorkflowSegment>
+      obligations: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>
     }
   | ActivityUnobservable {
       reason: String
@@ -120,7 +44,7 @@ type ActivityView
 
 type WorkAttemptFacts
   = NoActiveAttempt
-  | ActiveAttempt { progress: WorkflowAttemptProgress }
+  | ActiveAttempt { progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress }
   | AttemptUnobservable { reason: String }
 
 type ActionAvailability
@@ -142,7 +66,7 @@ type WorkAction {
   priority: ActionPriority
   label: String
   detail: String
-  launch: LaunchIdentity?
+  launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity?
 }
 
 type ActionView {
@@ -155,8 +79,8 @@ type WorkLifecycle
   | ReviewLifecycle
   | DoneLifecycle
 
-fn work_lifecycle(rn: RoadmapNode, merged: List<Int>) -> WorkLifecycle {
-  if item_is_done(item: rn.line, merged: merged) { ReviewLifecycle } else { OpenLifecycle }
+fn work_lifecycle(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>) -> WorkLifecycle {
+  if gunbc.roadmap.roadmap_status.item_is_done(item: rn.line, merged: merged) { ReviewLifecycle } else { OpenLifecycle }
 }
 
 fn work_lifecycle_key(l: WorkLifecycle) -> String {
@@ -177,41 +101,41 @@ fn lifecycle_chip_renders(l: WorkLifecycle) -> Bool {
 
 type WorkScheduling
   = SchedulingReady
-  | SchedulingNotReady { missing: List<ReadinessGap> }
+  | SchedulingNotReady { missing: List<gunbc.roadmap.roadmap_readiness.ReadinessGap> }
 
 fn row_graph(
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
   receipt_mismatched: List<RoadmapNodeId>,
-) -> ReadinessGraph {
-  readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
+) -> gunbc.roadmap.roadmap_spawner.ReadinessGraph {
+  gunbc.roadmap.roadmap_spawner.readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
-fn work_readiness_in(rn: RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
-  node_readiness_in_graph(node: rn, graph: graph, merged: merged)
+fn work_readiness_in(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: gunbc.roadmap.roadmap_spawner.ReadinessGraph, merged: List<Int>) -> gunbc.roadmap.roadmap_readiness.NodeReadiness {
+  gunbc.roadmap.roadmap_spawner.node_readiness_in_graph(node: rn, graph: graph, merged: merged)
 }
 
 fn work_readiness(
-  rn: RoadmapNode,
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
+  rn: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
   receipt_mismatched: List<RoadmapNodeId>,
   merged: List<Int>,
-) -> NodeReadiness {
+) -> gunbc.roadmap.roadmap_readiness.NodeReadiness {
   work_readiness_in(
     rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     merged: merged,
   )
 }
 
-fn work_scheduling_in(rn: RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> WorkScheduling {
+fn work_scheduling_in(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: gunbc.roadmap.roadmap_spawner.ReadinessGraph, merged: List<Int>) -> WorkScheduling {
   match work_readiness_in(rn: rn, graph: graph, merged: merged) {
-    ReadyToDispatch => SchedulingReady
-    NotReady { missing } => SchedulingNotReady { missing: missing }
+    gunbc.roadmap.roadmap_readiness.ReadyToDispatch => SchedulingReady
+    gunbc.roadmap.roadmap_readiness.NotReady { missing } => SchedulingNotReady { missing: missing }
   }
 }
 
@@ -222,14 +146,14 @@ type UnmetPrerequisites
 fn row_unmet_prerequisites(view: WorkRowView) -> UnmetPrerequisites {
   match view.scheduling {
     SchedulingReady => UnmetPrerequisitesAssessed { ids: [] }
-    SchedulingNotReady { missing } => UnmetPrerequisitesAssessed { ids: flat_map(missing, g => readiness_gap_blockers(g: g)) }
+    SchedulingNotReady { missing } => UnmetPrerequisitesAssessed { ids: flat_map(missing, g => gunbc.roadmap.roadmap_readiness.readiness_gap_blockers(g: g)) }
   }
 }
 
 fn work_scheduling(
-  rn: RoadmapNode,
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
+  rn: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
   receipt_mismatched: List<RoadmapNodeId>,
@@ -285,7 +209,7 @@ type DisclosureView
 
 type WorkRowView {
   node_id: String
-  identity: MintedIdentity
+  identity: gunbc.planning.piece.MintedIdentity
   headline: String
   summary: String?
   lifecycle: WorkLifecycle
@@ -294,12 +218,12 @@ type WorkRowView {
   action: ActionView
   supporting_facts: List<SupportingFact>
   disclosure: DisclosureView
-  rounds: HarnessRoundLedger
+  rounds: gunbc.harness.harness_throughput.HarnessRoundLedger
   worker_alive: Bool
-  standing: RoadmapNodeStanding?
-  assignment: IssueAssignmentProjection?
+  standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?
+  assignment: gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection?
   attempt_stale: Bool
-  profiles: List<PrincipalProfile>
+  profiles: List<gunbc.auth.profile_projection.PrincipalProfile>
   retired_blockers: List<String>
 }
 
@@ -321,21 +245,21 @@ fn stale_attempt_nodes(observations: List<AttemptRevisionObservation>, current_r
   }
 }
 
-fn dispatch_fact(d: WorkItemDispatch) -> List<SupportingFact> {
+fn dispatch_fact(d: gunbc.roadmap.roadmap_model.WorkItemDispatch) -> List<SupportingFact> {
   match d {
-    NotDispatchable => []
-    Dispatchable { repo, acceptance: _ } =>
+    gunbc.roadmap.roadmap_model.NotDispatchable => []
+    gunbc.roadmap.roadmap_model.Dispatchable { repo, acceptance: _ } =>
       [ SupportingFact { label: "repo", value: repo, href: "" } ]
   }
 }
 
-fn sizing_fact(d: NodeSizingDerivation) -> List<SupportingFact> {
+fn sizing_fact(d: gunbc.roadmap.roadmap_sizing.NodeSizingDerivation) -> List<SupportingFact> {
   match d {
-    SizingNotDerivable { subject: _, detail: _ } => []
-    SizingDerived { subject: _, sizing } =>
+    gunbc.roadmap.roadmap_sizing.SizingNotDerivable { subject: _, detail: _ } => []
+    gunbc.roadmap.roadmap_sizing.SizingDerived { subject: _, sizing } =>
       [ SupportingFact {
           label: "sizing",
-          value: join(["i:", intricacy_label(i: sizing.intricacy), " v:", volume_label(v: sizing.volume)], ""),
+          value: join(["i:", gunbc.roadmap.roadmap_sizing.intricacy_label(i: sizing.intricacy), " v:", gunbc.roadmap.roadmap_sizing.volume_label(v: sizing.volume)], ""),
           href: "",
         } ]
   }
@@ -345,25 +269,25 @@ fn owner_fact(owner: String) -> List<SupportingFact> {
   if owner == "" { [] } else { [ SupportingFact { label: "owner", value: join(["@", owner], ""), href: "" } ] }
 }
 
-fn carrier_facts(carriers: List<Pointer>) -> List<SupportingFact> {
+fn carrier_facts(carriers: List<gunbc.roadmap.roadmap_model.Pointer>) -> List<SupportingFact> {
   map(carriers, p => SupportingFact { label: "carrier", value: p.label, href: p.path })
 }
 
-fn component_fact(carriers: List<Pointer>) -> List<SupportingFact> {
+fn component_fact(carriers: List<gunbc.roadmap.roadmap_model.Pointer>) -> List<SupportingFact> {
   if any(carriers, p => starts_with(s: p.path, prefix: "dag/gunbc/spark/")) {
-    [ SupportingFact { label: "component", value: join(spark_host_component_paths(), " · "), href: "" } ]
+    [ SupportingFact { label: "component", value: join(gunbc.roadmap.roadmap_fleet_components.spark_host_component_paths(), " · "), href: "" } ]
   } else {
     []
   }
 }
 
-fn row_supporting_facts(rn: RoadmapNode) -> List<SupportingFact> {
+fn row_supporting_facts(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> List<SupportingFact> {
   concat(
     owner_fact(owner: rn.owner),
     concat(
       dispatch_fact(d: rn.dispatch),
       concat(
-        sizing_fact(d: node_sizing_derivation(rn: rn)),
+        sizing_fact(d: gunbc.roadmap.roadmap_model.node_sizing_derivation(rn: rn)),
         concat(carrier_facts(carriers: rn.carriers), component_fact(carriers: rn.carriers)),
       ),
     ),
@@ -393,16 +317,16 @@ fn legacy_lead(full: String) -> String {
   }
 }
 
-fn row_headline(line: RoadmapItem) -> String {
+fn row_headline(line: gunbc.roadmap.roadmap_status.RoadmapItem) -> String {
   match line {
-    TicketLine { ticket } => ticket.headline
-    DerivableLine { prs: _, title, description: _ } => legacy_lead(full: title)
-    AuthoredLine { content } => legacy_lead(full: content)
-    PlainLine { content } => legacy_lead(full: content)
+    gunbc.roadmap.roadmap_status.TicketLine { ticket } => ticket.headline
+    gunbc.roadmap.roadmap_status.DerivableLine { prs: _, title, description: _ } => legacy_lead(full: title)
+    gunbc.roadmap.roadmap_status.AuthoredLine { content } => legacy_lead(full: content)
+    gunbc.roadmap.roadmap_status.PlainLine { content } => legacy_lead(full: content)
   }
 }
 
-fn row_summary(line: RoadmapItem) -> String? {
+fn row_summary(line: gunbc.roadmap.roadmap_status.RoadmapItem) -> String? {
   none
 }
 
@@ -410,24 +334,24 @@ fn disclosure_field(identity: TicketFieldIdentity, label: String, value: String)
   if value == "" { [] } else { [ DisclosureField { identity: identity, label: label, value: value } ] }
 }
 
-fn ticket_disclosure_fields(t: TicketFields) -> List<DisclosureField> {
-  concat(disclosure_field(identity: TicketCurrentState, label: "needs", value: ticket_needs(t: t)),
-    disclosure_field(identity: TicketRedControl, label: "checks", value: ticket_checks(t: t)))
+fn ticket_disclosure_fields(t: gunbc.roadmap.roadmap_status.TicketFields) -> List<DisclosureField> {
+  concat(disclosure_field(identity: TicketCurrentState, label: "needs", value: gunbc.roadmap.roadmap_status.ticket_needs(t: t)),
+    disclosure_field(identity: TicketRedControl, label: "checks", value: gunbc.roadmap.roadmap_status.ticket_checks(t: t)))
 }
 
-fn row_disclosure(line: RoadmapItem) -> DisclosureView {
-  match line_ticket(item: line) {
+fn row_disclosure(line: gunbc.roadmap.roadmap_status.RoadmapItem) -> DisclosureView {
+  match gunbc.roadmap.roadmap_status.line_ticket(item: line) {
     Present { value: t } => TicketDisclosure {
-      brief: ticket_outputs(t: t),
+      brief: gunbc.roadmap.roadmap_status.ticket_outputs(t: t),
       fields: ticket_disclosure_fields(t: t),
       updates: [],
     }
     Absent => {
       let full = match line {
-        DerivableLine { prs: _, title, description: _ } => title
-        AuthoredLine { content } => content
-        PlainLine { content } => content
-        TicketLine { ticket } => ""
+        gunbc.roadmap.roadmap_status.DerivableLine { prs: _, title, description: _ } => title
+        gunbc.roadmap.roadmap_status.AuthoredLine { content } => content
+        gunbc.roadmap.roadmap_status.PlainLine { content } => content
+        gunbc.roadmap.roadmap_status.TicketLine { ticket } => ""
       }
       if full == row_headline(line: line) {
         NoDisclosure
@@ -439,17 +363,17 @@ fn row_disclosure(line: RoadmapItem) -> DisclosureView {
 }
 
 type LaunchRowContext {
-  standing: LaunchHostStanding
-  graph: LaunchGraphStanding
+  standing: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding
+  graph: gunbc.roadmap.roadmap_launch_admission.LaunchGraphStanding
   merged: List<Int>
   accepted: List<RoadmapNodeId>
   withheld: List<RoadmapNodeId>
   receipt_mismatched: List<RoadmapNodeId>
 }
 
-fn row_launch_admission(ctx: LaunchRowContext, node_id: String) -> LaunchAdmission {
-  launch_admission(
-    cause: Operator,
+fn row_launch_admission(ctx: LaunchRowContext, node_id: String) -> gunbc.roadmap.roadmap_launch_admission.LaunchAdmission {
+  gunbc.roadmap.roadmap_launch_admission.launch_admission(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
     standing: ctx.standing,
     graph: ctx.graph,
     merged: ctx.merged,
@@ -458,7 +382,7 @@ fn row_launch_admission(ctx: LaunchRowContext, node_id: String) -> LaunchAdmissi
   )
 }
 
-fn dispatch_action(lifecycle: WorkLifecycle, admission: LaunchAdmission) -> List<WorkAction> {
+fn dispatch_action(lifecycle: WorkLifecycle, admission: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> List<WorkAction> {
   match lifecycle {
     DoneLifecycle => []
     OpenLifecycle => [ dispatch_action_of_admission(admission: admission) ]
@@ -466,30 +390,30 @@ fn dispatch_action(lifecycle: WorkLifecycle, admission: LaunchAdmission) -> List
   }
 }
 
-fn dispatch_action_of_admission(admission: LaunchAdmission) -> WorkAction {
+fn dispatch_action_of_admission(admission: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> WorkAction {
   match admission {
-    LaunchAdmitted { identity } =>
+    gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity } =>
       WorkAction {
         kind: DispatchAction,
         availability: ActionAvailable,
         priority: PrimaryAction,
-        label: launch_admission_label(a: admission),
-        detail: launch_admission_reason(a: admission),
+        label: gunbc.roadmap.roadmap_launch_admission.launch_admission_label(a: admission),
+        detail: gunbc.roadmap.roadmap_launch_admission.launch_admission_reason(a: admission),
         launch: Present { value: identity },
       }
-    LaunchRefused { refusal: _ } =>
+    gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal: _ } =>
       WorkAction {
         kind: DispatchAction,
         availability: ActionUnavailable,
         priority: SecondaryAction,
-        label: launch_admission_label(a: admission),
-        detail: launch_admission_reason(a: admission),
+        label: gunbc.roadmap.roadmap_launch_admission.launch_admission_label(a: admission),
+        detail: gunbc.roadmap.roadmap_launch_admission.launch_admission_reason(a: admission),
         launch: none,
       }
   }
 }
 
-fn action_view(lifecycle: WorkLifecycle, admission: LaunchAdmission) -> ActionView {
+fn action_view(lifecycle: WorkLifecycle, admission: gunbc.roadmap.roadmap_launch_admission.LaunchAdmission) -> ActionView {
   let dispatch = dispatch_action(lifecycle: lifecycle, admission: admission)
   let primary = fold(dispatch, init: none, f: (acc, a) => match a.priority {
     PrimaryAction => Present { value: a }
@@ -504,11 +428,11 @@ fn action_view(lifecycle: WorkLifecycle, admission: LaunchAdmission) -> ActionVi
   ActionView { primary_action: primary, secondary_actions: secondary }
 }
 
-fn segment_state_is(state: WorkflowSegmentState, key: String) -> Bool {
-  workflow_segment_state_key(state: state) == key
+fn segment_state_is(state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState, key: String) -> Bool {
+  gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: state) == key
 }
 
-fn first_non_complete(segments: List<WorkflowSegment>) -> WorkflowSegment? {
+fn first_non_complete(segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment? {
   fold(segments, init: none, f: (acc, s) => match acc {
     Present { value: v } => Present { value: v }
     Absent =>
@@ -520,64 +444,64 @@ fn first_non_complete(segments: List<WorkflowSegment>) -> WorkflowSegment? {
   })
 }
 
-fn first_refused(segments: List<WorkflowSegment>) -> WorkflowSegment? {
+fn first_refused(segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment? {
   fold(segments, init: none, f: (acc, s) => match acc {
     Present { value: v } => Present { value: v }
     Absent => if segment_state_is(state: s.state, key: "refused") { Present { value: s } } else { none }
   })
 }
 
-fn first_failed(segments: List<WorkflowSegment>) -> WorkflowSegment? {
+fn first_failed(segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment? {
   fold(segments, init: none, f: (acc, s) => match acc {
     Present { value: v } => Present { value: v }
     Absent => if segment_state_is(state: s.state, key: "failed") { Present { value: s } } else { none }
   })
 }
 
-fn segment_kind_is_agent(kind: WorkflowSegmentKind) -> Bool {
+fn segment_kind_is_agent(kind: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind) -> Bool {
   match kind {
-    EnvironmentWorkflowSegment => false
-    WorkspaceWorkflowSegment => false
-    AgentWorkflowSegment => true
-    SubmissionWorkflowSegment => false
-    VerificationWorkflowSegment => false
-    PublicationWorkflowSegment => false
-    ReviewWorkflowSegment => false
-    GoalAuditWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.EnvironmentWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkspaceWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.AgentWorkflowSegment => true
+    gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment => false
+    gunbc.roadmap.roadmap_workflow_stage.GoalAuditWorkflowSegment => false
   }
 }
 
-fn agent_segment_state(segments: List<WorkflowSegment>) -> WorkflowSegmentState {
-  fold(segments, init: WorkflowSegmentPending, f: (acc, s) =>
+fn agent_segment_state(segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentState {
+  fold(segments, init: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, f: (acc, s) =>
     if segment_kind_is_agent(kind: s.kind) { s.state } else { acc })
 }
 
-fn agent_completion_claim(process: WorkerProcessEvidence) -> String {
+fn agent_completion_claim(process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> String {
   match process {
-    WorkerProcessExited { exit_code: _, last_command: _ } =>
+    gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } =>
       "Agent turn completed; the retained session is no longer running"
-    WorkerProcessSignaled { signal: _, last_command: _ } =>
+    gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } =>
       "Agent turn completed; the retained session was killed"
-    WorkerProcessRunning { command: _ } => "Agent turn completed"
-    WorkerProcessAbsent => "Agent turn completed; the worker session is gone"
-    WorkerProcessUnobserved { reason: _ } =>
+    gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => "Agent turn completed"
+    gunbc.worker_lifecycle.WorkerProcessAbsent => "Agent turn completed; the worker session is gone"
+    gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: _ } =>
       "Agent turn completed; the worker process could not be observed"
   }
 }
 
-fn session_container_value(process: WorkerProcessEvidence) -> String {
+fn session_container_value(process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> String {
   match process {
-    WorkerProcessRunning { command: _ } => "present"
-    WorkerProcessExited { exit_code: _, last_command: _ } => "present"
-    WorkerProcessSignaled { signal: _, last_command: _ } => "present"
-    WorkerProcessUnobserved { reason: _ } => "present"
-    WorkerProcessAbsent => "absent"
+    gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => "present"
+    gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => "present"
+    gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => "present"
+    gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: _ } => "present"
+    gunbc.worker_lifecycle.WorkerProcessAbsent => "absent"
   }
 }
 
 fn activity_evidence_rows(
-  process: WorkerProcessEvidence,
-  throughput: HarnessThroughput,
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
+  throughput: gunbc.harness.harness_throughput.HarnessThroughput,
 ) -> List<ActivityEvidenceRow> {
   [
     ActivityEvidenceRow {
@@ -586,17 +510,17 @@ fn activity_evidence_rows(
     },
     ActivityEvidenceRow {
       label: "worker process",
-      value: worker_process_evidence_label(evidence: process),
+      value: gunbc.worker_lifecycle.worker_process_evidence_label(evidence: process),
     },
     ActivityEvidenceRow {
       label: "throughput",
-      value: throughput_cell_text(t: throughput),
+      value: gunbc.harness.harness_throughput.throughput_cell_text(t: throughput),
     },
   ]
 }
 
-fn activity_summary(segments: List<WorkflowSegment>, remaining: Int, process: WorkerProcessEvidence) -> String {
-  let agent_key = workflow_segment_state_key(state: agent_segment_state(segments: segments))
+fn activity_summary(segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>, remaining: Int, process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> String {
+  let agent_key = gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: agent_segment_state(segments: segments))
   if agent_key == "active" {
     "Agent working"
   } else {
@@ -616,7 +540,7 @@ fn activity_summary(segments: List<WorkflowSegment>, remaining: Int, process: Wo
               agent_completion_claim(process: process)
             },
             " · ",
-            workflow_segment_kind_label(kind: next.kind),
+            gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_label(kind: next.kind),
             " next · ",
             to_string(remaining),
             " remaining",
@@ -643,7 +567,7 @@ fn activity_summary(segments: List<WorkflowSegment>, remaining: Int, process: Wo
 data activity_short_reason_char_budget: Int = 96
 
 fn activity_short_reason(detail: String) -> String {
-  let entries = workflow_segment_detail_entries(detail: detail)
+  let entries = gunbc.roadmap.roadmap_workflow_stage.workflow_segment_detail_entries(detail: detail)
   match entries.first() {
     Absent => ""
     Present { value: head } =>
@@ -700,8 +624,8 @@ fn activity_uniform_lane_summary(detail: String) -> String? {
   }
 }
 
-fn activity_refusal_summary(kind: WorkflowSegmentKind, detail: String) -> String {
-  let label = join([workflow_segment_kind_label(kind: kind), " · refused"], "")
+fn activity_refusal_summary(kind: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind, detail: String) -> String {
+  let label = join([gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_label(kind: kind), " · refused"], "")
   match activity_uniform_lane_summary(detail: detail) {
     Present { value: aggregate } => join([label, " — ", aggregate], "")
     Absent => {
@@ -712,24 +636,24 @@ fn activity_refusal_summary(kind: WorkflowSegmentKind, detail: String) -> String
 }
 
 fn activity_view_from_parts(
-  segments: List<WorkflowSegment>,
+  segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
   remaining: Int,
-  process: WorkerProcessEvidence,
-  throughput: HarnessThroughput,
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
+  throughput: gunbc.harness.harness_throughput.HarnessThroughput,
   current_activity: String,
 ) -> ActivityView {
   let evidence = activity_evidence_rows(process: process, throughput: throughput)
   match first_refused(segments: segments) {
     Present { value: refused } => ActiveWorkRefused {
       summary: activity_refusal_summary(kind: refused.kind, detail: refused.detail),
-      located_reason: workflow_segment_detail_bounded(detail: refused.detail),
+      located_reason: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_detail_bounded(detail: refused.detail),
       evidence: evidence,
       obligations: segments,
     }
     Absent =>
       match first_failed(segments: segments) {
         Present { value: failed } => ActiveWork {
-          summary: join([workflow_segment_kind_label(kind: failed.kind), " failed"], ""),
+          summary: join([gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_label(kind: failed.kind), " failed"], ""),
           obligations: segments,
           remaining_obligation_count: remaining,
           current_activity: current_activity,
@@ -756,23 +680,23 @@ fn activity_view_from_parts(
   }
 }
 
-fn activity_view_from_progress(progress: WorkflowAttemptProgress) -> ActivityView {
+fn activity_view_from_progress(progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> ActivityView {
   match progress.provider {
-    ProviderEventsRefused { activity, detail } =>
-      if activity == legacy_attempt_supersedable_label {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } =>
+      if activity == gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_label {
         LegacySupersedableAttempt {
-          summary: legacy_attempt_supersedable_label,
-          located_reason: workflow_segment_detail_bounded(detail: detail),
-          attempt_key: attempt_key_short_form(key: progress.attempt_key),
-          evidence: activity_evidence_rows(process: progress.process, throughput: harness_throughput_from_ledger(ledger: progress.rounds)),
+          summary: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_label,
+          located_reason: gunbc.roadmap.roadmap_workflow_stage.workflow_segment_detail_bounded(detail: detail),
+          attempt_key: gunbc.roadmap.roadmap_workflow_command.attempt_key_short_form(key: progress.attempt_key),
+          evidence: activity_evidence_rows(process: progress.process, throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds)),
         }
       } else {
         activity_view_from_parts(
           segments: progress.segments,
           remaining: progress.reconciliation.remaining_count,
           process: progress.process,
-          throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-          current_activity: provider_execution_activity(state: progress.provider),
+          throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+          current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
         )
       }
     ProviderNotStarted =>
@@ -780,56 +704,56 @@ fn activity_view_from_progress(progress: WorkflowAttemptProgress) -> ActivityVie
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
     ProviderStarting { activity: _ } =>
       activity_view_from_parts(
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
-    ProviderAwaitingSeat { detail: _ } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } =>
       activity_view_from_parts(
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
     ProviderRunning { activity: _ } =>
       activity_view_from_parts(
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
     ProviderCompleted { activity: _ } =>
       activity_view_from_parts(
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
     ProviderFailed { activity: _, detail: _ } =>
       activity_view_from_parts(
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
     ProviderBudgetSpent { activity: _, detail: _ } =>
       activity_view_from_parts(
         segments: progress.segments,
         remaining: progress.reconciliation.remaining_count,
         process: progress.process,
-        throughput: harness_throughput_from_ledger(ledger: progress.rounds),
-        current_activity: provider_execution_activity(state: progress.provider),
+        throughput: gunbc.harness.harness_throughput.harness_throughput_from_ledger(ledger: progress.rounds),
+        current_activity: gunbc.roadmap.roadmap_provider_events.provider_execution_activity(state: progress.provider),
       )
   }
 }
@@ -842,42 +766,42 @@ fn activity_view_of(facts: WorkAttemptFacts) -> ActivityView {
   }
 }
 
-fn rounds_of(facts: WorkAttemptFacts) -> HarnessRoundLedger {
+fn rounds_of(facts: WorkAttemptFacts) -> gunbc.harness.harness_throughput.HarnessRoundLedger {
   match facts {
-    NoActiveAttempt => RoundsUnobserved { reason: "no active attempt" as NonEmptyStr }
-    AttemptUnobservable { reason: _ } => RoundsUnobserved { reason: "attempt unobservable" as NonEmptyStr }
+    NoActiveAttempt => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as NonEmptyStr }
+    AttemptUnobservable { reason: _ } => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "attempt unobservable" as NonEmptyStr }
     ActiveAttempt { progress } => progress.rounds
   }
 }
 
 
-fn worker_alive_from_process(process: WorkerProcessEvidence) -> Bool {
+fn worker_alive_from_process(process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> Bool {
   match process {
-    WorkerProcessRunning { command: _ } => true
-    WorkerProcessExited { exit_code: _, last_command: _ } => false
-    WorkerProcessSignaled { signal: _, last_command: _ } => false
-    WorkerProcessAbsent => false
-    WorkerProcessUnobserved { reason: _ } => false
+    gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => true
+    gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => false
+    gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => false
+    gunbc.worker_lifecycle.WorkerProcessAbsent => false
+    gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: _ } => false
   }
 }
 
 fn work_row_view(
-  rn: RoadmapNode,
-  nodes: List<RoadmapNode>,
-  edges: List<RoadmapEdge>,
+  rn: gunbc.roadmap.roadmap_model.RoadmapNode,
+  nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+  edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
   receipt_mismatched: List<RoadmapNodeId>,
   merged: List<Int>,
   activity: ActivityView,
-  rounds: HarnessRoundLedger,
+  rounds: gunbc.harness.harness_throughput.HarnessRoundLedger,
   launch: LaunchRowContext,
   worker_alive: Bool,
-  standing: RoadmapNodeStanding?,
+  standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?,
   attempt_stale: Bool,
-  profiles: List<PrincipalProfile>,
-  assignment: IssueAssignmentProjection? = none,
-  standings: RoadmapStandings = StandingsUnobserved { reason: "this projection observes no live standings" as NonEmptyStr },
+  profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
+  assignment: gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection? = none,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings = gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "this projection observes no live standings" as NonEmptyStr },
 ) -> WorkRowView {
   work_row_view_in(
     rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
@@ -887,27 +811,27 @@ fn work_row_view(
 }
 
 fn work_row_view_in(
-  rn: RoadmapNode,
-  graph: ReadinessGraph,
+  rn: gunbc.roadmap.roadmap_model.RoadmapNode,
+  graph: gunbc.roadmap.roadmap_spawner.ReadinessGraph,
   merged: List<Int>,
   activity: ActivityView,
-  rounds: HarnessRoundLedger,
+  rounds: gunbc.harness.harness_throughput.HarnessRoundLedger,
   launch: LaunchRowContext,
   worker_alive: Bool,
-  standing: RoadmapNodeStanding?,
+  standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?,
   attempt_stale: Bool,
-  profiles: List<PrincipalProfile>,
-  assignment: IssueAssignmentProjection?,
-  standings: RoadmapStandings,
+  profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
+  assignment: gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection?,
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings,
 ) -> WorkRowView {
   let lifecycle = work_lifecycle(rn: rn, merged: merged)
   let scheduling = work_scheduling_in(rn: rn, graph: graph, merged: merged)
   let retired_blockers = match scheduling {
-    SchedulingNotReady { missing } => filter(flat_map(missing, g => readiness_gap_blockers(g: g)), b =>
+    SchedulingNotReady { missing } => filter(flat_map(missing, g => gunbc.roadmap.roadmap_readiness.readiness_gap_blockers(g: g)), b =>
       match map_get(graph.lineage, b) {
         Absent => false
-        Present { value: blocker } => match standing_for_node(standings: standings, identity: roadmap_node_minted_identity(rn: blocker)) {
-          Present { value } => match value { NodeRetired { by: _, reason: _ } => true _ => false }
+        Present { value: blocker } => match gunbc.roadmap.roadmap_event_log.standing_for_node(standings: standings, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: blocker)) {
+          Present { value } => match value { gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: _ } => true _ => false }
           Absent => false
         }
       })
@@ -915,7 +839,7 @@ fn work_row_view_in(
   }
   WorkRowView {
     node_id: rn.node as String,
-    identity: roadmap_node_minted_identity(rn: rn),
+    identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: rn),
     headline: row_headline(line: rn.line),
     summary: row_summary(line: rn.line),
     lifecycle: lifecycle,
@@ -989,12 +913,12 @@ fn activity_line_class_key(c: ActivityLineClass) -> String {
   }
 }
 
-fn activity_line_class_of_round(k: RoundSegmentKind) -> ActivityLineClass {
+fn activity_line_class_of_round(k: gunbc.harness.harness_throughput.RoundSegmentKind) -> ActivityLineClass {
   match k {
-    ReadRound => ActivityLineRead
-    WriteRound => ActivityLineWrite
-    ReasonRound => ActivityLineProviderCall
-    UnmeasuredRound => ActivityLineNeutral
+    gunbc.harness.harness_throughput.ReadRound => ActivityLineRead
+    gunbc.harness.harness_throughput.WriteRound => ActivityLineWrite
+    gunbc.harness.harness_throughput.ReasonRound => ActivityLineProviderCall
+    gunbc.harness.harness_throughput.UnmeasuredRound => ActivityLineNeutral
   }
 }
 
@@ -1013,35 +937,9 @@ fn activity_line_class_of_activity(a: ActivityView) -> ActivityLineClass {
   }
 }
 
-fn row_activity_erred(row: WorkRowView) -> Bool {
-  match row.activity {
-    NoActiveWork => false
-    ActiveWork { summary: _, obligations: _, remaining_obligation_count: _, current_activity: _, attention, evidence: _ } =>
-      match attention {
-        ActivityRoutine => false
-        ActivityAnomalous => true
-      }
-    ActiveWorkRefused { summary: _, located_reason: _, evidence: _, obligations: _ } => true
-    LegacySupersedableAttempt { summary: _, located_reason: _, attempt_key: _, evidence: _ } => false
-    CompletedWork { outcome: _, evidence: _, obligations: _ } => false
-    ActivityUnobservable { reason: _ } => false
-  }
-}
-
-fn project_subtree_errored(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    any(project_task_rows(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships), r =>
-      row_activity_erred(row: r)
-        || project_subtree_errored(rows: rows, edges: edges, members: members, node_id: r.node_id, fuel: fuel - 1, memberships: memberships))
-  }
-}
-
 type TaskBarFill
   = BarFillNone
   | BarFillStages
-  | BarFillProject
   | BarFillClosed
 
 fn row_filter_band_key(view: WorkRowView) -> String {
@@ -1061,11 +959,11 @@ type TaskBarView {
   attention: Bool
 }
 
-fn stage_is_settled(s: WorkflowSegment) -> Bool {
+fn stage_is_settled(s: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment) -> Bool {
   segment_state_is(state: s.state, key: "complete") || segment_state_is(state: s.state, key: "stopped")
 }
 
-fn stage_count_label(obligations: List<WorkflowSegment>) -> String {
+fn stage_count_label(obligations: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> String {
   let total = count(obligations)
   if total == 0 {
     ""
@@ -1075,19 +973,19 @@ fn stage_count_label(obligations: List<WorkflowSegment>) -> String {
   }
 }
 
-fn task_bar_stage_signal(obligations: List<WorkflowSegment>) -> String {
+fn task_bar_stage_signal(obligations: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> String {
   match first_non_complete(segments: obligations) {
     Absent => ""
     Present { value: s } =>
-      join([workflow_segment_kind_label(kind: s.kind), activity_state_sep, workflow_segment_state_key(state: s.state)], "")
+      join([gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_label(kind: s.kind), activity_state_sep, gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: s.state)], "")
   }
 }
 
-fn task_bar_refusal_signal(obligations: List<WorkflowSegment>) -> String {
+fn task_bar_refusal_signal(obligations: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> String {
   match first_refused(segments: obligations) {
     Absent => ""
     Present { value: s } =>
-      join([workflow_segment_kind_label(kind: s.kind), activity_state_sep, workflow_segment_state_key(state: s.state)], "")
+      join([gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_label(kind: s.kind), activity_state_sep, gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: s.state)], "")
   }
 }
 
@@ -1155,7 +1053,7 @@ fn task_bar_idle_view(view: WorkRowView) -> TaskBarView {
             match view.scheduling {
               SchedulingNotReady { missing } => TaskBarView {
                 fill: BarFillNone,
-                signal: readiness_text_with_retired(r: NotReady { missing: missing }, retired: view.retired_blockers),
+                signal: gunbc.roadmap.roadmap_readiness.readiness_text_with_retired(r: gunbc.roadmap.roadmap_readiness.NotReady { missing: missing }, retired: view.retired_blockers),
                 signal_class: "neutral", count: "", subline: "", attention: false,
               }
               SchedulingReady => TaskBarView {
@@ -1191,72 +1089,72 @@ fn task_bar_view_of(view: WorkRowView, observation: ObservationImpactView) -> Ta
     }
   }
 }
-fn activity_evidence_row_json_value(row: ActivityEvidenceRow) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "label", value: json_string(s: row.label)),
-    json_kv(key: "value", value: json_string(s: row.value)),
+fn activity_evidence_row_json_value(row: ActivityEvidenceRow) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: row.label)),
+    extdeps.languages.json.emit.json_kv(key: "value", value: extdeps.languages.json.emit.json_string(s: row.value)),
   ])
 }
 
-fn activity_view_json_value(view: ActivityView) -> JsonValue {
+fn activity_view_json_value(view: ActivityView) -> extdeps.languages.json.emit.JsonValue {
   let summary_class = activity_line_class_key(c: activity_line_class_of_activity(a: view))
   let bar = task_bar_view_of_activity(a: view, observation: ObservationsNominal)
   match view {
-    NoActiveWork => json_object(members: [
-      json_kv(key: "arm", value: json_string(s: "none")),
-      json_kv(key: "summary_class", value: json_string(s: summary_class)),
-      json_kv(key: "bar_signal", value: json_string(s: bar.signal)),
-      json_kv(key: "bar_count", value: json_string(s: bar.count)),
+    NoActiveWork => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "none")),
+      extdeps.languages.json.emit.json_kv(key: "summary_class", value: extdeps.languages.json.emit.json_string(s: summary_class)),
+      extdeps.languages.json.emit.json_kv(key: "bar_signal", value: extdeps.languages.json.emit.json_string(s: bar.signal)),
+      extdeps.languages.json.emit.json_kv(key: "bar_count", value: extdeps.languages.json.emit.json_string(s: bar.count)),
     ])
     ActiveWork { summary, obligations: _, remaining_obligation_count, current_activity, attention, evidence } =>
-      json_object(members: [
-        json_kv(key: "arm", value: json_string(s: "active")),
-        json_kv(key: "summary_class", value: json_string(s: summary_class)),
-        json_kv(key: "bar_signal", value: json_string(s: bar.signal)),
-        json_kv(key: "bar_count", value: json_string(s: bar.count)),
-        json_kv(key: "summary", value: json_string(s: summary)),
-        json_kv(key: "remaining_obligation_count", value: json_int(n: remaining_obligation_count)),
-        json_kv(key: "current_activity", value: json_string(s: current_activity)),
-        json_kv(key: "attention", value: json_string(s: activity_attention_key(a: attention))),
-        json_kv(key: "evidence", value: json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "active")),
+        extdeps.languages.json.emit.json_kv(key: "summary_class", value: extdeps.languages.json.emit.json_string(s: summary_class)),
+        extdeps.languages.json.emit.json_kv(key: "bar_signal", value: extdeps.languages.json.emit.json_string(s: bar.signal)),
+        extdeps.languages.json.emit.json_kv(key: "bar_count", value: extdeps.languages.json.emit.json_string(s: bar.count)),
+        extdeps.languages.json.emit.json_kv(key: "summary", value: extdeps.languages.json.emit.json_string(s: summary)),
+        extdeps.languages.json.emit.json_kv(key: "remaining_obligation_count", value: extdeps.languages.json.emit.json_int(n: remaining_obligation_count)),
+        extdeps.languages.json.emit.json_kv(key: "current_activity", value: extdeps.languages.json.emit.json_string(s: current_activity)),
+        extdeps.languages.json.emit.json_kv(key: "attention", value: extdeps.languages.json.emit.json_string(s: activity_attention_key(a: attention))),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
       ])
     ActiveWorkRefused { summary, located_reason, evidence, obligations: _ } =>
-      json_object(members: [
-        json_kv(key: "arm", value: json_string(s: "refused")),
-        json_kv(key: "summary_class", value: json_string(s: summary_class)),
-        json_kv(key: "bar_signal", value: json_string(s: bar.signal)),
-        json_kv(key: "bar_count", value: json_string(s: bar.count)),
-        json_kv(key: "summary", value: json_string(s: summary)),
-        json_kv(key: "located_reason", value: json_string(s: located_reason)),
-        json_kv(key: "evidence", value: json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "summary_class", value: extdeps.languages.json.emit.json_string(s: summary_class)),
+        extdeps.languages.json.emit.json_kv(key: "bar_signal", value: extdeps.languages.json.emit.json_string(s: bar.signal)),
+        extdeps.languages.json.emit.json_kv(key: "bar_count", value: extdeps.languages.json.emit.json_string(s: bar.count)),
+        extdeps.languages.json.emit.json_kv(key: "summary", value: extdeps.languages.json.emit.json_string(s: summary)),
+        extdeps.languages.json.emit.json_kv(key: "located_reason", value: extdeps.languages.json.emit.json_string(s: located_reason)),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
       ])
     LegacySupersedableAttempt { summary, located_reason, attempt_key, evidence } =>
-      json_object(members: [
-        json_kv(key: "arm", value: json_string(s: "legacy_supersedable")),
-        json_kv(key: "summary_class", value: json_string(s: summary_class)),
-        json_kv(key: "bar_signal", value: json_string(s: bar.signal)),
-        json_kv(key: "bar_count", value: json_string(s: bar.count)),
-        json_kv(key: "summary", value: json_string(s: summary)),
-        json_kv(key: "located_reason", value: json_string(s: located_reason)),
-        json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
-        json_kv(key: "evidence", value: json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "legacy_supersedable")),
+        extdeps.languages.json.emit.json_kv(key: "summary_class", value: extdeps.languages.json.emit.json_string(s: summary_class)),
+        extdeps.languages.json.emit.json_kv(key: "bar_signal", value: extdeps.languages.json.emit.json_string(s: bar.signal)),
+        extdeps.languages.json.emit.json_kv(key: "bar_count", value: extdeps.languages.json.emit.json_string(s: bar.count)),
+        extdeps.languages.json.emit.json_kv(key: "summary", value: extdeps.languages.json.emit.json_string(s: summary)),
+        extdeps.languages.json.emit.json_kv(key: "located_reason", value: extdeps.languages.json.emit.json_string(s: located_reason)),
+        extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
       ])
     CompletedWork { outcome, evidence, obligations: _ } =>
-      json_object(members: [
-        json_kv(key: "arm", value: json_string(s: "completed")),
-        json_kv(key: "summary_class", value: json_string(s: summary_class)),
-        json_kv(key: "bar_signal", value: json_string(s: bar.signal)),
-        json_kv(key: "bar_count", value: json_string(s: bar.count)),
-        json_kv(key: "outcome", value: json_string(s: outcome)),
-        json_kv(key: "evidence", value: json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "completed")),
+        extdeps.languages.json.emit.json_kv(key: "summary_class", value: extdeps.languages.json.emit.json_string(s: summary_class)),
+        extdeps.languages.json.emit.json_kv(key: "bar_signal", value: extdeps.languages.json.emit.json_string(s: bar.signal)),
+        extdeps.languages.json.emit.json_kv(key: "bar_count", value: extdeps.languages.json.emit.json_string(s: bar.count)),
+        extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: outcome)),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_array(elements: map(evidence, row => activity_evidence_row_json_value(row: row)))),
       ])
     ActivityUnobservable { reason } =>
-      json_object(members: [
-        json_kv(key: "arm", value: json_string(s: "unobservable")),
-        json_kv(key: "summary_class", value: json_string(s: summary_class)),
-        json_kv(key: "bar_signal", value: json_string(s: bar.signal)),
-        json_kv(key: "bar_count", value: json_string(s: bar.count)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "arm", value: extdeps.languages.json.emit.json_string(s: "unobservable")),
+        extdeps.languages.json.emit.json_kv(key: "summary_class", value: extdeps.languages.json.emit.json_string(s: summary_class)),
+        extdeps.languages.json.emit.json_kv(key: "bar_signal", value: extdeps.languages.json.emit.json_string(s: bar.signal)),
+        extdeps.languages.json.emit.json_kv(key: "bar_count", value: extdeps.languages.json.emit.json_string(s: bar.count)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
   }
 }
@@ -1314,7 +1212,7 @@ fn session_action_view(cleanup_action: String, cleanup_allowed: Bool, cleanup_de
 }
 
 fn session_facts_view(
-  process: WorkerProcessEvidence,
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
   process_detail: String,
   provider: String,
   configured_provider: String,
@@ -1325,7 +1223,7 @@ fn session_facts_view(
   cleanup_detail: String,
 ) -> SessionFactsView {
   SessionFactsView {
-    line: join(["session · present — ", worker_process_evidence_label(evidence: process)], ""),
+    line: join(["session · present — ", gunbc.worker_lifecycle.worker_process_evidence_label(evidence: process)], ""),
     detail: join([
       "provider ", provider,
       " (configured ", configured_provider,
@@ -1340,27 +1238,27 @@ fn session_facts_view(
   }
 }
 
-fn session_action_json_value(a: SessionActionView) -> JsonValue {
+fn session_action_json_value(a: SessionActionView) -> extdeps.languages.json.emit.JsonValue {
   match a {
-    NoSessionAction => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "none")),
+    NoSessionAction => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "none")),
     ])
     SessionAction { kind, availability, priority, label, detail } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: work_action_kind_key(k: kind))),
-        json_kv(key: "availability", value: json_string(s: action_availability_key(a: availability))),
-        json_kv(key: "priority", value: json_string(s: action_priority_key(p: priority))),
-        json_kv(key: "label", value: json_string(s: label)),
-        json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: work_action_kind_key(k: kind))),
+        extdeps.languages.json.emit.json_kv(key: "availability", value: extdeps.languages.json.emit.json_string(s: action_availability_key(a: availability))),
+        extdeps.languages.json.emit.json_kv(key: "priority", value: extdeps.languages.json.emit.json_string(s: action_priority_key(p: priority))),
+        extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: label)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
   }
 }
 
-fn session_facts_json_value(v: SessionFactsView) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "line", value: json_string(s: v.line)),
-    json_kv(key: "detail", value: json_string(s: v.detail)),
-    json_kv(key: "action", value: session_action_json_value(a: v.action)),
+fn session_facts_json_value(v: SessionFactsView) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "line", value: extdeps.languages.json.emit.json_string(s: v.line)),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: v.detail)),
+    extdeps.languages.json.emit.json_kv(key: "action", value: session_action_json_value(a: v.action)),
   ])
 }
 
@@ -1420,27 +1318,6 @@ type WorkFamilyView {
   rows: List<WorkRowView>
 }
 
-type ProjectTreeEntry
-  = ProjectLeaf { row: WorkRowView }
-  | ProjectNested { project: ProjectTreeView }
-
-type ProjectTreeView {
-  row: WorkRowView
-  chain: List<WorkRowView>
-  depth: Int
-  closed_count: Int
-  total_count: Int
-  auto_open: Bool
-  subtree_error: Bool
-  entries: List<ProjectTreeEntry>
-  linked: List<WorkRowView>
-}
-
-type ProjectChainWalk {
-  end: WorkRowView
-  chain: List<WorkRowView>
-}
-
 fn work_lifecycle_is_closed(l: WorkLifecycle) -> Bool {
   match l {
     OpenLifecycle => false
@@ -1449,188 +1326,9 @@ fn work_lifecycle_is_closed(l: WorkLifecycle) -> Bool {
   }
 }
 
-fn row_is_closed(row: WorkRowView) -> Bool {
-  work_lifecycle_is_closed(l: row.lifecycle)
-}
-
-fn row_key_is_banded(key: String) -> Bool {
-  key == "ready" || key == "not-ready" || key == "done"
-}
-
-fn row_is_banded(row: WorkRowView) -> Bool {
-  !row_is_active_work(row: row) && row_key_is_banded(key: work_scheduling_key(s: row.scheduling))
-}
-
-fn row_is_rendered(row: WorkRowView) -> Bool {
-  row_is_active_work(row: row) || row_is_banded(row: row)
-}
-
-fn row_is_family_member(members: List<WorkFamilyMemberFact>, node_id: String) -> Bool {
-  match family_member_for(members: members, node_id: node_id) {
-    Present { value: _ } => true
-    Absent => false
-  }
-}
-
-fn project_task_rows(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, memberships: RoadmapMembershipIndex) -> List<WorkRowView> {
-  flat_map(project_member_ids_in(arc: node_id, index: memberships), id =>
-    if node_project_membership_in(node_id: id, index: memberships) != MembershipMember { arc: node_id } { [] }
-    else { filter(rows, r => r.node_id == id && row_is_rendered(row: r) && !row_is_family_member(members: members, node_id: id)) })
-}
-
-fn row_display_parent_id(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, memberships: RoadmapMembershipIndex) -> String? {
-  match node_project_membership_in(node_id: node_id, index: memberships) {
-    MembershipMember { arc } => if any(rows, r => r.node_id == arc && row_is_rendered(row: r) && !row_is_family_member(members: members, node_id: arc)) { Present { value: arc } } else { none }
-    MembershipStandalone => none
-    MembershipAmbiguous { arcs: _ } => none
-  }
-}
-
-fn row_nest_chain_reaches_top(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships) {
-      Absent => true
-      Present { value: p } =>
-        row_nest_chain_reaches_top(rows: rows, edges: edges, members: members, node_id: p, fuel: fuel - 1, memberships: memberships)
-    }
-  }
-}
-
-fn row_is_nested(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, memberships: RoadmapMembershipIndex) -> Bool {
-  match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships) {
-    Absent => false
-    Present { value: _ } =>
-      row_nest_chain_reaches_top(rows: rows, edges: edges, members: members, node_id: node_id, fuel: count(rows), memberships: memberships)
-  }
-}
-
-fn row_is_project(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, row: WorkRowView, memberships: RoadmapMembershipIndex) -> Bool {
-  row_is_rendered(row: row)
-    && !row_is_family_member(members: members, node_id: row.node_id)
-    && count(project_task_rows(rows: rows, edges: edges, members: members, node_id: row.node_id, memberships: memberships)) > 0
-}
-
-fn row_pulses(row: WorkRowView) -> Bool {
-  if row_is_active_work(row: row) {
-    true
-  } else {
-    match row.standing {
-      Absent => false
-      Present { value: s } => match s {
-        NodeOpen => false
-        NodeClaimed { by: _, since: _ } => true
-        NodeInProgress { by: _, last_note: _ } => true
-        NodeBlocked { by: _, reason: _ } => true
-        NodeHandedBack { by: _, reason: _ } => true
-        NodeRetired { by: _, reason: _ } => false
-        NodeAccepted { by: _, receipt: _ } => false
-        NodeReadyForReview { by: _, pr: _, head: _ } => true
-        NodeForked { heads: _ } => true
-        NodeHistoryIncomplete { missing_parents: _ } => true
-      }
-    }
-  }
-}
-
-fn project_subtree_pulses(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    any(project_task_rows(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships), r =>
-      row_pulses(row: r)
-        || project_subtree_pulses(rows: rows, edges: edges, members: members, node_id: r.node_id, fuel: fuel - 1, memberships: memberships))
-  }
-}
-
-fn project_chain_walk(row: WorkRowView, rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, fuel: Int, memberships: RoadmapMembershipIndex) -> ProjectChainWalk {
-  if fuel <= 0 {
-    ProjectChainWalk { end: row, chain: [] }
-  } else {
-    let disp = project_task_rows(rows: rows, edges: edges, members: members, node_id: row.node_id, memberships: memberships)
-    if count(disp) == 1 {
-      match disp.first() {
-        Absent => ProjectChainWalk { end: row, chain: [] }
-        Present { value: c } =>
-          if row_is_project(rows: rows, edges: edges, members: members, row: c, memberships: memberships)
-            && (match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: c.node_id, memberships: memberships) {
-              Present { value: p } => p == row.node_id
-              Absent => false
-            }) {
-            let rest = project_chain_walk(row: c, rows: rows, edges: edges, members: members, fuel: fuel - 1, memberships: memberships)
-            ProjectChainWalk { end: rest.end, chain: concat([c], rest.chain) }
-          } else {
-            ProjectChainWalk { end: row, chain: [] }
-          }
-      }
-    } else {
-      ProjectChainWalk { end: row, chain: [] }
-    }
-  }
-}
-
-fn project_tree_view(row: WorkRowView, rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, depth: Int, fuel: Int, memberships: RoadmapMembershipIndex) -> ProjectTreeView {
-  let walk = project_chain_walk(row: row, rows: rows, edges: edges, members: members, fuel: fuel, memberships: memberships)
-  let end = walk.end
-  let tasks = project_task_rows(rows: rows, edges: edges, members: members, node_id: end.node_id, memberships: memberships)
-  let nested = if fuel <= 0 {
-    []
-  } else {
-    tasks |> filter(t =>
-      row_is_rendered(row: t)
-        && (match row_display_parent_id(rows: rows, edges: edges, members: members, node_id: t.node_id, memberships: memberships) {
-          Present { value: p } => p == end.node_id
-          Absent => false
-        }))
-  }
-  let linked = filter(rows, r => any(edges, e => e.child as String == end.node_id && e.parent as String == r.node_id)
-    && !any(tasks, t => t.node_id == r.node_id))
-  ProjectTreeView {
-    row: row,
-    chain: walk.chain,
-    depth: depth,
-    closed_count: count(tasks |> filter(t => row_is_closed(row: t))),
-    total_count: count(tasks),
-    auto_open: project_subtree_pulses(rows: rows, edges: edges, members: members, node_id: row.node_id, fuel: count(rows), memberships: memberships),
-    subtree_error: row_activity_erred(row: row)
-      || project_subtree_errored(rows: rows, edges: edges, members: members, node_id: row.node_id, fuel: count(rows), memberships: memberships),
-    linked: linked,
-    entries: map(nested, t =>
-      if row_is_project(rows: rows, edges: edges, members: members, row: t, memberships: memberships) {
-        ProjectNested { project: project_tree_view(row: t, rows: rows, edges: edges, members: members, depth: depth + 1, fuel: fuel - 1, memberships: memberships) }
-      } else {
-        ProjectLeaf { row: t }
-      }),
-  }
-}
-
-fn project_tree_statuses(view: ProjectTreeView) -> List<String> {
-  concat(
-    [ work_lifecycle_key(l: view.row.lifecycle) ],
-    concat(
-      map(view.chain, r => work_lifecycle_key(l: r.lifecycle)),
-      flat_map(view.entries, e => match e {
-        ProjectLeaf { row } => [ work_lifecycle_key(l: row.lifecycle) ]
-        ProjectNested { project } => project_tree_statuses(view: project)
-      })))
-}
-
-fn project_tree_row_ids(view: ProjectTreeView) -> List<String> {
-  concat(
-    [ view.row.node_id ],
-    concat(
-      map(view.chain, r => r.node_id),
-      flat_map(view.entries, e => match e {
-        ProjectLeaf { row } => [ row.node_id ]
-        ProjectNested { project } => project_tree_row_ids(view: project)
-      })))
-}
-
 type WorkBandEntry
   = BandRow { row: WorkRowView }
   | BandFamily { family: WorkFamilyView }
-  | BandProject { project: ProjectTreeView }
 
 type DailyWorkspaceView {
   program: ProgramProgressView?
@@ -1647,22 +1345,10 @@ type IssueTableRow {
   view: WorkRowView
 }
 
-fn project_flat_rows(view: ProjectTreeView) -> List<IssueTableRow> {
-  concat(
-    [ IssueTableRow { view: view.row } ],
-    concat(
-      map(view.chain, r => IssueTableRow { view: r }),
-      flat_map(view.entries, e => match e {
-        ProjectLeaf { row } => [ IssueTableRow { view: row } ]
-        ProjectNested { project } => project_flat_rows(view: project)
-      })))
-}
-
 fn band_entry_flat_rows(e: WorkBandEntry) -> List<IssueTableRow> {
   match e {
     BandRow { row } => [ IssueTableRow { view: row } ]
     BandFamily { family } => map(family.rows, r => IssueTableRow { view: r })
-    BandProject { project } => project_flat_rows(view: project)
   }
 }
 
@@ -1681,20 +1367,20 @@ fn workspace_flat_table(
         flat_map(done, e => band_entry_flat_rows(e: e)))))
 }
 
-fn issue_work_history_rounds(ledger: HarnessRoundLedger) -> List<RoundSegment> {
-  fold(round_segments(ledger: ledger), init: [], f: (acc, seg) => concat([seg], acc))
+fn issue_work_history_rounds(ledger: gunbc.harness.harness_throughput.HarnessRoundLedger) -> List<gunbc.harness.harness_throughput.RoundSegment> {
+  fold(gunbc.harness.harness_throughput.round_segments(ledger: ledger), init: [], f: (acc, seg) => concat([seg], acc))
 }
 
 type IssueStatusDetails { planning: String, obligation: String, outcome: String, evidence: List<ActivityEvidenceRow> }
-fn closed_lifecycle_display_status(l: WorkLifecycle) -> IssueDisplayStatus {
+fn closed_lifecycle_display_status(l: WorkLifecycle) -> gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus {
   match l {
-    DoneLifecycle => DisplayDone
-    OpenLifecycle => DisplayUnknown
-    ReviewLifecycle => DisplayUnknown
+    DoneLifecycle => gunbc.roadmap.roadmap_issue_status.DisplayDone
+    OpenLifecycle => gunbc.roadmap.roadmap_issue_status.DisplayUnknown
+    ReviewLifecycle => gunbc.roadmap.roadmap_issue_status.DisplayUnknown
   }
 }
 
-fn omitted_node_lifecycle(rn: RoadmapNode, merged: List<Int>, accepted: Bool) -> WorkLifecycle {
+fn omitted_node_lifecycle(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>, accepted: Bool) -> WorkLifecycle {
   match work_lifecycle(rn: rn, merged: merged) {
     DoneLifecycle => DoneLifecycle
     OpenLifecycle => if accepted { DoneLifecycle } else { OpenLifecycle }
@@ -1702,58 +1388,58 @@ fn omitted_node_lifecycle(rn: RoadmapNode, merged: List<Int>, accepted: Bool) ->
   }
 }
 
-fn omitted_node_display_status(rn: RoadmapNode, merged: List<Int>, accepted: Bool) -> IssueDisplayStatus? {
+fn omitted_node_display_status(rn: gunbc.roadmap.roadmap_model.RoadmapNode, merged: List<Int>, accepted: Bool) -> gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus? {
   let lifecycle = omitted_node_lifecycle(rn: rn, merged: merged, accepted: accepted)
-  let shown: IssueDisplayStatus? = Present { value: closed_lifecycle_display_status(l: lifecycle) }
+  let shown: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus? = Present { value: closed_lifecycle_display_status(l: lifecycle) }
   if work_lifecycle_is_closed(l: lifecycle) { shown } else { none }
 }
 
-fn issue_display_status(view: WorkRowView) -> IssueDisplayStatus {
+fn issue_display_status(view: WorkRowView) -> gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus {
   let standing = match view.standing {
     Absent => "unknown"
     Present { value: st } => match st {
-      NodeOpen => "open"
-      NodeClaimed { by: _, since: _ } => "claimed"
-      NodeInProgress { by: _, last_note: _ } => "in_progress"
-      NodeBlocked { by: _, reason: _ } => "blocked"
-      NodeHandedBack { by: _, reason: _ } => "handed_back"
-      NodeRetired { by: _, reason: _ } => "retired"
-      NodeAccepted { by: _, receipt: _ } => "accepted"
-      NodeReadyForReview { by: _, pr: _, head: _ } => "ready_for_review"
-      NodeForked { heads: _ } => "unknown"
-      NodeHistoryIncomplete { missing_parents: _ } => "unknown"
+      gunbc.roadmap.roadmap_event_log.NodeOpen => "open"
+      gunbc.roadmap.roadmap_event_log.NodeClaimed { by: _, since: _ } => "claimed"
+      gunbc.roadmap.roadmap_event_log.NodeInProgress { by: _, last_note: _ } => "in_progress"
+      gunbc.roadmap.roadmap_event_log.NodeBlocked { by: _, reason: _ } => "blocked"
+      gunbc.roadmap.roadmap_event_log.NodeHandedBack { by: _, reason: _ } => "handed_back"
+      gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: _ } => "retired"
+      gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt: _ } => "accepted"
+      gunbc.roadmap.roadmap_event_log.NodeReadyForReview { by: _, pr: _, head: _ } => "ready_for_review"
+      gunbc.roadmap.roadmap_event_log.NodeForked { heads: _ } => "unknown"
+      gunbc.roadmap.roadmap_event_log.NodeHistoryIncomplete { missing_parents: _ } => "unknown"
     }
   }
   let lifecycle = work_lifecycle_key(l: view.lifecycle)
   let scheduling = work_scheduling_key(s: view.scheduling)
   let activity = activity_arm_key(a: view.activity)
-  if standing == "unknown" || activity == "unobservable" { DisplayUnknown }
+  if standing == "unknown" || activity == "unobservable" { gunbc.roadmap.roadmap_issue_status.DisplayUnknown }
   else if work_lifecycle_is_closed(l: view.lifecycle) { closed_lifecycle_display_status(l: view.lifecycle) }
-  else if standing == "retired" { DisplayRetired }
-  else if standing == "accepted" { DisplayDone }
-  else if standing == "blocked" || activity == "refused" || activity == "legacy_supersedable" { DisplayBlocked }
-  else if standing == "in_progress" || activity == "active" { DisplayActive }
-  else if lifecycle == "review" || standing == "ready_for_review" { DisplayReview }
-  else if standing == "handed_back" { DisplayReturned }
-  else if standing == "claimed" { DisplayAssigned }
+  else if standing == "retired" { gunbc.roadmap.roadmap_issue_status.DisplayRetired }
+  else if standing == "accepted" { gunbc.roadmap.roadmap_issue_status.DisplayDone }
+  else if standing == "blocked" || activity == "refused" || activity == "legacy_supersedable" { gunbc.roadmap.roadmap_issue_status.DisplayBlocked }
+  else if standing == "in_progress" || activity == "active" { gunbc.roadmap.roadmap_issue_status.DisplayActive }
+  else if lifecycle == "review" || standing == "ready_for_review" { gunbc.roadmap.roadmap_issue_status.DisplayReview }
+  else if standing == "handed_back" { gunbc.roadmap.roadmap_issue_status.DisplayReturned }
+  else if standing == "claimed" { gunbc.roadmap.roadmap_issue_status.DisplayAssigned }
   else {
     match view.scheduling {
-      SchedulingReady => DisplayReady
-      SchedulingNotReady { missing: _ } => DisplayBlocked
+      SchedulingReady => gunbc.roadmap.roadmap_issue_status.DisplayReady
+      SchedulingNotReady { missing: _ } => gunbc.roadmap.roadmap_issue_status.DisplayBlocked
     }
   }
 }
 fn issue_status_label(view: WorkRowView) -> String {
-  issue_display_status_label(status: issue_display_status(view: view))
+  gunbc.roadmap.roadmap_issue_status.issue_display_status_label(status: issue_display_status(view: view))
 }
 fn issue_status_sort_rank(view: WorkRowView) -> Int {
-  issue_display_status_sort_rank(status: issue_display_status(view: view))
+  gunbc.roadmap.roadmap_issue_status.issue_display_status_sort_rank(status: issue_display_status(view: view))
 }
 
 fn issue_status_details(view: WorkRowView) -> IssueStatusDetails {
   let planning = join([work_lifecycle_key(l: view.lifecycle), " · ", match view.scheduling {
     SchedulingReady => "Ready to dispatch"
-    SchedulingNotReady { missing } => readiness_reason_text_with_retired(r: NotReady { missing: missing }, retired: view.retired_blockers)
+    SchedulingNotReady { missing } => gunbc.roadmap.roadmap_readiness.readiness_reason_text_with_retired(r: gunbc.roadmap.roadmap_readiness.NotReady { missing: missing }, retired: view.retired_blockers)
   }], "")
   match view.activity {
     NoActiveWork => IssueStatusDetails { planning: planning, obligation: "No current workflow obligation", outcome: "No attempt observed", evidence: [] as List<ActivityEvidenceRow> }
@@ -1765,10 +1451,10 @@ fn issue_status_details(view: WorkRowView) -> IssueStatusDetails {
   }
 }
 
-fn issue_first_open_kind(segments: List<WorkflowSegment>) -> String {
+fn issue_first_open_kind(segments: List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> String {
   match first_non_complete(segments: segments) {
     Absent => ""
-    Present { value: s } => workflow_segment_kind_label(kind: s.kind)
+    Present { value: s } => gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_label(kind: s.kind)
   }
 }
 
@@ -1791,38 +1477,12 @@ fn row_is_active_work(row: WorkRowView) -> Bool {
   }
 }
 
-fn project_subtree_active(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, node_id: String, fuel: Int, memberships: RoadmapMembershipIndex) -> Bool {
-  if fuel <= 0 {
-    false
-  } else {
-    any(project_task_rows(rows: rows, edges: edges, members: members, node_id: node_id, memberships: memberships), r =>
-      row_is_active_work(row: r)
-        || project_subtree_active(rows: rows, edges: edges, members: members, node_id: r.node_id, fuel: fuel - 1, memberships: memberships))
-  }
+fn rows_for_active_band(rows: List<WorkRowView>) -> List<WorkRowView> {
+  rows |> filter(r => row_is_active_work(row: r))
 }
 
-fn row_subtree_active(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, row: WorkRowView, memberships: RoadmapMembershipIndex) -> Bool {
-  row_is_active_work(row: row)
-    || project_subtree_active(rows: rows, edges: edges, members: members, node_id: row.node_id, fuel: count(rows), memberships: memberships)
-}
-
-fn row_is_active_root(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, row: WorkRowView, memberships: RoadmapMembershipIndex) -> Bool {
-  !row_is_family_member(members: members, node_id: row.node_id)
-    && !row_is_nested(rows: rows, edges: edges, members: members, node_id: row.node_id, memberships: memberships)
-    && row_subtree_active(rows: rows, edges: edges, members: members, row: row, memberships: memberships)
-}
-
-fn rows_for_active_band(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, memberships: RoadmapMembershipIndex) -> List<WorkRowView> {
-  rows |> filter(r =>
-    (row_is_family_member(members: members, node_id: r.node_id) && row_is_active_work(row: r))
-      || row_is_active_root(rows: rows, edges: edges, members: members, row: r, memberships: memberships))
-}
-
-fn rows_for_scheduling_band(rows: List<WorkRowView>, edges: List<RoadmapEdge>, members: List<WorkFamilyMemberFact>, key: String, memberships: RoadmapMembershipIndex) -> List<WorkRowView> {
-  rows |> filter(r =>
-    work_scheduling_key(s: r.scheduling) == key
-      && !(row_is_family_member(members: members, node_id: r.node_id) && row_is_active_work(row: r))
-      && !row_is_active_root(rows: rows, edges: edges, members: members, row: r, memberships: memberships))
+fn rows_for_scheduling_band(rows: List<WorkRowView>, key: String) -> List<WorkRowView> {
+  rows |> filter(r => work_scheduling_key(s: r.scheduling) == key && !row_is_active_work(row: r))
 }
 
 fn family_member_for(members: List<WorkFamilyMemberFact>, node_id: String) -> WorkFamilyMemberFact? {
@@ -1864,27 +1524,15 @@ fn family_band_rows(rows: List<WorkRowView>, members: List<WorkFamilyMemberFact>
 
 fn band_entries(
   rows: List<WorkRowView>,
-  all_rows: List<WorkRowView>,
-  edges: List<RoadmapEdge>,
   families: List<WorkFamilyDecl>,
   members: List<WorkFamilyMemberFact>,
- memberships: RoadmapMembershipIndex) -> List<WorkBandEntry> {
+) -> List<WorkBandEntry> {
   let grouped = fold(rows, init: BandEntriesAcc { entries: [], emitted_family_ids: [] }, f: (acc, r) =>
     match family_member_for(members: members, node_id: r.node_id) {
       Absent =>
-        if row_is_nested(rows: all_rows, edges: edges, members: members, node_id: r.node_id, memberships: memberships) {
-          acc
-        } else if row_is_project(rows: all_rows, edges: edges, members: members, row: r, memberships: memberships) {
-          BandEntriesAcc {
-            entries: append(acc.entries, items: [BandProject { project: project_tree_view(
-              row: r, rows: all_rows, edges: edges, members: members, depth: 1, fuel: count(all_rows), memberships: memberships) }]),
-            emitted_family_ids: acc.emitted_family_ids,
-          }
-        } else {
-          BandEntriesAcc {
-            entries: append(acc.entries, items: [BandRow { row: r }]),
-            emitted_family_ids: acc.emitted_family_ids,
-          }
+        BandEntriesAcc {
+          entries: append(acc.entries, items: [BandRow { row: r }]),
+          emitted_family_ids: acc.emitted_family_ids,
         }
       Present { value: m } =>
         if acc.emitted_family_ids |> any(fid => fid == m.family_id) {
@@ -1940,62 +1588,40 @@ fn row_has_work_in_flight(row: WorkRowView) -> Bool {
   let standing_moved = match row.standing {
     Absent => false
     Present { value: s } => match s {
-      NodeOpen => false
-      NodeClaimed { by: _, since: _ } => true
-      NodeInProgress { by: _, last_note: _ } => true
-      NodeBlocked { by: _, reason: _ } => true
-      NodeHandedBack { by: _, reason: _ } => true
-      NodeRetired { by: _, reason: _ } => true
-      NodeAccepted { by: _, receipt: _ } => true
-      NodeReadyForReview { by: _, pr: _, head: _ } => true
-      NodeForked { heads: _ } => true
-      NodeHistoryIncomplete { missing_parents: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeOpen => false
+      gunbc.roadmap.roadmap_event_log.NodeClaimed { by: _, since: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeInProgress { by: _, last_note: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeBlocked { by: _, reason: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeHandedBack { by: _, reason: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeAccepted { by: _, receipt: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeReadyForReview { by: _, pr: _, head: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeForked { heads: _ } => true
+      gunbc.roadmap.roadmap_event_log.NodeHistoryIncomplete { missing_parents: _ } => true
     }
   }
   activity_live || assigned || standing_moved
 }
 
-fn row_is_shown(row: WorkRowView, memberships: List<RoadmapMembership>) -> Bool {
-  row_is_shown_in(row: row, index: membership_index(memberships: memberships))
-}
-
-fn row_is_shown_in(row: WorkRowView, index: RoadmapMembershipIndex) -> Bool {
+fn row_is_shown(row: WorkRowView) -> Bool {
   match row.scheduling {
-    SchedulingNotReady { missing: _ } =>
-      count(project_member_ids_in(arc: row.node_id, index: index)) > 0
-        || row_has_work_in_flight(row: row)
+    SchedulingNotReady { missing: _ } => row_has_work_in_flight(row: row)
     SchedulingReady => true
   }
 }
 
 fn daily_workspace_view(
   rows: List<WorkRowView>,
-  edges: List<RoadmapEdge>,
   program: ProgramProgressView?,
   observation: ObservationImpactView,
   families: List<WorkFamilyDecl>,
   members: List<WorkFamilyMemberFact>,
-  memberships: List<RoadmapMembership> = roadmap_memberships(),
   hidden_not_ready: Int = 0,
 ) -> DailyWorkspaceView {
-  daily_workspace_view_in(rows: rows, edges: edges, program: program, observation: observation, families: families, members: members, memberships: membership_index(memberships: memberships), hidden_not_ready: hidden_not_ready)
-}
-
-fn daily_workspace_view_in(
-  rows: List<WorkRowView>,
-  edges: List<RoadmapEdge>,
-  program: ProgramProgressView?,
-  observation: ObservationImpactView,
-  families: List<WorkFamilyDecl>,
-  members: List<WorkFamilyMemberFact>,
-  memberships: RoadmapMembershipIndex,
-  hidden_not_ready: Int,
-) -> DailyWorkspaceView {
-  let shown = rows
-  let active_entries = band_entries(rows: rows_for_active_band(rows: shown, edges: edges, members: members, memberships: memberships), all_rows: shown, edges: edges, families: [], members: [], memberships: memberships)
-  let ready_entries = band_entries(rows: rows_for_scheduling_band(rows: shown, edges: edges, members: members, key: "ready", memberships: memberships), all_rows: shown, edges: edges, families: families, members: members, memberships: memberships)
-  let not_ready_entries = band_entries(rows: rows_for_scheduling_band(rows: shown, edges: edges, members: members, key: "not-ready", memberships: memberships), all_rows: shown, edges: edges, families: families, members: members, memberships: memberships)
-  let done_entries = band_entries(rows: rows_for_scheduling_band(rows: shown, edges: edges, members: members, key: "done", memberships: memberships), all_rows: shown, edges: edges, families: families, members: members, memberships: memberships)
+  let active_entries = band_entries(rows: rows_for_active_band(rows: rows), families: [], members: [])
+  let ready_entries = band_entries(rows: rows_for_scheduling_band(rows: rows, key: "ready"), families: families, members: members)
+  let not_ready_entries = band_entries(rows: rows_for_scheduling_band(rows: rows, key: "not-ready"), families: families, members: members)
+  let done_entries = band_entries(rows: rows_for_scheduling_band(rows: rows, key: "done"), families: families, members: members)
   DailyWorkspaceView {
     program: program,
     observation: observation,
@@ -2016,15 +1642,15 @@ fn hidden_not_ready_summary(ws: DailyWorkspaceView) -> String {
   if ws.hidden_not_ready == 0 {
     ""
   } else {
-    join([to_string(ws.hidden_not_ready), " not-ready node(s) without members or work in flight are hidden; each one's issue page names what it is missing."], "")
+    join([to_string(ws.hidden_not_ready), " not-ready node(s) without work in flight are hidden; each one's issue page names what it is missing."], "")
   }
 }
 
-fn dependency_path_reaches(node_id: String, target: String, edges: List<RoadmapEdge>, visited: List<String>) -> Bool {
+fn dependency_path_reaches(node_id: String, target: String, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>, visited: List<String>) -> Bool {
   if node_id == target { true }
   else if any(visited, n => n == node_id) { false }
   else { any(filter(edges, e => (e.child as String) == node_id), e => dependency_path_reaches(node_id: e.parent as String, target: target, edges: edges, visited: concat(visited, [node_id]))) }
 }
-fn dependency_cycle_touches(node_id: String, edges: List<RoadmapEdge>) -> Bool {
+fn dependency_cycle_touches(node_id: String, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> Bool {
   any(filter(edges, e => (e.child as String) == node_id), e => dependency_path_reaches(node_id: e.parent as String, target: node_id, edges: edges, visited: []))
 }

@@ -2,7 +2,7 @@ module test.claim.materialization_store_witness
 
 
 import std.retention { ReplaceExisting, LeastRecentlyUsed, RefuseNewStore }
-import std.judgment_contract { length_prefixed_encode, identity_structural_component, identity_digest_component, identity_component_canonical }
+import std.judgment_contract { length_prefixed_encode, identity_structural_component, identity_digest_component, identity_component_canonical, DeclaredInput, output_module_test_verdicts, output_module_preparation_diagnostics, output_universe_test_identity_population, output_universe_module_import_closures, output_native_compiler_executable, output_native_compiler_build_diagnostics }
 import std.cache_identity { native_module_verdict_bundle_artifact_kind }
 import std.types { Bool, Int, List, String, NonEmptyStr }
 import std.content_hash {
@@ -10,12 +10,11 @@ import std.content_hash {
   sha256_hex_digest, sha512_hex_digest, as_content_hash_cryptographic, as_content_hash_sha512,
   content_hash_family, Sha256Family, Sha512Family, Sha1Family, Fnv1a64StructuralFamily
 }
-import std.cache_identity { CacheInterfaceId }
+import std.cache_identity { CacheInterfaceId, native_compiler_artifact_kind }
 import std.measure { byte_size, measure_count, second }
 import std.materialization_provider {
-  DeclaredInput, ArtifactRequest, ArtifactManifest,
+ArtifactRequest, ArtifactManifest,
   NativeCompilerArtifactRequest, UniverseArtifactRequest, NativeModuleVerdictBundleRequest,
-  native_compiler_artifact_kind,
   ParseModuleRequest,
   NativeModuleVerdictBundleSubject,
   RealizationServed, RealizationCommitted, RealizationConvergedOnPriorCommit,
@@ -28,9 +27,7 @@ import std.materialization_provider {
   evaluation_store_address_preimage,
   Admitted, IdentityComponentsRefused, ComponentStructuralFingerprintRefused,
   evaluation_identity_canonical, ResultContentIdentity, result_content_identity,
-  output_module_test_verdicts, output_module_preparation_diagnostics,
-  output_universe_test_identity_population, output_universe_module_import_closures,
-  output_native_compiler_executable, output_native_compiler_build_diagnostics,
+  artifact_from_manifest, ManifestDecoded,
 }
 import std.materialization_store_grant {
   WitnessScratchRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace,
@@ -67,7 +64,7 @@ import std.materialization_object {
   encode_store_object, decode_store_object, percent_encode_payload, percent_decode_payload,
   result_content_canonical, store_object_name, store_object_magic, store_object_format_version,
   StoreObjectDecoded, StoreObjectMalformed,
-  store_observed_digest, artifact_from_manifest, ManifestDecoded,
+  store_observed_digest,
 }
 import extdeps.filesystem.filesystem_io {
   FilesystemPermissionDenied,
@@ -96,10 +93,11 @@ import extdeps.realization.materialization_store_local {
 import std.materialization_ladder { Frame, SharedStateFrame }
 import v2.std.operation_realization {
   OperationRealization, OperationBinding, OperationCall, OperationStep, DispatchRecord,
-  OperationObserved, ShellObserved, ShellProcessExited,
+  OperationObserved, ShellObserved,
   operation_input_text, virtual_clock_origin, virtual_delay_binding,
 }
 import std.operation_argv { OperationRef }
+import extdeps.transports.shell { ShellProcessExited }
 import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessReturned, evaluate_in_witness_frame }
 import gunbc.filesystem_model {
   ModeledFilesystem, ModeledFile, filesystem_bindings, filesystem_ownership_bindings, filesystem_operation,

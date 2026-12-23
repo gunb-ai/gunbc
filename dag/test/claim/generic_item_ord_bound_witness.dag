@@ -1,62 +1,54 @@
 module test.claim.generic_item_ord_bound_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_enum_direct_set_field_stays_header_bare_gets_hand_written_impl() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.enum_direct\n\ntype Audience<P>\n  = Universal\n  | Enumerated { members: Set<P> }\n"))
+fn w_enum_direct_set_field_stays_header_bare_gets_hand_written_impl() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.enum_direct\n\ntype Audience<P>\n  = Universal\n  | Enumerated { members: Set<P> }\n"))
 }
 
-fn w_non_set_container_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.non_set\nimport std.algebra { FreeMonoid }\n\ntype Ledger<P> {\n  rows: FreeMonoid<P>\n}\n"))
+fn w_non_set_container_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.non_set\nimport std.algebra { FreeMonoid }\n\ntype Ledger<P> {\n  rows: FreeMonoid<P>\n}\n"))
 }
 
-fn w_list_container_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.list_only\n\ntype Roster<P> {\n  entries: List<P>\n}\n"))
+fn w_list_container_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.list_only\n\ntype Roster<P> {\n  entries: List<P>\n}\n"))
 }
 
-fn w_bare_field_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.bare\n\ntype Holder<P> {\n  tag: P\n}\n"))
+fn w_bare_field_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.bare\n\ntype Holder<P> {\n  tag: P\n}\n"))
 }
 
-fn w_struct_propagates_ord_through_declared_coproduct_field() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.propagate\n\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: Set<P> }\n\ntype PublicationContext<C, P> {\n  audience: AudienceSet<P>\n  context: C\n}\n"))
+fn w_struct_propagates_ord_through_declared_coproduct_field() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.propagate\n\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: Set<P> }\n\ntype PublicationContext<C, P> {\n  audience: AudienceSet<P>\n  context: C\n}\n"))
 }
 
-fn w_fn_generic_over_set_element_carries_ord() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.fn_bound\nimport std.types { Bool }\n\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: Set<P> }\n\nfn subset<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: l } => match right {\n      UniversalAudience => true\n      EnumeratedAudience { members: r } => set_union(l, r) == r\n    }\n  }\n}\n\nfn direct<P>(a: Set<P>, b: Set<P>) -> Set<P> { set_union(a, b) }\n\nfn unrelated<Q>(x: Q) -> Q { x }\n"))
+fn w_fn_generic_over_set_element_carries_ord() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.fn_bound\nimport std.types { Bool }\n\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: Set<P> }\n\nfn subset<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: l } => match right {\n      UniversalAudience => true\n      EnumeratedAudience { members: r } => set_union(l, r) == r\n    }\n  }\n}\n\nfn direct<P>(a: Set<P>, b: Set<P>) -> Set<P> { set_union(a, b) }\n\nfn unrelated<Q>(x: Q) -> Q { x }\n"))
 }
 
-fn w_propagation_is_one_hop_only() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.two_hop\n\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: Set<P> }\n\ntype PublicationContext<C, P> {\n  audience: AudienceSet<P>\n  context: C\n}\n\ntype Wrapper<C, P> {\n  inner: PublicationContext<C, P>\n}\n"))
+fn w_propagation_is_one_hop_only() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.two_hop\n\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: Set<P> }\n\ntype PublicationContext<C, P> {\n  audience: AudienceSet<P>\n  context: C\n}\n\ntype Wrapper<C, P> {\n  inner: PublicationContext<C, P>\n}\n"))
 }
 
-fn w_both_clone_and_supplemental_traits_route_independently() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_ord_witness.both_traits\nimport std.algebra { FreeMonoid }\n\ntype Both<P> {\n  members: FreeMonoid<P>\n}\n"))
+fn w_both_clone_and_supplemental_traits_route_independently() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_ord_witness.both_traits\nimport std.algebra { FreeMonoid }\n\ntype Both<P> {\n  members: FreeMonoid<P>\n}\n"))
 }
 
-test data enum_direct_set_field_positive: CompileFixtureRow =
-  row_with_emitted_text(w_enum_direct_set_field_stays_header_bare_gets_hand_written_impl(), "src/generic_item_ord_witness_enum_direct.rs", ["enum Audience<P>", "impl<P: Ord + std::fmt::Debug> std::fmt::Debug for Audience<P>", "impl<P: Ord + PartialEq> PartialEq for Audience<P>"], ["enum Audience<P: Ord>", "derive(Ord)"])
+test data enum_direct_set_field_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_enum_direct_set_field_stays_header_bare_gets_hand_written_impl(), "src/generic_item_ord_witness_enum_direct.rs", ["enum Audience<P>", "impl<P: Ord + std::fmt::Debug> std::fmt::Debug for Audience<P>", "impl<P: Ord + PartialEq> PartialEq for Audience<P>"], ["enum Audience<P: Ord>", "derive(Ord)"])
 
-test data non_set_container_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_non_set_container_stays_bare(), "src/generic_item_ord_witness_non_set.rs", ["struct Ledger<P>"], ["P: Ord"])
+test data non_set_container_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_non_set_container_stays_bare(), "src/generic_item_ord_witness_non_set.rs", ["struct Ledger<P>"], ["P: Ord"])
 
-test data list_container_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_list_container_stays_bare(), "src/generic_item_ord_witness_list_only.rs", ["struct Roster<P: Clone>"], ["P: Ord", "Clone + Ord"])
+test data list_container_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_list_container_stays_bare(), "src/generic_item_ord_witness_list_only.rs", ["struct Roster<P: Clone>"], ["P: Ord", "Clone + Ord"])
 
-test data bare_field_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_bare_field_stays_bare(), "src/generic_item_ord_witness_bare.rs", ["struct Holder<P: Clone>"], ["P: Ord", "Clone + Ord"])
+test data bare_field_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_bare_field_stays_bare(), "src/generic_item_ord_witness_bare.rs", ["struct Holder<P: Clone>"], ["P: Ord", "Clone + Ord"])
 
-test data struct_propagation_positive: CompileFixtureRow =
-  row_with_emitted_text(w_struct_propagates_ord_through_declared_coproduct_field(), "src/generic_item_ord_witness_propagate.rs", [
+test data struct_propagation_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_struct_propagates_ord_through_declared_coproduct_field(), "src/generic_item_ord_witness_propagate.rs", [
       "enum AudienceSet<P>",
       "struct PublicationContext<C: Clone, P>",
       "impl<C: Clone + std::fmt::Debug, P: Ord + std::fmt::Debug> std::fmt::Debug for PublicationContext<C, P>",
@@ -69,14 +61,14 @@ test data struct_propagation_positive: CompileFixtureRow =
       "impl<C: PartialEq, P"
     ])
 
-test data fn_generic_over_set_element_carries_ord: CompileFixtureRow =
-  row_with_emitted_text(w_fn_generic_over_set_element_carries_ord(), "src/generic_item_ord_witness_fn_bound.rs", ["pub fn subset<P: Clone + Ord>", "pub fn direct<P: Clone + Ord>"], ["pub fn subset<P: Clone>", "pub fn direct<P: Clone>", "Q: Ord", "Q: Clone + Ord"])
+test data fn_generic_over_set_element_carries_ord: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_generic_over_set_element_carries_ord(), "src/generic_item_ord_witness_fn_bound.rs", ["pub fn subset<P: Clone + Ord>", "pub fn direct<P: Clone + Ord>"], ["pub fn subset<P: Clone>", "pub fn direct<P: Clone>", "Q: Ord", "Q: Clone + Ord"])
 
-test data propagation_one_hop_only_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_propagation_is_one_hop_only(), "src/generic_item_ord_witness_two_hop.rs", ["struct Wrapper<C: Clone, P>"], ["Wrapper<C: Clone, P: Ord"])
+test data propagation_one_hop_only_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_propagation_is_one_hop_only(), "src/generic_item_ord_witness_two_hop.rs", ["struct Wrapper<C: Clone, P>"], ["Wrapper<C: Clone, P: Ord"])
 
-test data clone_supplemental_trait_routes_independently: CompileFixtureRow =
-  row_with_emitted_text(w_both_clone_and_supplemental_traits_route_independently(), "src/generic_item_ord_witness_both_traits.rs", [
+test data clone_supplemental_trait_routes_independently: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_both_clone_and_supplemental_traits_route_independently(), "src/generic_item_ord_witness_both_traits.rs", [
       "struct Both<P>",
       "impl<P: Clone + std::fmt::Debug> std::fmt::Debug for Both<P>",
       "impl<P: Clone + PartialEq> PartialEq for Both<P>"

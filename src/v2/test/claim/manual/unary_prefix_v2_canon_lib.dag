@@ -1,17 +1,5 @@
 module v2.test.claim.manual.unary_prefix_v2_canon_lib
 
-import std.algebra { list_append, list_at_optional }
-import std.types { Bool, Int, String, List }
-import std.optional { Absent, Present }
-import v2.compiler.body_lowering_fold { body_lower_transform_head_is_operator }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { ComputationNode, Conj, Edge, Transform, TypeNode, Node }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.node_query { find_arrow_body_child }
 
 fn canon_v2_source(body: String) -> String {
   let sig = match body {
@@ -25,35 +13,35 @@ fn canon_v2_source(body: String) -> String {
   concat("module probe.unary_prefix.canon\n\nfn probe_case(", sig, ") -> Int {\n  ", body, "\n}\n")
 }
 
-fn canon_arrow_body(root: Node) -> Optional<Node> {
-  match find_arrow_body_child(root: root) {
-    Accepted { value: body, diagnostics: _ } => Present { value: body }
-    Rejected { diagnostics: _ } =>
-      fold(root.children, init: Absent, f: fn(found, e) {
+fn canon_arrow_body(root: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_arrow_body_child(root: root) {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => std.optional.Present { value: body }
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      fold(root.children, init: std.optional.Absent, f: fn(found, e) {
         match found {
-          Present { value: _ } => found
-          Absent => canon_arrow_body(root: e.target)
+          std.optional.Present { value: _ } => found
+          std.optional.Absent => canon_arrow_body(root: e.target)
         }
       })
   }
 }
 
 fn v2_canon(body: String) -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "<v2-grammar-refused>"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match tokenize_prepared(text: canon_v2_source(body: body), file: ^probe_unary_prefix_canon, prepared: dag_prepared_lex()) {
-        Rejected { diagnostics: _ } => "<v2-lex-refused>"
-        Accepted { value: token_stream, diagnostics: _ } =>
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: _ } => "<v2-parse-refused>"
-            Accepted { value: artifact, diagnostics: _ } =>
-              match normalize(parse_tree: artifact.tree) {
-                Rejected { diagnostics: _ } => "<v2-norm-refused>"
-                Accepted { value: normalized, diagnostics: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "<v2-grammar-refused>"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.tokenize.tokenize_prepared(text: canon_v2_source(body: body), file: ^probe_unary_prefix_canon, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "<v2-lex-refused>"
+        v2.std.diagnostic.Accepted { value: token_stream, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => "<v2-parse-refused>"
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => "<v2-norm-refused>"
+                v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
                   match canon_arrow_body(root: normalized.root) {
-                    Absent => "<v2-nobody>"
-                    Present { value: lowered } => canon_shape_v2(node: lowered)
+                    std.optional.Absent => "<v2-nobody>"
+                    std.optional.Present { value: lowered } => canon_shape_v2(node: lowered)
                   }
               }
           }
@@ -61,9 +49,9 @@ fn v2_canon(body: String) -> String {
   }
 }
 
-fn canon_shape_v2(node: Node) -> String {
+fn canon_shape_v2(node: v2.std.node.Node) -> String {
   match node.kind {
-    ComputationNode { behavior: Transform } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
       match canon_head_label(node: node) {
         "as" => if node.children |> length == 3 { concat("C(", canon_operand_at_v2(children: node.children, index: 1), ")") } else { "?" }
         "call" => if node.children |> length == 2 { concat("M(", canon_operand_at_v2(children: node.children, index: 1), ")") } else { "?" }
@@ -76,7 +64,7 @@ fn canon_shape_v2(node: Node) -> String {
           "?"
         }
       }
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if node.children |> length == 2 {
         concat("F(", canon_first_child_v2(node: node), ")")
       } else {
@@ -86,15 +74,15 @@ fn canon_shape_v2(node: Node) -> String {
   }
 }
 
-fn canon_head_label(node: Node) -> String {
+fn canon_head_label(node: v2.std.node.Node) -> String {
   match node.children |> first {
-    Absent => "?"
-    Present { value: head } =>
-      match node_atom_identity_optional(node: head.target) {
-        Absent => "?"
-        Present { value: id } =>
+    std.optional.Absent => "?"
+    std.optional.Present { value: head } =>
+      match v2.std.grammar.node_atom_identity_optional(node: head.target) {
+        std.optional.Absent => "?"
+        std.optional.Present { value: id } =>
           if id == ^dag_token_kw_as { "as" }
-          else if !body_lower_transform_head_is_operator(head: head.target) { "call" }
+          else if !v2.compiler.body_lowering_fold.body_lower_transform_head_is_operator(head: head.target) { "call" }
           else if id == ^dag_token_dot { "dot" }
           else if id == ^dag_token_minus { "minus" }
           else if id == ^dag_token_bang { "bang" }
@@ -103,26 +91,26 @@ fn canon_head_label(node: Node) -> String {
   }
 }
 
-fn canon_first_child_v2(node: Node) -> String {
+fn canon_first_child_v2(node: v2.std.node.Node) -> String {
   match node.children |> first {
-    Present { value: c } => canon_shape_v2(node: c.target)
-    Absent => "?"
+    std.optional.Present { value: c } => canon_shape_v2(node: c.target)
+    std.optional.Absent => "?"
   }
 }
 
-fn canon_operand_at_v2(children: List<Edge>, index: Int) -> String {
-  match list_at_optional(xs: children, index: index) {
-    Present { value: e } => canon_shape_v2(node: e.target)
-    Absent => "?"
+fn canon_operand_at_v2(children: std.types.List<v2.std.node.Edge>, index: Int) -> String {
+  match std.algebra.list_at_optional(xs: children, index: index) {
+    std.optional.Present { value: e } => canon_shape_v2(node: e.target)
+    std.optional.Absent => "?"
   }
 }
 
-type CanonV2Acc { skipped: Bool, parts: List<String> }
+type CanonV2Acc { skipped: Bool, parts: std.types.List<String> }
 
-fn canon_operands_v2(children: List<Edge>) -> List<String> {
+fn canon_operands_v2(children: std.types.List<v2.std.node.Edge>) -> std.types.List<String> {
   fold(children, init: CanonV2Acc { skipped: false, parts: [] }, f: fn(step, e) {
     if step.skipped {
-      CanonV2Acc { skipped: true, parts: list_append(left: step.parts, right: [canon_shape_v2(node: e.target)]) }
+      CanonV2Acc { skipped: true, parts: std.algebra.list_append(left: step.parts, right: [canon_shape_v2(node: e.target)]) }
     } else {
       CanonV2Acc { skipped: true, parts: [] }
     }

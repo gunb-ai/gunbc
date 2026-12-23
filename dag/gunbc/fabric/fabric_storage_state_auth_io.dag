@@ -1,36 +1,31 @@
 module gunbc.fabric.fabric_storage_state_auth_io
 
-import std.types { String, Timestamp, NonEmptyStr }
-import extdeps.shell
-import gunbc.auth.mac_keyring { read_mac_keyring, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyringRead, ApprovalKeyFileUnreadable }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.fabric.fabric_storage_state_auth { fabric_state_key_path, fabric_state_key_id, fabric_state_sign, fabric_state_verify, FabricStateRequestReading, FabricStateRequestRefused }
 
-fn fabric_state_keyring() -> ApprovalKeyringRead {
-  match shell.Env.Get(name: "GUNBC_FABRIC_STATE_KEY_FILE").value {
-    Absent => read_mac_keyring(path: fabric_state_key_path, key_id: fabric_state_key_id)
+fn fabric_state_keyring() -> gunbc.auth.mac_keyring.ApprovalKeyringRead {
+  match extdeps.shell.shell.Env.Get(name: "GUNBC_FABRIC_STATE_KEY_FILE").value {
+    Absent => gunbc.auth.mac_keyring.read_mac_keyring(path: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_path, key_id: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_id)
     Present { value: path } => if !starts_with(s: path, prefix: "/") {
-      ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: fabric_state_key_path, error: "configured state credential path must be absolute" } }
-    } else { read_mac_keyring(path: path as NonEmptyStr, key_id: fabric_state_key_id) }
+      gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyFileUnreadable { path: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_path, error: "configured state credential path must be absolute" } }
+    } else { gunbc.auth.mac_keyring.read_mac_keyring(path: path as std.types.NonEmptyStr, key_id: gunbc.fabric.fabric_storage_state_auth.fabric_state_key_id) }
   }
 }
 
 fn fabric_state_signed_request(operation: String, request: String) -> String? {
   match fabric_state_keyring() {
-    ApprovalKeyringRefused { cause: _ } => none
-    ApprovalKeyLoaded { key } => match clock_now_probed_at() {
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } => none
+    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key } => match gunbc.clock_read.clock_now_probed_at() {
       Absent => none
-      Present { value: now } => fabric_state_sign(key: key, operation: operation, request: request, issued_at: now as Timestamp)
+      Present { value: now } => gunbc.fabric.fabric_storage_state_auth.fabric_state_sign(key: key, operation: operation, request: request, issued_at: now as std.types.Timestamp)
     }
   }
 }
 
-fn fabric_state_verified_request(body: String) -> FabricStateRequestReading {
+fn fabric_state_verified_request(body: String) -> gunbc.fabric.fabric_storage_state_auth.FabricStateRequestReading {
   match fabric_state_keyring() {
-    ApprovalKeyringRefused { cause: _ } => FabricStateRequestRefused
-    ApprovalKeyLoaded { key } => match clock_now_probed_at() {
-      Absent => FabricStateRequestRefused
-      Present { value: now } => fabric_state_verify(key: key, body: body, now: now as Timestamp)
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } => gunbc.fabric.fabric_storage_state_auth.FabricStateRequestRefused
+    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key } => match gunbc.clock_read.clock_now_probed_at() {
+      Absent => gunbc.fabric.fabric_storage_state_auth.FabricStateRequestRefused
+      Present { value: now } => gunbc.fabric.fabric_storage_state_auth.fabric_state_verify(key: key, body: body, now: now as std.types.Timestamp)
     }
   }
 }

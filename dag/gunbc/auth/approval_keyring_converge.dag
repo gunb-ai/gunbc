@@ -1,65 +1,14 @@
 module gunbc.auth.approval_keyring_converge
 
-import std.types { Bool, NonEmptyStr, String, List, FilePath }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.auth.approval_decision_store { approval_mac_key_path }
-import gunbc.auth.approval_broker_state_directories {
-  approval_decision_store_directory,
-  broker_state_directory_install_argv,
-}
-import gunbc.durable_cas_file_store { authorization_claim_store_root }
-import gunbc.auth.approval_store_receipt { approval_store_receipt_mac_key_path }
-import gunbc.auth.approval_request_submission {
-  approval_submission_mac_key_path,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.sudo.elevation { sudo_elevate }
-import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_argv }
-import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerOnly, DirectoryOwnerAllGroupTraverse }
-import extdeps.tools.chown { chown_argv, ChownOwnerNames }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.auth.approval_broker_placement { approval_broker_host, ApprovalBrokerHost, ApprovalBrokerHostResolved, ApprovalBrokerHostRefused }
-import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name, actions_variable_trimmed }
-import gunbc.auth.approval_keyring_pins {
-  approval_submission_mac_key_path_env,
-  approval_capability_mac_key_path_env,
-  approval_mac_key_payload_sha256_prefix,
-  approval_submission_mac_key_payload_sha256_prefix,
-  approval_store_receipt_mac_key_path_env,
-  approval_store_receipt_mac_key_payload_sha256_prefix,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_root_user, fleet_posix_operator_user, fleet_posix_ci_runner_user }
-import gunbc.live_deploy.spec { gunbc_roadmap_unit_name }
-import extdeps.systemd.systemctl { systemctl_restart_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,ProbeLeg,FleetLegKind,SshTarget, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused, TargetAnchorRowAbsent, ssh_target_refusal_text }
-import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
-import gunbc.hostname_allocation { registered_host_handle }
-import std.optional { Present, Absent }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.file_access { FileTreeScope }
-import gunbc.typed_remote_file_write { NoValidation,
-  typed_remote_file_write_seal, converge_typed_remote_file,
-  RemoteFileModeOwnerReadWriteGroupRead, RemoteFileViaNonInteractiveSudo,
-  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused,
-}
 
-data approval_keyring_config_dir: NonEmptyStr = "/etc/gunbc-roadmap"
+data approval_keyring_config_dir: std.types.NonEmptyStr = "/etc/gunbc-roadmap"
 
 type KeyringSha256Compare
-  = Sha256PrefixMatches { prefix: NonEmptyStr }
-  | Sha256PrefixMismatch { expected: NonEmptyStr, observed: NonEmptyStr }
-  | Sha256Unavailable { detail: NonEmptyStr }
+  = Sha256PrefixMatches { prefix: std.types.NonEmptyStr }
+  | Sha256PrefixMismatch { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | Sha256Unavailable { detail: std.types.NonEmptyStr }
 
-fn sha256_prefix_compare(observed_hex: String, expected_prefix: NonEmptyStr) -> KeyringSha256Compare {
+fn sha256_prefix_compare(observed_hex: String, expected_prefix: std.types.NonEmptyStr) -> KeyringSha256Compare {
   let n = expected_prefix.length()
   if observed_hex.length() < n {
     Sha256Unavailable { detail: "observed digest shorter than the modeled prefix" }
@@ -71,48 +20,48 @@ fn sha256_prefix_compare(observed_hex: String, expected_prefix: NonEmptyStr) -> 
     } else {
       Sha256PrefixMismatch {
         expected: expected_prefix,
-        observed: prefix as NonEmptyStr,
+        observed: prefix as std.types.NonEmptyStr,
       }
     }
   }
 }
 
-fn approval_mac_key_digest_standing(observed_hex: String, expected_prefix: NonEmptyStr, role: String) -> ProcessExit {
+fn approval_mac_key_digest_standing(observed_hex: String, expected_prefix: std.types.NonEmptyStr, role: String) -> std.process.ProcessExit {
   match sha256_prefix_compare(observed_hex: observed_hex, expected_prefix: expected_prefix) {
-    Sha256PrefixMatches { prefix: _ } => ExitSuccess
+    Sha256PrefixMatches { prefix: _ } => std.process.ExitSuccess
     Sha256PrefixMismatch { expected: e, observed: o } =>
-      exit_failure(reason: concat("approval keyring: ", concat(role, concat(" MAC key sha256 prefix mismatch (expected ", concat(e as String, concat(", observed ", o as String)), ")"))))
+      std.process.exit_failure(reason: concat("approval keyring: ", concat(role, concat(" MAC key sha256 prefix mismatch (expected ", concat(e as String, concat(", observed ", o as String)), ")"))))
     Sha256Unavailable { detail: d } =>
-      exit_failure(reason: concat("approval keyring: ", concat(role, concat(" MAC key digest unusable: ", d as String))))
+      std.process.exit_failure(reason: concat("approval keyring: ", concat(role, concat(" MAC key digest unusable: ", d as String))))
   }
 }
 
-fn approval_keyring_staged_digest_ok(path: NonEmptyStr, expected_prefix: NonEmptyStr, role: String) -> ProcessExit {
-  match sha256sum_file_digest_via_shell(path: path) {
-    Sha256FileDigestUnavailable { path: _, reason: r } =>
-      exit_failure(reason: concat("approval keyring: could not digest the staged ", concat(role, concat(" MAC key: ", r))))
-    Sha256FileDigest { digest: d } =>
+fn approval_keyring_staged_digest_ok(path: std.types.NonEmptyStr, expected_prefix: std.types.NonEmptyStr, role: String) -> std.process.ProcessExit {
+  match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } =>
+      std.process.exit_failure(reason: concat("approval keyring: could not digest the staged ", concat(role, concat(" MAC key: ", r))))
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
       approval_mac_key_digest_standing(observed_hex: d.hex as String, expected_prefix: expected_prefix, role: role)
   }
 }
 
-fn keyring_host_must_be_broker_host_under(host: String, broker_host: ApprovalBrokerHost) -> Bool {
+fn keyring_host_must_be_broker_host_under(host: String, broker_host: gunbc.auth.approval_broker_placement.ApprovalBrokerHost) -> Bool {
   match broker_host {
-    ApprovalBrokerHostResolved { host: broker } => host == (broker as String)
-    ApprovalBrokerHostRefused { cause: _ } => false
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostResolved { host: broker } => host == (broker as String)
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostRefused { cause: _ } => false
   }
 }
 
-fn approval_keyring_converge_refuses_off_broker_host_under(host: String, broker_host: ApprovalBrokerHost) -> ProcessExit {
+fn approval_keyring_converge_refuses_off_broker_host_under(host: String, broker_host: gunbc.auth.approval_broker_placement.ApprovalBrokerHost) -> std.process.ProcessExit {
   match broker_host {
-    ApprovalBrokerHostRefused { cause } =>
-      exit_failure(reason: concat("approval keyring converge: no broker host to converge: ", prod_role_realization_refusal_detail(cause: cause)))
-    ApprovalBrokerHostResolved { host: broker } => {
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostRefused { cause } =>
+      std.process.exit_failure(reason: concat("approval keyring converge: no broker host to converge: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: cause)))
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostResolved { host: broker } => {
       let broker_name = broker as String
       if host == broker_name {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: concat("approval keyring converge refuses host '", concat(host, concat("': the files live on the machine that serves /approve, which is ", broker_name))))
+        std.process.exit_failure(reason: concat("approval keyring converge refuses host '", concat(host, concat("': the files live on the machine that serves /approve, which is ", broker_name))))
       }
     }
   }
@@ -120,82 +69,82 @@ fn approval_keyring_converge_refuses_off_broker_host_under(host: String, broker_
 
 data approval_keyring_converge_attempt_raw: String = "approval-keyring-converge-ci"
 
-data approval_keyring_etc_scope: FileTreeScope = FileTreeScope { root_path: "/etc" as NonEmptyStr }
+data approval_keyring_etc_scope: gunbc.file_access.FileTreeScope = gunbc.file_access.FileTreeScope { root_path: "/etc" as std.types.NonEmptyStr }
 
-fn keyring_elevated_argv(command: List<String>) -> List<String> {
-  let inv = sudo_elevate(command: command)
+fn keyring_elevated_argv(command: std.types.List<String>) -> std.types.List<String> {
+  let inv = extdeps.sudo.elevation.sudo_elevate(command: command)
   concat([inv.bin_path], inv.args)
 }
 
-fn keyring_mkdir_argv() -> List<String> {
-  coreutils_install_directory_owned_argv(
-    mode: declared_directory_mode(m: DirectoryOwnerAllGroupTraverse),
-    owner: fleet_posix_root_user.name,
-    group: fleet_posix_operator_user.name,
+fn keyring_mkdir_argv() -> std.types.List<String> {
+  extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_argv(
+    mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverse),
+    owner: gunbc.fleet.fleet_posix_accounts.fleet_posix_root_user.name,
+    group: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name,
     path: approval_keyring_config_dir,
   )
 }
 
-fn store_root_mkdir_argv() -> List<String> {
-  broker_state_directory_install_argv(d: approval_decision_store_directory())
+fn store_root_mkdir_argv() -> std.types.List<String> {
+  gunbc.auth.approval_broker_state_directories.broker_state_directory_install_argv(d: gunbc.auth.approval_broker_state_directories.approval_decision_store_directory())
 }
 
-fn claim_store_root_mkdir_argv() -> List<String> {
-  coreutils_install_directory_owned_argv(
-    mode: declared_directory_mode(m: DirectoryOwnerOnly),
-    owner: fleet_posix_ci_runner_user.name,
-    group: fleet_posix_ci_runner_user.name,
-    path: authorization_claim_store_root,
+fn claim_store_root_mkdir_argv() -> std.types.List<String> {
+  extdeps.tools.gnu_coreutils.coreutils_install_directory_owned_argv(
+    mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly),
+    owner: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user.name,
+    group: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user.name,
+    path: gunbc.durable_cas_file_store.authorization_claim_store_root,
   )
 }
 
-fn keyring_chown_argv(path: NonEmptyStr) -> List<String> {
-  chown_argv(owner: ChownOwnerNames { names: PosixOwnerNames { user: fleet_posix_root_user.name, group: fleet_posix_operator_user.name } }, path: path as String)
+fn keyring_chown_argv(path: std.types.NonEmptyStr) -> std.types.List<String> {
+  extdeps.tools.chown.chown_argv(owner: extdeps.tools.chown.ChownOwnerNames { names: extdeps.posix.identity.PosixOwnerNames { user: gunbc.fleet.fleet_posix_accounts.fleet_posix_root_user.name, group: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name } }, path: path as String)
 }
 
-fn roadmap_unit_restart_argv() -> List<String> {
-  systemctl_restart_argv(unit: gunbc_roadmap_unit_name)
+fn roadmap_unit_restart_argv() -> std.types.List<String> {
+  extdeps.systemd.systemctl.systemctl_restart_argv(unit: gunbc.live_deploy.spec.gunbc_roadmap_unit_name)
 }
 
-fn keyring_ssh_target(host: String) -> SshTargetResolution {
-  match registered_host_handle(raw: host) {
-    Absent => SshTargetRefused { endpoint: host, refusal: TargetAnchorRowAbsent { host: host } }
-    Present { value: identity } => administrator_ssh_target(host: identity)
+fn keyring_ssh_target(host: String) -> gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution {
+  match gunbc.hostname_allocation.registered_host_handle(raw: host) {
+    std.optional.Absent => gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: host, refusal: gunbc.fleet.fleet_known_hosts_anchor.TargetAnchorRowAbsent { host: host } }
+    std.optional.Present { value: identity } => gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: identity)
   }
 }
 
 fn keyring_elevated_exec(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  command: List<String>,
-  kind: FleetLegKind,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  command: std.types.List<String>,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
   step: String,
-) -> ProcessExit
+) -> std.process.ProcessExit
 {
-  match typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: keyring_elevated_argv(command: command)) {
-  TypedArgvExecOverran { deadline: d } =>
-    exit_failure(reason: concat("approval keyring: ", concat(step, concat(" refused: ", typed_argv_exec_overran_reason(leg_hint: "approval keyring", deadline: d)))))
-    TypedArgvExecRefused { reason: why } =>
-      exit_failure(reason: concat("approval keyring: ", concat(step, concat(" refused: ", why))))
-    TypedArgvExecConverged { result: r } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: keyring_elevated_argv(command: command)) {
+  gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+    std.process.exit_failure(reason: concat("approval keyring: ", concat(step, concat(" refused: ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "approval keyring", deadline: d)))))
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
+      std.process.exit_failure(reason: concat("approval keyring: ", concat(step, concat(" refused: ", why))))
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if r.success {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: concat("approval keyring: ", concat(step, concat(" exit=", concat(to_string(r.exit_code), concat(" ", trim(s: r.stderr)))))))
+        std.process.exit_failure(reason: concat("approval keyring: ", concat(step, concat(" exit=", concat(to_string(r.exit_code), concat(" ", std.algebra.trim(s: r.stderr)))))))
       }
   }
 }
 
 fn keyring_ensure_dirs(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-) -> ProcessExit
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+) -> std.process.ProcessExit
 {
-  match keyring_elevated_exec(target: target, context: context, kind: ActuationLeg, command: keyring_mkdir_argv(), step: "mkdir") {
-    ExitSuccess =>
-      match keyring_elevated_exec(target: target, context: context, kind: ActuationLeg, command: store_root_mkdir_argv(), step: "store-root-mkdir") {
-        ExitSuccess =>
-          keyring_elevated_exec(target: target, context: context, kind: ActuationLeg, command: claim_store_root_mkdir_argv(), step: "claim-store-root-mkdir")
+  match keyring_elevated_exec(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, command: keyring_mkdir_argv(), step: "mkdir") {
+    std.process.ExitSuccess =>
+      match keyring_elevated_exec(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, command: store_root_mkdir_argv(), step: "store-root-mkdir") {
+        std.process.ExitSuccess =>
+          keyring_elevated_exec(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, command: claim_store_root_mkdir_argv(), step: "claim-store-root-mkdir")
         other => other
       }
     other => other
@@ -203,81 +152,81 @@ fn keyring_ensure_dirs(
 }
 
 fn keyring_install_file(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  dest: NonEmptyStr,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  dest: std.types.NonEmptyStr,
   content: String,
   step: String,
-) -> ProcessExit
+) -> std.process.ProcessExit
 {
-  match converge_typed_remote_file(
+  match gunbc.typed_remote_file_write.converge_typed_remote_file(
     target: target,
     context: context,
-    admission: typed_remote_file_write_seal(path: dest as FilePath, content: content, allowed_scope: approval_keyring_etc_scope),
-    mode: RemoteFileModeOwnerReadWriteGroupRead,
-    privilege: RemoteFileViaNonInteractiveSudo,
-    validation: NoValidation,
+    admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(path: dest as std.types.FilePath, content: content, allowed_scope: approval_keyring_etc_scope),
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteGroupRead,
+    privilege: gunbc.typed_remote_file_write.RemoteFileViaNonInteractiveSudo,
+    validation: gunbc.typed_remote_file_write.NoValidation,
   ) {
-    TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
-      exit_failure(reason: concat("approval keyring: ", concat(step, concat(" ", concat(st, concat(": ", why))))))
-    TypedRemoteFileConverged { converged: _ } =>
-      keyring_elevated_exec(target: target, context: context, kind: ActuationLeg, command: keyring_chown_argv(path: dest), step: concat(step, "-chown"))
+    gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
+      std.process.exit_failure(reason: concat("approval keyring: ", concat(step, concat(" ", concat(st, concat(": ", why))))))
+    gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } =>
+      keyring_elevated_exec(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, command: keyring_chown_argv(path: dest), step: concat(step, "-chown"))
   }
 }
 
-fn approval_keyring_converge_on_host(host: String) -> ProcessExit
+fn approval_keyring_converge_on_host(host: String) -> std.process.ProcessExit
 {
-  let cap_path = actions_variable_trimmed(name: approval_capability_mac_key_path_env)
-  let sub_path = actions_variable_trimmed(name: approval_submission_mac_key_path_env)
-  let rcpt_path = actions_variable_trimmed(name: approval_store_receipt_mac_key_path_env)
+  let cap_path = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_capability_mac_key_path_env)
+  let sub_path = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env)
+  let rcpt_path = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_store_receipt_mac_key_path_env)
   if rcpt_path == "" {
-    exit_failure(reason: concat("approval keyring: ", concat(approval_store_receipt_mac_key_path_env as String, " is unset; the store receipt key stays in the runner temp until the administrator write")))
+    std.process.exit_failure(reason: concat("approval keyring: ", concat(gunbc.auth.approval_keyring_pins.approval_store_receipt_mac_key_path_env as String, " is unset; the store receipt key stays in the runner temp until the administrator write")))
   } else if cap_path == "" {
-    exit_failure(reason: concat("approval keyring: ", concat(approval_capability_mac_key_path_env as String, " is unset; the capability key stays in the runner temp until the administrator write")))
+    std.process.exit_failure(reason: concat("approval keyring: ", concat(gunbc.auth.approval_keyring_pins.approval_capability_mac_key_path_env as String, " is unset; the capability key stays in the runner temp until the administrator write")))
   } else if sub_path == "" {
-    exit_failure(reason: concat("approval keyring: ", concat(approval_submission_mac_key_path_env as String, " is unset; the submission key stays in the runner temp until the administrator write")))
+    std.process.exit_failure(reason: concat("approval keyring: ", concat(gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset; the submission key stays in the runner temp until the administrator write")))
   } else {
-    let cap = Filesystem.Read(path: cap_path)
-    let sub = Filesystem.Read(path: sub_path)
-    let rcpt = Filesystem.Read(path: rcpt_path)
-    match filesystem_read_outcome(content: rcpt.content, success: rcpt.success, error: rcpt.error) {
-      FilesystemReadRefused { error } =>
-        exit_failure(reason: concat("approval keyring: staged store receipt MAC key unreadable: ", error))
-      FilesystemReadSucceeded { content: rcpt_content } =>
-        match filesystem_read_outcome(content: cap.content, success: cap.success, error: cap.error) {
-          FilesystemReadRefused { error } =>
-            exit_failure(reason: concat("approval keyring: staged capability MAC key unreadable: ", error))
-          FilesystemReadSucceeded { content: cap_content } =>
-            match filesystem_read_outcome(content: sub.content, success: sub.success, error: sub.error) {
-              FilesystemReadRefused { error } =>
-                exit_failure(reason: concat("approval keyring: staged submission MAC key unreadable: ", error))
-              FilesystemReadSucceeded { content: sub_content } =>
-                match approval_keyring_staged_digest_ok(path: cap_path as NonEmptyStr, expected_prefix: approval_mac_key_payload_sha256_prefix, role: "capability") {
-                  ExitSuccess =>
-                    match approval_keyring_staged_digest_ok(path: sub_path as NonEmptyStr, expected_prefix: approval_submission_mac_key_payload_sha256_prefix, role: "submission") {
-                      ExitSuccess =>
-                        match approval_keyring_staged_digest_ok(path: rcpt_path as NonEmptyStr, expected_prefix: approval_store_receipt_mac_key_payload_sha256_prefix, role: "store-receipt") {
-                          ExitSuccess =>
-                            match prepare_fleet_ssh_agent_context(attempt_raw: approval_keyring_converge_attempt_raw) {
-                              FleetSshContextRefused { cause: c } =>
-                                exit_failure(reason: concat("approval keyring: ", c))
-                              FleetSshContextReady { context: context, receipt: _ } => {
+    let cap = extdeps.filesystem.filesystem_io.Filesystem.Read(path: cap_path)
+    let sub = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sub_path)
+    let rcpt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: rcpt_path)
+    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: rcpt.content, success: rcpt.success, error: rcpt.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
+        std.process.exit_failure(reason: concat("approval keyring: staged store receipt MAC key unreadable: ", error))
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: rcpt_content } =>
+        match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: cap.content, success: cap.success, error: cap.error) {
+          extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
+            std.process.exit_failure(reason: concat("approval keyring: staged capability MAC key unreadable: ", error))
+          extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: cap_content } =>
+            match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: sub.content, success: sub.success, error: sub.error) {
+              extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
+                std.process.exit_failure(reason: concat("approval keyring: staged submission MAC key unreadable: ", error))
+              extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: sub_content } =>
+                match approval_keyring_staged_digest_ok(path: cap_path as std.types.NonEmptyStr, expected_prefix: gunbc.auth.approval_keyring_pins.approval_mac_key_payload_sha256_prefix, role: "capability") {
+                  std.process.ExitSuccess =>
+                    match approval_keyring_staged_digest_ok(path: sub_path as std.types.NonEmptyStr, expected_prefix: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_payload_sha256_prefix, role: "submission") {
+                      std.process.ExitSuccess =>
+                        match approval_keyring_staged_digest_ok(path: rcpt_path as std.types.NonEmptyStr, expected_prefix: gunbc.auth.approval_keyring_pins.approval_store_receipt_mac_key_payload_sha256_prefix, role: "store-receipt") {
+                          std.process.ExitSuccess =>
+                            match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: approval_keyring_converge_attempt_raw) {
+                              gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } =>
+                                std.process.exit_failure(reason: concat("approval keyring: ", c))
+                              gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
                                 match keyring_ssh_target(host: host) {
-                                SshTargetRefused { endpoint: e, refusal: why } =>
-                                  exit_failure(reason: concat("approval keyring: ", ssh_target_refusal_text(endpoint: e, refusal: why)))
-                                SshTargetResolved { target: target } =>
-                                match keyring_elevated_exec(target: target, context: context, kind: ProbeLeg, command: ["true"], step: "administrator-privilege") {
-                                  ExitSuccess =>
+                                gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+                                  std.process.exit_failure(reason: concat("approval keyring: ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why)))
+                                gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+                                match keyring_elevated_exec(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, command: ["true"], step: "administrator-privilege") {
+                                  std.process.ExitSuccess =>
                                     match keyring_ensure_dirs(target: target, context: context) {
-                                      ExitSuccess =>
-                                        match keyring_install_file(target: target, context: context, dest: approval_mac_key_path, content: cap_content, step: "capability-key") {
-                                          ExitSuccess =>
-                                            match keyring_install_file(target: target, context: context, dest: approval_submission_mac_key_path, content: sub_content, step: "submission-key") {
-                                              ExitSuccess =>
-                                                match keyring_install_file(target: target, context: context, dest: approval_store_receipt_mac_key_path, content: rcpt_content, step: "store-receipt-key") {
-                                                  ExitSuccess =>
-                                                    match keyring_elevated_exec(target: target, context: context, kind: ActuationLeg, command: roadmap_unit_restart_argv(), step: "roadmap-unit-restart") {
-                                                      ExitSuccess => ExitSuccess
+                                      std.process.ExitSuccess =>
+                                        match keyring_install_file(target: target, context: context, dest: gunbc.auth.approval_decision_store.approval_mac_key_path, content: cap_content, step: "capability-key") {
+                                          std.process.ExitSuccess =>
+                                            match keyring_install_file(target: target, context: context, dest: gunbc.auth.approval_request_submission.approval_submission_mac_key_path, content: sub_content, step: "submission-key") {
+                                              std.process.ExitSuccess =>
+                                                match keyring_install_file(target: target, context: context, dest: gunbc.auth.approval_store_receipt.approval_store_receipt_mac_key_path, content: rcpt_content, step: "store-receipt-key") {
+                                                  std.process.ExitSuccess =>
+                                                    match keyring_elevated_exec(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, command: roadmap_unit_restart_argv(), step: "roadmap-unit-restart") {
+                                                      std.process.ExitSuccess => std.process.ExitSuccess
                                                       other => other
                                                     }
                                                   other => other
@@ -305,14 +254,14 @@ fn approval_keyring_converge_on_host(host: String) -> ProcessExit
   }
 }
 
-fn approval_keyring_converge_wet() -> ProcessExit
+fn approval_keyring_converge_wet() -> std.process.ProcessExit
 {
-  match actions_variable_read(name: fleet_converge_expected_host_env_name) {
-    ActionsVariableAbsent { variable: v, detail: d } =>
-      exit_failure(reason: concat("approval keyring converge: ", concat(v, concat(" ", concat(d, "; one host per run, named by the dispatch")))))
-    ActionsVariablePresent { value: host } =>
-      match approval_keyring_converge_refuses_off_broker_host_under(host: host, broker_host: approval_broker_host()) {
-        ExitSuccess => approval_keyring_converge_on_host(host: host)
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
+      std.process.exit_failure(reason: concat("approval keyring converge: ", concat(v, concat(" ", concat(d, "; one host per run, named by the dispatch")))))
+    gunbc.actions_run_binding.ActionsVariablePresent { value: host } =>
+      match approval_keyring_converge_refuses_off_broker_host_under(host: host, broker_host: gunbc.auth.approval_broker_placement.approval_broker_host()) {
+        std.process.ExitSuccess => approval_keyring_converge_on_host(host: host)
         other => other
       }
   }

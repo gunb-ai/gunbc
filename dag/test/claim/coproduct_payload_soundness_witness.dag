@@ -1,15 +1,5 @@
 module test.claim.coproduct_payload_soundness_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  compile_fixture_row_for,
-  expected_blocking_diagnostic,
-  inline_fixture_module,
-  refusal_expected,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn cpp_soundness_negative_fixture_source() -> String {
   "module cpp.probe\n\nimport std.types { Int }\n\ntype CppInner { value: Int }\n\ntype CppOuter\n  = CppWrapped { inner: CppInner }\n\ntype CppHolder {\n  subject: CppOuter\n}\n\nfn cpp_inner() -> CppInner {\n  CppInner { value: 7 }\n}\n\nfn cpp_payload_where_coproduct_required() -> CppHolder {\n  CppHolder { subject: cpp_inner() }\n}\n"
@@ -19,18 +9,18 @@ fn cpp_soundness_positive_fixture_source() -> String {
   "module cpp.control\n\nimport std.types { Int }\n\ntype CppInner { value: Int }\n\ntype CppOuter\n  = CppWrapped { inner: CppInner }\n\ntype CppHolder {\n  subject: CppOuter\n}\n\nfn cpp_inner() -> CppInner {\n  CppInner { value: 7 }\n}\n\nfn cpp_wrapped_holder() -> CppHolder {\n  CppHolder { subject: CppWrapped { inner: cpp_inner() } }\n}\n"
 }
 
-test data cpp_payload_where_coproduct_required_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(cpp_soundness_negative_fixture_source())), "src/cpp_probe.rs")
+test data cpp_payload_where_coproduct_required_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cpp_soundness_negative_fixture_source())), "src/cpp_probe.rs")
 
-test data cpp_payload_inside_its_own_arm_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(cpp_soundness_positive_fixture_source())), "src/cpp_control.rs", [], [])
+test data cpp_payload_inside_its_own_arm_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cpp_soundness_positive_fixture_source())), "src/cpp_control.rs", [], [])
 
 fn cpp_alias_mediated_negative_fixture_source() -> String {
   "module cpp.alias\n\nimport std.types { Int }\n\ntype CppInner { value: Int }\n\ntype CppInnerAlias = CppInner\n\ntype CppOuter\n  = CppWrapped(CppInner)\n\ntype CppHolder {\n  subject: CppOuter\n}\n\nfn cpp_inner_via_alias() -> CppInnerAlias {\n  CppInner { value: 7 }\n}\n\nfn cpp_alias_payload_where_coproduct_required() -> CppHolder {\n  CppHolder { subject: cpp_inner_via_alias() }\n}\n"
 }
 
-test data cpp_alias_mediated_payload_must_also_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(cpp_alias_mediated_negative_fixture_source())), "src/cpp_alias.rs")
+test data cpp_alias_mediated_payload_must_also_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cpp_alias_mediated_negative_fixture_source())), "src/cpp_alias.rs")
 
 fn dcp_wrong_coproduct_fixture_source() -> String {
   "module dcp.probe\n\nimport std.types { Int }\n\ntype DcpAlpha\n  = DcpA1 { a: Int }\n  | DcpA2 { b: Int }\n\ntype DcpBeta\n  = DcpB1 { c: Int }\n  | DcpB2 { d: Int }\n\ntype DcpHolder {\n  subject: DcpAlpha\n}\n\nfn dcp_beta() -> DcpBeta {\n  DcpB1 { c: 7 }\n}\n\nfn dcp_other_coproduct_where_alpha_required() -> DcpHolder {\n  DcpHolder { subject: dcp_beta() }\n}\n"
@@ -48,27 +38,27 @@ fn dcp_unresolved_name_fixture_source() -> String {
   "module dcp.unresolved\n\nimport std.types { Int }\n\ntype DcpAlpha\n  = DcpA1 { a: Int }\n  | DcpA2 { b: Int }\n\ntype DcpHolder {\n  subject: DcpAlpha\n}\n\nfn dcp_unresolved_where_alpha_required() -> DcpHolder {\n  DcpHolder { subject: NoSuchConstructorAnywhere { key: 1 } }\n}\n"
 }
 
-test data dcp_foreign_coproduct_where_parent_required_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(dcp_wrong_coproduct_fixture_source())), "src/dcp_probe.rs")
+test data dcp_foreign_coproduct_where_parent_required_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(dcp_wrong_coproduct_fixture_source())), "src/dcp_probe.rs")
 
-test data dcp_right_coproduct_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(dcp_right_coproduct_fixture_source())), "src/dcp_control.rs", [], [])
+test data dcp_right_coproduct_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(dcp_right_coproduct_fixture_source())), "src/dcp_control.rs", [], [])
 
-test data dcp_primitive_in_coproduct_field_still_refuses: CompileFixtureRow =
-  compile_fixture_row_for(
-    fixture: single_module_fixture(inline_fixture_module(dcp_primitive_fixture_source())),
-    expectation: refusal_expected(
+test data dcp_primitive_in_coproduct_field_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(dcp_primitive_fixture_source())),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
       rendered_path: "src/dcp_primitive.rs",
-      rows: [expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
     )
   )
 
-test data dcp_unresolved_name_in_coproduct_field_still_refuses: CompileFixtureRow =
-  compile_fixture_row_for(
-    fixture: single_module_fixture(inline_fixture_module(dcp_unresolved_name_fixture_source())),
-    expectation: refusal_expected(
+test data dcp_unresolved_name_in_coproduct_field_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(dcp_unresolved_name_fixture_source())),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
       rendered_path: "src/dcp_unresolved.rs",
-      rows: [expected_blocking_diagnostic(class: "UnresolvedType", subject: "NoSuchConstructorAnywhere")]
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "NoSuchConstructorAnywhere")]
     )
   )
 
@@ -84,11 +74,11 @@ fn bcp_primitive_into_bool_fixture_source() -> String {
   "module bcp.primitive\n\nimport std.types { Int, Bool }\n\ntype BcpHolder {\n  flag: Bool\n}\n\nfn bcp_int() -> Int {\n  7\n}\n\nfn bcp_primitive_where_bool_required() -> BcpHolder {\n  BcpHolder { flag: bcp_int() }\n}\n"
 }
 
-test data bcp_foreign_coproduct_where_bool_required_must_refuse: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(bcp_foreign_into_bool_fixture_source())), "src/bcp_probe.rs")
+test data bcp_foreign_coproduct_where_bool_required_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bcp_foreign_into_bool_fixture_source())), "src/bcp_probe.rs")
 
-test data bcp_bool_where_bool_required_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(bcp_bool_into_bool_fixture_source())), "src/bcp_control.rs", [], [])
+test data bcp_bool_where_bool_required_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bcp_bool_into_bool_fixture_source())), "src/bcp_control.rs", [], [])
 
-test data bcp_primitive_where_bool_required_still_refuses: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(bcp_primitive_into_bool_fixture_source())), "src/bcp_primitive.rs")
+test data bcp_primitive_where_bool_required_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bcp_primitive_into_bool_fixture_source())), "src/bcp_primitive.rs")

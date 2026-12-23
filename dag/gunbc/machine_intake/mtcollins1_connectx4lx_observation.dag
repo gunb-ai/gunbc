@@ -1,92 +1,78 @@
 module gunbc.machine_intake.mtcollins1_connectx4lx_observation
 
-import std.types { Bool, NonEmptyStr, String }
-import std.measure { bandwidth_count }
-import extdeps.ethernet.link_mode { LinkMode, ieee_25gbase_cr, lane_rate_25g }
-import extdeps.linux.kernel { LinuxKernelModuleName }
-import extdeps.linux.mlx5_core { mlx5_core_module_name }
-import extdeps.mikrotik.crs812 { crs812_lane_speed_for_link_mode, Crs812LaneSpeedForMode }
-import extdeps.network.mcx4121a_acat { mcx4121a_acat }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import extdeps.network.mikrotik_crs812 { crs812_catalog }
-import product.cable_order_admission {
-  CableLegCodingEvidence, CableLinkRequirement, CableOrderAdmission,
-  LegCodingUndeclared, admit_cable_order, cable_link_requirement,
-}
 
 type Connectx4LxHostObservation
   = Connectx4LxHostUnobserved {
-      seated_report: NonEmptyStr
-      pcie_read_obligation: NonEmptyStr
-      driver_read_obligation: NonEmptyStr
-      discharges_at: NonEmptyStr
+      seated_report: std.types.NonEmptyStr
+      pcie_read_obligation: std.types.NonEmptyStr
+      driver_read_obligation: std.types.NonEmptyStr
+      discharges_at: std.types.NonEmptyStr
     }
   | Connectx4LxHostObserved {
-      pcie_identity: NonEmptyStr
-      bound_module: LinuxKernelModuleName
+      pcie_identity: std.types.NonEmptyStr
+      bound_module: extdeps.linux.kernel.LinuxKernelModuleName
     }
 
 data connectx4lx_host_observation: Connectx4LxHostObservation = Connectx4LxHostUnobserved {
   seated_report: "operator 2026-09-17: OEM Mellanox ConnectX-4 LX MCX4121A-ACAT PCIe x8 3.0 25GbE SFP28 seated in Mt. Collins unit 1; far end unconnected; host mid first-boot so lspci and ethtool are not yet observable",
   pcie_read_obligation: "first EDAC-pass boot artifacts (mtcollins1_boot, gunbc#11484) carry a PCIe enumeration of the seated CEM slot that identifies ConnectX-4 Lx / MCX4121A-ACAT; the row flips by consuming that artifact, never by editing this arm by hand",
-  driver_read_obligation: join(["the same boot artifacts show the kernel module ", mlx5_core_module_name as String, " bound to that function"], "") as NonEmptyStr,
+  driver_read_obligation: join(["the same boot artifacts show the kernel module ", extdeps.linux.mlx5_core.mlx5_core_module_name as String, " bound to that function"], "") as std.types.NonEmptyStr,
   discharges_at: "mtcollins1_boot / gunbc#11484",
 }
 
 type SeatedTransceiverObservation
-  = SeatedTransceiverUnobserved { read_obligation: NonEmptyStr }
-  | SeatedTransceiverObserved { identity: NonEmptyStr }
+  = SeatedTransceiverUnobserved { read_obligation: std.types.NonEmptyStr }
+  | SeatedTransceiverObserved { identity: std.types.NonEmptyStr }
 
 data seated_transceiver_observation: SeatedTransceiverObservation = SeatedTransceiverUnobserved {
   read_obligation: "after the first EDAC-pass Linux boot, read the seated SFP28 cage (ethtool -m / mlx5 EEPROM) and author a receipt here; do not assume extdeps.transceiver.fs_145681",
 }
 
 type LinkMediaStanding
-  = DacCopper { required_mode: LinkMode }
-  | OpticLinkModeUnmodeled { read_obligation: NonEmptyStr }
-  | MediaUnchosen { reason: NonEmptyStr }
+  = DacCopper { required_mode: extdeps.ethernet.link_mode.LinkMode }
+  | OpticLinkModeUnmodeled { read_obligation: std.types.NonEmptyStr }
+  | MediaUnchosen { reason: std.types.NonEmptyStr }
 
 type MtCollins1ToCrs812LinkPlan {
-  nic_port_connector: NonEmptyStr
-  switch_port_connector: NonEmptyStr
+  nic_port_connector: std.types.NonEmptyStr
+  switch_port_connector: std.types.NonEmptyStr
   media: LinkMediaStanding
-  switch_lane_speed_for_dac: Crs812LaneSpeedForMode
-  actuation: NonEmptyStr
+  switch_lane_speed_for_dac: extdeps.mikrotik.crs812.Crs812LaneSpeedForMode
+  actuation: std.types.NonEmptyStr
 }
 
 fn sfp56_group_publishes_25g() -> Bool {
-  fold(crs812_catalog.port_inventory, init: false, f: (acc, group) =>
+  fold(extdeps.network.mikrotik_crs812.crs812_catalog.port_inventory, init: false, f: (acc, group) =>
     acc || (group.connector == "SFP56" && fold(group.data_rates, init: false, f: (hit, rate) =>
-      hit || (bandwidth_count(b: rate) == bandwidth_count(b: lane_rate_25g)))))
+      hit || (std.measure.bandwidth_count(b: rate) == std.measure.bandwidth_count(b: extdeps.ethernet.link_mode.lane_rate_25g)))))
 }
 
 data mtcollins1_to_crs812_link_plan: MtCollins1ToCrs812LinkPlan = MtCollins1ToCrs812LinkPlan {
-  nic_port_connector: mcx4121a_acat.port_connector,
+  nic_port_connector: extdeps.network.mcx4121a_acat.mcx4121a_acat.port_connector,
   switch_port_connector: "SFP56",
   media: MediaUnchosen {
     reason: "transceiver seated, far end unconnected; DAC vs optic is not chosen, and optic 25GBASE-SR is not a link_mode row",
   },
-  switch_lane_speed_for_dac: crs812_lane_speed_for_link_mode(m: ieee_25gbase_cr),
+  switch_lane_speed_for_dac: extdeps.mikrotik.crs812.crs812_lane_speed_for_link_mode(m: extdeps.ethernet.link_mode.ieee_25gbase_cr),
   actuation: "typed plan only; do not cable the host or the CRS812 from this module",
 }
 
-data mtcollins1_crs812_cable_requirement: CableLinkRequirement = cable_link_requirement(
-  required_mode: ieee_25gbase_cr,
+data mtcollins1_crs812_cable_requirement: product.cable_order_admission.CableLinkRequirement = product.cable_order_admission.cable_link_requirement(
+  required_mode: extdeps.ethernet.link_mode.ieee_25gbase_cr,
   purpose: "Mt. Collins unit 1 ConnectX-4 Lx SFP28 to CRS812 SFP56, unactuated plan",
 )
 
-fn mtcollins1_crs812_cable_order_with(evidence: CableLegCodingEvidence) -> CableOrderAdmission {
-  admit_cable_order(evidence: evidence, requirement: mtcollins1_crs812_cable_requirement)
+fn mtcollins1_crs812_cable_order_with(evidence: product.cable_order_admission.CableLegCodingEvidence) -> product.cable_order_admission.CableOrderAdmission {
+  product.cable_order_admission.admit_cable_order(evidence: evidence, requirement: mtcollins1_crs812_cable_requirement)
 }
 
-data mtcollins1_crs812_cable_order_today: CableOrderAdmission = mtcollins1_crs812_cable_order_with(evidence: LegCodingUndeclared)
+data mtcollins1_crs812_cable_order_today: product.cable_order_admission.CableOrderAdmission = mtcollins1_crs812_cable_order_with(evidence: product.cable_order_admission.LegCodingUndeclared)
 
 type NicFleetIntentStanding
-  = NicIntentUndeclared { host: HostIdentity, asked_of: NonEmptyStr }
-  | NicIntentDeclared { host: HostIdentity, purpose: NonEmptyStr }
+  = NicIntentUndeclared { host: product.host_identity.HostIdentity, asked_of: std.types.NonEmptyStr }
+  | NicIntentDeclared { host: product.host_identity.HostIdentity, purpose: std.types.NonEmptyStr }
 
 data mtcollins1_connectx4lx_fleet_intent: NicFleetIntentStanding = NicIntentUndeclared {
-  host: operator_host_mtcollins1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
   asked_of: "eager-owl-205 / operator: which declared fleet intent this seated MCX4121A-ACAT serves",
 }

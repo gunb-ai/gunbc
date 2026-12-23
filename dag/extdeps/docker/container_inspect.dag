@@ -1,29 +1,5 @@
 module extdeps.docker.container_inspect
 
-import extdeps.ietf.http_semantics { GET }
-import std.types { Timestamp, Int, FilePath, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, byte_size_count, Microsecond, microsecond, microsecond_count }
-import extdeps.docker.endpoint { docker_default_endpoint }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.ietf.http_semantics { GET }
-import extdeps.docker.container_inspect_contracts { container_state_wire_contract }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref, DeclarationRef, WholeDeclaration }
-import std.algebra { trim }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberNotAnObject, JsonMemberDuplicated,
-  JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed,
-  json_field, json_field_string, json_field_bool, json_field_int, json_field_nat,
-  json_field_string_list, json_field_value, json_field_cause,
-  JsonMemberPresence, JsonMemberMissing, JsonMemberNull, JsonMemberValue, JsonMemberUnreadable,
-  json_member_presence,
-}
-import extdeps.transports.rest { RestResult }
 
 type ContainerState
   = Running
@@ -34,19 +10,19 @@ type ContainerState
 
 type ErrorMessage = String
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.docker.com/engine/api/v1.47"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.docker.container_inspect",
       decl_name: "docker.Container",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -60,23 +36,23 @@ type ContainerStateDetail {
   restarting: Bool
   oom_killed: Bool
   dead: Bool
-  pid: Nat?
+  pid: std.nat.Nat?
   exit_code: Int?
   error: ErrorMessage?
-  started_at: Timestamp?
-  finished_at: Timestamp?
+  started_at: std.types.Timestamp?
+  finished_at: std.types.Timestamp?
 }
 
 type HostConfig {
-  cpu_shares: Nat?
-  memory: ByteSize?
-  memory_reservation: ByteSize?
-  memory_swap: ByteSize?
-  cpu_period: Microsecond?
-  cpu_quota: Microsecond?
+  cpu_shares: std.nat.Nat?
+  memory: std.measure.ByteSize?
+  memory_reservation: std.measure.ByteSize?
+  memory_swap: std.measure.ByteSize?
+  cpu_period: std.measure.Microsecond?
+  cpu_quota: std.measure.Microsecond?
   cpuset_cpus: String?
   cpuset_mems: String?
-  blkio_weight: Nat?
+  blkio_weight: std.nat.Nat?
   blkio_weight_device: List<String>?
   network_mode: String?
   pid_mode: String?
@@ -91,32 +67,32 @@ type HostConfig {
   device_requests: List<String>?
   devices: List<DockerInspectDevice>?
   ulimits: List<DockerInspectUlimit>?
-  shm_size: ByteSize?
+  shm_size: std.measure.ByteSize?
   mounts: List<DockerInspectMount>?
   restart_policy: DockerInspectRestartPolicy?
 }
 
 type DockerInspectMount {
-  kind: NonEmptyStr
+  kind: std.types.NonEmptyStr
   source: String
-  target: NonEmptyStr
+  target: std.types.NonEmptyStr
   read_only: Bool
   tmpfs_size_bytes: Int?
 }
 
 type DockerInspectRestartPolicy {
   name: String
-  maximum_retry_count: Nat?
+  maximum_retry_count: std.nat.Nat?
 }
 
 type DockerInspectDevice {
-  path_on_host: FilePath
-  path_in_container: FilePath
-  cgroup_permissions: NonEmptyStr
+  path_on_host: std.types.FilePath
+  path_in_container: std.types.FilePath
+  cgroup_permissions: std.types.NonEmptyStr
 }
 
 type DockerInspectUlimit {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   soft: Int
   hard: Int
 }
@@ -155,15 +131,15 @@ type ContainerConfig {
 
 type ContainerInspect {
   id: String
-  created: Timestamp
-  path: FilePath?
+  created: std.types.Timestamp
+  path: std.types.FilePath?
   args: List<String>?
   state: ContainerStateDetail
   image: String
-  resolv_conf_path: FilePath?
+  resolv_conf_path: std.types.FilePath?
   hostname: String?
   name: String?
-  restart_count: Nat?
+  restart_count: std.nat.Nat?
   driver: String?
   platform: String?
   config: ContainerConfig?
@@ -175,14 +151,14 @@ type NetworkSettings {
   bridge: String?
   gateway: String?
   ip_address: String?
-  ip_prefix_len: Nat?
+  ip_prefix_len: std.nat.Nat?
   mac_address: String?
   networks: List<String>?
 }
 
 service docker.Container {
   config {
-    endpoint: docker_default_endpoint
+    endpoint: extdeps.docker.endpoint.docker_default_endpoint
   }
 
   operation Inspect {
@@ -196,7 +172,7 @@ service docker.Container {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/containers/\{container_id\}/json",
       query: { size: size }
     }
@@ -208,29 +184,29 @@ service docker.Container {
   }
 }
 
-data container_inspect_error_responses_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.docker.container_inspect", decl_name: "Inspect"),
+data container_inspect_error_responses_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.docker.container_inspect", decl_name: "Inspect"),
     reason: "Error responses (404 => String, 500 => String) collapse two distinct error shapes (not-found vs server error) to opaque string, violating fail-closed (errors must be typed and located with structured diagnostics). Docker API returns JSON error objects with reason/message; should be modeled as ErrorDetail coproduct or structured record (NotFound | ServerError variants with message and optional retry info)",
-    dissolution: unbound_dissolution(description: "typed error response variants land in extdeps/docker or extdeps/github.errors pattern applied here"),
+    dissolution: std.dissolution.unbound_dissolution(description: "typed error response variants land in extdeps/docker or extdeps/github.errors pattern applied here"),
   )
 ]
 
-fn container_inspect_memory_limit(inspect: ContainerInspect) -> ByteSize? {
+fn container_inspect_memory_limit(inspect: ContainerInspect) -> std.measure.ByteSize? {
   match inspect.host_config {
     Present { value: hc } => hc.memory
     Absent => none
   }
 }
 
-fn container_inspect_cpu_quota(inspect: ContainerInspect) -> Microsecond? {
+fn container_inspect_cpu_quota(inspect: ContainerInspect) -> std.measure.Microsecond? {
   match inspect.host_config {
     Present { value: hc } => hc.cpu_quota
     Absent => none
   }
 }
 
-fn container_inspect_cpu_period(inspect: ContainerInspect) -> Microsecond? {
+fn container_inspect_cpu_period(inspect: ContainerInspect) -> std.measure.Microsecond? {
   match inspect.host_config {
     Present { value: hc } => hc.cpu_period
     Absent => none
@@ -266,9 +242,9 @@ type ContainerInspectRead
   = ContainerInspectDecoded { container: ContainerInspect }
   | ContainerInspectUnreadable { cause: String }
 
-fn docker_inspect_sole_element(v: JsonValue) -> ContainerInspectRead? {
+fn docker_inspect_sole_element(v: extdeps.languages.json.emit.JsonValue) -> ContainerInspectRead? {
   match v {
-    JsonArray { elements: es } =>
+    extdeps.languages.json.emit.JsonArray { elements: es } =>
       if count(es) == 1 {
         none
       } else {
@@ -276,65 +252,65 @@ fn docker_inspect_sole_element(v: JsonValue) -> ContainerInspectRead? {
           cause: join(["docker container inspect JSON is an array of ", to_string(count(es)), " elements, not one"], ""),
         } }
       }
-    JsonNull => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is null, not a one-element array" } }
-    JsonBool { value: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is a bool, not a one-element array" } }
-    JsonNumber { lexeme: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is a number, not a one-element array" } }
-    JsonString { value: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is a string, not a one-element array" } }
-    JsonObject { members: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is an object, not a one-element array" } }
+    extdeps.languages.json.emit.JsonNull => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is null, not a one-element array" } }
+    extdeps.languages.json.emit.JsonBool { value: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is a bool, not a one-element array" } }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is a number, not a one-element array" } }
+    extdeps.languages.json.emit.JsonString { value: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is a string, not a one-element array" } }
+    extdeps.languages.json.emit.JsonObject { members: _ } => Present { value: ContainerInspectUnreadable { cause: "docker container inspect JSON is an object, not a one-element array" } }
   }
 }
 
-fn docker_inspect_only_element(v: JsonValue) -> JsonValue? {
+fn docker_inspect_only_element(v: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue? {
   match v {
-    JsonArray { elements: es } => es.first()
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonString { value: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: es } => es.first()
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn json_field_byte_size(obj: JsonValue, key: String) -> JsonFieldRead<ByteSize> {
-  match json_field_nat(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: n } => FieldRead { value: byte_size(count: n) }
+fn json_field_byte_size(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<std.measure.ByteSize> {
+  match extdeps.languages.json.parse.json_field_nat(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: n } => extdeps.languages.json.parse.FieldRead { value: std.measure.byte_size(count: n) }
   }
 }
 
-fn json_field_microsecond(obj: JsonValue, key: String) -> JsonFieldRead<Microsecond> {
-  match json_field_nat(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: n } => FieldRead { value: microsecond(count: n) }
+fn json_field_microsecond(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<std.measure.Microsecond> {
+  match extdeps.languages.json.parse.json_field_nat(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: n } => extdeps.languages.json.parse.FieldRead { value: std.measure.microsecond(count: n) }
   }
 }
 
-fn json_field_opaque_entry_list(obj: JsonValue, key: String) -> JsonFieldRead<List<String>> {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: v } =>
+fn json_field_opaque_entry_list(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<List<String>> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } => FieldRead { value: map(es, e => json_opaque_entry_text(v: e)) }
-        JsonObject { members: ms } => FieldRead { value: map(ms, m => m.key) }
-        JsonNull => FieldAbsent
-        JsonBool { value: _ } => FieldMalformed { cause: join([key, " is a bool where an array or object was expected"], "") }
-        JsonNumber { lexeme: _ } => FieldMalformed { cause: join([key, " is a number where an array or object was expected"], "") }
-        JsonString { value: _ } => FieldMalformed { cause: join([key, " is a string where an array or object was expected"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: es } => extdeps.languages.json.parse.FieldRead { value: map(es, e => json_opaque_entry_text(v: e)) }
+        extdeps.languages.json.emit.JsonObject { members: ms } => extdeps.languages.json.parse.FieldRead { value: map(ms, m => m.key) }
+        extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a bool where an array or object was expected"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a number where an array or object was expected"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a string where an array or object was expected"], "") }
       }
   }
 }
 
-fn json_opaque_entry_text(v: JsonValue) -> String {
+fn json_opaque_entry_text(v: extdeps.languages.json.emit.JsonValue) -> String {
   match v {
-    JsonObject { members: ms } => join(map(ms, m => m.key), ",")
-    JsonString { value: s } => s
-    JsonNull => ""
-    JsonBool { value: b } => to_string(b)
-    JsonNumber { lexeme: lx } => lx
-    JsonArray { elements: es } => join(map(es, e => json_opaque_entry_text(v: e)), ",")
+    extdeps.languages.json.emit.JsonObject { members: ms } => join(map(ms, m => m.key), ",")
+    extdeps.languages.json.emit.JsonString { value: s } => s
+    extdeps.languages.json.emit.JsonNull => ""
+    extdeps.languages.json.emit.JsonBool { value: b } => to_string(b)
+    extdeps.languages.json.emit.JsonNumber { lexeme: lx } => lx
+    extdeps.languages.json.emit.JsonArray { elements: es } => join(map(es, e => json_opaque_entry_text(v: e)), ",")
   }
 }
 
@@ -349,26 +325,26 @@ type DockerInspectDeviceRead
   = DeviceEntryRead { device: DockerInspectDevice }
   | DeviceEntryMalformed { cause: String }
 
-fn docker_inspect_device_entry(v: JsonValue) -> DockerInspectDeviceRead {
-  let host = json_field_string(obj: v, key: "PathOnHost")
-  let inside = json_field_string(obj: v, key: "PathInContainer")
-  let perms = json_field_string(obj: v, key: "CgroupPermissions")
-  match json_field_value(r: host) {
+fn docker_inspect_device_entry(v: extdeps.languages.json.emit.JsonValue) -> DockerInspectDeviceRead {
+  let host = extdeps.languages.json.parse.json_field_string(obj: v, key: "PathOnHost")
+  let inside = extdeps.languages.json.parse.json_field_string(obj: v, key: "PathInContainer")
+  let perms = extdeps.languages.json.parse.json_field_string(obj: v, key: "CgroupPermissions")
+  match extdeps.languages.json.parse.json_field_value(r: host) {
     Absent => DeviceEntryMalformed { cause: "a HostConfig.Devices entry names no PathOnHost" }
     Present { value: h } =>
-      match json_field_value(r: inside) {
+      match extdeps.languages.json.parse.json_field_value(r: inside) {
         Absent => DeviceEntryMalformed { cause: join(["the HostConfig.Devices entry for ", h, " names no PathInContainer"], "") }
         Present { value: c } =>
-          match json_field_value(r: perms) {
+          match extdeps.languages.json.parse.json_field_value(r: perms) {
             Absent => DeviceEntryMalformed { cause: join(["the HostConfig.Devices entry for ", h, " names no CgroupPermissions"], "") }
             Present { value: p } =>
               if p == "" {
                 DeviceEntryMalformed { cause: join(["the HostConfig.Devices entry for ", h, " carries empty CgroupPermissions"], "") }
               } else {
                 DeviceEntryRead { device: DockerInspectDevice {
-                  path_on_host: h as FilePath,
-                  path_in_container: c as FilePath,
-                  cgroup_permissions: p as NonEmptyStr,
+                  path_on_host: h as std.types.FilePath,
+                  path_in_container: c as std.types.FilePath,
+                  cgroup_permissions: p as std.types.NonEmptyStr,
                 } }
               }
           }
@@ -380,20 +356,20 @@ type DockerInspectUlimitRead
   = UlimitEntryRead { ulimit: DockerInspectUlimit }
   | UlimitEntryMalformed { cause: String }
 
-fn docker_inspect_ulimit_entry(v: JsonValue) -> DockerInspectUlimitRead {
-  match json_field_value(r: json_field_string(obj: v, key: "Name")) {
+fn docker_inspect_ulimit_entry(v: extdeps.languages.json.emit.JsonValue) -> DockerInspectUlimitRead {
+  match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: v, key: "Name")) {
     Absent => UlimitEntryMalformed { cause: "a HostConfig.Ulimits entry names no Name" }
     Present { value: n } =>
       if n == "" {
         UlimitEntryMalformed { cause: "a HostConfig.Ulimits entry carries an empty Name" }
       } else {
-        match json_field_value(r: json_field_int(obj: v, key: "Soft")) {
+        match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_int(obj: v, key: "Soft")) {
           Absent => UlimitEntryMalformed { cause: join(["the HostConfig.Ulimits entry ", n, " names no integer Soft"], "") }
           Present { value: soft } =>
-            match json_field_value(r: json_field_int(obj: v, key: "Hard")) {
+            match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_int(obj: v, key: "Hard")) {
               Absent => UlimitEntryMalformed { cause: join(["the HostConfig.Ulimits entry ", n, " names no integer Hard"], "") }
               Present { value: hard } =>
-                UlimitEntryRead { ulimit: DockerInspectUlimit { name: n as NonEmptyStr, soft: soft, hard: hard } }
+                UlimitEntryRead { ulimit: DockerInspectUlimit { name: n as std.types.NonEmptyStr, soft: soft, hard: hard } }
             }
         }
       }
@@ -404,36 +380,36 @@ type DockerInspectMountRead
   = MountEntryRead { mount: DockerInspectMount }
   | MountEntryMalformed { cause: String }
 
-fn docker_inspect_mount_entry(v: JsonValue) -> DockerInspectMountRead {
-  let kind = json_field_string(obj: v, key: "Type")
-  let source = json_field_string(obj: v, key: "Source")
-  let target = json_field_string(obj: v, key: "Target")
-  let read_only = json_field_bool(obj: v, key: "ReadOnly")
-  let size = match json_field(obj: v, key: "TmpfsOptions") {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: o } => json_field_int(obj: o, key: "SizeBytes")
+fn docker_inspect_mount_entry(v: extdeps.languages.json.emit.JsonValue) -> DockerInspectMountRead {
+  let kind = extdeps.languages.json.parse.json_field_string(obj: v, key: "Type")
+  let source = extdeps.languages.json.parse.json_field_string(obj: v, key: "Source")
+  let target = extdeps.languages.json.parse.json_field_string(obj: v, key: "Target")
+  let read_only = extdeps.languages.json.parse.json_field_bool(obj: v, key: "ReadOnly")
+  let size = match extdeps.languages.json.parse.json_field(obj: v, key: "TmpfsOptions") {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: o } => extdeps.languages.json.parse.json_field_int(obj: o, key: "SizeBytes")
   }
-  match json_field_value(r: kind) {
+  match extdeps.languages.json.parse.json_field_value(r: kind) {
     Absent => MountEntryMalformed { cause: "a HostConfig.Mounts entry names no Type" }
     Present { value: k } =>
-      match json_field_value(r: target) {
+      match extdeps.languages.json.parse.json_field_value(r: target) {
         Absent => MountEntryMalformed { cause: join(["a HostConfig.Mounts ", k, " entry names no Target"], "") }
         Present { value: t } =>
           if k == "" || t == "" {
             MountEntryMalformed { cause: "a HostConfig.Mounts entry carries an empty Type or Target" }
           } else {
-            match json_field_cause(r: read_only) {
+            match extdeps.languages.json.parse.json_field_cause(r: read_only) {
               Present { value: c } => MountEntryMalformed { cause: join(["the HostConfig.Mounts entry for ", t, ": ", c], "") }
               Absent =>
-                match json_field_cause(r: size) {
+                match extdeps.languages.json.parse.json_field_cause(r: size) {
                   Present { value: c } => MountEntryMalformed { cause: join(["the HostConfig.Mounts entry for ", t, ": ", c], "") }
                   Absent => MountEntryRead { mount: DockerInspectMount {
-                    kind: k as NonEmptyStr,
-                    source: match json_field_value(r: source) { Present { value: src } => src  Absent => "" },
-                    target: t as NonEmptyStr,
-                    read_only: match json_field_value(r: read_only) { Present { value: b } => b  Absent => false },
-                    tmpfs_size_bytes: json_field_value(r: size),
+                    kind: k as std.types.NonEmptyStr,
+                    source: match extdeps.languages.json.parse.json_field_value(r: source) { Present { value: src } => src  Absent => "" },
+                    target: t as std.types.NonEmptyStr,
+                    read_only: match extdeps.languages.json.parse.json_field_value(r: read_only) { Present { value: b } => b  Absent => false },
+                    tmpfs_size_bytes: extdeps.languages.json.parse.json_field_value(r: size),
                   } }
                 }
             }
@@ -447,7 +423,7 @@ type MountListAcc {
   cause: String?
 }
 
-fn mount_list_step(acc: MountListAcc, v: JsonValue) -> MountListAcc {
+fn mount_list_step(acc: MountListAcc, v: extdeps.languages.json.emit.JsonValue) -> MountListAcc {
   match acc.cause {
     Present { value: _ } => acc
     Absent =>
@@ -458,24 +434,24 @@ fn mount_list_step(acc: MountListAcc, v: JsonValue) -> MountListAcc {
   }
 }
 
-fn json_field_mount_list(obj: JsonValue, key: String) -> JsonFieldRead<List<DockerInspectMount>> {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: v } =>
+fn json_field_mount_list(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<List<DockerInspectMount>> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } => {
+        extdeps.languages.json.emit.JsonArray { elements: es } => {
           let acc = fold(es, init: MountListAcc { mounts: [], cause: none }, f: (a, e) => mount_list_step(acc: a, v: e))
           match acc.cause {
-            Present { value: c } => FieldMalformed { cause: c }
-            Absent => FieldRead { value: acc.mounts }
+            Present { value: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+            Absent => extdeps.languages.json.parse.FieldRead { value: acc.mounts }
           }
         }
-        JsonNull => FieldAbsent
-        JsonBool { value: _ } => FieldMalformed { cause: join([key, " is a bool where an array of mounts was expected"], "") }
-        JsonNumber { lexeme: _ } => FieldMalformed { cause: join([key, " is a number where an array of mounts was expected"], "") }
-        JsonString { value: _ } => FieldMalformed { cause: join([key, " is a string where an array of mounts was expected"], "") }
-        JsonObject { members: _ } => FieldMalformed { cause: join([key, " is an object where an array of mounts was expected"], "") }
+        extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a bool where an array of mounts was expected"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a number where an array of mounts was expected"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a string where an array of mounts was expected"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is an object where an array of mounts was expected"], "") }
       }
   }
 }
@@ -485,7 +461,7 @@ type DeviceListAcc {
   cause: String?
 }
 
-fn device_list_step(acc: DeviceListAcc, v: JsonValue) -> DeviceListAcc {
+fn device_list_step(acc: DeviceListAcc, v: extdeps.languages.json.emit.JsonValue) -> DeviceListAcc {
   match acc.cause {
     Present { value: _ } => acc
     Absent =>
@@ -496,24 +472,24 @@ fn device_list_step(acc: DeviceListAcc, v: JsonValue) -> DeviceListAcc {
   }
 }
 
-fn json_field_device_list(obj: JsonValue, key: String) -> JsonFieldRead<List<DockerInspectDevice>> {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: v } =>
+fn json_field_device_list(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<List<DockerInspectDevice>> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } => {
+        extdeps.languages.json.emit.JsonArray { elements: es } => {
           let acc = fold(es, init: DeviceListAcc { devices: [], cause: none }, f: (a, e) => device_list_step(acc: a, v: e))
           match acc.cause {
-            Present { value: c } => FieldMalformed { cause: c }
-            Absent => FieldRead { value: acc.devices }
+            Present { value: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+            Absent => extdeps.languages.json.parse.FieldRead { value: acc.devices }
           }
         }
-        JsonNull => FieldAbsent
-        JsonBool { value: _ } => FieldMalformed { cause: join([key, " is a bool where an array of device mappings was expected"], "") }
-        JsonNumber { lexeme: _ } => FieldMalformed { cause: join([key, " is a number where an array of device mappings was expected"], "") }
-        JsonString { value: _ } => FieldMalformed { cause: join([key, " is a string where an array of device mappings was expected"], "") }
-        JsonObject { members: _ } => FieldMalformed { cause: join([key, " is an object where an array of device mappings was expected"], "") }
+        extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a bool where an array of device mappings was expected"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a number where an array of device mappings was expected"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a string where an array of device mappings was expected"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is an object where an array of device mappings was expected"], "") }
       }
   }
 }
@@ -523,7 +499,7 @@ type UlimitListAcc {
   cause: String?
 }
 
-fn ulimit_list_step(acc: UlimitListAcc, v: JsonValue) -> UlimitListAcc {
+fn ulimit_list_step(acc: UlimitListAcc, v: extdeps.languages.json.emit.JsonValue) -> UlimitListAcc {
   match acc.cause {
     Present { value: _ } => acc
     Absent =>
@@ -534,59 +510,59 @@ fn ulimit_list_step(acc: UlimitListAcc, v: JsonValue) -> UlimitListAcc {
   }
 }
 
-fn json_field_ulimit_list(obj: JsonValue, key: String) -> JsonFieldRead<List<DockerInspectUlimit>> {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: v } =>
+fn json_field_ulimit_list(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<List<DockerInspectUlimit>> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } => {
+        extdeps.languages.json.emit.JsonArray { elements: es } => {
           let acc = fold(es, init: UlimitListAcc { ulimits: [], cause: none }, f: (a, e) => ulimit_list_step(acc: a, v: e))
           match acc.cause {
-            Present { value: c } => FieldMalformed { cause: c }
-            Absent => FieldRead { value: acc.ulimits }
+            Present { value: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+            Absent => extdeps.languages.json.parse.FieldRead { value: acc.ulimits }
           }
         }
-        JsonNull => FieldAbsent
-        JsonBool { value: _ } => FieldMalformed { cause: join([key, " is a bool where an array of ulimits was expected"], "") }
-        JsonNumber { lexeme: _ } => FieldMalformed { cause: join([key, " is a number where an array of ulimits was expected"], "") }
-        JsonString { value: _ } => FieldMalformed { cause: join([key, " is a string where an array of ulimits was expected"], "") }
-        JsonObject { members: _ } => FieldMalformed { cause: join([key, " is an object where an array of ulimits was expected"], "") }
+        extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a bool where an array of ulimits was expected"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a number where an array of ulimits was expected"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is a string where an array of ulimits was expected"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is an object where an array of ulimits was expected"], "") }
       }
   }
 }
 
 data no_capabilities: List<String> = []
 
-fn json_field_capability_list(obj: JsonValue, key: String) -> JsonFieldRead<List<String>> {
-  match json_member_presence(obj: obj, key: key) {
-    JsonMemberMissing => FieldMalformed {
+fn json_field_capability_list(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<List<String>> {
+  match extdeps.languages.json.parse.json_member_presence(obj: obj, key: key) {
+    extdeps.languages.json.parse.JsonMemberMissing => extdeps.languages.json.parse.FieldMalformed {
       cause: join([key, " is not present on this HostConfig at all, so the capability set was not read; a member the document does not mention is not an empty one"], ""),
     }
-    JsonMemberUnreadable { cause: c } => FieldMalformed { cause: c }
-    JsonMemberNull => FieldRead { value: no_capabilities }
-    JsonMemberValue { value: _ } => json_field_string_list(obj: obj, key: key)
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.JsonMemberNull => extdeps.languages.json.parse.FieldRead { value: no_capabilities }
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => extdeps.languages.json.parse.json_field_string_list(obj: obj, key: key)
   }
 }
 
-fn json_field_restart_policy(obj: JsonValue, key: String) -> JsonFieldRead<DockerInspectRestartPolicy> {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: v } => {
-      let name = json_field_string(obj: v, key: "Name")
-      let retries = json_field_nat(obj: v, key: "MaximumRetryCount")
-      match json_field_cause(r: name) {
-        Present { value: c } => FieldMalformed { cause: c }
+fn json_field_restart_policy(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<DockerInspectRestartPolicy> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: v } => {
+      let name = extdeps.languages.json.parse.json_field_string(obj: v, key: "Name")
+      let retries = extdeps.languages.json.parse.json_field_nat(obj: v, key: "MaximumRetryCount")
+      match extdeps.languages.json.parse.json_field_cause(r: name) {
+        Present { value: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
         Absent =>
-          match json_field_cause(r: retries) {
-            Present { value: c } => FieldMalformed { cause: c }
+          match extdeps.languages.json.parse.json_field_cause(r: retries) {
+            Present { value: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
             Absent =>
-              match json_field_value(r: name) {
-                Absent => FieldMalformed { cause: join([key, " names no Name"], "") }
-                Present { value: n } => FieldRead { value: DockerInspectRestartPolicy {
+              match extdeps.languages.json.parse.json_field_value(r: name) {
+                Absent => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " names no Name"], "") }
+                Present { value: n } => extdeps.languages.json.parse.FieldRead { value: DockerInspectRestartPolicy {
                   name: n,
-                  maximum_retry_count: json_field_value(r: retries),
+                  maximum_retry_count: extdeps.languages.json.parse.json_field_value(r: retries),
                 } }
               }
           }
@@ -599,27 +575,27 @@ type HostConfigRead
   = HostConfigDecoded { host_config: HostConfig }
   | HostConfigMalformed { causes: List<String> }
 
-fn docker_inspect_host_config(v: JsonValue) -> HostConfigRead {
-  let cpu_shares = json_field_nat(obj: v, key: "CpuShares")
+fn docker_inspect_host_config(v: extdeps.languages.json.emit.JsonValue) -> HostConfigRead {
+  let cpu_shares = extdeps.languages.json.parse.json_field_nat(obj: v, key: "CpuShares")
   let memory = json_field_byte_size(obj: v, key: "Memory")
   let memory_reservation = json_field_byte_size(obj: v, key: "MemoryReservation")
   let memory_swap = json_field_byte_size(obj: v, key: "MemorySwap")
   let cpu_period = json_field_microsecond(obj: v, key: "CpuPeriod")
   let cpu_quota = json_field_microsecond(obj: v, key: "CpuQuota")
-  let cpuset_cpus = json_field_string(obj: v, key: "CpusetCpus")
-  let cpuset_mems = json_field_string(obj: v, key: "CpusetMems")
-  let blkio_weight = json_field_nat(obj: v, key: "BlkioWeight")
+  let cpuset_cpus = extdeps.languages.json.parse.json_field_string(obj: v, key: "CpusetCpus")
+  let cpuset_mems = extdeps.languages.json.parse.json_field_string(obj: v, key: "CpusetMems")
+  let blkio_weight = extdeps.languages.json.parse.json_field_nat(obj: v, key: "BlkioWeight")
   let blkio_weight_device = json_field_opaque_entry_list(obj: v, key: "BlkioWeightDevice")
-  let network_mode = json_field_string(obj: v, key: "NetworkMode")
-  let pid_mode = json_field_string(obj: v, key: "PidMode")
-  let ipc_mode = json_field_string(obj: v, key: "IpcMode")
-  let uts_mode = json_field_string(obj: v, key: "UTSMode")
+  let network_mode = extdeps.languages.json.parse.json_field_string(obj: v, key: "NetworkMode")
+  let pid_mode = extdeps.languages.json.parse.json_field_string(obj: v, key: "PidMode")
+  let ipc_mode = extdeps.languages.json.parse.json_field_string(obj: v, key: "IpcMode")
+  let uts_mode = extdeps.languages.json.parse.json_field_string(obj: v, key: "UTSMode")
   let cap_add = json_field_capability_list(obj: v, key: "CapAdd")
-  let cap_drop = json_field_string_list(obj: v, key: "CapDrop")
+  let cap_drop = extdeps.languages.json.parse.json_field_string_list(obj: v, key: "CapDrop")
   let exposed_ports = json_field_opaque_entry_list(obj: v, key: "ExposedPorts")
   let port_bindings = json_field_opaque_entry_list(obj: v, key: "PortBindings")
   let volumes = json_field_opaque_entry_list(obj: v, key: "Volumes")
-  let volumes_from = json_field_string_list(obj: v, key: "VolumesFrom")
+  let volumes_from = extdeps.languages.json.parse.json_field_string_list(obj: v, key: "VolumesFrom")
   let device_requests = json_field_opaque_entry_list(obj: v, key: "DeviceRequests")
   let devices = json_field_device_list(obj: v, key: "Devices")
   let ulimits = json_field_ulimit_list(obj: v, key: "Ulimits")
@@ -627,46 +603,46 @@ fn docker_inspect_host_config(v: JsonValue) -> HostConfigRead {
   let mounts = json_field_mount_list(obj: v, key: "Mounts")
   let restart_policy = json_field_restart_policy(obj: v, key: "RestartPolicy")
   let causes = present_strings(xs: [
-    json_field_cause(r: cpu_shares), json_field_cause(r: memory), json_field_cause(r: memory_reservation),
-    json_field_cause(r: memory_swap), json_field_cause(r: cpu_period), json_field_cause(r: cpu_quota),
-    json_field_cause(r: cpuset_cpus), json_field_cause(r: cpuset_mems), json_field_cause(r: blkio_weight),
-    json_field_cause(r: blkio_weight_device), json_field_cause(r: network_mode), json_field_cause(r: pid_mode),
-    json_field_cause(r: ipc_mode), json_field_cause(r: uts_mode), json_field_cause(r: cap_add),
-    json_field_cause(r: cap_drop), json_field_cause(r: exposed_ports), json_field_cause(r: port_bindings),
-    json_field_cause(r: volumes), json_field_cause(r: volumes_from), json_field_cause(r: device_requests),
-    json_field_cause(r: devices), json_field_cause(r: ulimits),
-    json_field_cause(r: shm_size), json_field_cause(r: mounts), json_field_cause(r: restart_policy),
+    extdeps.languages.json.parse.json_field_cause(r: cpu_shares), extdeps.languages.json.parse.json_field_cause(r: memory), extdeps.languages.json.parse.json_field_cause(r: memory_reservation),
+    extdeps.languages.json.parse.json_field_cause(r: memory_swap), extdeps.languages.json.parse.json_field_cause(r: cpu_period), extdeps.languages.json.parse.json_field_cause(r: cpu_quota),
+    extdeps.languages.json.parse.json_field_cause(r: cpuset_cpus), extdeps.languages.json.parse.json_field_cause(r: cpuset_mems), extdeps.languages.json.parse.json_field_cause(r: blkio_weight),
+    extdeps.languages.json.parse.json_field_cause(r: blkio_weight_device), extdeps.languages.json.parse.json_field_cause(r: network_mode), extdeps.languages.json.parse.json_field_cause(r: pid_mode),
+    extdeps.languages.json.parse.json_field_cause(r: ipc_mode), extdeps.languages.json.parse.json_field_cause(r: uts_mode), extdeps.languages.json.parse.json_field_cause(r: cap_add),
+    extdeps.languages.json.parse.json_field_cause(r: cap_drop), extdeps.languages.json.parse.json_field_cause(r: exposed_ports), extdeps.languages.json.parse.json_field_cause(r: port_bindings),
+    extdeps.languages.json.parse.json_field_cause(r: volumes), extdeps.languages.json.parse.json_field_cause(r: volumes_from), extdeps.languages.json.parse.json_field_cause(r: device_requests),
+    extdeps.languages.json.parse.json_field_cause(r: devices), extdeps.languages.json.parse.json_field_cause(r: ulimits),
+    extdeps.languages.json.parse.json_field_cause(r: shm_size), extdeps.languages.json.parse.json_field_cause(r: mounts), extdeps.languages.json.parse.json_field_cause(r: restart_policy),
   ])
   if count(causes) > 0 {
     HostConfigMalformed { causes: map(causes, c => join(["HostConfig.", c], "")) }
   } else {
     HostConfigDecoded { host_config: HostConfig {
-      cpu_shares: json_field_value(r: cpu_shares),
-      memory: json_field_value(r: memory),
-      memory_reservation: json_field_value(r: memory_reservation),
-      memory_swap: json_field_value(r: memory_swap),
-      cpu_period: json_field_value(r: cpu_period),
-      cpu_quota: json_field_value(r: cpu_quota),
-      cpuset_cpus: json_field_value(r: cpuset_cpus),
-      cpuset_mems: json_field_value(r: cpuset_mems),
-      blkio_weight: json_field_value(r: blkio_weight),
-      blkio_weight_device: json_field_value(r: blkio_weight_device),
-      network_mode: json_field_value(r: network_mode),
-      pid_mode: json_field_value(r: pid_mode),
-      ipc_mode: json_field_value(r: ipc_mode),
-      uts_mode: json_field_value(r: uts_mode),
-      cap_add: json_field_value(r: cap_add),
-      cap_drop: json_field_value(r: cap_drop),
-      exposed_ports: json_field_value(r: exposed_ports),
-      port_bindings: json_field_value(r: port_bindings),
-      volumes: json_field_value(r: volumes),
-      volumes_from: json_field_value(r: volumes_from),
-      device_requests: json_field_value(r: device_requests),
-      devices: json_field_value(r: devices),
-      ulimits: json_field_value(r: ulimits),
-      shm_size: json_field_value(r: shm_size),
-      mounts: json_field_value(r: mounts),
-      restart_policy: json_field_value(r: restart_policy),
+      cpu_shares: extdeps.languages.json.parse.json_field_value(r: cpu_shares),
+      memory: extdeps.languages.json.parse.json_field_value(r: memory),
+      memory_reservation: extdeps.languages.json.parse.json_field_value(r: memory_reservation),
+      memory_swap: extdeps.languages.json.parse.json_field_value(r: memory_swap),
+      cpu_period: extdeps.languages.json.parse.json_field_value(r: cpu_period),
+      cpu_quota: extdeps.languages.json.parse.json_field_value(r: cpu_quota),
+      cpuset_cpus: extdeps.languages.json.parse.json_field_value(r: cpuset_cpus),
+      cpuset_mems: extdeps.languages.json.parse.json_field_value(r: cpuset_mems),
+      blkio_weight: extdeps.languages.json.parse.json_field_value(r: blkio_weight),
+      blkio_weight_device: extdeps.languages.json.parse.json_field_value(r: blkio_weight_device),
+      network_mode: extdeps.languages.json.parse.json_field_value(r: network_mode),
+      pid_mode: extdeps.languages.json.parse.json_field_value(r: pid_mode),
+      ipc_mode: extdeps.languages.json.parse.json_field_value(r: ipc_mode),
+      uts_mode: extdeps.languages.json.parse.json_field_value(r: uts_mode),
+      cap_add: extdeps.languages.json.parse.json_field_value(r: cap_add),
+      cap_drop: extdeps.languages.json.parse.json_field_value(r: cap_drop),
+      exposed_ports: extdeps.languages.json.parse.json_field_value(r: exposed_ports),
+      port_bindings: extdeps.languages.json.parse.json_field_value(r: port_bindings),
+      volumes: extdeps.languages.json.parse.json_field_value(r: volumes),
+      volumes_from: extdeps.languages.json.parse.json_field_value(r: volumes_from),
+      device_requests: extdeps.languages.json.parse.json_field_value(r: device_requests),
+      devices: extdeps.languages.json.parse.json_field_value(r: devices),
+      ulimits: extdeps.languages.json.parse.json_field_value(r: ulimits),
+      shm_size: extdeps.languages.json.parse.json_field_value(r: shm_size),
+      mounts: extdeps.languages.json.parse.json_field_value(r: mounts),
+      restart_policy: extdeps.languages.json.parse.json_field_value(r: restart_policy),
     } }
   }
 }
@@ -675,58 +651,58 @@ type ContainerConfigRead
   = ContainerConfigDecoded { config: ContainerConfig }
   | ContainerConfigMalformed { causes: List<String> }
 
-fn docker_inspect_container_config(v: JsonValue) -> ContainerConfigRead {
-  let hostname = json_field_string(obj: v, key: "Hostname")
-  let domainname = json_field_string(obj: v, key: "Domainname")
-  let user = json_field_string(obj: v, key: "User")
-  let attach_stdin = json_field_bool(obj: v, key: "AttachStdin")
-  let attach_stdout = json_field_bool(obj: v, key: "AttachStdout")
-  let attach_stderr = json_field_bool(obj: v, key: "AttachStderr")
-  let tty = json_field_bool(obj: v, key: "Tty")
-  let open_stdin = json_field_bool(obj: v, key: "OpenStdin")
-  let stdin_once = json_field_bool(obj: v, key: "StdinOnce")
-  let env = json_field_string_list(obj: v, key: "Env")
-  let cmd = json_field_string_list(obj: v, key: "Cmd")
-  let image = json_field_string(obj: v, key: "Image")
+fn docker_inspect_container_config(v: extdeps.languages.json.emit.JsonValue) -> ContainerConfigRead {
+  let hostname = extdeps.languages.json.parse.json_field_string(obj: v, key: "Hostname")
+  let domainname = extdeps.languages.json.parse.json_field_string(obj: v, key: "Domainname")
+  let user = extdeps.languages.json.parse.json_field_string(obj: v, key: "User")
+  let attach_stdin = extdeps.languages.json.parse.json_field_bool(obj: v, key: "AttachStdin")
+  let attach_stdout = extdeps.languages.json.parse.json_field_bool(obj: v, key: "AttachStdout")
+  let attach_stderr = extdeps.languages.json.parse.json_field_bool(obj: v, key: "AttachStderr")
+  let tty = extdeps.languages.json.parse.json_field_bool(obj: v, key: "Tty")
+  let open_stdin = extdeps.languages.json.parse.json_field_bool(obj: v, key: "OpenStdin")
+  let stdin_once = extdeps.languages.json.parse.json_field_bool(obj: v, key: "StdinOnce")
+  let env = extdeps.languages.json.parse.json_field_string_list(obj: v, key: "Env")
+  let cmd = extdeps.languages.json.parse.json_field_string_list(obj: v, key: "Cmd")
+  let image = extdeps.languages.json.parse.json_field_string(obj: v, key: "Image")
   let volumes = json_field_opaque_entry_list(obj: v, key: "Volumes")
-  let working_dir = json_field_string(obj: v, key: "WorkingDir")
-  let entrypoint = json_field_string_list(obj: v, key: "Entrypoint")
+  let working_dir = extdeps.languages.json.parse.json_field_string(obj: v, key: "WorkingDir")
+  let entrypoint = extdeps.languages.json.parse.json_field_string_list(obj: v, key: "Entrypoint")
   let labels = json_field_opaque_entry_list(obj: v, key: "Labels")
-  let mac_address = json_field_string(obj: v, key: "MacAddress")
+  let mac_address = extdeps.languages.json.parse.json_field_string(obj: v, key: "MacAddress")
   let exposed_ports = json_field_opaque_entry_list(obj: v, key: "ExposedPorts")
-  let network_disabled = json_field_bool(obj: v, key: "NetworkDisabled")
+  let network_disabled = extdeps.languages.json.parse.json_field_bool(obj: v, key: "NetworkDisabled")
   let causes = present_strings(xs: [
-    json_field_cause(r: hostname), json_field_cause(r: domainname), json_field_cause(r: user),
-    json_field_cause(r: attach_stdin), json_field_cause(r: attach_stdout), json_field_cause(r: attach_stderr),
-    json_field_cause(r: tty), json_field_cause(r: open_stdin), json_field_cause(r: stdin_once),
-    json_field_cause(r: env), json_field_cause(r: cmd), json_field_cause(r: image),
-    json_field_cause(r: volumes), json_field_cause(r: working_dir), json_field_cause(r: entrypoint),
-    json_field_cause(r: labels), json_field_cause(r: mac_address), json_field_cause(r: exposed_ports),
-    json_field_cause(r: network_disabled),
+    extdeps.languages.json.parse.json_field_cause(r: hostname), extdeps.languages.json.parse.json_field_cause(r: domainname), extdeps.languages.json.parse.json_field_cause(r: user),
+    extdeps.languages.json.parse.json_field_cause(r: attach_stdin), extdeps.languages.json.parse.json_field_cause(r: attach_stdout), extdeps.languages.json.parse.json_field_cause(r: attach_stderr),
+    extdeps.languages.json.parse.json_field_cause(r: tty), extdeps.languages.json.parse.json_field_cause(r: open_stdin), extdeps.languages.json.parse.json_field_cause(r: stdin_once),
+    extdeps.languages.json.parse.json_field_cause(r: env), extdeps.languages.json.parse.json_field_cause(r: cmd), extdeps.languages.json.parse.json_field_cause(r: image),
+    extdeps.languages.json.parse.json_field_cause(r: volumes), extdeps.languages.json.parse.json_field_cause(r: working_dir), extdeps.languages.json.parse.json_field_cause(r: entrypoint),
+    extdeps.languages.json.parse.json_field_cause(r: labels), extdeps.languages.json.parse.json_field_cause(r: mac_address), extdeps.languages.json.parse.json_field_cause(r: exposed_ports),
+    extdeps.languages.json.parse.json_field_cause(r: network_disabled),
   ])
   if count(causes) > 0 {
     ContainerConfigMalformed { causes: map(causes, c => join(["Config.", c], "")) }
   } else {
     ContainerConfigDecoded { config: ContainerConfig {
-      hostname: json_field_value(r: hostname),
-      domainname: json_field_value(r: domainname),
-      user: json_field_value(r: user),
-      attach_stdin: json_field_value(r: attach_stdin),
-      attach_stdout: json_field_value(r: attach_stdout),
-      attach_stderr: json_field_value(r: attach_stderr),
-      tty: json_field_value(r: tty),
-      open_stdin: json_field_value(r: open_stdin),
-      stdin_once: json_field_value(r: stdin_once),
-      env: json_field_value(r: env),
-      cmd: json_field_value(r: cmd),
-      image: json_field_value(r: image),
-      volumes: json_field_value(r: volumes),
-      working_dir: json_field_value(r: working_dir),
-      entrypoint: json_field_value(r: entrypoint),
-      labels: json_field_value(r: labels),
-      mac_address: json_field_value(r: mac_address),
-      exposed_ports: json_field_value(r: exposed_ports),
-      network_disabled: json_field_value(r: network_disabled),
+      hostname: extdeps.languages.json.parse.json_field_value(r: hostname),
+      domainname: extdeps.languages.json.parse.json_field_value(r: domainname),
+      user: extdeps.languages.json.parse.json_field_value(r: user),
+      attach_stdin: extdeps.languages.json.parse.json_field_value(r: attach_stdin),
+      attach_stdout: extdeps.languages.json.parse.json_field_value(r: attach_stdout),
+      attach_stderr: extdeps.languages.json.parse.json_field_value(r: attach_stderr),
+      tty: extdeps.languages.json.parse.json_field_value(r: tty),
+      open_stdin: extdeps.languages.json.parse.json_field_value(r: open_stdin),
+      stdin_once: extdeps.languages.json.parse.json_field_value(r: stdin_once),
+      env: extdeps.languages.json.parse.json_field_value(r: env),
+      cmd: extdeps.languages.json.parse.json_field_value(r: cmd),
+      image: extdeps.languages.json.parse.json_field_value(r: image),
+      volumes: extdeps.languages.json.parse.json_field_value(r: volumes),
+      working_dir: extdeps.languages.json.parse.json_field_value(r: working_dir),
+      entrypoint: extdeps.languages.json.parse.json_field_value(r: entrypoint),
+      labels: extdeps.languages.json.parse.json_field_value(r: labels),
+      mac_address: extdeps.languages.json.parse.json_field_value(r: mac_address),
+      exposed_ports: extdeps.languages.json.parse.json_field_value(r: exposed_ports),
+      network_disabled: extdeps.languages.json.parse.json_field_value(r: network_disabled),
     } }
   }
 }
@@ -735,27 +711,27 @@ type NetworkSettingsRead
   = NetworkSettingsDecoded { settings: NetworkSettings }
   | NetworkSettingsMalformed { causes: List<String> }
 
-fn docker_inspect_network_settings(v: JsonValue) -> NetworkSettingsRead {
-  let bridge = json_field_string(obj: v, key: "Bridge")
-  let gateway = json_field_string(obj: v, key: "Gateway")
-  let ip_address = json_field_string(obj: v, key: "IPAddress")
-  let ip_prefix_len = json_field_nat(obj: v, key: "IPPrefixLen")
-  let mac_address = json_field_string(obj: v, key: "MacAddress")
+fn docker_inspect_network_settings(v: extdeps.languages.json.emit.JsonValue) -> NetworkSettingsRead {
+  let bridge = extdeps.languages.json.parse.json_field_string(obj: v, key: "Bridge")
+  let gateway = extdeps.languages.json.parse.json_field_string(obj: v, key: "Gateway")
+  let ip_address = extdeps.languages.json.parse.json_field_string(obj: v, key: "IPAddress")
+  let ip_prefix_len = extdeps.languages.json.parse.json_field_nat(obj: v, key: "IPPrefixLen")
+  let mac_address = extdeps.languages.json.parse.json_field_string(obj: v, key: "MacAddress")
   let networks = json_field_opaque_entry_list(obj: v, key: "Networks")
   let causes = present_strings(xs: [
-    json_field_cause(r: bridge), json_field_cause(r: gateway), json_field_cause(r: ip_address),
-    json_field_cause(r: ip_prefix_len), json_field_cause(r: mac_address), json_field_cause(r: networks),
+    extdeps.languages.json.parse.json_field_cause(r: bridge), extdeps.languages.json.parse.json_field_cause(r: gateway), extdeps.languages.json.parse.json_field_cause(r: ip_address),
+    extdeps.languages.json.parse.json_field_cause(r: ip_prefix_len), extdeps.languages.json.parse.json_field_cause(r: mac_address), extdeps.languages.json.parse.json_field_cause(r: networks),
   ])
   if count(causes) > 0 {
     NetworkSettingsMalformed { causes: map(causes, c => join(["NetworkSettings.", c], "")) }
   } else {
     NetworkSettingsDecoded { settings: NetworkSettings {
-      bridge: json_field_value(r: bridge),
-      gateway: json_field_value(r: gateway),
-      ip_address: json_field_value(r: ip_address),
-      ip_prefix_len: json_field_value(r: ip_prefix_len),
-      mac_address: json_field_value(r: mac_address),
-      networks: json_field_value(r: networks),
+      bridge: extdeps.languages.json.parse.json_field_value(r: bridge),
+      gateway: extdeps.languages.json.parse.json_field_value(r: gateway),
+      ip_address: extdeps.languages.json.parse.json_field_value(r: ip_address),
+      ip_prefix_len: extdeps.languages.json.parse.json_field_value(r: ip_prefix_len),
+      mac_address: extdeps.languages.json.parse.json_field_value(r: mac_address),
+      networks: extdeps.languages.json.parse.json_field_value(r: networks),
     } }
   }
 }
@@ -764,31 +740,31 @@ type ContainerStateRead
   = ContainerStateDecoded { state: ContainerStateDetail }
   | ContainerStateMalformed { causes: List<String> }
 
-fn json_field_required_bool(obj: JsonValue, key: String) -> JsonFieldRead<Bool> {
-  match json_field_bool(obj: obj, key: key) {
-    FieldAbsent => FieldMalformed { cause: join([key, " is absent, and this reader will not assume false for a state the daemon did not report"], "") }
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: b } => FieldRead { value: b }
+fn json_field_required_bool(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<Bool> {
+  match extdeps.languages.json.parse.json_field_bool(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldMalformed { cause: join([key, " is absent, and this reader will not assume false for a state the daemon did not report"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: b } => extdeps.languages.json.parse.FieldRead { value: b }
   }
 }
 
-fn docker_inspect_state(v: JsonValue) -> ContainerStateRead {
-  let status_text = json_field_string(obj: v, key: "Status")
+fn docker_inspect_state(v: extdeps.languages.json.emit.JsonValue) -> ContainerStateRead {
+  let status_text = extdeps.languages.json.parse.json_field_string(obj: v, key: "Status")
   let running = json_field_required_bool(obj: v, key: "Running")
   let paused = json_field_required_bool(obj: v, key: "Paused")
   let restarting = json_field_required_bool(obj: v, key: "Restarting")
   let oom_killed = json_field_required_bool(obj: v, key: "OOMKilled")
   let dead = json_field_required_bool(obj: v, key: "Dead")
-  let pid = json_field_nat(obj: v, key: "Pid")
-  let exit_code = json_field_int(obj: v, key: "ExitCode")
-  let error = json_field_string(obj: v, key: "Error")
-  let started_at = json_field_string(obj: v, key: "StartedAt")
-  let finished_at = json_field_string(obj: v, key: "FinishedAt")
-  let status = match json_field_value(r: status_text) {
+  let pid = extdeps.languages.json.parse.json_field_nat(obj: v, key: "Pid")
+  let exit_code = extdeps.languages.json.parse.json_field_int(obj: v, key: "ExitCode")
+  let error = extdeps.languages.json.parse.json_field_string(obj: v, key: "Error")
+  let started_at = extdeps.languages.json.parse.json_field_string(obj: v, key: "StartedAt")
+  let finished_at = extdeps.languages.json.parse.json_field_string(obj: v, key: "FinishedAt")
+  let status = match extdeps.languages.json.parse.json_field_value(r: status_text) {
     Absent => none
     Present { value: t } => parse_container_state(raw: t)
   }
-  let status_cause = match json_field_value(r: status_text) {
+  let status_cause = match extdeps.languages.json.parse.json_field_value(r: status_text) {
     Absent => Present { value: "State.Status is absent; a container whose state this reader cannot name is refused rather than assumed" }
     Present { value: t } =>
       match parse_container_state(raw: t) {
@@ -797,11 +773,11 @@ fn docker_inspect_state(v: JsonValue) -> ContainerStateRead {
       }
   }
   let causes = present_strings(xs: [
-    json_field_cause(r: status_text), status_cause,
-    json_field_cause(r: running), json_field_cause(r: paused), json_field_cause(r: restarting),
-    json_field_cause(r: oom_killed), json_field_cause(r: dead), json_field_cause(r: pid),
-    json_field_cause(r: exit_code), json_field_cause(r: error),
-    json_field_cause(r: started_at), json_field_cause(r: finished_at),
+    extdeps.languages.json.parse.json_field_cause(r: status_text), status_cause,
+    extdeps.languages.json.parse.json_field_cause(r: running), extdeps.languages.json.parse.json_field_cause(r: paused), extdeps.languages.json.parse.json_field_cause(r: restarting),
+    extdeps.languages.json.parse.json_field_cause(r: oom_killed), extdeps.languages.json.parse.json_field_cause(r: dead), extdeps.languages.json.parse.json_field_cause(r: pid),
+    extdeps.languages.json.parse.json_field_cause(r: exit_code), extdeps.languages.json.parse.json_field_cause(r: error),
+    extdeps.languages.json.parse.json_field_cause(r: started_at), extdeps.languages.json.parse.json_field_cause(r: finished_at),
   ])
   match status {
     Absent => ContainerStateMalformed { causes: map(causes, c => join(["State.", c], "")) }
@@ -809,19 +785,19 @@ fn docker_inspect_state(v: JsonValue) -> ContainerStateRead {
       if count(causes) > 0 {
         ContainerStateMalformed { causes: map(causes, c => join(["State.", c], "")) }
       } else {
-        match json_field_value(r: running) {
+        match extdeps.languages.json.parse.json_field_value(r: running) {
           Absent => ContainerStateMalformed { causes: ["State.Running is absent"] }
           Present { value: is_running } =>
-            match json_field_value(r: paused) {
+            match extdeps.languages.json.parse.json_field_value(r: paused) {
               Absent => ContainerStateMalformed { causes: ["State.Paused is absent"] }
               Present { value: is_paused } =>
-                match json_field_value(r: restarting) {
+                match extdeps.languages.json.parse.json_field_value(r: restarting) {
                   Absent => ContainerStateMalformed { causes: ["State.Restarting is absent"] }
                   Present { value: is_restarting } =>
-                    match json_field_value(r: oom_killed) {
+                    match extdeps.languages.json.parse.json_field_value(r: oom_killed) {
                       Absent => ContainerStateMalformed { causes: ["State.OOMKilled is absent"] }
                       Present { value: was_oom_killed } =>
-                        match json_field_value(r: dead) {
+                        match extdeps.languages.json.parse.json_field_value(r: dead) {
                           Absent => ContainerStateMalformed { causes: ["State.Dead is absent"] }
                           Present { value: is_dead } =>
                             ContainerStateDecoded { state: ContainerStateDetail {
@@ -831,11 +807,11 @@ fn docker_inspect_state(v: JsonValue) -> ContainerStateRead {
                               restarting: is_restarting,
                               oom_killed: was_oom_killed,
                               dead: is_dead,
-                              pid: json_field_value(r: pid),
-                              exit_code: json_field_value(r: exit_code),
-                              error: json_field_value(r: error),
-                              started_at: json_field_value(r: started_at),
-                              finished_at: json_field_value(r: finished_at),
+                              pid: extdeps.languages.json.parse.json_field_value(r: pid),
+                              exit_code: extdeps.languages.json.parse.json_field_value(r: exit_code),
+                              error: extdeps.languages.json.parse.json_field_value(r: error),
+                              started_at: extdeps.languages.json.parse.json_field_value(r: started_at),
+                              finished_at: extdeps.languages.json.parse.json_field_value(r: finished_at),
                             } }
                         }
                     }
@@ -851,11 +827,11 @@ type NestedObjectRead<T>
   | NestedRead { value: T }
   | NestedMalformed { causes: List<String> }
 
-fn docker_inspect_nested_host_config(obj: JsonValue) -> NestedObjectRead<HostConfig> {
-  match json_field(obj: obj, key: "HostConfig") {
-    FieldAbsent => NestedAbsent
-    FieldMalformed { cause: c } => NestedMalformed { causes: [c] }
-    FieldRead { value: v } =>
+fn docker_inspect_nested_host_config(obj: extdeps.languages.json.emit.JsonValue) -> NestedObjectRead<HostConfig> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "HostConfig") {
+    extdeps.languages.json.parse.FieldAbsent => NestedAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => NestedMalformed { causes: [c] }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match docker_inspect_host_config(v: v) {
         HostConfigMalformed { causes: cs } => NestedMalformed { causes: cs }
         HostConfigDecoded { host_config: hc } => NestedRead { value: hc }
@@ -863,11 +839,11 @@ fn docker_inspect_nested_host_config(obj: JsonValue) -> NestedObjectRead<HostCon
   }
 }
 
-fn docker_inspect_nested_config(obj: JsonValue) -> NestedObjectRead<ContainerConfig> {
-  match json_field(obj: obj, key: "Config") {
-    FieldAbsent => NestedAbsent
-    FieldMalformed { cause: c } => NestedMalformed { causes: [c] }
-    FieldRead { value: v } =>
+fn docker_inspect_nested_config(obj: extdeps.languages.json.emit.JsonValue) -> NestedObjectRead<ContainerConfig> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "Config") {
+    extdeps.languages.json.parse.FieldAbsent => NestedAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => NestedMalformed { causes: [c] }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match docker_inspect_container_config(v: v) {
         ContainerConfigMalformed { causes: cs } => NestedMalformed { causes: cs }
         ContainerConfigDecoded { config: c } => NestedRead { value: c }
@@ -875,11 +851,11 @@ fn docker_inspect_nested_config(obj: JsonValue) -> NestedObjectRead<ContainerCon
   }
 }
 
-fn docker_inspect_nested_network_settings(obj: JsonValue) -> NestedObjectRead<NetworkSettings> {
-  match json_field(obj: obj, key: "NetworkSettings") {
-    FieldAbsent => NestedAbsent
-    FieldMalformed { cause: c } => NestedMalformed { causes: [c] }
-    FieldRead { value: v } =>
+fn docker_inspect_nested_network_settings(obj: extdeps.languages.json.emit.JsonValue) -> NestedObjectRead<NetworkSettings> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "NetworkSettings") {
+    extdeps.languages.json.parse.FieldAbsent => NestedAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => NestedMalformed { causes: [c] }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match docker_inspect_network_settings(v: v) {
         NetworkSettingsMalformed { causes: cs } => NestedMalformed { causes: cs }
         NetworkSettingsDecoded { settings: s } => NestedRead { value: s }
@@ -911,24 +887,24 @@ fn config_hostname(config: NestedObjectRead<ContainerConfig>) -> String? {
   }
 }
 
-fn docker_inspect_object(obj: JsonValue) -> ContainerInspectRead {
-  let id = json_field_string(obj: obj, key: "Id")
-  let created = json_field_string(obj: obj, key: "Created")
-  let image = json_field_string(obj: obj, key: "Image")
-  let path = json_field_string(obj: obj, key: "Path")
-  let args = json_field_string_list(obj: obj, key: "Args")
-  let resolv = json_field_string(obj: obj, key: "ResolvConfPath")
-  let name = json_field_string(obj: obj, key: "Name")
-  let restart_count = json_field_nat(obj: obj, key: "RestartCount")
-  let driver = json_field_string(obj: obj, key: "Driver")
-  let platform = json_field_string(obj: obj, key: "Platform")
+fn docker_inspect_object(obj: extdeps.languages.json.emit.JsonValue) -> ContainerInspectRead {
+  let id = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Id")
+  let created = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Created")
+  let image = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Image")
+  let path = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Path")
+  let args = extdeps.languages.json.parse.json_field_string_list(obj: obj, key: "Args")
+  let resolv = extdeps.languages.json.parse.json_field_string(obj: obj, key: "ResolvConfPath")
+  let name = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Name")
+  let restart_count = extdeps.languages.json.parse.json_field_nat(obj: obj, key: "RestartCount")
+  let driver = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Driver")
+  let platform = extdeps.languages.json.parse.json_field_string(obj: obj, key: "Platform")
   let host_config = docker_inspect_nested_host_config(obj: obj)
   let config = docker_inspect_nested_config(obj: obj)
   let network_settings = docker_inspect_nested_network_settings(obj: obj)
-  let state_read = match json_field(obj: obj, key: "State") {
-    FieldAbsent => ContainerStateMalformed { causes: ["State is absent"] }
-    FieldMalformed { cause: c } => ContainerStateMalformed { causes: [c] }
-    FieldRead { value: v } => docker_inspect_state(v: v)
+  let state_read = match extdeps.languages.json.parse.json_field(obj: obj, key: "State") {
+    extdeps.languages.json.parse.FieldAbsent => ContainerStateMalformed { causes: ["State is absent"] }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => ContainerStateMalformed { causes: [c] }
+    extdeps.languages.json.parse.FieldRead { value: v } => docker_inspect_state(v: v)
   }
   let state_causes = match state_read {
     ContainerStateMalformed { causes: cs } => cs
@@ -938,10 +914,10 @@ fn docker_inspect_object(obj: JsonValue) -> ContainerInspectRead {
   let causes = concat(
     concat(
       present_strings(xs: [
-        json_field_cause(r: id), json_field_cause(r: created), json_field_cause(r: image),
-        json_field_cause(r: path), json_field_cause(r: args), json_field_cause(r: resolv),
-        json_field_cause(r: name), json_field_cause(r: restart_count), json_field_cause(r: driver),
-        json_field_cause(r: platform),
+        extdeps.languages.json.parse.json_field_cause(r: id), extdeps.languages.json.parse.json_field_cause(r: created), extdeps.languages.json.parse.json_field_cause(r: image),
+        extdeps.languages.json.parse.json_field_cause(r: path), extdeps.languages.json.parse.json_field_cause(r: args), extdeps.languages.json.parse.json_field_cause(r: resolv),
+        extdeps.languages.json.parse.json_field_cause(r: name), extdeps.languages.json.parse.json_field_cause(r: restart_count), extdeps.languages.json.parse.json_field_cause(r: driver),
+        extdeps.languages.json.parse.json_field_cause(r: platform),
       ]),
       concat(nested_causes(r: host_config), concat(nested_causes(r: config), nested_causes(r: network_settings))),
     ),
@@ -950,13 +926,13 @@ fn docker_inspect_object(obj: JsonValue) -> ContainerInspectRead {
   if count(causes) > 0 {
     ContainerInspectUnreadable { cause: join(causes, "; ") }
   } else {
-    match json_field_value(r: id) {
+    match extdeps.languages.json.parse.json_field_value(r: id) {
       Absent => ContainerInspectUnreadable { cause: "docker container inspect JSON names no Id" }
       Present { value: container_id } =>
-        match json_field_value(r: created) {
+        match extdeps.languages.json.parse.json_field_value(r: created) {
           Absent => ContainerInspectUnreadable { cause: "docker container inspect JSON names no Created" }
           Present { value: created_at } =>
-            match json_field_value(r: image) {
+            match extdeps.languages.json.parse.json_field_value(r: image) {
               Absent => ContainerInspectUnreadable { cause: "docker container inspect JSON names no Image" }
               Present { value: image_id } =>
                 match state_read {
@@ -965,16 +941,16 @@ fn docker_inspect_object(obj: JsonValue) -> ContainerInspectRead {
                     ContainerInspectDecoded { container: ContainerInspect {
                       id: container_id,
                       created: created_at,
-                      path: match json_field_value(r: path) { Absent => none, Present { value: p } => Present { value: p as FilePath } },
-                      args: json_field_value(r: args),
+                      path: match extdeps.languages.json.parse.json_field_value(r: path) { Absent => none, Present { value: p } => Present { value: p as std.types.FilePath } },
+                      args: extdeps.languages.json.parse.json_field_value(r: args),
                       state: st,
                       image: image_id,
-                      resolv_conf_path: match json_field_value(r: resolv) { Absent => none, Present { value: p } => Present { value: p as FilePath } },
+                      resolv_conf_path: match extdeps.languages.json.parse.json_field_value(r: resolv) { Absent => none, Present { value: p } => Present { value: p as std.types.FilePath } },
                       hostname: hostname,
-                      name: json_field_value(r: name),
-                      restart_count: json_field_value(r: restart_count),
-                      driver: json_field_value(r: driver),
-                      platform: json_field_value(r: platform),
+                      name: extdeps.languages.json.parse.json_field_value(r: name),
+                      restart_count: extdeps.languages.json.parse.json_field_value(r: restart_count),
+                      driver: extdeps.languages.json.parse.json_field_value(r: driver),
+                      platform: extdeps.languages.json.parse.json_field_value(r: platform),
                       config: nested_value(r: config),
                       network_settings: nested_value(r: network_settings),
                       host_config: nested_value(r: host_config),
@@ -987,9 +963,9 @@ fn docker_inspect_object(obj: JsonValue) -> ContainerInspectRead {
 }
 
 fn container_inspect_from_stdout(stdout: String) -> ContainerInspectRead {
-  match parse_json_document(s: trim(s: stdout)) {
-    JsonDocumentUnreadable { gap: g } => ContainerInspectUnreadable { cause: json_document_gap_text(gap: g) }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: std.algebra.trim(s: stdout)) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => ContainerInspectUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match docker_inspect_sole_element(v: v) {
         Present { value: refusal } => refusal
         Absent =>
@@ -1004,14 +980,14 @@ fn container_inspect_from_stdout(stdout: String) -> ContainerInspectRead {
 type VerbsShapeReading
   = VerbsShapePresent
   | VerbsShapeAbsent
-  | VerbsShapeUnreported { cause: NonEmptyStr }
+  | VerbsShapeUnreported { cause: std.types.NonEmptyStr }
 
 fn container_maps_device(inspect: ContainerInspect, host_path: String) -> VerbsShapeReading {
   match inspect.host_config {
-    Absent => VerbsShapeUnreported { cause: "the inspect document carries no HostConfig, so whether a device is mapped is unread" as NonEmptyStr }
+    Absent => VerbsShapeUnreported { cause: "the inspect document carries no HostConfig, so whether a device is mapped is unread" as std.types.NonEmptyStr }
     Present { value: hc } =>
       match hc.devices {
-        Absent => VerbsShapeUnreported { cause: "HostConfig names no Devices member, so whether a device is mapped is unread" as NonEmptyStr }
+        Absent => VerbsShapeUnreported { cause: "HostConfig names no Devices member, so whether a device is mapped is unread" as std.types.NonEmptyStr }
         Present { value: ds } =>
           if count(filter(ds, d => (d.path_on_host as String) == host_path)) > 0 {
             VerbsShapePresent
@@ -1024,10 +1000,10 @@ fn container_maps_device(inspect: ContainerInspect, host_path: String) -> VerbsS
 
 fn container_adds_capability(inspect: ContainerInspect, capability: String) -> VerbsShapeReading {
   match inspect.host_config {
-    Absent => VerbsShapeUnreported { cause: "the inspect document carries no HostConfig, so whether a capability is added is unread" as NonEmptyStr }
+    Absent => VerbsShapeUnreported { cause: "the inspect document carries no HostConfig, so whether a capability is added is unread" as std.types.NonEmptyStr }
     Present { value: hc } =>
       match hc.cap_add {
-        Absent => VerbsShapeUnreported { cause: "HostConfig names no CapAdd member, so whether a capability is added is unread" as NonEmptyStr }
+        Absent => VerbsShapeUnreported { cause: "HostConfig names no CapAdd member, so whether a capability is added is unread" as std.types.NonEmptyStr }
         Present { value: cs } =>
           if count(filter(cs, c => docker_capability_canonical(name: c) == docker_capability_canonical(name: capability))) > 0 {
             VerbsShapePresent
@@ -1042,10 +1018,10 @@ data docker_memlock_ulimit_name: String = "memlock"
 
 fn container_unlocks_memlock(inspect: ContainerInspect) -> VerbsShapeReading {
   match inspect.host_config {
-    Absent => VerbsShapeUnreported { cause: "the inspect document carries no HostConfig, so whether memlock is unlimited is unread" as NonEmptyStr }
+    Absent => VerbsShapeUnreported { cause: "the inspect document carries no HostConfig, so whether memlock is unlimited is unread" as std.types.NonEmptyStr }
     Present { value: hc } =>
       match hc.ulimits {
-        Absent => VerbsShapeUnreported { cause: "HostConfig names no Ulimits member, so whether memlock is unlimited is unread" as NonEmptyStr }
+        Absent => VerbsShapeUnreported { cause: "HostConfig names no Ulimits member, so whether memlock is unlimited is unread" as std.types.NonEmptyStr }
         Present { value: us } =>
           if count(filter(us, u => (u.name as String) == docker_memlock_ulimit_name && u.soft == -1 && u.hard == -1)) > 0 {
             VerbsShapePresent

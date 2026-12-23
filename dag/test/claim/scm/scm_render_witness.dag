@@ -1,112 +1,66 @@
 module test.claim.scm.scm_render_witness
 
-import std.types { Bool, String }
-import std.minted_identity { MintedIdAllocator }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.render { Document, RenderCapability }
-import std.symbols { Ascii }
-import extdeps.render.surface { serialize_document, PlainTerminal, GithubActions }
-import gunbc.scm.object_store {
-  empty_store,
-  store_corpus_manifest, CorpusManifestStored, CorpusManifestDuplicatePath, CorpusManifestLocatorCollision,
-}
-import extdeps.render.ansi { ansi_escape }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryDecodeRefusal,
-  RepositoryFormatUnrecognized,
-}
-import gunbc.scm.authoring { empty_proposal }
-import gunbc.scm.staging { NoCandidateAndNoBase }
-import gunbc.scm.status {
-  CorpusStage,
-  CorpusStageReadable,
-  repository_status,
-  render_repository_status,
-  RepositoryStatus,
-  StatusCheckout,
-  CheckedOutCommit,
-  NothingCheckedOut,
-}
-import gunbc.scm.log { repository_log, CommitLog }
-import extdeps.languages.json.parse { JsonDocumentGap, JsonDocumentMalformedAt }
-import gunbc.scm.read_command { ScmReadResult, ScmReadAnswered, ScmReadRepositoryUnavailable }
-import gunbc.scm.repository_load {
-  RepositoryLoadRefusal,
-  RepositoryFileUnreadable,
-  RepositoryDocumentUnparseable,
-  RepositoryDocumentRefused,
-}
-import gunbc.scm.render {
-  scm_status_document,
-  scm_log_document,
-  scm_log_cli_response,
-  scm_status_cli_response,
-}
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.render.terminal { TerminalWriteProjection, TerminalWriteProjected, TerminalWriteRefused }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data plain_cap: RenderCapability = RenderCapability {
-  color: false, tier: Ascii, cursor_addressable: false
+data plain_cap: std.render.RenderCapability = std.render.RenderCapability {
+  color: false, tier: std.symbols.Ascii, cursor_addressable: false
 }
 
-fn render_witness_checked_out(message: String) -> RepositoryStatus {
-  let unreached = RepositoryStatus {
-    checkout: NothingCheckedOut,
+fn render_witness_checked_out(message: String) -> gunbc.scm.status.RepositoryStatus {
+  let unreached = gunbc.scm.status.RepositoryStatus {
+    checkout: gunbc.scm.status.NothingCheckedOut,
     commit_count: 1,
     staged: [],
-    corpus: CorpusStageReadable { standing: NoCandidateAndNoBase, paths: [] },
+    corpus: gunbc.scm.status.CorpusStageReadable { standing: gunbc.scm.staging.NoCandidateAndNoBase, paths: [] },
   }
-  match store_corpus_manifest(store: empty_store(), entries: []) {
-    CorpusManifestStored { store: _, manifest: manifest } =>
-      RepositoryStatus {
-        checkout: CheckedOutCommit { root: manifest, message: message },
+  match gunbc.scm.object_store.store_corpus_manifest(store: gunbc.scm.object_store.empty_store(), entries: []) {
+    gunbc.scm.object_store.CorpusManifestStored { store: _, manifest: manifest } =>
+      gunbc.scm.status.RepositoryStatus {
+        checkout: gunbc.scm.status.CheckedOutCommit { root: manifest, message: message },
         commit_count: 1,
         staged: [],
-        corpus: CorpusStageReadable { standing: NoCandidateAndNoBase, paths: [] },
+        corpus: gunbc.scm.status.CorpusStageReadable { standing: gunbc.scm.staging.NoCandidateAndNoBase, paths: [] },
       }
-    CorpusManifestDuplicatePath { path: _ } => unreached
-    CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => unreached
+    gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => unreached
+    gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => unreached
   }
 }
 
-fn render_witness_empty_repository() -> RepositoryEnvelope {
-  RepositoryEnvelope {
-    store: empty_store(),
+fn render_witness_empty_repository() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
+    store: gunbc.scm.object_store.empty_store(),
     commits: [],
-    commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+    commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
     checked_out: none,
     staged: none,
   }
 }
 
-fn empty_status_result() -> ScmReadResult<RepositoryStatus> {
-  ScmReadAnswered {
+fn empty_status_result() -> gunbc.scm.read_command.ScmReadResult<gunbc.scm.status.RepositoryStatus> {
+  gunbc.scm.read_command.ScmReadAnswered {
     path: "repo.json",
-    answer: repository_status(
+    answer: gunbc.scm.status.repository_status(
       envelope: render_witness_empty_repository(),
-      pending: empty_proposal(),
+      pending: gunbc.scm.authoring.empty_proposal(),
     ),
   }
 }
 
 fn serialized_status() -> String {
-  serialize_document(
-    doc: scm_status_document(result: empty_status_result()),
-    target: PlainTerminal,
+  extdeps.render.surface.serialize_document(
+    doc: gunbc.scm.render.scm_status_document(result: empty_status_result()),
+    target: extdeps.render.surface.PlainTerminal,
     cap: plain_cap,
   )
 }
 
 test fn status_document_does_not_fork_the_verb_modules_text() -> Bool {
   serialized_status()
-    == render_repository_status(
-         status: repository_status(
+    == gunbc.scm.status.render_repository_status(
+         status: gunbc.scm.status.repository_status(
            envelope: render_witness_empty_repository(),
-           pending: empty_proposal(),
+           pending: gunbc.scm.authoring.empty_proposal(),
          ),
        )
 }
@@ -116,137 +70,137 @@ test fn an_empty_repository_status_renders_its_lines() -> Bool {
 }
 
 test fn an_empty_log_states_that_there_are_no_commits() -> Bool {
-  let result: ScmReadResult<CommitLog> = ScmReadAnswered {
+  let result: gunbc.scm.read_command.ScmReadResult<gunbc.scm.log.CommitLog> = gunbc.scm.read_command.ScmReadAnswered {
     path: "repo.json",
-    answer: repository_log(envelope: render_witness_empty_repository()),
+    answer: gunbc.scm.log.repository_log(envelope: render_witness_empty_repository()),
   }
-  serialize_document(doc: scm_log_document(result: result), target: PlainTerminal, cap: plain_cap)
+  extdeps.render.surface.serialize_document(doc: gunbc.scm.render.scm_log_document(result: result), target: extdeps.render.surface.PlainTerminal, cap: plain_cap)
     == "no commits yet"
 }
 
-fn refusal_render(cause: RepositoryLoadRefusal) -> String {
-  serialize_document(
-    doc: scm_log_document(result: ScmReadRepositoryUnavailable { cause: cause }),
-    target: PlainTerminal,
+fn refusal_render(cause: gunbc.scm.repository_load.RepositoryLoadRefusal) -> String {
+  extdeps.render.surface.serialize_document(
+    doc: gunbc.scm.render.scm_log_document(result: gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: cause }),
+    target: extdeps.render.surface.PlainTerminal,
     cap: plain_cap,
   )
 }
 
 test fn the_three_load_refusals_render_distinguishably() -> Bool {
   let unreadable = refusal_render(
-    cause: RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
+    cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
   )
   let unparseable = refusal_render(
-    cause: RepositoryDocumentUnparseable { path: "repo.json", gap: JsonDocumentMalformedAt { at: 0 } },
+    cause: gunbc.scm.repository_load.RepositoryDocumentUnparseable { path: "repo.json", gap: extdeps.languages.json.parse.JsonDocumentMalformedAt { at: 0 } },
   )
   let refused = refusal_render(
-    cause: RepositoryDocumentRefused { path: "repo.json", cause: RepositoryFormatUnrecognized { found: "not-a-repo" } },
+    cause: gunbc.scm.repository_load.RepositoryDocumentRefused { path: "repo.json", cause: gunbc.scm.repository_envelope.RepositoryFormatUnrecognized { found: "not-a-repo" } },
   )
   unreadable != unparseable && unparseable != refused && unreadable != refused
 }
 
 test fn a_refusal_names_the_path() -> Bool {
   refusal_render(
-    cause: RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
+    cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
   ) == "cannot read repository at repo.json\n  No such file or directory"
 }
 
 test fn one_status_document_serves_two_targets() -> Bool {
-  let doc = scm_status_document(result: empty_status_result())
-  serialize_document(doc: doc, target: PlainTerminal, cap: plain_cap)
-    == serialize_document(doc: doc, target: GithubActions, cap: plain_cap)
+  let doc = gunbc.scm.render.scm_status_document(result: empty_status_result())
+  extdeps.render.surface.serialize_document(doc: doc, target: extdeps.render.surface.PlainTerminal, cap: plain_cap)
+    == extdeps.render.surface.serialize_document(doc: doc, target: extdeps.render.surface.GithubActions, cap: plain_cap)
 }
 
 test fn an_unavailable_repository_prints_a_diagnostic_and_still_exits_failure() -> Bool {
-  let r = scm_log_cli_response(
-    result: ScmReadRepositoryUnavailable {
-      cause: RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
+  let r = gunbc.scm.render.scm_log_cli_response(
+    result: gunbc.scm.read_command.ScmReadRepositoryUnavailable {
+      cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: "repo.json", error: "No such file or directory" },
     },
-    target: PlainTerminal,
+    target: extdeps.render.surface.PlainTerminal,
     capability: plain_cap,
   )
   match r {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: b, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: e } =>
       b == "cannot read repository at repo.json\n  No such file or directory\n"
         && match e {
-             ExitSuccess => false
-             ExitFailure { code: _, reason: _ } => true
+             std.process.ExitSuccess => false
+             std.process.ExitFailure { code: _, reason: _ } => true
            }
   }
 }
 
 test fn an_empty_log_exits_success_because_it_answered() -> Bool {
-  let r = scm_log_cli_response(
-    result: ScmReadAnswered {
+  let r = gunbc.scm.render.scm_log_cli_response(
+    result: gunbc.scm.read_command.ScmReadAnswered {
       path: "repo.json",
-      answer: repository_log(envelope: render_witness_empty_repository()),
+      answer: gunbc.scm.log.repository_log(envelope: render_witness_empty_repository()),
     },
-    target: PlainTerminal,
+    target: extdeps.render.surface.PlainTerminal,
     capability: plain_cap,
   )
   match r {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: _, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: e } =>
       match e {
-        ExitSuccess => true
-        ExitFailure { code: _, reason: _ } => false
+        std.process.ExitSuccess => true
+        std.process.ExitFailure { code: _, reason: _ } => false
       }
   }
 }
 
 test fn bytes_and_exit_status_are_independent_facts() -> Bool {
-  let answered = scm_status_cli_response(
-    result: empty_status_result(), target: PlainTerminal, capability: plain_cap,
+  let answered = gunbc.scm.render.scm_status_cli_response(
+    result: empty_status_result(), target: extdeps.render.surface.PlainTerminal, capability: plain_cap,
   )
-  let refused = scm_status_cli_response(
-    result: ScmReadRepositoryUnavailable {
-      cause: RepositoryFileUnreadable { path: "repo.json", error: "gone" },
+  let refused = gunbc.scm.render.scm_status_cli_response(
+    result: gunbc.scm.read_command.ScmReadRepositoryUnavailable {
+      cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: "repo.json", error: "gone" },
     },
-    target: PlainTerminal,
+    target: extdeps.render.surface.PlainTerminal,
     capability: plain_cap,
   )
   match answered {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: _, exit: ae } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: ae } =>
       match refused {
-        CliWireUnprintable { cause: _ } => false
-        CliWirePrintable { bytes: _, exit: re } =>
+        gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+        gunbc.cli_wire.CliWirePrintable { bytes: _, exit: re } =>
           match ae {
-            ExitSuccess =>
+            std.process.ExitSuccess =>
               match re {
-                ExitSuccess => false
-                ExitFailure { code: _, reason: _ } => true
+                std.process.ExitSuccess => false
+                std.process.ExitFailure { code: _, reason: _ } => true
               }
-            ExitFailure { code: _, reason: _ } => false
+            std.process.ExitFailure { code: _, reason: _ } => false
           }
       }
   }
 }
 
-fn control_byte_response(message: String) -> CliWireResponse {
-  scm_status_cli_response(
-    result: ScmReadAnswered { path: "repo.json", answer: render_witness_checked_out(message: message) },
-    target: PlainTerminal,
+fn control_byte_response(message: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.scm.render.scm_status_cli_response(
+    result: gunbc.scm.read_command.ScmReadAnswered { path: "repo.json", answer: render_witness_checked_out(message: message) },
+    target: extdeps.render.surface.PlainTerminal,
     capability: plain_cap,
   )
 }
 
 test fn a_control_byte_in_an_answered_read_is_unprintable_not_a_silent_success() -> Bool {
-  match control_byte_response(message: concat("release", ansi_escape)) {
-    CliWireUnprintable { cause: _ } => true
-    CliWirePrintable { bytes: _, exit: _ } => false
+  match control_byte_response(message: concat("release", extdeps.render.ansi.ansi_escape)) {
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => true
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: _ } => false
   }
 }
 
 test fn the_same_answered_read_without_a_control_byte_prints_and_succeeds() -> Bool {
   match control_byte_response(message: "release") {
-    CliWireUnprintable { cause: _ } => false
-    CliWirePrintable { bytes: b, exit: e } =>
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: e } =>
       b == "on commit: release\n1 commit\nno corpus staged\n  no roles staged\n"
         && match e {
-             ExitSuccess => true
-             ExitFailure { code: _, reason: _ } => false
+             std.process.ExitSuccess => true
+             std.process.ExitFailure { code: _, reason: _ } => false
            }
   }
 }

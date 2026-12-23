@@ -1,7 +1,5 @@
 module v2.workflow.required_lane_claim_agreement
 
-import std.types { Bool, List, String }
-import std.algebra { Cons, Empty, length, list_reverse }
 
 type RequiredLaneClaimSite {
   document: String
@@ -11,14 +9,14 @@ type RequiredLaneClaimSite {
 
 type RequiredLaneClaimVerdict
   = RequiredLaneClaimsAgree { checked_document_count: Int, checked_lane_count: Int }
-  | RequiredLaneClaimRefused { sites: List<RequiredLaneClaimSite> }
+  | RequiredLaneClaimRefused { sites: std.types.List<RequiredLaneClaimSite> }
 
 type ProjectedDocument {
   document: String
   text: String
 }
 
-fn required_lane_negation_phrases() -> List<String> {
+fn required_lane_negation_phrases() -> std.types.List<String> {
   [
     "is not a `needs` of the required aggregate",
     "is not yet a `needs` of the required aggregate"
@@ -35,7 +33,7 @@ fn text_names_lane(text: String, job_id: String) -> Bool {
   string_contains(s: text, pattern: concat("`", job_id, "`"))
 }
 
-fn document_sites_for_lane(doc: ProjectedDocument, job_id: String) -> List<RequiredLaneClaimSite> {
+fn document_sites_for_lane(doc: ProjectedDocument, job_id: String) -> std.types.List<RequiredLaneClaimSite> {
   if text_carries_a_required_lane_negation(text: doc.text) && text_names_lane(text: doc.text, job_id: job_id) {
     [RequiredLaneClaimSite {
       document: doc.document,
@@ -56,20 +54,20 @@ fn document_sites_for_lane(doc: ProjectedDocument, job_id: String) -> List<Requi
 }
 
 fn required_lane_claim_agreement_check(
-  documents: List<ProjectedDocument>,
-  job_ids: List<String>
+  documents: std.types.List<ProjectedDocument>,
+  job_ids: std.types.List<String>
 ) -> RequiredLaneClaimVerdict {
-  let sites = list_reverse(xs: fold(documents, init: Empty, f: fn(outer, doc) {
+  let sites = std.algebra.list_reverse(xs: fold(documents, init: std.algebra.Empty, f: fn(outer, doc) {
     fold(job_ids, init: outer, f: fn(acc, job_id) {
       fold(document_sites_for_lane(doc: doc, job_id: job_id), init: acc, f: fn(inner, site) {
-        Cons { head: site, tail: inner }
+        std.algebra.Cons { head: site, tail: inner }
       })
     })
   }))
-  if length(xs: sites) == 0 {
+  if std.algebra.length(xs: sites) == 0 {
     RequiredLaneClaimsAgree {
-      checked_document_count: length(xs: documents),
-      checked_lane_count: length(xs: job_ids)
+      checked_document_count: std.algebra.length(xs: documents),
+      checked_lane_count: std.algebra.length(xs: job_ids)
     }
   } else {
     RequiredLaneClaimRefused { sites: sites }

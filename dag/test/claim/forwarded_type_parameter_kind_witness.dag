@@ -1,54 +1,43 @@
 module test.claim.forwarded_type_parameter_kind_witness
 
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol }
 
-data ftk_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data ftk_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^forwarded_type_parameter_kind_witness_artifact,
   file_path: "src/v2/pilot/forwarded_type_parameter_kind_pilot.dag"
 }
 
-fn ftk_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn ftk_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: ftk_artifact,
         compilation_unit: ^forwarded_type_parameter_kind_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn ftk_accepts<T>(o: Outcome<T>) -> Bool {
+fn ftk_accepts<T>(o: v2.std.diagnostic.Outcome<T>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn ftk_refuses_with<T>(o: Outcome<T>, reason: Symbol) -> Bool {
+fn ftk_refuses_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
-fn ftk_forwarded_matching_kind() -> Outcome<ResolvedTree> {
+fn ftk_forwarded_matching_kind() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Slot<b: Resolution>\n\ntype Forward<b: Resolution> = Slot<b>\n")
 }
 
@@ -56,7 +45,7 @@ test fn a_forwarded_parameter_declared_with_the_required_kind_is_admitted() -> B
   ftk_accepts(o: ftk_forwarded_matching_kind())
 }
 
-fn ftk_forwarded_without_a_kind() -> Outcome<ResolvedTree> {
+fn ftk_forwarded_without_a_kind() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Slot<b: Resolution>\n\ntype Forward<b> = Slot<b>\n")
 }
 
@@ -64,7 +53,7 @@ test fn a_forwarded_parameter_declared_without_a_kind_refuses() -> Bool {
   ftk_refuses_with(o: ftk_forwarded_without_a_kind(), reason: ^resolve_reason_forwarded_parameter_unkinded)
 }
 
-fn ftk_forwarded_wrong_kind() -> Outcome<ResolvedTree> {
+fn ftk_forwarded_wrong_kind() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Colour\n  = Red\n  | Blue\n\ntype Slot<b: Resolution>\n\ntype Forward<b: Colour> = Slot<b>\n")
 }
 
@@ -72,7 +61,7 @@ test fn a_forwarded_parameter_declared_of_a_different_kind_refuses() -> Bool {
   ftk_refuses_with(o: ftk_forwarded_wrong_kind(), reason: ^resolve_reason_forwarded_parameter_kind_differs)
 }
 
-fn ftk_named_non_inhabitant() -> Outcome<ResolvedTree> {
+fn ftk_named_non_inhabitant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Colour\n  = Red\n  | Blue\n\ntype Slot<b: Resolution>\n\ntype Use = Slot<Red>\n")
 }
 
@@ -80,7 +69,7 @@ test fn a_named_non_inhabitant_at_the_kinded_slot_refuses() -> Bool {
   ftk_refuses_with(o: ftk_named_non_inhabitant(), reason: ^resolve_reason_type_argument_kind_not_inhabited)
 }
 
-fn ftk_unkinded_slot_forward() -> Outcome<ResolvedTree> {
+fn ftk_unkinded_slot_forward() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   ftk_assemble(src: "module p\n\ntype Resolution\n  = Static\n  | Pointer\n\ntype Plain<t>\n\ntype Forward<b> = Plain<b>\n")
 }
 

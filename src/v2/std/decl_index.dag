@@ -1,15 +1,4 @@
 module v2.std.decl_index
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.types { List }
-import v2.std.arrow_signature { declared_signature_arrow }
-import std.algebra { list_at_optional, collection_concat_shape, collection_count_shape }
-import v2.std.diagnostic { Diagnostic, ExternalContractUnknown, Outcome, Unavailable, node_locus, outcome_accepted, outcome_rejected }
-import v2.std.node { positional_child_target_nodes, Arrow, Conj, Node, TypeNode, all_edges_named, all_edges_positional }
-import std.optional { Absent, Present }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import v2.std.node_query { node_labeled_child_edges }
 type ItemKind
   = FnItem
   | TypeItem
@@ -21,48 +10,48 @@ type DeclFact {
   qualified_name: String
   name: String
   kind: ItemKind
-  node: Node
+  node: v2.std.node.Node
   rel_path: String
 }
 
-fn export_signature_declared_arrow(arrow: Node) -> Outcome<Node> {
+fn export_signature_declared_arrow(arrow: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match arrow.kind {
-    TypeNode { connective: Arrow } =>
-      if (count(arrow.children) != 2) || !all_edges_positional(children: arrow.children) {
-        outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      if (count(arrow.children) != 2) || !v2.std.node.all_edges_positional(children: arrow.children) {
+        v2.std.diagnostic.outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
       } else {
-        let targets = positional_child_target_nodes(node: arrow)
-        match list_at_optional(xs: targets, index: 0) {
-          Absent => outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
-          Present { value: domain } =>
-            match list_at_optional(xs: targets, index: 1) {
-              Absent => outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
-              Present { value: ret } =>
+        let targets = v2.std.node.positional_child_target_nodes(node: arrow)
+        match std.algebra.list_at_optional(xs: targets, index: 0) {
+          std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
+          std.optional.Present { value: domain } =>
+            match std.algebra.list_at_optional(xs: targets, index: 1) {
+              std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
+              std.optional.Present { value: ret } =>
                 match domain.kind {
-                  TypeNode { connective: Conj } =>
-                    if all_edges_named(children: domain.children) {
+                  v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+                    if v2.std.node.all_edges_named(children: domain.children) {
                       export_signature_declared_from(arrow: arrow, domain: domain, ret: ret)
                     } else {
-                      outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
+                      v2.std.diagnostic.outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
                     }
-                  _ => outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
+                  _ => v2.std.diagnostic.outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
                 }
             }
         }
       }
-    _ => outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
+    _ => v2.std.diagnostic.outcome_rejected(d: export_signature_host_shape_diagnostic(arrow: arrow))
   }
 }
 
-fn export_signature_declared_from(arrow: Node, domain: Node, ret: Node) -> Outcome<Node> {
-  outcome_accepted(value: declared_signature_arrow(params: domain.children, codomain: ret, source: arrow))
+fn export_signature_declared_from(arrow: v2.std.node.Node, domain: v2.std.node.Node, ret: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(value: v2.std.arrow_signature.declared_signature_arrow(params: domain.children, codomain: ret, source: arrow))
 }
 
-fn export_signature_host_shape_diagnostic(arrow: Node) -> Diagnostic {
-  Diagnostic {
+fn export_signature_host_shape_diagnostic(arrow: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^export_signature_host_arrow_not_named_domain,
-    at: node_locus(node: arrow),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: arrow),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
@@ -107,11 +96,11 @@ fn decl_facts_is_fn_like(kind: ItemKind) -> Bool {
   }
 }
 
-fn decl_fact_node_has_body(node: Node) -> Bool {
-  (length(xs: node_labeled_child_edges(node: node)) > 0)
-    || (length(xs: positional_child_target_nodes(node: node)) > 0)
+fn decl_fact_node_has_body(node: v2.std.node.Node) -> Bool {
+  (length(xs: v2.std.node_query.node_labeled_child_edges(node: node)) > 0)
+    || (length(xs: v2.std.node.positional_child_target_nodes(node: node)) > 0)
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "export_signature_declared_arrow" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "export_signature_declared_arrow" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

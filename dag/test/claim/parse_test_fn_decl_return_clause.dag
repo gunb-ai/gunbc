@@ -1,28 +1,6 @@
 module test.claim.parse_test_fn_decl_return_clause
 
-import v2.compiler.body_lowering_fold {
-  BodyLowerFnSignature,
-  BodyLowered,
-  NoTypeParams,
-  body_lower_fn_signature_bindings_refusal,
-  body_lower_fn_decl_to_arrow,
-  body_lower_fn_decl_to_census_arrow,
-  body_lower_outcome_is_wrapper_retained,
-  body_lower_return_type_from_fn_captured,
-  body_lower_unwrap_captured
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.namespace_graft { module_header_containment_graft }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
 
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, Diagnostic, NodeLocus, None, Rejected, Unavailable }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Conj, Node, Symbol, TypeNode, node_synthetic }
-import v2.std.node_query { binder_edge }
-import std.optional { Absent, Optional, Present, optional_present }
 
 data nfbcp_generic_fn_source: String = "module m\nfn f<T>(x: T) -> T { x }\n"
 
@@ -34,79 +12,79 @@ data nfbcp_fn_type_param_source: String = "module m\nfn g(h: fn(Int) -> Int) -> 
 
 data nfbcp_no_return_type_source: String = "module m\nfn g(h: fn(Int) -> Int) { true }\n"
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn nfbcp_parsed(text: String) -> Optional<Node> {
-  match tokenize_prepared(text: text, file: ^nfbcp_probe_file, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match dag_prepared_grammar() {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: prepared, diagnostics: _ } =>
-          match parse_module_prepared(tokens: ts, prepared: prepared) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: artifact, diagnostics: _ } => Present { value: artifact.tree }
+fn nfbcp_parsed(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^nfbcp_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: ts, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.Present { value: artifact.tree }
           }
       }
   }
 }
 
-fn nfbcp_find_shell(root: Node, emitted: Symbol) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: root) {
-    Present { value: id } =>
+fn nfbcp_find_shell(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: id } =>
       if id == emitted {
-        optional_present(value: root)
+        std.optional.optional_present(value: root)
       } else {
-        fold(root.children, init: Absent, f: fn(acc, e) {
+        fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
           match acc {
-            Present { value: _ } => acc
-            Absent => nfbcp_find_shell(root: e.target, emitted: emitted)
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => nfbcp_find_shell(root: e.target, emitted: emitted)
           }
         })
       }
-    Absent =>
-      fold(root.children, init: Absent, f: fn(acc, e) {
+    std.optional.Absent =>
+      fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => nfbcp_find_shell(root: e.target, emitted: emitted)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => nfbcp_find_shell(root: e.target, emitted: emitted)
         }
       })
   }
 }
 
-fn nfbcp_fn_decl_shell(text: String) -> Optional<Node> {
+fn nfbcp_fn_decl_shell(text: String) -> std.optional.Optional<v2.std.node.Node> {
   match nfbcp_parsed(text: text) {
-    Absent => Absent
-    Present { value: tree } => nfbcp_find_shell(root: tree, emitted: ^dag_surface_fn_decl)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: tree } => nfbcp_find_shell(root: tree, emitted: ^dag_surface_fn_decl)
   }
 }
 
-fn nfbcp_fn_captured(text: String) -> Optional<Node> {
+fn nfbcp_fn_captured(text: String) -> std.optional.Optional<v2.std.node.Node> {
   match nfbcp_fn_decl_shell(text: text) {
-    Absent => Absent
-    Present { value: shell } => body_lower_unwrap_captured(shell: shell)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: shell } => v2.compiler.body_lowering_fold.body_lower_unwrap_captured(shell: shell)
   }
 }
 
-fn nfbcp_return_atom(text: String) -> Optional<Symbol> {
+fn nfbcp_return_atom(text: String) -> std.optional.Optional<v2.std.node.Symbol> {
   match nfbcp_fn_captured(text: text) {
-    Absent => Absent
-    Present { value: captured } =>
-      match body_lower_return_type_from_fn_captured(captured: captured) {
-        Absent => Absent
-        Present { value: rt } => nfbcp_atom_identity_deep(node: rt)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: captured } =>
+      match v2.compiler.body_lowering_fold.body_lower_return_type_from_fn_captured(captured: captured) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: rt } => nfbcp_atom_identity_deep(node: rt)
       }
   }
 }
 
-fn nfbcp_atom_identity_deep(node: Node) -> Optional<Symbol> {
-  match node_atom_identity_optional(node: node) {
-    Present { value: id } => optional_present(value: id)
-    Absent =>
-      fold(node.children, init: Absent, f: fn(acc, e) {
+fn nfbcp_atom_identity_deep(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: id } => std.optional.optional_present(value: id)
+    std.optional.Absent =>
+      fold(node.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => nfbcp_atom_identity_deep(node: e.target)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => nfbcp_atom_identity_deep(node: e.target)
         }
       })
   }
@@ -114,98 +92,98 @@ fn nfbcp_atom_identity_deep(node: Node) -> Optional<Symbol> {
 
 test fn nfbcp_hazard_return_type_is_positional_holds() -> Bool {
   match nfbcp_return_atom(text: nfbcp_fn_type_param_source) {
-    Absent => false
-    Present { value: id } => id == ^Bool
+    std.optional.Absent => false
+    std.optional.Present { value: id } => id == ^Bool
   }
 }
 
 test fn nfbcp_hazard_no_return_type_reads_absent_holds() -> Bool {
   match nfbcp_return_atom(text: nfbcp_no_return_type_source) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn nfbcp_hazard_no_return_type_retains_wrapper_holds() -> Bool {
   match nfbcp_fn_decl_shell(text: nfbcp_no_return_type_source) {
-    Absent => false
-    Present { value: shell } =>
-      body_lower_outcome_is_wrapper_retained(o: body_lower_fn_decl_to_arrow(shell: shell))
+    std.optional.Absent => false
+    std.optional.Present { value: shell } =>
+      v2.compiler.body_lowering_fold.body_lower_outcome_is_wrapper_retained(o: v2.compiler.body_lowering_fold.body_lower_fn_decl_to_arrow(shell: shell))
   }
 }
 
 test fn nfbcp_control_ordinary_fn_return_type_holds() -> Bool {
   match nfbcp_return_atom(text: nfbcp_ordinary_fn_source) {
-    Absent => false
-    Present { value: id } => id == ^Int
+    std.optional.Absent => false
+    std.optional.Present { value: id } => id == ^Int
   }
 }
 
 test fn nfbcp_falsifier_generic_fn_return_type_holds() -> Bool {
   match nfbcp_return_atom(text: nfbcp_generic_fn_source) {
-    Absent => false
-    Present { value: id } => id == ^T
+    std.optional.Absent => false
+    std.optional.Present { value: id } => id == ^T
   }
 }
 
 test fn nfbcp_falsifier_eq_body_fn_return_type_holds() -> Bool {
   match nfbcp_return_atom(text: nfbcp_eq_body_fn_source) {
-    Absent => false
-    Present { value: id } => id == ^Int
+    std.optional.Absent => false
+    std.optional.Present { value: id } => id == ^Int
   }
 }
 
 test fn nfbcp_generic_fn_specimen_parses_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_generic_fn_source) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn nfbcp_eq_body_specimen_parses_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_eq_body_fn_source) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn nfbcp_hazard_specimen_parses_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_fn_type_param_source) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn nfbcp_no_return_type_specimen_parses_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_no_return_type_source) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 data nfbcp_retention_route_source: String = "module m\nfn g() { true }\n"
-fn nfbcp_retention_anchored_at_fn_decl(d: Diagnostic) -> Bool {
+fn nfbcp_retention_anchored_at_fn_decl(d: v2.std.diagnostic.Diagnostic) -> Bool {
   match d.at {
-    NodeLocus { anchor: a } =>
-      match parse_production_emitted_identity_optional(node: a.at.node) {
-        Present { value: id } => id == ^dag_surface_fn_decl
-        Absent => false
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match v2.std.grammar.parse_production_emitted_identity_optional(node: a.at.node) {
+        std.optional.Present { value: id } => id == ^dag_surface_fn_decl
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn nfbcp_is_door_retention(d: Diagnostic) -> Bool {
+fn nfbcp_is_door_retention(d: v2.std.diagnostic.Diagnostic) -> Bool {
   d.reason == ^normalized_tree_reason_wrapper_retention_not_normalized
 }
 
 test fn nfbcp_retention_refuses_at_the_retained_fn_decl_through_normalize_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_retention_route_source) {
-    Absent => false
-    Present { value: tree } =>
-      match normalize(parse_tree: tree) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: ne } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: ne } =>
           fold(ne.tail, init: nfbcp_is_door_retention(d: ne.head) && nfbcp_retention_anchored_at_fn_decl(d: ne.head), f: fn(found, d) {
             found || (nfbcp_is_door_retention(d: d) && nfbcp_retention_anchored_at_fn_decl(d: d))
           })
@@ -215,78 +193,78 @@ test fn nfbcp_retention_refuses_at_the_retained_fn_decl_through_normalize_holds(
 
 data nfbcp_named_repeat_source: String = "module m\nfn g(a: A, a: B) -> A = a\n"
 
-fn nfbcp_locus_is_atom(d: Diagnostic, atom: Symbol) -> Bool {
+fn nfbcp_locus_is_atom(d: v2.std.diagnostic.Diagnostic, atom: v2.std.node.Symbol) -> Bool {
   match d.at {
-    NodeLocus { anchor: a } =>
-      match node_atom_identity_optional(node: a.at.node) {
-        Present { value: id } => id == atom
-        Absent => false
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match v2.std.grammar.node_atom_identity_optional(node: a.at.node) {
+        std.optional.Present { value: id } => id == atom
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
 test fn nfbcp_repeated_named_param_refuses_at_the_second_binding_holds() -> Bool {
-  match body_lower_fn_signature_bindings_refusal(shell: nfbcp_atom(identity: ^g), sig: nfbcp_repeated_signature()) {
-    Absent => false
-    Present { value: Accepted { value: _, diagnostics: _ } } => false
-    Present { value: Rejected { diagnostics: ne } } =>
+  match v2.compiler.body_lowering_fold.body_lower_fn_signature_bindings_refusal(shell: nfbcp_atom(identity: ^g), sig: nfbcp_repeated_signature()) {
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => false
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: ne } } =>
       (ne.head.reason == ^body_lowering_reason_arrow_domain_param_binding_repeated) && nfbcp_locus_is_atom(d: ne.head, atom: ^B)
   }
 }
 
 test fn nfbcp_repeated_named_param_refuses_on_the_parsed_route_holds() -> Bool {
   match nfbcp_fn_decl_shell(text: nfbcp_named_repeat_source) {
-    Absent => false
-    Present { value: shell } =>
-      match body_lower_fn_decl_to_census_arrow(shell: shell) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: ne } =>
+    std.optional.Absent => false
+    std.optional.Present { value: shell } =>
+      match v2.compiler.body_lowering_fold.body_lower_fn_decl_to_census_arrow(shell: shell) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: ne } =>
           (ne.head.reason == ^body_lowering_reason_arrow_domain_param_binding_repeated) && nfbcp_locus_is_atom(d: ne.head, atom: ^B)
       }
   }
 }
 
-fn nfbcp_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn nfbcp_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn nfbcp_repeated_signature() -> BodyLowerFnSignature {
-  BodyLowerFnSignature {
-    domain: node_synthetic(kind: TypeNode { connective: Conj }, children: [
-      binder_edge(name: ^a, type_node: nfbcp_atom(identity: ^A)),
-      binder_edge(name: ^a, type_node: nfbcp_atom(identity: ^B))
+fn nfbcp_repeated_signature() -> v2.compiler.body_lowering_fold.BodyLowerFnSignature {
+  v2.compiler.body_lowering_fold.BodyLowerFnSignature {
+    domain: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [
+      v2.std.node_query.binder_edge(name: ^a, type_node: nfbcp_atom(identity: ^A)),
+      v2.std.node_query.binder_edge(name: ^a, type_node: nfbcp_atom(identity: ^B))
     ]),
     order: [^a, ^a],
     return_type: nfbcp_atom(identity: ^A),
     fn_name: ^g,
-    type_params: NoTypeParams
+    type_params: v2.compiler.body_lowering_fold.NoTypeParams
   }
 }
 
 data nfbcp_repeated_decl_source: String = "module m\ndata x: A = a\ndata x: B = a\n"
 
-fn nfbcp_node_mentions_atom(n: Node, atom: Symbol) -> Bool {
-  match node_atom_identity_optional(node: n) {
-    Present { value: id } => id == atom
-    Absent => fold(n.children, init: false, f: fn(found, e) { found || nfbcp_node_mentions_atom(n: e.target, atom: atom) })
+fn nfbcp_node_mentions_atom(n: v2.std.node.Node, atom: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: id } => id == atom
+    std.optional.Absent => fold(n.children, init: false, f: fn(found, e) { found || nfbcp_node_mentions_atom(n: e.target, atom: atom) })
   }
 }
 
-fn nfbcp_locus_mentions_atom(d: Diagnostic, atom: Symbol) -> Bool {
+fn nfbcp_locus_mentions_atom(d: v2.std.diagnostic.Diagnostic, atom: v2.std.node.Symbol) -> Bool {
   match d.at {
-    NodeLocus { anchor: a } => nfbcp_node_mentions_atom(n: a.at.node, atom: atom)
+    v2.std.diagnostic.NodeLocus { anchor: a } => nfbcp_node_mentions_atom(n: a.at.node, atom: atom)
     _ => false
   }
 }
 
 test fn nfbcp_repeated_declaration_refuses_at_the_second_declaration_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_repeated_decl_source) {
-    Absent => false
-    Present { value: tree } =>
-      match module_header_containment_graft(root: tree) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: ne } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.namespace_graft.module_header_containment_graft(root: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: ne } =>
           (ne.head.reason == ^namespace_graft_declaration_name_repeated)
             && nfbcp_locus_mentions_atom(d: ne.head, atom: ^B)
             && !nfbcp_locus_mentions_atom(d: ne.head, atom: ^A)
@@ -298,17 +276,17 @@ data nfbcp_repeated_operation_source: String = "module m\nservice S {\n  operati
 
 test fn nfbcp_repeated_operation_refuses_at_the_second_operation_holds() -> Bool {
   match nfbcp_parsed(text: nfbcp_repeated_operation_source) {
-    Absent => false
-    Present { value: tree } =>
-      match normalize(parse_tree: tree) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: ne } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: ne } =>
           fold(ne.tail, init: nfbcp_is_repeated_operation_at_second(d: ne.head), f: fn(found, d) { found || nfbcp_is_repeated_operation_at_second(d: d) })
       }
   }
 }
 
-fn nfbcp_is_repeated_operation_at_second(d: Diagnostic) -> Bool {
+fn nfbcp_is_repeated_operation_at_second(d: v2.std.diagnostic.Diagnostic) -> Bool {
   (d.reason == ^body_lowering_reason_service_operation_repeated)
     && nfbcp_locus_mentions_atom(d: d, atom: ^b)
     && !nfbcp_locus_mentions_atom(d: d, atom: ^S)
@@ -318,10 +296,10 @@ data nfbcp_anonymous_record_return_source: String = "module m\nfn g() -> { s: B 
 
 test fn nfbcp_anonymous_record_return_type_lowers_holds() -> Bool {
   match nfbcp_fn_decl_shell(text: nfbcp_anonymous_record_return_source) {
-    Absent => false
-    Present { value: shell } =>
-      match body_lower_fn_decl_to_census_arrow(shell: shell) {
-        Accepted { value: BodyLowered { node: _ }, diagnostics: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: shell } =>
+      match v2.compiler.body_lowering_fold.body_lower_fn_decl_to_census_arrow(shell: shell) {
+        v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyLowered { node: _ }, diagnostics: _ } => true
         _ => false
       }
   }

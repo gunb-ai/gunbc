@@ -1,26 +1,7 @@
 module gunbc.instruments.native_materialization_store_closure
 
-import std.types { List, String, Bool, NonEmptyStr, bool_text }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
-import std.authorization_profile { UniversalAudience, EnumeratedAudience, audience_subset, audience_join }
-import std.effect_grant { namespace_tree_of_label, namespace_tree_label }
-import std.materialization_object { store_object_line, store_object_line_malformed_text }
-import std.content_hash { ContentHash, content_hash_atom, sha256_hex_digest, as_content_hash_cryptographic, as_content_hash_structural, serialize_content_hash }
-import std.judgment_contract { demand_identity_canonical, demand_identity_decode }
-import std.materialization_provider {
-  ArtifactRequest, NativeModuleVerdictBundleRequest, NativeModuleVerdictBundleSubject,
-  evaluation_store_address, evaluation_store_address_digest, Admitted, IdentityComponentsRefused,
-  refused_identity_components_text, request_evaluation_identity,
-}
-import extdeps.realization.materialization_store_local { store_path }
-import v2.compiler.self_host.generation {
-  SourceClosureMember, SourceClosureRoster, source_closure_axis_digest,
-  SourceClosureAxisDigest, SourceClosureAxisRefused,
-  RosterCanonicallyOrdered, RosterNotAscending, RosterDuplicateMember, RosterMemberIdentityEmpty,
-  sha256_digest_text,
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type StoreClosureCase {
   identity: String
@@ -36,30 +17,30 @@ fn string_set(a: String, b: String) -> Set<String> {
   set_insert(set_insert(empty_set(), a), b)
 }
 
-fn audience_cases() -> List<StoreClosureCase> {
-  let narrow = EnumeratedAudience { members: set_insert(empty_set(), "alice") }
-  let wide = EnumeratedAudience { members: string_set(a: "alice", b: "bob") }
-  let other = EnumeratedAudience { members: string_set(a: "bob", b: "carol") }
-  let joined = match audience_join(left: wide, right: other) {
-    EnumeratedAudience { members: members } => members == set_insert(string_set(a: "alice", b: "bob"), "carol")
-    UniversalAudience => false
+fn audience_cases() -> std.types.List<StoreClosureCase> {
+  let narrow = std.authorization_profile.EnumeratedAudience { members: set_insert(empty_set(), "alice") }
+  let wide = std.authorization_profile.EnumeratedAudience { members: string_set(a: "alice", b: "bob") }
+  let other = std.authorization_profile.EnumeratedAudience { members: string_set(a: "bob", b: "carol") }
+  let joined = match std.authorization_profile.audience_join(left: wide, right: other) {
+    std.authorization_profile.EnumeratedAudience { members: members } => members == set_insert(string_set(a: "alice", b: "bob"), "carol")
+    std.authorization_profile.UniversalAudience => false
   }
   [
-    held_as(identity: "audience_subset_admits_a_contained_set", observed: bool_text(b: audience_subset(left: narrow, right: wide)), expected: "true"),
-    held_as(identity: "audience_subset_red_a_wider_set_is_not_contained", observed: bool_text(b: audience_subset(left: wide, right: narrow)), expected: "false"),
-    held_as(identity: "audience_subset_red_overlapping_sets_are_incomparable", observed: bool_text(b: audience_subset(left: wide, right: other)), expected: "false"),
-    held_as(identity: "audience_join_is_the_union", observed: bool_text(b: joined), expected: "true")
+    held_as(identity: "audience_subset_admits_a_contained_set", observed: std.types.bool_text(b: std.authorization_profile.audience_subset(left: narrow, right: wide)), expected: "true"),
+    held_as(identity: "audience_subset_red_a_wider_set_is_not_contained", observed: std.types.bool_text(b: std.authorization_profile.audience_subset(left: wide, right: narrow)), expected: "false"),
+    held_as(identity: "audience_subset_red_overlapping_sets_are_incomparable", observed: std.types.bool_text(b: std.authorization_profile.audience_subset(left: wide, right: other)), expected: "false"),
+    held_as(identity: "audience_join_is_the_union", observed: std.types.bool_text(b: joined), expected: "true")
   ]
 }
 
 fn tree_label_round_trip(label: String) -> String {
-  match namespace_tree_of_label(label: label) {
-    Present { value: tree } => namespace_tree_label(tree: tree)
+  match std.effect_grant.namespace_tree_of_label(label: label) {
+    Present { value: tree } => std.effect_grant.namespace_tree_label(tree: tree)
     Absent => "refused"
   }
 }
 
-fn tree_label_cases() -> List<StoreClosureCase> {
+fn tree_label_cases() -> std.types.List<StoreClosureCase> {
   [
     held_as(identity: "tree_label_service_round_trips", observed: tree_label_round_trip(label: "service:fs"), expected: "service:fs"),
     held_as(identity: "tree_label_red_service_prefix_naming_no_service_refuses", observed: tree_label_round_trip(label: "service:"), expected: "refused"),
@@ -67,60 +48,60 @@ fn tree_label_cases() -> List<StoreClosureCase> {
   ]
 }
 
-fn roster_member(identity: String) -> SourceClosureMember {
-  SourceClosureMember { identity: identity, content: sha256_digest_text(text: "content") }
+fn roster_member(identity: String) -> v2.compiler.self_host.generation.SourceClosureMember {
+  v2.compiler.self_host.generation.SourceClosureMember { identity: identity, content: v2.compiler.self_host.generation.sha256_digest_text(text: "content") }
 }
 
-fn roster_verdict_text(roster: SourceClosureRoster) -> String {
-  match source_closure_axis_digest(roster: roster) {
-    SourceClosureAxisDigest { digest: _ } => "digest"
-    SourceClosureAxisRefused { verdict: v } =>
+fn roster_verdict_text(roster: v2.compiler.self_host.generation.SourceClosureRoster) -> String {
+  match v2.compiler.self_host.generation.source_closure_axis_digest(roster: roster) {
+    v2.compiler.self_host.generation.SourceClosureAxisDigest { digest: _ } => "digest"
+    v2.compiler.self_host.generation.SourceClosureAxisRefused { verdict: v } =>
       match v {
-        RosterMemberIdentityEmpty => "identity_empty"
-        RosterCanonicallyOrdered => "ordered"
-        RosterNotAscending { at_member: _ } => "not_ascending"
-        RosterDuplicateMember { at_member: _ } => "duplicate"
+        v2.compiler.self_host.generation.RosterMemberIdentityEmpty => "identity_empty"
+        v2.compiler.self_host.generation.RosterCanonicallyOrdered => "ordered"
+        v2.compiler.self_host.generation.RosterNotAscending { at_member: _ } => "not_ascending"
+        v2.compiler.self_host.generation.RosterDuplicateMember { at_member: _ } => "duplicate"
       }
   }
 }
 
-fn roster_cases() -> List<StoreClosureCase> {
+fn roster_cases() -> std.types.List<StoreClosureCase> {
   [
-    held_as(identity: "roster_ascending_members_fold_to_a_digest", observed: roster_verdict_text(roster: SourceClosureRoster { members: [roster_member(identity: "a_module"), roster_member(identity: "b_module")] }), expected: "digest"),
-    held_as(identity: "roster_red_an_empty_member_identity_refuses", observed: roster_verdict_text(roster: SourceClosureRoster { members: [roster_member(identity: "")] }), expected: "identity_empty")
+    held_as(identity: "roster_ascending_members_fold_to_a_digest", observed: roster_verdict_text(roster: v2.compiler.self_host.generation.SourceClosureRoster { members: [roster_member(identity: "a_module"), roster_member(identity: "b_module")] }), expected: "digest"),
+    held_as(identity: "roster_red_an_empty_member_identity_refuses", observed: roster_verdict_text(roster: v2.compiler.self_host.generation.SourceClosureRoster { members: [roster_member(identity: "")] }), expected: "identity_empty")
   ]
 }
 
 fn malformed_text(line: String) -> String {
-  match store_object_line_malformed_text(l: store_object_line(line: line)) {
+  match std.materialization_object.store_object_line_malformed_text(l: std.materialization_object.store_object_line(line: line)) {
     Present { value: text } => concat("malformed:", text)
     Absent => "well_formed"
   }
 }
 
-fn malformed_text_cases() -> List<StoreClosureCase> {
+fn malformed_text_cases() -> std.types.List<StoreClosureCase> {
   [
     held_as(identity: "malformed_text_carries_the_malformed_line", observed: malformed_text(line: "neither a part nor a payload"), expected: "malformed:neither a part nor a payload"),
     held_as(identity: "malformed_text_red_a_well_formed_line_carries_none", observed: malformed_text(line: "end"), expected: "well_formed")
   ]
 }
 
-fn store_path_cases() -> List<StoreClosureCase> {
+fn store_path_cases() -> std.types.List<StoreClosureCase> {
   [
-    held_as(identity: "store_path_joins_root_and_name", observed: store_path(root_path: "/store", name: "object"), expected: "/store/object"),
-    held_as(identity: "store_path_does_not_double_a_trailing_separator", observed: store_path(root_path: "/store/", name: "object"), expected: "/store/object")
+    held_as(identity: "store_path_joins_root_and_name", observed: extdeps.realization.materialization_store_local.store_path(root_path: "/store", name: "object"), expected: "/store/object"),
+    held_as(identity: "store_path_does_not_double_a_trailing_separator", observed: extdeps.realization.materialization_store_local.store_path(root_path: "/store/", name: "object"), expected: "/store/object")
   ]
 }
 
-fn identity_fixture_sha256(hex: String) -> ContentHash {
-  match sha256_hex_digest(hex: hex) {
-    Present { value: digest } => as_content_hash_cryptographic(digest: digest)
-    Absent => as_content_hash_structural(structural: content_hash_atom(value: "unreachable-identity-fixture"))
+fn identity_fixture_sha256(hex: String) -> std.content_hash.ContentHash {
+  match std.content_hash.sha256_hex_digest(hex: hex) {
+    Present { value: digest } => std.content_hash.as_content_hash_cryptographic(digest: digest)
+    Absent => std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "unreachable-identity-fixture"))
   }
 }
 
-fn identity_bundle_request(module_hex: String) -> ArtifactRequest {
-  NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject {
+fn identity_bundle_request(module_hex: String) -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.NativeModuleVerdictBundleRequest(std.materialization_provider.NativeModuleVerdictBundleSubject {
     route_binary_identity: identity_fixture_sha256(hex: "1111111111111111111111111111111111111111111111111111111111111111"),
     module_identity: identity_fixture_sha256(hex: module_hex),
     canonical_module_import_closure_identity: identity_fixture_sha256(hex: "3333333333333333333333333333333333333333333333333333333333333333"),
@@ -129,45 +110,45 @@ fn identity_bundle_request(module_hex: String) -> ArtifactRequest {
   })
 }
 
-fn identity_fingerprint_bundle_request() -> ArtifactRequest {
-  NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject {
-    route_binary_identity: as_content_hash_structural(structural: content_hash_atom(value: "route")),
-    module_identity: as_content_hash_structural(structural: content_hash_atom(value: "module")),
+fn identity_fingerprint_bundle_request() -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.NativeModuleVerdictBundleRequest(std.materialization_provider.NativeModuleVerdictBundleSubject {
+    route_binary_identity: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "route")),
+    module_identity: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "module")),
     canonical_module_import_closure_identity: identity_fixture_sha256(hex: "3333333333333333333333333333333333333333333333333333333333333333"),
     ordered_test_identity_population: identity_fixture_sha256(hex: "4444444444444444444444444444444444444444444444444444444444444444"),
     eval_interpretation_identity: identity_fixture_sha256(hex: "5555555555555555555555555555555555555555555555555555555555555555")
   })
 }
 
-fn identity_address_text(req: ArtifactRequest) -> String {
-  match evaluation_store_address(req: req) {
-    Admitted { address: a } => serialize_content_hash(hash: evaluation_store_address_digest(address: a)) as String
-    IdentityComponentsRefused { components: cs, scope: _ } => concat("refused: ", refused_identity_components_text(components: cs))
+fn identity_address_text(req: std.materialization_provider.ArtifactRequest) -> String {
+  match std.materialization_provider.evaluation_store_address(req: req) {
+    std.materialization_provider.Admitted { address: a } => std.content_hash.serialize_content_hash(hash: std.materialization_provider.evaluation_store_address_digest(address: a)) as String
+    std.materialization_provider.IdentityComponentsRefused { components: cs, scope: _ } => concat("refused: ", std.materialization_provider.refused_identity_components_text(components: cs))
   }
 }
 
-fn identity_canonical_round_trip_text(req: ArtifactRequest) -> String {
-  let canonical = demand_identity_canonical(demand: request_evaluation_identity(req: req).demand) as String
-  match demand_identity_decode(encoded: canonical) {
-    Present { value: decoded } => bool_text(b: (demand_identity_canonical(demand: decoded) as String) == canonical)
+fn identity_canonical_round_trip_text(req: std.materialization_provider.ArtifactRequest) -> String {
+  let canonical = std.judgment_contract.demand_identity_canonical(demand: std.materialization_provider.request_evaluation_identity(req: req).demand) as String
+  match std.judgment_contract.demand_identity_decode(encoded: canonical) {
+    Present { value: decoded } => std.types.bool_text(b: (std.judgment_contract.demand_identity_canonical(demand: decoded) as String) == canonical)
     Absent => "undecodable"
   }
 }
 
 data identity_expected_address: String = "sha256:3f3d732486089ae8bb1e1a22f3e2a7dc81a94dad93087c0f58d3b7c1adcb0a01"
 
-fn identity_cases() -> List<StoreClosureCase> {
+fn identity_cases() -> std.types.List<StoreClosureCase> {
   let base = identity_bundle_request(module_hex: "2222222222222222222222222222222222222222222222222222222222222222")
   let changed = identity_bundle_request(module_hex: "2222222222222222222222222222222222222222222222222222222222222223")
   [
     held_as(identity: "store_address_is_the_independently_derived_sha256_of_the_canonical_preimage", observed: identity_address_text(req: base), expected: identity_expected_address),
-    held_as(identity: "store_address_red_one_changed_component_moves_the_digest", observed: bool_text(b: identity_address_text(req: changed) == identity_expected_address), expected: "false"),
+    held_as(identity: "store_address_red_one_changed_component_moves_the_digest", observed: std.types.bool_text(b: identity_address_text(req: changed) == identity_expected_address), expected: "false"),
     held_as(identity: "store_address_red_fingerprint_components_are_refused_by_name", observed: identity_address_text(req: identity_fingerprint_bundle_request()), expected: "refused: subject is a structural fingerprint; verdict_bundle.route_binary_identity is a structural fingerprint"),
     held_as(identity: "identity_canonical_encoding_round_trips", observed: identity_canonical_round_trip_text(req: base), expected: "true")
   ]
 }
 
-fn store_closure_cases() -> List<StoreClosureCase> {
+fn store_closure_cases() -> std.types.List<StoreClosureCase> {
   concat(
     concat(concat(audience_cases(), tree_label_cases()), identity_cases()),
     concat(concat(roster_cases(), malformed_text_cases()), store_path_cases())
@@ -178,7 +159,7 @@ fn case_row(c: StoreClosureCase) -> String {
   concat("case ", concat(c.identity, concat(if c.held { " held" } else { " not_held" }, concat(" observed=", concat(c.observed, "\n")))))
 }
 
-data store_closure_expected_identities: List<String> = [
+data store_closure_expected_identities: std.types.List<String> = [
   "audience_subset_admits_a_contained_set",
   "audience_subset_red_a_wider_set_is_not_contained",
   "audience_subset_red_overlapping_sets_are_incomparable",
@@ -198,18 +179,18 @@ data store_closure_expected_identities: List<String> = [
   "store_path_does_not_double_a_trailing_separator"
 ]
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = store_closure_cases()
   let roster = concat("roster ", concat(store_closure_expected_identities |> join(separator: ","), "\n"))
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
   let terminal = if (failed |> count) == 0 { held_terminal() } else { not_held_terminal(reason: concat("not held: ", failed |> join(separator: ","))) }
-  NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
+  std.compiler_entry.NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
 }
 
-fn held_terminal() -> NativeClaimTerminal {
-  NativeClaimHeld
+fn held_terminal() -> std.compiler_entry.NativeClaimTerminal {
+  std.compiler_entry.NativeClaimHeld
 }
 
-fn not_held_terminal(reason: String) -> NativeClaimTerminal {
-  NativeClaimNotHeld { reason: reason }
+fn not_held_terminal(reason: String) -> std.compiler_entry.NativeClaimTerminal {
+  std.compiler_entry.NativeClaimNotHeld { reason: reason }
 }

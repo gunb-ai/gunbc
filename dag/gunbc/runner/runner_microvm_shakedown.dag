@@ -1,72 +1,46 @@
 module gunbc.runner.runner_microvm_shakedown
 
-import std.types { String, NonEmptyStr, Int, Bool, List, Timestamp }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.decl_ref { decl_ref, DeclarationRef }
-import std.measure { second, money_amount_micro, MoneyPerSecond, MoneyAmountMicro }
-import extdeps.currency.currency { Usd }
-import product.fabric.identity { FabricIdentity, DemandKey, OfferKey, WorkKey, ExecutionAttemptKey }
-import product.fabric.execution { Attempt, InitialAttempt }
-import product.fabric.work {
-  Work, WorkContract, WorkStep, ReceiptSatisfiable, OpaqueEffects, MaterializedProgram,
-  declared_output_obligations_from_manifests, work_for,
-}
-import product.fabric.demand { Demand, BudgetAccountId }
-import product.fabric.budget { MoneyAccount }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.accounting.encumbrance { EncumbranceLedger }
-import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
-import product.fabric.provider_route { ProviderRoute }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import gunbc.fabric.fabric_floor_dispatch { floor_demand }
-import gunbc.fabric.fabric_control_plane { fabric_cell_allocation_key }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_slot_offer_envelope, srv1_microvm_shakedown_slot }
-import gunbc.runner.runner_microvm { RunnerGuestImage, gunbc_runner_guest_image, runner_microvm_isolation_profile }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_firecracker_release }
-import extdeps.virtualization.firecracker { FirecrackerRelease }
-import extdeps.github.actions_runner { ActionsRunnerRelease }
 
-data runner_microvm_shakedown_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_shakedown_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-fn microvm_shakedown_contract(image: RunnerGuestImage, vmm: FirecrackerRelease) -> WorkContract {
-  WorkContract {
-    execution: MaterializedProgram {
+fn microvm_shakedown_contract(image: gunbc.runner.runner_microvm.RunnerGuestImage, vmm: extdeps.virtualization.firecracker.FirecrackerRelease) -> product.fabric.work.WorkContract {
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram {
       program: join(["gunbc.microvm-shakedown.program:actions-runner-", image.runner.version as String], ""),
       source: join(["gunbc.microvm-shakedown.source:", image.distribution as String, "-", image.release_series as String, "-", image.arch as String], ""),
       runtime_closure: join(["gunbc.microvm-shakedown.runtime:firecracker-", vmm.version as String, "-", vmm.arch as String], ""),
     },
     steps: [
-      WorkStep { step_id: "stage-attempt-and-boot-guest", resumability: ReceiptSatisfiable },
-      WorkStep { step_id: "register-runner-under-attempt-credential", resumability: ReceiptSatisfiable },
-      WorkStep { step_id: "serve-one-dispatched-job", resumability: OpaqueEffects { reason: "the dispatched job's effects are the job's own; the attempt does not resume it" } },
+      product.fabric.work.WorkStep { step_id: "stage-attempt-and-boot-guest", resumability: product.fabric.work.ReceiptSatisfiable },
+      product.fabric.work.WorkStep { step_id: "register-runner-under-attempt-credential", resumability: product.fabric.work.ReceiptSatisfiable },
+      product.fabric.work.WorkStep { step_id: "serve-one-dispatched-job", resumability: product.fabric.work.OpaqueEffects { reason: "the dispatched job's effects are the job's own; the attempt does not resume it" } },
     ],
     inputs: "gunbc.microvm-shakedown.inputs:attempt-jit-credential-and-workspace-image",
     effect_contract: "gunbc.microvm-shakedown.effects.guest-scoped-plus-github-job-reporting",
     output_contract: "gunbc.microvm-shakedown.outputs",
-    output_obligations: declared_output_obligations_from_manifests(
+    output_obligations: product.fabric.work.declared_output_obligations_from_manifests(
       artifacts: ["microvm-attempt-receipt"],
       terminals: ["github-job-conclusion", "cell-readiness-settlement"],
     ),
   }
 }
 
-data microvm_shakedown_principal: NonEmptyStr = "gunbc" as NonEmptyStr
+data microvm_shakedown_principal: std.types.NonEmptyStr = "gunbc" as std.types.NonEmptyStr
 
-fn microvm_shakedown_work() -> Work<NonEmptyStr> {
-  work_for(
+fn microvm_shakedown_work() -> product.fabric.work.Work<std.types.NonEmptyStr> {
+  product.fabric.work.work_for(
     principal: microvm_shakedown_principal,
-    contract: microvm_shakedown_contract(image: gunbc_runner_guest_image, vmm: microvm_controller_firecracker_release),
-    requirements: floor_execution_requirements(),
+    contract: microvm_shakedown_contract(image: gunbc.runner.runner_microvm.gunbc_runner_guest_image, vmm: gunbc.runner.runner_microvm_slot_unit.microvm_controller_firecracker_release),
+    requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
   )
 }
 
 type MicroVmCellJob {
-  name: NonEmptyStr
-  work: Work<NonEmptyStr>
-  origin: NonEmptyStr
-  submitted_at: Timestamp
-  region: DeclarationRef
+  name: std.types.NonEmptyStr
+  work: product.fabric.work.Work<std.types.NonEmptyStr>
+  origin: std.types.NonEmptyStr
+  submitted_at: std.types.Timestamp
+  region: std.decl_ref.DeclarationRef
 }
 
 fn microvm_shakedown_job() -> MicroVmCellJob {
@@ -75,115 +49,115 @@ fn microvm_shakedown_job() -> MicroVmCellJob {
     work: microvm_shakedown_work(),
     origin: "gunbc.observation.microvm-shakedown",
     submitted_at: "2026-09-21T00:00:00Z",
-    region: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "srv1_microvm_shakedown_slot"),
+    region: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "srv1_microvm_shakedown_slot"),
   }
 }
 
-fn microvm_job_demand_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, DemandKey> {
-  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-demand-", runner_slot_storage_key(slot: slot)], "") as DemandKey }
+fn microvm_job_demand_id(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: MicroVmCellJob) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey> {
+  product.fabric.identity.FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-demand-", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot)], "") as product.fabric.identity.DemandKey }
 }
 
-fn microvm_job_offer_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, OfferKey> {
-  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-offer-", runner_slot_storage_key(slot: slot)], "") as OfferKey }
+fn microvm_job_offer_id(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: MicroVmCellJob) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey> {
+  product.fabric.identity.FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-offer-", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot)], "") as product.fabric.identity.OfferKey }
 }
 
-fn microvm_job_attempt_id(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
-  FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-attempt-", runner_slot_storage_key(slot: slot)], "") as ExecutionAttemptKey }
+fn microvm_job_attempt_id(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: MicroVmCellJob) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> {
+  product.fabric.identity.FabricIdentity { principal: microvm_shakedown_principal, key: join([job.name as String, "-attempt-", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot)], "") as product.fabric.identity.ExecutionAttemptKey }
 }
 
-fn microvm_job_demand(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> Demand<NonEmptyStr> {
-  floor_demand(
+fn microvm_job_demand(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: MicroVmCellJob) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  gunbc.fabric.fabric_floor_dispatch.floor_demand(
     id: microvm_job_demand_id(slot: slot, job: job),
     work: job.work.id,
     origin: job.origin,
     submitted_at: job.submitted_at,
     account: microvm_shakedown_budget_account,
-    reservation_price: money_amount_micro(count: 500000),
+    reservation_price: std.measure.money_amount_micro(count: 500000),
     maximum_buy_order: microvm_shakedown_maximum_buy_order(),
     deadline: none,
   )
 }
 
-fn microvm_job_attempt(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> Attempt<NonEmptyStr> {
+fn microvm_job_attempt(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: MicroVmCellJob) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   let demand = microvm_job_demand(slot: slot, job: job)
-  Attempt {
+  product.fabric.execution.Attempt {
     id: microvm_job_attempt_id(slot: slot, job: job),
     work: demand.work,
-    lineage: InitialAttempt { initiating_demand: demand.id },
+    lineage: product.fabric.execution.InitialAttempt { initiating_demand: demand.id },
     created_at: demand.submitted_at,
   }
 }
 
-fn microvm_shakedown_demand_id(slot: RunnerSlotIdentity) -> FabricIdentity<NonEmptyStr, DemandKey> {
+fn microvm_shakedown_demand_id(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey> {
   microvm_job_demand_id(slot: slot, job: microvm_shakedown_job())
 }
 
-fn microvm_shakedown_offer_id(slot: RunnerSlotIdentity) -> FabricIdentity<NonEmptyStr, OfferKey> {
+fn microvm_shakedown_offer_id(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey> {
   microvm_job_offer_id(slot: slot, job: microvm_shakedown_job())
 }
 
-fn microvm_shakedown_attempt_id(slot: RunnerSlotIdentity) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
+fn microvm_shakedown_attempt_id(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> {
   microvm_job_attempt_id(slot: slot, job: microvm_shakedown_job())
 }
 
-fn microvm_shakedown_attempt(slot: RunnerSlotIdentity) -> Attempt<NonEmptyStr> {
+fn microvm_shakedown_attempt(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   microvm_job_attempt(slot: slot, job: microvm_shakedown_job())
 }
 
-data microvm_shakedown_budget_account: BudgetAccountId = "fleet-ci" as BudgetAccountId
+data microvm_shakedown_budget_account: product.fabric.demand.BudgetAccountId = "fleet-ci" as product.fabric.demand.BudgetAccountId
 
-fn microvm_shakedown_maximum_buy_order() -> MoneyAmountMicro {
-  money_amount_micro(count: 1000000)
+fn microvm_shakedown_maximum_buy_order() -> std.measure.MoneyAmountMicro {
+  std.measure.money_amount_micro(count: 1000000)
 }
 
-fn microvm_shakedown_demand(slot: RunnerSlotIdentity) -> Demand<NonEmptyStr> {
+fn microvm_shakedown_demand(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
   microvm_job_demand(slot: slot, job: microvm_shakedown_job())
 }
 
-fn microvm_shakedown_account() -> MoneyAccount {
-  MoneyAccount {
+fn microvm_shakedown_account() -> product.fabric.budget.MoneyAccount {
+  product.fabric.budget.MoneyAccount {
     account: microvm_shakedown_budget_account,
-    currency: Usd,
-    ledger: EncumbranceLedger {
-      appropriation: Appropriation { ceiling: microvm_shakedown_maximum_buy_order() },
+    currency: extdeps.currency.currency.Usd,
+    ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+      appropriation: extdeps.accounting.budget.Appropriation { ceiling: microvm_shakedown_maximum_buy_order() },
       entries: [],
     },
     leases: [],
   }
 }
 
-fn microvm_job_route(job: MicroVmCellJob) -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities"),
-    service: decl_ref(module_path: "gunbc.runner.runner_microvm_slot_unit", decl_name: "microvm_slot_unit_template_name"),
+fn microvm_job_route(job: MicroVmCellJob) -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities"),
+    service: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_unit", decl_name: "microvm_slot_unit_template_name"),
     region: job.region,
   }
 }
 
-fn microvm_shakedown_route() -> ProviderRoute {
+fn microvm_shakedown_route() -> product.fabric.provider_route.ProviderRoute {
   microvm_job_route(job: microvm_shakedown_job())
 }
 
-fn microvm_job_offer(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
+fn microvm_job_offer(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: MicroVmCellJob) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
     id: microvm_job_offer_id(slot: slot, job: job),
-    executor: fabric_cell_allocation_key(slot: slot),
+    executor: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot),
     route: microvm_job_route(job: job),
     shape: job.work.requirements.shape,
     capabilities: job.work.requirements.capabilities,
     trust_domain: job.work.requirements.trust_domain,
-    isolation: runner_microvm_isolation_profile(),
+    isolation: gunbc.runner.runner_microvm.runner_microvm_isolation_profile(),
     quantity_bound: 1,
     ready_at: job.submitted_at,
-    quote: QuotedPerSecond(MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd }),
-    billing_quantum: second(count: 0),
-    evidence: ObservedSupply {
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    billing_quantum: std.measure.second(count: 0),
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: job.submitted_at,
-      receipt: join([job.origin as String, "-slot"], "") as NonEmptyStr,
+      receipt: join([job.origin as String, "-slot"], "") as std.types.NonEmptyStr,
     },
   }
 }
 
-fn microvm_shakedown_offer(slot: RunnerSlotIdentity) -> SupplierOffer<NonEmptyStr> {
+fn microvm_shakedown_offer(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   microvm_job_offer(slot: slot, job: microvm_shakedown_job())
 }

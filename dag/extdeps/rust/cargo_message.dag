@@ -1,42 +1,19 @@
 module extdeps.rust.cargo_message
 
-import std.types { Bool, FilePath, Int, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonString,
-  JsonArray,
-  JsonObject
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/reference/external-tools.html#json-messages"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.rust.cargo_message",
       decl_name: "cargo_artifact_reason",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.rust.cargo_message.extdeps_external_authority_anchor,
@@ -55,7 +32,7 @@ type CargoArtifactHit
   | CargoArtifactHitWithoutExecutable
 
 type CargoArtifactSelection
-  = CargoArtifactSelected { executable: FilePath }
+  = CargoArtifactSelected { executable: std.types.FilePath }
   | CargoArtifactAbsent { target_name: String }
   | CargoArtifactAmbiguous { target_name: String, count: Int }
   | CargoArtifactWithoutExecutable { target_name: String }
@@ -75,14 +52,14 @@ type CargoScanState
   = CargoScanning { hits: List<CargoArtifactHit>, line_number: Int }
   | CargoScanRefused { selection: CargoArtifactSelection }
 
-fn cargo_message_string_value(v: JsonValue) -> String? {
+fn cargo_message_string_value(v: extdeps.languages.json.emit.JsonValue) -> String? {
   match v {
-    JsonString { value: s } => Present { value: s }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
@@ -90,41 +67,41 @@ type CargoTargetNameRead
   = CargoTargetNameRead { name: String }
   | CargoTargetNameReadRefused { selection: CargoArtifactSelection }
 
-fn cargo_message_target_name(doc: JsonValue, line_number: Int) -> CargoTargetNameRead {
-  match json_object_unique_member(v: doc, key: cargo_message_target_member) {
-    JsonMemberAbsent =>
+fn cargo_message_target_name(doc: extdeps.languages.json.emit.JsonValue, line_number: Int) -> CargoTargetNameRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: cargo_message_target_member) {
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       CargoTargetNameReadRefused {
         selection: CargoMessageTargetNameAbsent { line_number: line_number }
       }
-    JsonMemberDuplicated { count: _ } =>
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       CargoTargetNameReadRefused {
         selection: CargoMessageMemberDuplicated {
           line_number: line_number,
           key: cargo_message_target_member
         }
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       CargoTargetNameReadRefused {
         selection: CargoMessageLineNotAnObject { line_number: line_number }
       }
-    JsonMemberFound { value: target } =>
-      match json_object_unique_member(v: target, key: cargo_message_target_name_member) {
-        JsonMemberAbsent =>
+    extdeps.languages.json.parse.JsonMemberFound { value: target } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: target, key: cargo_message_target_name_member) {
+        extdeps.languages.json.parse.JsonMemberAbsent =>
           CargoTargetNameReadRefused {
             selection: CargoMessageTargetNameAbsent { line_number: line_number }
           }
-        JsonMemberDuplicated { count: _ } =>
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           CargoTargetNameReadRefused {
             selection: CargoMessageMemberDuplicated {
               line_number: line_number,
               key: cargo_message_target_name_member
             }
           }
-        JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject =>
           CargoTargetNameReadRefused {
             selection: CargoMessageTargetNotAnObject { line_number: line_number }
           }
-        JsonMemberFound { value: name_value } =>
+        extdeps.languages.json.parse.JsonMemberFound { value: name_value } =>
           match cargo_message_string_value(v: name_value) {
             Absent =>
               CargoTargetNameReadRefused {
@@ -137,60 +114,60 @@ fn cargo_message_target_name(doc: JsonValue, line_number: Int) -> CargoTargetNam
 }
 
 fn cargo_message_artifact_hit(
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
   line_number: Int,
   target_name: String
 ) -> CargoScanState {
-  match json_object_unique_member(v: doc, key: cargo_message_executable_member) {
-    JsonMemberDuplicated { count: _ } =>
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: cargo_message_executable_member) {
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       CargoScanRefused {
         selection: CargoMessageMemberDuplicated {
           line_number: line_number,
           key: cargo_message_executable_member
         }
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       CargoScanRefused {
         selection: CargoMessageLineNotAnObject { line_number: line_number }
       }
-    JsonMemberAbsent =>
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       CargoScanRefused {
         selection: CargoMessageExecutableAbsent { line_number: line_number }
       }
-    JsonMemberFound { value: exe } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: exe } =>
       match exe {
-        JsonNull =>
+        extdeps.languages.json.emit.JsonNull =>
           CargoScanning {
             hits: [CargoArtifactHitWithoutExecutable],
             line_number: line_number
           }
-        JsonString { value: path } =>
+        extdeps.languages.json.emit.JsonString { value: path } =>
           CargoScanning {
             hits: [CargoArtifactHitExecutable { path: path, line_number: line_number }],
             line_number: line_number
           }
-        JsonBool { value: _ } =>
+        extdeps.languages.json.emit.JsonBool { value: _ } =>
           CargoScanRefused {
             selection: CargoArtifactExecutableNotAString {
               target_name: target_name,
               line_number: line_number
             }
           }
-        JsonNumber { lexeme: _ } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } =>
           CargoScanRefused {
             selection: CargoArtifactExecutableNotAString {
               target_name: target_name,
               line_number: line_number
             }
           }
-        JsonArray { elements: _ } =>
+        extdeps.languages.json.emit.JsonArray { elements: _ } =>
           CargoScanRefused {
             selection: CargoArtifactExecutableNotAString {
               target_name: target_name,
               line_number: line_number
             }
           }
-        JsonObject { members: _ } =>
+        extdeps.languages.json.emit.JsonObject { members: _ } =>
           CargoScanRefused {
             selection: CargoArtifactExecutableNotAString {
               target_name: target_name,
@@ -210,29 +187,29 @@ fn cargo_message_scan_line(
     CargoScanRefused { selection: s } => CargoScanRefused { selection: s }
     CargoScanning { hits: hits, line_number: previous } => {
       let line_number = previous + 1
-      match parse_json_document(s: line) {
-        JsonDocumentUnreadable { gap: _ } =>
+      match extdeps.languages.json.parse.parse_json_document(s: line) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } =>
           CargoScanRefused {
             selection: CargoMessageLineUnparseable { line_number: line_number }
           }
-        JsonDocumentParsed { value: doc } =>
-          match json_object_unique_member(v: doc, key: cargo_message_reason_member) {
-            JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: cargo_message_reason_member) {
+            extdeps.languages.json.parse.JsonMemberNotAnObject =>
               CargoScanRefused {
                 selection: CargoMessageLineNotAnObject { line_number: line_number }
               }
-            JsonMemberAbsent =>
+            extdeps.languages.json.parse.JsonMemberAbsent =>
               CargoScanRefused {
                 selection: CargoMessageReasonAbsent { line_number: line_number }
               }
-            JsonMemberDuplicated { count: _ } =>
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
               CargoScanRefused {
                 selection: CargoMessageMemberDuplicated {
                   line_number: line_number,
                   key: cargo_message_reason_member
                 }
               }
-            JsonMemberFound { value: reason_value } =>
+            extdeps.languages.json.parse.JsonMemberFound { value: reason_value } =>
               match cargo_message_string_value(v: reason_value) {
                 Absent =>
                   CargoScanRefused {
@@ -295,7 +272,7 @@ fn cargo_selection_from_hit(
           line_number: line_number
         }
       } else {
-        CargoArtifactSelected { executable: path as FilePath }
+        CargoArtifactSelected { executable: path as std.types.FilePath }
       }
   }
 }
@@ -337,7 +314,7 @@ fn cargo_select_artifact_executable(
   }
 }
 
-fn cargo_artifact_selected_path(selection: CargoArtifactSelection) -> FilePath? {
+fn cargo_artifact_selected_path(selection: CargoArtifactSelection) -> std.types.FilePath? {
   match selection {
     CargoArtifactSelected { executable: p } => Present { value: p }
     CargoArtifactAbsent { target_name: _ } => none

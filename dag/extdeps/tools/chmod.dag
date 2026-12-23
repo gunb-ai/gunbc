@@ -1,56 +1,50 @@
 module extdeps.tools.chmod
 
-import extdeps.exec.program { uncataloged_program }
 
-import std.types { String, NonEmptyStr, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/chmod.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.chmod",
       decl_name: "chmod_path_resolved_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data chmod_binary_path: NonEmptyStr = "/bin/chmod"
+data chmod_binary_path: std.types.NonEmptyStr = "/bin/chmod"
 
-data chmod_path_resolved_program: NonEmptyStr = "chmod"
+data chmod_path_resolved_program: std.types.NonEmptyStr = "chmod"
 
-fn chmod_add_executable_args(path: String) -> List<String> {
+fn chmod_add_executable_args(path: String) -> std.types.List<String> {
   ["+x", path]
 }
 
-fn chmod_add_executable_argv(path: String) -> List<String> {
+fn chmod_add_executable_argv(path: String) -> std.types.List<String> {
   concat([chmod_binary_path as String], chmod_add_executable_args(path: path))
 }
 
-fn chmod_recursive_set_mode_command(chmod_program: NonEmptyStr, mode: NonEmptyStr, path: String) -> ArgvCommand {
-  argv_command(program: uncataloged_program(invocation: chmod_program), arguments: ["-R", mode as String, path])
+fn chmod_recursive_set_mode_command(chmod_program: std.types.NonEmptyStr, mode: std.types.NonEmptyStr, path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: chmod_program), arguments: ["-R", mode as String, path])
 }
 
-fn chmod_set_mode_command(chmod_program: NonEmptyStr, mode: NonEmptyStr, path: String) -> ArgvCommand {
-  argv_command(program: uncataloged_program(invocation: chmod_program), arguments: [mode as String, path])
+fn chmod_set_mode_command(chmod_program: std.types.NonEmptyStr, mode: std.types.NonEmptyStr, path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.uncataloged_program(invocation: chmod_program), arguments: [mode as String, path])
 }
 
-data chmod_group_writable_mode: NonEmptyStr = "g+w"
-data chmod_directory_setgid_mode: NonEmptyStr = "g+s"
-data chmod_directory_sticky_mode: NonEmptyStr = "a+t"
+data chmod_group_writable_mode: std.types.NonEmptyStr = "g+w"
+data chmod_directory_setgid_mode: std.types.NonEmptyStr = "g+s"
+data chmod_directory_sticky_mode: std.types.NonEmptyStr = "a+t"
 
-fn chmod_mode_words(mode: NonEmptyStr) -> List<String> {
+fn chmod_mode_words(mode: std.types.NonEmptyStr) -> std.types.List<String> {
   [chmod_path_resolved_program as String, mode as String]
 }

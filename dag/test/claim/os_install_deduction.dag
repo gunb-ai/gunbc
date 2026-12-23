@@ -1,134 +1,122 @@
 module test.claim.os_install_deduction
 
 
-import extdeps.uri { Uri, Https }
-import extdeps.os.ubuntu_autoinstall { NoCloudLocal, StoragePolicyDirectLayout, InstallerChoosesDisk, UbuntuAutoinstallPayload, AutoinstallSshServer, UserDataOnly, WithIdentity, AutoinstallIdentity }
-import std.optional { Present, Absent }
-import gunbc.os_install_deduction { AutoinstallIncompleteNotBootable, CompleteForUnattended, EmptyDisk, ForeignOsPresent, IncompleteSeedDelivery, KvmOperatorAttestation, LoginPrompt, NotUnattendedByPolicy, RequiresDiskObservation, RequiresStoragePolicy, SubiquityStorageScreen, UnknownDiskState, fold_nbd_proxy_os_install_preflight_verdict, plan_for_os_install_preflight_verdict, runtime_verdict_from_kvm_attestation }
-import gunbc.os_install_emit { autoinstall_user_data, AutoinstallUserDataRendered, AutoinstallUserDataRefused }
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.os_install { srv3_ubuntu_autoinstall, srv3_ubuntu_autoinstall_on_iso, srv4_ubuntu_autoinstall_on_iso }
-import gunbc.fleet.fleet_ssh_access { fleet_authorized_keys }
-import std.algebra { for_all }
-import extdeps.ssh.keys { ssh_public_key_canonical_line }
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
-data witness_autoinstall_with_storage: UbuntuAutoinstallPayload = UbuntuAutoinstallPayload {
+data witness_autoinstall_with_storage: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   autoinstall_version: 1,
-  delivery: NoCloudLocal,
+  delivery: extdeps.os.ubuntu_autoinstall.NoCloudLocal,
   fully_automated: true,
-  target_distribution: srv3_ubuntu_autoinstall_on_iso.target_distribution,
-  identity_posture: UserDataOnly { users: [] },
+  target_distribution: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso.target_distribution,
+  identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: [] },
   locale: "en_US.UTF-8",
   keyboard_layout: "us",
-  ssh: Present { value: AutoinstallSshServer { authorized_keys: [], password_auth: false } },
-  storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+  ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: [], password_auth: false } },
+  storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
 }
 
-data witness_autoinstall_without_storage: UbuntuAutoinstallPayload = UbuntuAutoinstallPayload {
+data witness_autoinstall_without_storage: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   autoinstall_version: 1,
-  delivery: NoCloudLocal,
+  delivery: extdeps.os.ubuntu_autoinstall.NoCloudLocal,
   fully_automated: true,
-  target_distribution: srv3_ubuntu_autoinstall_on_iso.target_distribution,
-  identity_posture: UserDataOnly { users: [] },
+  target_distribution: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso.target_distribution,
+  identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: [] },
   locale: "en_US.UTF-8",
   keyboard_layout: "us",
-  ssh: Present { value: AutoinstallSshServer { authorized_keys: [], password_auth: false } },
+  ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: [], password_auth: false } },
   storage_policy: StoragePolicyAbsent,
 }
 
 test fn srv3_on_iso_direct_layout_complete_for_unattended_on_foreign_disk() -> Bool {
-  fold_nbd_proxy_os_install_preflight_verdict(
-    payload: srv3_ubuntu_autoinstall_on_iso,
-    disk: ForeignOsPresent,
-  ) == CompleteForUnattended
-    && match srv3_ubuntu_autoinstall_on_iso.storage_policy {
-      StoragePolicyDirectLayout { target: _ } => true
+  gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
+    payload: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso,
+    disk: gunbc.os_install_deduction.ForeignOsPresent,
+  ) == gunbc.os_install_deduction.CompleteForUnattended
+    && match gunbc.os_install.srv3_ubuntu_autoinstall_on_iso.storage_policy {
+      extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: _ } => true
       StoragePolicyAbsent => false
     }
 }
 
 test fn foreign_disk_without_storage_is_not_bootable() -> Bool {
-  match fold_nbd_proxy_os_install_preflight_verdict(
+  match gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
     payload: witness_autoinstall_without_storage,
-    disk: ForeignOsPresent,
+    disk: gunbc.os_install_deduction.ForeignOsPresent,
   ) {
-    AutoinstallIncompleteNotBootable => true
-    CompleteForUnattended => false
+    gunbc.os_install_deduction.AutoinstallIncompleteNotBootable => true
+    gunbc.os_install_deduction.CompleteForUnattended => false
     _ => false
   }
 }
 
 test fn unknown_disk_without_storage_needs_observation() -> Bool {
-  fold_nbd_proxy_os_install_preflight_verdict(
+  gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
     payload: witness_autoinstall_without_storage,
-    disk: UnknownDiskState,
-  ) == RequiresDiskObservation
+    disk: gunbc.os_install_deduction.UnknownDiskState,
+  ) == gunbc.os_install_deduction.RequiresDiskObservation
 }
 
 test fn empty_disk_without_storage_requires_policy() -> Bool {
-  fold_nbd_proxy_os_install_preflight_verdict(
+  gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
     payload: witness_autoinstall_without_storage,
-    disk: EmptyDisk,
-  ) == RequiresStoragePolicy
+    disk: gunbc.os_install_deduction.EmptyDisk,
+  ) == gunbc.os_install_deduction.RequiresStoragePolicy
 }
 
 test fn direct_layout_storage_is_complete_for_unattended() -> Bool {
-  fold_nbd_proxy_os_install_preflight_verdict(
+  gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
     payload: witness_autoinstall_with_storage,
-    disk: ForeignOsPresent,
-  ) == CompleteForUnattended
+    disk: gunbc.os_install_deduction.ForeignOsPresent,
+  ) == gunbc.os_install_deduction.CompleteForUnattended
     && match witness_autoinstall_with_storage.storage_policy {
-      StoragePolicyDirectLayout { target: _ } => true
+      extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: _ } => true
       StoragePolicyAbsent => false
     }
 }
 
 test fn removing_storage_policy_flips_ready_to_boot_witness() -> Bool {
-  match fold_nbd_proxy_os_install_preflight_verdict(
+  match gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
     payload: witness_autoinstall_without_storage,
-    disk: ForeignOsPresent,
+    disk: gunbc.os_install_deduction.ForeignOsPresent,
   ) {
-    CompleteForUnattended => false
+    gunbc.os_install_deduction.CompleteForUnattended => false
     _ => true
   }
-    && match fold_nbd_proxy_os_install_preflight_verdict(
+    && match gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(
       payload: witness_autoinstall_with_storage,
-      disk: ForeignOsPresent,
+      disk: gunbc.os_install_deduction.ForeignOsPresent,
     ) {
-      CompleteForUnattended => true
+      gunbc.os_install_deduction.CompleteForUnattended => true
       _ => false
     }
 }
 
 test fn nocloud_net_seed_is_incomplete_for_actuator_path() -> Bool {
-  let net_payload = UbuntuAutoinstallPayload {
+  let net_payload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
     autoinstall_version: 1,
     delivery: NoCloudNet {
-      seed_url: Uri {
-        scheme: Https,
+      seed_url: extdeps.uri.Uri {
+        scheme: extdeps.uri.Https,
         locator: "install.srv3.lan/ubuntu-24.04/autoinstall/",
       },
     },
     fully_automated: true,
-    target_distribution: srv3_ubuntu_autoinstall_on_iso.target_distribution,
-    identity_posture: UserDataOnly { users: [] },
+    target_distribution: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso.target_distribution,
+    identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: [] },
     locale: "en_US.UTF-8",
     keyboard_layout: "us",
-    ssh: Present { value: AutoinstallSshServer { authorized_keys: [], password_auth: false } },
-    storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+    ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: [], password_auth: false } },
+    storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
   }
-  match fold_nbd_proxy_os_install_preflight_verdict(payload: net_payload, disk: EmptyDisk) {
-    IncompleteSeedDelivery => true
+  match gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(payload: net_payload, disk: gunbc.os_install_deduction.EmptyDisk) {
+    gunbc.os_install_deduction.IncompleteSeedDelivery => true
     _ => false
   }
 }
 
 test fn requires_storage_policy_plans_remaster() -> Bool {
-  match plan_for_os_install_preflight_verdict(
-    verdict: RequiresStoragePolicy,
+  match gunbc.os_install_deduction.plan_for_os_install_preflight_verdict(
+    verdict: gunbc.os_install_deduction.RequiresStoragePolicy,
   ) {
     RemasterWithStoragePolicy => true
     _ => false
@@ -136,8 +124,8 @@ test fn requires_storage_policy_plans_remaster() -> Bool {
 }
 
 test fn incomplete_not_bootable_plans_refuse_until_declared() -> Bool {
-  match plan_for_os_install_preflight_verdict(
-    verdict: AutoinstallIncompleteNotBootable,
+  match gunbc.os_install_deduction.plan_for_os_install_preflight_verdict(
+    verdict: gunbc.os_install_deduction.AutoinstallIncompleteNotBootable,
   ) {
     RefuseUntilStoragePolicyDeclared => true
     _ => false
@@ -145,16 +133,16 @@ test fn incomplete_not_bootable_plans_refuse_until_declared() -> Bool {
 }
 
 test fn direct_layout_emits_storage_yaml() -> Bool {
-  match autoinstall_user_data(payload: witness_autoinstall_with_storage) {
-    AutoinstallUserDataRefused { reason: _ } => false
-    AutoinstallUserDataRendered { content: ud } => ud.contains("layout:") && ud.contains("direct")
+  match gunbc.os_install_emit.autoinstall_user_data(payload: witness_autoinstall_with_storage) {
+    gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => false
+    gunbc.os_install_emit.AutoinstallUserDataRendered { content: ud } => ud.contains("layout:") && ud.contains("direct")
   }
 }
 
-fn renders_key_line(payload: UbuntuAutoinstallPayload, line: String) -> Bool {
-  match autoinstall_user_data(payload: payload) {
-    AutoinstallUserDataRefused { reason: _ } => false
-    AutoinstallUserDataRendered { content: ud } => ud.contains(line)
+fn renders_key_line(payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload, line: String) -> Bool {
+  match gunbc.os_install_emit.autoinstall_user_data(payload: payload) {
+    gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => false
+    gunbc.os_install_emit.AutoinstallUserDataRendered { content: ud } => ud.contains(line)
   }
 }
 
@@ -167,32 +155,32 @@ data macbook_key_line_canonical: String = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI
 data automation_key_line_canonical: String = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN"
 
 test fn the_live_srv3_and_srv4_documents_write_canonical_authorized_keys() -> Bool {
-  renders_key_line(payload: srv3_ubuntu_autoinstall, line: macbook_key_line_canonical)
-    && renders_key_line(payload: srv3_ubuntu_autoinstall, line: automation_key_line_canonical)
-    && renders_key_line(payload: srv3_ubuntu_autoinstall_on_iso, line: macbook_key_line_canonical)
-    && renders_key_line(payload: srv4_ubuntu_autoinstall_on_iso, line: automation_key_line_canonical)
-    && !renders_key_line(payload: srv4_ubuntu_autoinstall_on_iso, line: automation_key_line_with_comment)
-    && !renders_key_line(payload: srv3_ubuntu_autoinstall, line: macbook_key_line_with_comment)
+  renders_key_line(payload: gunbc.os_install.srv3_ubuntu_autoinstall, line: macbook_key_line_canonical)
+    && renders_key_line(payload: gunbc.os_install.srv3_ubuntu_autoinstall, line: automation_key_line_canonical)
+    && renders_key_line(payload: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso, line: macbook_key_line_canonical)
+    && renders_key_line(payload: gunbc.os_install.srv4_ubuntu_autoinstall_on_iso, line: automation_key_line_canonical)
+    && !renders_key_line(payload: gunbc.os_install.srv4_ubuntu_autoinstall_on_iso, line: automation_key_line_with_comment)
+    && !renders_key_line(payload: gunbc.os_install.srv3_ubuntu_autoinstall, line: macbook_key_line_with_comment)
 }
 
-data witness_identity_route_payload: UbuntuAutoinstallPayload = UbuntuAutoinstallPayload {
+data witness_identity_route_payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
   autoinstall_version: 1,
-  delivery: NoCloudLocal,
+  delivery: extdeps.os.ubuntu_autoinstall.NoCloudLocal,
   fully_automated: true,
-  target_distribution: srv3_ubuntu_autoinstall_on_iso.target_distribution,
-  identity_posture: WithIdentity {
-    identity: AutoinstallIdentity {
+  target_distribution: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso.target_distribution,
+  identity_posture: extdeps.os.ubuntu_autoinstall.WithIdentity {
+    identity: extdeps.os.ubuntu_autoinstall.AutoinstallIdentity {
       hostname: "witness-identity-route" as NonEmptyStr,
       username: "witness" as NonEmptyStr,
       realname: "witness fixture" as NonEmptyStr,
       hashed_password: "witness-marker-not-a-credential" as NonEmptyStr,
     },
-    user_data: Absent,
+    user_data: std.optional.Absent,
   },
   locale: "en_US.UTF-8",
   keyboard_layout: "us",
-  ssh: Present { value: AutoinstallSshServer { authorized_keys: fleet_authorized_keys, password_auth: false } },
-  storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+  ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, password_auth: false } },
+  storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
 }
 
 test fn the_identity_route_still_writes_commented_authorized_keys() -> Bool {
@@ -201,14 +189,14 @@ test fn the_identity_route_still_writes_commented_authorized_keys() -> Bool {
 }
 
 test fn kvm_storage_screen_with_incomplete_preflight_awaits_storage() -> Bool {
-  match runtime_verdict_from_kvm_attestation(
-    attestation: KvmOperatorAttestation {
-      target: operator_host_srv3,
-      observed_screen: SubiquityStorageScreen,
+  match gunbc.os_install_deduction.runtime_verdict_from_kvm_attestation(
+    attestation: (gunbc.os_install_deduction.KvmOperatorAttestation {
+      target: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+      observed_screen: gunbc.os_install_deduction.SubiquityStorageScreen,
       observed_at: "2026-07-02T23:00:00Z",
       attested_by: "operator" as NonEmptyStr,
-    },
-    preflight: AutoinstallIncompleteNotBootable,
+    }),
+    preflight: gunbc.os_install_deduction.AutoinstallIncompleteNotBootable,
   ) {
     InstallerAwaitingStorage => true
     _ => false
@@ -216,33 +204,33 @@ test fn kvm_storage_screen_with_incomplete_preflight_awaits_storage() -> Bool {
 }
 
 test fn non_automated_is_not_unattended_ready() -> Bool {
-  let manual_payload = UbuntuAutoinstallPayload {
+  let manual_payload = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
     autoinstall_version: 1,
-    delivery: NoCloudLocal,
+    delivery: extdeps.os.ubuntu_autoinstall.NoCloudLocal,
     fully_automated: false,
-    target_distribution: srv3_ubuntu_autoinstall_on_iso.target_distribution,
-    identity_posture: UserDataOnly { users: [] },
+    target_distribution: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso.target_distribution,
+    identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly { users: [] },
     locale: "en_US.UTF-8",
     keyboard_layout: "us",
-    ssh: Present { value: AutoinstallSshServer { authorized_keys: [], password_auth: false } },
-    storage_policy: StoragePolicyDirectLayout { target: InstallerChoosesDisk },
+    ssh: std.optional.Present { value: extdeps.os.ubuntu_autoinstall.AutoinstallSshServer { authorized_keys: [], password_auth: false } },
+    storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
   }
-  match fold_nbd_proxy_os_install_preflight_verdict(payload: manual_payload, disk: EmptyDisk) {
-    NotUnattendedByPolicy => true
-    CompleteForUnattended => false
+  match gunbc.os_install_deduction.fold_nbd_proxy_os_install_preflight_verdict(payload: manual_payload, disk: gunbc.os_install_deduction.EmptyDisk) {
+    gunbc.os_install_deduction.NotUnattendedByPolicy => true
+    gunbc.os_install_deduction.CompleteForUnattended => false
     _ => false
   }
 }
 
 test fn kvm_firmware_setup_is_weak_idle_observation() -> Bool {
-  match runtime_verdict_from_kvm_attestation(
-    attestation: KvmOperatorAttestation {
-      target: operator_host_srv3,
+  match gunbc.os_install_deduction.runtime_verdict_from_kvm_attestation(
+    attestation: (gunbc.os_install_deduction.KvmOperatorAttestation {
+      target: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       observed_screen: FirmwareSetup,
       observed_at: "2026-07-02T23:00:00Z",
       attested_by: "operator" as NonEmptyStr,
-    },
-    preflight: CompleteForUnattended,
+    }),
+    preflight: gunbc.os_install_deduction.CompleteForUnattended,
   ) {
     KvmFirmwareIdleObserved => true
     _ => false
@@ -250,14 +238,14 @@ test fn kvm_firmware_setup_is_weak_idle_observation() -> Bool {
 }
 
 test fn kvm_login_prompt_is_weak_not_os_installed() -> Bool {
-  match runtime_verdict_from_kvm_attestation(
-    attestation: KvmOperatorAttestation {
-      target: operator_host_srv3,
-      observed_screen: LoginPrompt,
+  match gunbc.os_install_deduction.runtime_verdict_from_kvm_attestation(
+    attestation: (gunbc.os_install_deduction.KvmOperatorAttestation {
+      target: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+      observed_screen: gunbc.os_install_deduction.LoginPrompt,
       observed_at: "2026-07-02T23:00:00Z",
       attested_by: "operator" as NonEmptyStr,
-    },
-    preflight: CompleteForUnattended,
+    }),
+    preflight: gunbc.os_install_deduction.CompleteForUnattended,
   ) {
     KvmSuggestsOsBooted => true
     RuntimeOsInstalled => false
@@ -266,15 +254,15 @@ test fn kvm_login_prompt_is_weak_not_os_installed() -> Bool {
 }
 
 test fn the_install_document_carries_the_fleet_roster() -> Bool {
-  for_all(xs: fleet_authorized_keys, predicate: k => renders_key_line(payload: srv3_ubuntu_autoinstall_on_iso, line: ssh_public_key_canonical_line(k: k)))
-    && for_all(xs: fleet_authorized_keys, predicate: k => renders_key_line(payload: srv3_ubuntu_autoinstall, line: ssh_public_key_canonical_line(k: k)))
+  std.algebra.for_all(xs: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, predicate: k => renders_key_line(payload: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso, line: extdeps.ssh.keys.ssh_public_key_canonical_line(k: k)))
+    && std.algebra.for_all(xs: gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, predicate: k => renders_key_line(payload: gunbc.os_install.srv3_ubuntu_autoinstall, line: extdeps.ssh.keys.ssh_public_key_canonical_line(k: k)))
 }
 
 test fn a_route_that_omits_the_fleet_roster_renders_none_of_it() -> Bool {
-  match autoinstall_user_data(payload: witness_autoinstall_with_storage) {
-    AutoinstallUserDataRendered { content: ud } =>
+  match gunbc.os_install_emit.autoinstall_user_data(payload: witness_autoinstall_with_storage) {
+    gunbc.os_install_emit.AutoinstallUserDataRendered { content: ud } =>
       !string_contains(s: ud, pattern: macbook_key_line_canonical)
         && !string_contains(s: ud, pattern: automation_key_line_canonical)
-    AutoinstallUserDataRefused { reason: _ } => false
+    gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => false
   }
 }

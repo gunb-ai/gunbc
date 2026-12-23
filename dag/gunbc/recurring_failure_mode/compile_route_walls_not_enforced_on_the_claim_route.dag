@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.compile_route_walls_not_enforced_on_the_claim_route
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data compile_route_walls_not_enforced_on_the_claim_route: RecurringFailureMode = RecurringFailureMode {
-  identity: "compile_route_walls_not_enforced_on_the_claim_route" as NonEmptyStr,
+data compile_route_walls_not_enforced_on_the_claim_route: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "compile_route_walls_not_enforced_on_the_claim_route" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "every wall is checked by the shared resolution step that every route (compile, run, test, claim) passes through" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundBelowTheLadder, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "every wall is checked by the shared resolution step that every route (compile, run, test, claim) passes through" } },
 
   receipts: [
     "**compile-route walls not enforced on the claim route** (a structural wall over modeled facts -- that a sealed constructor is called only by its admitted callers, that no declaration references `test` code -- is a hard refusal at `gunbc compile`, which stops at emit. But `gunbc run` and the claim routes load the same module and execute it with no refusal. A change whose evidence is claim runs therefore lands holding the violation, and the first compile of any closure that loads the module refuses).",
@@ -30,8 +25,8 @@ data compile_route_walls_not_enforced_on_the_claim_route: RecurringFailureMode =
   ],
 
   evidence: [
-    decl_ref(module_path: "extdeps.exec.command", decl_name: "argv_command"),
-    decl_ref(module_path: "extdeps.tools.tar", decl_name: "tar_extract_member_command"),
-    decl_ref(module_path: "extdeps.systemd.loginctl", decl_name: "loginctl_show_user_sessions_command"),
+    std.decl_ref.decl_ref(module_path: "extdeps.exec.command", decl_name: "argv_command"),
+    std.decl_ref.decl_ref(module_path: "extdeps.tools.tar", decl_name: "tar_extract_member_command"),
+    std.decl_ref.decl_ref(module_path: "extdeps.systemd.loginctl", decl_name: "loginctl_show_user_sessions_command"),
   ],
 }

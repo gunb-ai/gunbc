@@ -1,17 +1,4 @@
 module product.printed_chassis.board_mechanical_reference
-import std.types {Int,List,String,NonEmptyStr}
-import std.measure {Micrometer,micrometer_count}
-import product.printed_chassis.fit_observations {FittedGauge,AltraFitGaugeSetProposition}
-import extdeps.external_authority {ExternalAuthority,CitedFigureStanding,CitedToAuthority,TranscribedUncited,ObservedByReceipt,observed_receipt_ref}
-import extdeps.uri {uri_wire}
-import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
-import extdeps.ocp.mt_jade.subject {mt_jade_subject_authority_anchor}
-import extdeps.boards.types {BoardLocationStanding,HoleCorrespondenceInferred,HolePositionEstimatedFromImage,HoleAbsenceExplicitlyDirected,HoleNotObservedInDrawing,HolePhysicallyConfirmedPresent,HolePhysicallyConfirmedAbsent,BoardStandardLocationRoster,board_standard_location_roster,board_location_correspondence,standoff_placement,StandoffAdmitted,StandoffProhibited}
-import std.optional {Present,Absent}
-import extdeps.standards.motherboard_mounting_grid {standard_mounting_grid_locations,standard_mounting_grid_label}
-import extdeps.standards.motherboard_mounting_location {MountingLocationId,LocA,LocB,LocC,LocF,LocG,LocH,LocJ,LocK,LocL,LocM,LocR,LocS}
-import gunbc.specification_citation_read_provenance {SpecificationCitationReadReceipt,mt_jade_mirror_citation_read_receipt}
-import extdeps.languages.json.emit {JsonValue,json_object,json_kv,json_array,json_string,json_int,json_null,json_bool}
 
 type CandidateMountPixel {id:String,x:Int,y:Int}
 type RasterDatum = FrontLeftBoundingBoxXRightDepthRear {}
@@ -20,49 +7,104 @@ type ImageMountAccuracy = AccuracyUnestablished {}
 type RasterCalibration {
  left_px:Int,right_px:Int,front_px:Int,rear_px:Int,
  page:Int,figure:Int,pixels_per_point:Int,datum:RasterDatum,
- width:Micrometer,depth:Micrometer
+ width:std.measure.Micrometer,depth:std.measure.Micrometer
 }
 type ImageMountReading {
- calibration:RasterCalibration,candidates:List<CandidateMountPixel>,
- source:ExternalAuthority,source_read:SpecificationCitationReadReceipt,
- standing:BoardLocationStanding,coverage:ImageMountCoverage,accuracy:ImageMountAccuracy
+ calibration:RasterCalibration,candidates:std.types.List<CandidateMountPixel>,
+ source:extdeps.external_authority.ExternalAuthority,source_read:gunbc.specification_citation_read_provenance.SpecificationCitationReadReceipt,
+ standing:extdeps.boards.types.BoardLocationStanding,coverage:ImageMountCoverage,accuracy:ImageMountAccuracy
+}
+type SpanAssignmentStanding = SpanStatedByOperator | SpanPairOrderInferredFromPhotograph
+type ReadingResolutionStanding = | ResolutionAssumedFromStatedUnit
+type MeasuredMountKind = | KeyholePadRoundEnd
+type MountLocatorStanding = | ConeLocatorProposedByOperator
+type StudReadingPrecision = | CaliperResolutionAssumedGapApproximate
+type BoardCaptureStanding = CaptureAgainstLiftUnestablished | RimOverlapsSlotLockedTravelUnmeasured
+fn capture_standing(fit:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit) -> BoardCaptureStanding {
+ match fit {
+  product.printed_chassis.keyhole_stud_fit.StudGeometryCompatible {entry_clearance:_,neck_side_play:_,rim_overlap_per_side:_,axial_play:_,underside_clearance:_,travel_to_slot_end:_}=>RimOverlapsSlotLockedTravelUnmeasured
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry {rim:_,entry:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot {neck:_,slot:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot {rim:_,slot:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim {board:_,gap:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside {seat:_,protrusion:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel {length:_,entry:_,neck:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotSupportBoard {base:_,entry:_}=>CaptureAgainstLiftUnestablished
+  product.printed_chassis.keyhole_stud_fit.StudProfileInconsistent {defect:_}=>CaptureAgainstLiftUnestablished
+ }
+}
+type LockScrewPlacement = PlacedFromTwoEdgeOffsets | PlacedFromEdgeOffsetAndCornerDiagonal
+type LockReadingContact = ReadToCentreStatedByOperator | ReadToCentreAssumed
+type LockScrewPosition = LockScrewPositionFromSurveyedEdges {placement:LockScrewPlacement,assignment:SpanAssignmentStanding,contact:LockReadingContact,from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int}
+ | LockScrewTriangleInfeasible {diagonal_high_nm:Int,perpendicular_low_nm:Int}
+ | LockScrewReadingBeyondArithmetic {largest_nm:Int}
+type UndersideReliefCoverage = | BackplatesTallestPerOperator
+type MeasuredLockScrew {silkscreen:std.types.NonEmptyStr,thread_diameter_low_nm:Int,thread_diameter_high_nm:Int,position:LockScrewPosition}
+type MeasuredMountFastening = | KeyholeLocatorsWithLockScrews {
+ locator:MountLocatorStanding,capture:BoardCaptureStanding,original_stud:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit,original_stud_frame:product.electrical.photograph.Photograph,original_stud_precision:StudReadingPrecision,cone_base_diameter:std.measure.Micrometer,cone_slant_height:std.measure.Micrometer,
+ underside_protrusion_low_nm:Int,underside_protrusion_high_nm:Int,underside_coverage:UndersideReliefCoverage,
+ locks:std.types.List<MeasuredLockScrew>,
+ evidence:std.types.List<std.claim_evidence.RecordedFactId>
+}
+type MeasuredMountCoverage = | KeyholePadsOnly
+type MeasuredMountPoint {
+ label:std.types.NonEmptyStr,kind:MeasuredMountKind,assignment:SpanAssignmentStanding,
+ from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int
+}
+type MeasuredOutlineEdge {letter:std.types.NonEmptyStr,place:std.types.NonEmptyStr,axis:std.types.NonEmptyStr,low_nm:Int,high_nm:Int}
+type PublishedExtent {source:extdeps.external_authority.ExternalAuthority,width:std.measure.Micrometer,depth:std.measure.Micrometer}
+type StandardFeatureStanding = | CorrespondenceInferredDespiteUnexplainedOffset
+type StandardFeatureLabelStanding = | LabelRowOrderInferredFromPhotograph
+type StandardFeaturePlacement = | OffsetFromEachSurveyedWall
+type StandardFeatureCorrespondence {
+ label:std.types.NonEmptyStr,feature:std.types.NonEmptyStr,source:extdeps.external_authority.ExternalAuthority,standing:StandardFeatureStanding,
+ label_standing:StandardFeatureLabelStanding,placement:StandardFeaturePlacement,
+ from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int
+}
+type StandardSpacingCheck {from:std.types.NonEmptyStr,to:std.types.NonEmptyStr,method:std.types.NonEmptyStr,reading_um:Int,reference_um:Int,observed_hole_diameter_um:Int,reference_hole_diameter_um:Int}
+type MeasuredCentreReading {from:std.types.NonEmptyStr,to:std.types.NonEmptyStr,along_axis:std.types.NonEmptyStr,distance_hundredths_mm:std.nat.Nat,cross_offset_bound_um:std.nat.Nat,projected_low_nm:Int,projected_high_nm:Int}
+type MeasuredMountReading {
+ datum:RasterDatum,edges:std.types.List<MeasuredOutlineEdge>,points:std.types.List<MeasuredMountPoint>,
+ envelope_width:std.measure.Micrometer,envelope_depth:std.measure.Micrometer,
+ published:std.types.List<PublishedExtent>,centre_readings:std.types.List<MeasuredCentreReading>,standard_features:std.types.List<StandardFeatureCorrespondence>,standard_spacing:std.types.List<StandardSpacingCheck>,photographs:std.types.List<product.electrical.photograph.Photograph>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,provenance:std.claim_evidence.EvidenceProvenance,standing:extdeps.external_authority.CitedFigureStanding
 }
 type BoardMountingReference
- = StandardLocationReference {roster:BoardStandardLocationRoster}
+ = StandardLocationReference {roster:extdeps.boards.types.BoardStandardLocationRoster}
  | ImageLocationReference {reading:ImageMountReading}
- | MountingReferencePending {read_obligation:NonEmptyStr}
+ | MeasuredLocationReference {reading:MeasuredMountReading}
+ | MountingReferencePending {read_obligation:std.types.NonEmptyStr}
 
-fn standard_location_reference(roster:BoardStandardLocationRoster?) -> BoardMountingReference {
+fn standard_location_reference(roster:extdeps.boards.types.BoardStandardLocationRoster?) -> BoardMountingReference {
  match roster {
- Present {value:r}=>StandardLocationReference {roster:r}
- Absent=>MountingReferencePending {read_obligation:"The board's standard-location roster refused: a corresponding letter does not resolve to exactly one location in the grid it names, or is listed twice. Correct the correspondence or the grid in the board's extdeps module."}
+ std.optional.Present {value:r}=>StandardLocationReference {roster:r}
+ std.optional.Absent=>MountingReferencePending {read_obligation:"The board's standard-location roster refused: a corresponding letter does not resolve to exactly one location in the grid it names, or is listed twice. Correct the correspondence or the grid in the board's extdeps module."}
  }
 }
 
 type FitConfirmedRoster
- = FitConfirmedRosterReady {roster:BoardStandardLocationRoster}
+ = FitConfirmedRosterReady {roster:extdeps.boards.types.BoardStandardLocationRoster}
  | FitBaseRosterRefused
- | FitContradictsRoster {location:MountingLocationId}
- | FitRecordDrifted {gauge:NonEmptyStr}
-fn same_gauge(x:FittedGauge,y:FittedGauge) -> Bool {
+ | FitContradictsRoster {location:extdeps.standards.motherboard_mounting_location.MountingLocationId}
+ | FitRecordDrifted {gauge:std.types.NonEmptyStr}
+fn same_gauge(x:product.printed_chassis.fit_observations.FittedGauge,y:product.printed_chassis.fit_observations.FittedGauge) -> Bool {
  x.name==y.name && x.a==y.a && x.b==y.b && x.a_along==y.a_along && x.a_depth==y.a_depth && x.b_along==y.b_along && x.b_depth==y.b_depth && x.hole_diameter==y.hole_diameter
 }
-fn fit_confirmation_for(roster:BoardStandardLocationRoster?,record:AltraFitGaugeSetProposition,current:List<FittedGauge>) -> FitConfirmedRoster {
+fn fit_confirmation_for(roster:extdeps.boards.types.BoardStandardLocationRoster?,record:product.printed_chassis.fit_observations.AltraFitGaugeSetProposition,current:std.types.List<product.printed_chassis.fit_observations.FittedGauge>) -> FitConfirmedRoster {
  if !record.every_gauge_seats {return confirm_holes_present_by_fit(roster:roster,gauged:[])}
  let unmatched=concat(filter(record.gauges,g=>count(filter(current,c=>same_gauge(x:c,y:g)))!=1),filter(current,c=>count(filter(record.gauges,g=>same_gauge(x:c,y:g)))!=1))
  match first(unmatched) {
- Present {value:g}=>FitRecordDrifted {gauge:g.name}
- Absent=>confirm_holes_present_by_fit(roster:roster,gauged:flat_map(record.gauges,g=>[g.a,g.b]))
+ std.optional.Present {value:g}=>FitRecordDrifted {gauge:g.name}
+ std.optional.Absent=>confirm_holes_present_by_fit(roster:roster,gauged:flat_map(record.gauges,g=>[g.a,g.b]))
  }
 }
-fn confirm_holes_present_by_fit(roster:BoardStandardLocationRoster?,gauged:List<MountingLocationId>) -> FitConfirmedRoster {
+fn confirm_holes_present_by_fit(roster:extdeps.boards.types.BoardStandardLocationRoster?,gauged:std.types.List<extdeps.standards.motherboard_mounting_location.MountingLocationId>) -> FitConfirmedRoster {
  match roster {
- Absent=>FitBaseRosterRefused
- Present {value:r}=>match first(filter(gauged,g=>count(filter(r.locations,x=>x.location==g && placement_admitted(standing:x.standing)))!=1)) {
- Present {value:l}=>FitContradictsRoster {location:l}
- Absent=>match board_standard_location_roster(grid:r.grid,locations:map(r.locations,x=>if count(filter(gauged,g=>g==x.location))>0 {board_location_correspondence(location:x.location,standing:confirmed_present(standing:x.standing))} else {x})) {
- Present {value:c}=>FitConfirmedRosterReady {roster:c}
- Absent=>FitBaseRosterRefused
+ std.optional.Absent=>FitBaseRosterRefused
+ std.optional.Present {value:r}=>match first(filter(gauged,g=>count(filter(r.locations,x=>x.location==g && placement_admitted(standing:x.standing)))!=1)) {
+ std.optional.Present {value:l}=>FitContradictsRoster {location:l}
+ std.optional.Absent=>match extdeps.boards.types.board_standard_location_roster(grid:r.grid,locations:map(r.locations,x=>if count(filter(gauged,g=>g==x.location))>0 {extdeps.boards.types.board_location_correspondence(location:x.location,standing:confirmed_present(standing:x.standing))} else {x})) {
+ std.optional.Present {value:c}=>FitConfirmedRosterReady {roster:c}
+ std.optional.Absent=>FitBaseRosterRefused
  }
  }
  }
@@ -70,26 +112,26 @@ fn confirm_holes_present_by_fit(roster:BoardStandardLocationRoster?,gauged:List<
 fn fit_confirmed_location_reference(confirmation:FitConfirmedRoster) -> BoardMountingReference {
  match confirmation {
  FitConfirmedRosterReady {roster:r}=>StandardLocationReference {roster:r}
- FitBaseRosterRefused=>standard_location_reference(roster:Absent)
- FitRecordDrifted {gauge:g}=>MountingReferencePending {read_obligation:concat("The recorded fit names gauge ",concat(g as String," but the gauges declared now are not the gauges that were printed and fitted (a gauge was moved, re-cut, added or dropped, or a coordinate behind it changed). Print and fit the current gauges, then record that fit in product.printed_chassis.fit_observations.")) as NonEmptyStr}
- FitContradictsRoster {location:l}=>MountingReferencePending {read_obligation:concat("A fit gauge is recorded as seating at location ",concat(standard_location_label(id:l)," where the board's roster admits no standoff (absent, directed empty, or undrawn). Recheck that gauge on the board, then correct either the fit record in product.printed_chassis.fit_observations or the correspondence in the board's extdeps module.")) as NonEmptyStr}
+ FitBaseRosterRefused=>standard_location_reference(roster:std.optional.Absent)
+ FitRecordDrifted {gauge:g}=>MountingReferencePending {read_obligation:concat("The recorded fit names gauge ",concat(g as String," but the gauges declared now are not the gauges that were printed and fitted (a gauge was moved, re-cut, added or dropped, or a coordinate behind it changed). Print and fit the current gauges, then record that fit in product.printed_chassis.fit_observations.")) as std.types.NonEmptyStr}
+ FitContradictsRoster {location:l}=>MountingReferencePending {read_obligation:concat("A fit gauge is recorded as seating at location ",concat(standard_location_label(id:l)," where the board's roster admits no standoff (absent, directed empty, or undrawn). Recheck that gauge on the board, then correct either the fit record in product.printed_chassis.fit_observations or the correspondence in the board's extdeps module.")) as std.types.NonEmptyStr}
  }
 }
-fn confirmed_present(standing:BoardLocationStanding) -> BoardLocationStanding {
- match standing {HoleCorrespondenceInferred=>HolePhysicallyConfirmedPresent _=>standing}
+fn confirmed_present(standing:extdeps.boards.types.BoardLocationStanding) -> extdeps.boards.types.BoardLocationStanding {
+ match standing {extdeps.boards.types.HoleCorrespondenceInferred=>extdeps.boards.types.HolePhysicallyConfirmedPresent _=>standing}
 }
-fn location_standing_label(standing:BoardLocationStanding) -> String {
+fn location_standing_label(standing:extdeps.boards.types.BoardLocationStanding) -> String {
  match standing {
- HoleCorrespondenceInferred=>"inferred from the vendor's figure"
- HolePositionEstimatedFromImage=>"estimated from an image"
- HoleAbsenceExplicitlyDirected=>"vendor directs no standoff"
- HoleNotObservedInDrawing=>"not drawn by the vendor"
- HolePhysicallyConfirmedPresent=>"confirmed present by fit"
- HolePhysicallyConfirmedAbsent=>"confirmed absent by fit"
+ extdeps.boards.types.HoleCorrespondenceInferred=>"inferred from the vendor's figure"
+ extdeps.boards.types.HolePositionEstimatedFromImage=>"estimated from an image"
+ extdeps.boards.types.HoleAbsenceExplicitlyDirected=>"vendor directs no standoff"
+ extdeps.boards.types.HoleNotObservedInDrawing=>"not drawn by the vendor"
+ extdeps.boards.types.HolePhysicallyConfirmedPresent=>"confirmed present by fit"
+ extdeps.boards.types.HolePhysicallyConfirmedAbsent=>"confirmed absent by fit"
  }
 }
 
-data jade_candidate_mount_pixels:List<CandidateMountPixel> = [
+data jade_candidate_mount_pixels:std.types.List<CandidateMountPixel> = [
  CandidateMountPixel {id:"J01",x:496,y:604},CandidateMountPixel {id:"J02",x:702,y:604},
  CandidateMountPixel {id:"J03",x:405,y:829},CandidateMountPixel {id:"J04",x:821,y:831},
  CandidateMountPixel {id:"J05",x:490,y:859},CandidateMountPixel {id:"J06",x:663,y:859},
@@ -102,57 +144,151 @@ data jade_candidate_mount_pixels:List<CandidateMountPixel> = [
 data jade_raster_calibration:RasterCalibration = RasterCalibration {
  left_px:394,right_px:830,front_px:594,rear_px:1083,
  page:9,figure:1,pixels_per_point:2,datum:FrontLeftBoundingBoxXRightDepthRear {},
- width:mt_jade_motherboard_mechanical.outline_width,depth:mt_jade_motherboard_mechanical.outline_depth
+ width:extdeps.ocp.mt_jade.platform.mt_jade_motherboard_mechanical.outline_width,depth:extdeps.ocp.mt_jade.platform.mt_jade_motherboard_mechanical.outline_depth
 }
 data jade_image_mount_reading:ImageMountReading = ImageMountReading {
  calibration:jade_raster_calibration,candidates:jade_candidate_mount_pixels,
- source:mt_jade_subject_authority_anchor,source_read:mt_jade_mirror_citation_read_receipt,
- standing:HolePositionEstimatedFromImage,coverage:VisibleCandidatesIncomplete {},accuracy:AccuracyUnestablished {}
+ source:extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,source_read:gunbc.specification_citation_read_provenance.mt_jade_mirror_citation_read_receipt,
+ standing:extdeps.boards.types.HolePositionEstimatedFromImage,coverage:VisibleCandidatesIncomplete {},accuracy:AccuracyUnestablished {}
 }
-fn image_from_left_um(c:RasterCalibration,p:CandidateMountPixel) -> Int {(p.x-c.left_px)*micrometer_count(m:c.width)/(c.right_px-c.left_px)}
-fn image_from_front_um(c:RasterCalibration,p:CandidateMountPixel) -> Int {(p.y-c.front_px)*micrometer_count(m:c.depth)/(c.rear_px-c.front_px)}
+fn image_from_left_um(c:RasterCalibration,p:CandidateMountPixel) -> Int {(p.x-c.left_px)*std.measure.micrometer_count(m:c.width)/(c.right_px-c.left_px)}
+fn image_from_front_um(c:RasterCalibration,p:CandidateMountPixel) -> Int {(p.y-c.front_px)*std.measure.micrometer_count(m:c.depth)/(c.rear_px-c.front_px)}
 fn jade_from_left_um(p:CandidateMountPixel) -> Int {image_from_left_um(c:jade_raster_calibration,p:p)}
 fn jade_from_front_um(p:CandidateMountPixel) -> Int {image_from_front_um(c:jade_raster_calibration,p:p)}
-fn cited_figure_json(standing:CitedFigureStanding) -> JsonValue {
+fn cited_figure_json(standing:extdeps.external_authority.CitedFigureStanding) -> extdeps.languages.json.emit.JsonValue {
  match standing {
- CitedToAuthority {authority:a}=>json_object(members:[json_kv(key:"source",value:json_string(s:uri_wire(uri:a.uri) as String)),json_kv(key:"standing",value:json_string(s:"cited"))])
- TranscribedUncited {read_obligation:o}=>json_object(members:[json_kv(key:"standing",value:json_string(s:"transcribed; read required")),json_kv(key:"read_obligation",value:json_string(s:o as String))])
- ObservedByReceipt {observed:r}=>json_object(members:[json_kv(key:"standing",value:json_string(s:"observed by receipt")),json_kv(key:"receipt_module",value:json_string(s:observed_receipt_ref(observed:r).module_path as String)),json_kv(key:"receipt_decl",value:json_string(s:observed_receipt_ref(observed:r).decl_name as String))])
+ extdeps.external_authority.CitedToAuthority {authority:a}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"source",value:extdeps.languages.json.emit.json_string(s:extdeps.uri.uri_wire(uri:a.uri) as String)),extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"cited"))])
+ extdeps.external_authority.TranscribedUncited {read_obligation:o}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"transcribed; read required")),extdeps.languages.json.emit.json_kv(key:"read_obligation",value:extdeps.languages.json.emit.json_string(s:o as String))])
+ extdeps.external_authority.ObservedByReceipt {observed:r}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"observed by receipt")),extdeps.languages.json.emit.json_kv(key:"receipt_module",value:extdeps.languages.json.emit.json_string(s:extdeps.external_authority.observed_receipt_ref(observed:r).module_path as String)),extdeps.languages.json.emit.json_kv(key:"receipt_decl",value:extdeps.languages.json.emit.json_string(s:extdeps.external_authority.observed_receipt_ref(observed:r).decl_name as String))])
  }
 }
-fn placement_admitted(standing:BoardLocationStanding) -> Bool {
- match standoff_placement(standing:standing) {StandoffAdmitted=>true StandoffProhibited {cause:_}=>false}
+fn placement_admitted(standing:extdeps.boards.types.BoardLocationStanding) -> Bool {
+ match extdeps.boards.types.standoff_placement(standing:standing) {extdeps.boards.types.StandoffAdmitted=>true extdeps.boards.types.StandoffProhibited {cause:_}=>false}
 }
-fn standard_location_label(id:MountingLocationId) -> String {
- match id {LocA=>"A" LocB=>"B" LocC=>"C" LocF=>"F" LocG=>"G" LocH=>"H" LocJ=>"J" LocK=>"K" LocL=>"L" LocM=>"M" LocR=>"R" LocS=>"S"}
+fn standard_location_label(id:extdeps.standards.motherboard_mounting_location.MountingLocationId) -> String {
+ match id {extdeps.standards.motherboard_mounting_location.LocA=>"A" extdeps.standards.motherboard_mounting_location.LocB=>"B" extdeps.standards.motherboard_mounting_location.LocC=>"C" extdeps.standards.motherboard_mounting_location.LocF=>"F" extdeps.standards.motherboard_mounting_location.LocG=>"G" extdeps.standards.motherboard_mounting_location.LocH=>"H" extdeps.standards.motherboard_mounting_location.LocJ=>"J" extdeps.standards.motherboard_mounting_location.LocK=>"K" extdeps.standards.motherboard_mounting_location.LocL=>"L" extdeps.standards.motherboard_mounting_location.LocM=>"M" extdeps.standards.motherboard_mounting_location.LocR=>"R" extdeps.standards.motherboard_mounting_location.LocS=>"S"}
 }
-fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
+fn nm_pair(i:product.printed_chassis.keyhole_stud_fit.NmInterval) -> extdeps.languages.json.emit.JsonValue {extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:i.low_nm),extdeps.languages.json.emit.json_int(n:i.high_nm)])}
+fn stud_fit_json(fit:product.printed_chassis.keyhole_stud_fit.KeyholeStudFit,frame:product.electrical.photograph.Photograph) -> extdeps.languages.json.emit.JsonValue {
+ let photo=extdeps.languages.json.emit.json_kv(key:"photograph",value:extdeps.languages.json.emit.json_string(s:product.electrical.photograph.store_link(s:frame.store)))
+ match fit {
+  product.printed_chassis.keyhole_stud_fit.StudGeometryCompatible {entry_clearance:e,neck_side_play:n,rim_overlap_per_side:o,axial_play:a,underside_clearance:u,travel_to_slot_end:t}=>extdeps.languages.json.emit.json_object(members:[photo,
+   extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"geometry compatible: the rim passes the entry, the neck passes the slot, the rim overlaps the slot and the board fits under it; capture needs the locked travel")),
+   extdeps.languages.json.emit.json_kv(key:"entry_clearance_nm",value:nm_pair(i:e)),
+   extdeps.languages.json.emit.json_kv(key:"neck_side_play_nm",value:nm_pair(i:n)),
+   extdeps.languages.json.emit.json_kv(key:"rim_overlap_per_side_nm",value:nm_pair(i:o)),
+   extdeps.languages.json.emit.json_kv(key:"axial_play_nm",value:nm_pair(i:a)),
+   extdeps.languages.json.emit.json_kv(key:"underside_clearance_nm",value:nm_pair(i:u)),
+   extdeps.languages.json.emit.json_kv(key:"travel_to_slot_end_nm",value:nm_pair(i:t)),
+   extdeps.languages.json.emit.json_kv(key:"locked_travel",value:extdeps.languages.json.emit.json_string(s:"unmeasured: the board's slide from drop-in until N1 and N2 align"))])
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotPassEntry {rim:_,entry:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the rim does not pass the keyhole entry"))])
+  product.printed_chassis.keyhole_stud_fit.NeckDoesNotPassSlot {neck:_,slot:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the neck does not pass the slot"))])
+  product.printed_chassis.keyhole_stud_fit.RimDoesNotOverlapSlot {rim:_,slot:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the rim does not overlap the slot"))])
+  product.printed_chassis.keyhole_stud_fit.BoardDoesNotFitUnderRim {board:_,gap:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the board does not fit under the rim"))])
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotClearUnderside {seat:_,protrusion:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the seat does not clear the underside"))])
+  product.printed_chassis.keyhole_stud_fit.KeyholeTooShortForTravel {length:_,entry:_,neck:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the keyhole is too short for the neck to travel"))])
+  product.printed_chassis.keyhole_stud_fit.SeatDoesNotSupportBoard {base:_,entry:_}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:"refused: the seat is not wider than the keyhole entry, so the board does not rest on it"))])
+  product.printed_chassis.keyhole_stud_fit.StudProfileInconsistent {defect:d}=>extdeps.languages.json.emit.json_object(members:[photo,extdeps.languages.json.emit.json_kv(key:"verdict",value:extdeps.languages.json.emit.json_string(s:match d {product.printed_chassis.keyhole_stud_fit.TipWiderThanRim=>"refused: the tip reads wider than the rim" product.printed_chassis.keyhole_stud_fit.NeckNotNarrowerThanRim=>"refused: the neck does not read narrower than the rim" product.printed_chassis.keyhole_stud_fit.OverallBelowSeatAndGap=>"refused: the overall height reads at or below the seat height plus the gap under the rim"}))])
+ }
+}
+fn measured_fastening_json(f:MeasuredMountFastening) -> extdeps.languages.json.emit.JsonValue {
+ match f {
+ KeyholeLocatorsWithLockScrews {locator:l,capture:cap,original_stud:os,original_stud_frame:osf,original_stud_precision:osp,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks,evidence:ev}=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"form",value:extdeps.languages.json.emit.json_string(s:"slide-and-lock: each keyhole drops over a locator and slides to its narrow end, then lock screws stop it sliding back")),
+ extdeps.languages.json.emit.json_kv(key:"locator",value:extdeps.languages.json.emit.json_object(members:[
+  extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:match l {ConeLocatorProposedByOperator=>"proposed by the operator: a cone centred on each keyhole's round end, its tip entering the slot and its body seating in the round end"})),
+  extdeps.languages.json.emit.json_kv(key:"base_diameter_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:b))),
+  extdeps.languages.json.emit.json_kv(key:"slant_height_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:h)))])),
+ extdeps.languages.json.emit.json_kv(key:"capture",value:extdeps.languages.json.emit.json_string(s:match cap {CaptureAgainstLiftUnestablished=>"unestablished: a cone locates the board but has no head to hold it against lifting, and the lock screws' carrying capacity is not shown; the chassis's original headed studs are the reference until measured" RimOverlapsSlotLockedTravelUnmeasured=>"geometric only: the measured original stud's rim overlaps the keyhole slot and the board fits under it; whether a copy holds the board against lifting depends on the locked travel to where N1 and N2 align, which is not measured, and on the stud's carrying capacity, which is not shown"})),
+ extdeps.languages.json.emit.json_kv(key:"original_stud",value:stud_fit_json(fit:os,frame:osf)),
+ extdeps.languages.json.emit.json_kv(key:"original_stud_precision",value:extdeps.languages.json.emit.json_string(s:match osp {CaliperResolutionAssumedGapApproximate=>"assumed: the observer read the stud, keyhole and board with calipers to 0.1 mm, taken as plus or minus 0.05 mm without a stated uncertainty; the gap under the rim was stated as approximately 2.2 mm and is taken as plus or minus 0.1 mm"})),
+ extdeps.languages.json.emit.json_kv(key:"underside_protrusion_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:ul),extdeps.languages.json.emit.json_int(n:uh)])),
+ extdeps.languages.json.emit.json_kv(key:"underside_coverage",value:extdeps.languages.json.emit.json_string(s:match c {BackplatesTallestPerOperator=>"the socket backplates are the tallest underside feature, as the observer stated; only the backplates were measured"})),
+ extdeps.languages.json.emit.json_kv(key:"evidence",value:extdeps.languages.json.emit.json_array(elements:map(ev,e=>extdeps.languages.json.emit.json_string(s:e as String)))),
+ extdeps.languages.json.emit.json_kv(key:"locks",value:extdeps.languages.json.emit.json_array(elements:map(ks,k=>extdeps.languages.json.emit.json_object(members:[
+  extdeps.languages.json.emit.json_kv(key:"silkscreen",value:extdeps.languages.json.emit.json_string(s:k.silkscreen)),
+  extdeps.languages.json.emit.json_kv(key:"thread_outside_diameter_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:k.thread_diameter_low_nm),extdeps.languages.json.emit.json_int(n:k.thread_diameter_high_nm)])),
+  extdeps.languages.json.emit.json_kv(key:"position",value:match k.position {LockScrewTriangleInfeasible {diagonal_high_nm:dh,perpendicular_low_nm:pl}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"refused",value:extdeps.languages.json.emit.json_string(s:"the diagonal reading is shorter than the perpendicular reading even at their widest, so no right triangle places this screw")),extdeps.languages.json.emit.json_kv(key:"diagonal_high_nm",value:extdeps.languages.json.emit.json_int(n:dh)),extdeps.languages.json.emit.json_kv(key:"perpendicular_low_nm",value:extdeps.languages.json.emit.json_int(n:pl))]) LockScrewReadingBeyondArithmetic {largest_nm:lg}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"refused",value:extdeps.languages.json.emit.json_string(s:"a reading is longer than the triangle arithmetic squares without overflow")),extdeps.languages.json.emit.json_kv(key:"largest_nm",value:extdeps.languages.json.emit.json_int(n:lg))]) LockScrewPositionFromSurveyedEdges {placement:pl,assignment:a,contact:ct,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>extdeps.languages.json.emit.json_object(members:[
+   extdeps.languages.json.emit.json_kv(key:"placement",value:extdeps.languages.json.emit.json_string(s:match pl {PlacedFromTwoEdgeOffsets=>"a centre offset read from each of two surveyed edges" PlacedFromEdgeOffsetAndCornerDiagonal=>"a centre offset read from one surveyed edge and a centre-to-corner diagonal, the other leg derived from the two"})),
+   extdeps.languages.json.emit.json_kv(key:"contact",value:extdeps.languages.json.emit.json_string(s:match ct {ReadToCentreStatedByOperator=>"read to the screw's centre, as the observer stated" ReadToCentreAssumed=>"assumed read to the screw's centre; the observer did not state the contact point"})),
+   extdeps.languages.json.emit.json_kv(key:"edge_assignment",value:extdeps.languages.json.emit.json_string(s:match a {SpanStatedByOperator=>"stated by the observer" SpanPairOrderInferredFromPhotograph=>"which edge each reading runs from was inferred from a photograph"})),
+   extdeps.languages.json.emit.json_kv(key:"from_left_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:xl),extdeps.languages.json.emit.json_int(n:xh)])),
+   extdeps.languages.json.emit.json_kv(key:"from_front_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:yl),extdeps.languages.json.emit.json_int(n:yh)]))])})]))))])
+ }
+}
+fn mounting_reference_json(reference:BoardMountingReference) -> extdeps.languages.json.emit.JsonValue {
  match reference {
- MountingReferencePending {read_obligation:o}=>json_object(members:[json_kv(key:"kind",value:json_string(s:"pending")),json_kv(key:"read_obligation",value:json_string(s:o as String))])
- StandardLocationReference {roster:roster}=>json_object(members:[
- json_kv(key:"kind",value:json_string(s:"standard-location-correspondence")),
- json_kv(key:"grid",value:json_string(s:standard_mounting_grid_label(grid:roster.grid) as String)),
- json_kv(key:"locations",value:json_array(elements:map(roster.locations,r=>json_object(members:[
- json_kv(key:"location",value:json_string(s:standard_location_label(id:r.location))),
- json_kv(key:"standoff_admitted",value:json_bool(b:placement_admitted(standing:r.standing))),
- json_kv(key:"standing",value:json_string(s:location_standing_label(standing:r.standing))),
- json_kv(key:"standard_coordinates",value:json_array(elements:map(filter(standard_mounting_grid_locations(grid:roster.grid),m=>m.id==r.location),m=>json_object(members:[json_kv(key:"along_rear_edge_um",value:json_int(n:micrometer_count(m:m.along_rear_edge))),json_kv(key:"depth_from_rear_edge_um",value:json_int(n:micrometer_count(m:m.depth_from_rear_edge)))]))))
+ MountingReferencePending {read_obligation:o}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"kind",value:extdeps.languages.json.emit.json_string(s:"pending")),extdeps.languages.json.emit.json_kv(key:"read_obligation",value:extdeps.languages.json.emit.json_string(s:o as String))])
+ StandardLocationReference {roster:roster}=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"kind",value:extdeps.languages.json.emit.json_string(s:"standard-location-correspondence")),
+ extdeps.languages.json.emit.json_kv(key:"grid",value:extdeps.languages.json.emit.json_string(s:extdeps.standards.motherboard_mounting_grid.standard_mounting_grid_label(grid:roster.grid) as String)),
+ extdeps.languages.json.emit.json_kv(key:"locations",value:extdeps.languages.json.emit.json_array(elements:map(roster.locations,r=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"location",value:extdeps.languages.json.emit.json_string(s:standard_location_label(id:r.location))),
+ extdeps.languages.json.emit.json_kv(key:"standoff_admitted",value:extdeps.languages.json.emit.json_bool(b:placement_admitted(standing:r.standing))),
+ extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:location_standing_label(standing:r.standing))),
+ extdeps.languages.json.emit.json_kv(key:"standard_coordinates",value:extdeps.languages.json.emit.json_array(elements:map(filter(extdeps.standards.motherboard_mounting_grid.standard_mounting_grid_locations(grid:roster.grid),m=>m.id==r.location),m=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"along_rear_edge_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:m.along_rear_edge))),extdeps.languages.json.emit.json_kv(key:"depth_from_rear_edge_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:m.depth_from_rear_edge)))]))))
  ]))))])
- ImageLocationReference {reading:r}=>json_object(members:[
- json_kv(key:"kind",value:json_string(s:"image-derived-candidates")),
- json_kv(key:"source",value:json_string(s:uri_wire(uri:r.source.uri) as String)),
- json_kv(key:"source_read_subject",value:json_string(s:concat(r.source_read.subject.module_path,concat(".",r.source_read.subject.decl_name)))),
- json_kv(key:"page",value:json_int(n:r.calibration.page)),json_kv(key:"figure",value:json_int(n:r.calibration.figure)),
- json_kv(key:"pixels_per_point",value:json_int(n:r.calibration.pixels_per_point)),
- json_kv(key:"raster_bounds",value:json_array(elements:map([r.calibration.left_px,r.calibration.right_px,r.calibration.front_px,r.calibration.rear_px],n=>json_int(n:n)))),
- json_kv(key:"datum",value:json_string(s:match r.calibration.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left bounding-box corner; X right, depth rearward. Bounding box is not routed PCB outline."})),
- json_kv(key:"coverage",value:json_string(s:match r.coverage {VisibleCandidatesIncomplete {}=>"visible candidates only; incomplete"})),
- json_kv(key:"coordinate_table_markdown",value:json_string(s:image_candidate_table_markdown(reading:r))),
- json_kv(key:"accuracy_bound_um",value:match r.accuracy {AccuracyUnestablished {}=>json_null()}),
- json_kv(key:"candidates",value:json_array(elements:map(r.candidates,p=>json_object(members:[
- json_kv(key:"id",value:json_string(s:p.id)),json_kv(key:"from_left_um",value:json_int(n:image_from_left_um(c:r.calibration,p:p))),
- json_kv(key:"from_front_um",value:json_int(n:image_from_front_um(c:r.calibration,p:p))),
- json_kv(key:"diameter_um",value:json_null()),json_kv(key:"standoff_admitted",value:json_bool(b:placement_admitted(standing:r.standing)))
+ MeasuredLocationReference {reading:r}=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"kind",value:extdeps.languages.json.emit.json_string(s:"measured-survey")),
+ extdeps.languages.json.emit.json_kv(key:"evidence",value:cited_figure_json(standing:r.standing)),
+ extdeps.languages.json.emit.json_kv(key:"provenance",value:extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"entity",value:extdeps.languages.json.emit.json_string(s:r.provenance.entity as String)),extdeps.languages.json.emit.json_kv(key:"activity",value:extdeps.languages.json.emit.json_string(s:r.provenance.activity as String)),extdeps.languages.json.emit.json_kv(key:"agent",value:extdeps.languages.json.emit.json_string(s:r.provenance.agent as String))])),
+ extdeps.languages.json.emit.json_kv(key:"datum",value:extdeps.languages.json.emit.json_string(s:match r.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left corner of the measured outline's bounding box; X right from the left edge, depth rearward from the front edge."})),
+ extdeps.languages.json.emit.json_kv(key:"fastening",value:measured_fastening_json(f:r.fastening)),
+ extdeps.languages.json.emit.json_kv(key:"photographs",value:extdeps.languages.json.emit.json_array(elements:map(r.photographs,ph=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"file_name",value:extdeps.languages.json.emit.json_string(s:product.electrical.photograph.store_file_name(s:ph.store) as String)),extdeps.languages.json.emit.json_kv(key:"sha256",value:extdeps.languages.json.emit.json_string(s:ph.content.hex as String)),extdeps.languages.json.emit.json_kv(key:"link",value:extdeps.languages.json.emit.json_string(s:product.electrical.photograph.store_link(s:ph.store)))])))),
+ extdeps.languages.json.emit.json_kv(key:"coverage",value:extdeps.languages.json.emit.json_string(s:match r.coverage {KeyholePadsOnly=>"keyhole pads only; square pads, riser holes and threaded standoffs are not measured"})),
+ extdeps.languages.json.emit.json_kv(key:"resolution",value:extdeps.languages.json.emit.json_string(s:match r.resolution {ResolutionAssumedFromStatedUnit=>"assumed: each reading good to half its stated unit (tape 1/32 in, ruler 0.5 mm or 0.25 mm, micrometer 0.005 mm; a flush statement to 0.5 mm); instrument accuracy and centring error are not established; not stated by the observer"})),
+ extdeps.languages.json.emit.json_kv(key:"envelope_um",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:r.envelope_width)),extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:r.envelope_depth))])),
+ extdeps.languages.json.emit.json_kv(key:"edges",value:extdeps.languages.json.emit.json_array(elements:map(r.edges,e=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"edge",value:extdeps.languages.json.emit.json_string(s:e.letter)),extdeps.languages.json.emit.json_kv(key:"place",value:extdeps.languages.json.emit.json_string(s:e.place)),extdeps.languages.json.emit.json_kv(key:"axis",value:extdeps.languages.json.emit.json_string(s:e.axis)),extdeps.languages.json.emit.json_kv(key:"low_nm",value:extdeps.languages.json.emit.json_int(n:e.low_nm)),extdeps.languages.json.emit.json_kv(key:"high_nm",value:extdeps.languages.json.emit.json_int(n:e.high_nm))])))),
+ extdeps.languages.json.emit.json_kv(key:"points",value:extdeps.languages.json.emit.json_array(elements:map(r.points,p=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"label",value:extdeps.languages.json.emit.json_string(s:p.label)),
+ extdeps.languages.json.emit.json_kv(key:"feature",value:extdeps.languages.json.emit.json_string(s:match p.kind {KeyholePadRoundEnd=>"keyhole pad, centre of the round end"})),
+ extdeps.languages.json.emit.json_kv(key:"pair_assignment",value:extdeps.languages.json.emit.json_string(s:match p.assignment {SpanStatedByOperator=>"stated by the observer" SpanPairOrderInferredFromPhotograph=>"which reading belongs to which edge was inferred from a photograph"})),
+ extdeps.languages.json.emit.json_kv(key:"from_left_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:p.from_left_low_nm),extdeps.languages.json.emit.json_int(n:p.from_left_high_nm)])),
+ extdeps.languages.json.emit.json_kv(key:"from_front_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:p.from_front_low_nm),extdeps.languages.json.emit.json_int(n:p.from_front_high_nm)]))
+ ])))),
+ extdeps.languages.json.emit.json_kv(key:"centre_readings",value:extdeps.languages.json.emit.json_array(elements:map(r.centre_readings,c=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"from",value:extdeps.languages.json.emit.json_string(s:c.from)),extdeps.languages.json.emit.json_kv(key:"to",value:extdeps.languages.json.emit.json_string(s:c.to)),extdeps.languages.json.emit.json_kv(key:"projected_axis",value:extdeps.languages.json.emit.json_string(s:c.along_axis)),
+ extdeps.languages.json.emit.json_kv(key:"distance_hundredths_mm",value:extdeps.languages.json.emit.json_int(n:c.distance_hundredths_mm)),
+ extdeps.languages.json.emit.json_kv(key:"cross_offset_bound_um",value:extdeps.languages.json.emit.json_int(n:c.cross_offset_bound_um)),
+ extdeps.languages.json.emit.json_kv(key:"projected_along_axis_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:c.projected_low_nm),extdeps.languages.json.emit.json_int(n:c.projected_high_nm)]))
+ ])))),
+ extdeps.languages.json.emit.json_kv(key:"standard_features",value:extdeps.languages.json.emit.json_array(elements:map(r.standard_features,f=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"label",value:extdeps.languages.json.emit.json_string(s:f.label)),extdeps.languages.json.emit.json_kv(key:"feature",value:extdeps.languages.json.emit.json_string(s:f.feature)),
+ extdeps.languages.json.emit.json_kv(key:"source",value:extdeps.languages.json.emit.json_string(s:extdeps.uri.uri_wire(uri:f.source.uri) as String)),
+ extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:match f.standing {CorrespondenceInferredDespiteUnexplainedOffset=>"inferred by the assistant at the operator's request, the operator having declined further measurement: the observed hole diameter, the spacing proportions and the cutout width agree with the reference, while the spacing readings do not reconcile with it under the recalled contact method; positions are the reference placed on the surveyed cutout, not measured"})),
+ extdeps.languages.json.emit.json_kv(key:"label_assignment",value:extdeps.languages.json.emit.json_string(s:match f.label_standing {LabelRowOrderInferredFromPhotograph=>"which label sits nearest the cutout floor was read from a photograph; the spacing readings are symmetric and cannot confirm it"})),
+ extdeps.languages.json.emit.json_kv(key:"placement",value:extdeps.languages.json.emit.json_string(s:match f.placement {OffsetFromEachSurveyedWall=>"each column is placed at the reference offset outside its own surveyed wall, so the columns' separation follows the surveyed cutout width rather than the reference width"})),
+ extdeps.languages.json.emit.json_kv(key:"from_left_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:f.from_left_low_nm),extdeps.languages.json.emit.json_int(n:f.from_left_high_nm)])),
+ extdeps.languages.json.emit.json_kv(key:"from_front_nm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:f.from_front_low_nm),extdeps.languages.json.emit.json_int(n:f.from_front_high_nm)]))
+ ])))),
+ extdeps.languages.json.emit.json_kv(key:"standard_spacing_checks",value:extdeps.languages.json.emit.json_array(elements:map(r.standard_spacing,c=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"from",value:extdeps.languages.json.emit.json_string(s:c.from)),extdeps.languages.json.emit.json_kv(key:"to",value:extdeps.languages.json.emit.json_string(s:c.to)),extdeps.languages.json.emit.json_kv(key:"method",value:extdeps.languages.json.emit.json_string(s:c.method)),
+ extdeps.languages.json.emit.json_kv(key:"reading_um",value:extdeps.languages.json.emit.json_int(n:c.reading_um)),extdeps.languages.json.emit.json_kv(key:"reference_um",value:extdeps.languages.json.emit.json_int(n:c.reference_um)),
+ extdeps.languages.json.emit.json_kv(key:"observed_hole_diameter_um",value:extdeps.languages.json.emit.json_int(n:c.observed_hole_diameter_um)),extdeps.languages.json.emit.json_kv(key:"reference_hole_diameter_um",value:extdeps.languages.json.emit.json_int(n:c.reference_hole_diameter_um)),
+ extdeps.languages.json.emit.json_kv(key:"reading_minus_reference_um",value:extdeps.languages.json.emit.json_int(n:c.reading_um-c.reference_um)),
+ extdeps.languages.json.emit.json_kv(key:"if_recalled_outer_contact_centre_minus_reference_um",value:extdeps.languages.json.emit.json_int(n:c.reading_um-c.observed_hole_diameter_um-c.reference_um))
+ ])))),
+ extdeps.languages.json.emit.json_kv(key:"published_extents",value:extdeps.languages.json.emit.json_array(elements:map(r.published,x=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"source",value:extdeps.languages.json.emit.json_string(s:extdeps.uri.uri_wire(uri:x.source.uri) as String)),
+ extdeps.languages.json.emit.json_kv(key:"width_minus_envelope_um",value:extdeps.languages.json.emit.json_int(n:(std.measure.micrometer_count(m:x.width) as Int)-(std.measure.micrometer_count(m:r.envelope_width) as Int))),
+ extdeps.languages.json.emit.json_kv(key:"depth_minus_envelope_um",value:extdeps.languages.json.emit.json_int(n:(std.measure.micrometer_count(m:x.depth) as Int)-(std.measure.micrometer_count(m:r.envelope_depth) as Int)))
+ ]))))
+ ])
+ ImageLocationReference {reading:r}=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"kind",value:extdeps.languages.json.emit.json_string(s:"image-derived-candidates")),
+ extdeps.languages.json.emit.json_kv(key:"source",value:extdeps.languages.json.emit.json_string(s:extdeps.uri.uri_wire(uri:r.source.uri) as String)),
+ extdeps.languages.json.emit.json_kv(key:"source_read_subject",value:extdeps.languages.json.emit.json_string(s:concat(r.source_read.subject.module_path,concat(".",r.source_read.subject.decl_name)))),
+ extdeps.languages.json.emit.json_kv(key:"page",value:extdeps.languages.json.emit.json_int(n:r.calibration.page)),extdeps.languages.json.emit.json_kv(key:"figure",value:extdeps.languages.json.emit.json_int(n:r.calibration.figure)),
+ extdeps.languages.json.emit.json_kv(key:"pixels_per_point",value:extdeps.languages.json.emit.json_int(n:r.calibration.pixels_per_point)),
+ extdeps.languages.json.emit.json_kv(key:"raster_bounds",value:extdeps.languages.json.emit.json_array(elements:map([r.calibration.left_px,r.calibration.right_px,r.calibration.front_px,r.calibration.rear_px],n=>extdeps.languages.json.emit.json_int(n:n)))),
+ extdeps.languages.json.emit.json_kv(key:"datum",value:extdeps.languages.json.emit.json_string(s:match r.calibration.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left bounding-box corner; X right, depth rearward. Bounding box is not routed PCB outline."})),
+ extdeps.languages.json.emit.json_kv(key:"coverage",value:extdeps.languages.json.emit.json_string(s:match r.coverage {VisibleCandidatesIncomplete {}=>"visible candidates only; incomplete"})),
+ extdeps.languages.json.emit.json_kv(key:"coordinate_table_markdown",value:extdeps.languages.json.emit.json_string(s:image_candidate_table_markdown(reading:r))),
+ extdeps.languages.json.emit.json_kv(key:"accuracy_bound_um",value:match r.accuracy {AccuracyUnestablished {}=>extdeps.languages.json.emit.json_null()}),
+ extdeps.languages.json.emit.json_kv(key:"candidates",value:extdeps.languages.json.emit.json_array(elements:map(r.candidates,p=>extdeps.languages.json.emit.json_object(members:[
+ extdeps.languages.json.emit.json_kv(key:"id",value:extdeps.languages.json.emit.json_string(s:p.id)),extdeps.languages.json.emit.json_kv(key:"from_left_um",value:extdeps.languages.json.emit.json_int(n:image_from_left_um(c:r.calibration,p:p))),
+ extdeps.languages.json.emit.json_kv(key:"from_front_um",value:extdeps.languages.json.emit.json_int(n:image_from_front_um(c:r.calibration,p:p))),
+ extdeps.languages.json.emit.json_kv(key:"diameter_um",value:extdeps.languages.json.emit.json_null()),extdeps.languages.json.emit.json_kv(key:"standoff_admitted",value:extdeps.languages.json.emit.json_bool(b:placement_admitted(standing:r.standing)))
  ]))))
  ])
  }

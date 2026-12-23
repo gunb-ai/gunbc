@@ -1,122 +1,102 @@
 module test.claim.machine_intake.mtcollins1_census_image_publish_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import std.optional { Present }
-import extdeps.provisioning.ubuntu_seeded_install_media_remaster { SeededInstallMediaStageOutcome, SeededInstallMediaStaged, SeededInstallMediaStageRefused }
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuilt, ubuntu_seeded_install_media_built }
-import gunbc.host_command_binding { Removed, RemovalUnconfirmed, CreationNotRequested, CreationUnconfirmed, HostFileWriteNotConverged, HostFileWriteRefused }
-import gunbc.provisioning.seeded_install_media_publish { SeededImagePublication, SeededImagePublished, SeededImageAlreadyPublished, SeededImagePublicationRefused, SeededImagePublishedRecordNotWritten, seeded_image_publication_after_record }
-import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_image, CensusImageDerived, CensusImageRefused }
-import gunbc.machine_intake.mtcollins1_census_member_readback {
-  CensusMemberReadback, BootChainIdenticalToStock, BootChainFirstDifference, CasperKernel,
-}
-import gunbc.host.boot_medium { bmc_boot_image_export }
-import gunbc.machine_intake.boot_image_export_ownership { srv2_account_key_for_name, boot_image_export_ownership_requirement }
-import gunbc.fleet.fleet_posix_accounts { fleet_account_key_matches }
-import gunbc.machine_intake.mtcollins1_census_image_publish {
-  CensusRegression, RegressionReproduced, RegressionDiverged, RegressionUnbuilt, RegressionNotApplicable,
-  census_regression_of, census_regression_holds,
-  CensusPublishAttempt, CensusPublishStoppedAtRegression, CensusPublishRan,
-  census_publish_attempt_of, census_publish_attempt_holds, render_census_publish_attempt,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data pinned: NonEmptyStr = "eb23f1746e33cab008317a604d6f27527579d44db95923cbcf351290ecb90a0d"
-data other_build: NonEmptyStr = "d27d584dc8d2c64ad92026cf8a3defb0f8b3ca26199a940dc1ec9cc8c9ee2c18"
-data pinned_key: NonEmptyStr = "bf916c060d072e72"
+data pinned: std.types.NonEmptyStr = "eb23f1746e33cab008317a604d6f27527579d44db95923cbcf351290ecb90a0d"
+data other_build: std.types.NonEmptyStr = "d27d584dc8d2c64ad92026cf8a3defb0f8b3ca26199a940dc1ec9cc8c9ee2c18"
+data pinned_key: std.types.NonEmptyStr = "bf916c060d072e72"
 
 data work_removed: String = "/tmp/gunbc-seeded-media.AAAAAAAA"
 data scratch_removed_dir: String = "/var/tmp/gunbc-mtcollins1-census-regress.BBBBBBBB"
 
-fn staged(digest: NonEmptyStr) -> SeededInstallMediaStageOutcome {
-  SeededInstallMediaStaged { staging_path: "/var/tmp/x/pinned-rebuild.iso", output_digest: digest, work: Removed { dir: work_removed as NonEmptyStr } }
+fn staged(digest: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageOutcome {
+  extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: "/var/tmp/x/pinned-rebuild.iso", output_digest: digest, work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr } }
 }
 
-fn stock_chain() -> CensusMemberReadback {
-  BootChainIdenticalToStock { stock_iso: "2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b489fd555", census_iso: pinned, kernel: "k0", initrd: "i0" }
+fn stock_chain() -> gunbc.machine_intake.mtcollins1_census_member_readback.CensusMemberReadback {
+  gunbc.machine_intake.mtcollins1_census_member_readback.BootChainIdenticalToStock { stock_iso: "2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b489fd555", census_iso: pinned, kernel: "k0", initrd: "i0" }
 }
 
-fn reproduced() -> CensusRegression {
-  census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: pinned), chain: p => stock_chain(), scratch: Removed { dir: scratch_removed_dir as NonEmptyStr })
+fn reproduced() -> gunbc.machine_intake.mtcollins1_census_image_publish.CensusRegression {
+  gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: pinned), chain: p => stock_chain(), scratch: gunbc.host_command_binding.Removed { dir: scratch_removed_dir as std.types.NonEmptyStr })
 }
 
-fn census_built() -> UbuntuSeededInstallMediaBuilt? {
-  match mtcollins1_census_image {
-    CensusImageRefused { reason: _ } => none
-    CensusImageDerived { input: i } => Present { value: ubuntu_seeded_install_media_built(input: i, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
+fn census_built() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt? {
+  match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => none
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: i, output_digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
   }
 }
 
-fn published_clean(ok: Bool) -> SeededImagePublication {
+fn published_clean(ok: Bool) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   match census_built() {
-    Absent => SeededImagePublicationRefused { reason: "no derivation", work: CreationNotRequested }
-    Present { value: b } => SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: Removed { dir: work_removed as NonEmptyStr }, staging_residue: none }
+    Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: none }
   }
 }
 
 test fn a_reproduced_pinned_digest_holds_and_the_publish_runs() -> Bool {
-  let a = census_publish_attempt_of(regression: reproduced(), publish: ok => published_clean(ok: ok))
-  census_regression_holds(r: reproduced())
-    && census_publish_attempt_holds(a: a)
-    && match a { CensusPublishRan { regression: _, publication: _ } => true _ => false }
-    && string_contains(s: render_census_publish_attempt(a: a), pattern: "regression=reproduced")
+  let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => published_clean(ok: ok))
+  gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_holds(r: reproduced())
+    && gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a)
+    && match a { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishRan { regression: _, publication: _ } => true _ => false }
+    && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "regression=reproduced")
 }
 
 test fn a_diverged_rebuild_stops_before_any_publication() -> Bool {
-  let r = census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: other_build), chain: p => stock_chain(), scratch: Removed { dir: scratch_removed_dir as NonEmptyStr })
-  let a = census_publish_attempt_of(regression: r, publish: ok => published_clean(ok: ok))
-  !census_regression_holds(r: r)
-    && match r { RegressionDiverged { build_key: _, expected: e, observed: o, build_work: _, scratch: _ } => e == pinned && o == other_build _ => false }
-    && match a { CensusPublishStoppedAtRegression { regression: _ } => true _ => false }
-    && !census_publish_attempt_holds(a: a)
-    && string_contains(s: render_census_publish_attempt(a: a), pattern: "regression=DIVERGED")
-    && string_contains(s: render_census_publish_attempt(a: a), pattern: "publication=not attempted")
+  let r = gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: other_build), chain: p => stock_chain(), scratch: gunbc.host_command_binding.Removed { dir: scratch_removed_dir as std.types.NonEmptyStr })
+  let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: r, publish: ok => published_clean(ok: ok))
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_holds(r: r)
+    && match r { gunbc.machine_intake.mtcollins1_census_image_publish.RegressionDiverged { build_key: _, expected: e, observed: o, build_work: _, scratch: _ } => e == pinned && o == other_build _ => false }
+    && match a { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishStoppedAtRegression { regression: _ } => true _ => false }
+    && !gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a)
+    && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "regression=DIVERGED")
+    && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "publication=not attempted")
 }
 
 test fn a_reproduced_digest_with_unconfirmed_scratch_removal_does_not_hold() -> Bool {
-  let r = census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: pinned), chain: p => stock_chain(), scratch: RemovalUnconfirmed { dir: scratch_removed_dir as NonEmptyStr, exit_code: 255, stderr: "Connection closed" })
-  !census_regression_holds(r: r)
-    && match census_publish_attempt_of(regression: r, publish: ok => published_clean(ok: ok)) { CensusPublishStoppedAtRegression { regression: _ } => true _ => false }
+  let r = gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: pinned), chain: p => stock_chain(), scratch: gunbc.host_command_binding.RemovalUnconfirmed { dir: scratch_removed_dir as std.types.NonEmptyStr, exit_code: 255, stderr: "Connection closed" })
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_holds(r: r)
+    && match gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: r, publish: ok => published_clean(ok: ok)) { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishStoppedAtRegression { regression: _ } => true _ => false }
 }
 
 test fn an_unbuilt_rebuild_stops_the_run() -> Bool {
-  let r = census_regression_of(build_key: pinned_key, expected: pinned, staged: SeededInstallMediaStageRefused { reason: "xorriso -osirrox extract: failed exit=5", work: Removed { dir: work_removed as NonEmptyStr } }, chain: p => stock_chain(), scratch: Removed { dir: scratch_removed_dir as NonEmptyStr })
-  !census_regression_holds(r: r)
-    && match r { RegressionUnbuilt { reason: why, build_work: _, scratch: _ } => string_contains(s: why, pattern: "extract") _ => false }
+  let r = gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_of(build_key: pinned_key, expected: pinned, staged: extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageRefused { reason: "xorriso -osirrox extract: failed exit=5", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr } }, chain: p => stock_chain(), scratch: gunbc.host_command_binding.Removed { dir: scratch_removed_dir as std.types.NonEmptyStr })
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_holds(r: r)
+    && match r { gunbc.machine_intake.mtcollins1_census_image_publish.RegressionUnbuilt { reason: why, build_work: _, scratch: _ } => string_contains(s: why, pattern: "extract") _ => false }
 }
 
 test fn a_publication_with_staging_residue_does_not_hold() -> Bool {
-  let a = census_publish_attempt_of(regression: reproduced(), publish: ok => match census_built() {
-    Absent => SeededImagePublicationRefused { reason: "no derivation", work: CreationNotRequested }
-    Present { value: b } => SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: Removed { dir: work_removed as NonEmptyStr }, staging_residue: Present { value: "/srv/bmc/x.iso.gunbc-staging: failed exit=1" } }
+  let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => match census_built() {
+    Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: std.optional.Present { value: "/srv/bmc/x.iso.gunbc-staging: failed exit=1" } }
   })
-  !census_publish_attempt_holds(a: a) && string_contains(s: render_census_publish_attempt(a: a), pattern: "staging_residue=")
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a) && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "staging_residue=")
 }
 
 test fn a_refused_publication_does_not_hold() -> Bool {
-  let a = census_publish_attempt_of(regression: reproduced(), publish: ok => SeededImagePublicationRefused { reason: "publication into /srv/bmc not admitted", work: CreationUnconfirmed { exit_code: 255, stdout: "", stderr: "" } })
-  !census_publish_attempt_holds(a: a)
-    && string_contains(s: render_census_publish_attempt(a: a), pattern: "publication=refused")
-    && string_contains(s: render_census_publish_attempt(a: a), pattern: "CREATION UNCONFIRMED")
+  let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "publication into /srv/bmc not admitted", work: gunbc.host_command_binding.CreationUnconfirmed { exit_code: 255, stdout: "", stderr: "" } })
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a)
+    && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "publication=refused")
+    && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), pattern: "CREATION UNCONFIRMED")
 }
 
 test fn a_staging_residue_survives_a_later_record_write_failure() -> Bool {
-  let a = census_publish_attempt_of(regression: reproduced(), publish: ok => match census_built() {
-    Absent => SeededImagePublicationRefused { reason: "no derivation", work: CreationNotRequested }
-    Present { value: b } =>
-      seeded_image_publication_after_record(
+  let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => match census_built() {
+    Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } =>
+      gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_after_record(
         built: b,
         path: "/srv/bmc/x.iso",
-        work: Removed { dir: work_removed as NonEmptyStr },
-        staging_residue: Present { value: "/srv/bmc/x.iso.gunbc-staging: UNCONFIRMED (reply lost) exit=255" },
-        record: HostFileWriteNotConverged { reason: "rename: exit=255" },
+        work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr },
+        staging_residue: std.optional.Present { value: "/srv/bmc/x.iso.gunbc-staging: UNCONFIRMED (reply lost) exit=255" },
+        record: gunbc.host_command_binding.HostFileWriteNotConverged { reason: "rename: exit=255" },
       )
   })
-  let text = render_census_publish_attempt(a: a)
-  !census_publish_attempt_holds(a: a)
-    && match a { CensusPublishRan { regression: _, publication: SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: Present { value: _ }, record: _ } } => true _ => false }
+  let text = gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a)
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: a)
+    && match a { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishRan { regression: _, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: std.optional.Present { value: _ }, record: _ } } => true _ => false }
     && string_contains(s: text, pattern: "staging_residue=/srv/bmc/x.iso.gunbc-staging")
     && string_contains(s: text, pattern: "derivation_record=NOT CONVERGED (destination state unknown)")
     && string_contains(s: text, pattern: "output_digest=")
@@ -126,26 +106,26 @@ test fn a_staging_residue_survives_a_later_record_write_failure() -> Bool {
 test fn a_refused_record_write_is_reported_as_refused_with_the_residue_kept() -> Bool {
   match census_built() {
     Absent => false
-    Present { value: b } => {
-      let p = seeded_image_publication_after_record(built: b, path: "/srv/bmc/x.iso", work: Removed { dir: work_removed as NonEmptyStr }, staging_residue: Present { value: "staging left" }, record: HostFileWriteRefused { reason: "path outside scope" })
-      let text = render_census_publish_attempt(a: CensusPublishRan { regression: reproduced(), publication: p })
+    std.optional.Present { value: b } => {
+      let p = gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_after_record(built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: std.optional.Present { value: "staging left" }, record: gunbc.host_command_binding.HostFileWriteRefused { reason: "path outside scope" })
+      let text = gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishRan { regression: reproduced(), publication: p })
       string_contains(s: text, pattern: "derivation_record=refused: path outside scope") && string_contains(s: text, pattern: "staging_residue=staging left")
     }
   }
 }
 
 test fn a_reproduced_digest_whose_kernel_differs_from_stock_does_not_hold() -> Bool {
-  let r = census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: pinned),
-    chain: p => BootChainFirstDifference { stock_iso: "2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b489fd555", census_iso: pinned, member: CasperKernel, stock: "k0", census: "k1" },
-    scratch: Removed { dir: scratch_removed_dir as NonEmptyStr })
-  !census_regression_holds(r: r)
-    && match census_publish_attempt_of(regression: r, publish: ok => published_clean(ok: ok)) { CensusPublishStoppedAtRegression { regression: _ } => true _ => false }
-    && string_contains(s: render_census_publish_attempt(a: CensusPublishStoppedAtRegression { regression: r }), pattern: "verdict=first_difference")
+  let r = gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_of(build_key: pinned_key, expected: pinned, staged: staged(digest: pinned),
+    chain: p => gunbc.machine_intake.mtcollins1_census_member_readback.BootChainFirstDifference { stock_iso: "2ee2163c9b901ff5926400e80759088ff3b879982a3956c02100495b489fd555", census_iso: pinned, member: gunbc.machine_intake.mtcollins1_census_member_readback.CasperKernel, stock: "k0", census: "k1" },
+    scratch: gunbc.host_command_binding.Removed { dir: scratch_removed_dir as std.types.NonEmptyStr })
+  !gunbc.machine_intake.mtcollins1_census_image_publish.census_regression_holds(r: r)
+    && match gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: r, publish: ok => published_clean(ok: ok)) { gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishStoppedAtRegression { regression: _ } => true _ => false }
+    && string_contains(s: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: gunbc.machine_intake.mtcollins1_census_image_publish.CensusPublishStoppedAtRegression { regression: r }), pattern: "verdict=first_difference")
 }
 
 test fn the_export_host_target_is_the_principal_the_ownership_admission_requires() -> Bool {
-  match srv2_account_key_for_name(name: bmc_boot_image_export.target.principal) {
+  match gunbc.machine_intake.boot_image_export_ownership.srv2_account_key_for_name(name: gunbc.host.boot_medium.bmc_boot_image_export.target.principal) {
     Absent => false
-    Present { value: k } => fleet_account_key_matches(a: k, b: boot_image_export_ownership_requirement.required_owner)
+    std.optional.Present { value: k } => gunbc.fleet.fleet_posix_accounts.fleet_account_key_matches(a: k, b: gunbc.machine_intake.boot_image_export_ownership.boot_image_export_ownership_requirement.required_owner)
   }
 }

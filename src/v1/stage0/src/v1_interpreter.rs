@@ -54,7 +54,8 @@ pub use crate::std_execution_mode::{
 };
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
-use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
+use crate::v1_compiler_emit::extract_string_interp_parts;
+use crate::v1_compiler_emit_core_support::has_mock_prefix;
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
 // PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
 // below read their fixed wording from the single authority `v1.compiler.rest_cause_text`
@@ -10772,7 +10773,7 @@ fn native_map_absent_diagnostic_value(ctx: &InterpContext) -> Value {
 // Lane: ROADMAP `v1-materialization-kernel` (rn_53JPH6BB7G588K7DMZNWM0E3AS,
 // witness-realization-plan (plan doc deleted 2026-08-28)) — the lane
 // `extdeps.realization.emit_on_demand_host` the `emit_on_demand_host_seed_deferral_note` annotation defers
-// to; counted against `v1-honest-frontier`, terminating at `v1-interpreter-quarantine` →
+// to; counted against `v1-honest-frontier`, terminating at
 // `v1-interpreter-delete`.
 //
 // Deletion condition, checkable by execution: witnesses emit to native code and the emitted
@@ -16217,7 +16218,7 @@ fn extract_field(
 /// `Value` representation. Removing this without grounding that representation reopens the
 /// fork — infer saying map, eval building a record.
 ///
-/// Lane: ROADMAP `v1-interpreter-quarantine` → `v1-interpreter-delete`, counted against
+/// Lane: ROADMAP `v1-interpreter-delete`, counted against
 /// `v1-honest-frontier`; the class is DESIGN's model↔realization fork thread (every primitive
 /// modeled as a coproduct, realized as a native `Value`, reconciled by per-site bridges), of
 /// which this is one bridge repaired, not added.
@@ -16723,6 +16724,16 @@ fn cast_identity_result(
     target_node: Rc<Node>,
     target_name: &str,
 ) -> Option<Value> {
+    // List literals infer the kernel spelling even when the cast names its
+    // declaration. Only std.types owns that spelling. A foreign List is distinct.
+    if matches!(val, Value::List(_))
+        && matches!(
+            (source_name, target_name),
+            ("List", "std.types.List") | ("std.types.List", "List")
+        )
+    {
+        return Some(val.clone());
+    }
     if !source_name.is_empty() && source_name == target_name {
         return Some(val.clone());
     }
@@ -17949,7 +17960,7 @@ fn eval_service_call(
         //
         // HAND-RUST GATE — seed-retained, lane `v1-materialization-kernel`
         // (rn_53JPH6BB7G588K7DMZNWM0E3AS, witness-realization-plan (plan doc deleted 2026-08-28)),
-        // terminating at `v1-interpreter-quarantine` → `v1-interpreter-delete`; the lane the
+        // terminating at `v1-interpreter-delete`; the lane the
         // `WITNESS_EVALUATION_FRAMES` deferral above names. Deletion condition, checkable by
         // execution: when witnesses emit to native code and the emitted runtime realizes the
         // evaluation frame, this arm deletes with that stack while
@@ -22156,7 +22167,7 @@ fn param_name_matches_declared(name: &str, declared: &[String]) -> bool {
 /// back into `.dag`. Seed-side is only the projection onto the operation's declared output
 /// record, which needs the interpreter's `Value`/`Node` representation.
 ///
-/// Lane: ROADMAP `v1-interpreter-quarantine` → `v1-interpreter-delete`, counted against
+/// Lane: ROADMAP `v1-interpreter-delete`, counted against
 /// `v1-honest-frontier`.
 ///
 /// The shell opt-in seam declared by `extdeps.transports.shell` `ShellOutcome`.
@@ -28042,7 +28053,7 @@ mod walkable_root_refusal_tests {
     }
 }
 
-fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
+pub(crate) fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
     match val {
         Some(Value::List(items)) => {
             let mut out: Vec<String> = Vec::new();

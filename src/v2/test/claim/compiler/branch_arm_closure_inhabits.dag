@@ -1,83 +1,69 @@
 module v2.test.claim.compiler.branch_arm_closure_inhabits
 
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol }
-import std.types { Bool }
-import v2.compiler.infer { infer }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data bac_artifact: Artifact = Artifact { kind: SourceFile, id: ^branch_arm_closure_inhabits_artifact, file_path: "src/v2/pilot/bac_pilot.dag" }
+data bac_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^branch_arm_closure_inhabits_artifact, file_path: "src/v2/pilot/bac_pilot.dag" }
 
-fn bac_witness(src: String, artifact: Artifact) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
+fn bac_witness(src: String, artifact: v2.std.artifact.Artifact) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
     artifact: artifact,
     compilation_unit: ^branch_arm_closure_inhabits_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn bac_assemble(body: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
+fn bac_assemble(body: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: [
       bac_witness(src: concat("module p\n\n", body), artifact: bac_artifact)
     ],
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn bac_infer_accepted(o: Outcome<ResolvedTree>) -> Bool {
+fn bac_infer_accepted(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn bac_fatal_is(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn bac_fatal_is(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
       }
   }
 }
 
-fn bac_if_both_arms_accept() -> Outcome<ResolvedTree> {
+fn bac_if_both_arms_accept() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  if c { fn(q) -> Int { q } } else { fn(r) -> Int { r } }\n}\n")
 }
 test fn bac_if_both_arms_inhabit_arrow_return() -> Bool { bac_infer_accepted(o: bac_if_both_arms_accept()) }
 
-fn bac_match_both_arms_accept() -> Outcome<ResolvedTree> {
+fn bac_match_both_arms_accept() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  match c {\n    true => fn(q) -> Int { q }\n    false => fn(r) -> Int { r }\n  }\n}\n")
 }
 test fn bac_match_both_arms_inhabit_arrow_return() -> Bool { bac_infer_accepted(o: bac_match_both_arms_accept()) }
 
-fn bac_arm_wrong_return_refuses() -> Outcome<ResolvedTree> {
+fn bac_arm_wrong_return_refuses() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  if c { fn(q) -> Bool { true } } else { fn(r) -> Int { r } }\n}\n")
 }
 test fn bac_arm_wrong_return_still_refuses() -> Bool {
   bac_fatal_is(o: bac_arm_wrong_return_refuses(), reason: ^infer_arms_declare_conflicting_types)
 }
 
-fn bac_mixed_shapes_refuse() -> Outcome<ResolvedTree> {
+fn bac_mixed_shapes_refuse() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   bac_assemble(body: "fn f(c: Bool) -> fn(Int) -> Int {\n  if c { fn(q) -> Int { q } } else { 1 }\n}\n")
 }
 test fn bac_mixed_closure_and_literal_refuses() -> Bool {

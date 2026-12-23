@@ -1,247 +1,236 @@
 module extdeps.gpu.nvidia_v100
 
-import std.types { List, NonEmptyStr }
-import std.optional { Present }
-import std.measure { hardware_thread_count, bandwidth, watt, gibibyte, gibibyte_to_byte_size }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_field_ref }
-import extdeps.gpu.types { GpuDeviceCatalogRow, GpuBoardCatalogFacts, GpuBoardAdmission, admit_gpu_board, Cuda, GpuComputeCapability, PassiveThermalSolution, PcieAddInBoard, RatedBoardPower, SingleGpu, SxmModule, cuda_legacy_gpus_page_authority }
-import extdeps.memory.types { MemoryFacts, Hbm }
-import extdeps.pci.identity { PciDeviceId }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_supported_chips_authority }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
-import extdeps.uri { Uri, Https }
 
-data v100_datasheet_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data v100_datasheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "images.nvidia.com/content/technologies/volta/pdf/volta-v100-datasheet-update-us-1165301-r5.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_v100_board_catalogs", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_v100_board_catalogs", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: v100_datasheet_authority,
   further_citations: []
 }
 
-data nvidia_tesla_v100_pcie_32gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_tesla_v100_pcie_32gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 PCIe 32GB",
   microarchitecture: "Volta",
-  execution_lane_count: Present { value: hardware_thread_count(5120) },
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 32)), memory_kind: Hbm },
-  memory_bandwidth: Present { value: bandwidth(count: 900000000000) },
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(5120) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)), memory_kind: extdeps.memory.types.Hbm },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 900000000000) },
   boost_clock: none,
-  compute_capability: Present { value: GpuComputeCapability { vendor: nvidia, major: 7, minor: 0 } },
-  supported_runtimes: [Cuda],
+  compute_capability: std.optional.Present { value: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 7, minor: 0 } },
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "compute_capability"), authority: cuda_legacy_gpus_page_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_catalog", field_name: "compute_capability"), authority: extdeps.gpu.types.cuda_legacy_gpus_page_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_tesla_v100_pcie_32gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_tesla_v100_pcie_32gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 PCIe 32GB",
   gpu: nvidia_tesla_v100_pcie_32gb_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: none },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 250) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: none },
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 250) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "1db6" as PciDeviceId },
-  driver_listed_name: Present { value: "Tesla V100-PCIE-32GB" },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "1db6" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "Tesla V100-PCIE-32GB" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "pci_device_id"), authority: nvidia_linux_driver_supported_chips_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "pci_device_id"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_32gb_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_tesla_v100_pcie_32gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_v100_pcie_32gb_board_facts)
+data nvidia_tesla_v100_pcie_32gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_tesla_v100_pcie_32gb_board_facts)
 
-data nvidia_tesla_v100_pcie_16gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_tesla_v100_pcie_16gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 PCIe 16GB",
   microarchitecture: "Volta",
-  execution_lane_count: Present { value: hardware_thread_count(5120) },
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 16)), memory_kind: Hbm },
-  memory_bandwidth: Present { value: bandwidth(count: 900000000000) },
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(5120) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), memory_kind: extdeps.memory.types.Hbm },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 900000000000) },
   boost_clock: none,
-  compute_capability: Present { value: GpuComputeCapability { vendor: nvidia, major: 7, minor: 0 } },
-  supported_runtimes: [Cuda],
+  compute_capability: std.optional.Present { value: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 7, minor: 0 } },
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "compute_capability"), authority: cuda_legacy_gpus_page_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_catalog", field_name: "compute_capability"), authority: extdeps.gpu.types.cuda_legacy_gpus_page_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_tesla_v100_pcie_16gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_tesla_v100_pcie_16gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 PCIe 16GB",
   gpu: nvidia_tesla_v100_pcie_16gb_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: none },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 250) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: none },
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 250) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "1db4" as PciDeviceId },
-  driver_listed_name: Present { value: "Tesla V100-PCIE-16GB" },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "1db4" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "Tesla V100-PCIE-16GB" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "pci_device_id"), authority: nvidia_linux_driver_supported_chips_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "pci_device_id"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_pcie_16gb_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_tesla_v100_pcie_16gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_v100_pcie_16gb_board_facts)
+data nvidia_tesla_v100_pcie_16gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_tesla_v100_pcie_16gb_board_facts)
 
-data nvidia_tesla_v100_sxm2_32gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_tesla_v100_sxm2_32gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 SXM2 32GB",
   microarchitecture: "Volta",
-  execution_lane_count: Present { value: hardware_thread_count(5120) },
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 32)), memory_kind: Hbm },
-  memory_bandwidth: Present { value: bandwidth(count: 900000000000) },
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(5120) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)), memory_kind: extdeps.memory.types.Hbm },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 900000000000) },
   boost_clock: none,
-  compute_capability: Present { value: GpuComputeCapability { vendor: nvidia, major: 7, minor: 0 } },
-  supported_runtimes: [Cuda],
+  compute_capability: std.optional.Present { value: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 7, minor: 0 } },
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "compute_capability"), authority: cuda_legacy_gpus_page_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_catalog", field_name: "compute_capability"), authority: extdeps.gpu.types.cuda_legacy_gpus_page_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_tesla_v100_sxm2_32gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_tesla_v100_sxm2_32gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 SXM2 32GB",
   gpu: nvidia_tesla_v100_sxm2_32gb_catalog,
-  composition: SingleGpu,
-  attachment: SxmModule,
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 300) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.SxmModule,
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 300) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "1db5" as PciDeviceId },
-  driver_listed_name: Present { value: "Tesla V100-SXM2-32GB" },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "1db5" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "Tesla V100-SXM2-32GB" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "attachment"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "pci_device_id"), authority: nvidia_linux_driver_supported_chips_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "attachment"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "pci_device_id"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_32gb_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_tesla_v100_sxm2_32gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_v100_sxm2_32gb_board_facts)
+data nvidia_tesla_v100_sxm2_32gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_tesla_v100_sxm2_32gb_board_facts)
 
-data nvidia_tesla_v100_sxm2_16gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_tesla_v100_sxm2_16gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 SXM2 16GB",
   microarchitecture: "Volta",
-  execution_lane_count: Present { value: hardware_thread_count(5120) },
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 16)), memory_kind: Hbm },
-  memory_bandwidth: Present { value: bandwidth(count: 900000000000) },
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(5120) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), memory_kind: extdeps.memory.types.Hbm },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 900000000000) },
   boost_clock: none,
-  compute_capability: Present { value: GpuComputeCapability { vendor: nvidia, major: 7, minor: 0 } },
-  supported_runtimes: [Cuda],
+  compute_capability: std.optional.Present { value: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 7, minor: 0 } },
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "compute_capability"), authority: cuda_legacy_gpus_page_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_catalog", field_name: "compute_capability"), authority: extdeps.gpu.types.cuda_legacy_gpus_page_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_tesla_v100_sxm2_16gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_tesla_v100_sxm2_16gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100 SXM2 16GB",
   gpu: nvidia_tesla_v100_sxm2_16gb_catalog,
-  composition: SingleGpu,
-  attachment: SxmModule,
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 300) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.SxmModule,
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 300) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "1db1" as PciDeviceId },
-  driver_listed_name: Present { value: "Tesla V100-SXM2-16GB" },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "1db1" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "Tesla V100-SXM2-16GB" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "attachment"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "pci_device_id"), authority: nvidia_linux_driver_supported_chips_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "attachment"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "pci_device_id"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100_sxm2_16gb_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_tesla_v100_sxm2_16gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_v100_sxm2_16gb_board_facts)
+data nvidia_tesla_v100_sxm2_16gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_tesla_v100_sxm2_16gb_board_facts)
 
-data nvidia_tesla_v100s_pcie_32gb_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_tesla_v100s_pcie_32gb_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100S PCIe 32GB",
   microarchitecture: "Volta",
-  execution_lane_count: Present { value: hardware_thread_count(5120) },
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 32)), memory_kind: Hbm },
-  memory_bandwidth: Present { value: bandwidth(count: 1134000000000) },
+  execution_lane_count: std.optional.Present { value: std.measure.hardware_thread_count(5120) },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)), memory_kind: extdeps.memory.types.Hbm },
+  memory_bandwidth: std.optional.Present { value: std.measure.bandwidth(count: 1134000000000) },
   boost_clock: none,
-  compute_capability: Present { value: GpuComputeCapability { vendor: nvidia, major: 7, minor: 0 } },
-  supported_runtimes: [Cuda],
+  compute_capability: std.optional.Present { value: extdeps.gpu.types.GpuComputeCapability { vendor: extdeps.vendor.nvidia.nvidia, major: 7, minor: 0 } },
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "compute_capability"), authority: cuda_legacy_gpus_page_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "memory"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "memory_bandwidth"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "execution_lane_count"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "microarchitecture"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_catalog", field_name: "compute_capability"), authority: extdeps.gpu.types.cuda_legacy_gpus_page_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_tesla_v100s_pcie_32gb_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_tesla_v100s_pcie_32gb_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla V100S PCIe 32GB",
   gpu: nvidia_tesla_v100s_pcie_32gb_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: none },
-  board_power: Present { value: RatedBoardPower { rated: watt(count: 250) } },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: none },
+  board_power: std.optional.Present { value: extdeps.gpu.types.RatedBoardPower { rated: std.measure.watt(count: 250) } },
   zero_power: none,
-  thermal: Present { value: PassiveThermalSolution },
-  pci_device_id: Present { value: "1df6" as PciDeviceId },
-  driver_listed_name: Present { value: "Tesla V100S-PCIE-32GB" },
+  thermal: std.optional.Present { value: extdeps.gpu.types.PassiveThermalSolution },
+  pci_device_id: std.optional.Present { value: "1df6" as extdeps.pci.identity.PciDeviceId },
+  driver_listed_name: std.optional.Present { value: "Tesla V100S-PCIE-32GB" },
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "pci_device_id"), authority: nvidia_linux_driver_supported_chips_authority },
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "driver_listed_name"), authority: nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "board_power"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "thermal"), authority: v100_datasheet_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "pci_device_id"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_v100", decl_name: "nvidia_tesla_v100s_pcie_32gb_board_facts", field_name: "driver_listed_name"), authority: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_supported_chips_authority },
   ],
 }
 
-data nvidia_tesla_v100s_pcie_32gb_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_v100s_pcie_32gb_board_facts)
+data nvidia_tesla_v100s_pcie_32gb_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_tesla_v100s_pcie_32gb_board_facts)
 
-data nvidia_v100_board_catalogs: List<GpuBoardAdmission> = [nvidia_tesla_v100_pcie_32gb_board_catalog, nvidia_tesla_v100_pcie_16gb_board_catalog, nvidia_tesla_v100_sxm2_32gb_board_catalog, nvidia_tesla_v100_sxm2_16gb_board_catalog, nvidia_tesla_v100s_pcie_32gb_board_catalog]
+data nvidia_v100_board_catalogs: std.types.List<extdeps.gpu.types.GpuBoardAdmission> = [nvidia_tesla_v100_pcie_32gb_board_catalog, nvidia_tesla_v100_pcie_16gb_board_catalog, nvidia_tesla_v100_sxm2_32gb_board_catalog, nvidia_tesla_v100_sxm2_16gb_board_catalog, nvidia_tesla_v100s_pcie_32gb_board_catalog]

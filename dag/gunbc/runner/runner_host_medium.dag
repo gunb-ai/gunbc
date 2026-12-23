@@ -1,148 +1,85 @@
 module gunbc.runner.runner_host_medium
 
-import std.types { Int, List, NonEmptyStr, String, CommitSha }
-import extdeps.crypto.hash { Digest }
-import gunbc.live_deploy.release_locus { release_locus_dir, RevisionBoundAtEmission }
-import std.nat { Nat }
-import std.algebra { trim, list_append }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg }
-import std.measure { Kibibyte, HardwareThreadCount, hardware_thread_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present, Absent }
-import extdeps.toolchain.types { Architecture, Aarch64, architecture_diagnostic_name }
-import extdeps.exec.command { ArgvCommand, shell_command_render }
-import extdeps.tools.gnu_coreutils { rm_recursive_force_command, mkdir_parents_command, cat_command, nproc_command, ls_one_per_line_command }
-import extdeps.linux.procfs { ProcMeminfo, procfs_path_literal }
-import extdeps.systemd.udevd { udev_disk_by_label_dir }
-import extdeps.systemd { systemd_booted_runtime_dir }
-import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
-import extdeps.posix.test_utility { test_executable_command, test_directory_command }
-import extdeps.posix.sh_invocation { posix_sh_script_command }
-import extdeps.tools.uname { uname_machine_command, uname_linux_machine_architecture }
-import extdeps.linux.proc_meminfo { MeminfoRead, MeminfoParsed, MeminfoFieldAbsent, parse_proc_meminfo }
-import extdeps.github.actions_runner {
-  ActionsRunnerBinaryArtifact, ActionsRunnerRelease,
-  actions_runner_binary_artifact_for_arch, actions_runner_release_digest, actions_runner_download_url, actions_runner_tarball_filename,
-  actions_runner_base_dir, actions_runner_listener_relative_path,
-}
-import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
-import extdeps.provisioning.ubuntu_install_media { noble_numbat_2404_3_live_server_arm64 }
-import extdeps.provisioning.ubuntu_seeded_install_media {
-  NoCloudSeedFile,
-  NoCloudSeedArtifact, SeedArtifactFetchedFrom, SeedArtifactCopiedFrom,
-  UbuntuSeededInstallMediaBuildInput,
-  ubuntu_seeded_install_media_grub_kernel_cmdline,
-  ubuntu_seeded_install_media_image_name,
-}
-import extdeps.os.ubuntu_autoinstall { UbuntuAutoinstallLiveCommands }
-import gunbc.os_install_emit { autoinstall_live_commands_user_data, AutoinstallUserDataRendered, AutoinstallUserDataRefused }
-import gunbc.provisioning.seeded_install_media_policy { seeded_install_media_pinned_dates, seeded_install_media_builder_revision }
-import gunbc.host.boot_medium { BootMedium, BootMediumRunnerHostUp, BootMediumVolumeLabel, BootMediumNoTerminal, bmc_boot_image_export }
-import gunbc.host.managed_host_boot { AdmittedBootSubject, boot_subject_machine, boot_subject_host }
-import gunbc.host.running_os { RunningOsReading, RunningOsObserved, RunningOsUnobserved, RunningDeliveredArtifact }
-import gunbc.host.host_boot_id { host_boot_id_of_capture_run }
-import gunbc.machine_intake.host_capture_envelope {
-  HostCaptureStage, HostCaptureRunIdentity, BoundHostCaptureEnvelope,
-  HostCaptureBound, HostCaptureOpen, HostCaptureNotBegun, HostCaptureUnbound,
-  HostCaptureSectionReading, SectionAbsent, SectionPending, SectionComplete, SectionMalformed,
-  host_capture_program, host_capture_program_envelopes, host_capture_bind, host_capture_section_reading, host_capture_run_identity_value,
-}
-import gunbc.host.per_boot_console_pin { CheckedHostKey, checked_host_key }
-import gunbc.runner.runner_host_unit_slot { host_unit_slot_runner_release }
-import gunbc.runner.runner_host_disk_capture { RunnerHostDiskStages, RunnerHostDiskStagesBuilt, RunnerHostDiskStagesRefused, runner_host_disk_stages }
-import extdeps.ssh.openssh_client_commands { ssh_keygen_generate_command, ssh_keygen_fingerprint_command, ssh_keygen_ed25519_type }
-import extdeps.ssh.openssh_server_commands { sshd_effective_config_argv }
-import gunbc.executor_privileged_operation { ensure_system_account_converge_command_as_root, ensure_job_account_converge_command_as_root }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_nologin_shell_path, fleet_automation_login_shell_path, fleet_posix_runner_listener_login }
-import gunbc.fleet.fleet_ssh_access { fleet_authorized_keys }
-import gunbc.fleet.fleet_ssh_locus { fleet_automation_principal_login, fleet_automation_principal_home }
-import extdeps.ssh.keys { ssh_public_key_canonical_line }
-import std.unicode.scalar { ascii_lowercase }
-import gunbc.spark.managed_access_apply { authorized_key_install_script_for_login, authorized_key_install_dissolution_trigger }
-import std.dissolution { dissolution_description }
-import gunbc.runner.workspace_guest_image { sshd_fleet_auth_hardening }
-import extdeps.systemd.systemctl { systemctl_enable_argv, systemctl_reload_or_restart_argv, systemctl_is_active_argv }
-import extdeps.posix.shell_command_language { posix_single_quote, emit_posix_redirection, PosixRedirectStdoutClobber, PosixRedirectStderrClobber, admit_posix_redirect_pathname, PosixRedirectPathAdmitted, PosixRedirectPathRefused }
 
 type RunnerHostMediumHost {
-  machine: NonEmptyStr
-  console_device: NonEmptyStr
-  console_kernel_arg: KernelCmdlineArg
+  machine: std.types.NonEmptyStr
+  console_device: std.types.NonEmptyStr
+  console_kernel_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg
 }
 
-data runner_host_medium_nocloud_dir: NonEmptyStr = "gunbc-runner"
-data runner_host_medium_program_file: NonEmptyStr = "runner-host-up.sh"
-data runner_host_medium_volume_id: NonEmptyStr = "GUNBC_RUNNER_HOST_2404_3"
-data runner_host_medium_image_stem: NonEmptyStr = "gunbc-runner-host-ubuntu-24.04.3-arm64"
+data runner_host_medium_nocloud_dir: std.types.NonEmptyStr = "gunbc-runner"
+data runner_host_medium_program_file: std.types.NonEmptyStr = "runner-host-up.sh"
+data runner_host_medium_volume_id: std.types.NonEmptyStr = "GUNBC_RUNNER_HOST_2404_3"
+data runner_host_medium_image_stem: std.types.NonEmptyStr = "gunbc-runner-host-ubuntu-24.04.3-arm64"
 
-data runner_host_medium_halt_command: NonEmptyStr = "true"
+data runner_host_medium_halt_command: std.types.NonEmptyStr = "true"
 
-fn runner_host_medium_tarball_on_medium(artifact: ActionsRunnerBinaryArtifact) -> String {
-  concat("/cdrom/", runner_host_medium_nocloud_dir as String, "/", actions_runner_tarball_filename(artifact: artifact))
+fn runner_host_medium_tarball_on_medium(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact) -> String {
+  concat("/cdrom/", runner_host_medium_nocloud_dir as String, "/", extdeps.github.actions_runner.actions_runner_tarball_filename(artifact: artifact))
 }
 
-fn runner_host_medium_seed_artifact(artifact: ActionsRunnerBinaryArtifact) -> NoCloudSeedArtifact {
-  NoCloudSeedArtifact {
-    name: actions_runner_tarball_filename(artifact: artifact) as NonEmptyStr,
-    source: SeedArtifactFetchedFrom { url: actions_runner_download_url(artifact: artifact) as NonEmptyStr },
-    digest: actions_runner_release_digest(artifact: artifact),
+fn runner_host_medium_seed_artifact(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact) -> extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact {
+  extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact {
+    name: extdeps.github.actions_runner.actions_runner_tarball_filename(artifact: artifact) as std.types.NonEmptyStr,
+    source: extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactFetchedFrom { url: extdeps.github.actions_runner.actions_runner_download_url(artifact: artifact) as std.types.NonEmptyStr },
+    digest: extdeps.github.actions_runner.actions_runner_release_digest(artifact: artifact),
   }
 }
 
 
 fn runner_host_listener_path() -> String {
-  concat(actions_runner_base_dir, actions_runner_listener_relative_path)
+  concat(extdeps.github.actions_runner.actions_runner_base_dir, extdeps.github.actions_runner.actions_runner_listener_relative_path)
 }
 
-data runner_host_medium_runner_account: NonEmptyStr = fleet_posix_runner_listener_login
+data runner_host_medium_runner_account: std.types.NonEmptyStr = gunbc.fleet.fleet_posix_accounts.fleet_posix_runner_listener_login
 
 type RunnerHostBakedRelease {
-  revision: CommitSha
-  digest: Digest
-  staged_path: NonEmptyStr
+  revision: std.types.CommitSha
+  digest: extdeps.crypto.hash.Digest
+  staged_path: std.types.NonEmptyStr
 }
 
 data runner_host_release_root: String = "/opt/gunbc-service"
 
-fn runner_host_baked_release_name(revision: CommitSha) -> NonEmptyStr {
-  join(["gunbc-release-", revision as String, ".tar"], "") as NonEmptyStr
+fn runner_host_baked_release_name(revision: std.types.CommitSha) -> std.types.NonEmptyStr {
+  join(["gunbc-release-", revision as String, ".tar"], "") as std.types.NonEmptyStr
 }
 
 fn runner_host_baked_release_locus(baked: RunnerHostBakedRelease) -> String {
-  release_locus_dir(root: runner_host_release_root, revision: RevisionBoundAtEmission { revision: baked.revision })
+  gunbc.live_deploy.release_locus.release_locus_dir(root: runner_host_release_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: baked.revision })
 }
 
 fn runner_host_baked_release_on_medium(baked: RunnerHostBakedRelease) -> String {
   join(["/cdrom/", runner_host_medium_nocloud_dir as String, "/", runner_host_baked_release_name(revision: baked.revision) as String], "")
 }
 
-fn runner_host_baked_release_seed_artifact(baked: RunnerHostBakedRelease) -> NoCloudSeedArtifact {
-  NoCloudSeedArtifact {
+fn runner_host_baked_release_seed_artifact(baked: RunnerHostBakedRelease) -> extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact {
+  extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact {
     name: runner_host_baked_release_name(revision: baked.revision),
-    source: SeedArtifactCopiedFrom { path: baked.staged_path },
+    source: extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactCopiedFrom { path: baked.staged_path },
     digest: baked.digest,
   }
 }
 
-data runner_host_section_boot_media: NonEmptyStr = "boot-media"
-data runner_host_section_tarball_digest: NonEmptyStr = "runner-tarball-digest"
-data runner_host_section_runner_clear: NonEmptyStr = "runner-clear"
-data runner_host_section_runner_dir: NonEmptyStr = "runner-dir"
-data runner_host_section_runner_extract: NonEmptyStr = "runner-extract"
-data runner_host_section_runner_listener: NonEmptyStr = "runner-listener"
-data runner_host_section_runner_account: NonEmptyStr = "runner-account"
-data runner_host_section_fleet_authorized_keys: NonEmptyStr = "fleet-authorized-keys"
-data runner_host_section_release_dir: NonEmptyStr = "release-dir"
-data runner_host_section_release_extract: NonEmptyStr = "release-extract"
-data runner_host_section_host_key_gen: NonEmptyStr = "host-key-gen"
-data runner_host_section_host_key_pub: NonEmptyStr = "host-key-pub"
-data runner_host_section_host_key_fingerprint: NonEmptyStr = "host-key-fingerprint"
-data runner_host_section_systemd: NonEmptyStr = "systemd-manager"
-data runner_host_section_meminfo: NonEmptyStr = "meminfo"
-data runner_host_section_nproc: NonEmptyStr = "nproc"
-data runner_host_section_machine: NonEmptyStr = "uname-machine"
+data runner_host_section_boot_media: std.types.NonEmptyStr = "boot-media"
+data runner_host_section_tarball_digest: std.types.NonEmptyStr = "runner-tarball-digest"
+data runner_host_section_runner_clear: std.types.NonEmptyStr = "runner-clear"
+data runner_host_section_runner_dir: std.types.NonEmptyStr = "runner-dir"
+data runner_host_section_runner_extract: std.types.NonEmptyStr = "runner-extract"
+data runner_host_section_runner_listener: std.types.NonEmptyStr = "runner-listener"
+data runner_host_section_runner_account: std.types.NonEmptyStr = "runner-account"
+data runner_host_section_fleet_authorized_keys: std.types.NonEmptyStr = "fleet-authorized-keys"
+data runner_host_section_release_dir: std.types.NonEmptyStr = "release-dir"
+data runner_host_section_release_extract: std.types.NonEmptyStr = "release-extract"
+data runner_host_section_host_key_gen: std.types.NonEmptyStr = "host-key-gen"
+data runner_host_section_host_key_pub: std.types.NonEmptyStr = "host-key-pub"
+data runner_host_section_host_key_fingerprint: std.types.NonEmptyStr = "host-key-fingerprint"
+data runner_host_section_systemd: std.types.NonEmptyStr = "systemd-manager"
+data runner_host_section_meminfo: std.types.NonEmptyStr = "meminfo"
+data runner_host_section_nproc: std.types.NonEmptyStr = "nproc"
+data runner_host_section_machine: std.types.NonEmptyStr = "uname-machine"
 
-data runner_host_up_section_names: List<NonEmptyStr> = [
+data runner_host_up_section_names: std.types.List<std.types.NonEmptyStr> = [
   runner_host_section_boot_media,
   runner_host_section_tarball_digest,
   runner_host_section_runner_clear,
@@ -162,7 +99,7 @@ data runner_host_up_section_names: List<NonEmptyStr> = [
   runner_host_section_machine,
 ]
 
-fn runner_host_up_plain_gate_section_names() -> List<NonEmptyStr> {
+fn runner_host_up_plain_gate_section_names() -> std.types.List<std.types.NonEmptyStr> {
   filter(
     runner_host_up_section_names,
     n =>
@@ -177,46 +114,46 @@ fn runner_host_up_plain_gate_section_names() -> List<NonEmptyStr> {
   )
 }
 
-data runner_host_key_file: NonEmptyStr = "/run/gunbc_ssh_host_ed25519_key"
-data runner_host_key_public_file: NonEmptyStr = "/run/gunbc_ssh_host_ed25519_key.pub"
+data runner_host_key_file: std.types.NonEmptyStr = "/run/gunbc_ssh_host_ed25519_key"
+data runner_host_key_public_file: std.types.NonEmptyStr = "/run/gunbc_ssh_host_ed25519_key.pub"
 
-data runner_host_ssh_service_unit: NonEmptyStr = "ssh.service"
-data runner_host_fleet_sshd_drop_in_path: NonEmptyStr = "/etc/ssh/sshd_config.d/00-gunbc-runner-fleet.conf"
-data runner_host_sshd_config_drop_in_dir: NonEmptyStr = "/etc/ssh/sshd_config.d"
-fn runner_host_key_gen_argv(key_file: String) -> ArgvCommand {
-  ssh_keygen_generate_command(key_type: ssh_keygen_ed25519_type, key_file: key_file, comment: "gunbc-runner-host-per-boot")
+data runner_host_ssh_service_unit: std.types.NonEmptyStr = "ssh.service"
+data runner_host_fleet_sshd_drop_in_path: std.types.NonEmptyStr = "/etc/ssh/sshd_config.d/00-gunbc-runner-fleet.conf"
+data runner_host_sshd_config_drop_in_dir: std.types.NonEmptyStr = "/etc/ssh/sshd_config.d"
+fn runner_host_key_gen_argv(key_file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.ssh_keygen_generate_command(key_type: extdeps.ssh.openssh_client_commands.ssh_keygen_ed25519_type, key_file: key_file, comment: "gunbc-runner-host-per-boot")
 }
 
-fn runner_host_key_pub_argv(public_key_file: String) -> ArgvCommand {
-  cat_command(path: public_key_file)
+fn runner_host_key_pub_argv(public_key_file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: public_key_file)
 }
 
-fn runner_host_key_fingerprint_argv(public_key_file: String) -> ArgvCommand {
-  ssh_keygen_fingerprint_command(key_file: public_key_file)
+fn runner_host_key_fingerprint_argv(public_key_file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.ssh_keygen_fingerprint_command(key_file: public_key_file)
 }
 
 fn runner_host_key_gen_command() -> String {
-  shell_command_render(command: runner_host_key_gen_argv(key_file: runner_host_key_file as String))
+  extdeps.exec.command.shell_command_render(command: runner_host_key_gen_argv(key_file: runner_host_key_file as String))
 }
 
 fn runner_host_key_pub_command() -> String {
-  shell_command_render(command: runner_host_key_pub_argv(public_key_file: runner_host_key_public_file as String))
+  extdeps.exec.command.shell_command_render(command: runner_host_key_pub_argv(public_key_file: runner_host_key_public_file as String))
 }
 
 fn runner_host_key_fingerprint_command() -> String {
-  shell_command_render(command: runner_host_key_fingerprint_argv(public_key_file: runner_host_key_public_file as String))
+  extdeps.exec.command.shell_command_render(command: runner_host_key_fingerprint_argv(public_key_file: runner_host_key_public_file as String))
 }
 
-fn runner_host_capture_shell(argv: List<String>) -> String {
-  join(map(argv, w => posix_single_quote(spelling: w as String)), " ")
+fn runner_host_capture_shell(argv: std.types.List<String>) -> String {
+  join(map(argv, w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w as String)), " ")
 }
 
 type InterimShell
-  = RhShellChain { steps: List<String> }
+  = RhShellChain { steps: std.types.List<String> }
   | RhShellGuarded { inner: String }
   | RhShellFixedLineMatch { source: String, stderr_redirect: String, line: String }
   | RhShellLineCount { source: String, stderr_redirect: String, keyword: String, expected_count: String }
-  | RhShellPrintf { lines: List<String>, stdout_redirect: String }
+  | RhShellPrintf { lines: std.types.List<String>, stdout_redirect: String }
   | RhShellAnnotated { body: String, note: String }
 
 fn runner_host_interim_shell(node: InterimShell) -> String {
@@ -224,21 +161,21 @@ fn runner_host_interim_shell(node: InterimShell) -> String {
     RhShellChain { steps: ss } => join(ss, " && ")
     RhShellGuarded { inner: i } => concat("(", i, ")")
     RhShellFixedLineMatch { source: s, stderr_redirect: r, line: l } =>
-      concat("( ", s, r, " | grep -Fx ", posix_single_quote(spelling: l), " )")
+      concat("( ", s, r, " | grep -Fx ", extdeps.posix.shell_command_language.posix_single_quote(spelling: l), " )")
     RhShellLineCount { source: s, stderr_redirect: r, keyword: k, expected_count: n } =>
-      concat("( test \"$( ", s, r, " | grep -c ", posix_single_quote(spelling: concat("^", k, " ")), " )\" = ", posix_single_quote(spelling: n), " )")
+      concat("( test \"$( ", s, r, " | grep -c ", extdeps.posix.shell_command_language.posix_single_quote(spelling: concat("^", k, " ")), " )\" = ", extdeps.posix.shell_command_language.posix_single_quote(spelling: n), " )")
     RhShellPrintf { lines: ls, stdout_redirect: r } =>
-      concat("printf '%s\\n' ", join(map(ls, l => posix_single_quote(spelling: l)), " "), r)
+      concat("printf '%s\\n' ", join(map(ls, l => extdeps.posix.shell_command_language.posix_single_quote(spelling: l)), " "), r)
     RhShellAnnotated { body: b, note: n } => concat(b, " # ", n)
   }
 }
 
 fn runner_host_fleet_authorized_keys_shell() -> String {
   runner_host_interim_shell(node: RhShellChain {
-    steps: map(fleet_authorized_keys, k =>
-      authorized_key_install_script_for_login(
-        login: fleet_automation_principal_login as String,
-        key_line: ssh_public_key_canonical_line(k: k),
+    steps: map(gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, k =>
+      gunbc.spark.managed_access_apply.authorized_key_install_script_for_login(
+        login: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login as String,
+        key_line: extdeps.ssh.keys.ssh_public_key_canonical_line(k: k),
         halt_on_error: false,
       )
     ),
@@ -253,11 +190,11 @@ fn runner_host_fleet_sshd_drop_in_shell(stdout_redirect: String) -> String {
       "# HostKey is the per-boot host key the fleet transport pins on (see runner_host_fleet_authorized_keys_command).",
       concat("HostKey ", runner_host_key_file as String),
     ],
-    ys: sshd_fleet_auth_hardening(allow_users: fleet_automation_principal_login),
+    ys: gunbc.runner.workspace_guest_image.sshd_fleet_auth_hardening(allow_users: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login),
   )
   runner_host_interim_shell(node: RhShellChain {
     steps: [
-      shell_command_render(command: mkdir_parents_command(path: runner_host_sshd_config_drop_in_dir)),
+      extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: runner_host_sshd_config_drop_in_dir)),
       runner_host_interim_shell(node: RhShellPrintf {
         lines: lines,
         stdout_redirect: stdout_redirect,
@@ -266,7 +203,7 @@ fn runner_host_fleet_sshd_drop_in_shell(stdout_redirect: String) -> String {
   })
 }
 
-data fleet_sshd_appending_keywords: List<String> = ["allowusers"]
+data fleet_sshd_appending_keywords: std.types.List<String> = ["allowusers"]
 
 fn fleet_sshd_keyword_appends(keyword: String) -> Bool {
   any(fleet_sshd_appending_keywords, k => k == keyword)
@@ -274,12 +211,12 @@ fn fleet_sshd_keyword_appends(keyword: String) -> Bool {
 
 fn fleet_sshd_keyword_lower(text: String) -> String {
   match filter(split(s: text, delimiter: " "), t => t != "").first() {
-    Present { value: raw } => ascii_lowercase(s: raw)
-    Absent => ""
+    std.optional.Present { value: raw } => std.unicode.scalar.ascii_lowercase(s: raw)
+    std.optional.Absent => ""
   }
 }
 
-fn fleet_sshd_value_tokens(text: String) -> List<String> {
+fn fleet_sshd_value_tokens(text: String) -> std.types.List<String> {
   filter(split(s: text, delimiter: " "), t => t != "").skip(n: 1)
 }
 
@@ -293,9 +230,9 @@ type FleetSshdHardeningCheck = {
   accumulating: Bool
 }
 
-fn sshd_fleet_hardening_checks() -> List<FleetSshdHardeningCheck> {
+fn sshd_fleet_hardening_checks() -> std.types.List<FleetSshdHardeningCheck> {
   map(
-    sshd_fleet_auth_hardening(allow_users: fleet_automation_principal_login),
+    gunbc.runner.workspace_guest_image.sshd_fleet_auth_hardening(allow_users: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login),
     d => FleetSshdHardeningCheck {
       keyword: fleet_sshd_keyword_lower(text: d),
       value: fleet_sshd_directive_value(directive: d),
@@ -304,7 +241,7 @@ fn sshd_fleet_hardening_checks() -> List<FleetSshdHardeningCheck> {
   )
 }
 
-fn sshd_fleet_hardening_check_fails(lines: List<String>, check: FleetSshdHardeningCheck) -> Bool {
+fn sshd_fleet_hardening_check_fails(lines: std.types.List<String>, check: FleetSshdHardeningCheck) -> Bool {
   let exact_line = concat(check.keyword, " ", check.value)
   let exact_present = any(lines, l => l == exact_line)
   let keyword_line_count = count(filter(lines, l => starts_with(s: l, prefix: concat(check.keyword, " "))))
@@ -317,7 +254,7 @@ fn sshd_effective_config_satisfies_fleet_hardening(text: String) -> Bool {
 }
 
 fn runner_host_fleet_sshd_effective_readback_shell(stderr_redirect: String) -> String {
-  let sshd_t = runner_host_capture_shell(argv: sshd_effective_config_argv())
+  let sshd_t = runner_host_capture_shell(argv: extdeps.ssh.openssh_server_commands.sshd_effective_config_argv())
   let checks = sshd_fleet_hardening_checks()
   let exact_steps = map(
     checks,
@@ -340,41 +277,41 @@ fn runner_host_fleet_sshd_effective_readback_shell(stderr_redirect: String) -> S
 }
 
 type RunnerHostFleetBootCommand
-  = RunnerHostFleetBootBuilt { command: NonEmptyStr }
+  = RunnerHostFleetBootBuilt { command: std.types.NonEmptyStr }
   | RunnerHostFleetBootRefused { path: String }
 
 fn runner_host_fleet_authorized_keys_stage_command(drop_in_path: String) -> RunnerHostFleetBootCommand {
-  let account_ensure = ensure_job_account_converge_command_as_root(
-    login: fleet_automation_principal_login,
-    shell: fleet_automation_login_shell_path,
-    home: fleet_automation_principal_home,
+  let account_ensure = gunbc.executor_privileged_operation.ensure_job_account_converge_command_as_root(
+    login: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login,
+    shell: gunbc.fleet.fleet_posix_accounts.fleet_automation_login_shell_path,
+    home: gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_home,
   )
-  let enable = runner_host_capture_shell(argv: systemctl_enable_argv(unit: runner_host_ssh_service_unit))
-  let restart = runner_host_capture_shell(argv: systemctl_reload_or_restart_argv(unit: runner_host_ssh_service_unit))
-  let readback = runner_host_capture_shell(argv: systemctl_is_active_argv(unit: runner_host_ssh_service_unit))
-  match admit_posix_redirect_pathname(path: drop_in_path) {
-    PosixRedirectPathRefused { cause: _ } => RunnerHostFleetBootRefused { path: drop_in_path }
-    PosixRedirectPathAdmitted { path: drop_in_pn } =>
-      match admit_posix_redirect_pathname(path: "/dev/null") {
-        PosixRedirectPathRefused { cause: _ } => RunnerHostFleetBootRefused { path: "/dev/null" }
-        PosixRedirectPathAdmitted { path: devnull_pn } => RunnerHostFleetBootBuilt {
+  let enable = runner_host_capture_shell(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: runner_host_ssh_service_unit))
+  let restart = runner_host_capture_shell(argv: extdeps.systemd.systemctl.systemctl_reload_or_restart_argv(unit: runner_host_ssh_service_unit))
+  let readback = runner_host_capture_shell(argv: extdeps.systemd.systemctl.systemctl_is_active_argv(unit: runner_host_ssh_service_unit))
+  match extdeps.posix.shell_command_language.admit_posix_redirect_pathname(path: drop_in_path) {
+    extdeps.posix.shell_command_language.PosixRedirectPathRefused { cause: _ } => RunnerHostFleetBootRefused { path: drop_in_path }
+    extdeps.posix.shell_command_language.PosixRedirectPathAdmitted { path: drop_in_pn } =>
+      match extdeps.posix.shell_command_language.admit_posix_redirect_pathname(path: "/dev/null") {
+        extdeps.posix.shell_command_language.PosixRedirectPathRefused { cause: _ } => RunnerHostFleetBootRefused { path: "/dev/null" }
+        extdeps.posix.shell_command_language.PosixRedirectPathAdmitted { path: devnull_pn } => RunnerHostFleetBootBuilt {
           command: concat(
             runner_host_interim_shell(node: RhShellChain {
               steps: [
                 runner_host_interim_shell(node: RhShellGuarded { inner: account_ensure as String }),
                 runner_host_fleet_authorized_keys_shell(),
-                runner_host_fleet_sshd_drop_in_shell(stdout_redirect: emit_posix_redirection(redir: PosixRedirectStdoutClobber { word: drop_in_pn })),
+                runner_host_fleet_sshd_drop_in_shell(stdout_redirect: extdeps.posix.shell_command_language.emit_posix_redirection(redir: extdeps.posix.shell_command_language.PosixRedirectStdoutClobber { word: drop_in_pn })),
                 enable,
                 restart,
-                runner_host_fleet_sshd_effective_readback_shell(stderr_redirect: emit_posix_redirection(redir: PosixRedirectStderrClobber { word: devnull_pn })),
+                runner_host_fleet_sshd_effective_readback_shell(stderr_redirect: extdeps.posix.shell_command_language.emit_posix_redirection(redir: extdeps.posix.shell_command_language.PosixRedirectStderrClobber { word: devnull_pn })),
                 runner_host_interim_shell(node: RhShellAnnotated {
                   body: readback,
-                  note: dissolution_description(condition: authorized_key_install_dissolution_trigger),
+                  note: std.dissolution.dissolution_description(condition: gunbc.spark.managed_access_apply.authorized_key_install_dissolution_trigger),
                 }),
               ],
             }),
             "\n",
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         }
       }
   }
@@ -385,83 +322,83 @@ fn runner_host_fleet_authorized_keys_command() -> RunnerHostFleetBootCommand {
 }
 
 type RunnerHostUpStages
-  = RunnerHostUpStagesBuilt { stages: List<HostCaptureStage> }
+  = RunnerHostUpStagesBuilt { stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> }
   | RunnerHostUpStagesRefused { path: String }
 
-fn runner_host_up_stages(artifact: ActionsRunnerBinaryArtifact, baked: RunnerHostBakedRelease) -> RunnerHostUpStages {
+fn runner_host_up_stages(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, baked: RunnerHostBakedRelease) -> RunnerHostUpStages {
   match runner_host_fleet_authorized_keys_stage_command(drop_in_path: runner_host_fleet_sshd_drop_in_path as String) {
     RunnerHostFleetBootRefused { path: p } => RunnerHostUpStagesRefused { path: p }
     RunnerHostFleetBootBuilt { command: fleet_command } => RunnerHostUpStagesBuilt { stages: [
-    HostCaptureStage { name: runner_host_section_boot_media, command: shell_command_render(command: ls_one_per_line_command(path: udev_disk_by_label_dir)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_tarball_digest, command: shell_command_render(command: sha256sum_file_command(path: runner_host_medium_tarball_on_medium(artifact: artifact))) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_runner_clear, command: shell_command_render(command: rm_recursive_force_command(path: actions_runner_base_dir)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_runner_dir, command: shell_command_render(command: mkdir_parents_command(path: actions_runner_base_dir)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_runner_extract, command: shell_command_render(command: tar_extract_command(archive: runner_host_medium_tarball_on_medium(artifact: artifact), into_directory: actions_runner_base_dir, strip_components: 0, existing_directories: TarOverwriteDir)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_runner_listener, command: shell_command_render(command: test_executable_command(path: runner_host_listener_path())) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_runner_account, command: ensure_system_account_converge_command_as_root(login: runner_host_medium_runner_account, shell: fleet_posix_nologin_shell_path) },
-    HostCaptureStage { name: runner_host_section_release_dir, command: shell_command_render(command: mkdir_parents_command(path: runner_host_baked_release_locus(baked: baked))) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_release_extract, command: shell_command_render(command: tar_extract_command(archive: runner_host_baked_release_on_medium(baked: baked), into_directory: runner_host_baked_release_locus(baked: baked), strip_components: 0, existing_directories: TarOverwriteDir)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_host_key_gen, command: runner_host_key_gen_command() as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_host_key_pub, command: runner_host_key_pub_command() as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_host_key_fingerprint, command: runner_host_key_fingerprint_command() as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_fleet_authorized_keys, command: fleet_command },
-    HostCaptureStage { name: runner_host_section_systemd, command: shell_command_render(command: test_directory_command(path: systemd_booted_runtime_dir)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_meminfo, command: shell_command_render(command: cat_command(path: procfs_path_literal(p: ProcMeminfo) as String)) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_nproc, command: shell_command_render(command: nproc_command()) as NonEmptyStr },
-    HostCaptureStage { name: runner_host_section_machine, command: shell_command_render(command: uname_machine_command()) as NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_boot_media, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: extdeps.systemd.udevd.udev_disk_by_label_dir)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_tarball_digest, command: extdeps.exec.command.shell_command_render(command: extdeps.crypto.hash.sha256sum_file_command(path: runner_host_medium_tarball_on_medium(artifact: artifact))) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_clear, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: extdeps.github.actions_runner.actions_runner_base_dir)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_dir, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: extdeps.github.actions_runner.actions_runner_base_dir)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_extract, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.tar.tar_extract_command(archive: runner_host_medium_tarball_on_medium(artifact: artifact), into_directory: extdeps.github.actions_runner.actions_runner_base_dir, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_listener, command: extdeps.exec.command.shell_command_render(command: extdeps.posix.test_utility.test_executable_command(path: runner_host_listener_path())) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_account, command: gunbc.executor_privileged_operation.ensure_system_account_converge_command_as_root(login: runner_host_medium_runner_account, shell: gunbc.fleet.fleet_posix_accounts.fleet_posix_nologin_shell_path) },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_release_dir, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: runner_host_baked_release_locus(baked: baked))) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_release_extract, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.tar.tar_extract_command(archive: runner_host_baked_release_on_medium(baked: baked), into_directory: runner_host_baked_release_locus(baked: baked), strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_gen, command: runner_host_key_gen_command() as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_pub, command: runner_host_key_pub_command() as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_fingerprint, command: runner_host_key_fingerprint_command() as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_fleet_authorized_keys, command: fleet_command },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_systemd, command: extdeps.exec.command.shell_command_render(command: extdeps.posix.test_utility.test_directory_command(path: extdeps.systemd.systemd_booted_runtime_dir)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_meminfo, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcMeminfo) as String)) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_nproc, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.nproc_command()) as std.types.NonEmptyStr },
+    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_machine, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.uname.uname_machine_command()) as std.types.NonEmptyStr },
     ] }
   }
 }
 
 type RunnerHostProgramEnvelopes
-  = RunnerHostProgramEnvelopesBuilt { envelopes: List<List<HostCaptureStage>> }
+  = RunnerHostProgramEnvelopesBuilt { envelopes: std.types.List<std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>> }
   | RunnerHostProgramEnvelopesRefused { path: String }
 
-fn runner_host_program_envelopes(artifact: ActionsRunnerBinaryArtifact, baked: RunnerHostBakedRelease) -> RunnerHostProgramEnvelopes {
+fn runner_host_program_envelopes(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, baked: RunnerHostBakedRelease) -> RunnerHostProgramEnvelopes {
   match runner_host_up_stages(artifact: artifact, baked: baked) {
     RunnerHostUpStagesRefused { path: p } => RunnerHostProgramEnvelopesRefused { path: p }
-    RunnerHostUpStagesBuilt { stages: up } => match runner_host_disk_stages() {
-      RunnerHostDiskStagesRefused { path: p } => RunnerHostProgramEnvelopesRefused { path: p }
-      RunnerHostDiskStagesBuilt { stages: disk } => RunnerHostProgramEnvelopesBuilt { envelopes: [up, disk] }
+    RunnerHostUpStagesBuilt { stages: up } => match gunbc.runner.runner_host_disk_capture.runner_host_disk_stages() {
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskStagesRefused { path: p } => RunnerHostProgramEnvelopesRefused { path: p }
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskStagesBuilt { stages: disk } => RunnerHostProgramEnvelopesBuilt { envelopes: [up, disk] }
     }
   }
 }
 
-fn runner_host_medium_program_on_medium() -> NonEmptyStr {
-  concat("/cdrom/", runner_host_medium_nocloud_dir as String, "/", runner_host_medium_program_file as String) as NonEmptyStr
+fn runner_host_medium_program_on_medium() -> std.types.NonEmptyStr {
+  concat("/cdrom/", runner_host_medium_nocloud_dir as String, "/", runner_host_medium_program_file as String) as std.types.NonEmptyStr
 }
 
-data runner_host_medium_live_commands: UbuntuAutoinstallLiveCommands = UbuntuAutoinstallLiveCommands {
+data runner_host_medium_live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands = extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
   autoinstall_version: 1,
-  early_commands: [shell_command_render(command: posix_sh_script_command(path: runner_host_medium_program_on_medium())) as NonEmptyStr],
+  early_commands: [extdeps.exec.command.shell_command_render(command: extdeps.posix.sh_invocation.posix_sh_script_command(path: runner_host_medium_program_on_medium())) as std.types.NonEmptyStr],
 }
 
 type RunnerHostMediumImage
-  = RunnerHostMediumImageDerived { input: UbuntuSeededInstallMediaBuildInput, runner: ActionsRunnerBinaryArtifact }
-  | RunnerHostMediumRunnerUnpublished { binary_release: ActionsRunnerRelease }
+  = RunnerHostMediumImageDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, runner: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact }
+  | RunnerHostMediumRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | RunnerHostMediumUserDataRefused { reason: String }
 
 fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRelease) -> RunnerHostMediumImage {
-  match actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: Aarch64) {
-    Absent => RunnerHostMediumRunnerUnpublished { binary_release: host_unit_slot_runner_release }
-    Present { value: artifact } =>
-      match autoinstall_live_commands_user_data(payload: runner_host_medium_live_commands) {
-        AutoinstallUserDataRefused { reason: r } => RunnerHostMediumUserDataRefused { reason: r }
-        AutoinstallUserDataRendered { content: body } =>
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => RunnerHostMediumRunnerUnpublished { binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release }
+    std.optional.Present { value: artifact } =>
+      match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: runner_host_medium_live_commands) {
+        gunbc.os_install_emit.AutoinstallUserDataRefused { reason: r } => RunnerHostMediumUserDataRefused { reason: r }
+        gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } =>
           match runner_host_program_envelopes(artifact: artifact, baked: baked) {
             RunnerHostProgramEnvelopesRefused { path: p } =>
               RunnerHostMediumUserDataRefused { reason: concat("a boot stage refused: the redirect pathname '", p, "' is not an admissible redirect target, so the runner boot seed document will not render (fail_closed; runner_host_fleet_authorized_keys_stage_command, gunbc.runner.runner_host_disk_capture runner_host_disk_stages)") }
             RunnerHostProgramEnvelopesBuilt { envelopes: boot_envelopes } =>
           RunnerHostMediumImageDerived {
             runner: artifact,
-            input: UbuntuSeededInstallMediaBuildInput {
-              stock_artifact: noble_numbat_2404_3_live_server_arm64,
+            input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+              stock_artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64,
               nocloud_dir_on_iso: runner_host_medium_nocloud_dir,
-              user_data_body: body as NonEmptyStr,
+              user_data_body: body as std.types.NonEmptyStr,
               seed_files: [
-                NoCloudSeedFile {
+                extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile {
                   name: runner_host_medium_program_file,
-                  content: host_capture_program_envelopes(
+                  content: gunbc.machine_intake.host_capture_envelope.host_capture_program_envelopes(
                     machine: host.machine,
                     console_device: host.console_device,
                     envelopes: boot_envelopes,
@@ -470,14 +407,14 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
                 },
               ],
               seed_artifacts: [runner_host_medium_seed_artifact(artifact: artifact), runner_host_baked_release_seed_artifact(baked: baked)],
-              grub_kernel_cmdline: list_append(
-                left: ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: runner_host_medium_nocloud_dir),
+              grub_kernel_cmdline: std.algebra.list_append(
+                left: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: runner_host_medium_nocloud_dir),
                 right: [host.console_kernel_arg],
               ),
               volume_id: runner_host_medium_volume_id,
-              pinned_dates: seeded_install_media_pinned_dates,
+              pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
               image_stem: runner_host_medium_image_stem,
-              builder_revision: seeded_install_media_builder_revision,
+              builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
             },
           }
           }
@@ -485,42 +422,42 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
   }
 }
 
-fn runner_host_boot_medium(output_digest: NonEmptyStr) -> BootMedium {
-  BootMedium {
-    image_name: ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem, output_digest: output_digest),
+fn runner_host_boot_medium(output_digest: std.types.NonEmptyStr) -> gunbc.host.boot_medium.BootMedium {
+  gunbc.host.boot_medium.BootMedium {
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem, output_digest: output_digest),
     digest: output_digest,
-    export: bmc_boot_image_export,
-    terminal: BootMediumRunnerHostUp { label: runner_host_medium_volume_id },
+    export: gunbc.host.boot_medium.bmc_boot_image_export,
+    terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: runner_host_medium_volume_id },
   }
 }
 
 type RunnerHostUp {
-  run: HostCaptureRunIdentity
-  mem_total: Kibibyte
-  mem_available: Kibibyte
-  threads: HardwareThreadCount
-  machine: Architecture
-  host_key: CheckedHostKey
+  run: gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity
+  mem_total: std.measure.Kibibyte
+  mem_available: std.measure.Kibibyte
+  threads: std.measure.HardwareThreadCount
+  machine: extdeps.toolchain.types.Architecture
+  host_key: gunbc.host.per_boot_console_pin.CheckedHostKey
 }
 
 type RunnerHostUpRefusal
   = RunnerHostCaptureUnbound { reason: String }
-  | RunnerHostSectionAbsent { name: NonEmptyStr }
-  | RunnerHostSectionMalformed { name: NonEmptyStr, reason: String }
-  | RunnerHostSectionFailed { name: NonEmptyStr, exit_code: String }
-  | RunnerHostMeminfoFieldAbsent { field: NonEmptyStr }
+  | RunnerHostSectionAbsent { name: std.types.NonEmptyStr }
+  | RunnerHostSectionMalformed { name: std.types.NonEmptyStr, reason: String }
+  | RunnerHostSectionFailed { name: std.types.NonEmptyStr, exit_code: String }
+  | RunnerHostMeminfoFieldAbsent { field: std.types.NonEmptyStr }
   | RunnerHostNprocUnreadable { observed: String }
   | RunnerHostMachineUnrecognized { observed: String }
-  | RunnerHostMachineNotAarch64 { observed: Architecture }
-  | RunnerHostLabelAbsent { expected: NonEmptyStr, observed: List<String> }
-  | RunnerHostTarballDigestDiffers { expected: NonEmptyStr, observed: String }
-  | RunnerHostRunnerUnpublished { binary_release: ActionsRunnerRelease }
-  | RunnerHostMediumTerminalNotRunnerHostUp { image: NonEmptyStr }
+  | RunnerHostMachineNotAarch64 { observed: extdeps.toolchain.types.Architecture }
+  | RunnerHostLabelAbsent { expected: std.types.NonEmptyStr, observed: std.types.List<String> }
+  | RunnerHostTarballDigestDiffers { expected: std.types.NonEmptyStr, observed: String }
+  | RunnerHostRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
+  | RunnerHostMediumTerminalNotRunnerHostUp { image: std.types.NonEmptyStr }
   | RunnerHostHostKeyUnchecked { reason: String }
 
 type RunnerHostUpReadback
   = RunnerHostUpPending { reason: String }
-  | RunnerHostUpRefused { refusals: List<RunnerHostUpRefusal> }
+  | RunnerHostUpRefused { refusals: std.types.List<RunnerHostUpRefusal> }
   | RunnerHostUpObserved { up: RunnerHostUp }
 
 fn runner_host_up_refusal_text(refusal: RunnerHostUpRefusal) -> String {
@@ -532,7 +469,7 @@ fn runner_host_up_refusal_text(refusal: RunnerHostUpRefusal) -> String {
     RunnerHostMeminfoFieldAbsent { field: f } => concat("meminfo carries no ", f as String)
     RunnerHostNprocUnreadable { observed: o } => concat("nproc printed ", o, ", not a positive count")
     RunnerHostMachineUnrecognized { observed: o } => concat("uname -m printed ", concat(o, ", which is no Linux machine spelling this projection cites"))
-    RunnerHostMachineNotAarch64 { observed: a } => concat("uname -m read back ", concat(architecture_diagnostic_name(arch: a) as String, ", the runner image is arm64"))
+    RunnerHostMachineNotAarch64 { observed: a } => concat("uname -m read back ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String, ", the runner image is arm64"))
     RunnerHostTarballDigestDiffers { expected: e, observed: o } => concat("the runner tarball on the medium read back sha256 ", concat(o, concat(", the release cites ", e as String)))
     RunnerHostRunnerUnpublished { binary_release: r } => concat("no arm64 runner tarball is published for release ", r.version as String)
     RunnerHostLabelAbsent { expected: e, observed: o } => concat("no block device carries the admitted medium's label ", concat(e as String, concat("; labels read: ", join(o, ", "))))
@@ -541,50 +478,50 @@ fn runner_host_up_refusal_text(refusal: RunnerHostUpRefusal) -> String {
   }
 }
 
-fn runner_host_last_line(out: List<String>) -> String {
-  trim(s: fold(out, init: "", f: (acc, l) => if trim(s: l) == "" { acc } else { l }))
+fn runner_host_last_line(out: std.types.List<String>) -> String {
+  std.algebra.trim(s: fold(out, init: "", f: (acc, l) => if std.algebra.trim(s: l) == "" { acc } else { l }))
 }
 
 type RunnerHostSectionRead
-  = RunnerHostSectionHeld { output: List<String> }
+  = RunnerHostSectionHeld { output: std.types.List<String> }
   | RunnerHostSectionRefused { refusal: RunnerHostUpRefusal }
 
-fn runner_host_section_read(envelope: BoundHostCaptureEnvelope, name: NonEmptyStr) -> RunnerHostSectionRead {
-  match host_capture_section_reading(envelope: envelope, name: name as String) {
-    SectionAbsent => RunnerHostSectionRefused { refusal: RunnerHostSectionAbsent { name: name } }
-    SectionPending { output: _ } => RunnerHostSectionRefused { refusal: RunnerHostSectionMalformed { name: name, reason: concat(name as String, " section never printed its EXIT line inside a closed envelope") } }
-    SectionMalformed { reason: r } => RunnerHostSectionRefused { refusal: RunnerHostSectionMalformed { name: name, reason: r } }
-    SectionComplete { exit_code: c, output: out } =>
+fn runner_host_section_read(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, name: std.types.NonEmptyStr) -> RunnerHostSectionRead {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: envelope, name: name as String) {
+    gunbc.machine_intake.host_capture_envelope.SectionAbsent => RunnerHostSectionRefused { refusal: RunnerHostSectionAbsent { name: name } }
+    gunbc.machine_intake.host_capture_envelope.SectionPending { output: _ } => RunnerHostSectionRefused { refusal: RunnerHostSectionMalformed { name: name, reason: concat(name as String, " section never printed its EXIT line inside a closed envelope") } }
+    gunbc.machine_intake.host_capture_envelope.SectionMalformed { reason: r } => RunnerHostSectionRefused { refusal: RunnerHostSectionMalformed { name: name, reason: r } }
+    gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: c, output: out } =>
       if c == "0" { RunnerHostSectionHeld { output: out } } else { RunnerHostSectionRefused { refusal: RunnerHostSectionFailed { name: name, exit_code: c } } }
   }
 }
 
-fn runner_host_section_refusal(read: RunnerHostSectionRead) -> List<RunnerHostUpRefusal> {
+fn runner_host_section_refusal(read: RunnerHostSectionRead) -> std.types.List<RunnerHostUpRefusal> {
   match read {
     RunnerHostSectionHeld { output: _ } => []
     RunnerHostSectionRefused { refusal: r } => [r]
   }
 }
 
-fn runner_host_section_output(read: RunnerHostSectionRead) -> List<String> {
+fn runner_host_section_output(read: RunnerHostSectionRead) -> std.types.List<String> {
   match read {
     RunnerHostSectionHeld { output: out } => out
     RunnerHostSectionRefused { refusal: _ } => []
   }
 }
 
-fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead) -> List<RunnerHostUpRefusal> {
-  match actions_runner_binary_artifact_for_arch(binary_release: host_unit_slot_runner_release, arch: Aarch64) {
-    Absent => [RunnerHostRunnerUnpublished { binary_release: host_unit_slot_runner_release }]
-    Present { value: artifact } => {
-      let expected = actions_runner_release_digest(artifact: artifact).hex
+fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead) -> std.types.List<RunnerHostUpRefusal> {
+  match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => [RunnerHostRunnerUnpublished { binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release }]
+    std.optional.Present { value: artifact } => {
+      let expected = extdeps.github.actions_runner.actions_runner_release_digest(artifact: artifact).hex
       match read {
         RunnerHostSectionRefused { refusal: r } => [r]
         RunnerHostSectionHeld { output: out } => {
           let line = runner_host_last_line(out: out)
-          match sha256sum_line_digest(line: line) {
-            Present { value: d } => if (d.hex as String) == (expected as String) { [] } else { [RunnerHostTarballDigestDiffers { expected: expected, observed: d.hex as String }] }
-            Absent => [RunnerHostTarballDigestDiffers { expected: expected, observed: line }]
+          match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+            std.optional.Present { value: d } => if (d.hex as String) == (expected as String) { [] } else { [RunnerHostTarballDigestDiffers { expected: expected, observed: d.hex as String }] }
+            std.optional.Absent => [RunnerHostTarballDigestDiffers { expected: expected, observed: line }]
           }
         }
       }
@@ -592,9 +529,9 @@ fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead) -> List<Runn
   }
 }
 
-fn runner_host_up_over_closed(envelope: BoundHostCaptureEnvelope, label: NonEmptyStr) -> RunnerHostUpReadback {
+fn runner_host_up_over_closed(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, label: std.types.NonEmptyStr) -> RunnerHostUpReadback {
   let media_read = runner_host_section_read(envelope: envelope, name: runner_host_section_boot_media)
-  let labels = filter(map(runner_host_section_output(read: media_read), l => trim(s: l)), l => l != "")
+  let labels = filter(map(runner_host_section_output(read: media_read), l => std.algebra.trim(s: l)), l => l != "")
   let media_refusals = match media_read {
     RunnerHostSectionRefused { refusal: r } => [r]
     RunnerHostSectionHeld { output: _ } =>
@@ -608,37 +545,37 @@ fn runner_host_up_over_closed(envelope: BoundHostCaptureEnvelope, label: NonEmpt
   let mem_read = runner_host_section_read(envelope: envelope, name: runner_host_section_meminfo)
   let nproc_read = runner_host_section_read(envelope: envelope, name: runner_host_section_nproc)
   let machine_read = runner_host_section_read(envelope: envelope, name: runner_host_section_machine)
-  let meminfo = parse_proc_meminfo(text: join(runner_host_section_output(read: mem_read), "\n"))
+  let meminfo = extdeps.linux.proc_meminfo.parse_proc_meminfo(text: join(runner_host_section_output(read: mem_read), "\n"))
   let nproc_text = runner_host_last_line(out: runner_host_section_output(read: nproc_read))
   let nproc = match parse_int(s: nproc_text) {
-    Absent => none
-    Present { value: n } => if n > 0 { checked_int_to_nat(n: n) } else { none }
+    std.optional.Absent => none
+    std.optional.Present { value: n } => if n > 0 { std.checked_arithmetic.checked_int_to_nat(n: n) } else { none }
   }
   let machine = runner_host_last_line(out: runner_host_section_output(read: machine_read))
   let mem_refusals = match mem_read {
     RunnerHostSectionRefused { refusal: r } => [r]
     RunnerHostSectionHeld { output: _ } =>
       match meminfo {
-        MeminfoFieldAbsent { field: f } => [RunnerHostMeminfoFieldAbsent { field: f }]
-        MeminfoParsed { meminfo: _ } => []
+        extdeps.linux.proc_meminfo.MeminfoFieldAbsent { field: f } => [RunnerHostMeminfoFieldAbsent { field: f }]
+        extdeps.linux.proc_meminfo.MeminfoParsed { meminfo: _ } => []
       }
   }
   let nproc_refusals = match nproc_read {
     RunnerHostSectionRefused { refusal: r } => [r]
     RunnerHostSectionHeld { output: _ } =>
       match nproc {
-        Absent => [RunnerHostNprocUnreadable { observed: nproc_text }]
-        Present { value: _ } => []
+        std.optional.Absent => [RunnerHostNprocUnreadable { observed: nproc_text }]
+        std.optional.Present { value: _ } => []
       }
   }
-  let arch = uname_linux_machine_architecture(spelling: machine)
+  let arch = extdeps.tools.uname.uname_linux_machine_architecture(spelling: machine)
   let machine_refusals = match machine_read {
     RunnerHostSectionRefused { refusal: r } => [r]
     RunnerHostSectionHeld { output: _ } =>
       match arch {
-        Absent => [RunnerHostMachineUnrecognized { observed: machine }]
-        Present { value: Aarch64 } => []
-        Present { value: other } => [RunnerHostMachineNotAarch64 { observed: other }]
+        std.optional.Absent => [RunnerHostMachineUnrecognized { observed: machine }]
+        std.optional.Present { value: extdeps.toolchain.types.Aarch64 } => []
+        std.optional.Present { value: other } => [RunnerHostMachineNotAarch64 { observed: other }]
       }
   }
   let key_read = runner_host_checked_key_of(envelope: envelope)
@@ -648,79 +585,79 @@ fn runner_host_up_over_closed(envelope: BoundHostCaptureEnvelope, label: NonEmpt
   }
   let refusals = append(append(append(append(gates, items: mem_refusals), items: nproc_refusals), items: machine_refusals), items: key_refusals)
   match meminfo {
-    MeminfoParsed { meminfo: m } =>
+    extdeps.linux.proc_meminfo.MeminfoParsed { meminfo: m } =>
       match nproc {
-        Present { value: n } =>
+        std.optional.Present { value: n } =>
           match arch {
-            Present { value: a } =>
+            std.optional.Present { value: a } =>
               match key_read {
                 RunnerHostKeyChecked { key: k } =>
                   if count(refusals) == 0 {
-                    RunnerHostUpObserved { up: RunnerHostUp { run: envelope.run, mem_total: m.mem_total, mem_available: m.mem_available, threads: hardware_thread_count(count: n), machine: a, host_key: k } }
+                    RunnerHostUpObserved { up: RunnerHostUp { run: envelope.run, mem_total: m.mem_total, mem_available: m.mem_available, threads: std.measure.hardware_thread_count(count: n), machine: a, host_key: k } }
                   } else {
                     RunnerHostUpRefused { refusals: refusals }
                   }
                 RunnerHostKeyUnchecked { refusals: _ } => RunnerHostUpRefused { refusals: refusals }
               }
-            Absent => RunnerHostUpRefused { refusals: refusals }
+            std.optional.Absent => RunnerHostUpRefused { refusals: refusals }
           }
-        Absent => RunnerHostUpRefused { refusals: refusals }
+        std.optional.Absent => RunnerHostUpRefused { refusals: refusals }
       }
-    MeminfoFieldAbsent { field: _ } => RunnerHostUpRefused { refusals: refusals }
+    extdeps.linux.proc_meminfo.MeminfoFieldAbsent { field: _ } => RunnerHostUpRefused { refusals: refusals }
   }
 }
 
-fn runner_host_up_over_open(envelope: BoundHostCaptureEnvelope) -> RunnerHostUpReadback {
-  let failed = flat_map(runner_host_up_section_names, n => match host_capture_section_reading(envelope: envelope, name: n as String) {
-    SectionComplete { exit_code: c, output: _ } => if c == "0" { [] } else { [RunnerHostSectionFailed { name: n, exit_code: c }] }
-    SectionMalformed { reason: r } => [RunnerHostSectionMalformed { name: n, reason: r }]
-    SectionAbsent => []
-    SectionPending { output: _ } => []
+fn runner_host_up_over_open(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> RunnerHostUpReadback {
+  let failed = flat_map(runner_host_up_section_names, n => match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: envelope, name: n as String) {
+    gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: c, output: _ } => if c == "0" { [] } else { [RunnerHostSectionFailed { name: n, exit_code: c }] }
+    gunbc.machine_intake.host_capture_envelope.SectionMalformed { reason: r } => [RunnerHostSectionMalformed { name: n, reason: r }]
+    gunbc.machine_intake.host_capture_envelope.SectionAbsent => []
+    gunbc.machine_intake.host_capture_envelope.SectionPending { output: _ } => []
   })
   if count(failed) == 0 { RunnerHostUpPending { reason: "envelope open; no complete section refuses" } } else { RunnerHostUpRefused { refusals: failed } }
 }
 
-fn runner_host_up_readback(capture: String, subject: AdmittedBootSubject) -> RunnerHostUpReadback {
+fn runner_host_up_readback(capture: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> RunnerHostUpReadback {
   match subject.medium.terminal {
-    BootMediumRunnerHostUp { label: label } =>
-      runner_host_up_readback_of(capture: capture, machine: boot_subject_machine(subject: subject), label: label)
-    BootMediumVolumeLabel { label: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
-    BootMediumNoTerminal { reason: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: label } =>
+      runner_host_up_readback_of(capture: capture, machine: gunbc.host.managed_host_boot.boot_subject_machine(subject: subject), label: label)
+    gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
+    gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => RunnerHostUpRefused { refusals: [RunnerHostMediumTerminalNotRunnerHostUp { image: subject.medium.image_name }] }
   }
 }
 
-fn runner_host_running_os(capture: String, subject: AdmittedBootSubject) -> RunningOsReading {
+fn runner_host_running_os(capture: String, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> gunbc.host.running_os.RunningOsReading {
   match runner_host_up_readback(capture: capture, subject: subject) {
-    RunnerHostUpPending { reason: r } => RunningOsUnobserved { cause: concat("the runner-host-up capture is not closed: ", r) }
-    RunnerHostUpRefused { refusals: rs } => RunningOsUnobserved { cause: concat("the capture does not establish runner-host-up: ", join(map(rs, x => runner_host_up_refusal_text(refusal: x)), "; ")) }
+    RunnerHostUpPending { reason: r } => gunbc.host.running_os.RunningOsUnobserved { cause: concat("the runner-host-up capture is not closed: ", r) }
+    RunnerHostUpRefused { refusals: rs } => gunbc.host.running_os.RunningOsUnobserved { cause: concat("the capture does not establish runner-host-up: ", join(map(rs, x => runner_host_up_refusal_text(refusal: x)), "; ")) }
     RunnerHostUpObserved { up: up } => runner_host_running_os_of_up(up: up, subject: subject)
   }
 }
 
-fn runner_host_running_os_of_up(up: RunnerHostUp, subject: AdmittedBootSubject) -> RunningOsReading {
-  match host_boot_id_of_capture_run(run: up.run) {
-    Present { value: boot } => RunningOsObserved { running: RunningDeliveredArtifact { digest: subject.medium.digest }, observed_host: boot_subject_host(subject: subject), observed_on: boot }
-    Absent => RunningOsUnobserved { cause: "the capture names a historical attempt ordinal, not a kernel boot id" }
+fn runner_host_running_os_of_up(up: RunnerHostUp, subject: gunbc.host.managed_host_boot.AdmittedBootSubject) -> gunbc.host.running_os.RunningOsReading {
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: up.run) {
+    std.optional.Present { value: boot } => gunbc.host.running_os.RunningOsObserved { running: gunbc.host.running_os.RunningDeliveredArtifact { digest: subject.medium.digest }, observed_host: gunbc.host.managed_host_boot.boot_subject_host(subject: subject), observed_on: boot }
+    std.optional.Absent => gunbc.host.running_os.RunningOsUnobserved { cause: "the capture names a historical attempt ordinal, not a kernel boot id" }
   }
 }
 
-fn runner_host_up_readback_of(capture: String, machine: NonEmptyStr, label: NonEmptyStr) -> RunnerHostUpReadback {
-  match host_capture_bind(capture: capture, machine: machine) {
-    HostCaptureNotBegun => RunnerHostUpPending { reason: "no begin marker for this machine yet" }
-    HostCaptureUnbound { reason: r } => RunnerHostUpRefused { refusals: [RunnerHostCaptureUnbound { reason: r }] }
-    HostCaptureOpen { envelope: e } => runner_host_up_over_open(envelope: e)
-    HostCaptureBound { envelope: e } => runner_host_up_over_closed(envelope: e, label: label)
+fn runner_host_up_readback_of(capture: String, machine: std.types.NonEmptyStr, label: std.types.NonEmptyStr) -> RunnerHostUpReadback {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: machine) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => RunnerHostUpPending { reason: "no begin marker for this machine yet" }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => RunnerHostUpRefused { refusals: [RunnerHostCaptureUnbound { reason: r }] }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: e } => runner_host_up_over_open(envelope: e)
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => runner_host_up_over_closed(envelope: e, label: label)
   }
 }
 
 type RunnerHostKeyRead
-  = RunnerHostKeyChecked { key: CheckedHostKey }
-  | RunnerHostKeyUnchecked { refusals: List<RunnerHostUpRefusal> }
+  = RunnerHostKeyChecked { key: gunbc.host.per_boot_console_pin.CheckedHostKey }
+  | RunnerHostKeyUnchecked { refusals: std.types.List<RunnerHostUpRefusal> }
 
-fn runner_host_nth_field(output: List<String>, n: Int) -> String? {
-  match first(filter(map(output, l => trim(s: l)), l => l != "")) {
-    Absent => none
-    Present { value: l } => first(skip(filter(split(s: l, delimiter: " "), f => f != ""), n: n))
+fn runner_host_nth_field(output: std.types.List<String>, n: Int) -> String? {
+  match first(filter(map(output, l => std.algebra.trim(s: l)), l => l != "")) {
+    std.optional.Absent => none
+    std.optional.Present { value: l } => first(skip(filter(split(s: l, delimiter: " "), f => f != ""), n: n))
   }
 }
 
@@ -728,7 +665,7 @@ fn runner_host_key_unchecked(reason: String) -> RunnerHostKeyRead {
   RunnerHostKeyUnchecked { refusals: [RunnerHostHostKeyUnchecked { reason: reason }] }
 }
 
-fn runner_host_checked_key_of(envelope: BoundHostCaptureEnvelope) -> RunnerHostKeyRead {
+fn runner_host_checked_key_of(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> RunnerHostKeyRead {
   let refusals = flat_map(
     [runner_host_section_host_key_gen, runner_host_section_host_key_pub, runner_host_section_host_key_fingerprint],
     n => runner_host_section_refusal(read: runner_host_section_read(envelope: envelope, name: n)),
@@ -738,20 +675,20 @@ fn runner_host_checked_key_of(envelope: BoundHostCaptureEnvelope) -> RunnerHostK
   } else {
     let pub_read = runner_host_section_output(read: runner_host_section_read(envelope: envelope, name: runner_host_section_host_key_pub))
     let fp_read = runner_host_section_output(read: runner_host_section_read(envelope: envelope, name: runner_host_section_host_key_fingerprint))
-    let boot_id = host_capture_run_identity_value(run: envelope.run)
+    let boot_id = gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_value(run: envelope.run)
     match runner_host_nth_field(output: pub_read, n: 0) {
-      Absent => runner_host_key_unchecked(reason: "the host-key-pub section printed no key type")
-      Present { value: key_type } => match runner_host_nth_field(output: pub_read, n: 1) {
-        Absent => runner_host_key_unchecked(reason: "the host-key-pub section printed no key blob")
-        Present { value: key_b64 } => match runner_host_nth_field(output: fp_read, n: 1) {
-          Absent => runner_host_key_unchecked(reason: "the host-key-fingerprint section printed no fingerprint")
-          Present { value: fingerprint } =>
+      std.optional.Absent => runner_host_key_unchecked(reason: "the host-key-pub section printed no key type")
+      std.optional.Present { value: key_type } => match runner_host_nth_field(output: pub_read, n: 1) {
+        std.optional.Absent => runner_host_key_unchecked(reason: "the host-key-pub section printed no key blob")
+        std.optional.Present { value: key_b64 } => match runner_host_nth_field(output: fp_read, n: 1) {
+          std.optional.Absent => runner_host_key_unchecked(reason: "the host-key-fingerprint section printed no fingerprint")
+          std.optional.Present { value: fingerprint } =>
             if boot_id == "" {
               runner_host_key_unchecked(reason: "the envelope carries no boot id")
             } else {
-              match checked_host_key(boot_id: boot_id as NonEmptyStr, key_type: key_type, key_b64: key_b64, fingerprint: fingerprint) {
-                Absent => runner_host_key_unchecked(reason: "the envelope's boot id is not a kernel boot id, or the key type, blob or fingerprint the key sections printed did not check")
-                Present { value: checked } => RunnerHostKeyChecked { key: checked }
+              match gunbc.host.per_boot_console_pin.checked_host_key(boot_id: boot_id as std.types.NonEmptyStr, key_type: key_type, key_b64: key_b64, fingerprint: fingerprint) {
+                std.optional.Absent => runner_host_key_unchecked(reason: "the envelope's boot id is not a kernel boot id, or the key type, blob or fingerprint the key sections printed did not check")
+                std.optional.Present { value: checked } => RunnerHostKeyChecked { key: checked }
               }
             }
         }

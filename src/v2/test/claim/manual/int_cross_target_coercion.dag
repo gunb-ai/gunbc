@@ -1,78 +1,18 @@
 module v2.test.claim.manual.int_cross_target_coercion
 
-import v2.compiler.eval { run_test_claim_assert }
-import v2.extdeps.languages.python {
-  python_declared_inhabitants_root,
-  python_int_inhabitant_node
-}
-import v2.extdeps.languages.rust {
-  rust_declared_inhabitants_root,
-  rust_inhabitant_i32_node
-}
-import v2.extdeps.coercion_widening {
-  coercion_fold_python_int_to_rust_i32_narrowing,
-  coercion_fold_rust_i32_to_python_int_widening
-}
-import v2.std.coercion {
-  CoercionQuality,
-  CoercionResult,
-  Exact,
-  Identity,
-  NoTargetCandidate,
-  WouldLoseInformation,
-  Widened,
-  coercion_candidate_set_from_declared_inhabitants,
-  coercion_fold,
-  coercion_not_realized_diagnostic
-}
-import v2.std.constraints {
-  CanonicalGrounding,
-  CanonicalGroundingWitness
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  node_locus
-}
-import v2.std.find_witness {
-  TargetDeclaredPriority,
-}
-import v2.std.node { node_same_occurrence, Node }
-import v2.std.verdict { Pass, Deferred, SemanticMismatch, BuildFailed, RunFailed }
-import v2.std.verification {
-  CompilesClaim,
-  DiagnosticClaim,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier1,
-  Unit,
-  manual_claim_anchor,
-  BoolWitness,
-  BoolWitnessClaim,
-  UnifiedTestClaim
-}
-import v2.std.witness { StructuralPropertyWitness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn python_unbounded_int_grounding() -> CanonicalGrounding {
-  let source = python_int_inhabitant_node()
-  CanonicalGrounding {
+fn python_unbounded_int_grounding() -> v2.std.constraints.CanonicalGrounding {
+  let source = v2.extdeps.languages.python.python_int_inhabitant_node()
+  v2.std.constraints.CanonicalGrounding {
     node: source,
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_being_canonical,
         evidence: source
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
         evidence: source
       }
@@ -80,85 +20,85 @@ fn python_unbounded_int_grounding() -> CanonicalGrounding {
   }
 }
 
-fn cross_target_python_to_rust_i32_coercion_fold() -> Outcome<CoercionResult> {
-  bind_outcome(
-    o: coercion_candidate_set_from_declared_inhabitants(
-      inhabitants_root: rust_declared_inhabitants_root(),
+fn cross_target_python_to_rust_i32_coercion_fold() -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.coercion.coercion_candidate_set_from_declared_inhabitants(
+      inhabitants_root: v2.extdeps.languages.rust.rust_declared_inhabitants_root(),
       closedness_property: ^target_model_edge_declared_inhabitants
     ),
     f: fn(candidates) {
-      coercion_fold(
+      v2.std.coercion.coercion_fold(
         source: python_unbounded_int_grounding(),
         candidates: candidates,
-        policy: TargetDeclaredPriority { priority: rust_inhabitant_i32_node() }
+        policy: v2.std.find_witness.TargetDeclaredPriority { priority: v2.extdeps.languages.rust.rust_inhabitant_i32_node() }
       )
     }
   )
 }
 
-fn coercion_outcome_node_projection(actual: Outcome<CoercionResult>) -> Outcome<Node> {
+fn coercion_outcome_node_projection(actual: v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult>) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match actual {
-    Accepted { value: r, diagnostics: ad } =>
-      Accepted { value: r.target, diagnostics: ad }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: r, diagnostics: ad } =>
+      v2.std.diagnostic.Accepted { value: r.target, diagnostics: ad }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-data cross_target_upstream_find_witness_rejection: Diagnostic = Diagnostic {
+data cross_target_upstream_find_witness_rejection: v2.std.diagnostic.Diagnostic = v2.std.diagnostic.Diagnostic {
   reason: ^find_witness_reason_no_candidate,
-  at: node_locus(node: python_int_inhabitant_node()),
-  correction: Unavailable { reason: ExternalContractUnknown }
+  at: v2.std.diagnostic.node_locus(node: v2.extdeps.languages.python.python_int_inhabitant_node()),
+  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
 }
 
-data cross_target_coercion_expected_rejection: NonEmptyDiagnostics = NonEmptyDiagnostics {
-  head: coercion_not_realized_diagnostic(
+data cross_target_coercion_expected_rejection: v2.std.diagnostic.NonEmptyDiagnostics = v2.std.diagnostic.NonEmptyDiagnostics {
+  head: v2.std.coercion.coercion_not_realized_diagnostic(
     source: python_unbounded_int_grounding(),
-    kind: NoTargetCandidate
+    kind: v2.std.coercion.NoTargetCandidate
   ),
   tail: [cross_target_upstream_find_witness_rejection]
 }
 
-data claim_cross_target_python_to_rust_i32_rejects: TestClaim = DiagnosticClaim {
+data claim_cross_target_python_to_rust_i32_rejects: v2.std.verification.TestClaim = v2.std.verification.DiagnosticClaim {
   label: "manual/int_cross_target: python unbounded int -> rust declared inhabitants rejects (no exact witness)",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
-  input: python_int_inhabitant_node(),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
+  input: v2.extdeps.languages.python.python_int_inhabitant_node(),
   expected_rejection: cross_target_coercion_expected_rejection,
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-test data witness_cross_target_python_to_rust_i32_rejects: Bool = match run_test_claim_assert(
+test data witness_cross_target_python_to_rust_i32_rejects: Bool = match v2.compiler.eval.run_test_claim_assert(
   claim: claim_cross_target_python_to_rust_i32_rejects,
   actual: coercion_outcome_node_projection(
     actual: cross_target_python_to_rust_i32_coercion_fold()
   ),
-  at: python_int_inhabitant_node()
+  at: v2.extdeps.languages.python.python_int_inhabitant_node()
 ) {
-  Pass => true
-  SemanticMismatch { actual: _, falsification: _ } => false
-    BuildFailed { actual: _, diagnostic: _ } => false
-    RunFailed { actual: _, diagnostic: _ } => false
-  Deferred { actual: _, diagnostic: _ } => false
+  v2.std.verdict.Pass => true
+  v2.std.verdict.SemanticMismatch { actual: _, falsification: _ } => false
+    v2.std.verdict.BuildFailed { actual: _, diagnostic: _ } => false
+    v2.std.verdict.RunFailed { actual: _, diagnostic: _ } => false
+  v2.std.verdict.Deferred { actual: _, diagnostic: _ } => false
 }
 
 
-data claim_int_cross_target_coercion_module_compiles: TestClaim = CompilesClaim {
+data claim_int_cross_target_coercion_module_compiles: v2.std.verification.TestClaim = v2.std.verification.CompilesClaim {
   label: "manual/int_cross_target: cross-target coercion safety anchors compile",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
-  input: python_int_inhabitant_node(),
-  expected_value: python_int_inhabitant_node(),
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
+  input: v2.extdeps.languages.python.python_int_inhabitant_node(),
+  expected_value: v2.extdeps.languages.python.python_int_inhabitant_node(),
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-fn rust_i32_grounding() -> CanonicalGrounding {
-  let source = rust_inhabitant_i32_node()
-  CanonicalGrounding {
+fn rust_i32_grounding() -> v2.std.constraints.CanonicalGrounding {
+  let source = v2.extdeps.languages.rust.rust_inhabitant_i32_node()
+  v2.std.constraints.CanonicalGrounding {
     node: source,
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_being_canonical,
         evidence: source
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
         evidence: source
       }
@@ -166,82 +106,82 @@ fn rust_i32_grounding() -> CanonicalGrounding {
   }
 }
 
-fn cross_target_rust_i32_to_python_int_coercion_fold() -> Outcome<CoercionResult> {
-  bind_outcome(
-    o: coercion_candidate_set_from_declared_inhabitants(
-      inhabitants_root: python_declared_inhabitants_root(),
+fn cross_target_rust_i32_to_python_int_coercion_fold() -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.coercion.coercion_candidate_set_from_declared_inhabitants(
+      inhabitants_root: v2.extdeps.languages.python.python_declared_inhabitants_root(),
       closedness_property: ^target_model_edge_declared_inhabitants
     ),
     f: fn(candidates) {
-      coercion_fold_rust_i32_to_python_int_widening(
+      v2.extdeps.coercion_widening.coercion_fold_rust_i32_to_python_int_widening(
         source: rust_i32_grounding(),
         candidates: candidates,
-        priority: python_int_inhabitant_node()
+        priority: v2.extdeps.languages.python.python_int_inhabitant_node()
       )
     }
   )
 }
 
-fn quality_is_widened(q: CoercionQuality) -> Bool {
+fn quality_is_widened(q: v2.std.coercion.CoercionQuality) -> Bool {
   match q {
-    Widened => true
-    Identity => false
-    Exact => false
+    v2.std.coercion.Widened => true
+    v2.std.coercion.Identity => false
+    v2.std.coercion.Exact => false
   }
 }
 
 test fn witness_cross_target_rust_i32_to_python_int_accepts() -> Bool {
   let outcome = cross_target_rust_i32_to_python_int_coercion_fold()
   match outcome {
-    Accepted { value: r, diagnostics: _ } =>
-      (node_same_occurrence(a: r.target, b: python_int_inhabitant_node())) && quality_is_widened(q: r.quality)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      (v2.std.node.node_same_occurrence(a: r.target, b: v2.extdeps.languages.python.python_int_inhabitant_node())) && quality_is_widened(q: r.quality)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 
-fn cross_target_python_to_rust_i32_narrowing_fold() -> Outcome<CoercionResult> {
-  bind_outcome(
-    o: coercion_candidate_set_from_declared_inhabitants(
-      inhabitants_root: rust_declared_inhabitants_root(),
+fn cross_target_python_to_rust_i32_narrowing_fold() -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.coercion.coercion_candidate_set_from_declared_inhabitants(
+      inhabitants_root: v2.extdeps.languages.rust.rust_declared_inhabitants_root(),
       closedness_property: ^target_model_edge_declared_inhabitants
     ),
     f: fn(candidates) {
-      coercion_fold_python_int_to_rust_i32_narrowing(
+      v2.extdeps.coercion_widening.coercion_fold_python_int_to_rust_i32_narrowing(
         source: python_unbounded_int_grounding(),
         candidates: candidates,
-        priority: rust_inhabitant_i32_node()
+        priority: v2.extdeps.languages.rust.rust_inhabitant_i32_node()
       )
     }
   )
 }
 
-data cross_target_narrowing_expected_rejection: NonEmptyDiagnostics = NonEmptyDiagnostics {
-  head: coercion_not_realized_diagnostic(
+data cross_target_narrowing_expected_rejection: v2.std.diagnostic.NonEmptyDiagnostics = v2.std.diagnostic.NonEmptyDiagnostics {
+  head: v2.std.coercion.coercion_not_realized_diagnostic(
     source: python_unbounded_int_grounding(),
-    kind: WouldLoseInformation
+    kind: v2.std.coercion.WouldLoseInformation
   ),
   tail: [cross_target_upstream_find_witness_rejection]
 }
 
-data claim_cross_target_python_to_rust_i32_would_lose_information: TestClaim = DiagnosticClaim {
+data claim_cross_target_python_to_rust_i32_would_lose_information: v2.std.verification.TestClaim = v2.std.verification.DiagnosticClaim {
   label: "manual/int_cross_target: python int -> rust i32 refinement reverse rejects WouldLoseInformation",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
-  input: python_int_inhabitant_node(),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
+  input: v2.extdeps.languages.python.python_int_inhabitant_node(),
   expected_rejection: cross_target_narrowing_expected_rejection,
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-test data witness_cross_target_python_to_rust_i32_would_lose_information: Bool = match run_test_claim_assert(
+test data witness_cross_target_python_to_rust_i32_would_lose_information: Bool = match v2.compiler.eval.run_test_claim_assert(
   claim: claim_cross_target_python_to_rust_i32_would_lose_information,
   actual: coercion_outcome_node_projection(
     actual: cross_target_python_to_rust_i32_narrowing_fold()
   ),
-  at: python_int_inhabitant_node()
+  at: v2.extdeps.languages.python.python_int_inhabitant_node()
 ) {
-  Pass => true
-  SemanticMismatch { actual: _, falsification: _ } => false
-    BuildFailed { actual: _, diagnostic: _ } => false
-    RunFailed { actual: _, diagnostic: _ } => false
-  Deferred { actual: _, diagnostic: _ } => false
+  v2.std.verdict.Pass => true
+  v2.std.verdict.SemanticMismatch { actual: _, falsification: _ } => false
+    v2.std.verdict.BuildFailed { actual: _, diagnostic: _ } => false
+    v2.std.verdict.RunFailed { actual: _, diagnostic: _ } => false
+  v2.std.verdict.Deferred { actual: _, diagnostic: _ } => false
 }

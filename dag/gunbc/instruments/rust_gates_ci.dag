@@ -1,15 +1,12 @@
 module gunbc.instruments.rust_gates_ci
 
-import extdeps.rust.cargo_build { cargo_nextest_build_jobs_flag }
-import gunbc.ci.ci_compile_jobs { ci_compile_jobs, compile_jobs_count_or_serial }
-import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_memory_max_live }
 
 fn rust_gate_build_jobs_args() -> List<String> {
-  let jobs = ci_compile_jobs(
-    memory_budget: gunbc_ci_runner_slot_memory_max_live,
+  let jobs = gunbc.ci.ci_compile_jobs.ci_compile_jobs(
+    memory_budget: gunbc.ci.ci_floor_measurement.gunbc_ci_runner_slot_memory_max_live,
     force_serial: false
   )
-  cargo_nextest_build_jobs_flag(count: compile_jobs_count_or_serial(jobs: jobs))
+  extdeps.rust.cargo_build.cargo_nextest_build_jobs_flag(count: gunbc.ci.ci_compile_jobs.compile_jobs_count_or_serial(jobs: jobs))
 }
 
 fn gate_diag(check: String, stdout: String, stderr: String) -> String {

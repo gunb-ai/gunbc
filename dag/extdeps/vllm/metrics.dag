@@ -1,25 +1,19 @@
 module extdeps.vllm.metrics
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.prometheus.client { PrometheusMetricType, PrometheusCounter, PrometheusGauge, PrometheusHistogram }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_read }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm/blob/main/vllm/v1/metrics/stats.py"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.metrics",
       decl_name: "VllmServingMetric",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -40,20 +34,20 @@ type VllmServingMetric
   | InterTokenLatencySeconds
   | EstimatedFlopsPerGpuTotal
 
-fn vllm_metric_name(m: VllmServingMetric) -> NonEmptyStr {
+fn vllm_metric_name(m: VllmServingMetric) -> std.types.NonEmptyStr {
   match m {
-    KvCacheUsagePerc => "vllm:kv_cache_usage_perc" as NonEmptyStr
-    IterationTokensTotal => "vllm:iteration_tokens_total" as NonEmptyStr
-    NumRequestsRunning => "vllm:num_requests_running" as NonEmptyStr
-    NumRequestsWaiting => "vllm:num_requests_waiting" as NonEmptyStr
-    NumRequestsWaitingByReason => "vllm:num_requests_waiting_by_reason" as NonEmptyStr
-    PrefixCacheQueries => "vllm:prefix_cache_queries_total" as NonEmptyStr
-    PrefixCacheHits => "vllm:prefix_cache_hits_total" as NonEmptyStr
-    PromptTokensTotal => "vllm:prompt_tokens_total" as NonEmptyStr
-    GenerationTokensTotal => "vllm:generation_tokens_total" as NonEmptyStr
-    NumPreemptionsTotal => "vllm:num_preemptions_total" as NonEmptyStr
-    InterTokenLatencySeconds => "vllm:inter_token_latency_seconds" as NonEmptyStr
-    EstimatedFlopsPerGpuTotal => "vllm:estimated_flops_per_gpu_total" as NonEmptyStr
+    KvCacheUsagePerc => "vllm:kv_cache_usage_perc" as std.types.NonEmptyStr
+    IterationTokensTotal => "vllm:iteration_tokens_total" as std.types.NonEmptyStr
+    NumRequestsRunning => "vllm:num_requests_running" as std.types.NonEmptyStr
+    NumRequestsWaiting => "vllm:num_requests_waiting" as std.types.NonEmptyStr
+    NumRequestsWaitingByReason => "vllm:num_requests_waiting_by_reason" as std.types.NonEmptyStr
+    PrefixCacheQueries => "vllm:prefix_cache_queries_total" as std.types.NonEmptyStr
+    PrefixCacheHits => "vllm:prefix_cache_hits_total" as std.types.NonEmptyStr
+    PromptTokensTotal => "vllm:prompt_tokens_total" as std.types.NonEmptyStr
+    GenerationTokensTotal => "vllm:generation_tokens_total" as std.types.NonEmptyStr
+    NumPreemptionsTotal => "vllm:num_preemptions_total" as std.types.NonEmptyStr
+    InterTokenLatencySeconds => "vllm:inter_token_latency_seconds" as std.types.NonEmptyStr
+    EstimatedFlopsPerGpuTotal => "vllm:estimated_flops_per_gpu_total" as std.types.NonEmptyStr
   }
 }
 
@@ -69,9 +63,9 @@ type ServingQuestion
   | IsTheEngineCoreProgressing
 
 type MetricVerdict
-  = MetricAnswers { note: NonEmptyStr }
-  | MetricAnswersOnlyUnder { precondition: NonEmptyStr, note: NonEmptyStr }
-  | MetricRefuses { because: NonEmptyStr }
+  = MetricAnswers { note: std.types.NonEmptyStr }
+  | MetricAnswersOnlyUnder { precondition: std.types.NonEmptyStr, note: std.types.NonEmptyStr }
+  | MetricRefuses { because: std.types.NonEmptyStr }
 
 type MfuMetricsStanding
   = MfuMetricsEnabled
@@ -81,46 +75,46 @@ type MfuMetricsStanding
 fn kv_usage_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     IsThePrefixCacheEffective =>
-      MetricAnswers { note: "a warm engine sitting near 1.0 is the cache holding every otherwise-free block, which is the intended steady state" as NonEmptyStr }
+      MetricAnswers { note: "a warm engine sitting near 1.0 is the cache holding every otherwise-free block, which is the intended steady state" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "it counts every block that is NOT FREE, and a block holding an evictable cached prefix is not free; a completely idle replica reads ~0.99 once warm (measured 2026-09-07: 0.987 with zero running, zero waiting and byte-identical token counters across 30s)" as NonEmptyStr }
+      MetricRefuses { because: "it counts every block that is NOT FREE, and a block holding an evictable cached prefix is not free; a completely idle replica reads ~0.99 once warm (measured 2026-09-07: 0.987 with zero running, zero waiting and byte-identical token counters across 30s)" as std.types.NonEmptyStr }
     IsThisReplicaSaturated =>
-      MetricRefuses { because: "same reading, and the consequence was measured: a load-aware router thresholding on it classified every replica as saturated and silently degraded to the load-blind path it was written to replace, while one head took all traffic and the other took none" as NonEmptyStr }
+      MetricRefuses { because: "same reading, and the consequence was measured: a load-aware router thresholding on it classified every replica as saturated and silently degraded to the load-blind path it was written to replace, while one head took all traffic and the other took none" as std.types.NonEmptyStr }
     IsTheEngineThrashing =>
-      MetricRefuses { because: "a full pool is the designed state, not eviction pressure; the interval prefix-cache hit rate answers this and the usage gauge does not" as NonEmptyStr }
+      MetricRefuses { because: "a full pool is the designed state, not eviction pressure; the interval prefix-cache hit rate answers this and the usage gauge does not" as std.types.NonEmptyStr }
     TokensComputedInOneEngineStep =>
-      MetricRefuses { because: "it is a ratio of blocks, not a token count" as NonEmptyStr }
+      MetricRefuses { because: "it is a ratio of blocks, not a token count" as std.types.NonEmptyStr }
     HowManyEngineStepsHaveRun =>
-      MetricRefuses { because: "it is an instantaneous ratio and carries no step history" as NonEmptyStr }
+      MetricRefuses { because: "it is an instantaneous ratio and carries no step history" as std.types.NonEmptyStr }
     HowLongIsTheLongestUninterruptibleStep =>
-      MetricRefuses { because: "it carries no duration" as NonEmptyStr }
+      MetricRefuses { because: "it carries no duration" as std.types.NonEmptyStr }
     HowLargeAreArrivingPrompts =>
-      MetricRefuses { because: "it is a ratio of blocks held, with no per-request grain" as NonEmptyStr }
+      MetricRefuses { because: "it is a ratio of blocks held, with no per-request grain" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "a warm engine sits near 1.0 with nothing running, and a stalled one sits there too; the ratio does not move when work stops" as NonEmptyStr }
+      MetricRefuses { because: "a warm engine sits near 1.0 with nothing running, and a stalled one sits there too; the ratio does not move when work stops" as std.types.NonEmptyStr }
   }
 }
 
 fn iteration_tokens_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowLargeAreArrivingPrompts =>
-      MetricAnswers { note: "each observation books one prefill's FULL prompt length, so the large buckets count large-prompt REQUESTS" as NonEmptyStr }
+      MetricAnswers { note: "each observation books one prefill's FULL prompt length, so the large buckets count large-prompt REQUESTS" as std.types.NonEmptyStr }
     HowManyEngineStepsHaveRun =>
-      MetricRefuses { because: "THE COUNT IS NOT A STEP COUNT, on an idle engine or any other. vllm/v1/engine/async_llm.py builds the stats object as `IterationStats() if (log_stats and num_outputs) else None` and the recorder returns early on None, so the count advances once per EngineCoreOutputs batch CARRYING AN OUTPUT. A chunked-prefill step produces no output for the request it is advancing, so a prefill-only request advances the count exactly ONCE regardless of chunk count -- measured 2026-09-07 at 1 advance for requests of 3, 4, 7, 9 and 10 steps. Under co-tenancy it counts the OTHER requests' output batches, which is what made an engine-wide count look like a per-request step count. Use estimated_flops_per_gpu_total" as NonEmptyStr }
+      MetricRefuses { because: "THE COUNT IS NOT A STEP COUNT, on an idle engine or any other. vllm/v1/engine/async_llm.py builds the stats object as `IterationStats() if (log_stats and num_outputs) else None` and the recorder returns early on None, so the count advances once per EngineCoreOutputs batch CARRYING AN OUTPUT. A chunked-prefill step produces no output for the request it is advancing, so a prefill-only request advances the count exactly ONCE regardless of chunk count -- measured 2026-09-07 at 1 advance for requests of 3, 4, 7, 9 and 10 steps. Under co-tenancy it counts the OTHER requests' output batches, which is what made an engine-wide count look like a per-request step count. Use estimated_flops_per_gpu_total" as std.types.NonEmptyStr }
     TokensComputedInOneEngineStep =>
-      MetricRefuses { because: "the observation is prompt_token_stats.total plus generation tokens, and total accumulates each prefill's FULL prompt length booked in a single iteration -- not the chunk computed in that step. A 247,582-token observation was read as one monolithic engine step and produced a confident wrong root cause" as NonEmptyStr }
+      MetricRefuses { because: "the observation is prompt_token_stats.total plus generation tokens, and total accumulates each prefill's FULL prompt length booked in a single iteration -- not the chunk computed in that step. A 247,582-token observation was read as one monolithic engine step and produced a confident wrong root cause" as std.types.NonEmptyStr }
     HowLongIsTheLongestUninterruptibleStep =>
-      MetricRefuses { because: "it carries token counts, not durations" as NonEmptyStr }
+      MetricRefuses { because: "it carries token counts, not durations" as std.types.NonEmptyStr }
     IsThisReplicaSaturated =>
-      MetricRefuses { because: "large observations mean large prompts arrived, not that the engine is full" as NonEmptyStr }
+      MetricRefuses { because: "large observations mean large prompts arrived, not that the engine is full" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "it is cumulative over the launch and says nothing about the present instant" as NonEmptyStr }
+      MetricRefuses { because: "it is cumulative over the launch and says nothing about the present instant" as std.types.NonEmptyStr }
     IsThePrefixCacheEffective =>
-      MetricRefuses { because: "cached prompt tokens are inside the booked total, so a fully cached prompt still books its whole length here; the prefix-cache counters answer this" as NonEmptyStr }
+      MetricRefuses { because: "cached prompt tokens are inside the booked total, so a fully cached prompt still books its whole length here; the prefix-cache counters answer this" as std.types.NonEmptyStr }
     IsTheEngineThrashing =>
-      MetricRefuses { because: "it carries no eviction or retention information" as NonEmptyStr }
+      MetricRefuses { because: "it carries no eviction or retention information" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "its count advances once per output-carrying batch, so a prefill-only workload that IS progressing does not advance it; absence of movement here is not absence of work" as NonEmptyStr }
+      MetricRefuses { because: "its count advances once per output-carrying batch, so a prefill-only workload that IS progressing does not advance it; absence of movement here is not absence of work" as std.types.NonEmptyStr }
   }
 }
 
@@ -128,27 +122,27 @@ fn estimated_flops_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowManyEngineStepsHaveRun =>
       MetricAnswersOnlyUnder {
-        precondition: "the launch carries --enable-mfu-metrics; without it this counter reads 0.0 for the life of the engine and a consumer cannot distinguish that from an idle one" as NonEmptyStr,
-        note: "advances once per engine step in a fixed quantum; delta over quantum is the step population, under a stated attribution boundary" as NonEmptyStr,
+        precondition: "the launch carries --enable-mfu-metrics; without it this counter reads 0.0 for the life of the engine and a consumer cannot distinguish that from an idle one" as std.types.NonEmptyStr,
+        note: "advances once per engine step in a fixed quantum; delta over quantum is the step population, under a stated attribution boundary" as std.types.NonEmptyStr,
       }
     TokensComputedInOneEngineStep =>
-      MetricRefuses { because: "the per-step quantum observed on this build did not vary with the tokens in the step, so it counts steps and does not size them; pair the step population with the request's computed tokens instead" as NonEmptyStr }
+      MetricRefuses { because: "the per-step quantum observed on this build did not vary with the tokens in the step, so it counts steps and does not size them; pair the step population with the request's computed tokens instead" as std.types.NonEmptyStr }
     HowLongIsTheLongestUninterruptibleStep =>
-      MetricRefuses { because: "it carries no duration; inter_token_latency_seconds answers this" as NonEmptyStr }
+      MetricRefuses { because: "it carries no duration; inter_token_latency_seconds answers this" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "cumulative over the launch; the instantaneous gauges answer this" as NonEmptyStr }
+      MetricRefuses { because: "cumulative over the launch; the instantaneous gauges answer this" as std.types.NonEmptyStr }
     IsThisReplicaSaturated =>
-      MetricRefuses { because: "cumulative over the launch" as NonEmptyStr }
+      MetricRefuses { because: "cumulative over the launch" as std.types.NonEmptyStr }
     HowLargeAreArrivingPrompts =>
-      MetricRefuses { because: "it carries no prompt grain" as NonEmptyStr }
+      MetricRefuses { because: "it carries no prompt grain" as std.types.NonEmptyStr }
     IsThePrefixCacheEffective =>
-      MetricRefuses { because: "it carries no cache information" as NonEmptyStr }
+      MetricRefuses { because: "it carries no cache information" as std.types.NonEmptyStr }
     IsTheEngineThrashing =>
-      MetricRefuses { because: "it carries no eviction information" as NonEmptyStr }
+      MetricRefuses { because: "it carries no eviction information" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
       MetricAnswersOnlyUnder {
-        precondition: "the launch carries --enable-mfu-metrics; without it this counter reads 0.0 for the life of the engine, so a motionless reading is indistinguishable from a stalled engine (measured 2026-09-14: 0.0 on both enrolled group heads)" as NonEmptyStr,
-        note: "under the precondition it advances once per engine step whether or not that step emitted a token, which is the closest thing the engine exports to a heartbeat" as NonEmptyStr,
+        precondition: "the launch carries --enable-mfu-metrics; without it this counter reads 0.0 for the life of the engine, so a motionless reading is indistinguishable from a stalled engine (measured 2026-09-14: 0.0 on both enrolled group heads)" as std.types.NonEmptyStr,
+        note: "under the precondition it advances once per engine step whether or not that step emitted a token, which is the closest thing the engine exports to a heartbeat" as std.types.NonEmptyStr,
       }
   }
 }
@@ -156,132 +150,132 @@ fn estimated_flops_verdict(q: ServingQuestion) -> MetricVerdict {
 fn inter_token_latency_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowLongIsTheLongestUninterruptibleStep =>
-      MetricAnswers { note: "a decoder cannot emit before the current step completes, so the upper tail bounds the longest step the launch has run; it bounds and does not measure any particular step" as NonEmptyStr }
+      MetricAnswers { note: "a decoder cannot emit before the current step completes, so the upper tail bounds the longest step the launch has run; it bounds and does not measure any particular step" as std.types.NonEmptyStr }
     HowManyEngineStepsHaveRun =>
-      MetricRefuses { because: "it counts decode intervals, and only for requests that were decoding; steps run with no decoder present are invisible to it" as NonEmptyStr }
+      MetricRefuses { because: "it counts decode intervals, and only for requests that were decoding; steps run with no decoder present are invisible to it" as std.types.NonEmptyStr }
     TokensComputedInOneEngineStep =>
-      MetricRefuses { because: "it carries durations, not token counts" as NonEmptyStr }
+      MetricRefuses { because: "it carries durations, not token counts" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "cumulative over the launch" as NonEmptyStr }
+      MetricRefuses { because: "cumulative over the launch" as std.types.NonEmptyStr }
     IsThisReplicaSaturated =>
-      MetricRefuses { because: "a slow decoder is evidence of co-tenancy, not of refusal to admit" as NonEmptyStr }
+      MetricRefuses { because: "a slow decoder is evidence of co-tenancy, not of refusal to admit" as std.types.NonEmptyStr }
     HowLargeAreArrivingPrompts =>
-      MetricRefuses { because: "it carries no prompt grain" as NonEmptyStr }
+      MetricRefuses { because: "it carries no prompt grain" as std.types.NonEmptyStr }
     IsThePrefixCacheEffective =>
-      MetricRefuses { because: "it carries no cache information" as NonEmptyStr }
+      MetricRefuses { because: "it carries no cache information" as std.types.NonEmptyStr }
     IsTheEngineThrashing =>
-      MetricRefuses { because: "a long interval has many causes and eviction is not distinguishable here" as NonEmptyStr }
+      MetricRefuses { because: "a long interval has many causes and eviction is not distinguishable here" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "it observes intervals that COMPLETED; a step that never finishes contributes no observation at all, so the histogram of a stalled engine is the histogram of the moment before it stalled" as NonEmptyStr }
+      MetricRefuses { because: "it observes intervals that COMPLETED; a step that never finishes contributes no observation at all, so the histogram of a stalled engine is the histogram of the moment before it stalled" as std.types.NonEmptyStr }
   }
 }
 
 fn running_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowBusyIsThisReplica =>
-      MetricAnswers { note: "admitted and being served right now; this is the gauge that distinguishes an idle replica from a working one, and the one the router should have been ranking on" as NonEmptyStr }
+      MetricAnswers { note: "admitted and being served right now; this is the gauge that distinguishes an idle replica from a working one, and the one the router should have been ranking on" as std.types.NonEmptyStr }
     IsThisReplicaSaturated =>
-      MetricRefuses { because: "a busy replica is not a refusing one; num_requests_waiting is the fact that the engine is admitting nothing" as NonEmptyStr }
-    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts requests, not tokens" as NonEmptyStr }
-    HowManyEngineStepsHaveRun => MetricRefuses { because: "it is an instantaneous count with no step history" as NonEmptyStr }
-    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as NonEmptyStr }
-    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as NonEmptyStr }
-    IsThePrefixCacheEffective => MetricRefuses { because: "it carries no cache information" as NonEmptyStr }
-    IsTheEngineThrashing => MetricRefuses { because: "it carries no eviction information" as NonEmptyStr }
+      MetricRefuses { because: "a busy replica is not a refusing one; num_requests_waiting is the fact that the engine is admitting nothing" as std.types.NonEmptyStr }
+    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts requests, not tokens" as std.types.NonEmptyStr }
+    HowManyEngineStepsHaveRun => MetricRefuses { because: "it is an instantaneous count with no step history" as std.types.NonEmptyStr }
+    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as std.types.NonEmptyStr }
+    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as std.types.NonEmptyStr }
+    IsThePrefixCacheEffective => MetricRefuses { because: "it carries no cache information" as std.types.NonEmptyStr }
+    IsTheEngineThrashing => MetricRefuses { because: "it carries no eviction information" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricAnswers { note: "read beside a work counter, it is the half that separates a motionless counter on an IDLE engine from a motionless counter with requests admitted and being served, which is the only shape that can be a stall; alone it says nothing about progress" as NonEmptyStr }
+      MetricAnswers { note: "read beside a work counter, it is the half that separates a motionless counter on an IDLE engine from a motionless counter with requests admitted and being served, which is the only shape that can be a stall; alone it says nothing about progress" as std.types.NonEmptyStr }
   }
 }
 
 fn waiting_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     IsThisReplicaSaturated =>
-      MetricAnswers { note: "a queue is a fact, not an estimate: the engine is admitting nothing further at this instant" as NonEmptyStr }
+      MetricAnswers { note: "a queue is a fact, not an estimate: the engine is admitting nothing further at this instant" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "zero waiting is consistent with both an idle replica and a fully loaded one that is keeping up; num_requests_running is the busyness gauge" as NonEmptyStr }
-    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts requests, not tokens" as NonEmptyStr }
-    HowManyEngineStepsHaveRun => MetricRefuses { because: "it is instantaneous and carries no step history" as NonEmptyStr }
-    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as NonEmptyStr }
-    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as NonEmptyStr }
-    IsThePrefixCacheEffective => MetricRefuses { because: "it carries no cache information" as NonEmptyStr }
-    IsTheEngineThrashing => MetricRefuses { because: "a queue has many causes and eviction is not distinguishable here" as NonEmptyStr }
+      MetricRefuses { because: "zero waiting is consistent with both an idle replica and a fully loaded one that is keeping up; num_requests_running is the busyness gauge" as std.types.NonEmptyStr }
+    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts requests, not tokens" as std.types.NonEmptyStr }
+    HowManyEngineStepsHaveRun => MetricRefuses { because: "it is instantaneous and carries no step history" as std.types.NonEmptyStr }
+    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as std.types.NonEmptyStr }
+    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as std.types.NonEmptyStr }
+    IsThePrefixCacheEffective => MetricRefuses { because: "it carries no cache information" as std.types.NonEmptyStr }
+    IsTheEngineThrashing => MetricRefuses { because: "a queue has many causes and eviction is not distinguishable here" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "a queue forms behind a stalled engine and behind a merely busy one; the gauge cannot tell them apart" as NonEmptyStr }
+      MetricRefuses { because: "a queue forms behind a stalled engine and behind a merely busy one; the gauge cannot tell them apart" as std.types.NonEmptyStr }
   }
 }
 
 fn waiting_by_reason_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     IsThisReplicaSaturated =>
-      MetricAnswers { note: "the capacity-reason series is the engine reporting requests held back for scheduling capacity, which is a present-tense statement that this route will not take more work now; it must be selected by its reason label and is meaningless summed across reasons" as NonEmptyStr }
+      MetricAnswers { note: "the capacity-reason series is the engine reporting requests held back for scheduling capacity, which is a present-tense statement that this route will not take more work now; it must be selected by its reason label and is meaningless summed across reasons" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "zero waiting for capacity is consistent with an idle route and with a fully loaded one that is keeping up; num_requests_running is the busyness gauge" as NonEmptyStr }
-    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts requests, not tokens" as NonEmptyStr }
-    HowManyEngineStepsHaveRun => MetricRefuses { because: "it is instantaneous and carries no step history" as NonEmptyStr }
-    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as NonEmptyStr }
-    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as NonEmptyStr }
-    IsThePrefixCacheEffective => MetricRefuses { because: "it carries no cache information" as NonEmptyStr }
+      MetricRefuses { because: "zero waiting for capacity is consistent with an idle route and with a fully loaded one that is keeping up; num_requests_running is the busyness gauge" as std.types.NonEmptyStr }
+    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts requests, not tokens" as std.types.NonEmptyStr }
+    HowManyEngineStepsHaveRun => MetricRefuses { because: "it is instantaneous and carries no step history" as std.types.NonEmptyStr }
+    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as std.types.NonEmptyStr }
+    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as std.types.NonEmptyStr }
+    IsThePrefixCacheEffective => MetricRefuses { because: "it carries no cache information" as std.types.NonEmptyStr }
     IsTheEngineThrashing =>
-      MetricRefuses { because: "waiting for capacity is admission pressure, not eviction of a running sequence; num_preemptions_total is the thrash signal" as NonEmptyStr }
+      MetricRefuses { because: "waiting for capacity is admission pressure, not eviction of a running sequence; num_preemptions_total is the thrash signal" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "the reason labels name scheduling causes, and no label reports that the engine stopped stepping" as NonEmptyStr }
+      MetricRefuses { because: "the reason labels name scheduling causes, and no label reports that the engine stopped stepping" as std.types.NonEmptyStr }
   }
 }
 
-data vllm_waiting_reason_label: NonEmptyStr = "reason" as NonEmptyStr
+data vllm_waiting_reason_label: std.types.NonEmptyStr = "reason" as std.types.NonEmptyStr
 
-data vllm_waiting_reason_capacity: NonEmptyStr = "capacity" as NonEmptyStr
+data vllm_waiting_reason_capacity: std.types.NonEmptyStr = "capacity" as std.types.NonEmptyStr
 
 fn cumulative_token_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     HowLargeAreArrivingPrompts =>
-      MetricAnswers { note: "cumulative over the launch, so only its DELTA over a bounded interval is a statement about recent work" as NonEmptyStr }
+      MetricAnswers { note: "cumulative over the launch, so only its DELTA over a bounded interval is a statement about recent work" as std.types.NonEmptyStr }
     TokensComputedInOneEngineStep =>
-      MetricRefuses { because: "cumulative counters carry no per-step grain, and dividing a delta by a sampling window attributes a step's whole cost to the window in which it happened to complete -- which is how a ~30-second step was reported as 82,527 tokens per second" as NonEmptyStr }
+      MetricRefuses { because: "cumulative counters carry no per-step grain, and dividing a delta by a sampling window attributes a step's whole cost to the window in which it happened to complete -- which is how a ~30-second step was reported as 82,527 tokens per second" as std.types.NonEmptyStr }
     HowBusyIsThisReplica =>
-      MetricRefuses { because: "cumulative over the launch; the instantaneous gauges answer this" as NonEmptyStr }
-    IsThisReplicaSaturated => MetricRefuses { because: "cumulative over the launch" as NonEmptyStr }
-    HowManyEngineStepsHaveRun => MetricRefuses { because: "it counts tokens, not steps" as NonEmptyStr }
-    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as NonEmptyStr }
+      MetricRefuses { because: "cumulative over the launch; the instantaneous gauges answer this" as std.types.NonEmptyStr }
+    IsThisReplicaSaturated => MetricRefuses { because: "cumulative over the launch" as std.types.NonEmptyStr }
+    HowManyEngineStepsHaveRun => MetricRefuses { because: "it counts tokens, not steps" as std.types.NonEmptyStr }
+    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as std.types.NonEmptyStr }
     IsThePrefixCacheEffective =>
-      MetricRefuses { because: "prompt_tokens_total includes cached tokens, so it overstates computed work; the prefix-cache counters answer this" as NonEmptyStr }
-    IsTheEngineThrashing => MetricRefuses { because: "it carries no eviction information" as NonEmptyStr }
+      MetricRefuses { because: "prompt_tokens_total includes cached tokens, so it overstates computed work; the prefix-cache counters answer this" as std.types.NonEmptyStr }
+    IsTheEngineThrashing => MetricRefuses { because: "it carries no eviction information" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricAnswers { note: "across TWO readings of one launch it advances only when a step produced output, so an increase is work done; equality is NOT stall on its own -- it is no output in this window, and becomes a stall only with requests running and an interval longer than the longest uninterruptible step, which gunbc.serving.engine_progress requires structurally rather than by note" as NonEmptyStr }
+      MetricAnswers { note: "across TWO readings of one launch it advances only when a step produced output, so an increase is work done; equality is NOT stall on its own -- it is no output in this window, and becomes a stall only with requests running and an interval longer than the longest uninterruptible step, which gunbc.serving.engine_progress requires structurally rather than by note" as std.types.NonEmptyStr }
   }
 }
 
 fn prefix_cache_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     IsThePrefixCacheEffective =>
-      MetricAnswers { note: "hits over queries, and only over a bounded INTERVAL: the lifetime ratio is dominated by history and moves in hours" as NonEmptyStr }
+      MetricAnswers { note: "hits over queries, and only over a bounded INTERVAL: the lifetime ratio is dominated by history and moves in hours" as std.types.NonEmptyStr }
     IsTheEngineThrashing =>
-      MetricAnswers { note: "a falling interval hit rate is the eviction-pressure signal the usage gauge cannot give" as NonEmptyStr }
-    TokensComputedInOneEngineStep => MetricRefuses { because: "these are token counters with no step grain" as NonEmptyStr }
-    HowManyEngineStepsHaveRun => MetricRefuses { because: "they count tokens, not steps" as NonEmptyStr }
-    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "they carry no duration" as NonEmptyStr }
-    HowBusyIsThisReplica => MetricRefuses { because: "cumulative over the launch" as NonEmptyStr }
-    IsThisReplicaSaturated => MetricRefuses { because: "cache effectiveness is orthogonal to admission" as NonEmptyStr }
-    HowLargeAreArrivingPrompts => MetricRefuses { because: "queries count tokens looked up, not prompts" as NonEmptyStr }
+      MetricAnswers { note: "a falling interval hit rate is the eviction-pressure signal the usage gauge cannot give" as std.types.NonEmptyStr }
+    TokensComputedInOneEngineStep => MetricRefuses { because: "these are token counters with no step grain" as std.types.NonEmptyStr }
+    HowManyEngineStepsHaveRun => MetricRefuses { because: "they count tokens, not steps" as std.types.NonEmptyStr }
+    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "they carry no duration" as std.types.NonEmptyStr }
+    HowBusyIsThisReplica => MetricRefuses { because: "cumulative over the launch" as std.types.NonEmptyStr }
+    IsThisReplicaSaturated => MetricRefuses { because: "cache effectiveness is orthogonal to admission" as std.types.NonEmptyStr }
+    HowLargeAreArrivingPrompts => MetricRefuses { because: "queries count tokens looked up, not prompts" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "queries and hits advance on cache lookups, which a stalled engine performs none of and an idle one performs none of either" as NonEmptyStr }
+      MetricRefuses { because: "queries and hits advance on cache lookups, which a stalled engine performs none of and an idle one performs none of either" as std.types.NonEmptyStr }
   }
 }
 
 fn preemptions_verdict(q: ServingQuestion) -> MetricVerdict {
   match q {
     IsTheEngineThrashing =>
-      MetricAnswers { note: "a preemption is the engine evicting a RUNNING sequence, which is the unambiguous thrash signal; it has read zero for the lifetime of both Spark heads" as NonEmptyStr }
+      MetricAnswers { note: "a preemption is the engine evicting a RUNNING sequence, which is the unambiguous thrash signal; it has read zero for the lifetime of both Spark heads" as std.types.NonEmptyStr }
     IsThisReplicaSaturated =>
-      MetricAnswers { note: "cumulative, so only a rising delta is a present-tense claim" as NonEmptyStr }
-    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts preemptions, not tokens" as NonEmptyStr }
-    HowManyEngineStepsHaveRun => MetricRefuses { because: "it counts preemptions, not steps" as NonEmptyStr }
-    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as NonEmptyStr }
-    HowBusyIsThisReplica => MetricRefuses { because: "an engine can be fully busy and never preempt" as NonEmptyStr }
-    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as NonEmptyStr }
-    IsThePrefixCacheEffective => MetricRefuses { because: "preemption is about running sequences, not cached prefixes" as NonEmptyStr }
+      MetricAnswers { note: "cumulative, so only a rising delta is a present-tense claim" as std.types.NonEmptyStr }
+    TokensComputedInOneEngineStep => MetricRefuses { because: "it counts preemptions, not tokens" as std.types.NonEmptyStr }
+    HowManyEngineStepsHaveRun => MetricRefuses { because: "it counts preemptions, not steps" as std.types.NonEmptyStr }
+    HowLongIsTheLongestUninterruptibleStep => MetricRefuses { because: "it carries no duration" as std.types.NonEmptyStr }
+    HowBusyIsThisReplica => MetricRefuses { because: "an engine can be fully busy and never preempt" as std.types.NonEmptyStr }
+    HowLargeAreArrivingPrompts => MetricRefuses { because: "it carries no prompt grain" as std.types.NonEmptyStr }
+    IsThePrefixCacheEffective => MetricRefuses { because: "preemption is about running sequences, not cached prefixes" as std.types.NonEmptyStr }
     IsTheEngineCoreProgressing =>
-      MetricRefuses { because: "a preemption is a scheduling event, not a step; an engine that preempts nothing may be progressing or stopped" as NonEmptyStr }
+      MetricRefuses { because: "a preemption is a scheduling event, not a step; an engine that preempts nothing may be progressing or stopped" as std.types.NonEmptyStr }
   }
 }
 
@@ -330,12 +324,12 @@ fn interconnect_counter_sees_rdma(c: InterconnectCounter) -> Bool {
   }
 }
 
-fn interconnect_counter_note(c: InterconnectCounter) -> NonEmptyStr {
+fn interconnect_counter_note(c: InterconnectCounter) -> std.types.NonEmptyStr {
   match c {
     EthernetNetdevBytes =>
-      "RDMA bypasses the netdev path, so these read ~0 while the link is carrying gigabytes; they are not an interconnect-utilisation source on a RoCE fabric" as NonEmptyStr
+      "RDMA bypasses the netdev path, so these read ~0 while the link is carrying gigabytes; they are not an interconnect-utilisation source on a RoCE fabric" as std.types.NonEmptyStr
     RocePortDataCounters =>
-      "port_xmit_data and port_rcv_data, in 4-byte words, are the RoCE traffic; measured 2026-09-07 at ~7.9 Gb/s per rank on a 50 Gb/s link during a cold prefill. That is a BULK-TRANSFER reading and bounds bandwidth saturation only: a low average is equally consistent with latency-bound collectives, a straggler rank, or host gaps between kernels, so it does not establish what share of the critical path was communication" as NonEmptyStr
+      "port_xmit_data and port_rcv_data, in 4-byte words, are the RoCE traffic; measured 2026-09-07 at ~7.9 Gb/s per rank on a 50 Gb/s link during a cold prefill. That is a BULK-TRANSFER reading and bounds bandwidth saturation only: a low average is equally consistent with latency-bound collectives, a straggler rank, or host gaps between kernels, so it does not establish what share of the critical path was communication" as std.types.NonEmptyStr
   }
 }
 
@@ -343,26 +337,26 @@ type HistogramStatistic
   = HistogramSum
   | HistogramCount
 
-fn vllm_histogram_series_name(m: VllmServingMetric, s: HistogramStatistic) -> NonEmptyStr {
+fn vllm_histogram_series_name(m: VllmServingMetric, s: HistogramStatistic) -> std.types.NonEmptyStr {
   match s {
-    HistogramSum => join([vllm_metric_name(m: m) as String, "_sum"], "") as NonEmptyStr
-    HistogramCount => join([vllm_metric_name(m: m) as String, "_count"], "") as NonEmptyStr
+    HistogramSum => join([vllm_metric_name(m: m) as String, "_sum"], "") as std.types.NonEmptyStr
+    HistogramCount => join([vllm_metric_name(m: m) as String, "_count"], "") as std.types.NonEmptyStr
   }
 }
 
-fn vllm_metric_type(m: VllmServingMetric) -> PrometheusMetricType {
+fn vllm_metric_type(m: VllmServingMetric) -> extdeps.prometheus.client.PrometheusMetricType {
   match m {
-    InterTokenLatencySeconds => PrometheusHistogram
-    IterationTokensTotal => PrometheusHistogram
-    KvCacheUsagePerc => PrometheusGauge
-    NumRequestsRunning => PrometheusGauge
-    NumRequestsWaiting => PrometheusGauge
-    NumRequestsWaitingByReason => PrometheusGauge
-    PrefixCacheQueries => PrometheusCounter
-    PrefixCacheHits => PrometheusCounter
-    PromptTokensTotal => PrometheusCounter
-    GenerationTokensTotal => PrometheusCounter
-    NumPreemptionsTotal => PrometheusCounter
-    EstimatedFlopsPerGpuTotal => PrometheusCounter
+    InterTokenLatencySeconds => extdeps.prometheus.client.PrometheusHistogram
+    IterationTokensTotal => extdeps.prometheus.client.PrometheusHistogram
+    KvCacheUsagePerc => extdeps.prometheus.client.PrometheusGauge
+    NumRequestsRunning => extdeps.prometheus.client.PrometheusGauge
+    NumRequestsWaiting => extdeps.prometheus.client.PrometheusGauge
+    NumRequestsWaitingByReason => extdeps.prometheus.client.PrometheusGauge
+    PrefixCacheQueries => extdeps.prometheus.client.PrometheusCounter
+    PrefixCacheHits => extdeps.prometheus.client.PrometheusCounter
+    PromptTokensTotal => extdeps.prometheus.client.PrometheusCounter
+    GenerationTokensTotal => extdeps.prometheus.client.PrometheusCounter
+    NumPreemptionsTotal => extdeps.prometheus.client.PrometheusCounter
+    EstimatedFlopsPerGpuTotal => extdeps.prometheus.client.PrometheusCounter
   }
 }

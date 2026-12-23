@@ -7,37 +7,23 @@ use self::ParamGrowth::*;
 use self::PolynomialExponent::*;
 use self::RecursionShape::*;
 use self::SubValueRelation::*;
-use crate::std_algebra::CostShape::{
-    ShapeConstant, ShapeIterateBody, ShapeLinearScan, ShapeSortBody,
-};
-use crate::std_algebra::Ordering::{Equal, Greater, Less};
-pub use crate::std_algebra::{
-    collection_concat_shape, list_head, list_reverse, CostShape, Ordering,
-};
-pub use crate::std_checked_arithmetic::{
-    checked_int_add, checked_int_multiply, checked_int_optional,
-};
-use crate::std_computation::CallPattern::{
-    ArithmeticDivideCall, ArithmeticSubtractCall, ChildAccessorCall, SameArgumentCall,
-};
-use crate::std_computation::IterationPrimitive::{Descend, Fold, Repeat};
-use crate::std_computation::ShrinkFactor::{ConstantShrink, ProportionalShrink, UnitShrink};
-use crate::std_computation::SizeBound::{ArithmeticParam, CollectionSize, Forever};
+use crate::std_algebra::CostShape::*;
+use crate::std_algebra::Ordering::*;
+pub use crate::std_algebra::{CostShape, Ordering};
+use crate::std_computation::CallPattern::*;
+use crate::std_computation::IterationPrimitive::*;
+use crate::std_computation::ShrinkFactor::*;
+use crate::std_computation::SizeBound::*;
 pub use crate::std_computation::{
-    tree_size_bound, CallPattern, IterationPrimitive, LoweringTarget, ShrinkFactor, SizeBound,
+    CallPattern, IterationPrimitive, LoweringTarget, ShrinkFactor, SizeBound,
 };
-pub use crate::std_optional::Optional;
-use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};
-use crate::std_termination::PositiveDescentAmount::OneStep;
-use crate::std_termination::ProportionalDivisor::DivideByTwo;
-use crate::std_termination::RankingDimension::TreeSize;
+use crate::std_termination::DescentEvidence::*;
+use crate::std_termination::PositiveDescentAmount::*;
+use crate::std_termination::ProportionalDivisor::*;
+use crate::std_termination::RankingDimension::*;
 pub use crate::std_termination::{
-    peano_literal_materialization_cap, positive_descent_amount_from_positive_int,
-    positive_descent_count, proportional_divisor_from_int_at_least_two,
-    proportional_divisor_to_int, DescentEvidence, PositiveDescentAmount, ProportionalDivisor,
-    RankingDimension,
+    DescentEvidence, PositiveDescentAmount, ProportionalDivisor, RankingDimension,
 };
-pub use crate::std_types::List;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -80,14 +66,14 @@ pub fn inductive_field_to_dimension(
 pub enum SubValueRelation {
     StrictSubValue {
         field: Rc<InductiveField>,
-        factor: Rc<ShrinkFactor>,
+        factor: Rc<crate::std_computation::ShrinkFactor>,
     },
     IteratedSubValue {
         field: Rc<InductiveField>,
     },
     ArithmeticDescent {
         param: String,
-        factor: Rc<ShrinkFactor>,
+        factor: Rc<crate::std_computation::ShrinkFactor>,
     },
     PreservedValue,
     NonIncreasingValue,
@@ -523,14 +509,14 @@ pub fn sub_value_to_lowering_target(relation: Rc<SubValueRelation>) -> Option<Rc
             field: f,
             factor: fac,
             ..
-        } => Some(Rc::new(LoweringTarget {
+        } => Some(Rc::new(crate::std_computation::LoweringTarget {
             primitive: IterationPrimitive::Descend,
             bound: crate::std_computation::tree_size_bound(f.field_name.clone()),
             evidence: DescentEvidence::Strict,
             factor: Some(fac.clone()),
         })),
         crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => {
-            Some(Rc::new(LoweringTarget {
+            Some(Rc::new(crate::std_computation::LoweringTarget {
                 primitive: IterationPrimitive::Fold,
                 bound: Rc::new(SizeBound::CollectionSize {
                     param: f.field_name.clone(),
@@ -543,20 +529,22 @@ pub fn sub_value_to_lowering_target(relation: Rc<SubValueRelation>) -> Option<Rc
             param: p,
             factor: fac,
             ..
-        } => Some(Rc::new(LoweringTarget {
+        } => Some(Rc::new(crate::std_computation::LoweringTarget {
             primitive: IterationPrimitive::Repeat,
             bound: Rc::new(SizeBound::ArithmeticParam { param: p.clone() }),
             evidence: DescentEvidence::Strict,
             factor: Some(fac.clone()),
         })),
-        crate::std_induction::SubValueRelation::PreservedValue => Some(Rc::new(LoweringTarget {
-            primitive: IterationPrimitive::Repeat,
-            bound: Rc::new(SizeBound::Forever),
-            evidence: DescentEvidence::NonIncreasing,
-            factor: std::option::Option::None,
-        })),
+        crate::std_induction::SubValueRelation::PreservedValue => {
+            Some(Rc::new(crate::std_computation::LoweringTarget {
+                primitive: IterationPrimitive::Repeat,
+                bound: Rc::new(SizeBound::Forever),
+                evidence: DescentEvidence::NonIncreasing,
+                factor: std::option::Option::None,
+            }))
+        }
         crate::std_induction::SubValueRelation::NonIncreasingValue => {
-            Some(Rc::new(LoweringTarget {
+            Some(Rc::new(crate::std_computation::LoweringTarget {
                 primitive: IterationPrimitive::Repeat,
                 bound: Rc::new(SizeBound::Forever),
                 evidence: DescentEvidence::NonIncreasing,
@@ -574,15 +562,15 @@ pub fn sub_value_to_lowering_target(relation: Rc<SubValueRelation>) -> Option<Rc
 pub enum PolynomialExponent {
     IntegerExpZero,
     IntegerExpPos {
-        degree: Rc<PositiveDescentAmount>,
+        degree: Rc<crate::std_termination::PositiveDescentAmount>,
     },
     FractionExp {
-        numerator: Rc<PositiveDescentAmount>,
-        root: Rc<PositiveDescentAmount>,
+        numerator: Rc<crate::std_termination::PositiveDescentAmount>,
+        root: Rc<crate::std_termination::PositiveDescentAmount>,
     },
     LogBasedExp {
-        base: Rc<ProportionalDivisor>,
-        argument: Rc<PositiveDescentAmount>,
+        base: Rc<crate::std_termination::ProportionalDivisor>,
+        argument: Rc<crate::std_termination::PositiveDescentAmount>,
     },
 }
 
