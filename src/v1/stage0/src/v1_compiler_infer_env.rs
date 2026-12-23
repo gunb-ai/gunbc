@@ -640,19 +640,49 @@ pub fn bare_occurrence_binding(
     }
 }
 
+pub fn global_bare_candidate_eq_shape(n: Rc<Node>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: n.children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: n.inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: std::option::Option::None,
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: n.declaration.clone(),
+        expr_data: n.expr_data.clone(),
+    })
+}
+
 pub fn global_bare_candidates_contain(
     candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
     resolved: Rc<Node>,
 ) -> bool {
     {
-        let mut __found = false;
-        for c in candidates.iter().cloned() {
-            if (c.binding.resolved.clone() == resolved.clone()) {
-                __found = true;
-                break;
+        let shape = global_bare_candidate_eq_shape(resolved);
+        {
+            let mut __found = false;
+            for c in candidates.iter().cloned() {
+                if (global_bare_candidate_eq_shape(c.binding.resolved.clone()) == shape.clone()) {
+                    __found = true;
+                    break;
+                }
             }
+            __found
         }
-        __found
     }
 }
 
@@ -692,7 +722,9 @@ pub fn symbol_index_track_global_bare(
             binding: existing,
             ..
         }) => {
-            if (existing.resolved.clone() == binding.resolved.clone()) {
+            if (global_bare_candidate_eq_shape(existing.resolved.clone())
+                == global_bare_candidate_eq_shape(binding.resolved.clone()))
+            {
                 global_bare.clone()
             } else {
                 v1_rt::rc_map_insert(
