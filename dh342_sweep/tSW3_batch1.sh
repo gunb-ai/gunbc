@@ -44,8 +44,8 @@ for f in "$NAMES" "$CSV" "$SKIP" "$FILES" "$EXPECTED"; do
 done
 test -e "$DIFFD" && { echo "REFUSE diffdir exists"; exit 28; }
 
-timeout 1500 cargo build --manifest-path "$W/Cargo.toml" \
-  -p v1-compiler --bin gunbc --release > "$LOGD/${STEP_LABEL}_build_${TS}.log" 2>&1
+( cd "$W" && timeout 1500 cargo build --manifest-path "$W/Cargo.toml" \
+  -p v1-compiler --bin gunbc --release > "$LOGD/${STEP_LABEL}_build_${TS}.log" 2>&1 )
 BUILD_RC=$?
 echo "BUILD_RC=$BUILD_RC"
 tail -12 "$LOGD/${STEP_LABEL}_build_${TS}.log"
