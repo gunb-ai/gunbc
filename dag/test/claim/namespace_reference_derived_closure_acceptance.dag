@@ -166,10 +166,22 @@ fn acceptance_bare_head_clean() -> Bool {
     importer_path: acceptance_bare_subject_path
   ) {
     v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
-      bare_head_projection_clean(
-        projection: map(xs: fold.edges, e => e.target_module as std.types.FilePath),
-        provider: acceptance_provider_module
-      )
+      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
+        && bare_head_projection_clean(
+          projection: map(xs: fold.edges, e => e.target_module as std.types.FilePath),
+          provider: acceptance_provider_module
+        )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn bare_head_fold_is_total_over_the_population() -> Bool {
+  match acceptance_fold(
+    population_paths: acceptance_population_paths(subject_path: acceptance_bare_subject_path),
+    importer_path: acceptance_bare_subject_path
+  ) {
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } =>
+      v2.lens.module_graph.reference_derived_edge_fold_is_total(fold: fold)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
