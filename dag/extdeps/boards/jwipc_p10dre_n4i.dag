@@ -139,6 +139,49 @@ fn jwipc_p10dre_n4i_jumper_for(effect: P10dreJumperEffect) -> P10dreJumperRow? {
   std.list.first_where(jwipc_p10dre_n4i_jumpers, r => r.effect == effect)
 }
 
+type P10dreHeldBmcReleaseNote {
+  newest_release: extdeps.firmware.types.FirmwareSemanticVersion
+  sha256_hex: std.types.NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+data jwipc_p10dre_n4i_bmc_release_note_held: P10dreHeldBmcReleaseNote = P10dreHeldBmcReleaseNote {
+  newest_release: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 36, patch: 1),
+  sha256_hex: "98b674c7a0e4a89ca6464d45bea492943b8a307121f691fe9f624a8ed319676e",
+  authority: jwipc_support_download_authority,
+}
+
+type P10dreBmcLoginReset {
+  effect: P10dreJumperEffect
+  added_in: extdeps.firmware.types.FirmwareSemanticVersion
+  login: std.credentials.FactoryLogin
+  source: P10dreHeldBmcReleaseNote
+}
+
+data jwipc_p10dre_n4i_bmc_login_reset: P10dreBmcLoginReset = P10dreBmcLoginReset {
+  effect: HdmPasswordCleared,
+  added_in: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 8, patch: 0),
+  login: std.credentials.FactoryLogin { username: "admin", published_password: "admin" },
+  source: jwipc_p10dre_n4i_bmc_release_note_held,
+}
+
+type P10dreBmcLoginResetRoute
+  = LoginResetByJumper { jumper: P10dreJumperRow, login: std.credentials.FactoryLogin }
+  | LoginResetNotInRelease { running: extdeps.firmware.types.FirmwareSemanticVersion, added_in: extdeps.firmware.types.FirmwareSemanticVersion }
+  | LoginResetJumperNotListed { effect: P10dreJumperEffect }
+
+fn jwipc_p10dre_n4i_bmc_login_reset_route(running: extdeps.firmware.types.FirmwareSemanticVersion) -> P10dreBmcLoginResetRoute {
+  let reset = jwipc_p10dre_n4i_bmc_login_reset
+  if extdeps.firmware.types.firmware_semantic_version_at_least(observed: running, minimum: reset.added_in) {
+    match jwipc_p10dre_n4i_jumper_for(effect: reset.effect) {
+      std.optional.Present { value: j } => LoginResetByJumper { jumper: j, login: reset.login }
+      std.optional.Absent => LoginResetJumperNotListed { effect: reset.effect }
+    }
+  } else {
+    LoginResetNotInRelease { running: running, added_in: reset.added_in }
+  }
+}
+
 fn jwipc_p10dre_n4i_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
     extdeps.boards.types.BmcManagementFunction => extdeps.boards.types.JumperSwitch { designator: "JPB1", off_position: "closed (open is normal)", citation: "manual p.18" }

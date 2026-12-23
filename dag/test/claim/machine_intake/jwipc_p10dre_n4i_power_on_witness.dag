@@ -101,6 +101,27 @@ fn jumper_is(row: extdeps.boards.jwipc_p10dre_n4i.P10dreJumperRow?, designator: 
   }
 }
 
+test fn w_unit1_bmc_login_resets_to_the_family_factory_login() -> Bool {
+  match gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_bmc_login_reset_route() {
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetByJumper { jumper: j, login: l } =>
+      ((j.designator as String) == "JHDM")
+        && (j.setting == extdeps.boards.jwipc_p10dre_n4i.PinsTwoThree)
+        && match gunbc.bmc.bmc_implementation_dispatch.bmc_firmware_factory_login(family: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.bmc_firmware) {
+          gunbc.bmc.bmc_implementation_dispatch.FactoryLoginPublished { login: f } => (f.username == l.username) && (f.published_password == l.published_password)
+          gunbc.bmc.bmc_implementation_dispatch.FactoryLoginPerUnit { username: _, password_form: _, authority: _ } => false
+        }
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetNotInRelease { running: _, added_in: _ } => false
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetJumperNotListed { effect: _ } => false
+  }
+}
+
+test fn w_bmc_login_reset_is_refused_before_the_release_that_added_it() -> Bool {
+  match extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_bmc_login_reset_route(running: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 7, patch: 9)) {
+    extdeps.boards.jwipc_p10dre_n4i.LoginResetNotInRelease { running: _, added_in: a } => a.minor == 8
+    _ => false
+  }
+}
+
 test fn w_isolation_removes_one_processor_then_both() -> Bool {
   let steps = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_isolation_steps()
   let one = filter(steps, s => count(s.fitted) == 1)
