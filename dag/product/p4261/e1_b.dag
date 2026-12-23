@@ -1130,11 +1130,11 @@ data e1_ceiling_said: product.electrical.continuity.EvidenceRef = product.electr
 
 data e1_j68_current_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-10-20", verbatim: "yes, its .07A, usually the supply was 48v at .10A, or .6A, but agin, no difference" }
 
-data e1_phase_setting: SourceSettingStanding = product.electrical.carrier_phase.SettingOneOf { candidates: [product.electrical.source_draw.SourceSetting { voltage: std.measure.volt(count: 48), current_limit: std.measure.milliampere(count: 100), protection: product.electrical.source_draw.OverCurrentShutoffArmed }, product.electrical.source_draw.SourceSetting { voltage: std.measure.volt(count: 48), current_limit: std.measure.milliampere(count: 600), protection: product.electrical.source_draw.OverCurrentShutoffArmed }], basis: e1_setting_basis }
+data e1_phase_setting: product.electrical.carrier_phase.SourceSettingStanding = product.electrical.carrier_phase.SettingOneOf { candidates: [product.electrical.source_draw.SourceSetting { voltage: std.measure.volt(count: 48), current_limit: std.measure.milliampere(count: 100), protection: product.electrical.source_draw.OverCurrentShutoffArmed }, product.electrical.source_draw.SourceSetting { voltage: std.measure.volt(count: 48), current_limit: std.measure.milliampere(count: 600), protection: product.electrical.source_draw.OverCurrentShutoffArmed }], basis: e1_setting_basis }
 
 data e1_pole_label_basis: std.types.NonEmptyStr = "the operator's 'switch 1' and 'switch 2' are the poles as the package prints them; 'on' is read as the actuator toward the printed ON legend, which no continuity reading has yet confirmed closes the pole"
 
-fn e1_pole(package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: SwitchPolePosition) -> product.electrical.carrier_phase.SwitchPoleState {
+fn e1_pole(package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: product.electrical.carrier_phase.SwitchPolePosition) -> product.electrical.carrier_phase.SwitchPoleState {
   product.electrical.carrier_phase.SwitchPoleState { package: package, pole: pole, position: position }
 }
 
@@ -1455,13 +1455,13 @@ data e1_j30_bridge: product.electrical.carrier_phase.HeaderBridge = product.elec
 
 data e1_j68_bridge: product.electrical.carrier_phase.HeaderBridge = product.electrical.carrier_phase.HeaderBridge { header: e1_j68, first: e1_terminal(c: e1_j68, name: "R1"), second: e1_terminal(c: e1_j68, name: "R2"), coupling: product.electrical.carrier_phase.DirectBridge, hold: product.electrical.carrier_phase.HeldWhileObserved }
 
-fn e1_seen(designator: std.types.NonEmptyStr, colour: IndicatorColour, state: IndicatorState) -> product.electrical.carrier_phase.IndicatorObservation {
+fn e1_seen(designator: std.types.NonEmptyStr, colour: product.electrical.carrier_phase.IndicatorColour, state: product.electrical.carrier_phase.IndicatorState) -> product.electrical.carrier_phase.IndicatorObservation {
   product.electrical.carrier_phase.IndicatorObservation { indicator: product.electrical.carrier_phase.DesignatorRead { designator: designator }, colour: colour, state: state, basis: product.electrical.carrier_phase.SeenInPhotograph { evidence: e1_settled_photo } }
 }
 
 data e1_top_group_basis: std.types.NonEmptyStr = "the top group's four indicators are read against the printed labels taken top to bottom as DS10, DS11, DS13, DS12; the photograph does not settle which label belongs to which lamp"
 
-fn e1_top_group(designator: std.types.NonEmptyStr, state: IndicatorState) -> product.electrical.carrier_phase.IndicatorObservation {
+fn e1_top_group(designator: std.types.NonEmptyStr, state: product.electrical.carrier_phase.IndicatorState) -> product.electrical.carrier_phase.IndicatorObservation {
   product.electrical.carrier_phase.IndicatorObservation { indicator: product.electrical.carrier_phase.DesignatorCandidate { designator: designator, basis: e1_top_group_basis }, colour: product.electrical.carrier_phase.GreenIndicator, state: state, basis: product.electrical.carrier_phase.SeenInPhotograph { evidence: e1_settled_photo } }
 }
 
@@ -1498,14 +1498,14 @@ data e1_j30_aliased: std.types.List<product.electrical.carrier_phase.PhaseAliase
   e1_j30_aliased_volt(label: "point read at 3.1 V", millivolts: 3100),
 ]
 
-fn e1_phase_in(conditions: product.electrical.continuity.BenchConditions, key: std.types.NonEmptyStr, supply: product.electrical.carrier_phase.SupplyReading, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, held: product.electrical.carrier_phase.HeaderBridge?, recovering_from: product.electrical.carrier_phase.HeaderBridge?, settling: PhaseSettling, indicators: IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, aliased: std.types.List<product.electrical.carrier_phase.PhaseAliasedVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
+fn e1_phase_in(conditions: product.electrical.continuity.BenchConditions, key: std.types.NonEmptyStr, supply: product.electrical.carrier_phase.SupplyReading, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, held: product.electrical.carrier_phase.HeaderBridge?, recovering_from: product.electrical.carrier_phase.HeaderBridge?, settling: product.electrical.carrier_phase.PhaseSettling, indicators: product.electrical.carrier_phase.IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, aliased: std.types.List<product.electrical.carrier_phase.PhaseAliasedVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
   product.electrical.carrier_phase.CarrierPhaseObservation {
     key: key, asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b, conditions: conditions, setting: e1_phase_setting, supply: supply, switch_vector: vector,
     held: held, recovering_from: recovering_from, settling: settling, indicators: indicators, node_voltages: volts, aliased_voltages: aliased, evidence: evidence,
   }
 }
 
-fn e1_phase(key: std.types.NonEmptyStr, supply: product.electrical.carrier_phase.SupplyReading, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, held: product.electrical.carrier_phase.HeaderBridge?, recovering_from: product.electrical.carrier_phase.HeaderBridge?, settling: PhaseSettling, indicators: IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
+fn e1_phase(key: std.types.NonEmptyStr, supply: product.electrical.carrier_phase.SupplyReading, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, held: product.electrical.carrier_phase.HeaderBridge?, recovering_from: product.electrical.carrier_phase.HeaderBridge?, settling: product.electrical.carrier_phase.PhaseSettling, indicators: product.electrical.carrier_phase.IndicatorPattern, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
   e1_phase_in(conditions: e1_live_bench, key: key, supply: supply, vector: vector, held: held, recovering_from: recovering_from, settling: settling, indicators: indicators, volts: volts, aliased: [], evidence: evidence)
 }
 
@@ -1549,7 +1549,7 @@ data e1_tap_repeats_said: product.electrical.continuity.EvidenceRef = product.el
 
 data e1_j30_tap: product.electrical.carrier_phase.HeaderBridge = product.electrical.carrier_phase.HeaderBridge { header: e1_j30, first: e1_terminal(c: e1_j30, name: "A"), second: e1_terminal(c: e1_j30, name: "B"), coupling: product.electrical.carrier_phase.DirectBridge, hold: product.electrical.carrier_phase.MomentaryTouch }
 
-data e1_module_unchanged: IndicatorPattern = product.electrical.carrier_phase.IndicatorsDescribed { description: "as with the module absent ('nothing really changed'); which designators, unread", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_module_said }
+data e1_module_unchanged: product.electrical.carrier_phase.IndicatorPattern = product.electrical.carrier_phase.IndicatorsDescribed { description: "as with the module absent ('nothing really changed'); which designators, unread", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_module_said }
 
 data e1_closure_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-10-20", verbatim: "regarding the continuity - they are basically 0 ohms when the switches are ON, when they're off, even 2M won't measure them" }
 
@@ -1563,7 +1563,7 @@ fn e1_pole_terminal_b(package: product.electrical.connectivity.ComponentInstance
   if pole == 1 { e1_terminal(c: package, name: "pole 1 terminal b") } else { e1_terminal(c: package, name: "pole 2 terminal b") }
 }
 
-fn e1_closure(package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: SwitchPolePosition, display: product.electrical.bench_session.ResistanceDisplay, range: product.electrical.bench_session.MeterRange) -> product.electrical.carrier_phase.SwitchPoleClosure {
+fn e1_closure(package: product.electrical.connectivity.ComponentInstanceIdentity, pole: std.nat.Nat, position: product.electrical.carrier_phase.SwitchPolePosition, display: product.electrical.bench_session.ResistanceDisplay, range: product.electrical.bench_session.MeterRange) -> product.electrical.carrier_phase.SwitchPoleClosure {
   product.electrical.carrier_phase.SwitchPoleClosure { pole: e1_pole(package: package, pole: pole, position: position), first: e1_pole_terminal_a(package: package, pole: pole), second: e1_pole_terminal_b(package: package, pole: pole), display: display, range: range, evidence: e1_closure_said }
 }
 
@@ -1572,7 +1572,7 @@ data e1_pole_closures: std.types.List<product.electrical.carrier_phase.SwitchPol
   e1_closure(package: p, pole: n, position: product.electrical.carrier_phase.AwayFromOnLegend, display: product.electrical.bench_session.DisplayOverRange, range: product.electrical.bench_session.RangeFullScale { ohms: 2000000 }),
 ]))
 
-fn e1_module_phase(key: std.types.NonEmptyStr, count: std.nat.Nat, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, settling: PhaseSettling, indicators: IndicatorPattern) -> product.electrical.carrier_phase.CarrierPhaseObservation {
+fn e1_module_phase(key: std.types.NonEmptyStr, count: std.nat.Nat, vector: std.types.List<product.electrical.carrier_phase.SwitchPoleState>, settling: product.electrical.carrier_phase.PhaseSettling, indicators: product.electrical.carrier_phase.IndicatorPattern) -> product.electrical.carrier_phase.CarrierPhaseObservation {
   e1_phase_in(conditions: e1_module_installed_bench, key: key, supply: product.p4261.bench.e1_read_ma(count: count), vector: vector, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: settling, indicators: indicators, volts: [], aliased: [], evidence: [e1_module_said, e1_module_draw_said, e1_module_identity_said])
 }
 
@@ -1595,13 +1595,13 @@ data e1_phases_module_absent: std.types.List<product.electrical.carrier_phase.Ca
   e1_phase(key: "p1-s2-domain", supply: product.p4261.bench.e1_read_ma(count: 38), vector: e1_vector_p1, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettledSteady, indicators: product.electrical.carrier_phase.NoIndicatorSeen { evidence: e1_s2_said }, volts: [], evidence: [e1_s2_said, e1_s1_inert_said]),
   e1_phase(key: "p2-s1-sequence", supply: product.p4261.bench.e1_read_ma(count: 80), vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.TransientPassing, indicators: product.electrical.carrier_phase.IndicatorsDescribed { description: "all lit", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_s1_sequence_said }, volts: [], evidence: [e1_s1_sequence_said]),
   e1_phase_in(conditions: e1_live_bench, key: "p3-settled", supply: product.p4261.bench.e1_read_ma(count: 94), vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettledSteady, indicators: product.electrical.carrier_phase.IndicatorsObserved { items: e1_settled_indicators }, volts: e1_settled_volts, aliased: e1_j30_aliased, evidence: [e1_s1_sequence_said, e1_settled_photo, e1_j30_volts_said, e1_j68_volts_said]),
-  e1_phase(key: "j30-held", supply: product.p4261.bench.e1_draw_unrecorded, vector: e1_vector_p3, held: std.optional.Present { value: e1_j30_bridge }, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettlingUnrecorded,
+  e1_phase(key: "j30-held", supply: product.p4261.bench.e1_draw_unrecorded, vector: e1_vector_p3, held: std.optional.optional_present(value: e1_j30_bridge), recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettlingUnrecorded,
     indicators: product.electrical.carrier_phase.IndicatorsObserved { items: [
       product.electrical.carrier_phase.IndicatorObservation { indicator: product.electrical.carrier_phase.DesignatorRead { designator: "DS3" }, colour: product.electrical.carrier_phase.GreenIndicator, state: product.electrical.carrier_phase.IndicatorLit, basis: product.electrical.carrier_phase.OperatorReported { evidence: e1_blinkers_said } },
       product.electrical.carrier_phase.IndicatorObservation { indicator: product.electrical.carrier_phase.DesignatorRead { designator: "DS4" }, colour: product.electrical.carrier_phase.GreenIndicator, state: product.electrical.carrier_phase.IndicatorLit, basis: product.electrical.carrier_phase.OperatorReported { evidence: e1_blinkers_said } },
     ] }, volts: [], evidence: [e1_j30_said, e1_bridges_said, e1_blinkers_said]),
-  e1_phase(key: "j30-release", supply: e1_j30_recovery_draw, vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.Present { value: e1_j30_bridge }, settling: product.electrical.carrier_phase.TransientPassing, indicators: product.electrical.carrier_phase.IndicatorsDescribed { description: "'the soft reset', the same sequence replayed, returning slowly to the settled state", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_bridges_said }, volts: [], evidence: [e1_j30_said, e1_bridges_said]),
-  e1_phase(key: "j68-held", supply: e1_j68_held_draw, vector: e1_vector_p3, held: std.optional.Present { value: e1_j68_bridge }, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettlingUnrecorded, indicators: product.electrical.carrier_phase.NoIndicatorSeen { evidence: e1_j68_held_said }, volts: [], evidence: [e1_j68_said, e1_bridges_said, e1_j68_held_said, e1_j68_held_photo, e1_j68_current_said]),
+  e1_phase(key: "j30-release", supply: e1_j30_recovery_draw, vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.optional_present(value: e1_j30_bridge), settling: product.electrical.carrier_phase.TransientPassing, indicators: product.electrical.carrier_phase.IndicatorsDescribed { description: "'the soft reset', the same sequence replayed, returning slowly to the settled state", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_bridges_said }, volts: [], evidence: [e1_j30_said, e1_bridges_said]),
+  e1_phase(key: "j68-held", supply: e1_j68_held_draw, vector: e1_vector_p3, held: std.optional.optional_present(value: e1_j68_bridge), recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettlingUnrecorded, indicators: product.electrical.carrier_phase.NoIndicatorSeen { evidence: e1_j68_held_said }, volts: [], evidence: [e1_j68_said, e1_bridges_said, e1_j68_held_said, e1_j68_held_photo, e1_j68_current_said]),
   e1_phase(key: "p3-all-poles-on", supply: product.electrical.carrier_phase.SupplyReading { voltage: std.optional.Present { value: std.measure.volt(count: 48) }, current: product.electrical.carrier_phase.CurrentRead { value: std.measure.milliampere(count: 97) }, mode: product.electrical.carrier_phase.ConstantVoltageShown }, vector: e1_vector_all_on, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettledSteady,
     indicators: product.electrical.carrier_phase.IndicatorsUnobserved, volts: e1_all_on_volts, evidence: concat([e1_all_on_said, e1_sw_a_said, e1_sw_a_reread_said], e1_switch_legend_photos)),
   e1_phase_in(conditions: e1_module_unrecorded_bench, key: "j68-labelled-reread", supply: product.p4261.bench.e1_draw_unrecorded, vector: e1_vector_unrecorded, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettlingUnrecorded,
@@ -1611,12 +1611,12 @@ data e1_phases_module_absent: std.types.List<product.electrical.carrier_phase.Ca
   e1_phase_in(conditions: e1_module_unrecorded_bench, key: "p3-after-j30-tap", supply: product.p4261.bench.e1_draw_unrecorded, vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.Absent, settling: product.electrical.carrier_phase.SettledSteady,
     indicators: product.electrical.carrier_phase.IndicatorsDescribed { description: "the settled state's, by the operator's statement that the tap only repeats the phases; which designators, unread", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_tap_repeats_said },
     volts: map(e1_small_leg_names, n => e1_phase_volt(c: e1_q21, point: n, millivolts: 1700, said: e1_tap_said)), aliased: [], evidence: [e1_tap_said, e1_tap_repeats_said]),
-  e1_phase(key: "j68-release", supply: product.p4261.bench.e1_draw_unrecorded, vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.Present { value: e1_j68_bridge }, settling: product.electrical.carrier_phase.TransientPassing, indicators: product.electrical.carrier_phase.IndicatorsDescribed { description: "'starts boot sequence over': the sequence replayed from the start", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_j68_held_said }, volts: [], evidence: [e1_j68_said, e1_j68_held_said]),
+  e1_phase(key: "j68-release", supply: product.p4261.bench.e1_draw_unrecorded, vector: e1_vector_p3, held: std.optional.Absent, recovering_from: std.optional.optional_present(value: e1_j68_bridge), settling: product.electrical.carrier_phase.TransientPassing, indicators: product.electrical.carrier_phase.IndicatorsDescribed { description: "'starts boot sequence over': the sequence replayed from the start", presence: product.electrical.carrier_phase.SomeLit, evidence: e1_j68_held_said }, volts: [], evidence: [e1_j68_said, e1_j68_held_said]),
 ]
 
 data e1_phases: std.types.List<product.electrical.carrier_phase.CarrierPhaseObservation> = concat(e1_phases_module_absent, e1_module_phases)
 
-fn e1_transition(key: std.types.NonEmptyStr, from_phase: std.types.NonEmptyStr, stimulus: PhaseStimulus, to_phase: std.types.NonEmptyStr, supply_trace: std.types.List<product.electrical.carrier_phase.SupplyReading>, indicator_trace: std.types.List<IndicatorPattern>, audible: AudibleEvent, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierTransitionObservation {
+fn e1_transition(key: std.types.NonEmptyStr, from_phase: std.types.NonEmptyStr, stimulus: product.electrical.carrier_phase.PhaseStimulus, to_phase: std.types.NonEmptyStr, supply_trace: std.types.List<product.electrical.carrier_phase.SupplyReading>, indicator_trace: std.types.List<product.electrical.carrier_phase.IndicatorPattern>, audible: product.electrical.carrier_phase.AudibleEvent, evidence: std.types.List<product.electrical.continuity.EvidenceRef>) -> product.electrical.carrier_phase.CarrierTransitionObservation {
   product.electrical.carrier_phase.CarrierTransitionObservation { key: key, asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b, from_phase: from_phase, stimulus: stimulus, to_phase: to_phase, supply_trace: supply_trace, indicator_trace: indicator_trace, audible: audible, evidence: evidence }
 }
 
@@ -1701,18 +1701,18 @@ fn e1_atlas_frame(
   top: std.nat.Nat,
   width: std.nat.Nat,
   height: std.nat.Nat
-) -> PhotographCitation {
+) -> product.electrical.photograph.PhotographCitation {
   product.electrical.photograph.InStore {
     content: content,
     region: std.optional.Present { value: product.electrical.photograph.PixelRegion { left: left, top: top, width: width, height: height } },
   }
 }
 
-fn e1_atlas_frame_unboxed(content: std.content_hash.Sha256Digest) -> PhotographCitation {
+fn e1_atlas_frame_unboxed(content: std.content_hash.Sha256Digest) -> product.electrical.photograph.PhotographCitation {
   product.electrical.photograph.InStore { content: content, region: std.optional.Absent }
 }
 
-fn e1_unlocated_frame_closing(designator: std.types.NonEmptyStr, located: std.types.NonEmptyStr, closing: std.types.NonEmptyStr) -> PhotographCitation {
+fn e1_unlocated_frame_closing(designator: std.types.NonEmptyStr, located: std.types.NonEmptyStr, closing: std.types.NonEmptyStr) -> product.electrical.photograph.PhotographCitation {
   product.electrical.photograph.BytesNotInStore {
     taken_on: "2026-11-02, the atlas pass day (the row records no frame, so no capture day is known)",
     locator: "atlas row for " + designator + ": " + located,
@@ -1720,7 +1720,7 @@ fn e1_unlocated_frame_closing(designator: std.types.NonEmptyStr, located: std.ty
   }
 }
 
-fn e1_unlocated_frame(designator: std.types.NonEmptyStr, located: std.types.NonEmptyStr) -> PhotographCitation {
+fn e1_unlocated_frame(designator: std.types.NonEmptyStr, located: std.types.NonEmptyStr) -> product.electrical.photograph.PhotographCitation {
   product.electrical.photograph.BytesNotInStore {
     taken_on: "2026-11-02, the atlas pass day (the row records no frame, so no capture day is known)",
     locator: "atlas row for " + designator + ": " + located,
@@ -1728,7 +1728,7 @@ fn e1_unlocated_frame(designator: std.types.NonEmptyStr, located: std.types.NonE
   }
 }
 
-fn e1_body_citation(sighting: product.p4261.e1_body_sightings.BodySighting) -> PhotographCitation {
+fn e1_body_citation(sighting: product.p4261.e1_body_sightings.BodySighting) -> product.electrical.photograph.PhotographCitation {
   product.electrical.photograph.InStore { content: std.content_hash.Sha256Digest { hex: sighting.content }, region: sighting.region }
 }
 
@@ -2009,8 +2009,8 @@ fn fsv20100v_device_code(reading: product.electrical.identification.MarkingReadi
   match reading.content {
     product.electrical.identification.Transcribed { leading, first, rest, followed_by: _ } =>
       match map(leading, a => (product.electrical.identification.Annotation { annotation: a })) + rest {
-        Empty => std.optional.Absent
-        Cons { head: beside, tail: after } =>
+        std.algebra.Empty => std.optional.Absent
+        std.algebra.Cons { head: beside, tail: after } =>
           match product.electrical.identification.one_printed_logo(beside: beside, after: after) {
             std.optional.Present { value: mark } =>
               if (product.electrical.identification.glyph_text_eq(a: first.span, b: "FSV20100V / JC03")
@@ -2316,13 +2316,13 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: U1_INV { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'U1_INV' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; stored frame sd048 reads U1_ clearly and I, N, V with less confidence, in vertical text between J741 and the P617A chips tied to no part; it may be a function or net note rather than a designator: the frame we hold does not make it one",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "992c000519cc9f3a278353bd1ec8aa28dfbb29876dc4d90e401d66d1d46c9b6e" as std.content_hash.Sha256DigestHex }, left: 2908, top: 864, width: 228, height: 751) },
     },
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: U1_TNW { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'U1_TNW' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; the designator read stands as 'uncertain', not confirmed; the frame that would settle it is not in the atlas; a re-shoot of cell D6",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_unlocated_frame(designator: "U1_TNW", located: "the atlas names no frame for this row") },
     },
@@ -2334,13 +2334,13 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: U108 { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'U108' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; the designator read stands as 'uncertain', not confirmed; the frame that would settle it is not in the atlas; a re-shoot of cell C6",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_unlocated_frame(designator: "U108", located: "the atlas names no frame for this row") },
     },
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: U138 { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'U138' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; the designator read stands as 'uncertain', not confirmed; the frame that would settle it is not in the atlas; a re-shoot of cell unnamed",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_unlocated_frame(designator: "U138", located: "the atlas names no frame for this row") },
     },
@@ -2352,13 +2352,13 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "U817" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "glare in the only frame means a light-bodied part cannot be ruled out; a low-glare frame of U817 closes it",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "44f0f91a18cf93b21c56a0aea7535eb43302dac2e1e3ecbd277b3c6032c413c6" as std.content_hash.Sha256DigestHex }, left: 1209, top: 663, width: 657, height: 440) },
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "Y2" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "the label Y2 is read clearly in stored frame sd037 but no part in frame can be linked to it (it may sit under the metal object or past the frame edge): the part it labels is what remains, a photograph of that area",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "338acf4503710927f24f347d602686ca331036250f0e82891003cb8d6a139fe8" as std.content_hash.Sha256DigestHex }, left: 3770, top: 2720, width: 155, height: 190) },
   }
@@ -2370,7 +2370,7 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "J3" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "the label is read and cited: three stored frames, boxed, on 2026-11-04, in the FromStoredFrames authority that admits the position and in the single DesignatorReading above. What this row still carries is that the ATLAS has never read it -- its reading_standing is not confirmed by any pass of ours, the marking is unknown, and the close-ups it skipped are listed in `located` -- so the position stands on a read recorded here, not on a pass that has not looked",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_unlocated_frame_closing(
       designator: "J3",
@@ -2379,7 +2379,7 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: J141 { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'J141' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; stored frame sd004 checked the first glyph by glyph and reads J (only a right stroke and a bottom-left hook) where the full view gave a U-like impression (U141): the frame we hold does not settle J against U",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "a2bb0d2349f8cd9a2ba3d7943c41ba54d94ae9e9de2c8edebbcf984f250d55fb" as std.content_hash.Sha256DigestHex }, left: 2757, top: 2814, width: 189, height: 74) },
     },
@@ -2397,19 +2397,19 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "DS10-DS13" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "DS10-DS13 is a group label, not a footprint: one outline was read as a range. Each member owes its own silkscreen read before any of them can be a position",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_unlocated_frame(designator: "DS10-DS13", located: "the atlas names no frame for this row") },
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "D5_P1" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "the outline reads probably unpopulated with an uncertain link; a frame that resolves the link closes it",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "f6a462a3789850cae3c2594b20d60917a540cda314a1baa781869e91a21a6407" as std.content_hash.Sha256DigestHex }, left: 2977, top: 1219, width: 223, height: 576) },
   }
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: Q1_P1 { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'Q1_P1' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; stored frame sd081 reads this label rotated 180 degrees as ?1_P1 with a first glyph that is probably Q; which part it labels is uncertain there, so the frame we hold does not answer it",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "a3dd155d1dff3a36a21f410e70e46be212f4d8454b0a894f647f79badae7e465" as std.content_hash.Sha256DigestHex }, left: 215, top: 1737, width: 602, height: 228) },
     },
@@ -2421,19 +2421,19 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "Q5_P1" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "the silkscreen tail could not be resolved (Q or O), so neither the designator nor the emptiness is settled; a close-up of the outline closes it",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "499eeb6274fbe6d0b6c6b59214f2c27afccab40df98853d17e17fd70803b043c" as std.content_hash.Sha256DigestHex }, left: 1300, top: 1090, width: 520, height: 595) },
   }
     product.p4261.carrier.UnresolvedPart {
         identity: Candidate { source: Q6_P1 { } },
-        marking: std.optional.Absent { },
+        marking: std.optional.Absent,
         obligation: "'Q6_P1' is what the receipts call it, a proposed spelling read in part and not in full, so no designator is presented and this row is held rather than read; the receipts module's DesignatorCandidate holds the same fact with the frames to read; stored frame sd081 reads this label rotated 180 degrees as ?6_P1 with a first glyph that is probably Q; which part it labels is uncertain there (the DFN MOSFET or a part off the left edge), so the frame we hold does not answer it",
         evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "a3dd155d1dff3a36a21f410e70e46be212f4d8454b0a894f647f79badae7e465" as std.content_hash.Sha256DigestHex }, left: 210, top: 2013, width: 596, height: 228) },
     },
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "U10_P2" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "the alteration ledger already records this part as removed during the rail-short repair; an observed-empty footprint would claim we found it empty, which we did not",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "f98031a7957ce0f4b9143f7ee2ecf770a1177b5432b137f2858b9262d06f15ab" as std.content_hash.Sha256DigestHex }, left: 2190, top: 626, width: 408, height: 127) },
   }
@@ -2469,7 +2469,7 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
   }
   product.p4261.carrier.UnresolvedPart {
       identity: ReadDesignator { designator: "D17" },
-      marking: std.optional.Absent { },
+      marking: std.optional.Absent,
       obligation: "the bottom-side label reads D17 clearly at b3_09, but which part it labels is not settled: the atlas's final pass reads it as D17_5 or D17_P2 truncated, so it is not counted as a position of its own. A close-up that holds the label and the body it belongs to in one frame closes it",
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_unlocated_frame_closing(designator: "D17", located: "seen at atlas row b3_09, bottom side; no registered frame holds it", closing: "a close-up that holds the label and the body it belongs to in one frame") },
   }
@@ -2480,7 +2480,7 @@ data p4261_e1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
       evidence: product.electrical.continuity.OperatorPhotograph { citation: e1_atlas_frame(content: std.content_hash.Sha256Digest { hex: "8b1326d1076c2bca2f6a101a1d589d11b6bda508df28456c9a12399ff4cae462" as std.content_hash.Sha256DigestHex }, left: 286, top: 493, width: 647, height: 355) },
   }],
   ambiguous_designators: [
-  AmbiguousDesignatorReading {
+  product.p4261.carrier.AmbiguousDesignatorReading {
     verbatim: "U3",
     candidate: "U3_2",
     conflict: "a canonical U3 is already placed on the bottom, and the top boot cluster already carries U3_2",
